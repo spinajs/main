@@ -155,11 +155,11 @@ When file phrases should win, skip the reordering and decorate the class with `@
 
 ### JsonTranslationSource: extending a shipped source
 
-Subclass a shipped source to post-process what it loads, then swap the registration. Here only the locales the app supports are kept.
+Subclass a shipped source to post-process what it loads, then register the subclass `.as(JsonTranslationSource)`: it takes the place of the shipped source and keeps its position in the merge order. Here only the locales the app supports are kept of the JSON files; `JsTranslationSource` still loads its own.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Intl, JsonTranslationSource, TranslationSource } from '@spinajs/intl';
+import { Intl, JsonTranslationSource } from '@spinajs/intl';
 
 class SupportedLocalesJsonSource extends JsonTranslationSource {
   public async load(): Promise<{}> {
@@ -170,8 +170,7 @@ class SupportedLocalesJsonSource extends JsonTranslationSource {
   }
 }
 
-DI.unregister(JsonTranslationSource);
-DI.register(SupportedLocalesJsonSource).as(TranslationSource);
+DI.register(SupportedLocalesJsonSource).as(JsonTranslationSource);
 
 DI.resolve(Intl).then((intl) => console.log(Object.keys(intl.Locales)));
 ```

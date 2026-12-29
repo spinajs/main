@@ -6,6 +6,7 @@ import type { Class, IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Intl } from '@spinajs/intl';
 import { Log, MemoryTarget } from '@spinajs/log';
+import { testManifest, withManifest } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { TestConfiguration, httpApp, req } from './common.js';
@@ -90,6 +91,15 @@ class ListedSource extends ControllerSource {
   }
 }
 
+// The directory listing is cached per process and keyed by the manifest: with one of its own this suite reads its empty
+// dirs, not what an earlier suite listed.
+const ownListing = withManifest(testManifest(), 'off');
+
+function registerListed(container: IContainer): void {
+  ownListing(container);
+  container.register(ListedSource).as(ControllerSource);
+}
+
 const MEMORY = 'MountWhenMemory';
 
 describe('@MountWhen', function () {
@@ -102,7 +112,7 @@ describe('@MountWhen', function () {
     app = await httpApp({
       configuration: FeaturesConfiguration,
       register: (c) => {
-        c.register(ListedSource).as(ControllerSource);
+        registerListed(c);
         register?.(c);
       },
       resolve: [Intl],
@@ -177,7 +187,7 @@ describe('@MountWhen', function () {
 
   it('refuses a condition that returns no boolean, failing the boot', async () => {
     listed = [SloppyController];
-    app = await httpApp({ configuration: FeaturesConfiguration, register: (c) => c.register(ListedSource).as(ControllerSource), resolve: [Intl] });
+    app = await httpApp({ configuration: FeaturesConfiguration, register: registerListed, resolve: [Intl] });
 
     const err = await app.resolve(Controllers).then(
       () => undefined,
@@ -190,7 +200,7 @@ describe('@MountWhen', function () {
 
   it('fails the boot with the error a condition throws', async () => {
     listed = [ThrowingController];
-    app = await httpApp({ configuration: FeaturesConfiguration, register: (c) => c.register(ListedSource).as(ControllerSource), resolve: [Intl] });
+    app = await httpApp({ configuration: FeaturesConfiguration, register: registerListed, resolve: [Intl] });
 
     const err = await app.resolve(Controllers).then(
       () => undefined,

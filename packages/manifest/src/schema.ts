@@ -442,8 +442,7 @@ export const manifestSchema: Record<string, any> = {
             },
             "path": {
               "type": "string"
-            },
-            "expected": {}
+            }
           },
           "required": [
             "kind",

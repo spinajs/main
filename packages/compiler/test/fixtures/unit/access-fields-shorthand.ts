@@ -1,5 +1,5 @@
 declare function Get(p?: string): MethodDecorator;
-declare function Access(permission: string, options?: object): ClassDecorator & MethodDecorator;
+import { Access } from '@spinajs/authz-http';
 declare class BaseController {}
 
 const fields = 'none';

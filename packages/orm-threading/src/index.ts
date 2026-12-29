@@ -155,6 +155,7 @@ export class OrmMutex extends Mutex {
             }
           }
         } catch (err) {
+          clearInterval(checkInterval);
           reject(err);
         }
       }, this.MutexWaitInterval);

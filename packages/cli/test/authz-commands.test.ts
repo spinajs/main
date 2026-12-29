@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { restore, stub } from 'sinon';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -71,6 +72,7 @@ describe('authz:export and authz:import', function () {
   });
 
   afterEach(async () => {
+    restore();
     await rm(dir, { recursive: true, force: true });
   });
 
@@ -92,7 +94,7 @@ describe('authz:export and authz:import', function () {
     const lossy = join(dir, 'lossy.json');
     await writeFile(lossy, JSON.stringify(ir));
     const cmd = new AuthzExport();
-    Object.defineProperty(cmd, 'Log', { value: { warn: () => undefined, info: () => undefined } });
+    stub(console, 'error');
     let error: unknown;
     try {
       await cmd.execute({ ir: lossy, format: 'openfga', strict: true });
@@ -126,8 +128,7 @@ describe('authz:export and authz:import', function () {
     const model = join(dir, 'conditional.fga');
     await writeFile(model, CONDITIONAL);
     const cmd = new AuthzImport();
-    const warned: string[] = [];
-    Object.defineProperty(cmd, 'Log', { value: { warn: (m: string) => warned.push(m), info: () => undefined } });
+    const printed = stub(console, 'error');
     let error: unknown;
     try {
       await cmd.execute(model, { format: 'openfga', out: join(dir, 'strict.json'), strict: true });
@@ -136,6 +137,6 @@ describe('authz:export and authz:import', function () {
     }
     expect(String(error)).to.contain('authz:import --strict: 2 part(s)');
     expect(await readdir(dir)).to.deep.equal(['conditional.fga']);
-    expect(warned).to.deep.equal(['authz:import: caveat row_open: ReBAC caveats read env.* and principal.* only, not resource.status', 'authz:import: doc#editor: {"type":"user","caveat":"row_open"} needs caveat row_open, which ReBAC cannot hold']);
+    expect(printed.args.flat()).to.deep.equal(['authz:import: caveat row_open: ReBAC caveats read env.* and principal.* only, not resource.status', 'authz:import: doc#editor: {"type":"user","caveat":"row_open"} needs caveat row_open, which ReBAC cannot hold']);
   });
 });
