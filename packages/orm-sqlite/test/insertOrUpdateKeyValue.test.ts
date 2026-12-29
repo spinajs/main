@@ -296,13 +296,16 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
       }
     });
 
-    it('an assigned key 0 without a row updates nothing, as any other key without a row does', async () => {
+    it('an assigned key 0 without a row is inserted after its UPDATE reached none, as any other key without a row is', async () => {
       await run('DELETE FROM iou_assigned');
       const out = await insertOrUpdate(new IouAssigned({ Id: 0, Name: 'new' }));
 
       expect(out.error).to.eq(undefined);
-      expect(out.writes).to.deep.eq([['UPDATE `iou_assigned` SET `Name` = ? WHERE `Id` = ?', ['new', 0]]]);
-      expect(await rowsOf('iou_assigned')).to.deep.eq([]);
+      expect(out.writes).to.deep.eq([
+        ['UPDATE `iou_assigned` SET `Name` = ? WHERE `Id` = ?', ['new', 0]],
+        ['INSERT INTO `iou_assigned` (`Id`,`Name`) VALUES (?,?)', [0, 'new']],
+      ]);
+      expect(await rowsOf('iou_assigned')).to.deep.eq([{ Id: 0, Name: 'new' }]);
     });
   });
 
