@@ -28,13 +28,6 @@ const AUTHZ_ORM = '@spinajs/authz-orm';
 
 const RELATION_DECORATORS: Record<string, ResourceRelation['kind']> = { Parent: 'parent', Owner: 'owner', Self: 'self', Relation: 'relation' };
 
-/** `M as typeof M`, `(M)`, `M satisfies …`, `M!`: the class inside. */
-export function unwrapped(expr: ts.Expression): ts.Expression {
-  let e = expr;
-  while (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e)) e = e.expression;
-  return e;
-}
-
 export function classSymbolOf(expr: ts.Expression, checker: ts.TypeChecker): ts.Symbol | undefined {
   return resolveAlias(checker, checker.getSymbolAtLocation(expr));
 }

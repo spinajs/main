@@ -1,6 +1,7 @@
 import type { CliCommandEntry } from '@spinajs/manifest';
 import { decoratedClasses, type Extractor, type ExtractorContext } from '../context.js';
 import { decoratorsOf, findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
+import { asPlainObject } from '@spinajs/util';
 
 interface CommandMeta {
   nameAndArgs?: string;
@@ -11,24 +12,21 @@ interface CommandMeta {
 // Positional form: (value, required, description); object form: ({ <key>, description }).
 function describedItem(d: DecoratorInfo, ctx: ExtractorContext): { value: string; description?: string } {
   const v = literalValue(d.args[0], ctx);
-  const obj = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
   const value = typeof v === 'string' ? v : '';
-  const description = typeof v === 'string' ? literalValue(d.args[2], ctx) : obj.description;
+  const description = typeof v === 'string' ? literalValue(d.args[2], ctx) : asPlainObject(v)?.description;
   return { value, ...(typeof description === 'string' && description ? { description } : {}) };
 }
 
 function optionOf(d: DecoratorInfo, ctx: ExtractorContext): CliCommandEntry['options'][number] {
   const { value, description } = describedItem(d, ctx);
-  const obj = literalValue(d.args[0], ctx) as { flags?: unknown } | string | undefined;
-  const flags = typeof obj === 'object' && typeof obj.flags === 'string' ? obj.flags : value;
-  return { flags, ...(description ? { description } : {}) };
+  const flags = asPlainObject(literalValue(d.args[0], ctx))?.flags;
+  return { flags: typeof flags === 'string' ? flags : value, ...(description ? { description } : {}) };
 }
 
 function argumentOf(d: DecoratorInfo, ctx: ExtractorContext): CliCommandEntry['arguments'][number] {
   const { value, description } = describedItem(d, ctx);
-  const obj = literalValue(d.args[0], ctx) as { name?: unknown } | string | undefined;
-  const name = typeof obj === 'object' && typeof obj.name === 'string' ? obj.name : value;
-  return { name, ...(description ? { description } : {}) };
+  const name = asPlainObject(literalValue(d.args[0], ctx))?.name;
+  return { name: typeof name === 'string' ? name : value, ...(description ? { description } : {}) };
 }
 
 function commandMeta(d: DecoratorInfo, ctx: ExtractorContext): CommandMeta {
