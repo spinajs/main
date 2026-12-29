@@ -249,7 +249,7 @@ export class PostgresOrmDriver extends SqlDriver {
       const answered = answeredByServer(err);
       destroy = abandoned || !answered;
       if (!answered && !this.isRead(stmt, context)) {
-        throw new WriteOutcomeUnknown({ Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params, err);
+        throw new WriteOutcomeUnknown(this.ErrorContext, stmt, params, err);
       }
       throw err;
     } finally {
@@ -295,16 +295,7 @@ export class PostgresOrmDriver extends SqlDriver {
     } catch (err) {
       if (err instanceof WriteOutcomeUnknown) throw err;
 
-      const mapped = mapPostgresError(
-        err,
-        {
-          Host: this.Options.Host,
-          User: this.Options.User,
-          Name: this.Options.Name,
-        },
-        stmt,
-        params,
-      );
+      const mapped = mapPostgresError(err, this.ErrorContext, stmt, params);
       if (txContext) txContext.failure ??= mapped;
       throw mapped;
     }
@@ -312,7 +303,7 @@ export class PostgresOrmDriver extends SqlDriver {
 
   public async *executeStreamOnDb(stmt: string, params: unknown[], options: { batchSize: number }): AsyncGenerator<unknown> {
     const bound = this.toDriverParams(params);
-    const mapError = (err: unknown) => mapPostgresError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params);
+    const mapError = (err: unknown) => mapPostgresError(err, this.ErrorContext, stmt, params);
     // pg hands its own parsers to a cursor that has none, but only through an internal; the pool's parsers read timestamp as UTC
     const cursor = new Cursor<unknown>(toDriverStatement(stmt, bound), bound, { types: UTC_TYPES });
     const client = await this.Lifecycle.withReconnect(async () => {
