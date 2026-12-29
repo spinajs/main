@@ -61,7 +61,6 @@ abstract class LogTarget<T extends ICommonTargetOptions> extends SyncService {
 | `logger.targets` | `ITargetsOption[]` | `[{ name: 'Console', type: 'ConsoleTarget' }]` | Definitions with unique `name` + `type` pairs | Target instances. Duplicates (same `name` and `type`) are removed. |
 | `logger.rules` | `ILogRule[]` | `[{ name: '*', level: 'trace', target: 'Console' }]` | | Routing rules, evaluated in order. |
 | `logger.filters` | `ILogFilterOptions[]` | `[]` | `{ type, ...options }` | Filters for every entry of a logger; see [Log filters](07-log-filters.md). |
-| `logger.variables` | `Record<string, unknown>` | not set | | Declared in the type; `@spinajs/log` does not read it. Use `addVariable()`. |
 
 ### `ITargetsOption` (one entry of `logger.targets`)
 
