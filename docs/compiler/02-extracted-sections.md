@@ -2,9 +2,10 @@
 
 `spinajs build` turns declarations in the source into sections of the manifest. This page lists what is recognised for each section and what is recorded. The exact shape of each entry is in [Manifest format](../manifest/01-manifest-format.md).
 
-Two rules hold for every section:
+Three rules hold for every section:
 
-- **The declaring package decides, not the name.** `BaseController` counts when it is the one of `@spinajs/http`, also under an import alias. Your own class or decorator of the same name does not.
+- **The declaring package decides for classes and functions.** `BaseController` counts when it is the one of `@spinajs/http`, also under an import alias. Your own class of the same name does not. The same holds for the access guards (`@Access`, `@Policy`, `@SocketAccess`, `@SocketPolicy`): a guard of your own with that name, also one that wraps the framework's or `const Access = FrameworkAccess`, is not read. `@AllowAnonymous`, `@Hidden` and `@Schema` count either way, by package or by the written name, so a wrapper of your own named like them works too.
+- **Do not rename other decorators on import.** Routes, arguments, columns and most other decorators are matched by the name written in the source: `import { Get as Read }` hides the route.
 - **Only what can be read is recorded.** The compiler evaluates literals, enum members, `const` values, `as`, `satisfies`, `!` and `Object.freeze`. A `let`, a call or a computed value is left out, and [CMP001](diagnostics/CMP001.md) says so.
 
 ## Overview
@@ -13,7 +14,7 @@ Two rules hold for every section:
 | --- | --- |
 | `services` | `@Injectable()` classes; `DI.register(X).as(…)`, `.asSelf()`, `.singleInstance()` chains |
 | `values` | `.asValue(…)` and `.asMapValue(…)` on such a chain; `registerConfigurationSchema` calls |
-| `controllers`, `controllerBases` | Classes that extend `BaseController`, their routes and arguments, see [Controllers and routes](#controllers-and-routes) |
+| `controllers`, `controllerBases` | Classes with a route decorator and classes that extend `BaseController`, their routes and arguments, see [Controllers and routes](#controllers-and-routes) |
 | `socketControllers`, `socketControllerBases` | `@SocketController` classes, see [Socket controllers](#socket-controllers) |
 | `socketContracts` | `const X = defineContract<T>()` of `@spinajs/http-socket-common` |
 | `configModules` | `registerConfigurationSchema` with a literal schema that has `$id` and `$configurationModule` |
@@ -46,7 +47,7 @@ A service, value or controller that is registered conditionally carries a `condi
 
 | Registration | `condition` |
 | --- | --- |
-| Behind a `@Config` property or a `config.get(…)` check | `{ kind: 'config', path, expected? }` |
+| Behind a `@Config` property or a `config.get(…)` check | `{ kind: 'config', path }` |
 | Directly in `bootstrap()` of a `Bootstrapper` | none: every boot runs it |
 | Anything the compiler cannot decide: a loop, an arbitrary expression, code after a `return`, a callback, another function | `{ kind: 'dynamic', reason }` and [CMP003](diagnostics/CMP003.md) |
 
@@ -94,12 +95,12 @@ A base in a dependency is read from the dependency's manifest fragment, because 
 An entry records commands, events and `@FromDI()` arguments, with `@SocketPolicy`, `@SocketPolicyGroup`, `@SocketAccess` and `@UseSocketMiddleware` of the class and of each handler.
 
 - `idempotent`, `ordered` and `timeoutMs` of a command are recorded when literal.
-- `@Payload(schema)` records the schema under its own `$id` as `payloadSchema`; the runtime validates with it instead of the derived one.
+- `@Payload(schema)` records the schema as `payloadSchema`, under the name `spinajs/<package>/<Class>.<method>.payload` and not under its own `$id`; the runtime validates with it instead of the derived one.
 - `@SocketAccess` is recorded as the policy group the server mounts, with the scope `class` or `handler`. Its options `allowAnonymous`, `resource` and `unfilteredInput` are in `authz.entryPoints`.
 - An option of `@SocketAccess` that the build cannot read is recorded in its less strict form, so that no rule takes the entry for safer than it is: `allowAnonymous` as open, `unfilteredInput` as skipping the filter, `fields` as `'filter'`. A CMP001 note names it.
 - `@Access` and `@Policy` do nothing on a socket controller, see [AUTHZ013](diagnostics/AUTHZ013.md).
 
-Commands and events are inherited as the runtime merges them: an own command with the same method, or an own event with the same method or name, wins. A command redeclared with `@Command()` alone keeps the guards of the base handler.
+Commands and events are inherited as the runtime merges them: an own command with the same method, or an own event with the same method or name, wins. A command redeclared with `@Command()` alone keeps the guards of the base handler. An abstract class that declares only guards or middlewares counts too, and is in `socketControllerBases`.
 
 Rebuild a package that ships a base controller after you upgrade the compiler. A fragment of an older compiler may lack the class-level `fields` or the event's method, and then a subclass is typed less exactly.
 

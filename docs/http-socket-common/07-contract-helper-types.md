@@ -147,5 +147,5 @@ type In = CommandPayload<NotesContract, 'notes.open'>;
 ## Related
 
 - [Typed contracts](06-typed-contracts.md): how to declare `C`.
-- [`@spinajs/http-socket-client`](../../packages/http-socket-client/README.md): `TypedSocketClient<C>` and `StreamItem<C, N>`, built on these helpers.
-- [`@spinajs/http-socket`](../../packages/http-socket/README.md): the controllers whose handlers these types annotate.
+- [`@spinajs/http-socket-client`](../http-socket-client/07-typed-contracts.md): `TypedSocketClient<C>` and `StreamItem<C, N>`, built on these helpers.
+- [`@spinajs/http-socket`](../http-socket/02-controllers.md): the controllers whose handlers these types annotate.

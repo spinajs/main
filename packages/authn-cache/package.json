@@ -20,8 +20,8 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "clean": "rimraf lib/ && rimraf tsconfig.build.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "pretest": "npm run compile",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\" --exit",
     "lint": "cd ../.. && npm run lint -- packages/authn-cache"
@@ -49,7 +49,8 @@
     "@spinajs/cache": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/log-common": "3.0.23",
-    "@spinajs/principal": "3.0.23"
+    "@spinajs/principal": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
     "@spinajs/authn-keys": "3.0.23",

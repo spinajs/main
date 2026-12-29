@@ -336,22 +336,6 @@ export interface IResolvedInjection {
 }
 
 /**
- * Interface to describe DI resolve strategies. Strategies are used do
- * do some work at object creation eg. initialize objects that inherits from same class
- * specific way but without need for factory function.
- *
- *
- * @see FrameworkModuleSyncService implementation
- */
-// export interface IStrategy {
-//     resolve: (target: any, container: IContainer) => void;
-// }
-
-// export interface IAsyncStrategy {
-//     resolveA: (target: any, container: IContainer) => Promise<void>;
-// }
-
-/**
  * Marks a class whose resolve can give a promise although it is no `AsyncService`, e.g. one with an async
  * dependency such as `@AutoinjectNamedService`. The types cannot see dependencies, so the class declares it:
  * `declare readonly [ResolvesAsync]: true;`. Its resolve is then typed `T | Promise<T>`: a promise while the
@@ -403,7 +387,7 @@ export interface IAutoinjectOptions<T> {
 }
 
 /** `@spinajs/manifest`'s `Lifetime` for classes, plus what a factory or a value registration is. */
-export type ServiceLifetime = 'singleton' | 'new-instance' | 'per-child' | 'per-instance' | 'per-instance-check' | 'factory' | 'value';
+export type ServiceLifetime = 'singleton' | 'new-instance' | 'per-child' | 'per-instance-check' | 'factory' | 'value';
 
 export interface InjectionDescription {
   /** The DI key; for `Array.ofType(T)` or `Array.chainOf(T)` the key of `T`, with `array` set. */

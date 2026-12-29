@@ -88,7 +88,7 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | Type | Members | Meaning |
 | --- | --- | --- |
 | `SourceRef` | `file`, `line`, `col`, `package` | Where the declaration is. `file` is relative to the package root: `src/x.ts` in the package's own source. Turn it into the built file with `manifestFileFor` |
-| `Condition` | `{ kind: 'config', path, expected? }` or `{ kind: 'dynamic', reason }` | The registration does not always run: it depends on a configuration value, or the build could not decide |
+| `Condition` | `{ kind: 'config', path }` or `{ kind: 'dynamic', reason }` | The registration does not always run: it depends on a configuration value, or the build could not decide |
 | `MountedBy` | `'di'` | On a class outside the scanned dirs. The manifest never loads it; it runs only if something registers it ([The app's own classes](05-the-apps-own-classes.md)) |
 | `NotExported` | `false`, in `exported` | The class registers itself on import and its module does not export it |
 | `TypeRef` | `text`, `schema?`, `ref?`, `refProblem?` | A TypeScript type: its name for people, the `$id` of its schema in `schemas`, and the runtime constructor |
@@ -106,7 +106,7 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | --- | --- |
 | `id`, `className` | `<package>:<className>` and the class name |
 | `registeredAs` | DI keys the class is bound to |
-| `lifetime` | `Lifetime`: `singleton`, `new-instance`, `per-child`, `per-instance` or `per-instance-check` |
+| `lifetime` | `Lifetime`: `singleton`, `new-instance`, `per-child` or `per-instance-check` |
 | `async`, `bootstrapper` | The class extends `AsyncService` or `Bootstrapper` |
 | `ctorInjects`, `ctorConcrete?` | Constructor keys by position, and which of them are concrete classes |
 | `propertyInjects` | `PropertyInject[]`: `property`, `token`, `optional`, `array`, and `lazy`, `concrete`, `check` or `tokenRef` when they apply |

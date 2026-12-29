@@ -7,7 +7,7 @@ An `EmailSender` delivers one mail over one connection: SMTP, an HTTP mail API, 
 1. **Registration.** A transport class is decorated `@Injectable(EmailSender)` and `@NewInstance()`. `@Injectable(EmailSender)` adds it to the `EmailSender` registrations; `@NewInstance()` gives every connection its own instance.
 2. **Selection.** `EmailService` declares `@AutoinjectService('email.connections', EmailSender) protected Senders: Map<string, EmailSender>`. When the service is built, the container reads `email.connections` and, for each entry, finds the registered `EmailSender` class whose class **name** equals the entry's `service`.
 3. **Construction.** The container calls the constructor with the whole connection entry as the only argument. The class stores it in `Options`.
-4. **Resolve.** The container awaits the sender's `resolve()`. `EmailSender.resolve()` looks up the filesystem named by `email.templateFs` into `defaultTemplateFs`, and throws `ResolveException` when that filesystem is not registered. An empty `email.templateFs` skips the lookup.
+4. **Resolve.** The container awaits the sender's `resolve()`. `EmailSender.resolve()` resolves `fsService` when `fs.defaultProvider` is set, then looks up the filesystem named by `email.templateFs` into `defaultTemplateFs`, and throws `ResolveException` when that filesystem is not registered. An empty `email.templateFs` skips the lookup, and a failure of `fsService` is then only logged.
 5. **Mapping.** The instances go into a `Map` keyed by `ServiceName`, which returns `Options.name`.
 6. **Use.** `DefaultEmailService.send()` picks `Senders.get(email.connection)` and calls `send(copy)`. See [Sending email](01-sending-email.md#how-it-works).
 
@@ -49,7 +49,7 @@ export default {
 | `Options` | `EmailConnectionOptions` | The connection entry. Set it from the constructor argument. |
 | `ServiceName` | getter | `Options.name`; the map key. Keep it. |
 | `send(email)` | abstract | Deliver the mail. Throw to fail it. |
-| `resolve()` | async | Resolves `defaultTemplateFs`. Call `super.resolve()` when you override it. |
+| `resolve()` | async | Starts the filesystems and resolves `defaultTemplateFs`. Call `super.resolve()` when you override it. |
 | `defaultTemplateFs` | `fs` | Filesystem from `email.templateFs`, for string `template` values; `undefined` when the key is `''`. |
 | `defaultTemplateFsName` | `string` | `email.templateFs`. |
 | `DefaultFileProvider` | `string` | `fs.defaultProvider`; pass it to `attachmentFile()`. |
@@ -72,7 +72,7 @@ A transport receives a copy of the caller's mail. It should:
 
 ### Custom transport: HTTP mail API
 
-Use this when a provider offers an HTTP API instead of SMTP. Its `@OptionsSchema` checks the connection entry before the sender is created, so a bad entry fails at boot; see [Options schemas](../configuration/06-schema-validation.md#options-schemas).
+Use this when a provider offers an HTTP API instead of SMTP. Its `@OptionsSchema` checks the connection entry before the sender is created, so a bad entry fails when `EmailService` is created; see [Options schemas](../configuration/06-schema-validation.md#options-schemas).
 
 ```ts sample
 import { readFile } from 'node:fs/promises';
@@ -95,6 +95,8 @@ interface HttpApiOptions {
   required: ['options'],
   properties: {
     defaults: { type: 'object' },
+    // read by EmailService
+    redirectTo: { type: 'array', items: { type: 'string' } },
     options: {
       type: 'object',
       required: ['endpoint', 'apiKey'],
@@ -181,6 +183,8 @@ import { EmailConnectionOptions, EmailSender, IEmail } from '@spinajs/email';
   type: 'object',
   required: ['options'],
   properties: {
+    // read by EmailService
+    redirectTo: { type: 'array', items: { type: 'string' } },
     options: { type: 'object', required: ['fs'], properties: { fs: { type: 'string', minLength: 1 } } },
   },
 })
@@ -218,13 +222,13 @@ export class OutboxEmailSender extends EmailSender {
 - **`service` is a class name.** A bundler or minifier that renames classes breaks the lookup. Keep class names in production builds.
 - **Every connection is built and resolved when `EmailService` is.** One broken entry fails the whole service, not only its own mails.
 - **`email.templateFs` is checked for every sender**, the black hole included. Register a filesystem under the shipped name `'email-templates'`, set the key to your template filesystem, or set it to `''` when no mail names its template by a plain string. With `''`, such a mail fails in the SMTP transport with `IOFail` (`No filesystem to load email template from...`); a `{ file, fs }` template still works.
-- **Resolve `fsService` before `EmailService`.** Nothing in this package does it, and until then no filesystem is registered: the lookup of `email.templateFs` fails the resolve. See [Boot service and provider lookup](../fs/08-boot-service-and-provider-lookup.md).
+- **The senders start the filesystems themselves**, also in a CLI command or a worker that never resolved `fsService`. One provider in `fs.providers` that cannot start fails them all: for a command, import the package of each one in the file named by `system.cli.imports`. When they fail and `email.templateFs` is set, the sender fails and a command loses its mail. With `email.templateFs: ''` the sender logs a warning and starts: a mail without files is sent or queued, and one with an attachment or a `{ file, fs }` template can fail when it is sent. Only a configuration built by hand, such as one of a test, lacks `fs.defaultProvider`; the senders then start no filesystem. See [Boot service and provider lookup](../fs/08-boot-service-and-provider-lookup.md).
 - **Each entry gets its own instance.** State on a sender (a connection pool, a counter) is per connection; share it through a static or another singleton.
 - **The sender sees the redirected copy** with the local `file` of every attachment set (with `email.attachments.check` on).
 
 ## Best practices
 
-- Describe the connection entry with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas): a typo then fails at boot, not on the first mail. Keep in `resolve()` only what a schema cannot check, such as whether a filesystem is registered, and throw `ResolveException` there.
+- Describe the connection entry with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas): a missing required key then fails when `EmailService` is created, before any mail is sent, and an unknown top-level key is logged as a warning. Keep in `resolve()` only what a schema cannot check, such as whether a filesystem is registered, and throw `ResolveException` there.
 - Call `attachmentFile()` instead of reading `path` yourself, so an attachment the service already read is not read again as another principal.
 - Keep provider secrets (`password`, an API key) in environment variables referenced from the config file.
 

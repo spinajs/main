@@ -1,6 +1,6 @@
 # Outbox table and classes
 
-The [transactional outbox](10-outbox.md) keeps its messages in the `queue_outbox` table and works through three classes: `OutboxWriter` writes a row, `OutboxRelay` publishes it, `OutboxStore` holds every statement on the table. An app that only emits needs none of them. Use this page to write an admin tool for dead rows, to drive the relay in a test or a separate process, or to read the table with SQL.
+The [transactional outbox](10-outbox.md) keeps its messages in the `queue_outbox` table and works through three classes: `OutboxWriter` writes a row, `OutboxRelay` publishes it, `OutboxStore` holds the statements on the table, except those of `deleteOutboxMessages()`. An app that only emits needs none of them. Use this page to write an admin tool for dead rows, to drive the relay in a test or a separate process, or to read the table with SQL.
 
 ## Schema
 
@@ -74,7 +74,6 @@ A singleton that decides whether an emit goes to the table. `DefaultQueueService
 | `Config` | The `queue.outbox` block with every default filled in |
 | `ready()` | Checks the outbox connections and reads database time. Call it when your service starts, so a wrong setup fails there |
 | `enlistOn(message)` | Writes the row when the [rules of `emit()`](10-outbox.md#what-emit-does) say so and returns the `OutboxTarget` (`connection`, `driver`). `undefined` means "publish it yourself". The message needs a `MessageId` |
-| `enlist(message)` | The same, but answers `true` or `false` |
 
 ### `OutboxStore`
 

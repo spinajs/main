@@ -1,5 +1,5 @@
 import { RouteArgs } from './RouteArgs.js';
-import { IRouteParameter, ParameterType, IRouteCall, IRoute } from '../interfaces.js';
+import { IRouteParameter, IRouteCall, IRoute } from '../interfaces.js';
 import * as express from 'express';
 import { Inject, Injectable } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -18,10 +18,6 @@ export class FromCookie extends RouteArgs {
     super();
 
     this._coockieSecret = cfg.get<string>('http.cookie.secret');
-  }
-
-  public get SupportedType(): ParameterType {
-    return ParameterType.FromCookie;
   }
 
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {

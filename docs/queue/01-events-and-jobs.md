@@ -17,9 +17,9 @@ Emitting, from `MyJob.emit(values, options?)` or `MyEvent.emit(values, options?)
 
 Consuming, from `QueueService.consume(MessageClass, callback?, subscriptionId?, durable?)`:
 
-1. `DefaultQueueService.consume()` reads the `@Job` or `@Event` metadata of `MessageClass`. A class with neither throws `InvalidArgument`.
+1. `DefaultQueueService.consume()` reads the `@Job` or `@Event` metadata of `MessageClass`. A class with neither throws `InvalidArgument`. For a job it then awaits `DI.resolve(Orm)`, because the [job row](03-job-tracking.md) needs it: a database that cannot be reached or a pending migration rejects `consume()`. An event needs no database.
 2. A durable subscription (the `durable` argument, or `@Event({ durable: true })`) without `subscriptionId` throws `InvalidArgument`.
-3. On each routed connection it calls `QueueClient.subscribe(MessageClass, handler, subscriptionId, durable)`. An unknown connection throws `ServiceNotFound`.
+3. On each routed connection it calls `QueueClient.subscribe(MessageClass, handler, subscriptionId, durable)`. An unknown connection throws `ConnectionNotFound`, before anything is subscribed.
 4. On delivery, the handler skips any message whose `Name` is not `MessageClass.name`: several message types can share one channel.
 5. It builds the message with `DI.resolve(MessageClass)` and copies the wire message onto it with `hydrate(message)`.
 6. A job runs `execute(progress)` inside the [job tracking](03-job-tracking.md#how-it-works) flow, wrapped by every hook's `aroundHandle()`.
@@ -27,7 +27,7 @@ Consuming, from `QueueService.consume(MessageClass, callback?, subscriptionId?, 
 8. `callback(message)`, when given, runs wrapped by every hook's `aroundHandle()`. For a job it runs after `execute()` succeeded.
 9. Errors from `execute()`, `callback` or a hook propagate to the transport, which retries or dead-letters the message.
 
-`QueueService.stopConsuming(MessageClass)` awaits `QueueClient.unsubscribe(MessageClass)` on every routed connection. An unknown connection throws `ConnectionNotFound`.
+`QueueService.stopConsuming(MessageClass)` awaits `QueueClient.unsubscribe(MessageClass)` on every routed connection. An unknown connection throws `ConnectionNotFound`, before anything is unsubscribed.
 
 ```mermaid
 sequenceDiagram
@@ -58,7 +58,6 @@ sequenceDiagram
 | `QueueMessageType` | enum | `Job = 'JOB'`, `Event = 'EVENT'` |
 | `isJob(message)` | function | `true` when `message.Type` is `QueueMessageType.Job` |
 | `ev(message)` | function | Resolves `QueueService` and emits a plain message or a message instance. Returns the `JobId` for jobs |
-| `_ev(message)` | function | Returns `() => ev(message)`, for function pipelines. Nothing is emitted until the thunk is called |
 | `JobProgressCallback` | type | `(percent: number, meta?: IJobProgressMeta) => Promise<void>` |
 | `IJobProgressMeta` | interface | `phase?: string`, `message?: string` |
 | `IJobFailureContext` | interface | `attempt`, `maxAttempts`, `isFinal`, `jobId`, passed to `onFailed()` |
@@ -172,7 +171,7 @@ export async function chargeAtPeriodEnd(customerId: number, amount: number) {
 - **`emit()` is not atomic across connections.** A message routed to several connections is sent one connection at a time; a failure leaves the earlier connections with the message.
 - **`consume()` without a callback succeeds for an event**, but every delivery then throws `InvalidArgument`.
 - **A job's `callback` runs after `execute()`**, outside the tracking flow. When it throws, the job row already says `success`, so the retried copy is skipped as finished and the callback does not run again. The copy of a repeating job is not skipped: it runs `execute()` again. Put work that must succeed into `execute()`.
-- **The static `emit()` takes `options: IMessageOptions`, whose fields are all required.** Put single options such as `ScheduleDelay` into `values` instead.
+- **`options` of the static `emit()` win over `values`.** Every field of `IMessageOptions` is optional, but a field written out as `undefined` still counts: `SendInvoice.emit(values, { Persistent: undefined })` removes the job's default of `true`.
 - **`QueueMessage`'s constructor sets `Name` after `hydrate(data)`**, so `new MyEvent({ Name })` keeps the class name. A `CreatedAt` in `data` is kept; without one it is now.
 
 ## Best practices
@@ -183,16 +182,6 @@ export async function chargeAtPeriodEnd(customerId: number, amount: number) {
 - Use `RetryCount` on the job, not a retry loop inside `execute()`: each failed run is recorded and the transport applies its backoff.
 - Use `onFailed()` with `ctx.isFinal` for alerts, so you get one alert per job, not one per attempt.
 - Report progress with `phase` and `message`; they are always persisted, while bare percentages are throttled.
-
-## Patterns and antipatterns
-
-```ts
-// Don't: options must be a full IMessageOptions, so this does not compile without a cast
-await SendReminder.emit({ UserId: 7 }, { ScheduleDelay: 60_000 });
-
-// Do: message options are message fields
-await SendReminder.emit({ UserId: 7, ScheduleDelay: 60_000 });
-```
 
 ## Examples
 
@@ -224,10 +213,10 @@ export async function stopBillingListener() {
 }
 ```
 
-### Send a reminder in one hour, in a function pipeline
+### Send a reminder in one hour
 
 ```ts sample
-import { Job, QueueJob, _ev, ev } from '@spinajs/queue';
+import { Job, QueueJob, ev } from '@spinajs/queue';
 
 const ONE_HOUR = 60 * 60 * 1000;
 
@@ -247,11 +236,6 @@ export async function scheduleReminder(cartId: string) {
 
 export async function scheduleReminderFromInstance(cartId: string) {
   return ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR }));
-}
-
-// a thunk for a pipeline: nothing is emitted until it is called
-export function reminderStep(cartId: string): () => Promise<string | undefined> {
-  return _ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR }));
 }
 ```
 

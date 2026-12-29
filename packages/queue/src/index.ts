@@ -1,12 +1,13 @@
-import { InvalidArgument, ConnectionNotFound, InvalidOperation, toError, isCrash } from '@spinajs/exceptions';
+import { InvalidArgument, ConnectionNotFound, InvalidOperation, errorMessage, toError, isCrash } from '@spinajs/exceptions';
 import { truncate } from '@spinajs/util';
-import { Autoinject, Constructor, DI, Injectable, ServiceNotFound } from '@spinajs/di';
+import { Autoinject, Constructor, DI, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { QueueClient, QueueJob, QueueEvent, IQueueMessage, IJobProgressMeta, QueueMessage, QueueService, JobRetentionService, isJob, PublishDirectOptions } from './interfaces.js';
 import { JobModel, JOB_TERMINAL_STATUSES } from './models/JobModel.js';
 import { v4 as uuidv4 } from 'uuid';
 import { AutoinjectService, registerConfigurationSchema } from '@spinajs/configuration';
 import { FaultInjector } from '@spinajs/durable';
+import { Orm } from '@spinajs/orm';
 import type * as Idempotency from '@spinajs/idempotency';
 import { DateTime } from 'luxon';
 import { runAroundHandle, runBeforeEmit, tracked } from './hook-runner.js';
@@ -36,7 +37,6 @@ export * from './models/JobModel.js';
 export * from './services/JobRetentionService.js';
 export * from './migrations/index.js';
 export * from './helpers.js';
-export * from './fp.js';
 
 /** Lengths of the queue_jobs text columns, so a long value cannot fail the row write on a strict-mode DB. */
 const LAST_ERROR_MAX_LENGTH = 1024;
@@ -140,23 +140,18 @@ export class DefaultQueueService extends QueueService {
     }
   }
 
-  protected connectionsFor(event: IQueueMessage): Array<[string, QueueClient]> {
+  protected connectionsFor(event: IQueueMessage | Constructor<QueueMessage>): Array<[string, QueueClient]> {
     return this.getConnectionsForMessage(event).map((name): [string, QueueClient] => {
       const connection = this.Connections.get(name);
       if (!connection) {
-        throw new ConnectionNotFound(`Queue connection ${name} not found. Please check your configuration before emitting events to this connection.`);
+        throw new ConnectionNotFound(`Queue connection ${name} not found. Please check queue.connections and queue.routing.`);
       }
       return [name, connection];
     });
   }
 
   public async stopConsuming(event: Constructor<QueueMessage>) {
-    for (const c of this.getConnectionsForMessage(event)) {
-      const connection = this.Connections.get(c);
-      if (!connection) {
-        throw new ConnectionNotFound(`Queue connection ${c} not found. Please check your configuration before unsubscribing from this connection.`);
-      }
-
+    for (const [, connection] of this.connectionsFor(event)) {
       await connection.unsubscribe(event);
     }
   }
@@ -185,22 +180,22 @@ export class DefaultQueueService extends QueueService {
       throw new InvalidArgument(`Type ${event.name} is not defined as Job or Event type. Use proper decorator to configure queue events`);
     }
 
+    // JobModel has no query methods before the Orm resolves; events need no database
+    if (event.prototype instanceof QueueJob) {
+      await DI.resolve(Orm);
+    }
+
     const { durable: eDurable } = options;
-    const connections = this.getConnectionsForMessage(event);
 
     if ((eDurable || durable) && !subscriptionId) {
       throw new InvalidArgument('subscriptionId should be set when using durable events');
     }
 
-    const dedupSubscription = await this.dedupSubscriptionOf(event, connections, subscriptionId);
+    const connections = this.connectionsFor(event);
+    const names = connections.map(([name]) => name);
+    const dedupSubscription = await this.dedupSubscriptionOf(event, names, subscriptionId);
 
-    for (let c of connections) {
-      const conn = this.Connections.get(c);
-
-      if (!conn) {
-        throw new ServiceNotFound(`Queue connection ${c} not found. Please check your configuration before consuming events from this connection.`);
-      }
-
+    for (const [c, conn] of connections) {
       await conn.subscribe(
         event,
         (e) =>
@@ -318,7 +313,7 @@ export class DefaultQueueService extends QueueService {
                       if (jModel.Status === 'dead') {
                         jModel.FinishedAt = DateTime.now();
                       }
-                      jModel.LastError = truncate(err instanceof Error ? err.message : String(err), LAST_ERROR_MAX_LENGTH, '');
+                      jModel.LastError = truncate(errorMessage(err), LAST_ERROR_MAX_LENGTH, '');
 
                       await tracked(() => jModel.update());
 

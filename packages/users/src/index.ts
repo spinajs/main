@@ -1,13 +1,8 @@
 import { Injectable, Bootstrapper, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { registerConfigurationSchema } from '@spinajs/configuration';
 import { EmailPasswordMailer } from '@spinajs/email';
 import { IdentityRegistrar } from '@spinajs/authn/contracts';
 import { AuthnMailDispatcher, PasswordMailer } from '@spinajs/authn-local';
-
-import { USERS_ACCESS_CONFIGURATION_SCHEMA } from './authn/access-schema.js';
-import { USERS_CONFIGURATION_SCHEMA } from './schemas/users.configuration.js';
-import { USERS_EMAIL_DOMAINS_CONFIGURATION_SCHEMA } from './email-domains/schema.js';
 
 import { User, USER_SECURITY_METADATA_KEYS } from './models/User.js';
 import { UserMetadataBase } from './models/UserMetadata.js';
@@ -49,10 +44,6 @@ export * from './schemas/users.configuration.js';
 @Injectable(Bootstrapper)
 export class RbacBootstrapper extends Bootstrapper {
   public bootstrap(): void {
-    registerConfigurationSchema(USERS_ACCESS_CONFIGURATION_SCHEMA);
-    registerConfigurationSchema(USERS_CONFIGURATION_SCHEMA);
-    registerConfigurationSchema(USERS_EMAIL_DOMAINS_CONFIGURATION_SCHEMA);
-
     /**
      * Credential-bearing metadata never leaves the server in a dehydrated user.
      * Seeded here rather than as the field initialiser so an application can

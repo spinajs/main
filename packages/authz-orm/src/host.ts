@@ -4,6 +4,9 @@ import { Configuration, cfg } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
+// The spinajs command loads the command files without the package root: the schema holds the default of authz.orm.domain.
+import './schema.js';
+
 type AuditRecord = Parameters<DecisionAudit['record']>[0];
 
 /** `authz.orm.domain`: the domain whose service plans lists and whose stores a delete cleans. */

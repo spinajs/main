@@ -80,14 +80,11 @@ A map holding at most `max` entries (an integer `>= 1`). A new key set when full
 
 ## `ListenerSet<T>`
 
-`add(fn)` subscribes and returns the unsubscribe function; adding one function twice makes two subscriptions. `emit(value)` calls the listeners present when it started, in the order they were added, without awaiting them. A listener's throw or rejected promise goes to the `onError` passed to the constructor (default `console.error`) and never stops the others. `size` counts the subscriptions and `clear()` drops them all.
+`add(fn)` subscribes and returns the unsubscribe function; adding one function twice makes two subscriptions. `emit(value)` calls the listeners present when it started, in the order they were added, without awaiting them. A listener's throw or rejected promise goes to the `onError(err, value)` passed to the constructor (default `console.error`) and never stops the others. `onError` itself must not throw. `size` counts the subscriptions and `clear()` drops them all.
 
 ## Graphs
 
-Both functions take a function that lists a node's out-edges and an optional `targetOf(edge)`; without it, edges are the nodes they lead to.
-
-- `findCycle(nodes, edgesOf, targetOf?)` returns the first cycle a depth-first search from each of `nodes` meets, as a `GraphCycle` `{ nodes, edges }`: `nodes` ends where it starts and `edges[i]` leads from `nodes[i]` to `nodes[i + 1]`. It answers `undefined` for an acyclic graph. The search is iterative, so a deep graph cannot overflow the stack.
-- `reachable(start, edgesOf, targetOf?)` returns `start` and every node reachable from it, in breadth-first order.
+`findCycle(nodes, edgesOf, targetOf?)` takes a function that lists a node's out-edges and an optional `targetOf(edge)`; without it, edges are the nodes they lead to. It returns the first cycle a depth-first search from each of `nodes` meets, as a `GraphCycle` `{ nodes, edges }`: `nodes` ends where it starts and `edges[i]` leads from `nodes[i]` to `nodes[i + 1]`. It answers `undefined` for an acyclic graph. The search is iterative, so a deep graph cannot overflow the stack.
 
 ```ts
 const cycle = findCycle(roles.keys(), (r) => edges.get(r)!, (e) => e.to);
@@ -99,4 +96,4 @@ if (cycle) throw new Error(`role cycle: ${cycle.nodes.join(' -> ')}`);
 - [Cache and de-duplicate slow async lookups](recipes/05-cache-slow-lookups.md): `LruTtlCache`, `singleFlight` and `RefreshingCache` in one service.
 - [Strings, functions and type guards](13-strings-functions-and-type-guards.md#functions): `once` and `memoize`, the versions for sync functions.
 - [Process helpers](06-process-helpers.md#waiting): `withTimeout`, which rejects when the time is up.
-- [Async combinators](04-async-combinators.md): compose async steps into one flow.
+- [Limited concurrency](04-async-combinators.md): map an array with at most n calls running.

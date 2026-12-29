@@ -82,7 +82,7 @@ It does not create databases or the directory a database file lives in, run sche
 | Identifier quoting | `` `backticks` `` |
 | `RETURNING` | Supported on inserts and upserts |
 | Keys of a batch insert | Every key, from the `RETURNING` rows |
-| Upsert | `ON CONFLICT(...) DO UPDATE SET c = excluded.c`, one or more rows |
+| Upsert | `ON CONFLICT (...) DO UPDATE SET c = EXCLUDED.c`, one or more rows |
 | Insert or ignore | `INSERT OR IGNORE`, one or more rows |
 | Isolation levels | `SERIALIZABLE` only |
 | Retries | `SQLITE_BUSY` only, without reopening the database, never inside a transaction |

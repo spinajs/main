@@ -13,11 +13,10 @@ Loading `@spinajs/telemetry` registers its services, and two bootstrappers wire 
    - `schema.ts` calls `registerConfigurationSchemaAtImport(TELEMETRY_CONFIGURATION_SCHEMA)`.
 2. `@spinajs/configuration` merges the package config file (`lib/config/telemetry.js`). It adds `system.dirs.controllers`, the `telemetry.*` defaults, the permission `telemetry:read`, and the RBAC role `telemetry`.
 3. The app runs every `Bootstrapper`. `TelemetryBootstrapper.bootstrap()`:
-   1. registers `TELEMETRY_CONFIGURATION_SCHEMA` again with `registerConfigurationSchema()`;
-   2. resolves `Configuration` and the `Metrics` singleton;
-   3. calls `metrics.collectDefault()` unless `telemetry.collectDefaultMetrics` is `false`;
-   4. resolves `DI.resolve(Array.ofType(PerfSink))` and publishes each sink under its own class name with `DI.register(sink).asValue(sink.constructor.name, true)`;
-   5. calls `Perf.refreshSinks()`, so the next measurement reaches the new sinks.
+   1. resolves `Configuration` and the `Metrics` singleton;
+   2. calls `metrics.collectDefault()` unless `telemetry.collectDefaultMetrics` is `false`;
+   3. resolves `DI.resolve(Array.ofType(PerfSink))` and publishes each sink under its own class name with `DI.register(sink).asValue(sink.constructor.name, true)`;
+   4. calls `Perf.refreshSinks()`, so the next measurement reaches the new sinks.
 4. `TelemetryServiceTokenBootstrapper.bootstrap()` resolves `Configuration` and calls `bridgeTelemetryToken(cfg, log)`; see [Scrape token](12-scrape-token.md).
 5. `@spinajs/http` scans the controller directories and mounts `MetricsController` and `TelemetryController`. Each controller module imports the policies and the schema itself, so the routes register even when the barrel was never imported.
 
@@ -103,7 +102,7 @@ export default {
 | --- | --- | --- | --- | --- |
 | Telemetry bootstrapper | `Bootstrapper` list (`Array.ofType(Bootstrapper)`), registered by `@Injectable(Bootstrapper)` at import | `TelemetryBootstrapper` | none | Remove with `DI.unregister(TelemetryBootstrapper)` before the app resolves the list; register your own `@Injectable(Bootstrapper)` subclass to run extra steps after `super.bootstrap()` |
 | Token bridge bootstrapper | `Bootstrapper` list | `TelemetryServiceTokenBootstrapper` | an explicit `telemetry` entry in `authz.http.services` | See [Scrape token](12-scrape-token.md) |
-| Configuration schema | `registerConfigurationSchemaAtImport()` at import, `registerConfigurationSchema()` at bootstrap | `TELEMETRY_CONFIGURATION_SCHEMA` | none | Register a schema of your own for your keys; do not reuse its `$id` |
+| Configuration schema | `registerConfigurationSchemaAtImport()` at import | `TELEMETRY_CONFIGURATION_SCHEMA` | none | Register a schema of your own for your keys; do not reuse its `$id` |
 
 ### Bootstrapper: publish build information at startup
 

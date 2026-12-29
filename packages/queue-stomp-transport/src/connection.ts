@@ -1,12 +1,11 @@
 import { UnexpectedServerError, InvalidArgument, isCrash } from '@spinajs/exceptions';
-import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueJob, QueueMessage, QueueMessageType, UnparseableMessageError, decideDelivery, isJob, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
+import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueJob, QueueMessage, QueueMessageType, decideDelivery, isJob, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
 import { randomUUID } from 'crypto';
-import { DateTime } from 'luxon';
 
 import { MESSAGING_OPTIONS_SCHEMA } from './options.js';
 import { StompConnection } from './stomp-connection.js';
@@ -208,13 +207,11 @@ export class StompQueueClient extends StompConnection {
     const channels = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
     this.assertSubscribable(channelOrMessage, channels, subscriptionId);
 
-    channels.forEach((c) => {
-      const key = this.subscriptionKey(c, subscriptionId);
-      const existing = this.Subscriptions.get(key);
-
-      const registered = existing?.handlers.get(channelOrMessage);
+    // every channel is checked before any is registered, so a refused class leaves no handler behind
+    for (const c of channels) {
+      const registered = this.Subscriptions.get(this.subscriptionKey(c, subscriptionId))?.handlers.get(channelOrMessage);
       if (registered === callback) {
-        return;
+        continue;
       }
       if (registered) {
         throw new InvalidArgument(
@@ -226,6 +223,15 @@ export class StompQueueClient extends StompConnection {
       if (durable && !subscriptionId) {
         throw new InvalidArgument(`subscriptionId cannot be empty if using durable subscriptions`);
       }
+    }
+
+    channels.forEach((c) => {
+      const key = this.subscriptionKey(c, subscriptionId);
+      const existing = this.Subscriptions.get(key);
+
+      if (existing?.handlers.has(channelOrMessage)) {
+        return;
+      }
 
       if (existing) {
         existing.handlers.set(channelOrMessage, callback);
@@ -236,7 +242,12 @@ export class StompQueueClient extends StompConnection {
       const handlers: ISubscriptionDescriptor['handlers'] = new Map([[channelOrMessage, callback]]);
       const desc: ISubscriptionDescriptor = {
         channel: c,
-        callback: (e) => Promise.all([...handlers.values()].map((h) => h(e))).then(() => undefined),
+        // in turn: the first failure settles the message, which must not happen while another handler still works on it
+        callback: async (e) => {
+          for (const h of [...handlers.values()]) {
+            await h(e);
+          }
+        },
         handlers,
         subscriptionId,
         durable,
@@ -277,19 +288,13 @@ export class StompQueueClient extends StompConnection {
         let qMessage: IQueueMessage;
 
         try {
-          qMessage = JSON.parse(message.body);
+          // STOMP's own `message-id` is the broker's id, so the MessageId travels in `x-spinajs-message-id`
+          qMessage = parseQueueMessage(message.body, message.headers);
         } catch (err) {
           this.Log.error({ error: err, channel: desc.channel }, 'Cannot parse message body on channel ${channel}');
           this.handleUnparseableMessage(message, desc, err);
           return;
         }
-
-        // luxon DateTime serializes to an ISO string over the wire - rehydrate it
-        if (typeof (qMessage.CreatedAt as unknown) === 'string') {
-          qMessage.CreatedAt = DateTime.fromISO(qMessage.CreatedAt as unknown as string);
-        }
-
-        this.fromFrame(qMessage, message);
 
         // two-argument then: a failed settle must not be treated as a failed handler
         // eslint-disable-next-line promise/catch-or-return -- both handlers settle the message and log their own errors, there is nothing left to catch
@@ -302,17 +307,6 @@ export class StompQueueClient extends StompConnection {
     );
 
     this.Log.success({ channel: desc.channel, durable: !!desc.durable }, 'Channel ${channel}, durable: ${durable} subscribed and ready to receive messages !');
-  }
-
-  /**
-   * STOMP's own `message-id` is the broker's id, so the MessageId travels in `x-spinajs-message-id`. The body wins for
-   * MessageId; the frame's standard headers win over the body's, since retries and dead letters rewrite them.
-   */
-  protected fromFrame(qMessage: IQueueMessage, message: Stomp.IMessage): void {
-    const messageId = qMessage.MessageId ?? message.headers?.[QueueHeaders.MessageId];
-    const standard = readQueueHeaders(message.headers);
-    if (messageId !== undefined) qMessage.MessageId = messageId;
-    if (qMessage.Headers || Object.keys(standard).length > 0) qMessage.Headers = { ...qMessage.Headers, ...standard };
   }
 
   /** A crash stands for a dead consumer: nothing is settled, and the broker redelivers when the connection drops. */
@@ -379,11 +373,11 @@ export class StompQueueClient extends StompConnection {
       });
   }
 
-  /** A body that is not JSON has no type and no route: it goes to the connection's dead-letter channel. */
+  /** A body that is not a JSON object has no type and no route: it goes to the connection's dead-letter channel. */
   protected handleUnparseableMessage(message: Stomp.IMessage, desc: ISubscriptionDescriptor, err: unknown) {
     const stand = unparseableMessage();
     const frameId = message.headers?.[QueueHeaders.MessageId];
-    const decision = decideDelivery(frameId ? { ...stand, MessageId: frameId } : stand, 0, new UnparseableMessageError(err), resolveDeliveryPolicy(this, stand));
+    const decision = decideDelivery(frameId ? { ...stand, MessageId: frameId } : stand, 0, err, resolveDeliveryPolicy(this, stand));
     this.executeDecision(message, stand, desc, decision);
   }
 

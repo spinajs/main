@@ -1,5 +1,6 @@
 import "mocha";
 import { expect } from "chai";
+import * as sinon from "sinon";
 import { DI } from "@spinajs/di";
 import { Configuration, FrameworkConfiguration } from "@spinajs/configuration";
 import { FsBootstrapper, fsService } from "@spinajs/fs";
@@ -75,5 +76,20 @@ describe("file target init", function () {
     await Log.flushAll();
 
     expect(readRoot()).to.contain("before fs");
+  });
+
+  it("dispose reports how many lines it could not write", async () => {
+    await bootFs();
+    const log = DI.resolve(Log, ["init-lost"]);
+    await Log.flushAll();
+    log.info("last line");
+    const target = DI.get(FileTarget)!;
+    const append = sinon.stub(target["Fs"], "append").rejects(new Error("disk is gone"));
+    const error = sinon.spy(DI.resolve(Log, ["LogFileTarget"]), "error");
+
+    await target.dispose();
+    append.restore();
+
+    expect(error.args.at(-1)?.[0]).to.deep.eq({ target: "Root", lines: 1 });
   });
 });

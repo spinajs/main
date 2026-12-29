@@ -1,6 +1,6 @@
 # Reading the trail
 
-`audit().trail(name?)` returns the `AuditTrail` of one trail (`default` without a name). Reads go to the reader of the trail's store.
+`audit().trail(name?)` returns the `AuditTrail` of one trail (`default` without a name). Reads go to the reader of the trail's store. The readers of `@spinajs/audit-orm` start the ORM when nothing has started it, so a read also works in a command or a script. The start fails while a migration is pending.
 
 | Method | Returns |
 | --- | --- |
@@ -48,7 +48,7 @@ A read returns `StoredAuditEvent`s: the `AuditEvent` plus `seq`, its position in
 
 A transactional event is written on the connection of the audited write, a confirmed or deferred one on the trail's `connection` (or the `connection` the write named). One trail can therefore have a table on several connections, each with its own `seq`. A read covers one of them: `query.source`, else the trail's connection. Pass `source` to read the events written transactionally on another connection; `seq` and `afterSeq` are positions on that connection only.
 
-`sinceEach(seq, query?)` reads all of them: it walks the trail's own connection, then every other connection that holds the trail's table, page by page (with `query.source`, that connection only) (`AuditReader.listEach`, as `aboutEach` and `forget` do). Each page is `{ connection, events }`, `connection` undefined for the trail's own. Events come oldest first on each connection (`query.order` is ignored); connections are not merged by time. A position belongs to one connection, so a `seq` or `afterSeq` above 0 is refused with `AuditConfigError` unless `query.source` names the connection to resume. A connection whose catalog cannot be read fails the walk instead of being left out.
+`sinceEach(seq, query?)` reads all of them: it walks the trail's own connection, then every other connection that holds the trail's table, page by page (with `query.source`, that connection only) (`AuditReader.listEach`, as `aboutEach` and `forget` do). Each page is `{ connection, events }`, `connection` undefined for the trail's own. Events come oldest first on each connection (`query.order` is ignored); connections are not merged by time. A position belongs to one connection, so a `seq` or `afterSeq` above 0 is refused with `AuditConfigError` unless `query.source` names the connection to resume. A connection whose catalog cannot be read fails the walk instead of being left out. A trail whose table is on no connection is refused with `AuditConfigError`.
 
 ```ts sample
 import { audit } from '@spinajs/audit';

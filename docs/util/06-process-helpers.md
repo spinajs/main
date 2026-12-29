@@ -1,6 +1,6 @@
 # Process helpers
 
-Process-level helpers: promise-based waiting, graceful shutdown handlers, typed readers for environment variables, and paths of package files.
+Process-level helpers: promise-based waiting, graceful shutdown handlers, typed readers for environment variables, paths of package files, and optional packages.
 
 ## How it works
 
@@ -9,8 +9,7 @@ Process-level helpers: promise-based waiting, graceful shutdown handlers, typed 
 | Function | Behaviour |
 | --- | --- |
 | `sleep(ts)` | Resolves after `ts`, any [`TimeSpanLike`](05-timespan.md). A negative or empty span resolves on the next timer tick |
-| `nextTick()` | Resolves on the next event loop turn (`setImmediate`, or `setTimeout(0)` where it is missing). Use it to break up long synchronous loops |
-| `withTimeout(promise, ts, error?)` | Settles like `promise`, or rejects with `error` (default `Error('Operation timed out after <ms>ms')`) when `ts` passes first. The operation keeps running |
+| `withTimeout(promise, ts, error?)` | Settles like `promise`, or rejects with `error` (default `Error('Operation timed out after <ms>ms')`) when `ts` passes first. `error` can be a function, called only then. The operation keeps running |
 
 ### Graceful shutdown
 
@@ -38,8 +37,18 @@ Process-level helpers: promise-based waiting, graceful shutdown handlers, typed 
 | `packageLibDirs(pkg, path)` | The two places `path` under the compiled `lib/` of `@spinajs/<pkg>` is looked for: in `node_modules` of the workspace root (`WORKSPACE_ROOT_PATH`, else the working directory), then in the one of its parent folder, for a process started from an app or build folder. Absolute, normalised |
 | `packageLibDir(pkg, path)` | The first of them |
 | `filePathOfUrl(url, windows?)` | The path of a `file:` URL in forward slashes, percent-decoded: `file:///C:/my%20app/x.js` gives `C:/my app/x.js`. `windows` picks whose path rules apply, default those of the running platform. A URL with another scheme throws `TypeError`; so does one with a host under POSIX rules |
+| `captureSourceFile(skip)` | The file of the nearest caller whose stack frame holds none of the texts in `skip`; frames of `tslib`, `reflect-metadata` and node are always skipped. A decorator passes the names of its own files and gets the file it is used in. `undefined` when no frame is left. In an ES module the path has forward slashes, except on Windows with `--enable-source-maps` |
 
 A package uses the first two to list its migration, model, command or schema folders in its `config/` file. Use `filePathOfUrl(import.meta.url)` where a path is compared with the result of a glob scan, which has forward slashes on Windows too.
+
+### Optional packages
+
+`importIfInstalled(specifier, load)` answers what `load()` imports, or `undefined` when the package `specifier` itself is not installed. A package that is installed but does not load, for example because one of its own dependencies is missing, rejects with the original error.
+
+```ts
+const sharp = await importIfInstalled('sharp', () => import('sharp'));
+if (sharp === undefined) throw new InvalidOperation('install sharp to resize images');
+```
 
 ## Services and extension points
 
@@ -119,13 +128,14 @@ console.log(config);
 ### Keep the event loop responsive during a long loop
 
 ```ts sample
-import { nextTick, withTimeout } from '@spinajs/util';
+import { setImmediate } from 'node:timers/promises';
+import { withTimeout } from '@spinajs/util';
 
 async function checksum(rows: string[]): Promise<number> {
   let sum = 0;
   for (let i = 0; i < rows.length; i++) {
     for (const ch of rows[i]) sum = (sum * 31 + ch.charCodeAt(0)) >>> 0;
-    if (i % 1000 === 0) await nextTick();
+    if (i % 1000 === 0) await setImmediate();
   }
   return sum;
 }

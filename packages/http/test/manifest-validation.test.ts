@@ -14,13 +14,10 @@ import { testManifest } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { dir, httpApp, req } from './common.js';
-import * as httpExports from '../src/index.js';
 import { BaseController, ControllerSource, Controllers, FilesystemControllerSource, HttpServer } from '../src/index.js';
 import { ManifestValidationController } from './manifest-validation/src/controllers.js';
 
 const FIXTURE = dir('manifest-validation');
-// Where it exists, it lists the fixture through the manifest next to the controller registered below.
-const ManifestControllerSource = (httpExports as Record<string, unknown>).ManifestControllerSource as typeof FilesystemControllerSource | undefined;
 const MANIFEST_DIR = mkdtempSync(join(tmpdir(), 'manifest-validation-'));
 
 async function fixtureManifest(): Promise<Manifest> {
@@ -43,7 +40,6 @@ async function boot(manifest?: Manifest, mode: ManifestMode = 'prefer'): Promise
       register: (c) => {
         // Discovery is not under test: the manifest lists src/controllers.ts, which reflection would import as a .js file.
         c.unregister(ControllerSource, FilesystemControllerSource);
-        if (ManifestControllerSource) c.unregister(ControllerSource, ManifestControllerSource);
         c.register(ManifestValidationController).as(BaseController);
       },
       resolve: [Intl, Controllers],
@@ -148,6 +144,14 @@ describe('request validation from the manifest', function () {
     it('validates an intersection of closed objects as one object', async () => {
       expect((await post('both', { name: 'a', count: 1 })).status).to.eq(200);
       expect((await post('both', { name: 'a' })).status).to.eq(400);
+    });
+
+    it('accepts any string for a type that lists known names and allows others', async () => {
+      const other = await post('principal', { type: 'device', id: '1' });
+      expect(other.status, other.text).to.eq(200);
+      expect(other.body).to.deep.equal({ type: 'device' });
+      expect((await post('principal', { type: 'user', id: '1' })).status).to.eq(200);
+      expect((await post('principal', { type: 1, id: '1' })).status).to.eq(400);
     });
 
     it('does not reject what a partial explicit schema of a nested class lets through', async () => {

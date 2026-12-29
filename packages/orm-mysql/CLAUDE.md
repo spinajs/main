@@ -26,8 +26,9 @@ From this directory, no server needed: `npx mocha test/errors.test.ts --grep "ER
   destroys the connection when either step is not confirmed.
 - **After a deadlock the whole transaction is gone.** `noteServerRollback()` sets `rolledBackBy`; every statement,
   savepoint and commit must ask `refusedByServer()` first, or later statements run in a new implicit transaction.
-- **`isRetryableError()` stays false inside a transaction.** Outside, a write that was sent and got no answer is a
-  `WriteOutcomeUnknown` and is refused too; a new retryable code must mean that the statement was not executed.
+- **`isRetryableError()` stays false inside a transaction**, and for a `WriteOutcomeUnknown`: a write that was sent and
+  got no answer. `OrmDriver` checks both, so add a code in `isTransportError()`; it must mean that the statement was not
+  executed.
 - **`insertedKeys()` returns `undefined` unless the OK packet proves the keys.** A batch needs one plain `INSERT` and a
   known `auto_increment_increment`, tracked per connection. `FOUND_ROWS`, the `mysql2` default, stays on: affected rows
   count matched rows, also unchanged ones.

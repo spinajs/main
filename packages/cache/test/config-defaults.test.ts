@@ -1,6 +1,5 @@
 import { expect } from 'chai';
 import 'mocha';
-import { DI } from '@spinajs/di';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
 import shipped from '../src/config/cache.js';
 import { CACHE_CONFIGURATION_SCHEMA } from '../src/index.js';
@@ -31,27 +30,12 @@ describe('cache config defaults', () => {
     expect(await configurationViolations({ schemas: [CACHE_CONFIGURATION_SCHEMA], config: { cache: { caches: { a: { consistency: 'loose' } }, breaker: { failures: 0 } } } })).to.have.members(['cache.caches.a.consistency', 'cache.breaker.failures']);
   });
 
-  it('fills the defaults through CacheConfigBootstrapper once the schema registered at import is gone', async () => {
-    const schemas = (): object[] => DI.get(Array.ofType<object>('__configurationSchema__')) ?? [];
-    const saved = [...schemas()];
-    // What a test that uncaches the schemas leaves: only a Bootstrapper registers the schema again.
-    DI.uncache('__configurationSchema__');
+  it('fills the defaults from the registration made at import', async () => {
+    const app = await createTestApp({ config: {}, bootstrap: false });
     try {
-      const bare = await createTestApp({ config: {}, bootstrap: false });
-      try {
-        expect(bare.config.get(['cache'])).to.eq(undefined);
-      } finally {
-        await bare.dispose();
-      }
-      const app = await createTestApp({ config: {} });
-      try {
-        expect(app.config.get(['cache'])).to.deep.eq(shipped.cache);
-      } finally {
-        await app.dispose();
-      }
+      expect(app.config.get(['cache'])).to.deep.eq(shipped.cache);
     } finally {
-      DI.uncache('__configurationSchema__');
-      for (const schema of saved) DI.register(schema).asValue('__configurationSchema__');
+      await app.dispose();
     }
   });
 });

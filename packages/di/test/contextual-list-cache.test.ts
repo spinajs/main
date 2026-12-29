@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AsyncService, Container, NewInstance, PerChildInstance, PerInstance, PerInstanceCheck } from '../src/index.js';
+import { AsyncService, Container, NewInstance, PerChildInstance, PerInstanceCheck, Singleton } from '../src/index.js';
 
 interface Target {
   name: string;
@@ -292,10 +292,10 @@ describe('contextual list: instances of the cached plain list', () => {
     expect(list[0]).to.not.equal(all[0]);
   });
 
-  it('takes cached @PerChildInstance and @PerInstance elements when the owner resolves its own list', () => {
+  it('takes cached @PerChildInstance and @Singleton elements when the owner resolves its own list', () => {
     @PerChildInstance()
     class Scoped extends Mw {}
-    @PerInstance()
+    @Singleton()
     class Each extends Mw {}
 
     const c = setup();

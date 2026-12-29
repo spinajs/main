@@ -33,15 +33,12 @@ export class StandardModelDehydrator extends ModelDehydrator {
         return;
       }
 
-      // A foreign key can live in the RELATION rather than in its own column: `SingleRelation.attach()`
-      // points the relation at the related model and marks the key dirty, but never copies the value
-      // across - the INSERT resolves it at write time, which is what `ModelToSqlConverter` does with
-      // `obj[val.ForeignKey] = model[val.Name].Value.PrimaryKeyValue`. A model that was attached and
-      // then answered straight back ( the POST response ) therefore still has an empty column and the
-      // whole link in the relation, so read the same fallback here. Both are the same fact.
+      // A foreign key can live in the RELATION rather than in its own column: `owner.attach(child)` points
+      // the child's relation at the owner and leaves the child's column empty until the INSERT reads the
+      // target's join column. A model answered before that has the whole link in the relation.
       const relation = relByForeignKey.get(c.Name);
       const own = (model as any)[c.Name];
-      const val = (own === null || own === undefined) && relation ? ((model as any)[relation.Name]?.Value?.PrimaryKeyValue ?? own) : own;
+      const val = (own === null || own === undefined) && relation ? ((model as any)[relation.Name]?.Value?.[relation.PrimaryKey] ?? own) : own;
 
       // A virtual column is a filter-only property with no column behind it ( `@Filterable` on a
       // property the table does not have ). It has nothing to emit unless the instance carries a
@@ -55,19 +52,9 @@ export class StandardModelDehydrator extends ModelDehydrator {
       }
 
       const v = c.Converter ? c.Converter.toDB(val, model, c, model.ModelDescriptor!.Converters.get(c.Name)?.Options, options) : val;
-      if (options?.skipNull && v === null) {
-        return;
+      if (!skipsValue(v, options)) {
+        (obj as any)[c.Name] = v;
       }
-
-      if (options?.skipUndefined && v === undefined) {
-        return;
-      }
-
-      if (options?.skipEmptyArray && (Array.isArray(v) && v.length === 0)) {
-        return;
-      }
-
-      (obj as any)[c.Name] = v;
     });
 
     if (model.ModelDescriptor!.TableMissing) {

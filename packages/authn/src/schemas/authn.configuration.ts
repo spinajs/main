@@ -5,6 +5,7 @@ interface BackoffParams {
 }
 
 function backoff(defaults?: BackoffParams) {
+  const key = (name: keyof BackoffParams, minimum: number) => ({ type: 'integer', minimum, ...(defaults ? { default: defaults[name] } : {}) });
   return {
     type: 'object',
     description: 'After `free` counted attempts on a key, attempt n + 1 waits min(baseDelayMs × 2^(n − free), maxDelayMs) after attempt n. Never a lock (H31).',
@@ -15,7 +16,7 @@ function backoff(defaults?: BackoffParams) {
       maxDelayMs: { type: 'integer', minimum: 1 },
     },
     required: ['free', 'baseDelayMs', 'maxDelayMs'],
-    ...(defaults ? { default: defaults } : {}),
+    ...(defaults ? { default: {} } : {}),
   };
 }
 

@@ -27,8 +27,8 @@ in the test process. No test forks `render-worker.ts`: after changing it, run on
 
 ## Where a change reaches further
 
-- **A new job field** goes into `IRenderPdfJobPayload`, a field of `RenderPdfJob`, `buildRequest`, `IRenderRequest` and
-  the payload table in `docs/queue-templates-pdf/01`. A field missing in `buildRequest` is dropped without an error.
+- **A new job field** goes into `IRenderRequest`, a field of `RenderPdfJob`, `buildRequest` and the payload table in
+  `docs/queue-templates-pdf/01`. A field missing in `buildRequest` is dropped without an error.
 - **The class name `RenderPdfJob` is stored and routed on**: message `Name`, `queue_jobs.Name` and `queue.routing`.
   Renaming it strands queued messages.
 - Applications write their own workers against `WorkerMessage` and `renderPdfToProvider`. Keep both

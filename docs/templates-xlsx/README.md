@@ -43,7 +43,7 @@ It does not render to memory: `render()` and `compile()` reject with `NotSupport
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| XLSX engine | `TemplateRenderer` (list element) and `XlsxRenderer`, singleton; registered by `@Injectable(TemplateRenderer)` when the module is imported | `XlsxRenderer` | none shipped | `DI.unregister(XlsxRenderer)` then `DI.register(MyRenderer).as(TemplateRenderer)`, before the first `DI.resolve(Templates)`; see [02](02-custom-xlsx-renderer.md) |
+| XLSX engine | `TemplateRenderer` (list element) and `XlsxRenderer`, singleton; registered by `@Injectable(TemplateRenderer)` when the module is imported | `XlsxRenderer` | none shipped | `DI.register(MyRenderer).as(XlsxRenderer)`, before the first `DI.resolve(Templates)`; see [02](02-custom-xlsx-renderer.md) |
 | Cell command set | not in DI; `new Renderer()` from `xlsx-renderer` inside `renderToFile()` | `xlsx-renderer`'s default `CellTemplatePool` | your `CellTemplatePool` subclass | override `renderToFile()` and pass the pool to `new Renderer(pool)`; see [02](02-custom-xlsx-renderer.md#add-a-custom-cell-command) |
 
 ## Related packages

@@ -20,21 +20,24 @@
 6. **Serialize.** `applySerializers()` runs the [field serializers](05-serializers.md). By default `error` becomes `{ name, message, stack, code?, signal? }`.
 7. **Return** `{ Level: level, Variables }`.
 
-### Call forms in `FrameworkLogger`
+### Call forms
+
+`createLogEntry()` takes the arguments of a level method and calls `createLogMessageObject()`. `FrameworkLogger` and the bootstrap logger of `@spinajs/internal-logger` both use it.
 
 | Call | Becomes |
 | --- | --- |
-| `log.info('Order %d placed', id)` | `createLogMessageObject('Order %d placed', null, level, name, vars, id)` |
+| `log.info('Order %d placed', id)` | `createLogMessageObject('Order %d placed', '', level, name, vars, id)` |
 | `log.error(err, 'Payment %d failed', id)` | `createLogMessageObject(err, 'Payment %d failed', level, name, vars, id)` |
 | `log.error(err)` | `message` is `err.message` |
-| `log.warn('Attempt %d failed', attempt, err)` | `createLogMessageObject('Attempt %d failed', null, level, name, vars, attempt, err)`; `err` is past the one specifier, so it becomes `error` |
-| `log.info({ userId }, 'User ${userId} signed in')` | `renderTemplate()` on the message with the call's fields, then `createLogMessageObject(null, text, level, name, { ...vars, ...fields }, ...args)` |
+| `log.warn('Attempt %d failed', attempt, err)` | `createLogMessageObject('Attempt %d failed', '', level, name, vars, attempt, err)`; `err` is past the one specifier, so it becomes `error` |
+| `log.info({ userId }, 'User ${userId} signed in')` | `renderTemplate()` on the message with the call's fields, then `createLogMessageObject('', text, level, name, { ...vars, ...fields }, ...args)`, without fields named `logger`, `level` or `message` |
 
 ## API
 
 | Export | Signature | Meaning |
 | --- | --- | --- |
 | `createLogMessageObject` | `(err: Error \| string, message: string \| any[], level: LogLevel, logger: string, variables: any, ...args: any[]) => ILogEntry` | Builds an entry as above. |
+| `createLogEntry` | `(err: unknown, message: unknown, level: LogLevel, logger: string, variables: Record<string, unknown>, args: unknown[]) => ILogEntry` | Builds an entry from the arguments of a level method, in any [call form](#call-forms). |
 | `renderTemplate` | `(template: string, fields: Record<string, unknown>, escapePercent = false) => string` | Renders `${name}` and `${?name}...${/name}` against `fields` only. |
 | `renderValue` | `(v: unknown) => string` | Renders one field value for a log line. |
 | `ILogEntry` | `{ Level: LogLevel; Variables: LogVariables }` | What a target receives. |
@@ -87,7 +90,7 @@ ${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} ($
 ## Important behaviour
 
 - `Variables.error` holds the serialized record (`ISerializedError`), not the `Error`; `ILogStaticVariables` types it as `ISerializedError | Error | undefined`. Read `error.message` and `error.stack` from the record; `instanceof Error` is `false`.
-- Per-call fields and logger variables override the core fields. A variable named `message`, `level` or `logger` replaces the computed one; `FrameworkLogger` removes these three from the fields of a call first.
+- Per-call fields and logger variables override the core fields. A variable named `message`, `level` or `logger` replaces the computed one; `createLogEntry()` removes these three from the fields of a call first.
 - When `logger` is `null` or `undefined`, `Variables.logger` is the `message` argument.
 - Only values passed as fields go through `renderValue()` and are escaped. The message string and printf arguments are not, so they are for constant text, numbers and ids your code creates.
 - `createLogMessageObject()` does not check `level`. For a number missing from `LogLevelStrings`, `Variables.level` is that number as a string.
