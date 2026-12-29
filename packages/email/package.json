@@ -21,7 +21,7 @@
     "build": "npm run clean && npm run compile && npm run copy",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "copy": "cpx \"src/templates/**/*\" lib/templates",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "clean": "rimraf lib/",
     "test": "node scripts/test-all.mjs",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",

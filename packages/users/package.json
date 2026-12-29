@@ -39,7 +39,7 @@
     "build": "npm run clean && npm run compile && npm run copy",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "copy": "cpx \"src/templates/**/*.pug\" lib/templates/",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "clean": "rimraf lib/",
     "pretest": "npm run compile",
     "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --- ts-mocha -p tsconfig.json --config .mocharc.http.json --",
     "coverage": "c8 npm run test",
