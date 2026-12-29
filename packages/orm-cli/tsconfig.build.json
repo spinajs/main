@@ -15,6 +15,9 @@
       "path": "../cli/tsconfig.build.json"
     },
     {
+      "path": "../configuration/tsconfig.build.json"
+    },
+    {
       "path": "../di/tsconfig.build.json"
     },
     {

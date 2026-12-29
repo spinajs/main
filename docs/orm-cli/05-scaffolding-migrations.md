@@ -10,7 +10,7 @@ spinajs migrate-create --name SeedDemoCustomers -e local
 
 ## How it works
 
-1. `MigrateCreateCommand.execute(options)` takes `name`, `connection` (default `DEFAULT_MIGRATION_CONNECTION`, `'default'`) and `env`. `env` is `options.env`, or else `parseEnvArgv()` reads `--env <value>` or `--env=<value>` from `process.argv`.
+1. `MigrateCreateCommand.execute(options)` takes `name`, `connection` (default `DEFAULT_MIGRATION_CONNECTION`, `'default'`) and `env`. `env` is `options.env`, or else the `--env` value of `process.argv` as `chooseEnvironment()` of `@spinajs/configuration` reads it.
 2. It validates, throwing `InvalidArgument` before any file is touched:
    - `name` against `MIGRATION_NAME_REGEXP`;
    - `connection` against `CONNECTION_NAME_REGEXP`;
@@ -82,7 +82,6 @@ With `-e local` the file is `CreateInvoices_<timestamp>.local.ts` and the decora
 | `DEFAULT_MIGRATION_DIR` | `string` | `'./src/migrations'` |
 | `DEFAULT_MIGRATION_CONNECTION` | `string` | `'default'` |
 | `migrationTemplate(cls, connection, env?)` | function | Returns the file source above |
-| `parseEnvArgv(argv = process.argv)` | function | Returns the value after `--env`, or of `--env=`, or `undefined` |
 
 ## Services and extension points
 
@@ -130,8 +129,8 @@ DI.register(EditingMigrateCreateCommand).as(MigrateCreateCommand);
 - **The timestamp is the only ordering the runner has.** It is read back from the class name, not from the file's date. Do not rename the class or the file.
 - **The class runs only once it is discovered.** A file under the application's own `system.dirs.migrations` (or the ORM's fallback directories) is found automatically. A migration inside a package must be re-exported from that package's index, so `@Migration` runs and registers it; a package's own directories are never scanned at a consumer's runtime. See [Migrations: discovery directories](../orm/10-migrations.md#discovery-directories).
 - **Two runs in the same second collide.** Both produce the same class name; the second throws `IOFail` instead of overwriting.
-- **`--env` also switches the CLI process's environment.** The bin's argv provider strips `--env <value>` and `--env=<value>` before commander parses, and `@spinajs/configuration` boots under that environment. `parseEnvArgv()` reads the value back from `process.argv`. This is harmless here, because the command touches no database. `-e <value>` reaches commander and changes nothing else.
-- **`parseEnvArgv()` reads `process.argv` when you call `execute()` directly.** A script started with `--env prod` that calls `execute({ name })` gets a `.prod.ts` file. Pass `env` explicitly to avoid it.
+- **`--env` also switches the CLI process's environment.** The bin's argv provider strips `--env <value>` and `--env=<value>` before commander parses, and `@spinajs/configuration` boots under that environment. The file is tagged with the same value. This is harmless here, because the command touches no database. `-e <value>` reaches commander and changes nothing else.
+- **`execute()` reads `--env` from `process.argv` when you call it without `env`.** A script started with `--env prod` that calls `execute({ name })` gets a `.prod.ts` file. Pass `env` explicitly to avoid it.
 - **`test`, `spec` and `d` are refused as environments.** The ORM's file parser treats `.test.ts`, `.spec.ts` and `.d.ts` as file kinds, never as environment tags, and many test globs would run a `.test.ts` migration as a suite.
 - **`--dir` is relative to the working directory**, not to the application or package root.
 - **The prefix allows no underscores or digit groups that look like a timestamp.** The runner splits the class name on the last `_yyyy_MM_dd_HH_mm_ss` run.
