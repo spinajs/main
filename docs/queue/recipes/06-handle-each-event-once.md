@@ -76,7 +76,7 @@ The guarantee is at least once with duplicates suppressed. The handler can still
 
 ## Pitfalls
 
-- **A subscription without `subscriptionId` is never deduplicated**, and neither is an event without a `MessageId`.
+- **A subscription without `subscriptionId` is never deduplicated**, and neither is an event without a `MessageId` or a repeating one (`ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat`), whose repeats share one `MessageId`.
 - **`consume()` checks the setup**, not the first delivery: it throws `InvalidOperation` when `@spinajs/idempotency` is missing, was imported after the ORM resolved, or a connection of the event cannot redeliver.
 - **A deterministic `MessageId` must stay unique per fact.** Two different payments with one id would be one event for every subscription.
 - **The table grows** by events per day × deduplicated subscriptions × TTL in days, until a sweep deletes expired rows.

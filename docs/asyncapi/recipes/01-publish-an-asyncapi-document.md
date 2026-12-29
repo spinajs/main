@@ -88,7 +88,7 @@ export class ExportNotesJob extends QueueJob {
 npm run build
 npx spinajs build
 npx spinajs generate:asyncapi --title "Notes" --doc-version 1.2.0 --server-url ws://localhost:4557
-# AsyncAPI document written to asyncapi.json
+# AsyncAPI document written to <absolute path>/asyncapi.json
 ```
 
 4. Read the result. For the two files above, `asyncapi.json` holds these channels and operations:
@@ -120,7 +120,6 @@ Channels are named after the transport (`socket/<prefix>/<command>`, `socket/<pr
 
 - **A controller outside the socket dirs is missing.** A socket controller that `system.dirs.socketControllers` does not load gets `mountedBy` in the manifest (and a `CMP006` warning from the build), and the document leaves it out. Fix the dirs, then rebuild.
 - **A stale `lib/`.** The build reads the compiled app. Run `npm run build` before `spinajs build`, or the document describes the previous code.
-- **A missing output folder.** `generate:asyncapi` does not create folders: `--out docs/api/asyncapi.json` fails when `docs/api` does not exist.
 - **`--version` is taken.** It belongs to the root `spinajs` command; use `--doc-version`.
 - **Pushes from the server are not listed.** The document covers `@Command` and `@OnEvent` handlers, queue messages and workflow signals. Messages the server pushes to rooms or connections, and HTTP routes, are not in it (HTTP routes go to [`@spinajs/openapi`](../../openapi/README.md)).
 

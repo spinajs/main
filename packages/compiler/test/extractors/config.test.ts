@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractConfigModules, extractConfigUsages } from '../../src/extractors/config.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('config extractors', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+  const loaded = fixtureProgram('pkg-basic');
   const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
   const values = loaded.sourceFiles.find((f) => f.fileName.endsWith('values.ts'))!;
   const services = loaded.sourceFiles.find((f) => f.fileName.endsWith('services.ts'))!;
@@ -32,7 +32,7 @@ describe('config extractors', () => {
     expect(extractConfigUsages(ctx, receivers).map((u) => u.path)).to.deep.equal(['basic.sub', 'basic.maybe']);
   });
   describe('a schema with parts that are not plain literals', () => {
-    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const unit = fixtureProgram('unit');
     const unitCtx = createContext(unit, 'unit', 'test/fixtures/unit');
     extractConfigModules(unitCtx, unit.sourceFiles.find((f) => f.fileName.endsWith('config-literals.ts'))!);
     const readable = unitCtx.schemas['spinajs/readable.configuration.schema.json'] as Record<string, unknown>;

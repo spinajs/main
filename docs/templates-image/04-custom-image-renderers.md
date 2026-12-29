@@ -7,16 +7,16 @@
 1. `ImageRenderer` is decorated `@Injectable(TemplateRenderer)` and `@PerInstanceCheck()`. `@Injectable` registers it twice: in the `TemplateRenderer` list and under its own class name.
 2. `Templates` injects the whole `TemplateRenderer` list when it is first resolved, and picks a renderer by `Extension` (`renderToFile`, `render`) or by `Type` (`compileToFile`, `compile`). The first match in registration order wins.
 3. `DI.resolve(ImageRenderer, [options])` takes the last class registered under `ImageRenderer`. The `render-image` command resolves it this way.
-4. A subclass decorated `@Injectable(TemplateRenderer)` joins the list next to `ImageRenderer`. `DI.unregister(ImageRenderer)` removes the default from both registrations.
+4. A subclass decorated `@Injectable(TemplateRenderer)` joins the list next to `ImageRenderer`. `DI.register(MySubclass).as(ImageRenderer)` puts it in the place of the default, in the list and for step 3.
 5. Each render calls the protected hooks of `PuppeteerRenderer` in this order: `assetServer`, `browserPool`, `armRenderWatchdog()`, `configurePageTimeouts()`, `addPageEventListeners()`, the content step, `performRender()`, the listener cleanup, `warnIfSlow()`, `closePage()`.
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Engine in the `Templates` list | `TemplateRenderer` list, each element `@PerInstanceCheck()`; resolved once, when `Templates` is first resolved | `ImageRenderer` (`.png`, `image`) | `PdfRenderer` (`@spinajs/templates-pdf`); your subclasses | Add: `@Injectable(TemplateRenderer)` on a subclass with a new `Extension`. Replace: `DI.unregister(ImageRenderer)` before the first `DI.resolve(Templates)`, plus the subclass |
+| Engine in the `Templates` list | `TemplateRenderer` list, each element `@PerInstanceCheck()`; resolved once, when `Templates` is first resolved | `ImageRenderer` (`.png`, `image`) | `PdfRenderer` (`@spinajs/templates-pdf`); your subclasses | Add: `@Injectable(TemplateRenderer)` on a subclass with a new `Extension`. Replace: `DI.register(MySubclass).as(ImageRenderer)` before the first `DI.resolve(Templates)` |
 | Renderer resolved by class | `ImageRenderer` key, `@PerInstanceCheck()`; resolved on each `DI.resolve(ImageRenderer, [options])` | `ImageRenderer` | none | `DI.register(MySubclass).as(ImageRenderer)` before the first resolve; in a CLI, in your own entry point before `DI.resolve(Cli)` |
-| Screenshot step | `performRender(page, filePath)`, protected | `page.screenshot({ path: filePath, ...screenshotOptions })` | `PdfRenderer` calls `page.pdf()` | Override; call `super.performRender()` to keep the default capture |
+| Screenshot step | `performRender(page, filePath)`, protected | `page.screenshot({ ...screenshotOptions, path: filePath })` | `PdfRenderer` calls `page.pdf()` | Override; call `super.performRender()` to keep the default capture |
 | Instance identity | `instanceOptions` getter and `__checkInstance__(creationOptions)` | `instanceOptions` returns `screenshotOptions`; `__checkInstance__` compares its JSON with the JSON of the first resolve option | none | Override `instanceOptions` when your constructor changes the options it gets ([rule](#important-behaviour)) |
 | Options section | `Options`, a `@Config('templates.image')` getter typed `IPuppeteerRendererOptions` | `templates.image` | `templates.pdf` in `PdfRenderer` | Redeclare `Options` with another `@Config` path ([example](#give-a-renderer-its-own-config-section)) |
 | Page hooks | Protected methods inherited from `PuppeteerRenderer` | See the table below | none | Override, and call `super` to keep the default behaviour |
@@ -118,21 +118,19 @@ export default {
 };
 ```
 
-Without the schema the base class finds no timeouts: the watchdog closes every page at once. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, which drops the registration made at import.
+Without the schema every render fails with a `TypeError`, because the section above has no `debug`. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, which drops the registration made at import.
 
 ### Replace the default `.png` renderer
 
-Refuse to save a broken image: fail the render when an asset did not load or a page script threw, and wait for web fonts first. Unregister `ImageRenderer` and register the subclass under its token, so `Templates`, your code and the `render-image` command all use it.
+Refuse to save a broken image: fail the render when an asset did not load or a page script threw, and wait for web fonts first. Register the subclass under `ImageRenderer`, so `Templates`, your code and the `render-image` command all use it.
 
 ```ts sample
 import { HTTPRequest, Page } from 'puppeteer';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { Templates } from '@spinajs/templates';
 import { ImageRenderer } from '@spinajs/templates-image';
 
-@Injectable(TemplateRenderer)
-@PerInstanceCheck()
 export class StrictImageRenderer extends ImageRenderer {
   private readonly problems = new WeakMap<Page, string[]>();
 
@@ -168,8 +166,7 @@ export class StrictImageRenderer extends ImageRenderer {
   }
 }
 
-// Before the first DI.resolve(Templates): drop the default from both registrations, route the class token here.
-DI.unregister(ImageRenderer);
+// Before the first DI.resolve(Templates).
 DI.register(StrictImageRenderer).as(ImageRenderer);
 
 async function renderInvoiceImage(invoiceNo: string): Promise<void> {
@@ -185,7 +182,7 @@ void renderInvoiceImage('FV-2026-0042');
 ## Important behaviour
 
 - **Register before `Templates` is resolved.** `Templates` builds its renderer list once. A subclass imported, or an `unregister()` run, after the first `DI.resolve(Templates)` is not seen by that instance.
-- **Two renderers with the same `Extension`**: `Templates` uses the first registered, which is `ImageRenderer` when your package loads after it. Unregister the default to replace it.
+- **Two renderers with the same `Extension`**: `Templates` uses the first registered, which is `ImageRenderer` when your package loads after it. Register the subclass `.as(ImageRenderer)` to replace it.
 - **`DI.unregister()` matches by class name.** A subclass also named `ImageRenderer` is removed with the default.
 - **A subclass inherits `@PerInstanceCheck()`**, also when it declares its own `@Config` or `@Autoinject` properties.
 - **A constructor that changes the options must keep the identity.** DI compares the options passed to `resolve()` with `instanceOptions`. When they differ, no resolve ever matches, and each one builds a renderer with its own Chromium. Keep the options you were given in a field and return it from `instanceOptions`, as `OgCardRenderer` does.

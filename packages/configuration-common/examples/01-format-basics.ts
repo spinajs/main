@@ -24,17 +24,8 @@ console.log(line);
 //  - for an object custom var it is a property lookup (`${error:message}`)
 console.log(format(null, 'started at ${time:HH:mm} on ${date:yyyy-MM-dd}'));
 
-// The special `message` field is itself formatted before being interpolated,
-// so it may contain variables of its own.
-console.log(
-  format(
-    {
-      message: 'hello ${who}',
-      who: 'world',
-    } as any,
-    '>> ${message}',
-  ),
-);
+// Only the layout is expanded. A value is inserted as it is, `message` included.
+console.log(format({ message: 'hello ${who}', who: 'world' }, '>> ${message}')); // ">> hello ${who}"
 
 // Unknown variables collapse to an empty string instead of being left literal.
 console.log(format({ message: 'x' }, 'a ${missing} b')); // "a  b"

@@ -41,7 +41,7 @@ The SQL is the log message; bindings go to the structured `bindings` field only,
 | `executeOnDb(stmt, params, context)` | `SqlDriver` | always | Send one statement with `?` placeholders; shape the result by `QueryContext`. Reject a unique or primary-key violation with `UniqueViolation`, another constraint failure with `ConstraintViolation`, anything else with `OrmException`. |
 | `connect()`, `disconnect()` | `OrmDriver` | always | Open and close the handle or pool. |
 | `ping()` | `OrmDriver` | always | Liveness probe for the health check. |
-| `supportedFeatures()` | `OrmDriver` | always | `{ events, insertReturning, concurrentTransactions?, nativeJson?, streaming?, upsertGuard?, sessionSettings?, tableIndexes?, tableForeignKeys?, foreignKeyEnforcement?, millisecondDateTimes? }`; see [Feature flags](07-adding-a-sql-dialect.md#feature-flags). |
+| `supportedFeatures()` | `OrmDriver` | always | `{ events, insertReturning, concurrentTransactions?, nativeJson?, streaming?, upsertGuard?, upsertConflict?, sessionSettings?, tableIndexes?, tableForeignKeys?, foreignKeyEnforcement?, millisecondDateTimes? }`; see [Feature flags](07-adding-a-sql-dialect.md#feature-flags). |
 | `tableInfo(name, schema?)` of a `CatalogReader` | `CatalogReader` (`@spinajs/orm`) | always, in a subclass registered `.as(CatalogReader)` in `resolve()` | Reflect a table into `IColumnDescriptor[]`, or `null` when it does not exist; callers read it with `driver.schema().tableInfo()`. |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | `OrmDriver` | always | Transaction primitives. |
 | `resolve()` | `OrmDriver`, `SqlDriver` | always | Call `super.resolve()`, then register the dialect. |
@@ -172,7 +172,7 @@ A driver that leaves one of these out makes that feature fail on first use rathe
 - Pass bindings to the database client as parameters; never interpolate them into `stmt`.
 - Run `params` through `this.toDriverParams(params)` before sending, as every shipped driver does, so a `Date` bound in raw SQL compares equal to the stored column.
 - Read the transaction context from `this.Transactions.Current` in `executeOnDb()`, so statements inside `driver.transaction()` use the transaction's connection.
-- Wrap retryable reads and writes in `this.Lifecycle.withReconnect(...)` and return `false` from `isRetryableError()` inside a transaction, as `MySqlOrmDriver` and `PostgresOrmDriver` do.
+- Wrap statements in `this.Lifecycle.withReconnect(...)` and return `false` from `isRetryableError()` inside a transaction and for a write that was sent and got no answer, as `MySqlOrmDriver` and `PostgresOrmDriver` do: `isRead(stmt, context)` tells a read from a write, and such a write rejects with `WriteOutcomeUnknown` from `@spinajs/orm`.
 - Call `ping()` without `Lifecycle.withReconnect()`: the health check must see the failure, not a retry.
 
 ## Patterns and antipatterns

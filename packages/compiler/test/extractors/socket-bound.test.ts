@@ -2,13 +2,13 @@ import { expect } from 'chai';
 import { hashManifest, mergeFragments, type Manifest, type ManifestFragment, type SocketContractEntry } from '@spinajs/manifest';
 import { createContext } from '../../src/context.js';
 import { extractSocketContracts, extractSocketControllers } from '../../src/extractors/socket.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import { socketContract } from '../../src/doctor/rules/socket-contract.js';
 import { createDoctorContext, DEFAULT_RULES } from '../../src/doctor/index.js';
 import { fixture } from '../doctor/fixture.js';
 
 describe('socket controllers bound to a contract', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('socket-bound.ts'))!;
   const controllers = extractSocketControllers(ctx, file);
@@ -27,13 +27,13 @@ describe('socket controllers bound to a contract', () => {
   });
 
   it('does not take a call of an application function named defineContract for a contract', () => {
-    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const unit = fixtureProgram('unit');
     const lookalike = unit.sourceFiles.find((f) => f.fileName.endsWith('contract-lookalike.ts'))!;
     expect(extractSocketContracts(createContext(unit, 'unit', 'test/fixtures/unit'), lookalike)).to.deep.equal([]);
   });
 
   it('takes no contract from a let, which may be reassigned, and warns at the controller bound to it', () => {
-    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const unit = fixtureProgram('unit');
     const letCtx = createContext(unit, 'unit', 'test/fixtures/unit');
     const letFile = unit.sourceFiles.find((f) => f.fileName.endsWith('contract-let.ts'))!;
     expect(extractSocketContracts(letCtx, letFile)).to.deep.equal([]);
@@ -42,7 +42,7 @@ describe('socket controllers bound to a contract', () => {
   });
 
   it("takes the real defineContract through @spinajs/http-socket under an alias, as a namespace member, or through an application's re-export", () => {
-    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const unit = fixtureProgram('unit');
     const paths = unit.sourceFiles.find((f) => f.fileName.endsWith('contract-paths.ts'))!;
     expect(extractSocketContracts(createContext(unit, 'unit', 'test/fixtures/unit'), paths).map((c) => c.id)).to.deep.equal(['unit:VIA_SOCKET', 'unit:VIA_NAMESPACE', 'unit:VIA_APP']);
   });

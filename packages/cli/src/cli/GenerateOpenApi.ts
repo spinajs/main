@@ -1,7 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { Config } from '@spinajs/configuration';
-import { Log, Logger } from '@spinajs/log-common';
 import { CliCommand, Command, Option } from '../index.js';
 
 interface GenerateOpenApiOptions {
@@ -23,9 +22,6 @@ interface GenerateOpenApiOptions {
 @Option('--base-path <path>', false, 'literal path prefix, e.g. where a proxy mounts the app')
 @Option('--route-prefix <prefix>', false, 'http.controllers.route.prefix of the app, defaults to the configured value')
 export class GenerateOpenApi extends CliCommand {
-  @Logger('cli')
-  protected Log: Log;
-
   @Config('http.controllers.route.prefix', { defaultValue: '' })
   protected RoutePrefix: string;
 
@@ -54,6 +50,6 @@ export class GenerateOpenApi extends CliCommand {
     const out = resolve(options.out);
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, JSON.stringify(doc, null, 2));
-    this.Log.info(`OpenAPI document written to ${out}`);
+    console.log(`OpenAPI document written to ${out}`);
   }
 }

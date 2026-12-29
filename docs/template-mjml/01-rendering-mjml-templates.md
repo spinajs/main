@@ -33,7 +33,7 @@ sequenceDiagram
 
 ## Configuration
 
-`templates.mjml` is the `MJMLParsingOptions` object (from `mjml-core`) handed to `mjml2html()` as is. The package ships no defaults; an unset key means MJML's own defaults. `MJML_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of the keys below at boot (`validationLevel` one of the listed values, `fonts` names mapped to URLs) and fails the boot with `InvalidConfiguration` on a wrong one; other keys pass unchecked. It is read on every render, so a config change applies to the next render.
+`templates.mjml` is the `MJMLParsingOptions` object (from `mjml-core`) handed to `mjml2html()` as is. The package ships no defaults; an unset key means MJML's own defaults. `MJML_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of the keys below, except `skeleton`, at boot (`validationLevel` one of the listed values, `fonts` names mapped to URLs) and fails the boot with `InvalidConfiguration` on a wrong one; other keys pass unchecked. It is read on every render, so a config change applies to the next render.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |

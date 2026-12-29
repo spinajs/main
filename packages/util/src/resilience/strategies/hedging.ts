@@ -1,5 +1,5 @@
 import { TimeSpan, TimeSpanLike } from '../../timespan.js';
-import { Outcome, ResilienceContext, ResilienceStrategy, ShouldHandle, _capture, _linkSignal, _resolveShouldHandle, _toTimeSpan } from '../core.js';
+import { Outcome, ResilienceContext, ResilienceStrategy, ShouldHandle, _capture, _linkSignal, _resolveShouldHandle, _toTimeSpan, _unwrap } from '../core.js';
 import { HedgingException } from '../exceptions.js';
 
 export interface HedgingStrategyOptions<T> {
@@ -95,7 +95,7 @@ export function hedgingStrategy<T>(options: HedgingStrategyOptions<T> = {}): Res
 
       if (!handled) {
         abortOthers(result.index);
-        return result.outcome.Result as T;
+        return _unwrap(result.outcome);
       }
 
       lastOutcome = result.outcome;
