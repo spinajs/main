@@ -25,11 +25,15 @@ describe('mssql exact columns', function () {
     expect(create((t) => t.string('path', 512).notNull().exact())).to.contain('[path] NVARCHAR(512) COLLATE Latin1_General_100_BIN2 NOT NULL');
   });
 
-  it('leaves a string column without exact() VARCHAR on the database collation', () => {
+  it('leaves a string column without exact() on the database collation', () => {
     const plain = create((t) => t.string('c'));
-    expect(plain).to.contain('[c] VARCHAR(255)');
-    expect(plain).to.not.contain('NVARCHAR');
+    expect(plain).to.contain('[c] NVARCHAR(255)');
     expect(plain).to.not.contain('COLLATE');
+  });
+
+  it('declares a string longer than an NVARCHAR(n) can be NVARCHAR(MAX)', () => {
+    expect(create((t) => t.string('c', 4000))).to.contain('[c] NVARCHAR(4000)');
+    expect(create((t) => t.string('c', 4001))).to.contain('[c] NVARCHAR(MAX)');
   });
 
   it('declares no character set for a case-sensitive column', () => {
@@ -46,7 +50,7 @@ describe('mssql exact columns', function () {
 
   it('writes an explicit collation unquoted and refuses a name that is not one', () => {
     expect(create((t) => t.string('a').collation('Latin1_General_CS_AS').exact())).to.contain('[a] NVARCHAR(255) COLLATE Latin1_General_CS_AS');
-    expect(create((t) => t.string('b').collation('Latin1_General_CS_AS'))).to.contain('[b] VARCHAR(255) COLLATE Latin1_General_CS_AS');
+    expect(create((t) => t.string('b').collation('Latin1_General_CS_AS'))).to.contain('[b] NVARCHAR(255) COLLATE Latin1_General_CS_AS');
     expect(() => create((t) => t.string('c').collation("x' --"))).to.throw(InvalidArgument, 'invalid collation name');
   });
 });

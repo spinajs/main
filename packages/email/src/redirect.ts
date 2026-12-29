@@ -1,14 +1,6 @@
 import { IEmail } from './interfaces.js';
 
-/**
- * Recipient redirection is refused outright on production, whatever a connection configures.
- * That decision is NOT made here: it reads `configuration.isProduction`, the framework's single
- * source of truth, which derives from the same value that selects the config files and which an
- * app may override in its own config.
- *
- * This module used to carry its own `isProductionEnv` matcher over `APP_ENV`. Two sources of
- * truth for one question is how they drift - and the local one could not see an app's override.
- */
+// Production is decided by `configuration.isProduction`, not here.
 
 /** How many original recipients the subject prefix names before it summarises the rest. */
 const MAX_LISTED_RECIPIENTS = 3;

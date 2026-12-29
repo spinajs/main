@@ -2,6 +2,7 @@ import { ts } from '@spinajs/compiler-api';
 import type { ParamWire, WireLocation } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
+import { classChain, resolveAlias } from '../symbols.js';
 import { asNonEmptyString } from '@spinajs/util';
 
 /** What a route argument's binding depends on besides itself: its `FromBody` / `AsDbModel` siblings, the url placeholders. */
@@ -76,23 +77,12 @@ function hydratedBy(type: ts.Type): string | undefined {
 const isTrue = (node: ts.Node | undefined): boolean => node?.kind === ts.SyntaxKind.TrueKeyword || (node !== undefined && ts.isLiteralTypeNode(node) && node.literal.kind === ts.SyntaxKind.TrueKeyword);
 
 function classOf(node: ts.Expression, checker: ts.TypeChecker): ts.ClassDeclaration | undefined {
-  let symbol = checker.getSymbolAtLocation(node);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-  return symbol?.declarations?.find(ts.isClassDeclaration);
-}
-
-/** The class and its `extends` chain, nearest first. */
-function* classChain(decl: ts.ClassDeclaration | undefined, checker: ts.TypeChecker): Generator<ts.ClassDeclaration> {
-  for (let depth = 0; decl && depth < 16; depth++) {
-    yield decl;
-    const base = decl.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression;
-    decl = base ? classOf(base, checker) : undefined;
-  }
+  return resolveAlias(checker, checker.getSymbolAtLocation(node))?.declarations?.find(ts.isClassDeclaration);
 }
 
 /** `static ReadsValue = true` on the hydrator class or the nearest base class declaring it, as `ArgHydrator` declares it. */
 function declaresReadsValue(hydrator: ts.Expression, checker: ts.TypeChecker): boolean {
-  for (const decl of classChain(classOf(hydrator, checker), checker)) {
+  for (const decl of classChain(checker, classOf(hydrator, checker))) {
     const own = decl.members.find((m): m is ts.PropertyDeclaration => ts.isPropertyDeclaration(m) && m.name.getText() === 'ReadsValue' && (ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Static) !== 0);
     if (own) return isTrue(own.initializer) || isTrue(own.type);
   }
@@ -103,7 +93,7 @@ function declaresReadsValue(hydrator: ts.Expression, checker: ts.TypeChecker): b
 function readsValue(type: ts.Type, checker: ts.TypeChecker): boolean {
   if (hydratedBy(type) === 'DateTimeHydrator') return true;
   // The runtime reads `@Hydrator` with `Reflect.getMetadata`, which a subclass inherits.
-  for (const decl of classChain(type.getSymbol()?.declarations?.find(ts.isClassDeclaration), checker)) {
+  for (const decl of classChain(checker, type.getSymbol()?.declarations?.find(ts.isClassDeclaration))) {
     const hydrator = findDecorator(decl, 'Hydrator')?.args[0];
     if (hydrator) return declaresReadsValue(hydrator, checker);
   }

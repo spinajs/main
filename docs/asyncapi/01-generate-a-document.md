@@ -9,13 +9,13 @@ Write the AsyncAPI document with `spinajs generate:asyncapi`, or call `manifestT
 ```sh
 spinajs build
 spinajs generate:asyncapi --title "Notes" --doc-version 1.2.0 --server-url ws://localhost:4557
-# AsyncAPI document written to asyncapi.json
+# AsyncAPI document written to <absolute path>/asyncapi.json
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `-m, --manifest <path>` | `app.manifest.json` | Manifest to read |
-| `-o, --out <path>` | `asyncapi.json` | File to write; its folder must exist |
+| `-o, --out <path>` | `asyncapi.json` | File to write; missing folders are created |
 | `--title <title>` | the app name | `info.title` |
 | `--doc-version <version>` | `1.0.0` | `info.version` (`--version` belongs to the root command) |
 | `--server-url <url>` | none | Adds `servers.default`: the part before `://` becomes `protocol`, the rest `host` |

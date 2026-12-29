@@ -43,9 +43,9 @@ describe('manifest:diff', () => {
     expect(process.exitCode).to.equal(undefined);
   });
 
-  it('writes the report to --out and leaves stdout alone', async () => {
+  it('writes the report to --out, into a folder that does not exist yet, and leaves stdout alone', async () => {
     const cmd = new Captured();
-    const out = join(dir, 'diff.md');
+    const out = join(dir, 'reports', 'api', 'diff.md');
     await cmd.execute(fixture, head, { format: 'markdown', out });
     expect(readFileSync(out, 'utf8')).to.include('**BREAKING**');
     expect(cmd.output).to.equal('');

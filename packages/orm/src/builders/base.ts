@@ -7,6 +7,7 @@ import { QueryContext, QueryMiddleware } from '../interfaces.js';
 import type { ICompilerOutput, IQueryBuilder, IQueryMiddleware, IBuilder } from '../interfaces.js';
 import type { OrmDriver } from '../driver.js';
 import type { ModelBase } from '../model.js';
+import type { SingleRelation } from '../relation-objects.js';
 import { isNullOrWhitespace } from '@spinajs/util';
 import { executeRecorded } from '../schema-touches.js';
 import type { SchemaTouch } from '../schema-touches.js';
@@ -31,6 +32,21 @@ let compiling: { readonly table: string; readonly preparedFor: object | undefine
 function sortQueryMiddlewares(list: IQueryMiddleware[]): IQueryMiddleware[] {
   const key = (m: IQueryMiddleware) => (m.order !== undefined && Number.isFinite(m.order) ? m.order : 0);
   return [...list].sort((a, b) => key(a) - key(b));
+}
+
+/**
+ * Makes the values a row gave `model` its diff baseline. The target of a populated belongs-to came on the same row
+ * ( a LEFT JOIN ) and gets its own, or `save()` would insert it again.
+ */
+function snapshotRow(model: ModelBase): void {
+  model.takeSnapshot();
+  for (const name of model.ModelDescriptor?.Relations.keys() ?? []) {
+    const relation = Reflect.get(model, name) as SingleRelation<ModelBase> | undefined;
+    if (relation?.Populated) {
+      if (relation.Value) snapshotRow(relation.Value);
+      model.snapshotRelation(name);
+    }
+  }
 }
 
 function isMiddleware(candidate: IQueryMiddleware, wanted: IQueryMiddleware | Class<IQueryMiddleware>): boolean {
@@ -332,17 +348,7 @@ export class Builder<T = any> implements IBuilder<T> {
         // database returned, so it is the diff baseline for `save()`. Relation members
         // are attached later by the afterHydration middlewares below, which record their
         // own member keys into this same snapshot.
-        model.takeSnapshot();
-
-        // Nested relation data that arrived on the row itself ( belongsTo LEFT JOIN,
-        // and hasMany arrays passed straight to hydrate ) was attached by the hydrators
-        // inside `hydrate()` above — i.e. before the snapshot existed, so their own
-        // `snapshotRelation` calls no-opped. Record those relations now.
-        for (const name of (model.ModelDescriptor?.Relations ?? new Map()).keys()) {
-          if ((model as any)[name]?.Populated) {
-            model.snapshotRelation(name);
-          }
-        }
+        snapshotRow(model);
 
         return model;
       });

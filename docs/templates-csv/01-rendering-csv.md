@@ -12,10 +12,7 @@ Render a list of rows to CSV through the `Templates` service, as a string or int
 3. `Csv.render()` checks the model: `fields` must be an array and `data` must not be `null` or `undefined`. Otherwise it throws `InvalidArgument('csv render model requires { fields: Array<string | ICsvField>, data }')`.
 4. `Csv.render()` builds a json2csv `AsyncParser` with `{ ...templates.csv, fields: model.fields }` (see [CSV format options](02-csv-format-options.md)).
 5. `parser.parse(model.data).promise()` converts the rows and resolves with the whole CSV as one string.
-6. For the file variants, `Csv.renderToFile()` then:
-   1. creates missing parent directories of `filePath` (`ensureParentDir`);
-   2. writes the string with `fs.promises.writeFile(filePath, csv, 'utf8')`, replacing an existing file;
-   3. logs `trace` before and after, and `error` with the template and path when any step fails, then rethrows.
+6. For the file variants, `renderToFile()` of `TemplateRenderer` then creates missing parent directories of `filePath` and writes the string as UTF-8, replacing an existing file.
 
 ```mermaid
 sequenceDiagram
@@ -30,7 +27,7 @@ sequenceDiagram
   Csv->>Csv: render(): validate model
   Csv->>json2csv: new AsyncParser({ ...templates.csv, fields })
   json2csv-->>Csv: CSV string
-  Csv->>FS: ensureParentDir(path), fs.promises.writeFile(path, csv, 'utf8')
+  Csv->>FS: create the folder, write the file
   Csv-->>App: void
 ```
 
@@ -48,7 +45,7 @@ sequenceDiagram
 | Array of objects | One row per element; elements that are not objects are skipped |
 | A single object | One row |
 | JSON text (`string`, `Buffer`, typed array) | Parsed as a JSON array or object; with `templates.csv.ndjson: true`, as JSON objects separated by `templates.csv.eol` |
-| `Readable` stream in object mode | One row per object, read as it arrives. Wait for the stream too: see [the example](#export-rows-produced-by-a-stream) |
+| `Readable` stream in object mode | One row per object, read as it arrives. See [the example](#export-rows-produced-by-a-stream) |
 | `Readable` stream in byte mode | Parsed as JSON text, like a string |
 | Anything else (number, boolean) | Rejects with json2csv's `Data should be a JSON object, JSON array, typed array, string or stream` |
 
@@ -75,8 +72,8 @@ Malformed JSON text rejects with `Data should be a JSON object or array`, an emp
 - The `language` argument and the `IRenderOptions` argument (`onProgress`) are ignored by `Csv`. `options.redact` still works: `Templates` redacts the listed secrets from any render error.
 - Header labels are the `fields` entries as written, so a path field gives a header like `"customer.name"`. Use `{ label, value }` field objects to rename columns.
 - Strings are quoted with `"` and inner quotes are doubled; numbers and booleans are bare; `null` and `undefined` become an empty cell; nested objects are written as quoted JSON.
-- Text is written as it is, also when it starts with `=`, `+`, `-` or `@`, which a spreadsheet reads as a formula. For files people open in Excel, set the `string` formatter from [Make CSV exports open correctly in Excel](recipes/02-make-csv-exports-open-correctly-in-excel.md).
-- `Csv` does not handle an error of a `Readable` passed as `data`; the caller must.
+- Text is written as it is, also when it starts with `=`, `+`, `-` or `@`, which a spreadsheet reads as a formula. For files people open in Excel, set [`templates.csv.escapeFormulas`](02-csv-format-options.md#formula-escaping) to `true`.
+- When a `Readable` passed as `data` fails, the render rejects with its error; when it is destroyed before its end, with `Premature close`.
 - Lines end with `os.EOL` unless `templates.csv.eol` is set: `\r\n` on Windows, `\n` on Linux. The output has no trailing line break.
 - A row whose every cell is empty (all fields `null` or missing) is dropped unless `templates.csv.includeEmptyRows` is `true`.
 - `data: []` gives the header line only.
@@ -185,7 +182,6 @@ void usersReport([{ id: 7, email: 'ann@example.com', lastLogin: null }]).then((c
 ```ts sample
 import '@spinajs/templates-csv';
 import { Readable } from 'stream';
-import { finished } from 'stream/promises';
 import { DI } from '@spinajs/di';
 import { Templates } from '@spinajs/templates';
 
@@ -199,13 +195,7 @@ async function exportAudit(): Promise<string> {
 
   // An object-mode stream gives one row per object; the result is still one string.
   const rows = Readable.from(auditEvents());
-  const [csv] = await Promise.all([
-    templates.render('audit.csv', { fields: ['at', 'actor', 'action'], data: rows }),
-    // rejects when the source fails; the render alone would not
-    finished(rows),
-  ]);
-
-  return csv;
+  return templates.render('audit.csv', { fields: ['at', 'actor', 'action'], data: rows });
 }
 
 void exportAudit().then((csv) => console.log(csv));

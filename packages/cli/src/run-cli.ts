@@ -4,7 +4,7 @@ import { Cli } from './index.js';
 import { runPendingBootstrappers } from './bootstrappers.js';
 import { CONFIGURATION_SCHEMA, JsFileSource, JsonFileSource, registerConfigurationSchema, registerManifestSettings, type IConfigurationSchema } from '@spinajs/configuration';
 import { Configuration, ConfigurationSource, StaticConfigurationSource } from '@spinajs/configuration-common';
-import { reportFatal, resolveCliLog } from './cliLog.js';
+import { flushLogs, reportFatal, resolveCliLog } from './cliLog.js';
 import { importCliModules } from './imports.js';
 import { stripFrameworkOptions } from './argv.js';
 import './args.js';
@@ -48,6 +48,8 @@ async function cli() {
     await runPendingBootstrappers(ran);
 
     await DI.resolve(Cli);
+
+    await flushLogs();
 
     // force process exit
     // TODO: could couse bug becouse process will be forced to exit

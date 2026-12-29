@@ -109,7 +109,7 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 | (always) | `options: '<PGOPTIONS> -c TimeZone=UTC'`: every session runs in UTC |
 
 - The driver reads only `Schema` and `CancelAbandonedStatements` from `Options`, and passes none of `Options` to `pg`. Every other key is ignored.
-- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, or a connection SQLSTATE such as `08006` or `57P01`), never inside a transaction. A write whose answer was lost with the connection can run twice; see [Retries](../01-connection-and-pooling.md#retries).
+- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, or a connection SQLSTATE such as `08006` or `57P01`), never inside a transaction. A write whose answer was lost with the connection is not sent again: the error reaches the caller; see [Retries](../01-connection-and-pooling.md#retries).
 - Outside a transaction, a statement that got no answer from the server (a client-side timeout) is cancelled on the server and its client destroyed, so the next caller does not queue behind it. `Options.CancelAbandonedStatements: false` turns this off.
 
 The full key list and the cancel rules are in [Connection](../01-connection-and-pooling.md); the probe and retry loop in [Observability and resilience](../../orm/13-observability-and-resilience.md).
@@ -121,7 +121,7 @@ The full key list and the cancel rules are in [Connection](../01-connection-and-
 - **TLS with a private CA, or a client certificate.** `pg` reads no CA file from the environment. Subclass `PostgresOrmDriver`, override `poolConfig()` and add `ssl` to `super.poolConfig()`; see [Connect over TLS with a private CA](../06-extending-the-driver.md#connect-over-tls-with-a-private-ca).
 - **Read replicas.** Add `Replicas: [{ Host: process.env.DB_REPLICA_HOST }]` to the entry; each replica is merged over the primary's options and opened as its own driver. See [Read replicas](../../orm/24-read-replicas.md).
 - **PgBouncer in transaction pooling mode.** The migration lock uses a session advisory lock, which such a pooler does not keep. Set `Migration: { Lock: { Mode: 'table' } }` on the entry. See [Migration lock](../01-connection-and-pooling.md#migration-lock).
-- **Retry "too many connections".** Override `isRetryableError()` in a subclass to add SQLSTATE `53300`; see [Retry when the server is out of connections](../06-extending-the-driver.md#retry-when-the-server-is-out-of-connections).
+- **Retry "too many connections".** Override `isTransportError()` in a subclass to add SQLSTATE `53300`; see [Retry when the server is out of connections](../06-extending-the-driver.md#retry-when-the-server-is-out-of-connections).
 
 ## Pitfalls
 
