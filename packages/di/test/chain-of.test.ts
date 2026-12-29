@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { AsyncService, Autoinject, ChainArray, Container, DI, Inject, Injectable, isTypedArray, getTypeName, _resolve } from '../src/index.js';
+import { AsyncService, Autoinject, ChainArray, Container, DI, Inject, Injectable, isTypedArray, getTypeName } from '../src/index.js';
 
 class Model {}
 class Rbac extends Model {}
@@ -42,11 +42,10 @@ describe('Array.chainOf', () => {
     expect(child.resolve(Array.ofType(Model)).map((m) => m.constructor)).to.deep.equal([FsAbac]);
   });
 
-  it('DI.resolve and _resolve use the root container', () => {
+  it('DI.resolve uses the root container', () => {
     rootAndChild();
 
     expect((DI.resolve(Array.chainOf(Model)) as Model[]).map((m) => m.constructor)).to.deep.equal([Rbac, Abac]);
-    expect((_resolve(Array.chainOf(Model))() as Model[]).map((m) => m.constructor)).to.deep.equal([Rbac, Abac]);
   });
 
   it('getRegisteredTypes lists the merged registrations, in resolve order', () => {

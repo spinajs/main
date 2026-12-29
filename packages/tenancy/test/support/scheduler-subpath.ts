@@ -19,7 +19,7 @@ const clock = new FakeClock('2026-01-05T10:00:00Z');
 const sqlite = (Name: string) => ({ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name, Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } });
 await createTestApp({
   bootstrap: false,
-  // what SchedulerBootstrapper registers in an app: the schema fills the scheduler defaults
+  // what an import of the package registers in an app: the schema fills the scheduler defaults
   schemas: [SCHEDULER_CONFIGURATION_SCHEMA],
   config: { db: { DefaultConnection: 'sqlite', Connections: [sqlite('sqlite'), sqlite('queue')] }, tenancy: { tenants: [{ id: 'acme' }] } },
   register: (container) => {

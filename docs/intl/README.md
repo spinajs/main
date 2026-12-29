@@ -8,7 +8,7 @@ Translates the phrases of a SpinaJS app. The `Intl` service loads phrase tables 
 npm install @spinajs/intl
 ```
 
-The package needs `@spinajs/configuration` (for `intl.defaultLocale` and `system.dirs.locales`) and a logger implementation from `@spinajs/log`: import `@spinajs/log` once in your app. Without it, the file sources throw `this.Log.trace is not a function` as soon as they find a locale file.
+It loads `@spinajs/configuration` (for `intl.defaultLocale` and `system.dirs.locales`) and `@spinajs/log`; your app does not have to import them for it.
 
 ## Features
 
@@ -26,7 +26,6 @@ The package needs `@spinajs/configuration` (for `intl.defaultLocale` and `system
 Put `en.json` and `pl.json` in a `locales` directory, list it in `system.dirs.locales`, and resolve `Intl`.
 
 ```ts sample
-import '@spinajs/log';
 import { join } from 'path';
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';

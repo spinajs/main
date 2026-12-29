@@ -1,21 +1,17 @@
 /* eslint-disable prettier/prettier */
 import { DateTime } from 'luxon';
 import _ from 'lodash';
-import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, UpdateQueryBuilder } from './builders.js';
 import type { QueryBuilder } from './builders.js';
 import { columnToDb, hydratedKey } from './column-values.js';
-import { extractModelDescriptor } from './descriptor.js';
 import { junctionRow, settleJunction } from './junction-rows.js';
 import { rowHooks, settleUpdate } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 import type { OrmDriver } from './driver.js';
-import { ORM_CONNECTION } from './tokens.js';
 import { OrmException } from './exceptions.js';
 import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
-import type { ModelBase } from './model.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
 import { assertLinkKeys, assertUpdateKey, insertValues, linkKeyOf, missingKeyColumns, updateValues } from './relation-keys.js';
 import { quoterOf } from './quoting.js';
@@ -47,13 +43,12 @@ export class SubjectExecutor {
   constructor(protected options: ISaveOptions, protected root?: OrmDriver) {}
 
   protected query<T extends QueryBuilder>(model: Class<any>, builder: Class<T>) {
-    const own = DI.resolve(ORM_CONNECTION, [extractModelDescriptor(model)?.Connection, model]);
-    return createQuery(model, builder, true, this.root && own !== this.root ? this.root : undefined);
+    return createQuery(model, builder, true, this.driverOf(model));
   }
 
   /** The connection `query()` writes `model` through. */
   protected driverOf(model: Class<any>): OrmDriver {
-    const own = modelDriver(model as typeof ModelBase);
+    const own = modelDriver(model);
     return this.root && own !== this.root ? this.root : own;
   }
 
@@ -284,10 +279,8 @@ export class SubjectExecutor {
   /**
    * Writes a generated key onto the model.
    *
-   * Uses `setPkValue` — the primary-keys helper that assigns the key columns and nothing else —
-   * rather than the `PrimaryKeyValue` setter, whose `RelationType.One` branch also writes the
-   * new key onto the owner's `SingleRelation` wrapper, which persists nothing. The executor
-   * resolves foreign keys itself and does not want that side effect.
+   * Uses `setPkValue`, which assigns the key columns and nothing else, rather than the `PrimaryKeyValue` setter, which
+   * also writes the key onto the has-many members: the executor resolves foreign keys itself.
    *
    * A key the caller already supplied ( uuid / assigned strategies ) is never overwritten. A key the
    * database generated arrives in the driver's form and goes onto the model in the form a read gives.

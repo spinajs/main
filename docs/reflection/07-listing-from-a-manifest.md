@@ -40,7 +40,7 @@ An entry marked `mountedBy` is skipped: discovery would not load that class eith
 | Export | What it does |
 | --- | --- |
 | `listFromManifest(container, section, include?)` | Imports the files of a section and returns `ClassInfo`s without instances. `undefined` means "scan instead" (mode `off`, or `prefer` without a manifest); an empty array is an empty section. `include(entry)` drops an entry before its file is imported. Throws `ManifestMissing` in `require` without a manifest. |
-| `resolveListed(listed, onError)` | Resolves each class in the root container, one after the other, and returns copies with `instance` set. A class that fails goes to `onError(error, classInfo)` and is left out. |
+| `resolveListed(listed, onError)` | Resolves the classes in the root container, all at the same time, and returns copies with `instance` set, in the order of `listed`. `@ResolveFromFiles` uses it in both modes. A class that fails goes to `onError(error, classInfo)` and is left out. |
 | `inScanOrder(listed, group?)` | Sorts by file path as a scan does. `group` returns a number that sorts first, for example to keep a package's files together. |
 | `ManifestEntryRef` | What `include` receives: `className`, `source` (`package`, `file`, `line`), `mountedBy`, `exported`. A scan file has an empty `className`. |
 | `SCAN_GLOB`, `ManifestSection` | The filter `'/**/!(*.d).{ts,js}'` and the type of a section name, both from `@spinajs/manifest` |

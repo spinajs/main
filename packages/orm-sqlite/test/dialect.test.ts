@@ -81,7 +81,7 @@ describe('sqlite dialect', function () {
         }));
 
         expect(err).to.be.instanceOf(MethodNotImplemented);
-        expect((err as Error).message).to.contain('table clone is not supported on sqlite');
+        expect((err as Error).message).to.contain('orm-driver-sqlite has no table clone');
         expect(await connection.schema().tableExists('dialect_users_copy')).to.eq(false);
       });
 
@@ -272,6 +272,19 @@ describe('sqlite dialect', function () {
       await connection.executeOnDb(`INSERT INTO notes DEFAULT VALUES`, [], QueryContext.Insert);
 
       expect((await rows('SELECT Body FROM notes'))[0].Body).to.eq("it's");
+    });
+
+    it('creates and adds columns whose name holds a backtick', async () => {
+      await connection.schema().createTable('quoted_columns', (table) => {
+        table.int('id').primaryKey();
+        table.boolean('a`b').notNull();
+      });
+      await connection.schema().alterTable('quoted_columns', (table) => {
+        table.boolean('c`d');
+      });
+
+      const columns = await connection.schema().tableInfo('quoted_columns');
+      expect(columns.map((c) => c.Name)).to.deep.equal(['id', 'a`b', 'c`d']);
     });
 
     it('runs every statement of a multi-statement raw schema query', async () => {

@@ -103,14 +103,16 @@ DI.register(EarlyBootstrapper).as(Bootstrapper);
     fs.writeFileSync(
       join(dir, 'modules', 'late.js'),
       `import { Bootstrapper, DI } from '${lib('di')}';
-import { registerConfigurationSchema } from '${lib('configuration')}';
+import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '${lib('configuration')}';
+const lateSchema = { $id: 'late-bootstrappers-late-fixture', $configurationModule: 'lateFixture', type: 'object', properties: { enabled: { type: 'boolean' } } };
 class ConfigImportedBootstrapper extends Bootstrapper {
   async bootstrap() {
     console.log('config-imported bootstrapper ran');
     if (process.env.FIXTURE_LATE === 'throw') throw new Error('config-imported bootstrapper failed');
     if (process.env.FIXTURE_LATE === 'schema') {
-      registerConfigurationSchema({ $id: 'late-bootstrappers-late-fixture', $configurationModule: 'lateFixture', type: 'object', properties: { enabled: { type: 'boolean' } } });
+      registerConfigurationSchema(lateSchema);
     }
+    if (process.env.FIXTURE_LATE === 'import') registerConfigurationSchemaAtImport(lateSchema);
     await import('./nested.js');
   }
 }
@@ -184,11 +186,90 @@ export default { fixture: { port: process.env.FIXTURE_PORT === 'invalid' ? 'not-
     expect(result.stdout).to.not.contain('0.0.0');
   });
 
+  it('fails the run when a module loaded after the configuration registers, at import, a schema that refuses a loaded value', () => {
+    const result = run({ FIXTURE_LATE: 'import' });
+
+    expect(result.status).to.not.equal(0);
+    expect(result.stderr).to.contain('lateFixture.enabled must be boolean');
+    expect(result.stdout).to.not.contain('0.0.0');
+  });
+
   it('still fails the boot on a value that a schema registered by a first-pass bootstrapper refuses', () => {
     const result = run({ FIXTURE_PORT: 'invalid' });
 
     expect(result.status).to.not.equal(0);
     expect(result.stderr).to.contain('fixture.port must be number');
     expect(result.stdout).to.not.contain('config-imported bootstrapper ran');
+  });
+});
+
+/** An application whose config imports nothing and which lists no `system.cli.imports`: only the command files load packages. */
+describe('spinajs bin and bootstrappers registered by command files', function () {
+  this.timeout(180000);
+
+  const lib = (pkg: string, file = 'index.js') => pathToFileURL(fs.realpathSync(resolve('..', pkg, 'lib', file))).href;
+  let dir: string;
+
+  before(() => {
+    dir = fs.mkdtempSync(join(os.tmpdir(), 'spinajs-cli-command-bootstrappers-'));
+    for (const folder of ['config', 'commands', 'modules', 'files']) fs.mkdirSync(join(dir, folder));
+    fs.writeFileSync(join(dir, 'package.json'), '{ "type": "module" }');
+    fs.writeFileSync(join(dir, 'files', 'invoice.txt'), 'paid');
+
+    fs.writeFileSync(
+      join(dir, 'modules', 'late.js'),
+      `import { Bootstrapper, DI } from '${lib('di')}';
+class CommandImportedBootstrapper extends Bootstrapper {
+  bootstrap() { console.log('command-imported bootstrapper ran'); }
+}
+DI.register(CommandImportedBootstrapper).as(Bootstrapper);
+`,
+    );
+
+    fs.writeFileSync(
+      join(dir, 'commands', 'probe.js'),
+      `import '${lib('log')}';
+import '../modules/late.js';
+import { CliCommand, Command } from '${lib('cli')}';
+export class ProbeCommand extends CliCommand {
+  async execute() { console.log('probe ran'); }
+}
+Command({ nameAndArgs: 'probe', description: 'Prints a line' })(ProbeCommand);
+`,
+    );
+
+    fs.writeFileSync(
+      join(dir, 'config', 'app.js'),
+      `export default {
+  system: { dirs: { cli: ${JSON.stringify([join(dir, 'commands'), resolve('..', 'fs', 'lib', 'cli')])} } },
+  fs: { defaultProvider: 'documents', providers: [{ service: 'fsNative', name: 'documents', basePath: ${JSON.stringify(join(dir, 'files'))} }] },
+};
+`,
+    );
+  });
+
+  after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function run(...args: string[]) {
+    const env = { ...process.env };
+    delete env.WORKSPACE_ROOT_PATH;
+    return spawnSync(process.execPath, [resolve('lib/cli.js'), ...args], { cwd: dir, env, encoding: 'utf-8', timeout: 150000 });
+  }
+
+  it('runs the bootstrapper once, before the command', () => {
+    const result = run('probe');
+    const lines = result.stdout.split(/\r?\n/).filter((l) => l.endsWith(' ran'));
+
+    expect(result.status, result.stderr).to.equal(0);
+    expect(lines).to.eql(['command-imported bootstrapper ran', 'probe ran']);
+  });
+
+  it('finds a configured file system in the fs commands', () => {
+    const result = run('fs-ls', 'documents');
+
+    expect(result.status, result.stdout + result.stderr).to.equal(0);
+    expect(result.stdout).to.contain('invoice.txt');
   });
 });

@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 const nonEmpty = { type: 'string', minLength: 1 };
 
@@ -45,11 +44,3 @@ export const FS_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(FS_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class FsConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(FS_CONFIGURATION_SCHEMA);
-  }
-}

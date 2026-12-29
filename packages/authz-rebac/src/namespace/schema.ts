@@ -1,7 +1,6 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { CONFIGURATION_SCHEMA, Configuration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import type { IConfigurationSchema } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
 /** The tuple stores `authz.<model>.store` may name. */
@@ -111,11 +110,4 @@ export function registerRebacConfigurationSchema(name: string, container: IConta
   let owner = container;
   while (owner.Parent && !owner.Registry.ownsRegistration(Configuration)) owner = owner.Parent;
   registerConfigurationSchema(schema, owner);
-}
-
-@Injectable(Bootstrapper)
-export class RebacConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUTHZ_REBAC_CONFIGURATION_SCHEMA);
-  }
 }

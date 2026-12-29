@@ -31,8 +31,8 @@ Suite: `npm test`.
   `recomputeGates()`, or calls that the new target wants are dropped before `write()`.
 - **`write()` drops an entry whose `logger` variable is not its own name.** That is why `createLogEntry()` removes `logger`,
   `level` and `message` from the fields of a call.
-- **A synchronous throw in a filter or target reaches the code that logs.** `write()` collects rejected promises only.
-  Catch inside `apply()`; make a target's `write()` async or catch there too.
+- **A throw in a logger-level filter reaches the code that logs.** Catch inside `apply()`. A throw in a target or a
+  per-target filter becomes a rejected result of `write()` that nobody reads: the entry is lost for that target only.
 - **All targets of a logger share one entry object.** A filter or target that changes `Variables` works on a copy. Only
   per-target filters get a copy from `write()`. `Variables.error` is already a plain record, never an `Error`.
 - **A target may receive its own diagnostics.** It logs under a separate logger name and once per failure episode
@@ -46,8 +46,6 @@ Suite: `npm test`.
 
 - **Browser entry:** `src/index.browser.ts` lists its exports by hand. Add a new target or filter there when it needs no
   `node:*` module. `log.ts` and `callsite.ts` are in both entries, so keep them free of `node:*` imports.
-- **`context.ts` and `context.browser.ts` each hold a copy** of `scalarContext()` and its `Principal` and `Tenant`
-  labels. Change both.
 - **`LogContext` reads the `AsyncLocalStorage` DI singleton that `@spinajs/http` runs each action in.** The keys
   `requestId`, `perf`, `Tenant` and `Principal` are written by other packages.
 - **`LOG` and `LOG_IMPLEMENTATION`** are also registered by `packages/electron/src/renderer.ts`.

@@ -1,6 +1,6 @@
 # Schema sources
 
-A `SchemaSource` hands `DataValidator` the schemas to register at startup. Two ship with the package: `FileSystemSource` reads `.json`, `.js`, `.cjs` and `.mjs` files from `system.dirs.schemas`, and `ManifestSchemaSource` reads the application manifest. Add your own source to load schemas from code, a database or a remote registry.
+A `SchemaSource` hands `DataValidator` the schemas to register at startup. One ships with the package: `FileSystemSource` reads `.json`, `.js`, `.cjs` and `.mjs` files from `system.dirs.schemas`. Add your own source to load schemas from code, a database or a remote registry.
 
 ## How it works
 
@@ -29,14 +29,14 @@ sequenceDiagram
 
 ### `FileSystemSource.Load()`
 
-1. `LoadJSSchema()`: for each directory in `SchemaDirs` that exists, globs `**/*.+(js|cjs|mjs)`, imports each file with `import(pathToFileURL(file))` and takes its `default` export.
+1. `LoadJSSchema()`: lists the `.js`, `.cjs` and `.mjs` files of each directory in `SchemaDirs` that exists, subdirectories included, imports each with `import(pathToFileURL(file))` and takes its `default` export.
    - An import that fails: `error` log `Cannot load schema file <file>`, file skipped.
    - No `default` export: `warn` log `Schema file <file> has no default export, skipped`.
-2. `LoadJSONSchema()`: for each existing directory, globs `**/*.json` and parses each file.
+2. `LoadJSONSchema()`: lists the `.json` files the same way and parses each.
    - A parse error: `error` log `Cannot parse schema file <file>`, file skipped.
 3. Returns the JS schemas followed by the JSON schemas, each as `{ schema, file: <base name> }`.
 
-A bad file never stops the others.
+A bad file never stops the others. Files and folders whose name starts with a dot are skipped. The files of one directory are read in the order of their paths.
 
 ## Configuration
 
@@ -68,9 +68,8 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `SchemaSource` | Abstract class `SchemaSource`; list resolved by `DataValidator` with `@Autoinject(SchemaSource)`; each element a singleton (default lifetime) | `FileSystemSource` and `ManifestSchemaSource`, both loaded | None shipped | Add: `@Injectable(SchemaSource)` on your class. Remove: `DI.unregister(Impl)`. Both before `DataValidator` resolves |
+| `SchemaSource` | Abstract class `SchemaSource`; list resolved by `DataValidator` with `@Autoinject(SchemaSource)`; each element a singleton (default lifetime) | `FileSystemSource` | None shipped | Add: `@Injectable(SchemaSource)` on your class. Remove: `DI.unregister(Impl)`. Both before `DataValidator` resolves |
 | `FileSystemSource` | Registered with `@Injectable(SchemaSource)` when `@spinajs/validation` is imported; singleton | — | Your subclass | Subclass and override `Load()`, `LoadJSSchema()` or `LoadJSONSchema()`; register the subclass under `SchemaSource` and `DI.unregister(FileSystemSource)` |
-| `ManifestSchemaSource` | The same | — | None shipped | `DI.unregister(ManifestSchemaSource)` when nothing validates by a [manifest key](#manifestschemasource-the-manifests-schemas) |
 
 Sources are read **once**, in `DataValidator.resolve()`. A source registered after the validator resolved is never asked; add those schemas with [`addSchema()`](04-runtime-schemas.md).
 
@@ -196,19 +195,9 @@ DI.unregister(FileSystemSource);
 DI.register(NamedSchemaFiles).as(SchemaSource);
 ```
 
-Files are listed with the `glob` package. A subclass that calls `LoadJSONSchema()` without `LoadJSSchema()` before it needs `glob` resolvable from `node_modules` at runtime, which a single-file bundle lacks: it throws `InvalidOperation` there.
-
 Removing every source makes `DataValidator` fail to resolve with `InvalidOperation`. A project with no schema files keeps `FileSystemSource`: without `system.dirs.schemas` it returns `[]`.
 
-### `ManifestSchemaSource`: the manifest's schemas
-
-With an effective manifest (`system.manifest.mode` `prefer` or `require`), `ManifestSchemaSource` registers every schema of `manifest.schemas` under `manifestSchemaKey(id)` (`https://manifest.spinajs.invalid/<id>`; absolute, so the `$ref`s between them resolve). `x-*` keywords are dropped, an `x-explicit: 'partial'` schema accepts anything, and an intersection of closed objects is checked as one closed object. In `off` mode, or without a manifest, it loads nothing.
-
-```ts
-validator.validate(manifestSchemaKey('spinajs/my-app/CreateItem'), body);
-```
-
-Request validation does not read these entries: `@spinajs/http` and `@spinajs/http-socket` compile the manifest's schemas on their own Ajv instances; see [Validation from the manifest](10-manifest-validation.md).
+The schemas of the build manifest are not in `DataValidator`; check data against them with [`manifestValidatorOf()`](10-manifest-validation.md).
 
 ## Important behaviour
 

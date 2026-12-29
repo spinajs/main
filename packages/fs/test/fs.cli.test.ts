@@ -242,17 +242,28 @@ describe('fs cli commands', function () {
     expect(await t.exists('cli/unzipped/zipped.txt')).to.be.true;
   });
 
-  it('logs an error for an unknown filesystem instead of throwing', async () => {
-    const cmd = await DI.resolve(FsLsCommand);
-    const spy = spyLog(cmd);
-
-    // must not throw - command catches and logs
-    try {
-      await cmd.execute('does-not-exist', '/');
-      expect(spy.error.called).to.be.true;
-      expect(process.exitCode).to.eq(1);
-    } finally {
-      process.exitCode = undefined;
-    }
-  });
+  // the bin prints the error and exits with -1
+  const encoding = 'utf-8' as const;
+  const failing: [string, () => Promise<void>][] = [
+    ['fs-ls', async () => (await DI.resolve(FsLsCommand)).execute('does-not-exist')],
+    ['fs-stat', async () => (await DI.resolve(FsStatCommand)).execute('test', 'cli/nope.txt')],
+    ['fs-cat', async () => (await DI.resolve(FsCatCommand)).execute('test', 'cli/nope.txt', { encoding })],
+    ['fs-exists', async () => (await DI.resolve(FsExistsCommand)).execute('does-not-exist', 'a')],
+    ['fs-hash', async () => (await DI.resolve(FsHashCommand)).execute('test', 'cli/nope.txt', {})],
+    ['fs-info', async () => (await DI.resolve(FsInfoCommand)).execute('does-not-exist', 'a')],
+    ['fs-mkdir', async () => (await DI.resolve(FsMkdirCommand)).execute('does-not-exist', 'a')],
+    ['fs-write', async () => (await DI.resolve(FsWriteCommand)).execute('test', 'cli/a.txt', { encoding })],
+    ['fs-rm', async () => (await DI.resolve(FsRmCommand)).execute('does-not-exist', 'a')],
+    ['fs-cp', async () => (await DI.resolve(FsCpCommand)).execute('test', 'cli/nope.txt', 'cli/b.txt', {})],
+    ['fs-mv', async () => (await DI.resolve(FsMvCommand)).execute('test', 'cli/nope.txt', 'cli/b.txt', {})],
+    ['fs-upload', async () => (await DI.resolve(FsUploadCommand)).execute('test', join(dir('sample-files'), 'nope.txt'))],
+    ['fs-download', async () => (await DI.resolve(FsDownloadCommand)).execute('does-not-exist', 'a')],
+    ['fs-zip', async () => (await DI.resolve(FsZipCommand)).execute('does-not-exist', 'a', {})],
+    ['fs-unzip', async () => (await DI.resolve(FsUnzipCommand)).execute('does-not-exist', 'a.zip', undefined, {})],
+  ];
+  for (const [name, run] of failing) {
+    it(`${name} rejects when it fails`, async () => {
+      await expect(run()).to.be.rejectedWith(Error);
+    });
+  }
 });

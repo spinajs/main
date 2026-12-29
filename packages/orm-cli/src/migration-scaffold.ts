@@ -29,26 +29,6 @@ export const ENV_NAME_REGEXP = /^[A-Za-z][A-Za-z0-9-]*$/;
  */
 export const RESERVED_ENV_NAMES = ['test', 'spec', 'd'];
 
-/**
- * Reads `--env local` or `--env=local` off `process.argv`: the `spinajs` bin strips both before commander
- * parses, because `Configuration` takes the environment of the process from them. `-e` reaches commander.
- */
-export function parseEnvArgv(argv: string[] = process.argv): string | undefined {
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-
-    if (arg === '--env') {
-      return argv[i + 1];
-    }
-
-    if (arg.startsWith('--env=')) {
-      return arg.slice('--env='.length);
-    }
-  }
-
-  return undefined;
-}
-
 export const DEFAULT_MIGRATION_DIR = './src/migrations';
 
 export const DEFAULT_MIGRATION_CONNECTION = 'default';

@@ -14,12 +14,13 @@ const manifestPath = fileURLToPath(new URL('../../compiler/test/fixtures/app-bas
 
 type Switch = { path: string; mode: ManifestMode };
 
-function configWith(prefix = '', configured?: Switch) {
+function configWith(prefix = '', configured?: Switch, basePath?: string) {
   return class extends TestConfiguration {
     public async load(): Promise<void> {
       await super.load();
       const config = this.Config as Record<string, Record<string, unknown>>;
       config.http.controllers = { route: { prefix } };
+      Object.assign(config.http.swagger as object, { basePath });
       if (configured) config.system.manifest = configured;
     }
   };
@@ -39,11 +40,11 @@ function decide(settings: Switch | undefined): void {
 }
 
 /** `manifest` undefined: an app built without the configuration source, which only `configured` switches. */
-async function boot(manifest: Switch | undefined, prefix?: string, configured?: Switch): Promise<SwaggerService> {
+async function boot(manifest: Switch | undefined, prefix?: string, configured?: Switch, basePath = ''): Promise<SwaggerService> {
   DI.clearCache();
   // the previous case's decision is a registered value, which clearCache() keeps; with it the loader would list app-basic
   decide(undefined);
-  DI.register(configWith(prefix, configured)).as(Configuration);
+  DI.register(configWith(prefix, configured, basePath)).as(Configuration);
   DI.resolve(FsBootstrapper).bootstrap();
   await DI.resolve(Configuration);
   await DI.resolve(fsService);
@@ -80,6 +81,26 @@ describe('SwaggerService with a manifest', function () {
     expect(spec.paths).to.have.property('/api/users/{id}');
     expect(spec.security).to.deep.equal([{ cookieAuth: [] }]);
   });
+
+  for (const [mode, route] of [
+    ['prefer', '/users/{id}'],
+    ['off', '/docs/swagger.json'],
+  ] as const) {
+    it(`puts http.swagger.basePath, whatever its outer slashes, before the route prefix in ${mode} mode`, async () => {
+      for (const [basePath, prefix, expected] of [
+        ['gw', '', '/gw'],
+        ['/gw/', '', '/gw'],
+        ['gw', 'api', '/gw/api'],
+        ['', 'api', '/api'],
+        ['', '', ''],
+      ]) {
+        const spec = await (await boot({ path: manifestPath, mode }, prefix, undefined, basePath)).buildSpec();
+        const paths = Object.keys(spec.paths);
+        expect(paths, `basePath '${basePath}', prefix '${prefix}'`).to.include(`${expected}${route}`);
+        expect(paths.filter((path) => !path.startsWith(`${expected}/`) || path.startsWith('//'))).to.deep.equal([]);
+      }
+    });
+  }
 
   it('keeps the JSDoc builder in off mode', async () => {
     const spec = await (await boot({ path: manifestPath, mode: 'off' })).buildSpec();

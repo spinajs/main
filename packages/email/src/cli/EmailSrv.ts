@@ -8,7 +8,7 @@ import { EmailSend, EmailService } from './../index.js';
 @Command({
   nameAndArgs: 'email-server',
   description: 'Starts email server ( processing emails sent to email queue )',
-  // In this order: the senders of EmailService look up email.templateFs.
+  // A worker must not take mails whose files it cannot read.
   dependencies: [fsService, EmailService],
 })
 export class EmailServer extends CliCommand {

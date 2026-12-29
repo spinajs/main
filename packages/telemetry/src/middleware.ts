@@ -83,7 +83,7 @@ export class TelemetryMiddleware extends ServerMiddleware {
 
   /**
    * Lazily resolve {@link Metrics} and define the metric set on first use.
-   * Idempotent — {@link Metrics.defineMetrics} removes+recreates duplicates.
+   * Idempotent — {@link Metrics.defineMetrics} returns the metrics that exist.
    */
   protected ensureMetrics(): void {
     if (this.defined) return;

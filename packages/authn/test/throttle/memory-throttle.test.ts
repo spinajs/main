@@ -11,7 +11,7 @@ import type { KeyedBackoffOptions } from '@spinajs/util';
 
 import { AuthnThrottle, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS, FlowLimiter, MemoryAuthnThrottle, backoffDelayMs } from '../../src/index.js';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '../../src/index.js';
-import { configuredChild, configurationOf, pinConfiguration, violationPaths } from '../behaviour/harness.js';
+import { UncheckedConfiguration, configuredChild, pinConfiguration, violationPaths } from '../behaviour/harness.js';
 import { Lockout } from '../mutation/throttle-mutants.js';
 import { TestLog, useTestLog } from '../audit/test-log.js';
 
@@ -706,7 +706,7 @@ describe('MemoryAuthnThrottle', function () {
     it('fails with InvalidOperation, not a TypeError, when authn.throttle is unset', async () => {
       const child = DI.RootContainer.child();
       kids.push(child);
-      child.register(configurationOf({}, undefined, true)).as(Configuration);
+      child.register(UncheckedConfiguration).as(Configuration);
       await child.resolve(Configuration);
       const t = pinConfiguration(new MemoryAuthnThrottle(), child);
       assert.throws(() => t.params, (e: Error) => e instanceof InvalidOperation && e.message.includes('authn.throttle is unset'));
@@ -728,7 +728,7 @@ describe('MemoryAuthnThrottle', function () {
       const flowOf = (p: Loose, flow: string) => p[flow] as Record<string, Record<string, unknown> | undefined>;
       const cases: [string, ThrottleParams][] = [];
       for (const flow of FLOWS) {
-        for (const [key, bad] of [['free', -1], ['free', Number.NaN], ['baseDelayMs', Infinity], ['maxDelayMs', 0], ['maxDelayMs', '60000']] as const) {
+        for (const [key, bad] of [['free', -1], ['free', Number.NaN], ['baseDelayMs', Infinity], ['baseDelayMs', 0], ['maxDelayMs', 0], ['maxDelayMs', '60000']] as const) {
           cases.push([`${flow}.account.${key}`, variant((p) => (flowOf(p, flow).account![key] = bad))]);
         }
         cases.push([`${flow}.account`, variant((p) => delete flowOf(p, flow).account)]);
@@ -756,6 +756,8 @@ describe('MemoryAuthnThrottle', function () {
       ['an unknown backoff field', { login: { account: { free: 1, base: 1 } } }, 'authn.throttle.login.account.base'],
       ['a negative free', { login: { account: { free: -1, baseDelayMs: 1000, maxDelayMs: 60000 } } }, 'authn.throttle.login.account.free'],
       ['a fractional delay', { mfa: { ip: { free: 20, baseDelayMs: 1.5, maxDelayMs: 300000 } } }, 'authn.throttle.mfa.ip.baseDelayMs'],
+      // Ajv coerces null and false to 0, which would switch the delay off.
+      ...[0, null, false].map((baseDelayMs): [string, unknown, string] => [`a baseDelayMs of ${baseDelayMs}`, { login: { account: { free: 5, baseDelayMs, maxDelayMs: 60000 } } }, 'authn.throttle.login.account.baseDelayMs']),
       ['a zero maxDelayMs', { reset: { account: { free: 1, baseDelayMs: 60000, maxDelayMs: 0 } } }, 'authn.throttle.reset.account.maxDelayMs'],
       ['an incomplete new key', { reauth: { ip: { free: 1 } } }, 'authn.throttle.reauth.ip.baseDelayMs'],
       ['a zero resetAfterSeconds', { resetAfterSeconds: 0 }, 'authn.throttle.resetAfterSeconds'],

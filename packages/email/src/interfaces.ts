@@ -1,9 +1,9 @@
-import { AsyncService, Autoinject, IMappableService, Injectable, NewInstance, ResolveException } from '@spinajs/di';
+import { AsyncService, Autoinject, DI, IMappableService, Injectable, NewInstance, ResolveException } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import { QueueService } from '@spinajs/queue';
 import { EmailSend } from './jobs/EmailSend.js';
-import { fs, getFs } from '@spinajs/fs';
+import { fs, fsService, getFs } from '@spinajs/fs';
 import { attachmentFile } from './attachments.js';
 // The jobs dir is scanned after boot, where no Bootstrapper of this package runs: the schema module registers itself.
 import './schemas/email.smtp.configuration.js';
@@ -27,6 +27,19 @@ export abstract class EmailSender extends AsyncService implements IMappableServi
 
   public async resolve() {
     await super.resolve();
+
+    // A command or a script may send the first mail before anything started the file systems. fsService cannot start
+    // without a default provider; a sender that needs no file still can.
+    if (this.DefaultFileProvider) {
+      try {
+        await DI.resolve(fsService);
+      } catch (err) {
+        if (this.defaultTemplateFsName) throw err;
+
+        // One provider that cannot start fails them all, and this process may send or queue only mails that read no file.
+        DI.resolve(Log, ['email']).warnOnce('fs-not-started', { error: err }, 'The file systems did not start: a mail with an attachment or a template file can fail');
+      }
+    }
 
     if (this.defaultTemplateFsName) {
       this.defaultTemplateFs = getFs(this.defaultTemplateFsName);

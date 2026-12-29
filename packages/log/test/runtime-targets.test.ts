@@ -7,7 +7,7 @@ import { Configuration, FrameworkConfiguration } from "@spinajs/configuration";
 import { join, normalize, resolve } from "path";
 // side-effect import registers the built-in targets ( MemoryTarget, etc. ).
 import { Log } from "../src/index.js";
-import { ICommonTargetOptions, ILogEntry, LogTarget } from "@spinajs/log-common";
+import { ICommonTargetOptions, ILogEntry, LogFilter, LogTarget } from "@spinajs/log-common";
 import { InvalidOption } from "@spinajs/exceptions";
 
 function dir(path: string) {
@@ -48,6 +48,24 @@ export class RtCallsiteTarget extends LogTarget<ICommonTargetOptions> {
   }
 }
 void RtCallsiteTarget;
+
+@NewInstance()
+@Injectable("RtThrowingTarget")
+export class RtThrowingTarget extends LogTarget<ICommonTargetOptions> {
+  public write(): void {
+    throw new Error("sync sink");
+  }
+}
+void RtThrowingTarget;
+
+@NewInstance()
+@Injectable("RtThrowingFilter")
+export class RtThrowingFilter extends LogFilter {
+  public apply(): ILogEntry {
+    throw new Error("sync filter");
+  }
+}
+void RtThrowingFilter;
 
 function targetsOf(log: Log): Array<{ instance: any; options: any; ranges: any }> {
   return (log as any).Targets;
@@ -97,6 +115,17 @@ describe("runtime targets - addTarget / removeTarget", () => {
     await log.info("hello");
 
     expect((t as any).Records.map((r: ILogEntry) => r.Variables.message)).to.deep.eq(["hello"]);
+  });
+
+  it("a target or a target filter that throws reaches neither the caller nor the next target", () => {
+    const log = DI.resolve(Log, ["rt-throwing"]);
+    log.addTarget({ name: "Broken", type: "RtThrowingTarget" });
+    log.addTarget({ name: "BrokenFilter", type: "RtTarget", filters: [{ type: "RtThrowingFilter" }] });
+    const next = log.addTarget({ name: "Next", type: "RtTarget" }) as RtTarget;
+
+    expect(() => log.info("hello")).to.not.throw();
+
+    expect(next.Records.map((r) => r.Variables.message)).to.deep.eq(["hello"]);
   });
 
   it("addTarget honors a level window ( info dropped below warn, warn kept )", async () => {

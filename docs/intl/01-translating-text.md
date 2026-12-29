@@ -73,7 +73,7 @@ declare global {
 | `intl.locales` | `string[]` | `['en']` | Locale codes | Read by **no** code in this package |
 | `intl.queryParameter` | `string` | `'lang'` | Any name | Read by `@spinajs/intl-http`: query parameter, cookie and `x-<name>` header that carry the request language |
 
-`INTL_CONFIGURATION_SCHEMA` checks the section at boot: `locales` must be a list of non-empty strings, and `defaultLocale` and `queryParameter` non-empty strings (`null` is refused). A missing key gets the default of the table above. Other keys pass. `IntlConfigBootstrapper` registers the schema again at boot, so it survives a `DI.clearCache()`.
+`INTL_CONFIGURATION_SCHEMA` checks the section at boot: `locales` must be a list of non-empty strings, and `defaultLocale` and `queryParameter` non-empty strings (`null` is refused). A missing key gets the default of the table above. Other keys pass.
 
 ## Services and extension points
 

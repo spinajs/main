@@ -43,7 +43,7 @@ sequenceDiagram
 | `fs.providers[].createBucketIfNotExists` | `boolean` | `true` | `true`, `false` | `false` stops `resolve()` from creating a missing bucket. |
 | `fs.providers[].conditionalDelete` | `boolean` | `true` | `true`, `false` | `false` makes `move()` and `rename()` delete the source without `If-Match` and without reading its ETag first. See Important behaviour. |
 | `fs.providers[].provider` | `string` | none | a provider name | `fsService` creates that provider before this one. `fsS3` itself does not read it. |
-| `fs.providers[].signer` | `object` | none | see [Signed URLs](04-signed-urls.md) | Enables `signedUrl()` and `getSignedUrl()`. |
+| `fs.providers[].signer` | `object` | none | see [Signed URLs](04-signed-urls.md) | Enables `signedUrl()`. |
 | `fs.defaultProvider` | `string` | none, required by `fsService` | a provider name | Provider used when none is named. |
 
 The entry options are declared on `fsS3` with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas). The check fills the defaults, reads `'false'` from an environment variable as `false`, refuses a bad entry with `InvalidConfiguration` and warns about an unknown key. Code that builds the provider itself calls it: `new fsS3(checkOptions(fsS3, options))`. Without it neither flag has its default, so a missing bucket is not created and `move()` deletes unconditionally.
@@ -78,22 +78,22 @@ fs: {
 
 | Method | S3 call | Behaviour |
 | --- | --- | --- |
-| `write(path, data, encoding?)` | `Upload` (multipart) | Stores `hash` (SHA-256) and `md5` metadata. A string `data` is stored as bytes in `encoding` (default `utf8`). |
+| `write(path, data, encoding?)` | `Upload` (multipart) | Stores `hash` (SHA-256) metadata. A string `data` is stored as bytes in `encoding` (default `utf8`). |
 | `writeStream(path, options?)`, `writeStream(path, source, options?)` | `Upload` with a `PassThrough` body: one `PutObject` up to 5 MiB, a multipart upload above | Returns the `PassThrough`. `options.contentType` becomes `ContentType`, `options.metadata` becomes `Metadata` (stored as given; S3 lower-cases the keys; the 2 KB metadata limit applies), `options.exclusive` sends `IfNoneMatch: '*'`. The stream emits `close` once the object is stored, and `error` when the upload fails (`ResourceDuplicated` for a refused exclusive write, else `IOFail`), also after `finish`. A source that fails or closes before its end fails the stream; a destroyed stream stores nothing. Computes no `hash` metadata. See [Write stream options](../fs/02-file-operations.md#write-stream-options). |
-| `upload(srcPath, destPath?)` | `Upload` | `srcPath` must be an **absolute** local path. `destPath` defaults to `basename(srcPath)`. Sets `ContentType` to the detected `MimeType`. Stores file info and hashes; see [Object metadata](03-object-metadata.md). |
+| `upload(srcPath, destPath?)` | `Upload` | `srcPath` must be an **absolute** local path. `destPath` defaults to `basename(srcPath)`. Sets `ContentType` to the detected `MimeType`. Stores file info and the hash; see [Object metadata](03-object-metadata.md). |
 | `read(path, encoding?)` | `GetObject` | Holds the whole object in memory; use `readStream()` for a large one. |
-| `readStream(path, encoding?)` | `GetObject` | Returns the response body. With `encoding`, returns it decoded by `iconv-lite`. A body that breaks off is an `error` event of the returned stream; destroying the returned stream closes the body. |
+| `readStream(path, encoding?)` | `GetObject` | Returns the response body. With `encoding`, it emits text; a byte order mark at the start of the object stays in it, as on the other providers. A body that breaks off is an `error` event of the returned stream; destroying the returned stream closes the body. |
 | `download(path)` | `GetObject` | Writes to a `fs-temp-s3` temp path with the same extension and returns that local path. The caller deletes it. |
 | `append(path, data, encoding?)` | `GetObject` + `Upload` | Downloads, appends locally, uploads the whole file again. |
 | `exists(path)` | `HeadObject` | Looks for that exact key: `false` on a `NotFound` error, also for a prefix that only has keys under it (ask `hasEntries()`); any other error is rethrown. |
-| `stat(path)` | `HeadObject` | `IsFile: true`, `IsDirectory: false`, `Size` from `ContentLength`, `ModifiedTime` from `LastModified`, `Version` from `ETag`. |
+| `stat(path)` | `HeadObject` | `IsFile: true`, `IsDirectory: false`, `Size` from `ContentLength`, `ModifiedTime` from `LastModified`, `Version` from `ETag`. A missing key throws `IOFail`, the SDK error in `inner`. |
 | `copy(path, dest, dstFs?)` | `CopyObject`, or download + `dstFs.upload()` | One key; a prefix is not copied and rejects with `NoSuchKey`. Without `dstFs`, a server-side copy in the same bucket; the key in `CopySource` is URL-encoded per segment. With `dstFs`, a download and an upload. A destination that is the source object is refused with `IOFail` before anything is sent: the same key without `dstFs`, the same bucket and key on another `fsS3`, or the same object behind a wrapper. |
 | `move(old, new, dstFs?)`, `rename(old, new)` | `HeadObject`, `copy()`, then `DeleteObject` of the source key with `If-Match` on the ETag read first; with `conditionalDelete: false`, `copy()` and an unconditional `DeleteObject` | Two steps, not atomic. Keys under the source key stay. A destination that is the source object is refused as for `copy`, so the only copy is never deleted. A source written during the copy is not deleted, see Important behaviour. A missing source rejects with the error of the copy, the SDK's `NoSuchKey`. |
 | `rm(path)` | `DeleteObject`, then `ListObjectsV2` and `DeleteObjects` | Deletes the key and every key under `path/`, in batches of 1000, as `fsNative` removes a directory with its content. A missing path succeeds. `rm('')` throws `InvalidArgument`: the bucket root is never removed. Any S3 error from the delete or list calls is wrapped in `IOFail` with the original error kept; a batch with failed keys throws `IOFail` naming them. |
 | `list(path)` | `ListObjectsV2` with `Delimiter: '/'` | Full keys directly under the prefix `path` (`reports/a.pdf`, where `fsNative` answers `a.pdf`), from every result page; `list('/')` lists the top of the bucket. `doList` adds the trailing `/` to a non-empty `path` itself. |
 | `hasEntries(path)` | `ListObjectsV2`, `MaxKeys: 1`, no delimiter | `true` when any key lives under `path/`, nested keys included. |
 | `metadata`, `getMetadata`, `setMetadata`, `hash` | `HeadObject`, `CopyObject` | See [Object metadata](03-object-metadata.md). |
-| `signedUrl`, `getSignedUrl` | signer | See [Signed URLs](04-signed-urls.md). |
+| `signedUrl` | signer | See [Signed URLs](04-signed-urls.md). |
 | `zip`, `unzip` | `GetObject` | Work on local copies; see [Temporary files](02-temporary-files.md). |
 | `mkdir()` | none | No-op. |
 | `dirExists()` | none | Always `true`. |
@@ -117,7 +117,7 @@ fs: {
 - **`stat().Version` is the ETag.** For multipart uploads it is not the content MD5; compare it only for equality.
 - **Exclusive writes are conditional writes.** `upload(src, dest, { exclusive: true })` and `writeStream(path, { exclusive: true })` send `IfNoneMatch: '*'` after every middleware's check. The 412 that S3 returns for an existing key, or the 409 for a concurrent conditional write that won, becomes `ResourceDuplicated`, and a refused multipart upload is aborted. The guarantee is only as strong as the backend: AWS S3 enforces it, a store without conditional writes overwrites, and LocalStack 3.8.1 lets two concurrent exclusive multipart writes of one key both succeed.
 - **AWS requests are logged through the `fs` logger.** Every request writes an `info` entry with the AWS command and its input in its fields, and every failed one an `error` entry, also the `HeadObject` behind an `exists()` that answers `false`. The content of a file is left out; its key and user metadata are not. To keep them out of the production log, route the `fs` logger with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all.
-- **Errors are AWS SDK errors.** A missing key on `read`, `stat` or `getMetadata` rejects with the SDK's `NotFound` or `NoSuchKey` error, not with an `@spinajs/exceptions` type. `write`, `upload`, `list` and `copy` pass SDK errors through too. A download that breaks off after S3 answered rejects with `IOFail`, the original error in `inner`.
+- **Errors are AWS SDK errors.** The exception is a missing key in `stat`, `metadata`, `getMetadata` and `hash` for SHA-256: `IOFail` with the path and the bucket, the SDK error in `inner`. Everywhere else the error is the SDK's own: `read`, and `hash` with another algorithm, reject with `NoSuchKey`. A download that breaks off after S3 answered rejects with `IOFail`, the original error in `inner`.
 
 ## Best practices
 

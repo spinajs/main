@@ -11,9 +11,9 @@ function backoff(defaults?: BackoffParams) {
     description: 'After `free` counted attempts on a key, attempt n + 1 waits min(baseDelayMs × 2^(n − free), maxDelayMs) after attempt n. Never a lock (H31).',
     propertyNames: { enum: ['free', 'baseDelayMs', 'maxDelayMs'] },
     properties: {
-      free: key('free', 0),
-      baseDelayMs: key('baseDelayMs', 0),
-      maxDelayMs: key('maxDelayMs', 1),
+      free: { type: 'integer', minimum: 0 },
+      baseDelayMs: { type: 'integer', minimum: 1 },
+      maxDelayMs: { type: 'integer', minimum: 1 },
     },
     required: ['free', 'baseDelayMs', 'maxDelayMs'],
     ...(defaults ? { default: {} } : {}),

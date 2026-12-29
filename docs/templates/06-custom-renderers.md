@@ -2,7 +2,7 @@
 
 `TemplateRenderer` is the plugin contract of this package. Subclass it and register it with `@Injectable(TemplateRenderer)` to add a template engine or an output format; `Templates` then selects it by its `Extension` or `Type`.
 
-For an engine that compiles a template file into a reusable function, extend [`CompiledTemplateRenderer`](07-compiled-template-renderer.md) instead; it implements `render()` and `renderToFile()` for you.
+For an engine that compiles a template file into a reusable function, extend [`CompiledTemplateRenderer`](07-compiled-template-renderer.md) instead; it implements `render()` for you.
 
 ## How it works
 
@@ -19,7 +19,7 @@ For an engine that compiles a template file into a reusable function, extend [`C
 | `Extension` | abstract getter | File extension with the dot (`.ics`), used by `render()` / `renderToFile()` |
 | `ServiceName` | getter | Returns `Extension`; implements `IMappableService` for map injection |
 | `render(templatePath, model, language?, options?)` | abstract | Output as a string. Throw `NotSupported` for file-only formats |
-| `renderToFile(templatePath, model, filePath, language?, options?)` | abstract | Writes the output to `filePath` |
+| `renderToFile(templatePath, model, filePath, language?, options?)` | public | Calls `render()`, creates the output folder and writes the string as UTF-8. The write is asynchronous: do not render to one path twice at the same time. Override the method for an output that is not text |
 | `Log` | protected, `@Logger('renderer')` | Logger shared by renderers; override with your own `@Logger(...)` |
 | `ConfiguredCacheMode`, `DevMode`, `CacheMode`, `Cache`, `withCache()` | protected | [Compiled-template cache](03-compiled-template-cache.md) |
 | `isUri()`, `normalizeTemplate()`, `resolveContent()`, `resolveLocalPath()`, `changeToken()`, `tokenFromStat()` | protected | [Template sources](02-template-sources.md) |
@@ -37,10 +37,9 @@ For an engine that compiles a template file into a reusable function, extend [`C
 A renderer does not have to read a template file. `Csv` builds its output from the model and ignores the path; the sample does the same for calendar invites.
 
 ```ts sample
-import { writeFile } from 'fs/promises';
 import { DI, Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { ensureParentDir, TemplateRenderer, Templates } from '@spinajs/templates';
+import { TemplateRenderer, Templates } from '@spinajs/templates';
 
 interface IMeetingInvite {
   uid: string;
@@ -88,12 +87,6 @@ export class IcsRenderer extends TemplateRenderer {
       'END:VCALENDAR',
       '',
     ].join('\r\n');
-  }
-
-  public async renderToFile(template: string, model: IMeetingInvite, filePath: string): Promise<void> {
-    const content = await this.render(template, model);
-    ensureParentDir(filePath);
-    await writeFile(filePath, content, 'utf-8');
   }
 }
 
@@ -185,7 +178,7 @@ Subclass the shipped class when you need its behaviour plus a change. Register i
 
 - Give `Type` and `Extension` distinct, specific names; they are global for the whole app.
 - Throw `InvalidArgument` from `@spinajs/exceptions` for a bad model, as `Csv` does, instead of letting a library throw a bare `TypeError`.
-- Call `ensureParentDir()` before writing in `renderToFile()`; `Templates` does not create directories.
+- Call `ensureParentDir()` before writing when you override `renderToFile()`; `Templates` does not create directories.
 - Read config with `@Config('templates.<type>')`, the convention of the shipped renderers (`templates.pug`, `templates.handlebars`, `templates.csv`).
 
 ## Patterns and antipatterns
