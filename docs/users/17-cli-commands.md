@@ -35,7 +35,7 @@ spinajs rbac:user-delete 3f0e1b8c-2a4d-4e6f-9b1a-7c8d9e0f1a2b
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Command base | abstract `RbacCliCommand` (extends `CliCommand`), resolved per run | | your command | Extend it; it gives `this.Orm` booted over a migrated database. Put the file in a `system.dirs.cli` directory. |
-| Shipped commands | `'__cli_command__'` registrations from `@Command` | the five above | your own command names | Add commands; to change one, write a command with another name. A subclass of a shipped command inherits its `@Command` metadata and would register the same name twice. |
+| Shipped commands | classes with `@Command` in `lib/cli` | the five above | your own command names | Add commands; to change one, write a command with another name. A subclass of a shipped command inherits its `@Command` metadata and would register the same name twice. |
 
 ### Custom command: resend an invite
 

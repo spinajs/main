@@ -88,7 +88,7 @@ With `-e local` the file is `CreateInvoices_<timestamp>.local.ts` and the decora
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateCreateCommand` | Class token `MigrateCreateCommand`, singleton; also under `'__cli_command__'` | `MigrateCreateCommand` | none shipped | `DI.register(MySub).as(MigrateCreateCommand)` and override `execute()`. It has no smaller hook: `migrationTemplate()` is a module function the command calls directly, so overriding it on a subclass has no effect |
+| `MigrateCreateCommand` | Class token `MigrateCreateCommand`, singleton | `MigrateCreateCommand` | none shipped | `DI.register(MySub).as(MigrateCreateCommand)` and override `execute()`. It has no smaller hook: `migrationTemplate()` is a module function the command calls directly, so overriding it on a subclass has no effect |
 | Template | `migrationTemplate()` function, not a DI service | the scaffold above | none shipped | Write your own command that reuses the exported regexps, defaults and `migrationTemplate()`; see the example below |
 
 ### `MigrateCreateCommand`: open the new file in the editor

@@ -176,8 +176,8 @@ describe('queue outbox: writer and emit()', function () {
     const writer = await DI.resolve(OutboxWriter);
     const message = new OrderPlaced({ OrderId: '7', MessageId: '11111111-1111-4111-8111-111111111111' });
     await env.orders.transaction(async () => {
-      expect(await writer.enlist(message)).to.equal(true);
-      expect(await writer.enlist(message)).to.equal(true);
+      expect(await writer.enlistOn(message)).to.not.equal(undefined);
+      expect(await writer.enlistOn(message)).to.not.equal(undefined);
     });
     expect(await outboxRows(env.orders)).to.have.length(1);
   });
@@ -201,7 +201,7 @@ describe('queue outbox: writer and emit()', function () {
     await env.orders.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: '10', MessageId: id })));
     const writer = await DI.resolve(OutboxWriter);
     const asJob = { ...new OrderPlaced({ OrderId: '10', MessageId: id }), Type: QueueMessageType.Job };
-    await expect(env.orders.transaction(() => writer.enlist(asJob))).to.be.rejectedWith(OutboxMessageIdConflict, /EVENT OrderPlaced, not the JOB OrderPlaced/);
+    await expect(env.orders.transaction(() => writer.enlistOn(asJob))).to.be.rejectedWith(OutboxMessageIdConflict, /EVENT OrderPlaced, not the JOB OrderPlaced/);
   });
 
   it('stamps rows with database time', async () => {

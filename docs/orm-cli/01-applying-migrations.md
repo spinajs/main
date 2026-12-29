@@ -142,7 +142,7 @@ Blocked by 1 FAILED migration(s), the run stops at the first one ( BATCH  CONNEC
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateUpCommand` | Class token `MigrateUpCommand`, singleton (no lifetime decorator); `@Command` also registers it under `'__cli_command__'`. `Cli` resolves it lazily, only when `migrate-up` is invoked | `MigrateUpCommand` | none shipped | `DI.register(MySub).as(MigrateUpCommand)` before `Cli` dispatches; override `execute()`, `requestedPlacements()`, `printPlan()`, `reportRun()`, `explainEmptyNamedRun()`, `checkModelTables()` or `migratePlacements()`. See [Customizing commands](08-customizing-commands.md) |
+| `MigrateUpCommand` | Class token `MigrateUpCommand`, singleton (no lifetime decorator). `Cli` resolves it lazily, only when `migrate-up` is invoked | `MigrateUpCommand` | none shipped | `DI.register(MySub).as(MigrateUpCommand)` before `Cli` dispatches; override `execute()`, `requestedPlacements()`, `printPlan()`, `reportRun()`, `explainEmptyNamedRun()`, `checkModelTables()` or `migratePlacements()`. See [Customizing commands](08-customizing-commands.md) |
 | Migration service per connection | `db.Connections[].Migration.Service` (a DI token), resolved by the runner | `DefaultMigrationService` from `@spinajs/orm` | none shipped | Owned by `@spinajs/orm`; see [Migrations: services](../orm/10-migrations.md#services-and-extension-points). `migrate-up` uses whatever service the connection configures |
 
 ### `MigrateUpCommand`: refuse to migrate production without a confirmation

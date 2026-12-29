@@ -24,7 +24,7 @@ From `packages/cli`, one file:
 - **A file in `src/cli/` exports command classes only.** `Cli.Commands` skips an export without
   `@Command`, but an undecorated `CliCommand` base class there logs a warning on every run. Helpers live in `src/`, like
   `verify-module.ts`.
-- **Commands are found by the scan of `system.dirs.cli` or in the manifest**, not by the `@Command` registration in DI.
+- **Commands are found by the scan of `system.dirs.cli` or in the manifest.** `@Command` registers nothing in DI.
 - **Commands are listed without being created.** An instance is resolved only for the command that runs and its
   parents. A service that must start before it goes in the `dependencies` of `@Command`.
 - **A failed command throws.** The bin prints the message, logs the whole error and exits with -1 (255 on POSIX).
