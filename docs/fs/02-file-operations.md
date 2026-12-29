@@ -2,12 +2,11 @@
 
 Every provider exposes the same API, defined by the abstract `fs` class. Paths are relative to the provider's root, so code that writes `invoices/42.pdf` works the same on local disk, S3 or FTP.
 
-You reach the API in four ways:
+You reach the API in three ways:
 
 - [methods on a provider](#instance-api): the full API, use it by default;
 - [static methods on `fs`](#static-api-on-fs) that take `URI`s: for paths stored as `fs://name/path`;
-- [helper functions](#helper-functions) that take a provider name: for a single call on a provider named in a variable;
-- [`_`-prefixed wrappers](#functional-wrappers): the same helpers under a second name.
+- [helper functions](#helper-functions) that take a provider name: for a single call on a provider named in a variable.
 
 ## How it works
 
@@ -130,43 +129,6 @@ Each helper resolves a provider with `provider(fileSystem)` and calls the instan
 | `fileInfo(path)` | `FileInfoService.getInfo()` on an absolute local path |
 | `isOfType(path, extension)` / `isOfMimetype(path, mime)` | Detects the type from the content of a local file; throws `IOFail` on a mismatch or an unknown type. See [File metadata](10-file-metadata.md#file-type-checks). |
 | `readFile(path, options?)` | node `readFile` on a local path, as a promise |
-
-### Functional wrappers
-
-Every helper except `provider()` has a `_`-prefixed twin with the same arguments. Call the helper or the provider in new code.
-
-Five return a **function** that does the work when you call it:
-
-| Wrapper | Returns |
-| --- | --- |
-| `_fs(fileSystem)` | `() => fs \| undefined` |
-| `_exists(path, fileSystem?)` | `() => Promise<boolean>` |
-| `_isOfType(path, extension)` | `() => Promise<void>` |
-| `_isOfMimetype(path, mimetype)` | `() => Promise<void>` |
-| `_readFile(path, options?)` | `() => Promise<Buffer>` |
-
-The others start the work at once and return the helper's promise:
-
-| Wrapper | Work |
-| --- | --- |
-| `_read`, `_write`, `_append` | Content of a file on a provider. |
-| `_copy`, `_move`, `_rename`, `_rm`, `_mkdir` | Files and directories on a provider; `_copy` and `_move` take a source and a destination provider. |
-| `_list`, `_stat`, `_dirExists`, `_isDir` | What is under a path. |
-| `_upload`, `_download` | Between the local disk and a provider. |
-| `_zip`, `_unzip` | Archives; the source provider defaults to `fs-temp`. |
-| `_hash` | Digest of a file on a provider. |
-| `_fileHash`, `_fileInfo` | Digest and metadata of an absolute **local** path; no provider involved. |
-
-```ts sample
-import { append, isOfMimetype, list, move } from '@spinajs/fs';
-
-export async function acceptScan(localPath: string, name: string): Promise<string[]> {
-  await isOfMimetype(localPath, 'application/pdf');
-  await move(`incoming/${name}`, `accepted/${name}`, 'scans');
-  await append('accepted/log.txt', `${name}\n`, 'utf-8', 'scans');
-  return list('accepted', 'scans');
-}
-```
 
 ## Zip and unzip
 

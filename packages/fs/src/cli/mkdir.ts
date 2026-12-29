@@ -1,6 +1,6 @@
 import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _mkdir } from '../fp.js';
+import { mkdir } from '../helpers.js';
 import { fsService } from '../index.js';
 
 @Command({
@@ -15,7 +15,7 @@ export class FsMkdirCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    await _mkdir(path, fsName);
+    await mkdir(path, fsName);
     this.Log.success({ path, fsName }, 'Created directory ${path} on filesystem ${fsName}');
   }
 }

@@ -1,6 +1,6 @@
 import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _upload } from '../fp.js';
+import { upload } from '../helpers.js';
 import { fsService } from '../index.js';
 
 @Command({ nameAndArgs: 'fs-upload', description: 'Uploads a local file into a filesystem', dependencies: [fsService] })
@@ -12,7 +12,7 @@ export class FsUploadCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, src: string, dst?: string): Promise<void> {
-    await _upload(src, dst, fsName);
+    await upload(src, dst, fsName);
     this.Log.success({ src, dst: dst ?? '( basename )', fsName }, 'Uploaded ${src} -> ${dst} ( fs: ${fsName} )');
   }
 }

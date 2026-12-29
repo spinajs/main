@@ -1,6 +1,6 @@
 import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _exists } from '../fp.js';
+import { exists } from '../helpers.js';
 import { fsService } from '../index.js';
 
 @Command({
@@ -15,7 +15,7 @@ export class FsExistsCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    const exists = await _exists(path, fsName)();
-    this.Log.info(`${path} ${exists ? 'exists' : 'does not exist'} ( fs: ${fsName} )`);
+    const found = await exists(path, fsName);
+    this.Log.info(`${path} ${found ? 'exists' : 'does not exist'} ( fs: ${fsName} )`);
   }
 }

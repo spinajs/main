@@ -8,7 +8,7 @@ The package ships `spinajs fs-*` commands that run any provider operation from a
 2. You run `spinajs <command> <fs> ...`; the first argument is a provider name.
 3. The `spinajs` binary runs every `Bootstrapper`, `FsBootstrapper` included, and boots the configuration.
 4. Each command lists `fsService` in its `@Command` `dependencies`, so `@spinajs/cli` resolves it before it creates the command. An application that already resolved `fsService` gets the same instance back.
-5. The command calls the matching helper or provider method, eg. `fs-cp` calls `_copy(src, dst, fs, dstFs)`.
+5. The command calls the matching helper or provider method, eg. `fs-cp` calls `copy(src, dst, fs, dstFs)`.
 6. Results go to the `fs` logger. The commands do not catch errors: `@spinajs/cli` logs a failure with its cause to the `CLI` logger, prints the message to stderr and ends with exit code `255` ([exit codes](../cli/01-running-the-cli.md#exit-codes)).
 
 ## Commands

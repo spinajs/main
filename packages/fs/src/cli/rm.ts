@@ -1,6 +1,6 @@
 import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _rm } from '../fp.js';
+import { rm } from '../helpers.js';
 import { fsService } from '../index.js';
 
 @Command({
@@ -15,7 +15,7 @@ export class FsRmCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    await _rm(path, fsName);
+    await rm(path, fsName);
     this.Log.success({ path, fsName }, 'Removed ${path} from filesystem ${fsName}');
   }
 }

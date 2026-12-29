@@ -1,6 +1,6 @@
 import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _stat } from '../fp.js';
+import { stat } from '../helpers.js';
 import { fsService } from '../index.js';
 
 @Command({
@@ -15,12 +15,12 @@ export class FsStatCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    const stat = await _stat(path, fsName);
+    const info = await stat(path, fsName);
     this.Log.info(`Stat for ${path} ( fs: ${fsName} ):`);
-    this.Log.info(`  type: ${stat.IsDirectory ? 'directory' : 'file'}`);
-    this.Log.info(`  size: ${stat.Size ?? 'n/a'} bytes`);
-    this.Log.info(`  created:  ${stat.CreationTime?.toISO() ?? 'n/a'}`);
-    this.Log.info(`  modified: ${stat.ModifiedTime?.toISO() ?? 'n/a'}`);
-    this.Log.info(`  accessed: ${stat.AccessTime?.toISO() ?? 'n/a'}`);
+    this.Log.info(`  type: ${info.IsDirectory ? 'directory' : 'file'}`);
+    this.Log.info(`  size: ${info.Size ?? 'n/a'} bytes`);
+    this.Log.info(`  created:  ${info.CreationTime?.toISO() ?? 'n/a'}`);
+    this.Log.info(`  modified: ${info.ModifiedTime?.toISO() ?? 'n/a'}`);
+    this.Log.info(`  accessed: ${info.AccessTime?.toISO() ?? 'n/a'}`);
   }
 }

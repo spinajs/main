@@ -1,6 +1,6 @@
 import { CliCommand, Command, Argument, Option } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _move } from '../fp.js';
+import { move } from '../helpers.js';
 import { fsService } from '../index.js';
 
 interface MvOptions {
@@ -21,7 +21,7 @@ export class FsMvCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, src: string, dst: string, options: MvOptions): Promise<void> {
-    await _move(src, dst, fsName, options.dstFs);
+    await move(src, dst, fsName, options.dstFs);
     this.Log.success(
       { src, fsName, dst, dstFs: options.dstFs ?? fsName },
       'Moved ${src} ( ${fsName} ) -> ${dst} ( ${dstFs} )',
