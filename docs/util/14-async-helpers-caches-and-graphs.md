@@ -99,4 +99,4 @@ if (cycle) throw new Error(`role cycle: ${cycle.nodes.join(' -> ')}`);
 - [Cache and de-duplicate slow async lookups](recipes/05-cache-slow-lookups.md): `LruTtlCache`, `singleFlight` and `RefreshingCache` in one service.
 - [Strings, functions and type guards](13-strings-functions-and-type-guards.md#functions): `once` and `memoize`, the versions for sync functions.
 - [Process helpers](06-process-helpers.md#waiting): `withTimeout`, which rejects when the time is up.
-- [Async combinators](04-async-combinators.md): compose async steps into one flow.
+- [Limited concurrency](04-async-combinators.md): map an array with at most n calls running.

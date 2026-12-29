@@ -159,4 +159,4 @@ teamSize('core').then((n) => console.log(n, snapshot, jsonParse<{ seen: Set<stri
 ## Related
 
 - [Strings, functions and type guards](13-strings-functions-and-type-guards.md): `memoize`, `once`, `isDefined` and other small helpers.
-- [Async combinators](04-async-combinators.md): `_batch`, the chainable counterpart of `chunk`.
+- [Limited concurrency](04-async-combinators.md): process the batches of `chunk` a few at a time.
