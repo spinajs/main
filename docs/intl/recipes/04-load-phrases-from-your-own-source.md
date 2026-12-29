@@ -10,7 +10,7 @@ Your translators do not edit JSON files in the repository: they work in a spread
 
 ## What you need
 
-- Packages: `@spinajs/intl`, `@spinajs/di`, `@spinajs/log` (plus the setup from [Translate your app into several languages](01-translate-your-app.md))
+- Packages: `@spinajs/intl`, `@spinajs/di` (plus the setup from [Translate your app into several languages](01-translate-your-app.md))
 - The registration must run before the first `DI.resolve(Intl)`: sources are read once, in `Intl.resolve()`.
 
 ## Steps
@@ -21,7 +21,6 @@ Your translators do not edit JSON files in the repository: they work in a spread
 4. Register it under `TranslationSource`. It runs after the file sources, and the **last** value of a phrase wins, so your phrases replace those of the locale files.
 
 ```ts sample
-import '@spinajs/log';
 import { readFile } from 'node:fs/promises';
 import { DI } from '@spinajs/di';
 import { Intl, TranslationSource } from '@spinajs/intl';

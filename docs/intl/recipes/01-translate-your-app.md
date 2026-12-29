@@ -10,8 +10,7 @@ Your app shows text to users who speak different languages. Keep the phrases in 
 
 ## What you need
 
-- Packages: `@spinajs/intl`, `@spinajs/configuration`, `@spinajs/di`, `@spinajs/log`
-- `@spinajs/log` imported once: the file sources log every file they find and throw without a logger. See [Install](../README.md#install).
+- Packages: `@spinajs/intl`, `@spinajs/configuration`, `@spinajs/di`
 - Config keys `system.dirs.locales` (directories to scan) and `intl.defaultLocale` (default `'en'`). See [Translation sources](../03-translation-sources.md#configuration).
 
 ## Steps
@@ -31,7 +30,6 @@ Your app shows text to users who speak different languages. Keep the phrases in 
 4. Inject `Intl` where you translate and pin the language on the phrase with `{ phrase, locale }`. Extra arguments fill the `util.format` placeholders (`%s`, `%d`, `%j`).
 
 ```ts sample
-import '@spinajs/log';
 import { join } from 'node:path';
 import { Autoinject, DI, Injectable } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { Injectable, AsyncService, Autoinject, DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration-common';
-import { Log, Logger } from '@spinajs/log-common';
+import { Configuration } from '@spinajs/configuration';
+import { Log, Logger } from '@spinajs/log';
 import { InvalidArgument } from '@spinajs/exceptions';
 import _ from 'lodash';
 import * as util from 'util';
