@@ -19,8 +19,8 @@
 | `compile(template): Promise<pug.compileTemplate>` | protected | on a cache miss only | `resolveLocalPath()` then `pug.compileFile(path, this.Options)` | compute options per template, wrap the delegate to post-process HTML, add compile-time checks |
 | `Type: string` | public getter | by `Templates.compile()` | `'pug'` | register the subclass as another engine; see [Additional pug engines](04-additional-pug-engines.md) |
 | `Extension: string` | public getter | by `Templates.render()` | `'.pug'` | claim another file extension |
-| `render(templateName, model, language?)` | public | by `Templates` | validate, `withCache(compile)`, `buildContext`, run delegate, trace log with timing | wrap the whole render (audit log, metrics per template) |
-| `renderToFile(templateName, model, filePath, language?)` | public | by `Templates` | `render()`, create the parent folder, `fs.writeFileSync` | write elsewhere, eg. through `@spinajs/fs` |
+| `render(templateName, model, language?)` | public | by `Templates` | validate, `withCache(compile)`, `buildContext`, run delegate, trace log | wrap the whole render (audit log, metrics per template) |
+| `renderToFile(templateName, model, filePath, language?)` | public | by `Templates` | `render()`, create the parent folder, write the file | write elsewhere, eg. through `@spinajs/fs` |
 | `resolveLanguage(language?)` | protected | every render | argument, else `guessLanguage()`, else `defaultLanguage()` | force a language rule, eg. map `en-GB` to `en` |
 | `resolveLocalPath(template)` | protected, from `TemplateRenderer` | inside `compile()` | bare path unchanged; `fs://` URI through `fs.download()` | resolve template names against your own folders |
 | `changeToken(template)` | protected, from `TemplateRenderer` | `revalidate` mode, every render | `mtimeMs\|size`, or the remote `Version` | include partials in the token |
