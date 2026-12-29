@@ -980,7 +980,6 @@ export class Container extends EventEmitter implements IContainer {
         sourceType,
         tType,
         build,
-        true, // isSingleton
         descriptor,
         options,
         lookupParents,

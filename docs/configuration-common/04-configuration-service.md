@@ -26,12 +26,11 @@
 
 | Type | Shape | Used by |
 | --- | --- | --- |
-| `ConfigurationOptions` | `{ app?, appBaseDir?, cfgCustomPaths?, watchFileChanges? }` | the `FrameworkConfiguration` constructor |
+| `ConfigurationOptions` | `{ app?, appBaseDir?, cfgCustomPaths? }` | the `FrameworkConfiguration` constructor |
 | `IConfigLike` | `{ [key: string]: unknown; onConfigLoad?(config): Promise<IConfigLike> \| undefined }` | `RootConfig`, `ConfigurationSource.Load()` |
 | `IConfigurable` | `{ configure(this: Configuration): void }` | a top-level config section with a `configure` hook |
 | `IConfigEntryOptions` | `{ defaultValue?, required? }`, augmentable | `@Config(path, options)` in `@spinajs/configuration` |
 | `IConfigurationSchema` | `{ $configurationModule: string }` | JSON schemas that validate one config section |
-| `IFrameworkVersion` | `{ major: number; minor: number }` | version struct; no consumer in this repo |
 
 ### DI values
 

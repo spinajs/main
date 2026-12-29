@@ -82,7 +82,6 @@ sequenceDiagram
 | `app` | `--app <name>` | `string` | `''` | App name. Adds the app's config directories (see [Config files](03-config-files.md)). |
 | `cfgCustomPaths` | `--config-path <dir>` (one directory, relative to the working directory) | `string[]` | `[]` | Extra config directories, searched after all others, so they win. |
 | `appBaseDir` | `--apppath <dir>` | `string` | `<cwd>/../apps/` | Directory that holds the apps; `<appBaseDir>/<app>/config` is searched. |
-| `watchFileChanges` | none | `boolean` | none | Declared in the contract; not read by any shipped implementation. |
 | none | `--env <name>` | `string` | `APP_ENV` | Environment name (see [Environments](02-environments.md)). |
 
 The options win over the command line. A command-line value is its own token or follows an equals sign: `--env prod` or `--env=prod`.
