@@ -47,8 +47,8 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `http.swagger` | `ISwaggerConfig` | the package config | see [Spec and UI endpoints](01-spec-and-ui-endpoints.md#configuration) | Passed to `OpenApiBuilder` |
-| `http.controllers.route.prefix` | `string` | `''` | path segment | In every documented path, after `http.swagger.basePath` |
+| `http.swagger` | `ISwaggerConfig` | the schema defaults | see [Spec and UI endpoints](01-spec-and-ui-endpoints.md#configuration) | Passed to `OpenApiBuilder` |
+| `http.controllers.route.prefix` | `string` | `''` | path segment | Fallback for `basePath` |
 
 ## Services and extension points
 

@@ -5,7 +5,6 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DataValidator } from '@spinajs/validation';
 import { InvalidRunState, SCHEDULER_CONFIGURATION_SCHEMA, SchedulePaused, SchedulerNotRunning } from '@spinajs/scheduler';
 
-import shippedConfig from '../src/config/scheduler-http.js';
 import { ErrorStatusDto, LAST_EVENT_ID_SCHEMA, PauseDto, RetryFailedDto, RetryRunDto, RUN_ID_SCHEMA, RUN_STATUSES, RUN_TRIGGERS, RunNowDto } from '../src/dto/requests.js';
 import { SchedulerConflict } from '../src/errors.js';
 import '../src/dto/responses.js';
@@ -37,24 +36,22 @@ describe('scheduler-http dto', () => {
   const valid = (type: object, data: unknown) => validator.tryValidate(validator.extractSchema(type), data as object)[0];
   const validAgainst = (schema: object, data: unknown) => validator.tryValidate(schema, data as object)[0];
 
-  it('bounds scheduler.http.runWaitTimeout to what a timer can wait, and ships a default inside the bound', () => {
+  it('bounds scheduler.http.runWaitTimeout to what a timer can wait, its default included', () => {
     // $id and the custom keyword are only meaningful to @spinajs/configuration's own ajv instance
     const { $id: _id, $configurationModule: _module, ...schema } = SCHEDULER_CONFIGURATION_SCHEMA as Record<string, unknown>;
     const withWait = (runWaitTimeout: unknown) => validAgainst(schema, { http: { runWaitTimeout } });
 
-    expect(withWait(shippedConfig.scheduler.http.runWaitTimeout)).to.eq(true);
+    expect(withWait(30000)).to.eq(true);
     expect(withWait(2147483647)).to.eq(true);
     expect(withWait(2147483648)).to.eq(false);
     expect(withWait(-1)).to.eq(false);
   });
 
-  it('ships the scheduler schema defaults of scheduler.http', () => {
+  it('takes the scheduler.http defaults from the scheduler schema', () => {
     const http = SCHEDULER_CONFIGURATION_SCHEMA.properties.http;
 
-    expect(shippedConfig.scheduler.http).to.deep.eq({
-      sse: { heartbeat: http.properties.sse.properties.heartbeat.default },
-      runWaitTimeout: http.properties.runWaitTimeout.default,
-    });
+    expect(http.properties.sse.properties.heartbeat.default).to.eq(15000);
+    expect(http.properties.runWaitTimeout.default).to.eq(30000);
   });
 
   it('accepts an empty run-now body and the documented fields', () => {

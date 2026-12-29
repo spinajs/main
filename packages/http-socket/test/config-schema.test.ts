@@ -3,16 +3,16 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import _ from 'lodash';
 
-import socketConfig from '../src/config/http-socket.js';
 import { SOCKET_CONFIGURATION_SCHEMA } from '../src/index.js';
 import { bootChild, disposeChildren, violationPaths } from './child-config.js';
+import { SOCKET_DEFAULTS } from './socket-defaults.js';
 
-const socket = (patch: Record<string, unknown> = {}) => ({ http: { socket: { ..._.cloneDeep(socketConfig.http.socket), ...patch } } });
+const socket = (patch: Record<string, unknown> = {}) => ({ http: { socket: { ..._.cloneDeep(SOCKET_DEFAULTS), ...patch } } });
 
 describe('http.socket configuration schema', () => {
   afterEach(disposeChildren);
 
-  it('accepts the shipped configuration', async () => {
+  it('accepts the defaults', async () => {
     await bootChild(socket(), SOCKET_CONFIGURATION_SCHEMA);
   });
 
@@ -112,12 +112,10 @@ describe('http.socket configuration schema', () => {
     }
   });
 
-  it('fills every default of the shipped configuration file for an empty section', async () => {
+  it('fills every default for an empty section', async () => {
     const { config } = await bootChild({ http: {} }, SOCKET_CONFIGURATION_SCHEMA);
-    const { adapter, ...shipped } = socketConfig.http.socket;
 
-    expect(adapter).to.equal(undefined);
-    expect(config.get('http.socket')).to.deep.equal(shipped);
+    expect(config.get('http.socket')).to.deep.equal(SOCKET_DEFAULTS);
   });
 
   it('fills the keys a partial block leaves out', async () => {

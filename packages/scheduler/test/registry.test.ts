@@ -12,7 +12,7 @@ import {
   undefineSchedule,
 } from '../src/index.js';
 import shippedConfig from '../src/config/scheduler.js';
-import { applySchedulerSchema } from './support/config.js';
+import { applySchedulerSchema, shippedSchedulerConfig } from './support/config.js';
 import { bootTestEnv } from './support/env.js';
 
 chai.use(chaiAsPromised);
@@ -44,21 +44,15 @@ describe('ScheduleRegistry', () => {
     await expect(DI.resolve(ScheduleRegistry)).to.be.rejectedWith(ScheduleValidationError);
   });
 
-  it('ships values that satisfy the configuration schema', async () => {
-    await bootTestEnv();
-    const { ok } = await applySchedulerSchema(structuredClone(shippedConfig.scheduler));
-    expect(ok).to.eq(true);
-    expect(SCHEDULER_CONFIGURATION_SCHEMA.$id).to.be.a('string');
-    expect(SCHEDULER_CONFIGURATION_SCHEMA.$configurationModule).to.eq('scheduler');
-  });
-
-  it('ships the schema defaults; scheduler.http is shipped by @spinajs/scheduler-http', async () => {
+  it('takes the scheduler defaults from the schema', async () => {
     await bootTestEnv();
     const { ok, value } = await applySchedulerSchema({});
     expect(ok).to.eq(true);
     const { http, ...defaults } = value;
-    expect(shippedConfig.scheduler).to.deep.eq(defaults);
+    expect(defaults).to.deep.eq(shippedSchedulerConfig());
     expect(http).to.deep.eq({ runWaitTimeout: 30_000, sse: { heartbeat: 15_000 } });
     expect(shippedConfig.system.dirs.schedules).to.deep.eq([]);
+    expect(SCHEDULER_CONFIGURATION_SCHEMA.$id).to.be.a('string');
+    expect(SCHEDULER_CONFIGURATION_SCHEMA.$configurationModule).to.eq('scheduler');
   });
 });
