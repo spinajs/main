@@ -6,9 +6,9 @@ import { classesIn, type Extractor, type ExtractorContext, type NamedClass } fro
 import { globalRef } from '../runtime-ref.js';
 import { decoratorsOf, findDecorator, isArrayOfType, literalValue, type DecoratorInfo } from '../decorators.js';
 import { declaredDecorator } from './decorator-origin.js';
-import { accessOf, allowsAnonymous, AUTHZ_HTTP, HTTP, MIDDLEWARE_DECORATORS, middlewaresOf, policyGroupsOf } from './policies.js';
+import { allowsAnonymous, AUTHZ_HTTP, HTTP, httpGuardsOf, MIDDLEWARE_DECORATORS } from './policies.js';
 import { routeDocOf } from './jsdoc.js';
-import { isDeprecated, publicOf } from './public.js';
+import { isDeprecated } from './public.js';
 import { conditionOf } from './conditions.js';
 import { wireOf, type RouteWireContext } from './wire.js';
 import { paginationOf, type PagedRoute } from './pagination.js';
@@ -148,19 +148,16 @@ function routeOf(m: ts.MethodDeclaration, mountPath: string, className: string, 
   const path = (literalValue(dec.args[0], ctx) as string | undefined) ?? '';
   const sig = ctx.checker.getSignatureFromDeclaration(m);
   const returnType = sig ? ctx.typeRef(ctx.checker.getReturnTypeOfSignature(sig), m, `${className}_${handler}_Response`) : { text: 'unknown' };
-  const { access, allowAnonymous } = accessOf(m, ctx);
+  const guards = httpGuardsOf(m, 'route', ctx);
   const doc = routeDocWithDeprecation(m, ctx, classDeprecated);
-  const reason = publicOf(m, ctx);
-  const middlewares = middlewaresOf(m, ctx);
-  const idempotency = idempotencyOf(middlewares);
+  const idempotency = idempotencyOf(guards.middlewares);
   const fullPath = servedPath(routeFullPath(mountPath, path, handler));
   const params = paramsOf(m, fullPath, `${className}.${handler}`, ctx);
   const abstract = ts.isClassDeclaration(m.parent) && isAbstractClass(m.parent);
   const pagination = sig && declaredPaginationOf(m, sig, params, { owner: className, handler, abstract }, ctx);
   return {
     method: ROUTE_METHODS[dec.name], path, handler, fullPath, params,
-    returnType, ...(pagination ? { pagination } : {}), policies: policyGroupsOf(m, ctx, 'route', 'http'), middlewares,
-    ...(access ? { access } : {}), ...(allowAnonymous ? { allowAnonymous } : {}), ...(reason ? { public: reason } : {}), ...(idempotency ? { idempotency } : {}), ...(doc ? { doc } : {}),
+    returnType, ...(pagination ? { pagination } : {}), ...guards, ...(idempotency ? { idempotency } : {}), ...(doc ? { doc } : {}),
     source: ctx.sourceRef(m),
   };
 }
@@ -171,14 +168,11 @@ function controllerOf(node: NamedClass, ctx: ExtractorContext): ControllerEntry 
   const basePath = typeof bpValue === 'string' ? bpValue : bpValue?.default ?? null;
   const basePathConfig = typeof bpValue === 'object' && bpValue ? bpValue.config : undefined;
   const mountPath = basePathConfig && basePath ? configuredMountPath(basePath) : controllerMountPath(basePath, node.name.text);
-  const { access, allowAnonymous } = accessOf(node, ctx);
   const condition = conditionOf(node, ctx);
-  const reason = publicOf(node, ctx);
   const deprecated = isDeprecated(node, ctx);
   return {
     id: `${ctx.packageName}:${node.name.text}`, className: node.name.text, basePath, ...(basePathConfig ? { basePathConfig } : {}), mountPath,
-    policies: policyGroupsOf(node, ctx, 'class', 'http'), middlewares: middlewaresOf(node, ctx),
-    ...(access ? { access } : {}), ...(allowAnonymous ? { allowAnonymous } : {}), ...(reason ? { public: reason } : {}),
+    ...httpGuardsOf(node, 'class', ctx),
     routes: node.members.filter(ts.isMethodDeclaration).map((m) => routeOf(m, mountPath, node.name.text, ctx, deprecated)).filter((r): r is RouteEntry => !!r),
     ...(condition ? { condition } : {}), source: ctx.sourceRef(node),
   };
@@ -199,15 +193,12 @@ export function routeOverridesOf(node: NamedClass, ancestor: ControllerEntry, mo
     if (!base || !isDecorated(m)) return [];
     const route = routeOf(m, mountPath, node.name.text, ctx);
     const fullPath = route?.fullPath ?? servedPath(routeFullPath(mountPath, base.path, base.handler));
-    const { access, allowAnonymous } = accessOf(m, ctx);
-    const reason = publicOf(m, ctx);
     const doc = routeDocWithDeprecation(m, ctx);
     return [{
       handler: base.handler,
       ...(route ? { route } : {}),
       params: route?.params ?? paramsOf(m, fullPath, `${node.name.text}.${base.handler}`, ctx),
-      policies: policyGroupsOf(m, ctx, 'route', 'http'), middlewares: middlewaresOf(m, ctx),
-      ...(access ? { access } : {}), ...(allowAnonymous ? { allowAnonymous } : {}), ...(reason ? { public: reason } : {}), ...(doc ? { doc } : {}),
+      ...httpGuardsOf(m, 'route', ctx), ...(doc ? { doc } : {}),
       source: ctx.sourceRef(m),
     }];
   });

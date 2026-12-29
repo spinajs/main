@@ -1,10 +1,11 @@
 import { ts } from '@spinajs/compiler-api';
-import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef } from '@spinajs/manifest';
+import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef, RouteEntry } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, findDecorator, identifierName, initializerOf, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { declaredDecorator, decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { isPlainJson, memberOf, objectLiteralOf } from './object-literals.js';
+import { publicOf } from './public.js';
 import { unwrapExpression } from '../symbols.js';
 
 export const HTTP = '@spinajs/http';
@@ -58,7 +59,7 @@ function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): F
  * dropping it would document a guarded route as unguarded, and a redacted reply as unredacted.
  */
 function accessArgsOf(d: DecoratorInfo, ctx: ExtractorContext): Omit<AccessInfo, 'allowAnonymous'> {
-  const args = d.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
+  const args = spreadArgs(d, ctx);
   const unread = args.find(ts.isSpreadElement);
   if (unread && unread === args[0]) return { access: [], also: [], fieldsFilter: true, unreadFields: unread, unreadPermissions: true };
   const first = literalValue(args[0], ctx);
@@ -70,7 +71,7 @@ function accessArgsOf(d: DecoratorInfo, ctx: ExtractorContext): Omit<AccessInfo,
 export const allowsAnonymous = (node: ts.HasDecorators, ctx: ExtractorContext): boolean =>
   !!findDecorator(node, 'AllowAnonymous') || !!declaredDecorator(node, AUTHZ_HTTP, ['AllowAnonymous'], ctx);
 
-export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessInfo {
+function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessInfo {
   const access = declaredDecorator(node, AUTHZ_HTTP, ['Access'], ctx)?.decorator;
   return {
     ...(access ? accessArgsOf(access, ctx) : { also: [], fieldsFilter: false, unreadFields: undefined }),
@@ -86,6 +87,10 @@ export function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorCo
   if (inner !== expr) return arrayLiteralOf(inner, ctx);
   return ts.isIdentifier(expr) ? arrayLiteralOf(initializerOf(ctx.checker.getSymbolAtLocation(expr), ctx), ctx) : undefined;
 }
+
+/** The arguments of `d`, with a spread of an array the build can find expanded; one it cannot find stays. */
+export const spreadArgs = (d: DecoratorInfo, ctx: ExtractorContext): ts.Expression[] =>
+  d.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
 
 /** The members of `@SocketPolicyGroup([{ Type, Options }, ...])` of `@spinajs/http-socket`, each with its own options. */
 function socketPolicyGroup(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[] {
@@ -105,11 +110,8 @@ function socketPolicyGroup(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[]
   });
 }
 
-/**
- * The policy groups `node`'s transport mounts: each transport reads only its own descriptor, which only its own policy
- * decorator writes, and `@Access` writes http's.
- */
-export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, scope: 'route' | 'class', transport: 'http' | 'socket'): PolicyRef[][] {
+/** The groups of the policy decorator that `node`'s transport mounts: each transport reads only its own descriptor, which only its own decorator writes. */
+export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, transport: 'http' | 'socket'): PolicyRef[][] {
   const policyDecorator = transport === 'http' ? { package: HTTP, name: 'Policy' } : { package: HTTP_SOCKET, name: 'SocketPolicy' };
   const groups: PolicyRef[][] = [];
   for (const d of decoratorsOf(node)) {
@@ -123,9 +125,6 @@ export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, sc
     const options = d.args.slice(1).map((a) => literalValue(a, ctx));
     if (members.length) groups.push(members.map((m) => ({ type: refOf(m, ctx), options })));
   }
-  if (transport === 'socket') return groups;
-  const { access, also } = accessOf(node, ctx);
-  if (access) groups.push([{ type: 'AccessPolicy', options: [scope] }, ...also.map((type) => ({ type, options: [] as unknown[] }))]);
   return groups;
 }
 
@@ -207,7 +206,7 @@ function asMounted(decorated: DecoratedMiddleware[]): MiddlewareRef[] {
 }
 
 /** In source order; see `MiddlewareRef`. */
-export function middlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): MiddlewareRef[] {
+function middlewaresOf(node: ts.HasDecorators, access: AccessInfo, ctx: ExtractorContext): MiddlewareRef[] {
   const decorated = decoratorsOf(node).flatMap((d): DecoratedMiddleware[] => {
     if (d.name === 'Middleware') {
       const type = mountedTypeOf(d.args[0], ctx);
@@ -218,11 +217,32 @@ export function middlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): Mi
     return factory ? [{ ref: factory, replacesGate: factory.type === FACTORY_MIDDLEWARES.Idempotent.type }] : [];
   });
   const out = asMounted(decorated);
-  const { fieldsFilter, unreadFields, unreadPermissions } = accessOf(node, ctx);
-  // noted here, not in accessOf: middlewaresOf reads a node once, accessOf three times
+  const { fieldsFilter, unreadFields, unreadPermissions } = access;
   if (unreadFields) ctx.info('CMP001', `${unreadNote(unreadFields, unreadPermissions)} cannot be read (${unreadFields.getText()}): recorded ${unreadPermissions ? 'with unread permissions and ' : ''}as filtering, AUTHZ008 does not check this route`, unreadFields);
   if (fieldsFilter) out.push({ type: 'AuthzFieldsMiddleware', options: [] });
   return out;
+}
+
+type HttpGuards = Pick<RouteEntry, 'policies' | 'middlewares' | 'access' | 'allowAnonymous' | 'public'>;
+
+function readHttpGuards(node: ts.HasDecorators, scope: 'route' | 'class', ctx: ExtractorContext): HttpGuards {
+  const info = accessOf(node, ctx);
+  const { access, allowAnonymous, also } = info;
+  const policies = policyGroupsOf(node, ctx, 'http');
+  if (access) policies.push([{ type: 'AccessPolicy', options: [scope] }, ...also.map((type) => ({ type, options: [] as unknown[] }))]);
+  const middlewares = middlewaresOf(node, info, ctx);
+  const reason = publicOf(node, ctx);
+  return { policies, middlewares, ...(access ? { access } : {}), ...(allowAnonymous ? { allowAnonymous } : {}), ...(reason ? { public: reason } : {}) };
+}
+
+const guardsByNode = (): Map<ts.Node, HttpGuards> => new Map();
+
+/** What the http decorators of `node` mount. Read once: a redeclared route is asked for twice, and each read notes what it cannot read. */
+export function httpGuardsOf(node: ts.HasDecorators, scope: 'route' | 'class', ctx: ExtractorContext): HttpGuards {
+  const known = ctx.once(guardsByNode);
+  let guards = known.get(node);
+  if (!guards) known.set(node, (guards = readHttpGuards(node, scope, ctx)));
+  return guards;
 }
 
 /**

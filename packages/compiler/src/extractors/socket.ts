@@ -5,7 +5,7 @@ import { classesIn, type Extractor, type ExtractorContext, type NamedClass } fro
 import { decoratorsOf, findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
 import { declaredDecorator, decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { alsoOf, arrayLiteralOf, AUTHZ_HTTP, HTTP, HTTP_SOCKET, literalArgs, policyGroupsOf } from './policies.js';
+import { alsoOf, AUTHZ_HTTP, HTTP, HTTP_SOCKET, literalArgs, policyGroupsOf, spreadArgs } from './policies.js';
 import { owningPackage } from '../schema/framework-members.js';
 import { resolveAlias } from '../symbols.js';
 import { isReference } from '../type-shapes.js';
@@ -24,7 +24,7 @@ interface SocketAccessArgs {
 function socketAccessArgs(node: ts.HasDecorators, ctx: ExtractorContext): SocketAccessArgs | undefined {
   const d = declaredDecorator(node, HTTP_SOCKET, ['SocketAccess'], ctx)?.decorator;
   if (!d) return undefined;
-  const args = d.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
+  const args = spreadArgs(d, ctx);
   const unread = args.find(ts.isSpreadElement);
   if (!unread) return { permission: args[0], options: args[1] };
   return unread === args[0] ? { unread } : { permission: args[0], unread };
@@ -103,7 +103,7 @@ const HTTP_GUARDS = [
 /** `@SocketAccess` joins the `@SocketPolicy` groups as one more alternative: its policy and the `also` policies, ANDed. */
 function guardsOf(node: ts.HasDecorators, scope: SocketScope, ctx: ExtractorContext): { access?: string[]; policies: PolicyRef[][] } {
   const access = socketAccessOf(node, ctx);
-  const policies = policyGroupsOf(node, ctx, scope === 'class' ? 'class' : 'route', 'socket');
+  const policies = policyGroupsOf(node, ctx, 'socket');
   for (const [declaredIn, http, socket] of HTTP_GUARDS) {
     const written = declaredDecorator(node, declaredIn, [http], ctx)?.decorator;
     if (written) ctx.warn('AUTHZ013', `@${http} guards no socket handler: @spinajs/http-socket mounts @${socket}, so this check never runs here`, written.node);
