@@ -32,14 +32,6 @@ function opened(schema: Json): Json {
   return copy;
 }
 
-/**
- * Turns manifest schemas into what Ajv validates requests with:
- * - `x-*` keywords are dropped and `$ref`s to manifest ids made absolute;
- * - an `x-explicit: 'partial'` schema accepts anything: the analyzer could not read the explicit `@Schema`, and the
- *   runtime one, which validates that class on its own, may accept more than the class shape;
- * - the compiler derives `A & B` as an `allOf` of two closed objects, which no input satisfies. Each closed member is
- *   opened and the intersection closed over the union of their property names; with an open member it stays open.
- */
 const PROTO = '__proto__';
 
 /**
@@ -66,6 +58,14 @@ const declaresProto = (schema: Json): boolean =>
   namesProto(schema.prohibited) ||
   (Array.isArray(schema.deepRequired) && schema.deepRequired.some(pointsAtProto));
 
+/**
+ * Turns manifest schemas into what Ajv validates requests with:
+ * - `x-*` keywords are dropped and `$ref`s to manifest ids made absolute;
+ * - an `x-explicit: 'partial'` schema accepts anything: the analyzer could not read the explicit `@Schema`, and the
+ *   runtime one, which validates that class on its own, may accept more than the class shape;
+ * - the compiler derives `A & B` as an `allOf` of two closed objects, which no input satisfies. Each closed member is
+ *   opened and the intersection closed over the union of their property names; with an open member it stays open.
+ */
 class ManifestSchemaPreparer {
   protected prepared = new Map<string, Json>();
   protected inProgress = new Set<string>();
@@ -181,9 +181,6 @@ export interface ManifestValidationOptions {
 /** Throws `ValidationFailed` for invalid data; may coerce `data` in place. */
 export type ManifestDataValidator = (data: unknown) => void;
 
-// The CJS plugin is callable at runtime, while its types describe the module namespace.
-const withFormats = addFormats as unknown as (ajv: Ajv) => Ajv;
-
 const invalidSchema = (id: string): Error => new Error(`schema ${id} is not a valid JSON Schema`);
 
 /** Validators for one manifest's schemas; each schema compiles once per option set. */
@@ -242,6 +239,8 @@ export class ManifestValidator {
     try {
       validate = options.openRoot && schema.additionalProperties === false ? ajv.compile(opened(schema)) : ajv.getSchema(schema.$id);
     } catch (error) {
+      // Of a `$ref` cycle Ajv keeps the schemas compiled before the failure, and they call the one that was not.
+      this.instances.delete(options.coerce);
       throw this.compileFailure(id, error);
     }
     if (!validate) {
@@ -290,7 +289,7 @@ export class ManifestValidator {
       // `$data` and the keyword plugins as in DataValidator: the closure of a derived argument holds the published body
       // of an explicit `@Schema` class, whose `prohibited`, `range` or `$merge` would otherwise be skipped, and whose
       // `$data` limit would make Ajv refuse the whole argument. `verbose` lets `sanitizeError` find a `$data` rule.
-      ajv = addSpinajsFormats(withFormats(new Ajv({ strict: false, strictNumbers: true, allErrors: true, messages: false, $data: true, verbose: true, coerceTypes: coerce ? 'array' : false })));
+      ajv = addSpinajsFormats(addFormats.default(new Ajv({ strict: false, strictNumbers: true, allErrors: true, messages: false, $data: true, verbose: true, coerceTypes: coerce ? 'array' : false })));
       // Before the plugin hook, as in DataValidator.createAjv(): a code keyword added after it installs every plugin.
       addSafeKeywords(ajv, { uniqueItemProperties: true });
       addKeywordPluginsOnUse(ajv);

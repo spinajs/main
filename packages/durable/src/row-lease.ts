@@ -55,9 +55,7 @@ export class RowLease {
       .where(function (this: IWhereBuilder<unknown>) {
         whereEquals(this, { ...extraWhere, ...target.key, [c.epoch]: observed });
       })
-      .where(function (this: IWhereBuilder<unknown>) {
-        this.whereNull(c.owner).orWhere(c.until, '<', now);
-      });
+      .where(this.free(now));
     return rowsAffected(r) === 1 ? { epoch: observed + 1 } : null;
   }
 
@@ -78,6 +76,14 @@ export class RowLease {
       .update({ [this.columns.owner]: null, [this.columns.until]: null })
       .where(this.fenced(target, owner, epoch));
     return rowsAffected(r) === 1;
+  }
+
+  /** The condition a claim puts on the row: no owner, or a lease that has ended. For a scan that looks for rows to claim. */
+  public free(now: number): (this: IWhereBuilder<unknown>) => void {
+    const { owner, until } = this.columns;
+    return function () {
+      this.whereNull(owner).orWhere(until, '<', now);
+    };
   }
 
   /** Equality conditions for a write that must commit only while `owner` holds `epoch`. */

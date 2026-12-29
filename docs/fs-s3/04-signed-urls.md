@@ -14,7 +14,7 @@ On each call to `signedUrl(path, { until?, disposition? })`:
 
 1. `doSignedUrl` throws `InvalidOperation` (`no signer service configured`) when the provider has no `signer`.
 2. Calls `exists(path)` (one `HeadObject`). Throws `IOFail` (`does not exists`) when the object is missing.
-3. Returns `Signer.sign(path, until)`.
+3. Returns `Signer.sign(path, until, disposition)`.
 
 `signedUrl(path, { until?, disposition? })` and `getSignedUrl(path, until?)` are base methods of `fs` checked as `share`: [middlewares](../fs/07-middlewares.md) run first, and `fsS3` implements the protected `doSignedUrl` through the configured signer. `getSignedUrl(path, until?)` is `signedUrl(path, { until })`.
 
@@ -24,10 +24,10 @@ sequenceDiagram
   participant fsS3
   participant S3
   participant Signer
-  App->>fsS3: signedUrl(path, { until })
+  App->>fsS3: signedUrl(path, { until, disposition })
   fsS3->>S3: HeadObject(path)
   S3-->>fsS3: exists
-  fsS3->>Signer: sign(path, until)
+  fsS3->>Signer: sign(path, until, disposition)
   Signer-->>App: URL
 ```
 
@@ -68,7 +68,7 @@ fs: {
 | --- | --- | --- | --- | --- |
 | `S3UrlSigner` | names `'S3UrlSigner'` and `'S3BucketSigner'`; `NewInstance`, one per provider; resolved by name from `signer.service` in `fsS3.resolve()` | `S3BucketSigner` | `CloudFrontSigner`, your own | Subclass `S3BucketSigner` and override `sign()`, register it under its own name and set `signer.service` to it. `DI.register(MySigner).as('S3UrlSigner')` replaces it for every provider that names `S3UrlSigner`. |
 | `CloudFrontUrlSigner` | names `'CloudFrontUrlSigner'` and `'CloudFrontSigner'`; `NewInstance`; resolved the same way | `CloudFrontSigner` | `S3BucketSigner`, your own | Subclass `CloudFrontSigner` and override `sign()`, or `DI.register(MySigner).as('CloudFrontUrlSigner')`. |
-| any signer | any DI name | none | a standalone class | Any class with `sign(path: string, until?: DateTime): Promise<string>` and a constructor taking the options object works: `fsS3` only calls `sign()`. |
+| any signer | any DI name | none | a standalone class | Any class with `sign(path: string, until?: DateTime, disposition?: string): Promise<string>` and a constructor taking the options object works: `fsS3` only calls `sign()`. |
 
 ### Shipped signers
 
@@ -96,36 +96,6 @@ import { S3BucketSigner } from '@spinajs/fs-s3';
 @Injectable()
 @NewInstance()
 export class PerBucketS3Signer extends S3BucketSigner {}
-```
-
-### Signer: force a download with a file name
-
-`signedUrl()` accepts `disposition`, but the shipped signers ignore it. This signer makes browsers save the file instead of opening it, and gives links a 10-minute default.
-
-```ts sample
-import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { Injectable, NewInstance } from '@spinajs/di';
-import { S3BucketSigner } from '@spinajs/fs-s3';
-import { DateTime } from 'luxon';
-import { basename } from 'path';
-
-@Injectable()
-@NewInstance()
-export class AttachmentS3Signer extends S3BucketSigner {
-  public async sign(path: string, until?: DateTime): Promise<string> {
-    const command = new GetObjectCommand({
-      Bucket: this.options.bucket,
-      Key: path,
-      ResponseContentDisposition: `attachment; filename="${basename(path)}"`,
-    });
-
-    const expiresIn = until ? this.getExpiresInSeconds(until) : 600;
-    return getSignedUrl(this.options.s3Client, command, { expiresIn });
-  }
-}
-
-// fs.providers: { service: 'fsS3', name: 'invoices', bucket: 'acme-invoices', signer: { service: 'AttachmentS3Signer' } }
 ```
 
 ### Signer: public CDN without signing
@@ -166,9 +136,9 @@ import { DateTime } from 'luxon';
 @Injectable()
 @NewInstance()
 export class ShortLivedS3Signer extends S3BucketSigner {
-  public async sign(path: string, until?: DateTime): Promise<string> {
+  public async sign(path: string, until?: DateTime, disposition?: string): Promise<string> {
     const cap = DateTime.now().plus({ minutes: 5 });
-    return super.sign(path, until && until.toMillis() < cap.toMillis() ? until : cap);
+    return super.sign(path, until && until.toMillis() < cap.toMillis() ? until : cap, disposition);
   }
 }
 
@@ -180,7 +150,7 @@ DI.register(ShortLivedS3Signer).as('S3UrlSigner');
 
 - **With `authz-fs` the effective `until` is capped.** It is `min(asked ?? now + defaultTtl, now + maxTtl, decision.validUntil)`: [Checks on file actions](../authz-fs/02-checks-on-file-actions.md).
 - **Each `signedUrl()` costs one `HeadObject`.** A page with 50 thumbnails sends 50 requests before signing.
-- **`disposition` is ignored** by both shipped signers.
+- **`disposition` works on S3 only.** `S3BucketSigner` signs it into the URL, `CloudFrontSigner` ignores it.
 - **S3 presigned URLs last at most 7 days.** The presigner rejects a longer `until`.
 - **An `until` in the past** gives a 1-second S3 URL, and a CloudFront URL that is already expired. Neither signer throws.
 - **The CloudFront URL is not encoded.** `path` is appended to `domain` as is; keys with spaces or `?` produce broken URLs.
@@ -225,6 +195,22 @@ export async function exportDownloadLink(exportKey: string) {
   };
 }
 ```
+
+### Save the download under a readable name
+
+`disposition` is the `Content-Disposition` header of the answer. Without it the browser decides by the content type whether it opens the file.
+
+```ts sample
+import { getFs } from '@spinajs/fs';
+import '@spinajs/fs-s3';
+
+// { service: 'fsS3', name: 'invoices', bucket: 'acme-invoices', signer: { service: 'S3UrlSigner' } }
+export function invoiceDownload(invoiceNo: string): Promise<string> {
+  return getFs('invoices').signedUrl(`2026/${invoiceNo}.pdf`, { disposition: `attachment; filename="invoice-${invoiceNo}.pdf"` });
+}
+```
+
+For a name you do not control, or one with characters outside ASCII, use `` `attachment; filename*=UTF-8''${encodeURIComponent(name)}` ``. A quote in the name would end `filename="..."`, and S3 does not accept every character in this header.
 
 ### Serve a video through CloudFront for one viewing session
 

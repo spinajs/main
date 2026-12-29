@@ -1,5 +1,5 @@
 import type TS from 'typescript';
-import { resolve as resolvePath, dirname, join, isAbsolute } from 'path';
+import { resolve as resolvePath, dirname, isAbsolute } from 'path';
 import { existsSync } from 'fs';
 import { createRequire } from 'module';
 import { AsyncService, Autoinject, ClassInfo, Singleton } from '@spinajs/di';
@@ -9,6 +9,7 @@ import { Logger, Log } from '@spinajs/log';
 import type { IControllerDocumentation, IExampleDoc, IMethodDoc, IPolicyDoc, ITagExtractor, ITagExtractorContext, ITypeSchema } from './controller-documentation.js';
 import { isOnDiskSource, parseFnParamNames } from './cache-helpers.js';
 import { NoControllerMetadata } from './controller-metadata.js';
+import * as replies from './response-methods/index.js';
 
 // Assigned by loadTypescript() before any parse: a process whose cache entries all exist never loads the compiler.
 let ts: typeof TS;
@@ -52,12 +53,7 @@ function resolveVersion(): string {
 }
 
 /** Wrapper types unwrapped to their first type argument (`Promise<T>`, `Ok<T>`, `ModelData<T>`, …). */
-const TRANSPARENT_WRAPPERS = new Set<string>([
-  'Promise', 'Ok', 'Json', 'Created', 'BadRequest', 'NotFound',
-  'ServerError', 'Unauthorized', 'Forbidden', 'Conflict', 'NoContent',
-  'ValidationError', 'NotAllowed', 'EntityTooLarge',
-  'ModelDataWithRelationData', 'ModelData',
-]);
+const TRANSPARENT_WRAPPERS = new Set<string>(['Promise', 'ModelDataWithRelationData', 'ModelData', ...Object.keys(replies)]);
 
 @Singleton()
 export class DefaultControllerCache extends AsyncService {
@@ -146,11 +142,11 @@ export class DefaultControllerCache extends AsyncService {
     // controllers registered through DI rather than a file scan. There's no
     // on-disk source to parse, so fall back to a runtime extraction of
     // parameter names from each method's Function.toString().
-    if (!this.isResolvableSource(controller.file)) {
+    if (!isOnDiskSource(controller.file)) {
       return this.extractParametersAtRuntime(controller);
     }
 
-    const file = resolvePath(controller.file.replace('.js', '.d.ts'));
+    const file = declarationFileOf(controller);
     // Both entries are keyed by the source hash, the class and the package version - see the Version field. Parameters
     // go through the same extractAll() as the documentation, so both go stale the same way when the extractor changes.
     const { params: paramHash, doc: docHash } = await this.entryKeys(controller, file);
@@ -170,11 +166,6 @@ export class DefaultControllerCache extends AsyncService {
     }
 
     return this.CacheFS.read(paramHash).then((x) => JSON.parse(x.toString()) as Record<string, string[]>);
-  }
-
-  /** Whether `file` points at a real on-disk source we can parse. */
-  private isResolvableSource(file: string | undefined): boolean {
-    return isOnDiskSource(file);
   }
 
   /**
@@ -209,11 +200,11 @@ export class DefaultControllerCache extends AsyncService {
   public async getDocumentation(controller: ClassInfo<BaseController>): Promise<IControllerDocumentation> {
     // No source file → no JSDoc to extract. Return an empty shell so callers
     // (e.g. http-swagger) gracefully skip the controller instead of throwing.
-    if (!this.isResolvableSource(controller.file)) {
+    if (!isOnDiskSource(controller.file)) {
       return { className: controller.name, methods: {} };
     }
 
-    const file = resolvePath(controller.file.replace('.js', '.d.ts'));
+    const file = declarationFileOf(controller);
     const { doc: docHash } = await this.entryKeys(controller, file);
 
     if (!(await this.CacheFS.exists(docHash))) {
@@ -339,8 +330,7 @@ export class DefaultControllerCache extends AsyncService {
 
     // Infer schema from TypeScript return type annotation
     if (method.type) {
-      if (!doc.returns) doc.returns = {};
-      doc.returns.schema = this.inferSchemaFromTypeNode(method.type);
+      doc.returns = { schema: this.inferSchemaFromTypeNode(method.type) };
     }
 
     const ctx: ITagExtractorContext = { doc, sourceFile, cache: this };
@@ -455,11 +445,7 @@ export class DefaultControllerCache extends AsyncService {
   private getJSDocComment(node: TS.Node): string | undefined {
     const jsDocs = (node as any).jsDoc as TS.JSDoc[] | undefined;
     if (!jsDocs?.length) return undefined;
-    const { comment } = jsDocs[0];
-    if (!comment) return undefined;
-    if (typeof comment === 'string') return comment;
-    if (Array.isArray(comment)) return comment.map((p: any) => p.text ?? p).join('');
-    return undefined;
+    return commentText(jsDocs[0].comment);
   }
 
   private getJSDocTagValue(node: TS.Node, tagName: string): string | undefined {
@@ -549,7 +535,6 @@ export class DefaultControllerCache extends AsyncService {
     const noExt = candidate.replace(/\.(js|mjs|cjs|d\.ts|ts)$/i, '');
     const candidates = [
       `${noExt}.d.ts`,
-      candidate.replace(/\.js$/i, '.d.ts'),
       candidate,
       `${noExt}.ts`,
       `${noExt}.js`,
@@ -575,16 +560,11 @@ export class DefaultControllerCache extends AsyncService {
         description = this.getJSDocComment(node);
       }
     });
-    // Suppress the unused-import linting in environments that strip them out
-    void join;
     return description;
   }
 
   private getTagComment(tag: TS.JSDocTag): string | undefined {
-    if (!tag.comment) return undefined;
-    if (typeof tag.comment === 'string') return tag.comment;
-    if (Array.isArray(tag.comment)) return (tag.comment as any[]).map((p) => p.text ?? p).join('');
-    return undefined;
+    return commentText(tag.comment);
   }
 
   private parseExample(tag: TS.JSDocTag): IExampleDoc | undefined {
@@ -665,6 +645,14 @@ export class DefaultControllerCache extends AsyncService {
     }
     return { type: 'object', description: name };
   }
+}
+
+const declarationFileOf = (controller: ClassInfo<BaseController>): string => resolvePath(controller.file.replace(/\.js$/, '.d.ts'));
+
+// Not ts.getTextOfJSDocComment(): it writes a link as `{@link Name}`, which would change the generated documents.
+function commentText(comment: TS.JSDoc['comment']): string | undefined {
+  if (!comment) return undefined;
+  return typeof comment === 'string' ? comment : comment.map((part) => part.text).join('');
 }
 
 /** Rightmost identifier of an entity name. */

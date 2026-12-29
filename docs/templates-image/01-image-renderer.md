@@ -16,13 +16,13 @@ Two ways in:
 3. `ImageRenderer.renderToFile()` (inherited from `PuppeteerRenderer`) finds the source: `templates/card.png` becomes the Pug file next to it, `templates/card.pug`. A path with the extension of a registered text engine is the source itself.
 4. `PuppeteerRenderer.renderContentToFile()` runs the shared render:
    1. reports the `starting` phase to `options.onProgress`;
-   2. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` for the template's directory, on a port from `templates.image.static.portRange`;
+   2. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` for the template's directory, on a port the OS assigns, or one from `templates.image.static.portRange`;
    3. `BrowserPool.acquire()` returns the renderer's Chromium, launching it on first use with `templates.image.args` and `executablePath`;
    4. `browser.newPage()` opens a fresh page; timeouts and the render watchdog are armed unless `debug.close` is `false`;
    5. page `console`, `pageerror`, `response` and `requestfailed` events are logged to the `puppeteer-templates` logger.
 5. In the `preparing` phase the page gets `setBypassCSP(true)`, then `Templates.render()` compiles the source with `language` and the model plus two extra keys: `__http_template_port__` and `__http_template_address__` (`http://127.0.0.1:<port>`).
 6. In the `loading` phase `page.setContent()` loads the HTML and its images, styles and fonts.
-7. In the `rendering` phase `ImageRenderer.performRender()` calls `page.screenshot({ path: filePath, ...screenshotOptions })`.
+7. In the `rendering` phase `ImageRenderer.performRender()` calls `page.screenshot({ ...screenshotOptions, path: filePath })`; `path` is always the output file.
 8. The `done` phase is reported. In all cases the page and the asset server are closed; the browser stays in the pool. A render slower than `renderDurationWarning` logs a warning.
 
 Any error in steps 4 to 7 reports the `failed` phase with the error message, is logged and is rethrown.
@@ -46,7 +46,7 @@ sequenceDiagram
   T->>Pug: render(...)
   Pug-->>IR: HTML
   IR->>Page: setContent(HTML)
-  IR->>Page: screenshot({ path: 'out.png', ...screenshotOptions })
+  IR->>Page: screenshot({ ...screenshotOptions, path: 'out.png' })
   IR->>Page: close()
   IR->>AS: close(server)
 ```
@@ -92,15 +92,14 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 - **Only `.png` goes through `Templates`.** The instance `Templates` holds is built without screenshot options, so its `Extension` is `.png`. `templates.renderToFile('card.jpeg', ...)` throws `InvalidOperation`. Resolve a JPEG renderer for JPEG.
 - **The image format follows the output path.** The `Templates` instance passes no `type` to `page.screenshot()`, so Puppeteer derives the format from the extension of `filePath`.
 - **An output path reads the `.pug` file next to it.** `card.png` and `card` (no extension) read `card.pug`, also in a JPEG renderer. `card.handlebars` is compiled as it is when that engine is registered. Any other extension gets `.pug` appended: `card.v2` reads `card.v2.pug`.
-- **Never pass `path` in the screenshot options.** It replaces the output file of every render of that instance.
-- **The output directory must exist.** `renderToFile()` and `renderHtmlToFile()` do not create it; the `render-image` command does.
+- `renderToFile()` and `renderHtmlToFile()` create the missing folders of the output path.
 - **`render()` and `Templates.render()` throw** for `.png`: there is no string output.
 - **One Chromium per renderer instance.** It launches on the first render, relaunches when it crashes or disconnects, and closes only on `dispose()`. Concurrent renders share it, without a limit; each gets its own page and its own asset server ([Cap concurrent renders](../templates-puppeteer/recipes/02-cap-concurrent-renders.md)).
 - **Equal options share an instance.** `DI.resolve(ImageRenderer, [options])` returns one renderer, with one browser, per distinct option set. The comparison is on JSON, so key order counts.
 - **`DI.dispose()` closes every renderer.** Call it at the end of a script or at shutdown; until then the browser keeps the Node process alive. `dispose()` on one renderer fails the renders others still run with the same options.
 - **Everything in the served directory is reachable** from the page while it renders. The server listens on `127.0.0.1` only and closes after each render. Keep secrets out of template and asset directories.
 - **CSP is bypassed** on every page (`setBypassCSP(true)`), so inline scripts and styles in templates run. For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
-- **Timeouts close the page, not the browser.** When `renderTimeout` passes, the watchdog closes the page and the pending Puppeteer call rejects. Other renders on the same browser continue.
+- **Timeouts close the page, not the browser.** When `renderTimeout` passes, the watchdog closes the page and the pending Puppeteer call rejects. Other renders on the same browser continue. While `page.screenshot()` runs, Puppeteer opens and closes no other page, so a page that hangs there makes other renders wait until its `renderTimeout`.
 - **Progress callbacks are fire-and-forget.** `onProgress` is never awaited and its errors are swallowed. Phases: `starting`, `preparing`, `loading`, `rendering`, `done` or `failed`. See [Render progress](../templates-puppeteer/02-render-progress.md) for the counters and the `__spinajs_progress__:` console protocol.
 
 ## Best practices

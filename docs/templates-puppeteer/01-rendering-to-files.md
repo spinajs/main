@@ -9,7 +9,7 @@ Use `renderToFile()` for templates and `renderHtmlToFile()` when you already hav
 ### `renderToFile(template, model, filePath, language?, options?)`
 
 1. `renderToFile()` takes the directory of `template` as the asset base path. A `template` ending in a string engine's extension (eg. `.pug`) is compiled as is. Otherwise the source path is `<dir>/<basename>.pug`, with the extension stripped when it is this renderer's `Extension` or another Puppeteer renderer's.
-2. `renderContentToFile()` creates a `RenderProgressReporter` for `options.onProgress` and emits `starting`.
+2. `renderContentToFile()` creates a `RenderProgressReporter` for `options.onProgress`, emits `starting` and creates the missing folders of `filePath`.
 3. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` that serves the asset base path. See [Local asset server](05-local-asset-server.md).
 4. `BrowserPool.acquire()` returns the pooled Chromium, launching it on first use. `browser.newPage()` opens a fresh page. See [Browser pool](04-browser-pool.md).
 5. Unless `debug.close` is `false`, `armRenderWatchdog()` arms the render timeout and `configurePageTimeouts()` sets the page timeouts.
@@ -21,7 +21,7 @@ Use `renderToFile()` for templates and `renderHtmlToFile()` when you already hav
 11. The reporter emits `done`.
 12. In `finally`: the reporter detaches, a slow render is logged, the page closes (the browser stays), and the asset server closes. With `debug.close: false` both the page and the asset server stay open.
 
-Any error is logged, reported as `failed` with the error message, and rethrown. The log lines (`Error during rendering`, `Error rendering to file`) and the `failed` message print every URL the error's message, stack and causes quote the way step 6 describes, so a `net::ERR_* at <url>` from a subclass that calls `page.goto()` shows host, port and plain path but no query or credentials; a stack frame of a module under the working directory keeps its file path; the rethrown error is the original, unchanged.
+Any error is logged, reported as `failed` with the error message, and rethrown. The log line (`Error rendering to file`) and the `failed` message print every URL the error's message, stack and causes quote the way step 6 describes, so a `net::ERR_* at <url>` from a subclass that calls `page.goto()` shows host, port and plain path but no query or credentials; a stack frame of a module under the working directory keeps its file path; the rethrown error is the original, unchanged.
 
 ### `renderHtmlToFile(html, filePath, options?)`
 
@@ -71,7 +71,7 @@ The asset server serves the template's own directory. A model key with the same 
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `<key>.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, integers `0`..`65535`; `[]` for an OS-assigned port | Ports the asset server picks from at random; the last two elements are read |
+| `<key>.static.portRange` | `number[]` | `[]` | `[min, max]`, integers `0`..`65535`; `[]` for an OS-assigned port | Ports the asset server picks from at random; the last two elements are read |
 | `<key>.args` | `LaunchOptions` (puppeteer) | `{ headless: true }` | Any puppeteer launch options | Passed to `puppeteer.launch()` |
 | `<key>.executablePath` | `string` | none | Path to Chrome or Chromium | Overrides `args.executablePath` |
 | `<key>.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
@@ -119,11 +119,11 @@ export default {
 - `injectBaseHref()` (raw HTML only) leaves HTML that already has a `<base ...>` tag untouched. Without a `<head>` it adds one inside `<html>`; without `<html>` it prepends the tag.
 - `page.setBypassCSP(true)` runs on every page: a Content-Security-Policy in your HTML does not block local assets.
 - The watchdog starts before the template compiles. Compile time, resource loading and output all count toward `renderTimeout`. When it fires it closes the page, and the pending Puppeteer call rejects.
-- `renderTimeout: 0` disables the page timeout and the watchdog; `navigationTimeout: 0` disables the navigation timeout. `debug.close: false` turns both off too.
+- `renderTimeout: 0` disables the page timeout and the watchdog: a page that hangs during `page.screenshot()` then blocks every render on that browser until `args.protocolTimeout` (180 s by default); `navigationTimeout: 0` disables the navigation timeout. `debug.close: false` turns both off too.
 - With `debug.close: false` the page and its asset server stay open after the render, so the page can be reloaded. The server is never closed and the page only by `dispose()`; use it only while debugging. Combine it with `args.headless: false` to see the window.
 - Concurrent renders on one renderer share one Chromium. Each render gets its own page and its own asset server on its own port.
 - The browser stays alive between renders. A one-shot script must call `dispose()` on the renderer, or `DI.dispose()`, or the process does not exit.
-- An array in your app config replaces the package default, also `static.portRange` and `args.args` (see [Arrays](../configuration/01-configuration-service.md#arrays)). Package configs concatenate among themselves, so a range that a second package adds to a shipped one makes the list longer; the asset server reads the **last** two elements.
+- An array in your app config replaces the package default, also `static.portRange` and `args.args` (see [Arrays](../configuration/01-configuration-service.md#arrays)). Package configs concatenate among themselves, so ranges set by two packages make the list longer; the asset server reads the **last** two elements.
 
 ## Best practices
 

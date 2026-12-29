@@ -109,6 +109,7 @@ describe('SubjectExecutor.effectivePolicy', () => {
       Descriptor: relation(),
       TargetDescriptor: target(true, true, softDelete),
       Policy: policy,
+      OwnerKeys: [1],
       PrimaryKeys: [1],
     };
   }

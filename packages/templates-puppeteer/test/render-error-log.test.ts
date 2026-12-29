@@ -92,6 +92,13 @@ class NavigatingRenderer extends PuppeteerRenderer {
   protected async performRender(_page: Page, _filePath: string): Promise<void> {}
 }
 
+@Injectable()
+class ImpatientRenderer extends NavigatingRenderer {
+  protected get renderTimeoutMs(): number {
+    return 1000;
+  }
+}
+
 class RenderErrorTestConf extends FrameworkConfiguration {
   protected onLoad() {
     return {
@@ -104,6 +111,8 @@ class RenderErrorTestConf extends FrameworkConfiguration {
           args: {
             headless: true,
             args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+            // a screenshot that never ends blocks the browser: it must fail its own test only, not the ones after it
+            protocolTimeout: 30000,
           },
           renderTimeout: 30000,
         },
@@ -330,9 +339,9 @@ describe('PuppeteerRenderer render errors', function () {
     fs.rmSync(sandbox, { recursive: true, force: true });
   });
 
-  it('logs a refused navigation twice with the error code, the host, the port and the plain path', () => {
+  it('logs a refused navigation once with the error code, the host, the port and the plain path', () => {
     const errors = renderErrorsOf(runOf('refused'));
-    expect(errors).to.have.length(2);
+    expect(errors).to.have.length(1);
     for (const entry of errors) {
       expect(loggedError(entry).name).to.eq('Error');
       expect(loggedError(entry).message).to.eq(`net::ERR_CONNECTION_REFUSED at http://127.0.0.1:${refusedPort}/doc/***`);
@@ -346,7 +355,7 @@ describe('PuppeteerRenderer render errors', function () {
 
   it('masks a file frame that is missing, carries a query, climbs or lies outside the working directory', () => {
     const errors = renderErrorsOf(runOf('crafted frames'));
-    expect(errors).to.have.length(2);
+    expect(errors).to.have.length(1);
     for (const entry of errors) {
       expect(loggedError(entry).stack).to.eq(
         [
@@ -363,7 +372,7 @@ describe('PuppeteerRenderer render errors', function () {
 
   it('logs an evaluate error with its message and the page frame redacted', () => {
     const errors = renderErrorsOf(runOf('evaluate'));
-    expect(errors).to.have.length(2);
+    expect(errors).to.have.length(1);
     for (const entry of errors) {
       expect(loggedError(entry).message).to.eq('boom at http://127.0.0.1:9/x');
       expect(loggedError(entry).stack).to.match(/\n {4}at window\.boom \(http:\/\/127\.0\.0\.1:\d+\/app\.js:\d+:\d+\)$/);
@@ -373,19 +382,19 @@ describe('PuppeteerRenderer render errors', function () {
 
   it('logs a navigation to a URL with credentials without them', () => {
     const errors = renderErrorsOf(runOf('userinfo'));
-    expect(errors).to.have.length(2);
+    expect(errors).to.have.length(1);
     for (const entry of errors) expect(loggedError(entry).message).to.eq(`net::ERR_CONNECTION_REFUSED at http://127.0.0.1:${refusedPort}/doc`);
   });
 
   it('logs a navigation the server drops with its error code and the URL redacted', () => {
     const errors = renderErrorsOf(runOf('empty'));
-    expect(errors).to.have.length(2);
+    expect(errors).to.have.length(1);
     for (const entry of errors) expect(loggedError(entry).message).to.eq(`net::ERR_EMPTY_RESPONSE at http://127.0.0.1:${emptyPort}/report/***`);
   });
 
   it('logs the cause of a wrapped navigation error with its URL redacted', () => {
     const errors = renderErrorsOf(runOf('wrapped'));
-    expect(errors).to.have.length(2);
+    expect(errors).to.have.length(1);
     for (const entry of errors) {
       expect(loggedError(entry).message).to.eq('cannot open the report');
       expect(loggedError(entry).stack).to.contain(`\nCaused by: Error: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:${refusedPort}/report\n`);
@@ -394,27 +403,24 @@ describe('PuppeteerRenderer render errors', function () {
 
   it('logs a navigation timeout with its class and message', () => {
     const errors = renderErrorsOf(runOf('timeout'));
-    expect(errors).to.have.length(2);
+    expect(errors).to.have.length(1);
     for (const entry of errors) expect(loggedError(entry)).to.include({ name: 'TimeoutError', message: 'Navigation timeout of 2000 ms exceeded' });
   });
 
   it('logs an error thrown as text with its URL redacted', () => {
     const errors = renderErrorsOf(runOf('text'));
-    expect(errors.map((entry) => entry.Variables.error)).to.deep.eq([
-      `net::ERR_CONNECTION_REFUSED at http://127.0.0.1:${refusedPort}/text`,
-      `net::ERR_CONNECTION_REFUSED at http://127.0.0.1:${refusedPort}/text`,
-    ]);
+    expect(errors.map((entry) => entry.Variables.error)).to.deep.eq([`net::ERR_CONNECTION_REFUSED at http://127.0.0.1:${refusedPort}/text`]);
   });
 
   it('logs a thrown plain object by its tag only', () => {
-    expect(renderErrorsOf(runOf('plain object')).map((entry) => entry.Variables.error)).to.deep.eq(['[object Object]', '[object Object]']);
+    expect(renderErrorsOf(runOf('plain object')).map((entry) => entry.Variables.error)).to.deep.eq(['[object Object]']);
   });
 
   for (const name of ['message undefined', 'stack null', 'message getter throws', 'stack trap throws', 'prototype trap throws']) {
     it(`still logs and rejects with the original error when its ${name}`, () => {
       const run = runOf(name);
       expect(run.rejected === run.thrown, 'the render rejects with the thrown object').to.eq(true);
-      expect(renderErrorsOf(run)).to.have.length(2);
+      expect(renderErrorsOf(run)).to.have.length(1);
     });
   }
 
@@ -424,13 +430,13 @@ describe('PuppeteerRenderer render errors', function () {
 
   it("logs a Node error's code", () => {
     const errors = renderErrorsOf(runOf('enoent'));
-    expect(errors).to.have.length(2);
+    expect(errors).to.have.length(1);
     for (const entry of errors) expect(loggedError(entry).code).to.eq('ENOENT');
   });
 
   it('logs the code and the inner errors of an AggregateError, redacted', () => {
     const errors = renderErrorsOf(runOf('aggregate'));
-    expect(errors).to.have.length(2);
+    expect(errors).to.have.length(1);
     for (const entry of errors) {
       expect(loggedError(entry).code).to.eq('ECONNREFUSED');
       expect(loggedError(entry).stack).to.contain('Caused by: Error: inner at http://127.0.0.1:9/a\n');
@@ -446,15 +452,59 @@ describe('PuppeteerRenderer render errors', function () {
       const run = runOf(name);
       expect(run.rejected === run.thrown, `${name}: the render rejects with the thrown object`).to.eq(true);
       const errors = renderErrorsOf(run);
-      expect(errors).to.have.length(2);
+      expect(errors).to.have.length(1);
       for (const entry of errors) expect(String(loggedError(entry).stack).split('Caused by:').length - 1, name).to.eq(causes);
     }
+  });
+
+  const pendingCalls: [string, (page: Page) => Promise<unknown>][] = [
+    ['a script runs', (page) => page.evaluate('new Promise(() => {})')],
+    ['a screenshot is taken', (page) => page.screenshot()],
+  ];
+  for (const [name, call] of pendingCalls) {
+    it(`ends the render at once when its page crashes while ${name}`, async () => {
+      const renderer = await DI.resolve(NavigatingRenderer);
+      captured.length = 0;
+
+      const render = renderer.renderWith(
+        join(sandbox, 'crash.render-error-test'),
+        () => undefined,
+        async (page) => {
+          const session = await page.createCDPSession();
+          // Ends the page's process without a core dump. After Page.crash a machine that collects core dumps, such as a
+          // GitHub runner, keeps the process until the dump is written, and Chromium reports the crash only then.
+          session.send('Page.navigate', { url: 'chrome://kill' }).catch(() => undefined);
+          await call(page);
+        },
+      );
+      const outcome = await Promise.race([render.then(() => 'rendered', () => 'rejected'), new Promise((resolve) => setTimeout(() => resolve('still pending'), 10000))]);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(captured.map((entry) => entry.Variables.message)).to.include('Page crashed - closing it');
+      expect(outcome).to.eq('rejected');
+    });
+  }
+
+  it('ends the render at its timeout when the page hangs while a screenshot is taken', async () => {
+    const renderer = await DI.resolve(ImpatientRenderer);
+
+    const render = renderer.renderWith(
+      join(sandbox, 'hang.render-error-test'),
+      () => undefined,
+      async (page) => {
+        await page.setContent("<script>addEventListener('beforeunload', (event) => event.preventDefault()); setTimeout(() => { for (;;); }, 0);</script>");
+        await page.screenshot();
+      },
+    );
+    const outcome = await Promise.race([render.then(() => 'rendered', () => 'rejected'), new Promise((resolve) => setTimeout(() => resolve('still pending'), 10000))]);
+
+    expect(outcome).to.eq('rejected');
   });
 
   it('stops copying a cause chain after ten levels', () => {
     const run = runOf('long chain');
     expect(run.rejected === run.thrown, 'the render rejects with the thrown object').to.eq(true);
-    expect(renderErrorsOf(run)).to.have.length(2);
+    expect(renderErrorsOf(run)).to.have.length(1);
     expect(pastCapRead, 'an error past the cap was read').to.eq(false);
   });
 

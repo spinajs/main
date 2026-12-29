@@ -12,10 +12,7 @@ Render a list of rows to CSV through the `Templates` service, as a string or int
 3. `Csv.render()` checks the model: `fields` must be an array and `data` must not be `null` or `undefined`. Otherwise it throws `InvalidArgument('csv render model requires { fields: Array<string | ICsvField>, data }')`.
 4. `Csv.render()` builds a json2csv `AsyncParser` with `{ ...templates.csv, fields: model.fields }` (see [CSV format options](02-csv-format-options.md)).
 5. `parser.parse(model.data).promise()` converts the rows and resolves with the whole CSV as one string.
-6. For the file variants, `Csv.renderToFile()` then:
-   1. creates missing parent directories of `filePath` (`ensureParentDir`);
-   2. writes the string with `fs.promises.writeFile(filePath, csv, 'utf8')`, replacing an existing file;
-   3. logs `trace` before and after, and `error` with the template and path when any step fails, then rethrows.
+6. For the file variants, `renderToFile()` of `TemplateRenderer` then creates missing parent directories of `filePath` and writes the string as UTF-8, replacing an existing file.
 
 ```mermaid
 sequenceDiagram
@@ -30,7 +27,7 @@ sequenceDiagram
   Csv->>Csv: render(): validate model
   Csv->>json2csv: new AsyncParser({ ...templates.csv, fields })
   json2csv-->>Csv: CSV string
-  Csv->>FS: ensureParentDir(path), fs.promises.writeFile(path, csv, 'utf8')
+  Csv->>FS: create the folder, write the file
   Csv-->>App: void
 ```
 

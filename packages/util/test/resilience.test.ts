@@ -188,6 +188,16 @@ describe('resilience', () => {
       }
     });
 
+    for (const [kind, hook] of [
+      ['throws', () => { throw new IOFail('hook failed'); }],
+      ['rejects', () => Promise.reject(new IOFail('hook failed'))],
+    ] as [string, () => Promise<void>][]) {
+      it(`rejects with the error of an OnTimeout that ${kind}`, async () => {
+        const pipeline = new ResiliencePipelineBuilder<string>().addTimeout({ Timeout: 5, OnTimeout: hook }).build();
+        await expect(pipeline.execute(() => new Promise<string>(() => undefined))).to.be.rejectedWith(IOFail, 'hook failed');
+      });
+    }
+
     it('aborts the context signal on timeout', async () => {
       const clock = sinon.useFakeTimers();
       try {
@@ -564,6 +574,33 @@ describe('resilience - edge cases', () => {
       await first;
       expect(limiter.stats.runs).to.eq(1);
       expect(limiter.stats.peak).to.eq(1);
+    });
+
+    it('drops only the aborted execution from the queue', async () => {
+      const limiter = concurrencyLimiterStrategy<string>({ PermitLimit: 1, QueueLimit: 3 });
+      const pipeline = new ResiliencePipelineBuilder<string>().addStrategy(limiter).build();
+      const release: Record<string, () => void> = {};
+      const start = (name: string, signal?: AbortSignal) => pipeline.execute(() => new Promise<string>((r) => (release[name] = () => r(name))), { Signal: signal });
+      const [granted, waiting] = [new AbortController(), new AbortController()];
+
+      const a = start('a');
+      const b = start('b', granted.signal);
+      const c = start('c', waiting.signal);
+      const d = start('d');
+      waiting.abort(new Error('c gave up'));
+      await expect(c).to.be.rejectedWith('c gave up');
+      expect(limiter.stats.queued).to.eq(2);
+
+      release.a();
+      expect(await a).to.eq('a');
+      granted.abort();
+      expect(limiter.stats.queued).to.eq(1);
+
+      release.b();
+      expect(await b).to.eq('b');
+      release.d();
+      expect(await d).to.eq('d');
+      expect(limiter.stats).to.include({ active: 0, queued: 0, runs: 3 });
     });
   });
 

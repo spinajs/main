@@ -51,7 +51,7 @@ sequenceDiagram
 | `Connected` (`'connected'`) | The last statement or probe succeeded. |
 | `Degraded` (`'degraded'`) | A probe failed or a reconnect is in progress. Queries are still attempted. |
 
-Each transition is logged once on the driver's logger (`orm-driver-<Name>`) as `connection <Name> is <state> (was <previous>)`: `Connected` at `info`, `Degraded` at `warn`, `Connecting` at `trace`. `Disconnected` is logged at `warn` when the retry loop gives up, and at `debug` when `disconnect()` closes the connection (`Orm.dispose()`, a migration tool closing its `Orm`). A driver tells the two apart through the second argument of the protected `setState(state, lost = false)`: `withReconnect()` passes `true`, a driver's own `disconnect()` passes nothing.
+Each transition is logged once on the driver's logger (`orm-driver-<Name>`) as `connection <Name> is <state> (was <previous>)`: `Connected` at `info`, `Degraded` at `warn`, `Connecting` at `trace`. `Disconnected` is logged at `warn` when the retry loop gives up, and at `debug` when `disconnect()` closes the connection (`Orm.dispose()`, a migration tool closing its `Orm`). A driver tells the two apart through the second argument of `Lifecycle.setState(state, lost = false)`: `withReconnect()` passes `true`, a driver's own `disconnect()` passes nothing.
 
 ### Published metrics
 
@@ -243,23 +243,21 @@ db: {
 | `OrmDriver.poolMetrics()` | Engine hook: point-in-time `IPoolMetrics` (`Size`, `InUse`, `Waiting`). Must never throw. | Base returns `{ Size: 0, InUse: 0, Waiting: 0 }` | Override in a driver that owns a pool. |
 | `driver.Lifecycle.observeAcquireSeconds(seconds)` | Records one pool-acquire wait in the histogram. Never throws. | `ConnectionLifecycle` | Call it from the driver's acquire callback: `this.Lifecycle.observeAcquireSeconds(s)`. |
 | `driver.Lifecycle.publishPoolMetrics()` | Sets the four gauges. Never throws. | `ConnectionLifecycle`, run on every probe tick | Call it yourself when the probe is disabled. |
-| `OrmDriver.isRetryableError(err)` | Engine hook (public): decides whether `Lifecycle.withReconnect()` retries. | `isRetryableErrorCode(err)` | Override in a driver subclass to add dialect codes. MySQL and Postgres return `false` inside a transaction. |
+| `OrmDriver.isRetryableError(err)` | Decides whether `Lifecycle.withReconnect()` retries. | `false` inside a transaction and for `WriteOutcomeUnknown`, else `isTransportError(err)` | Override `isTransportError()` instead: the two refusals stay. |
+| `OrmDriver.isTransportError(err)` | Engine hook (protected): whether the error means the transport died. | `isRetryableErrorCode(err)` | Override in a driver subclass to add dialect codes. |
 | `isRetryableErrorCode(err)` | Walks `err` and its `inner` / `cause` chain (5 levels) for a `code` or `errno` in `RETRYABLE_ERROR_CODES`. | | Not overridden. |
 | `RETRYABLE_ERROR_CODES` | `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `PROTOCOL_CONNECTION_LOST`, `PROTOCOL_SEQUENCE_TIMEOUT`, `PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR`, `PROTOCOL_ENQUEUE_AFTER_QUIT`, `ER_CON_COUNT_ERROR`, `SQLITE_BUSY` | | Read-only set. |
 | `backoffDelay(attempt, base, max)` | `min(base * 2^attempt, max)`. | | Not overridden. |
 
 ```ts
 import { DI } from '@spinajs/di';
+import { someCause } from '@spinajs/exceptions';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 class ShopMySqlDriver extends MySqlOrmDriver {
-  public isRetryableError(err: unknown): boolean {
-    // keep the base rule: a statement inside a transaction is never replayed
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    return super.isRetryableError(err) || (err as { code?: unknown } | null)?.code === 'ECONNABORTED';
+  // isRetryableError() asks this only outside a transaction, so a statement of a transaction is never replayed
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => e.code === 'ECONNABORTED');
   }
 }
 
@@ -280,13 +278,13 @@ A driver built on `SqlDriver` supports the capture without further code; it need
 | `isExplainable(sql)` | Whether the text is one `SELECT`, or a `WITH` that changes no data, without a comment, a backslash or a dollar quote. Refuse to explain caller-written SQL when it answers `false`. |
 | `planNode(label, children?, { detail?, estimatedRows?, estimatedCost? })` | One `PlanNode` of the `QueryPlan` that `explain()` returns; it leaves out fields without a value. |
 | `redactPlan(plan, ansiQuotedIdentifiers)` | The plan with every literal replaced by `?` and `raw` set to `null`. |
-| `explainOptions()` | `db.Explain` over `DEFAULT_EXPLAIN_OPTIONS`, as an `ExplainOptions`. |
+| `explainOptions()` | `db.Explain` as an `ExplainOptions`; everything off when no `Configuration` is resolved. |
 
 ## Important behaviour
 
 - Only errors matched by `isRetryableError()` are retried: codes in `RETRYABLE_ERROR_CODES`, plus driver additions (MySQL: any error flagged `fatal`; Postgres: its own code set). Any other error is thrown on the first attempt.
 - MySQL and Postgres never retry inside `transaction()`: replaying one statement on a fresh connection would apply it outside the transaction.
-- **A retried write can be applied twice.** The retry loop re-runs writes too. When the connection drops after the statement was sent, the server may have executed it before the answer was lost. Put a write that must not repeat into `transaction()`, which is never retried, or give the table a unique key that refuses the second row.
+- **A write whose answer was lost is not retried.** When the connection drops after the statement was sent, the server may have executed it, so MySQL and Postgres reject with `WriteOutcomeUnknown` (an `OrmException`). When you catch it, check whether the write happened before you repeat it, or put the write into `transaction()`, which the server rolls back when the connection is lost before the commit. A write that got no connection was not sent and is retried.
 - A lock wait timeout (MySQL `ER_LOCK_WAIT_TIMEOUT`, 1205) and a deadlock (`ER_LOCK_DEADLOCK`, 1213) are not retried: the server answered the statement. The caller gets the error on the first attempt; the state, the pool and its session settings stay as they were. Retry lock contention in your own code if you need to, and retry the whole transaction after a deadlock.
 - `SQLITE_BUSY` is in `RETRYABLE_ERROR_CODES`. `SqliteOrmDriver` retries it outside a transaction on the same handle, without reopening the database, up to `Resilience.MaxRetries` times with the same back-off; it never calls `connect()` and does not change the connection state. Each attempt first waits `sqlite3`'s own busy timeout (1000 ms), so with the defaults a statement whose lock is never released fails with `SQLITE_BUSY` after about 12 s (6 waits of 1 s plus 0.2 + 0.4 + 0.8 + 1.6 + 3.2 s of back-off). Inside a transaction it fails after one busy timeout. The driver's own `BEGIN`, `COMMIT` and `ROLLBACK` run outside the transaction's context and are retried the same way; a `COMMIT` that fails with `SQLITE_BUSY` leaves the transaction open, so running it again is safe. See [SQLite connection](../orm-sqlite/01-connection.md#errors).
 - Pool gauges are published only on the probe tick. With `HealthCheckInterval: 0` they are never set unless code calls `Lifecycle.publishPoolMetrics()`.
@@ -311,9 +309,10 @@ for (let attempt = 0; attempt < 5; attempt++) {
   try { return await Invoice.insert(invoice); } catch { await delay(1000); }
 }
 
-// Do: retry only transport failures, with bounded backoff
+// Do: retry only transport failures, with bounded backoff, and only a read:
+// the server may have run an insert whose answer was lost
 for (let attempt = 0; ; attempt++) {
-  try { return await Invoice.insert(invoice); }
+  try { return await Invoice.get(id); }
   catch (err) {
     if (!isRetryableErrorCode(err) || attempt >= 3) throw err;
     await delay(backoffDelay(attempt, 200, 5000));

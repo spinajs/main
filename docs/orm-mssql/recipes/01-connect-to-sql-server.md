@@ -89,7 +89,7 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 
 ## How it works
 
-`connect()` opens one `mssql.ConnectionPool` per connection entry from `connectionConfig()`, connects it, and runs `USE [shop]`. A failure closes the pool and fails the boot with `OrmException('Failed to connect to database for connection shop ...')`.
+`connect()` opens one `mssql.ConnectionPool` per connection entry from `connectionConfig()`, and connects it, which logs in to the database `shop`. A failure closes the pool and fails the boot with `OrmException('Failed to connect to database for connection shop ...')`.
 
 | Connection key | `mssql` option |
 | --- | --- |
@@ -123,7 +123,6 @@ The full key list is in [Connection](../01-configuration.md#configuration); the 
 - **Option keys are PascalCase.** `Options.TrustServerCertificate` is read; `Options.trustServerCertificate` is ignored without an error. Any other `mssql` option under `Options` is ignored too.
 - **No statement retries.** A dropped connection fails the statement that was running on it.
 - **`poolMetrics()` reports an empty pool.** The driver does not override it, so `Size`, `InUse` and `Waiting` are `0` and the `orm_pool_*` metrics of this connection stay flat. A saturated pool shows up as statements that wait up to `Pool.AcquireTimeout` and then fail.
-- **`connect()` twice leaks a pool.** A second `connect()` without `disconnect()` opens a new pool and leaves the old one open. A failed health probe calls `connect()` again.
 - **Too many connections.** Every process and every connection entry opens its own pool. Keep `Pool.Max` times the number of processes below what the server allows.
 
 ## See also

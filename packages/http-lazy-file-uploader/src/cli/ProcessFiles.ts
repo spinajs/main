@@ -1,10 +1,11 @@
 import { CliCommand, Command } from '@spinajs/cli';
 import { Autoinject } from '@spinajs/di';
+import { fsService } from '@spinajs/fs';
 import { Logger, Log } from '@spinajs/log-common';
 import { QueueService } from '@spinajs/queue';
 import { LazyUploadJob } from '../job.js';
 
-@Command('fs-lazy:process', 'Process lazy file upload')
+@Command({ nameAndArgs: 'fs-lazy:process', description: 'Process lazy file upload', dependencies: [fsService] })
 export class ProcessFiles extends CliCommand {
   @Logger('fs-lazy')
   protected Log: Log;
