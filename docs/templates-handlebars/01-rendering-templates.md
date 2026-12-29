@@ -8,7 +8,7 @@
    - `Templates.compile(template, 'handlebars', model, language?, options?)` picks by `Type` instead, so any file name works.
    - `renderToFile()` and `compileToFile()` do the same and write the result to a file.
 2. `Templates` wraps the call in a `Perf.measure()` span: `template.render` (by extension) or `template.compile` (by type), labelled `engine: 'handlebars'`. A failure is re-thrown redacted when `options.redact` lists secrets.
-3. `CompiledTemplateRenderer.render()` throws `InvalidArgument` for an empty template name, then logs a `trace` line and starts a timer on the `renderer` logger.
+3. `CompiledTemplateRenderer.render()` throws `InvalidArgument` for an empty template name, then logs a `trace` line on the `renderer` logger.
 4. `TemplateRenderer.withCache()` returns the cached delegate for this template, or calls `HandlebarsRenderer.compile()` on a miss. See [Caching](#caching).
 5. `HandlebarsRenderer.compile()` reads the source with `resolveContent()`:
    - a bare path is read from local disk with `fs/promises.readFile()`, relative to the process working directory;
@@ -17,7 +17,7 @@
 7. `CompiledTemplateRenderer.resolveLanguage(language)` picks the render language: the `language` argument, else `guessLanguage()` (the language in the async request store), else `defaultLanguage()` (`intl.defaultLocale`).
 8. `HandlebarsRenderer.buildContext(model, language)` builds the template context: `_.merge({}, model ?? {}, { lang: language })`. The caller's model is never mutated.
 9. The delegate runs with that context and returns the string.
-10. `renderToFile()` creates the parent directory when missing and writes the string with `fs.writeFileSync()`.
+10. `renderToFile()` creates the parent directory when missing and writes the string.
 
 ```mermaid
 sequenceDiagram

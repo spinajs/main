@@ -1,20 +1,17 @@
-import { Bootstrapper, DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { DefaultQueueService } from '@spinajs/queue';
 import { IdentityRegistrar } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { PasswordHasher } from '@spinajs/authn-local';
-import { join, normalize, resolve } from 'path';
 
 import { User, UserIdentityRegistrar, UserIdentityStore, identityRegistrar } from '../../src/index.js';
-import { TestConfiguration } from '../common.test.js';
-import { globalRolesOf, registerAuthzHost } from '../support/authz-host.js';
+import { globalRolesOf } from '../support/authz-host.js';
 import { passwordCalls, resetPasswordCalls } from '../support/password-service.js';
 import { testHasher } from '../support/hasher.js';
+import { bootUsersDb, registerUsersTestHost } from '../support/users-db.js';
 
 const ctx = (): AuthnContext => ({ now: new Date(), purpose: 'request', ip: '198.51.100.7' });
 const dto = (over: Partial<{ login: string; email: string; password: string }> = {}) => ({ login: 'newcomer', email: 'newcomer@spinajs.pl', password: 'passw0rd123', ...over });
@@ -34,14 +31,9 @@ class CountingHasher extends PasswordHasher {
 }
 
 async function boot(registration?: { enabled?: boolean; activate?: boolean }): Promise<void> {
-  for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
-    await b.bootstrap();
-  }
-  const config = await DI.resolve(Configuration, [null, null, [resolve(normalize(join(process.cwd(), 'test', 'config')))]]);
-  if (registration) {
-    config.set('users.registration', registration);
-  }
-  await migrateTestDatabase();
+  await bootUsersDb((config) => {
+    if (registration) config.set('users.registration', registration);
+  });
 }
 
 const rowsWithEmail = async (email: string) => (await User.query().withDeleted().where('Email', email)).length;
@@ -51,8 +43,7 @@ describe('users: self-service registration (FEAT-4)', function () {
   this.timeout(30000);
 
   before(() => {
-    DI.register(TestConfiguration).as(Configuration);
-    registerAuthzHost();
+    registerUsersTestHost();
     DI.register(CountingHasher).as(PasswordHasher);
   });
 

@@ -34,7 +34,7 @@ One line swaps in your subclass for both: `DI.register(MyPdfRenderer).as(PdfRend
 | `addPageEventListeners(page)` returns a cleanup function | After the page opens | Logs console lines, page errors, responses and failed requests | Collect failures, forward page logs, record metrics |
 | `configurePageTimeouts(page)` | After the page opens; skipped with `debug.close: false` | Navigation and default timeouts from config | Set viewport, emulate media, per-document timeouts |
 | `armRenderWatchdog(page)` returns a cancel function | After the page opens; skipped with `debug.close: false` | Closes the page after `renderTimeoutMs` | Another timeout policy, alerts |
-| `renderTimeoutMs` (getter) | By the two hooks above | `templates.pdf.renderTimeout` or `30000` | Compute the timeout per instance |
+| `renderTimeoutMs` (getter) | By the two hooks above | `templates.pdf.renderTimeout` (schema default `30000`) | Compute the timeout per instance |
 | `injectBaseHref(html, baseUrl)` | HTML mode, before `setContent()` | Inserts `<base href>` unless the HTML has one | Rewrite asset URLs, eg. to a CDN |
 | `warnIfSlow(filePath, duration)` | After every render | `warn` log above `renderDurationWarning` | Emit a metric |
 | `closePage(page)` | After every render, unless `debug.close: false` | `page.close()`, errors logged as `warn` | Keep pages for a pool |

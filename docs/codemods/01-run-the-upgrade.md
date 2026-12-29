@@ -15,7 +15,7 @@ A second run changes nothing: a TODO that is already there is not written twice.
 ## Run it
 
 1. Commit or set aside your changes, so that `git diff` shows only the codemods.
-2. Install 4.x of the `@spinajs/*` packages and `@spinajs/codemods`. `lib-mjs-imports` reads the installed packages to learn which names they export.
+2. Install 4.x of the `@spinajs/*` packages and `@spinajs/codemods`. `lib-mjs-imports` reads the installed packages to learn which names they export. Add `@spinajs/log` and `@spinajs/fs` to your `package.json` if you import them or run `fs-*` commands: `@spinajs/cli` no longer installs them.
 3. List the files that would change:
 
    ```sh
@@ -24,7 +24,7 @@ A second run changes nothing: a TODO that is already there is not written twice.
 
 4. Run it without `--dry-run` and read `git diff`.
 5. Work through the warnings of the run and the comments `git grep "TODO(spinajs-4)"` finds.
-6. Compile the project and run its tests.
+6. Compile the project and run its tests. When `@spinajs/log` or `@spinajs/fs` is not found, add it to your `package.json`: `@spinajs/validation`, and with it `@spinajs/orm`, no longer installs them.
 
 The command prints these lines, warnings and errors on stderr:
 

@@ -323,7 +323,7 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
       const out = await staticUpsert(() => IouAuto.insert({ Id: 5, Name: 'new' }, InsertBehaviour.InsertOrUpdate));
 
       expect(out.error).to.eq(undefined);
-      expect(out.writes).to.deep.eq([['INSERT INTO `iou_auto` (`Id`,`Name`) VALUES (?,?) ON CONFLICT(`Id`) DO UPDATE SET `Name` = excluded.`Name` RETURNING *;', [5, 'new']]]);
+      expect(out.writes).to.deep.eq([['INSERT INTO `iou_auto` (`Id`,`Name`) VALUES (?,?) ON CONFLICT (`Id`) DO UPDATE SET `Name` = EXCLUDED.`Name` RETURNING *', [5, 'new']]]);
       expect(await rowsOf('iou_auto')).to.deep.eq([{ Id: 5, Name: 'new' }]);
     });
 
@@ -338,7 +338,7 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
       const out = await staticUpsert(() => IouCoded.insert({ Code: 'a', Name: 'new' }, InsertBehaviour.InsertOrUpdate));
 
       expect(out.error).to.eq(undefined);
-      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_coded` (`Code`,`Name`) VALUES (?,?) ON CONFLICT(`Code`) DO UPDATE SET `Code` = excluded.`Code`,`Name` = excluded.`Name` RETURNING *;']);
+      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_coded` (`Code`,`Name`) VALUES (?,?) ON CONFLICT (`Code`) DO UPDATE SET `Code` = EXCLUDED.`Code`,`Name` = EXCLUDED.`Name` RETURNING *']);
       expect(await rowsOf('iou_coded')).to.deep.eq([{ Id: 1, Code: 'a', Name: 'new' }]);
     });
 
@@ -346,7 +346,7 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
       const out = await staticUpsert(() => IouCoded.insert({ Id: 9, Code: 'a', Name: 'new' }, InsertBehaviour.InsertOrUpdate));
 
       expect(out.error).to.eq(undefined);
-      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_coded` (`Id`,`Code`,`Name`) VALUES (?,?,?) ON CONFLICT(`Code`) DO UPDATE SET `Code` = excluded.`Code`,`Name` = excluded.`Name` RETURNING *;']);
+      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_coded` (`Id`,`Code`,`Name`) VALUES (?,?,?) ON CONFLICT (`Code`) DO UPDATE SET `Code` = EXCLUDED.`Code`,`Name` = EXCLUDED.`Name` RETURNING *']);
       expect(await rowsOf('iou_coded')).to.deep.eq([{ Id: 1, Code: 'a', Name: 'new' }]);
     });
 
@@ -354,7 +354,7 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
       const out = await staticUpsert(() => IouTCoded.insert({ Id: 'z', Code: 'a', Name: 'new' }, InsertBehaviour.InsertOrUpdate));
 
       expect(out.error).to.eq(undefined);
-      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_tcoded` (`Id`,`Code`,`Name`) VALUES (?,?,?) ON CONFLICT(`Code`) DO UPDATE SET `Code` = excluded.`Code`,`Name` = excluded.`Name` RETURNING *;']);
+      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_tcoded` (`Id`,`Code`,`Name`) VALUES (?,?,?) ON CONFLICT (`Code`) DO UPDATE SET `Code` = EXCLUDED.`Code`,`Name` = EXCLUDED.`Name` RETURNING *']);
       expect(await rowsOf('iou_tcoded')).to.deep.eq([{ Id: 'k', Code: 'a', Name: 'new' }]);
     });
 
@@ -362,7 +362,7 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
       const out = await staticUpsert(() => IouPair.insert({ A: 1, B: 2, Name: 'new' }, InsertBehaviour.InsertOrUpdate));
 
       expect(out.error).to.eq(undefined);
-      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_pair` (`A`,`B`,`Name`) VALUES (?,?,?) ON CONFLICT(`A`,`B`) DO UPDATE SET `Name` = excluded.`Name` RETURNING *;']);
+      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_pair` (`A`,`B`,`Name`) VALUES (?,?,?) ON CONFLICT (`A`,`B`) DO UPDATE SET `Name` = EXCLUDED.`Name` RETURNING *']);
       expect(await rowsOf('iou_pair')).to.deep.eq([
         { A: 1, B: 0, Name: 'stored0' },
         { A: 1, B: 2, Name: 'new' },

@@ -2,15 +2,15 @@
 import { PostgresSqlExpressions } from './expressions.js';
 import { PostgresClockQueryCompiler } from './clock.js';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, someCause } from '@spinajs/exceptions';
 import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, ClockQueryCompiler, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, Transactions, TransactionAborted, OrmException, TableCloneQueryCompiler, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CatalogReader, WriteOutcomeUnknown } from '@spinajs/orm';
 import { PostgresTransactions } from './transactions.js';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
-import { SqlDriver, SqlTruncateTableQueryCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
+import { SqlDriver, SqlOnConflictQueryCompiler, SqlTruncateTableQueryCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
 import pg from 'pg';
 import Cursor from 'pg-cursor';
-import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresCreatePolicyCompiler, PostgresDropPolicyCompiler, PostgresRowSecurityCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
+import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresCreatePolicyCompiler, PostgresDropPolicyCompiler, PostgresRowSecurityCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
 import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresSessionSettingStatement, PostgresRoleMembershipStatement, PostgresPolicyExistsStatement, PostgresLiteralQuoter, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
 import { hasSearchPathList, searchPathOf, type IPostgresDriverOptions } from './search-path.js';
 import { mapPostgresError } from './errors.js';
@@ -221,28 +221,8 @@ export class PostgresOrmDriver extends SqlDriver {
     return normalizePostgresPlan(await this.runExplain('EXPLAIN (FORMAT JSON)', sql, bindings, rawSql));
   }
 
-  public isRetryableError(err: unknown): boolean {
-    // Inside a transaction the connection carried uncommitted state. Reconnecting and
-    // replaying one statement would silently apply it OUTSIDE the transaction.
-    if (this.Transactions.Current || err instanceof WriteOutcomeUnknown) {
-      return false;
-    }
-
-    if (super.isRetryableError(err)) {
-      return true;
-    }
-
-    let current: any = err;
-    let depth = 0;
-    while (current && depth < 5) {
-      if (typeof current.code === 'string' && PG_RETRYABLE_CODES.has(current.code)) {
-        return true;
-      }
-      current = current.inner ?? current.cause;
-      depth++;
-    }
-
-    return false;
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => typeof e.code === 'string' && PG_RETRYABLE_CODES.has(e.code));
   }
 
   private async queryInTransaction(tx: IPostgresTransactionContext, sql: string, params: unknown[]): Promise<pg.QueryResult> {
@@ -467,7 +447,7 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Container.register(PostgresPolicyExistsStatement).as(PolicyExistsStatement);
     this.Container.register(PostgresSqlExpressions).as(SqlExpressions);
     this.Container.register(PostgresIndexQueryCompiler).as(IndexQueryCompiler);
-    this.Container.register(PostgresOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
+    this.Container.register(SqlOnConflictQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(PostgresInsertQueryCompiler).as(InsertQueryCompiler);
     this.Container.register(PostgresColumnQueryCompiler).as(ColumnQueryCompiler);
     this.Container.register(PostgresAlterColumnQueryCompiler).as(AlterColumnQueryCompiler);

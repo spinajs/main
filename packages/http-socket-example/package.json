@@ -9,7 +9,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "clean": "rimraf lib/",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "start": "node lib/main.js",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",

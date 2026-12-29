@@ -6,7 +6,7 @@ The Microsoft SQL Server dialect driver for [`@spinajs/orm`](../orm), built on
 ## Install
 
 ```bash
-npm install @spinajs/orm @spinajs/orm-mssql
+npm install @spinajs/orm @spinajs/orm-mssql @spinajs/log
 ```
 
 ## Usage
@@ -15,6 +15,7 @@ npm install @spinajs/orm @spinajs/orm-mssql
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
+import '@spinajs/log'; // Orm needs a registered logger to boot
 
 DI.register(MsSqlOrmDriver).as('orm-driver-mssql');
 await DI.resolve(Orm);

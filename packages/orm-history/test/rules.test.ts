@@ -6,7 +6,7 @@ import { InvalidConfiguration } from '@spinajs/configuration';
 import { ModelBase } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
-import { AUDIT_DATA_CONFIGURATION_SCHEMA, AuditDataConfigBootstrapper, ruleFor } from '../src/rules.js';
+import { AUDIT_DATA_CONFIGURATION_SCHEMA, ruleFor } from '../src/rules.js';
 import type { DataRule } from '../src/rules.js';
 import shipped from '../src/config/orm-history.js';
 
@@ -45,9 +45,8 @@ describe('audit.data.rules', function () {
     }
   });
 
-  it('registers the schema again from its Bootstrapper after DI.clearCache()', () => {
+  it('registers the schema at import, and DI.clearCache() keeps it', () => {
     DI.clearCache();
-    new AuditDataConfigBootstrapper().bootstrap();
     expect(DI.get(Array.ofType('__configurationSchema__'))).to.include(AUDIT_DATA_CONFIGURATION_SCHEMA);
   });
 

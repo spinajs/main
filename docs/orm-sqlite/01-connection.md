@@ -10,6 +10,7 @@
 4. **`connect()`.**
    1. Expands `Options.Filename` with `format({}, ...)` from `@spinajs/configuration`, so the path may hold configuration placeholders.
    2. Closes the writer handle left by an earlier `connect()` (a health-check reconnect), then opens the writer handle, `new sqlite3.Database(filename)`, read-write and create.
+      The writer runs in `serialize()` mode: one statement at a time, in the order they were sent.
    3. On an open error it drops the handle without closing it and rejects with the `sqlite3` error (`SQLITE_CANTOPEN` for a missing directory or an unreadable file).
    4. With `ForeignKeys: true`, runs `PRAGMA foreign_keys = ON` on the new handle and reads it back. When the pragma fails, or reads anything but `1` (a SQLite build without foreign-key support ignores it silently), it closes the handle and rejects; the second case rejects with `OrmException('ForeignKeys is set, but this sqlite build does not enforce foreign keys')`.
    5. Publishes the handle as `Db`. Statements reach the writer only from here on, so none runs before the pragma.
@@ -136,7 +137,7 @@ Overridable members of `SqliteOrmDriver`:
 | `executeOnDb(stmt, params, context)` | public | hold an outside writer statement while a transaction is open, then `runStatement()` | add tracing; call `super.executeOnDb()` |
 | `runStatement(stmt, params, context)` | protected | retry `SQLITE_BUSY` outside a transaction, convert `Date` bindings, send on `handleFor(context)`, shape the result, map errors with `mapSqliteError()`; never held | map more errors |
 | `usesWriter(context)` | protected | `true` for non-`Select`, inside transactions and when there are no read handles; side-effect free | route differently; both `handleFor()` and the writer gate in `executeOnDb()` follow it, so they stay in sync. See [Read handle pool](02-read-pool.md#services-and-extension-points) |
-| `isRetryableError(err)` | public | `SQLITE_BUSY` outside a transaction; always `false` inside one | retry more error codes; keep the refusal inside a transaction |
+| `isTransportError(err)` | protected | `SQLITE_BUSY` and the other codes of `RETRYABLE_ERROR_CODES`; `isRetryableError(err)` asks it outside a transaction only | retry more error codes |
 | `handleFor(context)` | protected | the writer when `usesWriter(context)`, else round-robin read handle | pick among read handles differently; to send a query to the writer, override `usesWriter()` instead, or the writer gate does not hold it |
 | `beginStatement(options?)` | protected | `BEGIN TRANSACTION` | `BEGIN IMMEDIATE TRANSACTION`; see [Transactions](03-transactions.md#transaction-primitives-custom-implementation) |
 | `SqliteTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `DELETE FROM <table> WHERE 0` inside the transaction: takes the `RESERVED` lock | leave as is |

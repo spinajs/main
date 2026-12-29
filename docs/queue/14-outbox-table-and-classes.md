@@ -74,7 +74,6 @@ A singleton that decides whether an emit goes to the table. `DefaultQueueService
 | `Config` | The `queue.outbox` block with every default filled in |
 | `ready()` | Checks the outbox connections and reads database time. Call it when your service starts, so a wrong setup fails there |
 | `enlistOn(message)` | Writes the row when the [rules of `emit()`](10-outbox.md#what-emit-does) say so and returns the `OutboxTarget` (`connection`, `driver`). `undefined` means "publish it yourself". The message needs a `MessageId` |
-| `enlist(message)` | The same, but answers `true` or `false` |
 
 ### `OutboxStore`
 

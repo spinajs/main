@@ -1,11 +1,12 @@
 import * as chai from 'chai';
 import 'mocha';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { DI } from '@spinajs/di';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 
 import shipped from '../../src/config/authn.js';
-import { AUTHN_CONFIGURATION_SCHEMA, AuthnConfigBootstrapper, DEFAULT_MEMORY_THROTTLE, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS } from '../../src/index.js';
+import { AUTHN_CONFIGURATION_SCHEMA, DEFAULT_MEMORY_THROTTLE, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS } from '../../src/index.js';
 import { configuredChild, configurationOf, violationPaths } from '../behaviour/harness.js';
 
 const expect = chai.expect;
@@ -119,9 +120,17 @@ describe('authn schema (task 8 edits)', () => {
     expect(check({}).config.audit, 'an unset authn.audit').to.deep.eq({ listenerTimeoutMs: 2000 });
   });
 
-  it('refuses a backoff key missing a field, as the throttle reader does', () => {
-    expect(check({ throttle: { login: { account: { free: 2 } } } }).paths).to.include('/throttle/login/account');
-    expect(check({ throttle: { login: { account: BACKOFF } } }).ok).to.eq(true);
+  it('fills the fields a throttle key leaves out from its own defaults, and refuses a misspelt one', () => {
+    const { ok, config } = check({ throttle: { login: { ip: { free: 5 } } } });
+    expect(ok).to.eq(true);
+    expect(config.throttle).to.deep.include({ login: { account: { free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }, ip: { free: 5, baseDelayMs: 1000, maxDelayMs: 300000 } } });
+    expect(check({ throttle: { login: { ip: { fre: 5 } } } }).ok).to.eq(false);
+  });
+
+  it('refuses a missing field on the keys without defaults, as the throttle reader does', () => {
+    expect(check({ throttle: { global: { free: 2 } } }).paths).to.include('/throttle/global');
+    expect(check({ throttle: { reauth: { ip: { free: 2 } } } }).paths).to.include('/throttle/reauth/ip');
+    expect(check({ throttle: { global: BACKOFF } }).ok).to.eq(true);
   });
 
   it('accepts the session lifetime the impersonation service reads (minutes)', () => {
@@ -144,22 +153,13 @@ describe('authn schema (task 8 edits)', () => {
   });
 });
 
-describe('AuthnConfigBootstrapper', () => {
-  const schemas = (): unknown[] => (DI.get(Array.ofType('__configurationSchema__' as never)) as unknown[] | null) ?? [];
-  let saved: unknown[] = [];
-
-  beforeEach(() => {
-    saved = [...schemas()];
-  });
-
-  afterEach(() => {
-    DI.uncache('__configurationSchema__' as never);
-    for (const other of saved) DI.register(other as never).asValue('__configurationSchema__');
-  });
-
-  it('registers the authn schema under __configurationSchema__', () => {
-    new AuthnConfigBootstrapper().bootstrap();
-    expect(schemas()).to.include(AUTHN_CONFIGURATION_SCHEMA);
+describe('authn schema registration', () => {
+  it('registers the authn schema when @spinajs/authn is imported alone', function () {
+    this.timeout(60000);
+    const code = "await import('@spinajs/authn'); const { DI } = await import('@spinajs/di'); console.log(JSON.stringify((DI.get(Array.ofType('__configurationSchema__')) ?? []).map((s) => s.$id)));";
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+    expect(run.status, run.stderr).to.eq(0);
+    expect(run.stdout).to.contain(AUTHN_CONFIGURATION_SCHEMA.$id);
   });
 
   describe('with the package configs of the workspace', function () {

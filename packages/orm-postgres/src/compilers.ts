@@ -2,8 +2,8 @@
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import { InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
-import { SqlLimitQueryCompiler, SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
+import { SqlLimitQueryCompiler, SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { POSTGRES_NOW_SQL } from './clock.js';
 import { policiesExist } from './catalog.js';
@@ -64,57 +64,6 @@ export class PostgresLimitQueryCompiler extends SqlLimitQueryCompiler {
   }
 }
 
-/**
- * Upsert, spelled `ON CONFLICT (...) DO UPDATE`. MySQL's `ON DUPLICATE KEY UPDATE` and its
- * `VALUES(col)` reference are both rejected by postgres; the row that failed to insert is
- * reachable as `EXCLUDED` instead, which — like VALUES(col) — applies each conflicting
- * row's own values in a multi row upsert and needs no bindings.
- */
-@NewInstance()
-export class PostgresOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
-  constructor(builder: OnDuplicateQueryBuilder) {
-    super(builder);
-  }
-
-  public compile() {
-    if (this._builder.getColumn().length === 0) {
-      throw new OrmException(`no unique or primary key columns defined in table ${this._builder.getParent().Table}`);
-    }
-
-    const conflictTarget = this._builder
-      .getColumn()
-      .map((c: string) => this.Quoter.quote(c))
-      .join(',');
-
-    const { guard, columns: updates } = this.guardedColumns();
-    const q = (c: string) => this.Quoter.quote(c);
-    const parent = this._builder.getParent();
-    const table = q(parent.TableAlias ?? parent.Table);
-
-    const columns = updates
-      .map((c: string | RawQuery): string => {
-        if (!_.isString(c)) {
-          return c.Query;
-        }
-        return guard === undefined ? `${q(c)} = EXCLUDED.${q(c)}` : `${q(c)} = CASE WHEN ${table}.${q(guard)} = EXCLUDED.${q(guard)} THEN EXCLUDED.${q(c)} ELSE ${table}.${q(c)} END`;
-      })
-      .join(',');
-
-    const bindings = _.flatMap(updates, (c: string | RawQuery): any[] => {
-      return _.isString(c) ? [] : c.Bindings ?? [];
-    });
-
-    const returning = this._builder.getReturning();
-    const returningExpression = returning.length === 0 ? '' : ` RETURNING ${returning[0] === '*' ? '*' : returning.map((c: string) => this.Quoter.quote(c)).join(',')}`;
-    const action = updates.length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns}`;
-
-    return {
-      bindings,
-      expression: `ON CONFLICT (${conflictTarget}) ${action}${returningExpression}`,
-    };
-  }
-}
-
 @NewInstance()
 @Inject(Container)
 export class PostgresInsertQueryCompiler extends SqlInsertQueryCompiler {
@@ -156,19 +105,6 @@ export class PostgresInsertQueryCompiler extends SqlInsertQueryCompiler {
    */
   protected ignore(): string {
     return this._builder.Ignore && !this._builder.Update ? ' ON CONFLICT DO NOTHING' : '';
-  }
-
-  /**
-   * RETURNING on a plain INSERT. Skipped when an upsert clause is present — the ON CONFLICT
-   * compiler emits its own RETURNING and two would be invalid SQL.
-   */
-  protected returning() {
-    if (this._builder.Update || this._builder.Returning.length === 0) {
-      return '';
-    }
-
-    const cols = this._builder.Returning[0] === '*' ? ['*'] : this._builder.Returning.map((c: string) => this.Quoter.quote(c));
-    return ` RETURNING ${cols.join(',')}`;
   }
 
   protected into() {

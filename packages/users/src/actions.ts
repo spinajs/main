@@ -1,4 +1,4 @@
-import { createQuery, DeleteQueryBuilder, insertModel, updateModel } from '@spinajs/orm';
+import { createQuery, DeleteQueryBuilder, insertModel } from '@spinajs/orm';
 import { chunk, _check_arg, _gt, _non_nil, _is_email, _non_empty, _trim, _is_number, _is_string, _default, _max_length, toArray } from '@spinajs/util';
 import _ from 'lodash';
 import { emailDeferred, IEmailAttachement } from '@spinajs/email';
@@ -6,9 +6,8 @@ import { ev } from '@spinajs/queue';
 import { NO_PASSWORD, USER_COMMON_METADATA, User, isReservedLogin, isReservedMetadataKey } from './models/User.js';
 import { cfg } from '@spinajs/configuration';
 import { UserActivated, UserBanned, UserChanged, UserCreated, UserDeactivated, UserDeleted, UserRestored, UserUnbanned } from './events/index.js';
-import { Constructor, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
-import { UserEvent } from './events/UserEvent.js';
 import { DateTime } from 'luxon';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { EmailTemplateNotConfigured, MetadataNotFound, MetadataNotPopulated, UserAlreadyExists, UserCreatedIncomplete, UserIsBanned } from './exceptions.js';
@@ -31,7 +30,7 @@ import type { EmailChangeResult, UserDraft, UsersCreateData } from './hooks.js';
 
 /**
  * ===============================================
- *  FUNDAMENTALS ( imperative helpers )
+ *  FUNDAMENTALS
  * ===============================================
  */
 
@@ -232,7 +231,7 @@ async function saveMovedUser(u: User, patch?: Partial<User>): Promise<User> {
   // mailed to the old address.
   await voidMailedSecrets(u);
   const proven = !!patch?.EmailVerifiedAt;
-  await updateModel(u, proven ? patch : { ...patch, EmailVerifiedAt: null });
+  await u.update(proven ? patch : { ...patch, EmailVerifiedAt: null });
   if (!proven) await clearAddressVerifiedAt(u.Uuid);
   await voidMailedSecrets(u);
   await storePendingEmail(u, null);
@@ -334,7 +333,7 @@ async function hookedUpdate(u: User, changed: unknown, own: Partial<User> | unde
 
 /** {@link updateUser} without its hooks: the lifecycle actions write their own state through it. */
 async function saveUser(u: User, data?: Partial<User>): Promise<User> {
-  await updateModel(u, data);
+  await u.update(data);
   await ev(new UserChanged(u));
   return u;
 }
@@ -397,64 +396,6 @@ export async function revokeUserTokens(user: User | number): Promise<void> {
 
 function actorOf(p: Principal): PrincipalRef | undefined {
   return p.type === 'unattended' || p.type === 'anonymous' ? undefined : { type: p.type, id: p.id };
-}
-
-/**
- * ===============================================
- *  FP WRAPPERS ( kept for compatibility and for use in chains )
- * ===============================================
- */
-
-/**
- * Thunk form of {@link getUsersByRole}.
- */
-export function _get_users_by_role(role: string[]) {
-  return () => getUsersByRole(role);
-}
-
-/**
- * Thunk form of {@link getUser}.
- */
-export function _user(identifier: number | string | User): () => Promise<User> {
-  return () => getUser(identifier);
-}
-
-/**
- * Chain step form of {@link setUserMeta}.
- */
-export function _set_user_meta(meta: string | { key: string; value: any }[], value: any = null) {
-  return (u: User) => setUserMeta(u, meta, value);
-}
-
-/**
- * Chain step form of {@link getUserMeta}.
- */
-export function _get_user_meta(key: string) {
-  return (u: User) => getUserMeta(u, key);
-}
-
-/**
- * Chain step form of {@link sendUserEmail}.
- */
-export function _user_email(cfgTemplate: Parameters<typeof sendUserEmail>[1], model?: Parameters<typeof sendUserEmail>[2]) {
-  return (u: User) => sendUserEmail(u, cfgTemplate, model);
-}
-
-/**
- * Chain step: emits a user-related event and forwards the user.
- */
-export function _user_ev(event: Constructor<UserEvent>, ...args: any[]) {
-  return async (u: User) => {
-    await ev(new event(u, ...args));
-    return u;
-  };
-}
-
-/**
- * Chain step form of {@link updateUser}.
- */
-export function _user_update(data?: Partial<User>) {
-  return (u: User) => updateUser(u, data);
 }
 
 /**
