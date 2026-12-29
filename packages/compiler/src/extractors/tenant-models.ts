@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { ModelEntry, ModelTenant, TenancyModel } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
 import { owningPackage, type OwningPackage } from '../schema/framework-members.js';
 import { classSymbolOf, modelIdOf, otherPackageOf, unwrapped } from './access-resources.js';
@@ -54,12 +54,10 @@ function registered(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registrat
 /** `@Tenant` classes and literal `registerTenantModel(Model, options?)` calls; the first one of a class wins. */
 function registrationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext): Map<ts.Symbol, Registration> {
   const out = new Map<ts.Symbol, Registration>();
-  const visit = (node: ts.Node): void => {
+  for (const file of files) walk(file, (node) => {
     const found = decorated(node, ctx) ?? registered(node, ctx);
     if (found && !out.has(found[0])) out.set(...found);
-    ts.forEachChild(node, visit);
-  };
-  files.forEach(visit);
+  });
   return out;
 }
 

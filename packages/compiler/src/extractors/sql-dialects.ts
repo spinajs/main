@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { SqlDialectEntry, SqlDialectProfile } from '@spinajs/manifest';
-import type { Extractor, ExtractorContext } from '../context.js';
+import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
 import { findDecorator, literalValue } from '../decorators.js';
 
 const PLACEHOLDERS: readonly string[] = ['question', 'dollar', 'at-p0'] satisfies readonly SqlDialectProfile['placeholders'][];
@@ -18,7 +18,7 @@ function profileProblem(value: unknown): string | undefined {
   return PLACEHOLDERS.includes(String(p.placeholders)) ? undefined : `placeholders must be one of ${PLACEHOLDERS.join(', ')}`;
 }
 
-function entryOf(node: ts.ClassDeclaration & { name: ts.Identifier }, ctx: ExtractorContext): SqlDialectEntry | undefined {
+function entryOf(node: NamedClass, ctx: ExtractorContext): SqlDialectEntry | undefined {
   const decorator = findDecorator(node, 'SqlDialect');
   if (!decorator) return undefined;
   const profile = literalValue(decorator.args[0], ctx);
@@ -33,13 +33,4 @@ function entryOf(node: ts.ClassDeclaration & { name: ts.Identifier }, ctx: Extra
   return { drivers, profile: profile as SqlDialectProfile, source: ctx.sourceRef(node) };
 }
 
-export const extractSqlDialects: Extractor<SqlDialectEntry> = (ctx, file) => {
-  const out: SqlDialectEntry[] = [];
-  const visit = (node: ts.Node): void => {
-    const entry = ts.isClassDeclaration(node) && node.name ? entryOf(node as ts.ClassDeclaration & { name: ts.Identifier }, ctx) : undefined;
-    if (entry) out.push(entry);
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return out;
-};
+export const extractSqlDialects: Extractor<SqlDialectEntry> = (ctx, file) => classesIn(file).flatMap((node) => entryOf(node, ctx) ?? []);
