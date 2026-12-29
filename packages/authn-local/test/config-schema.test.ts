@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
-import { AuthnLocalConfigBootstrapper } from '../src/bootstrap.js';
+import { DI } from '@spinajs/di';
 
 import authnLocal from '../src/config/authn-local.js';
 import { AUTHN_LOCAL_DEFAULTS } from '../src/defaults.js';
@@ -13,7 +13,6 @@ import { Argon2PasswordHasher } from '../src/hasher.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
 import { LocalPasswordService } from '../src/service.js';
 import { PasswordExpirationJob } from '../src/expiration.js';
-import { registeredSchemasAfter } from './support/registered-schemas.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
@@ -39,9 +38,9 @@ describe('authn.local through the schema', function () {
   afterEach(disposeTestApps);
 
   describe('defaults', () => {
-    it('AuthnLocalConfigBootstrapper registers the authn.local fragment', () => {
+    it('registers the authn.local fragment at import', () => {
       expect(AUTHN_LOCAL_CONFIGURATION_SCHEMA.$configurationModule).to.eq('authn.local');
-      expect(registeredSchemasAfter(() => new AuthnLocalConfigBootstrapper().bootstrap())).to.include(AUTHN_LOCAL_CONFIGURATION_SCHEMA);
+      expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_LOCAL_CONFIGURATION_SCHEMA);
     });
 
     // The single authn schema filled authn.local only when the app named it; the fragment is there only with authn-local.

@@ -11,7 +11,7 @@ import type { KeyedBackoffOptions } from '@spinajs/util';
 
 import { AuthnThrottle, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS, FlowLimiter, MemoryAuthnThrottle, backoffDelayMs } from '../../src/index.js';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '../../src/index.js';
-import { configuredChild, configurationOf, pinConfiguration, violationPaths } from '../behaviour/harness.js';
+import { UncheckedConfiguration, configuredChild, pinConfiguration, violationPaths } from '../behaviour/harness.js';
 import { Lockout } from '../mutation/throttle-mutants.js';
 import { TestLog, useTestLog } from '../audit/test-log.js';
 
@@ -706,7 +706,7 @@ describe('MemoryAuthnThrottle', function () {
     it('fails with InvalidOperation, not a TypeError, when authn.throttle is unset', async () => {
       const child = DI.RootContainer.child();
       kids.push(child);
-      child.register(configurationOf({}, undefined, true)).as(Configuration);
+      child.register(UncheckedConfiguration).as(Configuration);
       await child.resolve(Configuration);
       const t = pinConfiguration(new MemoryAuthnThrottle(), child);
       assert.throws(() => t.params, (e: Error) => e instanceof InvalidOperation && e.message.includes('authn.throttle is unset'));

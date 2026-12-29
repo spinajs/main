@@ -4,9 +4,9 @@ Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AU
 
 ## How it works
 
-1. `AuthnConfigBootstrapper` (a `Bootstrapper` the root entry registers) calls `registerConfigurationSchema(AUTHN_CONFIGURATION_SCHEMA)`. The configuration then validates the merged tree and fills the defaults.
+1. Importing the root entry registers `AUTHN_CONFIGURATION_SCHEMA`. The configuration then validates the merged tree and fills the defaults.
 2. A module that reads `authn.*` but may load where the root entry never does (a directory scan, a CLI command) imports `@spinajs/authn/register-schema`, which registers the schema at import.
-3. Each package that owns a subtree registers its schema the same two ways: in its own bootstrapper, and from its `register-schema` module, which every module that reads the subtree imports. The owners are `authn-session` (`authn.session`), `authn-local` (`authn.local`), `authn-token` (`authn.token`, `authn.jwt`), `authn-keys` (`authn.keys`), `authn-totp` (`authn.mfa.totp`), `authn-http` (`authn.http`) and `authn-oidc` (`authn.oidc`). Each package exports its schema from its root and from a `./schemas` entry that has no side effects. A module of another package that reads `authn.session` imports `@spinajs/authn-session/register-schema`.
+3. Each package that owns a subtree registers its schema the same way, from its `register-schema` module, which every module that reads the subtree imports. The owners are `authn-session` (`authn.session`), `authn-local` (`authn.local`), `authn-token` (`authn.token`, `authn.jwt`), `authn-keys` (`authn.keys`), `authn-totp` (`authn.mfa.totp`), `authn-http` (`authn.http`) and `authn-oidc` (`authn.oidc`). Each package exports its schema from its root and from a `./schemas` entry that has no side effects. A module of another package that reads `authn.session` imports `@spinajs/authn-session/register-schema`.
 4. `@spinajs/authn` ships a config file with the defaults of `strategies` (empty), `mfa.policy`, `throttle`, `freshAuth`, `linking`, `impersonation` and `audit`. It lists no strategy, no MFA step and no `throttle.service`: a config file loads whether or not its package is imported.
 5. When `DefaultAuthnService` resolves, it:
    1. logs a warning when no app env was set (see [App env](#app-env));
@@ -116,8 +116,8 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthnConfigBootstrapper` | `Bootstrapper` | `AuthnConfigBootstrapper` | `@spinajs/authn/register-schema` | Import `register-schema` in a module that reads `authn.*` without the root entry |
-| Subtree schemas | `Bootstrapper` | `AuthnSessionConfigBootstrapper`, `AuthnLocalConfigBootstrapper`, `AuthnTokenConfigBootstrapper`, `AuthnKeysConfigBootstrapper`, `AuthnTotpConfigBootstrapper`, `AuthnHttpConfigBootstrapper` | Each package's `register-schema` module | Import the owner's `register-schema` in a module that reads its subtree |
+| Core schema | `__configurationSchema__` value | `AUTHN_CONFIGURATION_SCHEMA` | none | Import `@spinajs/authn/register-schema` in a module that reads `authn.*` without the root entry |
+| Subtree schemas | `__configurationSchema__` values | the schema of each package that owns a subtree | none | Import the owner's `register-schema` in a module that reads its subtree |
 
 ## Important behaviour
 
