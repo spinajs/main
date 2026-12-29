@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Diagnostic } from '@spinajs/manifest';
 import { NO_PACKAGES, isCompilerPlugin, pluginProblem, readPluginList, type DefinedCompilerPlugin, type PackageList } from '@spinajs/compiler-api';
-import { closurePackageJson, dependencyClosure } from '../fragments.js';
+import { dependencyClosure, installedPackageJson } from '../fragments.js';
 import { compareStrings } from '@spinajs/util';
 import { errorMessage } from '@spinajs/exceptions';
 import { errorDiagnostic } from './order.js';
@@ -56,7 +56,7 @@ export function locatePlugins(root: string): PluginLocation[] {
     const own = join(at, 'package.json');
     const ownName = read(own).name ?? '';
     const members = dependencyClosure(at, ownName).flatMap((name) => {
-      const packageJson = closurePackageJson(at, name);
+      const packageJson = installedPackageJson(at, name);
       return packageJson === undefined ? [] : declared(packageJson, name);
     });
     const found = [...declared(own, ownName), ...members].sort((a, b) => compareStrings(a.name, b.name));

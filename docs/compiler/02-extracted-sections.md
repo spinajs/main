@@ -2,9 +2,10 @@
 
 `spinajs build` turns declarations in the source into sections of the manifest. This page lists what is recognised for each section and what is recorded. The exact shape of each entry is in [Manifest format](../manifest/01-manifest-format.md).
 
-Two rules hold for every section:
+Three rules hold for every section:
 
-- **The declaring package decides, not the name.** `BaseController` counts when it is the one of `@spinajs/http`, also under an import alias. Your own class or decorator of the same name does not.
+- **The declaring package decides for classes and functions.** `BaseController` counts when it is the one of `@spinajs/http`, also under an import alias. Your own class of the same name does not. The same holds for the access guards (`@Access`, `@Policy`, `@SocketAccess`, `@SocketPolicy`): a guard of your own with that name, also one that wraps the framework's or `const Access = FrameworkAccess`, is not read. `@AllowAnonymous`, `@Hidden` and `@Schema` count either way, by package or by the written name, so a wrapper of your own named like them works too.
+- **Do not rename other decorators on import.** Routes, arguments, columns and most other decorators are matched by the name written in the source: `import { Get as Read }` hides the route.
 - **Only what can be read is recorded.** The compiler evaluates literals, enum members, `const` values, `as`, `satisfies`, `!` and `Object.freeze`. A `let`, a call or a computed value is left out, and [CMP001](diagnostics/CMP001.md) says so.
 
 ## Overview
@@ -99,7 +100,7 @@ An entry records commands, events and `@FromDI()` arguments, with `@SocketPolicy
 - An option of `@SocketAccess` that the build cannot read is recorded in its less strict form, so that no rule takes the entry for safer than it is: `allowAnonymous` as open, `unfilteredInput` as skipping the filter, `fields` as `'filter'`. A CMP001 note names it.
 - `@Access` and `@Policy` do nothing on a socket controller, see [AUTHZ013](diagnostics/AUTHZ013.md).
 
-Commands and events are inherited as the runtime merges them: an own command with the same method, or an own event with the same method or name, wins. A command redeclared with `@Command()` alone keeps the guards of the base handler.
+Commands and events are inherited as the runtime merges them: an own command with the same method, or an own event with the same method or name, wins. A command redeclared with `@Command()` alone keeps the guards of the base handler. An abstract class that declares only guards or middlewares counts too, and is in `socketControllerBases`.
 
 Rebuild a package that ships a base controller after you upgrade the compiler. A fragment of an older compiler may lack the class-level `fields` or the event's method, and then a subclass is typed less exactly.
 

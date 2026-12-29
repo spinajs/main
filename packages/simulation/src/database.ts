@@ -100,9 +100,6 @@ export class SimDatabase {
 
   public attach(driver: OrmDriver): void {
     const d = driver as SqlDriver;
-    // node-sqlite3 runs a handle's statements in parallel mode unless told otherwise; serialized,
-    // they run in the order they were issued, which a replayed seed depends on
-    (d as unknown as { Db?: { serialize(): void } }).Db?.serialize();
     this.guardStatements(d);
     this.guardTransactions(d);
     this.attached = d;

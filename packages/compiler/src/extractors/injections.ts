@@ -1,7 +1,7 @@
 import { ts } from '@spinajs/compiler-api';
 import type { ClassPropertiesEntry, Lifetime, PropertyInject, ServiceEntry } from '@spinajs/manifest';
-import type { Extractor, ExtractorContext } from '../context.js';
-import { decoratorsOf, findDecorator, isArrayOfType, literalValue, propertyNameText } from '../decorators.js';
+import { classesIn, walk, type Extractor, type ExtractorContext } from '../context.js';
+import { decoratorsOf, findDecorator, isArrayOfType, literalValue, propertyInitializer, propertyNameText } from '../decorators.js';
 import { isListType } from '../runtime-ref.js';
 import { injectedName, tokenConstantKey } from './token-constant.js';
 import { resolveAlias } from '../symbols.js';
@@ -105,7 +105,7 @@ function typedInjection(token: ts.Expression | undefined, explicit: string | und
 
 /** `{ key: true }` in a literal options argument; the other members (pickers, checks) are not evaluated. */
 const isTrueOption = (options: ts.Expression | undefined, key: string): boolean =>
-  !!options && ts.isObjectLiteralExpression(options) && options.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText() === key && p.initializer.kind === ts.SyntaxKind.TrueKeyword);
+  propertyInitializer(options, key)?.kind === ts.SyntaxKind.TrueKeyword;
 
 /** `(path, type, …)`: the type argument is the token, as for `AutoinjectService` when it names one. */
 const namedServiceToken = (d: { args: readonly ts.Expression[] }, prop: ts.PropertyDeclaration, ctx: ExtractorContext): string => injectedName(d.args[1], ctx) ?? tokenOfTypeNode(prop.type, ctx).token;
@@ -178,14 +178,10 @@ function otherDecoratedOf(cls: ts.ClassDeclaration, ctx: ExtractorContext): Prop
 export const extractClassProperties: Extractor<ClassPropertiesEntry> = (ctx, file) => {
   if (ctx.program.getCompilerOptions().emitDecoratorMetadata) return [];
   const out: ClassPropertiesEntry[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isClassDeclaration(node) && node.name) {
-      const properties = [...propertyInjectsOf(node, ctx, TYPE_READING_DECORATORS), ...modelTypesOf(node, ctx), ...otherDecoratedOf(node, ctx)];
-      if (properties.length > 0) out.push({ id: `${ctx.packageName}:${node.name.text}`, className: node.name.text, properties, source: ctx.sourceRef(node) });
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  for (const node of classesIn(file)) {
+    const properties = [...propertyInjectsOf(node, ctx, TYPE_READING_DECORATORS), ...modelTypesOf(node, ctx), ...otherDecoratedOf(node, ctx)];
+    if (properties.length > 0) out.push({ id: `${ctx.packageName}:${node.name.text}`, className: node.name.text, properties, source: ctx.sourceRef(node) });
+  }
   return out;
 };
 
@@ -201,15 +197,13 @@ export function imperativeResolvesOf(cls: ts.ClassDeclaration, ctx: ExtractorCon
   for (const member of cls.members) {
     if (!ts.isMethodDeclaration(member) || !member.body) continue;
     const method = member.name.getText();
-    const visit = (node: ts.Node): void => {
+    walk(member.body, (node) => {
       if (ts.isCallExpression(node) && isContainerResolve(node.expression)) {
         const arg = node.arguments[0];
         const token = tokenConstantKey(arg, ctx) ?? (arg && (ts.isIdentifier(arg) || ts.isStringLiteralLike(arg)) ? arg.text : undefined);
         if (token) out.push({ token, method, awaited: ts.isAwaitExpression(node.parent), source: ctx.sourceRef(node) });
       }
-      ts.forEachChild(node, visit);
-    };
-    visit(member.body);
+    });
   }
   return out;
 }

@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
-import { extractControllers } from '../../src/extractors/controllers.js';
+import { dependencyBases } from '../../src/dependency-bases.js';
+import { extractControllerBases, extractControllers } from '../../src/extractors/controllers.js';
+import { withInheritedRoutes } from '../../src/extractors/inherited-routes.js';
 import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('the fields option of @Access', () => {
@@ -83,5 +85,16 @@ describe('spread arguments of @Access', () => {
       ['the arguments of @Access cannot be read (...UNREAD_ARGS): recorded with unread permissions and as filtering, AUTHZ008 does not check this route', 20],
     ]);
     expect(routes.flatMap((r) => r.access ?? [])).to.not.include('undefined');
+  });
+});
+
+describe('a guard argument the build cannot read', () => {
+  it('is noted once, also on a route that a subclass redeclares', () => {
+    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
+    const file = unit.sourceFiles.find((f) => f.fileName.endsWith('access-notes.ts'))!;
+    withInheritedRoutes([...extractControllers(ctx, file), ...extractControllerBases(ctx, file)], ctx, dependencyBases(ctx));
+    const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001').map((d) => d.source?.line);
+    expect(notes.sort()).to.deep.equal([12, 15, 16]);
   });
 });
