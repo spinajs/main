@@ -1,5 +1,5 @@
-import { Configuration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
+import { Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
 import type { Recording } from './contracts.js';
@@ -59,13 +59,6 @@ export const REPLAY_CONFIGURATION_SCHEMA = {
 
 // At import as well: a CLI process resolves its Configuration before it imports a command that loads this package.
 registerConfigurationSchemaAtImport(REPLAY_CONFIGURATION_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class ReplayConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(REPLAY_CONFIGURATION_SCHEMA);
-  }
-}
 
 const layered = (root: ReplayLimits, own: Partial<ReplayLimits> = {}): ReplayLimits => ({
   maxChanges: own.maxChanges ?? root.maxChanges,
