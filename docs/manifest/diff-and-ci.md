@@ -17,7 +17,7 @@ spinajs manifest:diff base.manifest.json head.manifest.json --fail-on breaking -
 | `<base>`, `<head>` | required | Manifest files. Each is read and validated; a file that fails validation, or whose `manifestVersion` is not the supported one (2), makes the command throw |
 | `--format <format>` | `markdown` | `markdown` renders the report below; `json` prints the diff object |
 | `--fail-on <level>` | none | `breaking`: exit code 1 when the diff holds a breaking change. `widening`: that, access that widened or could not be compared, and a removed or loosened personal-data declaration (see [Exit codes](#exit-codes)). Without it the exit code is `0` whatever the diff holds |
-| `-o, --out <path>` | stdout | Write the report to a file. The bin also logs to stdout, so a script that reads the report should always use `--out` |
+| `-o, --out <path>` | stdout | Write the report to a file; missing folders are created. The bin also logs to stdout, so a script that reads the report should always use `--out` |
 
 Both manifests are cut down to what the runtime loads before they are compared (the same cut `generate:openapi` and `generate:client` make): an entry with `mountedBy` is left out. A route that only a registration serves, and that you move out of the scanned directories, therefore shows as a removed route. See [The app's own classes](05-the-apps-own-classes.md).
 

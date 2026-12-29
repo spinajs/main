@@ -92,17 +92,17 @@ Register a schema in one of three ways:
 
 | Function | When | On a bad value |
 | --- | --- | --- |
-| `registerConfigurationSchema(schema, container = DI.RootContainer)` | In a `Bootstrapper`, or any code after the schema's module is known | Throws `InvalidConfiguration` when the configuration is already resolved. |
-| `registerConfigurationSchemaAtImport(schema, container = DI.RootContainer)` | At a module's top level, for modules that can load after boot (directory scans, CLI commands) | Never throws `InvalidConfiguration`; the violations are logged and reads of the module throw. |
+| `registerConfigurationSchema(schema, container = DI.RootContainer)` | In code that runs after boot, for a schema known only then, or for a container other than the root one | Throws `InvalidConfiguration` when the configuration is already resolved. |
+| `registerConfigurationSchemaAtImport(schema, container = DI.RootContainer)` | At the top level of the module that holds the schema: the usual way | Never throws `InvalidConfiguration`; the violations are logged and reads of the module throw. |
 | `DI.register(schema).asValue('__configurationSchema__')` | Before the configuration resolves | Failed at boot only; no late check. |
 
 ### Schemas: register for a module
 
-Register at import, so a late-loaded module is still checked, and again in a `Bootstrapper`, because `DI.uncache('__configurationSchema__')` drops the import-time registration and a module's top level runs once per process. `DI.clearCache()` keeps it: it clears resolved instances, not registered values.
+Register once, at import, right below the schema. A module loaded before the configuration resolves has its values checked at boot, a later one at once. `DI.clearCache()` keeps the registration: it clears resolved instances, not registered values. Only `DI.uncache('__configurationSchema__')` drops it, which a test may do to isolate itself; it then registers its schemas again with `registerConfigurationSchema()`.
 
 ```ts sample
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
-import { Config, Configuration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const MAILER_SCHEMA = {
   $id: 'spinajs/mailer.configuration.schema.json',
@@ -115,13 +115,6 @@ export const MAILER_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(MAILER_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class MailerConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(MAILER_SCHEMA);
-  }
-}
 
 class Mailer {
   // always set: the schema default fills it when no file does
@@ -139,6 +132,16 @@ async function main() {
 }
 
 void main();
+```
+
+### Schemas: stop on a value a late module refuses
+
+A module that a config file, a directory scan or a command imports registers its schema after the boot check. A value it refuses is logged and every read of that module throws, but the process goes on. An entry point that must stop instead registers the schemas again once those modules are loaded; `registerConfigurationSchema()` throws on the first refused one. The `spinajs` bin does this before it runs a command.
+
+```ts
+import { CONFIGURATION_SCHEMA, registerConfigurationSchema, type IConfigurationSchema } from '@spinajs/configuration';
+
+for (const schema of DI.get(Array.ofType<IConfigurationSchema>(CONFIGURATION_SCHEMA.key)) ?? []) registerConfigurationSchema(schema);
 ```
 
 ### Schemas: refuse unknown keys
@@ -304,7 +307,7 @@ const store = new FtpStore(checkOptions(FtpStore, { service: 'FtpStore', name: '
 - A bare name (`target: 'FtpStore'`) is checked as an entry without options. The constructor gets the defaults, or `undefined` when no default filled anything.
 - Options schemas are checked with the Ajv options of the configuration except `removeAdditional`, each by an instance of its own: a format or keyword added in `initValidator()` is unknown to them.
 - `$id` is optional; it names the schema in `violations`. Two schemas may share one, as two installed copies of a package do. A `$ref` reaches its own schema only, by `#/...` or by `$id`, never the schema of another class.
-- `@AutoinjectNamedService(s)` and `service()` pass no entry to the constructor, so they check nothing. `BrowserFrameworkConfiguration` has no schema validation, and the browser entry exports neither function.
+- `@AutoinjectNamedService(s)` and `resolveNamedService(s)()` pass no entry to the constructor, so they check nothing. `BrowserFrameworkConfiguration` has no schema validation, and the browser entry exports neither `@OptionsSchema` nor `checkOptions()`.
 
 ## Removed keys
 
@@ -320,7 +323,6 @@ The log entry carries the fields `path`, `schema` and, when there is one, `sugge
 - It covers every way a value arrives: config files, other sources such as `@spinajs/configuration-db-source`, `set()`, `merge()`, `mergeSource()`, `load()` and a schema registered after boot.
 - It reports removed keys only. A key under a section no schema declares, or under a schema that does not set `additionalProperties: false` there, is kept and not reported.
 - One warning per schema and key for the life of the configuration: a reload, a repeated `set()` or a polled database row does not repeat it.
-- A `__file__` key at the root of a section is not reported.
 - A key inside a `oneOf` or `anyOf` of closed objects is removed by every branch that does not declare it, also when another branch does, and is reported like any other removed key. Describe such a value with one object and `propertyNames`, or with `if` / `then`.
 - The path names every object above the key, map keys included: do not use a secret as a map key.
 - To refuse an unknown key instead, list the allowed keys with `propertyNames: { enum: [...] }` (see [Schemas: refuse unknown keys](#schemas-refuse-unknown-keys)).
@@ -351,7 +353,7 @@ The log entry carries the fields `path`, `schema` and, when there is one, `sugge
 
 - Give every schema a unique `$id` with your package name in it; violations name it.
 - Put defaults in the schema, not in `@Config` options, so `get()`, `@Config` and other readers agree.
-- Use `registerConfigurationSchemaAtImport` in the module that defines the schema and `registerConfigurationSchema` in a `Bootstrapper`; both are idempotent.
+- Call `registerConfigurationSchemaAtImport` once, in the module that defines the schema. A `Bootstrapper` for it is not needed.
 - Catch `InvalidConfiguration` in your entry point and print `violations`, one per line.
 
 ## Patterns and antipatterns

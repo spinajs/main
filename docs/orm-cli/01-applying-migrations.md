@@ -20,7 +20,7 @@ Run `npx spinajs migrate-up` once per release, before the new application versio
 - a Kubernetes `Job` the rollout waits for, or an init container of the application's pod;
 - a `predeploy` script in `package.json`.
 
-Several replicas or init containers running it at the same time are safe. Each run holds one lock per connection for the whole run, seeds included (see [Migrations: locking](../orm/31-running-migrations.md#locking)), so the others wait and then find nothing pending. Behind PgBouncer in transaction pooling, or on a mysql multi-primary cluster, set `Migration.Lock.Mode: 'table'` first.
+Several replicas or init containers running it at the same time are safe. Each run holds one lock per connection for the whole run, seeds included (see [Migrations: locking](../orm/31-running-migrations.md#locking)), so the others wait and then find nothing pending. On postgres, mysql and mssql there are two exceptions: the connection that holds the lock breaks during a migration, or one of them still runs version 3.0.28 or earlier (see [Session locks](../orm/31-running-migrations.md#session-locks-postgres-mysql-and-mssql)). Behind PgBouncer in transaction pooling, or on a mysql multi-primary cluster, set `Migration.Lock.Mode: 'table'` first.
 
 ```json
 {
@@ -142,7 +142,7 @@ Blocked by 1 FAILED migration(s), the run stops at the first one ( BATCH  CONNEC
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateUpCommand` | Class token `MigrateUpCommand`, singleton (no lifetime decorator); `@Command` also registers it under `'__cli_command__'`. `Cli` resolves it lazily, only when `migrate-up` is invoked | `MigrateUpCommand` | none shipped | `DI.register(MySub).as(MigrateUpCommand)` before `Cli` dispatches; override `execute()`, `requestedPlacements()`, `printPlan()`, `reportRun()`, `explainEmptyNamedRun()`, `checkModelTables()` or `migratePlacements()`. See [Customizing commands](08-customizing-commands.md) |
+| `MigrateUpCommand` | Class token `MigrateUpCommand`, singleton (no lifetime decorator). `Cli` resolves it lazily, only when `migrate-up` is invoked | `MigrateUpCommand` | none shipped | `DI.register(MySub).as(MigrateUpCommand)` before `Cli` dispatches; override `execute()`, `requestedPlacements()`, `printPlan()`, `reportRun()`, `explainEmptyNamedRun()`, `checkModelTables()` or `migratePlacements()`. See [Customizing commands](08-customizing-commands.md) |
 | Migration service per connection | `db.Connections[].Migration.Service` (a DI token), resolved by the runner | `DefaultMigrationService` from `@spinajs/orm` | none shipped | Owned by `@spinajs/orm`; see [Migrations: services](../orm/10-migrations.md#services-and-extension-points). `migrate-up` uses whatever service the connection configures |
 
 ### `MigrateUpCommand`: refuse to migrate production without a confirmation

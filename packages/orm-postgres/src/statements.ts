@@ -1,7 +1,7 @@
-import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { Autoinject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IdentifierQuoter, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
-import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder } from '@spinajs/orm';
+import type { IQueryStatementResult } from '@spinajs/orm';
 import { _columnWrap, columnOrWrapSql, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
 import { DateTime } from 'luxon';
 import pg from 'pg';
@@ -36,12 +36,7 @@ export class DoubleQuoteIdentifierQuoter extends IdentifierQuoter {
 }
 
 @NewInstance()
-@Inject(Container)
 export class PostgresLiteralQuoter extends SqlLiteralQuoter {
-  constructor(container: IContainer) {
-    super(container);
-  }
-
   /**
    * An array becomes an untyped array literal (`'{"a","b"}'`), not `ARRAY['a', 'b']`: postgres
    * takes its element type from the column, as for a bound array, where `ARRAY[...]` is text[].
@@ -164,12 +159,6 @@ export class PostgresSessionSettingStatement extends SessionSettingStatement {
     };
   }
 
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    const copy = new PostgresSessionSettingStatement(this.Setting, this.Match, (parent ?? this._builder) as WhereBuilder<any>);
-    copy.Quoter = this.Quoter;
-    return copy;
-  }
-
   private column(column: string | Wrap): string {
     return columnOrWrapSql(this._builder.Container, this.Quoter, column, qualifierOf(this._builder));
   }
@@ -179,10 +168,6 @@ export class PostgresSessionSettingStatement extends SessionSettingStatement {
 export class PostgresRoleMembershipStatement extends RoleMembershipStatement {
   public build(): IQueryStatementResult {
     return { Bindings: [this.Role], Statements: [`pg_has_role(?, 'MEMBER')`] };
-  }
-
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    return new PostgresRoleMembershipStatement(this.Role, (parent ?? this._builder) as WhereBuilder<any>);
   }
 }
 
@@ -194,11 +179,5 @@ export class PostgresPolicyExistsStatement extends PolicyExistsStatement {
   public build(): IQueryStatementResult {
     const read = policiesExist(this.Quoter.quote(this.Table), this.Filter);
     return { Bindings: read.bindings, Statements: [read.sql] };
-  }
-
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    const copy = new PostgresPolicyExistsStatement(this.Table, this.Filter, (parent ?? this._builder) as WhereBuilder<any>);
-    copy.Quoter = this.Quoter;
-    return copy;
   }
 }

@@ -14,7 +14,6 @@ import { sameInstant } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
-export * from './bootstrap.js';
 export * from './schemas/session-dynamodb.configuration.js';
 
 type AttributeMap = Record<string, AttributeValue>;

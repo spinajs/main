@@ -59,7 +59,7 @@ A numeric column (`int2`, `int4`, `int8`, `numeric`, `float4`, `float8`) takes U
 
 ### Upsert
 
-`PostgresOnDuplicateQueryCompiler.compile()`:
+`SqlOnConflictQueryCompiler.compile()` from `@spinajs/orm-sql`, which SQLite uses too:
 
 1. Throws `OrmException('no unique or primary key columns defined in table <table>')` when the conflict target is empty.
 2. Joins the quoted conflict columns into `ON CONFLICT (<cols>)`.
@@ -90,7 +90,7 @@ driver.select().from('invoice').database('archive'); // NotSupported when it com
 | `BIGINT`, `COUNT(*)` in a raw select | string, e.g. `'42'` | `bigint: { type: 'string' }` |
 | `INTEGER`, `SMALLINT`, `REAL`, `DOUBLE PRECISION` | number | |
 | `BOOLEAN` | boolean | |
-| `JSONB` | parsed value; `JsonValueConverter`, which `PostgresJsonValueConverter` extends, keeps a JSON string value a string unless it is JSON text itself (`"123"` reads as `123`) | |
+| `JSONB` | parsed value; `JsonValueConverter` keeps a JSON string value a string unless it is JSON text itself (`"123"` reads as `123`) | |
 | `TIMESTAMPTZ`, `TIMESTAMP`, `DATE` | `Date` (`TIMESTAMP` read as UTC, `DATE` at UTC midnight) | `timestamptz: { type: 'string', format: 'date-time' }` |
 | `BYTEA` | `Buffer` | |
 
@@ -105,7 +105,7 @@ On the request side these stay numbers; only response schemas change. `selectCou
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Insert compiler | `InsertQueryCompiler`, `@NewInstance()`, resolved per insert with `[container, builder]` | `PostgresInsertQueryCompiler` | `SqlInsertQueryCompiler` (MySQL spelling) | Subclass; override `into()`, `ignore()`, `returning()`, `autoIncrementPlaceholder()` or `compile()`. See [Customizing dialect compilers](07-customizing-dialect-compilers.md#postgresinsertquerycompiler). |
-| Upsert compiler | `OnDuplicateQueryCompiler`, `@NewInstance()`, resolved by the insert compiler with `[duplicateBuilder]` | `PostgresOnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` (MySQL spelling) | Subclass and override `compile()`. |
+| Upsert compiler | `OnDuplicateQueryCompiler`, `@NewInstance()`, resolved by the insert compiler with `[duplicateBuilder]` | `SqlOnConflictQueryCompiler` (`@spinajs/orm-sql`) | `SqlOnDuplicateQueryCompiler` (MySQL spelling) | Subclass and override `compile()`. |
 | Limit compiler | `LimitQueryCompiler`, `@NewInstance()`, resolved per select with `[builder]` | `PostgresLimitQueryCompiler` | `SqlLimitQueryCompiler` (an offset without a limit is not valid here) | Subclass and override `compile()` or `offsetWithoutLimit()`. |
 | Table reference compiler | `TableAliasCompiler`, `@NewInstance()`, resolved by every compiler that writes a table name | `PostgresTableAliasCompiler` | `SqlTableAliasCompiler` (database prefix) | Implement `compile(builder, tbl?)`. |
 | Insert response mapper | `ServerResponseMapper`, registered as a class in the driver container, resolved by the model layer after an insert | `PostgresServerResponseMapper` | | Subclass and override `read(data, pkNames?)`; register in a driver subclass. |

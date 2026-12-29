@@ -1,3 +1,5 @@
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+
 export const SESSION_REDIS_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/session-provider-redis.configuration.schema.json',
   $configurationModule: 'authn.session.redis',
@@ -14,3 +16,5 @@ export const SESSION_REDIS_CONFIGURATION_SCHEMA = {
     tls: { type: 'object' },
   },
 };
+
+registerConfigurationSchemaAtImport(SESSION_REDIS_CONFIGURATION_SCHEMA);

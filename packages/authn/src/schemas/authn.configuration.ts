@@ -12,7 +12,7 @@ function backoff(defaults?: BackoffParams) {
     propertyNames: { enum: ['free', 'baseDelayMs', 'maxDelayMs'] },
     properties: {
       free: key('free', 0),
-      baseDelayMs: key('baseDelayMs', 0),
+      baseDelayMs: key('baseDelayMs', 1),
       maxDelayMs: key('maxDelayMs', 1),
     },
     required: ['free', 'baseDelayMs', 'maxDelayMs'],

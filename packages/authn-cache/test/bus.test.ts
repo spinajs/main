@@ -175,6 +175,17 @@ describe('TagBusCredentialChangeBus', () => {
     expect(b.reports.filter((m) => m.startsWith('A credential change listener failed'))).to.have.length(2);
   });
 
+  it('an async listener that fails is reported', async () => {
+    const [a] = track(await pair(new InProcessTagBus()));
+    const failing = (): unknown => Promise.reject(new Error('boom'));
+    a.subscribe(failing);
+
+    await a.publish(TOKEN);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(a.reports).to.deep.eq(['A credential change listener failed on a token change: boom']);
+  });
+
   it('a process that could not reach the cache retries until it listens, then drops every credential once', async () => {
     const shared = new InProcessTagBus();
     const [late] = track([new Node(shared, 2)]);

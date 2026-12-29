@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
-import { AuthnLocalConfigBootstrapper } from '../src/bootstrap.js';
+import { DI } from '@spinajs/di';
 
 import authnLocal from '../src/config/authn-local.js';
 import { AUTHN_LOCAL_DEFAULTS } from '../src/defaults.js';
@@ -13,9 +13,8 @@ import { Argon2PasswordHasher } from '../src/hasher.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
 import { LocalPasswordService } from '../src/service.js';
 import { PasswordExpirationJob } from '../src/expiration.js';
-import { registeredSchemasAfter } from './support/registered-schemas.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
+import { bindConfigurationContainer, InvalidConfiguration } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA];
 
@@ -39,9 +38,9 @@ describe('authn.local through the schema', function () {
   afterEach(disposeTestApps);
 
   describe('defaults', () => {
-    it('AuthnLocalConfigBootstrapper registers the authn.local fragment', () => {
+    it('registers the authn.local fragment at import', () => {
       expect(AUTHN_LOCAL_CONFIGURATION_SCHEMA.$configurationModule).to.eq('authn.local');
-      expect(registeredSchemasAfter(() => new AuthnLocalConfigBootstrapper().bootstrap())).to.include(AUTHN_LOCAL_CONFIGURATION_SCHEMA);
+      expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_LOCAL_CONFIGURATION_SCHEMA);
     });
 
     // The single authn schema filled authn.local only when the app named it; the fragment is there only with authn-local.
@@ -194,6 +193,25 @@ describe('authn.local through the schema', function () {
       expect(await bad({ expiration: { enabled: true, maxAgeDays: 0.5 } })).to.deep.eq([]);
       expect(await bad({ pepper: { secret: 'x', version: 2, previous: [{ secret: 'y', version: 1 }] } })).to.deep.eq([]);
       expect(await bad({ policy: { minLength: 12, maxLength: 64 } })).to.deep.eq([]);
+    });
+
+    it('refuses a misspelt pepper key and names it, never its value', async () => {
+      const VALUE = 'a-real-pepper';
+      const cases: [Record<string, unknown>, string][] = [
+        [{ secret: null, secert: VALUE }, 'authn.local.pepper.secert'],
+        [{ secret: VALUE, verison: 2 }, 'authn.local.pepper.verison'],
+        [{ secret: VALUE, version: 2, previus: [{ secret: VALUE, version: 1 }] }, 'authn.local.pepper.previus'],
+        [{ secret: VALUE, version: 2, previous: [{ secret: VALUE, version: 1, secert: VALUE }] }, 'authn.local.pepper.previous.0.secert'],
+      ];
+      for (const [pepper, path] of cases) {
+        const refusal: unknown = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { pepper } } } }).then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        if (!(refusal instanceof InvalidConfiguration)) throw new Error(`${path} was accepted`);
+        expect(refusal.message).to.include(`${path} property name is invalid`);
+        expect(refusal.message + JSON.stringify([refusal.violations, refusal.validationExceptions]), path).to.not.include(VALUE);
+      }
     });
   });
 

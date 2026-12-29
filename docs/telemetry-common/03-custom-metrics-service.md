@@ -20,7 +20,7 @@ Every consumer in the monorepo resolves `Metrics` by its DI key, so one registra
 | Member | Called by | Override to |
 | --- | --- | --- |
 | `constructor()` | DI, once per singleton | Configure `this.registry` (default labels), or set `this.registry` to a registry you build |
-| `defineMetrics(prefix, defs)` | Every package that publishes metrics | Enforce a naming rule, add buckets, log definitions; call `super.defineMetrics()` to keep the build |
+| `defineMetrics(prefix, defs)` | Every package that publishes metrics, each time it records | Enforce a naming rule, add buckets, log definitions; call `super.defineMetrics()` to keep the build |
 | `collectDefault()` | `TelemetryBootstrapper` when `telemetry.collectDefaultMetrics` is `true` | Pass prom-client options (`prefix`, `gcDurationBuckets`) |
 | `render()` | `GET /metrics`, your scrape handler | Merge other registries, filter output |
 | `contentType()` | `GET /metrics`, your scrape handler | Match a changed `render()` format |
@@ -73,18 +73,18 @@ console.log(metrics instanceof AppMetrics, DI.get(Metrics) === metrics);
 // true true
 ```
 
-`defineMetrics()` with the same definitions again still passes the guard, so the rebuild used in tests keeps working.
+`defineMetrics()` with the same definitions again passes the guard. It has to: packages call it each time they record.
 
 ### Extending instead of replacing
 
-Override only what you change and call `super` for the rest. The default `defineMetrics()` keeps its rebuild-on-duplicate rule, the private registry and the metric construction. Every consumer receives your subclass through the `Metrics` type, so new public methods are visible only to code that resolves your class by its own name.
+Override only what you change and call `super` for the rest. The default `defineMetrics()` keeps its rule for a name that exists, the private registry and the metric construction. Every consumer receives your subclass through the `Metrics` type, so new public methods are visible only to code that resolves your class by its own name.
 
 ## Important behaviour
 
 - **The last registration wins.** Two `@Injectable(Metrics)` subclasses in one app: import order decides which one every consumer gets.
 - **Late registration splits the registry.** See the warning above; it is the most common failure when replacing `Metrics`.
 - **`DI.clearCache()` rebuilds your class.** The next resolve creates a new instance of your subclass with a fresh registry; state in fields (eg. `defaultsCollected`) resets with it.
-- **Consumers depend on the public members.** A class that is not a subclass must implement `defineMetrics()`, `collectDefault()`, `render()`, `contentType()` and `getRegistry()` with the same signatures, because packages call them through the `Metrics` type.
+- **Consumers depend on the public members.** A class that is not a subclass must implement `defineMetrics()`, `collectDefault()`, `render()`, `contentType()` and `getRegistry()` with the same signatures, because packages call them through the `Metrics` type. A second `defineMetrics()` call with the same definitions must return the same metrics.
 
 ## Best practices
 

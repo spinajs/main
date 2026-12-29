@@ -1,4 +1,4 @@
-import { Autoinject, Container, DI, SyncService, token } from "@spinajs/di";
+import { Autoinject, Container, DI, IInstanceCheck, PerInstanceCheck, SyncService, token } from "@spinajs/di";
 import _ from "lodash";
 import { appendsAsEmpty, format, formatArgCount } from "./format.js";
 import { applySerializers, type ISerializedError } from "./serializers.js";
@@ -43,6 +43,20 @@ export const StrToLogLevel = {
   fatal: LogLevel.Fatal,
   security: LogLevel.Security,
 };
+
+/** The `console` method of each level. A new map on every call, so a `console` replaced later is seen by later loggers. */
+export function consoleByLevel() {
+  return {
+    [LogLevel.Error]: console.error,
+    [LogLevel.Fatal]: console.error,
+    [LogLevel.Security]: console.error,
+    [LogLevel.Info]: console.log,
+    [LogLevel.Success]: console.log,
+    [LogLevel.Trace]: console.debug,
+    [LogLevel.Debug]: console.debug,
+    [LogLevel.Warn]: console.warn,
+  };
+}
 
 /**
  * Sentinel level sitting one ABOVE {@link LogLevel.Security} ( SpinaJS's highest
@@ -149,7 +163,6 @@ export interface ITargetsOption {
 export interface ILogOptions {
   targets: ITargetsOption[];
   rules: ILogRule[];
-  variables?: Record<string, unknown>;
 
   /**
    * Composable per-logger filter pipeline. Each entry is `{ type, ...opts }`
@@ -323,7 +336,12 @@ export interface ILogEntry {
   Variables: LogVariables;
 }
 
-export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncService {
+/**
+ * Base of every log target. Subclasses inherit the lifetime: one instance per target `name`. A target that is one per
+ * type, or one per logger, says so with its own decorator.
+ */
+@PerInstanceCheck()
+export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncService implements IInstanceCheck {
   public HasError = false;
   public Error: Error | null | unknown = null;
   public Options: T;
@@ -338,6 +356,10 @@ export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncServ
       },
       options
     );
+  }
+
+  public __checkInstance__(creationOptions?: T[]): boolean {
+    return this.Options.name === creationOptions?.[0]?.name;
   }
 
   /**
@@ -513,8 +535,6 @@ export abstract class Log extends SyncService {
   public Timers: Map<string, Date> = new Map<string, Date>();
   protected Targets: ILogTargetDesc[];
   public Name: string;
-
-  protected static AttachedToExitEvents = false;
 
   protected Options: ILogOptions;
 

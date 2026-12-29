@@ -16,7 +16,6 @@ export * from './file-hasher.js';
 export * from './file-info.js';
 export * from './helpers.js';
 export * from './tokens.js';
-export * from './fp.js';
 export * from './paths.js';
 export * from './actions.js';
 export * from './streams.js';

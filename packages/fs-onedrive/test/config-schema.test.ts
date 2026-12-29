@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 
-import shipped from '../src/config/fs-onedrive.js';
 import { FS_ONEDRIVE_CONFIGURATION_SCHEMA } from '../src/schemas/fs-onedrive.configuration.js';
 
 describe('fs.onedrive configuration schema', () => {
@@ -56,11 +55,5 @@ describe('fs.onedrive configuration schema', () => {
 
     expect(error).to.be.instanceOf(InvalidConfiguration);
     expect((error as InvalidConfiguration).violations.map((v) => v.path)).to.deep.equal(['fs.onedrive.aad_endpoint']);
-  });
-
-  it('ships the schema defaults in the package config', async () => {
-    const configuration = await boot(undefined);
-
-    expect(shipped.fs.onedrive).to.deep.equal(configuration.get('fs.onedrive'));
   });
 });

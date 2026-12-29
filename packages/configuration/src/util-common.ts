@@ -44,7 +44,6 @@ export const COMPOSED_CONFIG_ARRAYS: readonly string[] = [
   'authz.admin.guard.keepHolders',
   'authz.fields.neverRead',
   'validation.strict.idPrefixes',
-  '*.__file__',
 ];
 
 const COMPOSED_PATTERNS = COMPOSED_CONFIG_ARRAYS.map((p) => p.split('.'));

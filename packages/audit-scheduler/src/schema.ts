@@ -1,6 +1,5 @@
 import { DEFAULT_TRAIL } from '@spinajs/audit';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { SCHEDULER_ACTIONS } from '@spinajs/scheduler';
 
 const runs = {
@@ -29,11 +28,3 @@ export const AUDIT_SCHEDULER_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUDIT_SCHEDULER_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class AuditSchedulerConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUDIT_SCHEDULER_CONFIGURATION_SCHEMA);
-  }
-}

@@ -7,7 +7,7 @@ Each protocol instance keeps fetched values in a `TtlCache`. Repeated references
 1. `getVar()` builds a cache key from everything that changes the AWS answer:
    - Secrets Manager: secret id, `versionStage`, `versionId`.
    - Parameter Store: name (with any `:version`) and `withDecryption`; hierarchies use `tree <path> <withDecryption>`.
-2. It reads the TTL from `aws.secretsManager.cacheTtl` or `aws.parameterStore.cacheTtl` on every call. Protocol values resolve before the boot check, so the protocol takes the value as the config files merged it: the package config ships `300000`, and a non-number gives the schema default (5 minutes). The boot check then refuses a `cacheTtl` that is not a number.
+2. It reads the TTL from `aws.secretsManager.cacheTtl` or `aws.parameterStore.cacheTtl` on every call. Protocol values resolve before the boot check, so the protocol takes the value as the config files merged it; a missing one or a non-number gives the schema default (5 minutes). The boot check then refuses a `cacheTtl` that is not a number.
 3. `TtlCache.resolve(key, ttl, factory)` returns the stored value when `ttl > 0` and the entry has not expired.
 4. Otherwise, when a fetch for the key is already running, it returns that same promise.
 5. Otherwise it calls `factory()`. On success, and when `ttl > 0`, it stores the value with `expiresAt = now() + ttl`. A failure is not stored.

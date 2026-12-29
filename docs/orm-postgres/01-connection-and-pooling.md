@@ -95,7 +95,7 @@ this.Config = _.merge(this.Config, {
 | `connect()` | method of the driver | creates the pool from `poolConfig()`, verifies it, pins `search_path` | | Override only to change the connect sequence itself. |
 | `openDedicatedClient(applicationName?)` | public method of the driver | a connected `pg.Client` outside the pool, with the pool's options and `search_path`; a pool reconnect leaves it alone. The caller ends it with `client.end()` | | Use it for work that needs one session, such as a session advisory lock; see [Locks](08-row-security-session-settings-and-locks.md#locks). Statements on it bypass the ORM: no session settings, no error mapping, no query log. |
 | `mapPostgresError(err, driver, query, bindings)` | exported function, called by `_executeOnDbOnce()` | SQLSTATE `23xxx` to `UniqueViolation` / `ConstraintViolation`, `22xxx` to `DataException`, else `OrmException` | | Call it from an `executeOnDb()` override that sends statements itself. |
-| `isRetryableError(err)` | public engine hook of the driver | base transport codes plus PostgreSQL connection SQLSTATEs | | Override to retry more codes; keep the in-transaction guard. See [Retry when the server is out of connections](06-extending-the-driver.md#retry-when-the-server-is-out-of-connections). |
+| `isTransportError(err)` | protected engine hook of the driver, asked by `isRetryableError(err)` | base transport codes plus PostgreSQL connection SQLSTATEs | | Override to retry more codes. See [Retry when the server is out of connections](06-extending-the-driver.md#retry-when-the-server-is-out-of-connections). |
 | `poolMetrics()` | method of the driver | `pg.Pool` counters | | Override only for a pool that is not `pg.Pool`. |
 | Type parsers | `utcTypeParser(oid, format?)`, exported; the pool's `types` | `parseUtcTimestamp(text)` for `timestamp`, `parseUtcDate(text)` for `date` and both for their arrays; every other type as `pg` parses it | | Give `{ getTypeParser: utcTypeParser }` as `types` to a `pg` client of your own, so it reads what the pool reads. In `poolConfig()`, wrap it to parse one more type. |
 | Search path | `searchPathOf(options)`, `hasSearchPathList(options)`, `searchPathSql(path)`, `IPostgresDriverOptions`, exported | the schemas of `Options.Schema` in order (`undefined` for none), whether they were given as a list, and the quoted value for `SET search_path TO` | | Call them in a subclass that opens its own clients. |
@@ -166,9 +166,9 @@ In every case the `pg` error is `inner`, and `UniqueViolation` and `ConstraintVi
 The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)).
 
 1. It takes `pg_try_advisory_lock(k1, k2)`, polled, where `(k1, k2)` is `advisoryKeyPair(migrationLockKey(driver, table))`. It runs on a `pg.Client` of its own from `openDedicatedClient()`, outside the pool, with the pool's settings and `search_path`, `application_name` `spinajs-migration-lock:<Name>`, and on postgres 14+ `idle_session_timeout = 0`, so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`.
-2. After the advisory lock it also takes the lock-table row, so a process that takes only the row is kept out.
+2. It writes no lock-table row. A process that takes only the row, such as one with `Migration.Lock.Mode: 'table'`, is not kept out: use one mode for all processes.
 3. Before each migration it checks `pg_locks` on that client. If the backend was terminated, the run stops with `MigrationLockLostException`.
-4. Advisory locks belong to a session. PgBouncer in transaction pooling mode does not keep one, so set `Migration.Lock.Mode: 'table'` there: under `'auto'` the lock lands on one server connection, its checks run on others, and the run fails with `MigrationLockLostException` while the lock stays on that pooled server connection.
+4. Advisory locks belong to a session. PgBouncer in transaction pooling mode does not keep one, so set `Migration.Lock.Mode: 'table'` there: under `'auto'` the lock lands on one server connection, its checks run on others, and the run fails with `MigrationLockLostException` while the lock stays on that pooled server connection. Two runs can also land on one server connection: both get the lock, and both start the first migration.
 
 To see a holder:
 
@@ -305,4 +305,4 @@ export async function registerEmail(email: string): Promise<'created' | 'taken'>
 - [`SqlDriver`](../orm-sql/01-sql-driver.md): the execute pipeline and query logging this driver inherits.
 - [Transactions](02-transactions.md): how a transaction pins one pooled client.
 - [Row security, session settings and locks](08-row-security-session-settings-and-locks.md): policies, the settings they read, advisory locks.
-- [Extending the driver](06-extending-the-driver.md): override `connect()`, `isRetryableError()` or `executeOnDb()`.
+- [Extending the driver](06-extending-the-driver.md): override `connect()`, `isTransportError()` or `executeOnDb()`.

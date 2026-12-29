@@ -19,7 +19,7 @@ Importing the package registers `OtlpLogTarget` in DI under the name `"OtlpLogTa
 | [Delivery, retry and buffering](03-delivery-retry-and-buffering.md) | See when a batch is sent, retried, kept or dropped, and choose a buffer size |
 | [Drop hook and fallback targets](04-drop-hook-and-fallback.md) | Keep the entries the target gives up on, in a local file or with your own handler |
 | [Extending the OTLP target](05-extending-the-otlp-target.md) | Write a subclass that redacts entries, retries differently or adds a fresh token |
-| [Building your own OTLP exporter](06-building-your-own-otlp-exporter.md) | Write a target with another transport on the exported mapping and retry helpers |
+| [Building your own OTLP exporter](06-building-your-own-otlp-exporter.md) | Write a target with another transport on the exported mapping helpers |
 | [Recipes](recipes/README.md) | Step-by-step guides: a Collector with trace ids, a hosted backend with an API key |
 
 ## Quick start

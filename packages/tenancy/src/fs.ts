@@ -5,7 +5,7 @@ import type { PassThrough } from 'node:stream';
 import { Config, OptionsSchema } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption, ResourceDuplicated } from '@spinajs/exceptions';
-import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsTemp, fsWrapper, getFs, normalizeFsPath, publishedFs } from '@spinajs/fs';
+import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsService, fsTemp, fsWrapper, getFs, normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { FsActionContext, FsActionTarget, FsTarget, FsTargetSpec, IFileInfo, IFsUploadOptions, IProviderConfiguration, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { isPlainObject } from '@spinajs/util';
 import { TenantRequired } from './errors.js';
@@ -874,6 +874,7 @@ export class FsTenantExportStore extends TenantExportStore {
     if (target.path === '' || normalizeFsPath(target.path) !== target.path) {
       throw new InvalidArgument(`tenancy: export path ${JSON.stringify(target.path)} must be relative, with no '.', '..', '\\' or empty segment`, 'path');
     }
+    await DI.resolve(fsService);
     const provider = getFs(target.fs);
     await refuseOtherCase(provider, target);
     if ((await provider.exists(target.path)) && (!(await provider.isDir(target.path)) || (await provider.hasEntries(target.path)))) {
@@ -929,12 +930,15 @@ export class TenantFilesPart extends TenantDataPart {
 
   public async purge(context: TenantDataPartContext): Promise<void> {
     assertDeletingTenant(context, 'the files');
+    // In the spinajs CLI nothing else starts it, and with no published provider the tenant would seem to have no files.
+    await DI.resolve(fsService);
     for (const provider of tenantProviders()) {
       await purgeFolder(provider, '', context.keep.filter((k) => onView(k.fs, provider)).map((k) => k.path));
     }
   }
 
   public override async export(_context: TenantDataPartContext, target: TenantExportTarget, _writer: TenantExportWriter): Promise<number> {
+    await DI.resolve(fsService);
     const destination = getFs(target.fs);
     let items = 0;
     for (const provider of tenantProviders()) {
