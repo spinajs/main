@@ -20,7 +20,7 @@ From `packages/cli`, one file:
 
 - **Every file in `src/cli/` is imported on every `spinajs` run**, whatever the command. An optional package
   (`compiler`, `openapi`, `asyncapi`, `client`, `codemods`, `authz-ir`, `authz-verify`) is loaded with `import()` inside
-  `execute()`, and `ERR_MODULE_NOT_FOUND` becomes an "install" message. At the top of the file only `import type`.
+  `execute()`, through `optionalPeer()`, which says "install" when that package itself is missing. At the top of the file only `import type`.
 - **A file in `src/cli/` exports command classes only.** `Cli.Commands` skips an export without
   `@Command`, but an undecorated `CliCommand` base class there logs a warning on every run. Helpers live in `src/`, like
   `verify-module.ts`.

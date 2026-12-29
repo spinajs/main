@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InvalidArgumentError } from 'commander';
 import { CliCommand, Command, Option } from '../index.js';
+import { optionalPeer } from '../optional-peer.js';
 import { failsRun, importVerifyModule } from '../verify-module.js';
 import type { VerifyFailOn } from '../verify-module.js';
 
@@ -40,10 +41,7 @@ function parseBound(value: string): number {
 export class AuthzVerifyCommand extends CliCommand {
   public async execute(options: AuthzVerifyOptions): Promise<void> {
     // Loaded lazily: @spinajs/authz-verify (and its optional z3-solver) is a development tool and an optional peer.
-    const verify = await importVerifyModule().catch((err: NodeJS.ErrnoException) => {
-      if (err.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/authz-verify to use authz:verify', { cause: err });
-      throw err;
-    });
+    const verify = await optionalPeer('@spinajs/authz-verify', 'to use authz:verify', importVerifyModule);
     const ir: unknown = JSON.parse(await readFile(resolve(process.cwd(), options.ir), 'utf8'));
     const loaded = (await import(pathToFileURL(resolve(process.cwd(), options.assertions)).href)) as { default?: unknown };
     if (!isAssertionSet(loaded.default)) throw new Error(`${options.assertions} must export defineAssertions(...) as its default export`);

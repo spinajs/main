@@ -31,7 +31,7 @@ These work with every command. `@spinajs/configuration` consumes them and the ar
 | `authz:export` | `@spinajs/authz-ir` | Writes the policy IR as an OpenFGA model |
 | `authz:import <model>` | `@spinajs/authz-ir` | Turns an OpenFGA model into an `authz.rebac` config fragment |
 
-The packages in the "Needs" column are optional peers of `@spinajs/cli`. A command whose package is missing fails with `install <package> to use <command>` (`authz:export` and `authz:import`: `install @spinajs/authz-ir to use the authz commands`; `upgrade`: `Install @spinajs/codemods to use upgrade: npm i -D @spinajs/codemods`).
+The packages in the "Needs" column are optional peers of `@spinajs/cli`. A command whose package is missing fails with `install <package> to use <command>` (`authz:export` and `authz:import`: `install @spinajs/authz-ir to use the authz commands`; `upgrade`: `install @spinajs/codemods to use upgrade: npm i -D @spinajs/codemods`). When the package is there and one of its own dependencies is missing, the command fails with Node's error, which names that dependency.
 
 ### `build`
 
