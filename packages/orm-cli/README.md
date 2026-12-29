@@ -77,7 +77,9 @@ Worth knowing:
   re-read of the table info they touched, then their `data()` hooks. `--fake` and `--skip-seed`
   seed nothing; `migrate-seed` reruns the seeds of applied migrations.
 - **Several `migrate-up` runs at once are safe.** Each holds one lock per connection for the whole
-  run, seeds included, so replicas that all run it in their deploy wait for each other.
+  run, seeds included, so replicas that all run it in their deploy wait for each other. On postgres,
+  mysql and mssql there are two exceptions: the connection that holds the lock breaks during a
+  migration, or one of the runs is version 3.0.28 or earlier.
 - **Other packages' commands are not in tool mode.** The CLI commands of `@spinajs/authn-keys`,
   `authn-local`, `authn-orm`, `authn-token`, `authn-totp`, `authz-orm`, `authz-rbac`, `scheduler`,
   `upload` and `users` boot the Orm as an application does, so they refuse an unmigrated database:
@@ -175,7 +177,8 @@ survive being skimmed in a wall of `applied`. Below the table the command prints
 `migrate-resolve` invocations for each failed migration.
 
 `??` marks an **interrupted** migration — one that was started and never finished, because the
-process running it was killed before it could record either outcome. It carries the opposite
+process running it was killed before it could record either outcome, or lost the connection that
+holds the migration lock and is still working. It carries the opposite
 warning to `FAILED`: it blocks nothing, and the next `migrate-up` re-runs it from the top, whether
 or not anybody looked. Under the default `Transaction.Mode: None` that means non-idempotent data
 changes get applied twice, silently. The same two `migrate-resolve` invocations are printed for

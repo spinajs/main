@@ -20,7 +20,7 @@ Run `npx spinajs migrate-up` once per release, before the new application versio
 - a Kubernetes `Job` the rollout waits for, or an init container of the application's pod;
 - a `predeploy` script in `package.json`.
 
-Several replicas or init containers running it at the same time are safe. Each run holds one lock per connection for the whole run, seeds included (see [Migrations: locking](../orm/31-running-migrations.md#locking)), so the others wait and then find nothing pending. Behind PgBouncer in transaction pooling, or on a mysql multi-primary cluster, set `Migration.Lock.Mode: 'table'` first.
+Several replicas or init containers running it at the same time are safe. Each run holds one lock per connection for the whole run, seeds included (see [Migrations: locking](../orm/31-running-migrations.md#locking)), so the others wait and then find nothing pending. On postgres, mysql and mssql there are two exceptions: the connection that holds the lock breaks during a migration, or one of them still runs version 3.0.28 or earlier (see [Session locks](../orm/31-running-migrations.md#session-locks-postgres-mysql-and-mssql)). Behind PgBouncer in transaction pooling, or on a mysql multi-primary cluster, set `Migration.Lock.Mode: 'table'` first.
 
 ```json
 {

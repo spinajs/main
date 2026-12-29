@@ -1,7 +1,7 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { DefaultMigrationService, IMigrationLockHandle, IMigrationLockRequest, MIGRATION_LOCK_ADVISORY_HEARTBEAT, MigrationLockLostException, Orm, QueryContext, OrmDriver, OrmException, TableMigrationLock, migrationLockKey } from '@spinajs/orm';
+import { DefaultMigrationService, IMigrationLockHandle, IMigrationLockRequest, MIGRATION_LOCK_ADVISORY_HEARTBEAT, MigrationLockLostException, Orm, QueryContext, OrmDriver, OrmException, SessionMigrationLock, TableMigrationLock, migrationLockKey } from '@spinajs/orm';
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -59,6 +59,24 @@ class GatedTableLock extends TableMigrationLock {
     }
 
     return found;
+  }
+}
+
+class OneSessionLock extends SessionMigrationLock {
+  public locked = false;
+
+  protected async openSession() {
+    return {
+      name: 'one session',
+      tryLock: async () => (this.locked = true),
+      isLocked: async () => this.locked,
+      unlock: async () => void (this.locked = false),
+      close: async () => {},
+    };
+  }
+
+  protected async isLockedByAnySession() {
+    return this.locked;
   }
 }
 
@@ -256,6 +274,19 @@ describe('sqlite TableMigrationLock', function () {
 
   it('isHeld() reads a missing lock table as not held', async () => {
     expect(await new TableMigrationLock(driver).isHeld(request({ lockTable: 'table_lock_never_created' }))).to.be.false;
+  });
+
+  it('a session lock neither reads nor writes the lock table', async () => {
+    await writeRow('live-host:4242:0badf00d');
+    const lock = new OneSessionLock(driver);
+
+    expect(await lock.isHeld(request())).to.be.false;
+    const handle = await lock.acquire(request({ timeout: 300 }));
+    await handle.assertHeld();
+    expect(await lock.isHeld(request())).to.be.true;
+    await handle.release();
+
+    expect((await row()).Owner).to.eq('live-host:4242:0badf00d');
   });
 
   describe('row of an advisory holder', () => {
