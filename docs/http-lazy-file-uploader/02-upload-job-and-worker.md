@@ -38,7 +38,7 @@ sequenceDiagram
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@Job({ runAs: 'initiator' })` on `LazyUploadJob` | class | `runAs` | Marks the class as a queue job. A `QueueMessageHook` (eg. `authz-queue`) runs `execute()` as the principal that emitted it. |
-| `@Command('fs-lazy:process', 'Process lazy file upload')` on `ProcessFiles` | class | name, description | Declares the `spinajs fs-lazy:process` CLI command. |
+| `@Command({ nameAndArgs: 'fs-lazy:process', … })` on `ProcessFiles` | class | name, description, `dependencies: [fsService]` | Declares the `spinajs fs-lazy:process` CLI command. The CLI resolves `fsService` before the command, so `getFs()` finds the providers. |
 
 ## Configuration
 
@@ -105,10 +105,12 @@ The job is tracked in the `@spinajs/queue` `JobModel` table (`queue_jobs`). This
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { fsService } from '@spinajs/fs';
 import { QueueService } from '@spinajs/queue';
 import { LazyUploadJob } from '@spinajs/http-lazy-file-uploader';
 
 export async function startUploadWorker() {
+  await DI.resolve(fsService); // LazyUploadJob looks up both filesystems by name
   const queue = await DI.resolve(QueueService);
   await queue.consume(LazyUploadJob);
 }
@@ -122,7 +124,7 @@ The package configuration adds its `cli` folder to `system.dirs.cli`, so the com
 npx spinajs fs-lazy:process
 ```
 
-It consumes jobs until the process gets `SIGINT` or `SIGTERM`.
+It consumes jobs until the process gets `SIGINT` or `SIGTERM`. The bin loads only what [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) lists: name a module that imports the queue transport, the ORM driver and any provider package, eg. `@spinajs/fs-s3`.
 
 ## Related
 

@@ -370,7 +370,7 @@ export class PostgresOrmDriver extends SqlDriver {
    * @returns undefined when there is nothing to cancel: the socket is closed, the client has no key, or the option is off
    */
   protected cancelAbandoned(client: pg.PoolClient): Promise<void> | undefined {
-    const enabled = (this.Options.Options as Record<string, unknown> | undefined)?.CancelAbandonedStatements !== false;
+    const enabled = (this.Options.Options as IPostgresDriverOptions | undefined)?.CancelAbandonedStatements !== false;
     if (!enabled || !(client instanceof CancellableClient)) {
       return undefined;
     }
@@ -418,6 +418,7 @@ export class PostgresOrmDriver extends SqlDriver {
       // pg-cursor submits to a real pg client; PGlite's pool adapter is not one, and PgliteOrmDriver brings its own cursor
       streaming: this.Pool instanceof pg.Pool,
       upsertGuard: true,
+      upsertConflict: 'target',
       sessionSettings: true,
       tableIndexes: true,
       tableForeignKeys: true,
@@ -630,14 +631,6 @@ export class PostgresOrmDriver extends SqlDriver {
     return { ...options, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), ...path } };
   }
 
-  /**
-   * Pulls the pooled client out of a transaction context. The base class only ever hands
-   * us contexts this driver's own `_begin` produced.
-   */
-  private txConnection(ctx: ITransactionContext): pg.PoolClient {
-    return (ctx as IPostgresTransactionContext).connection;
-  }
-
   protected async _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
     const connection = await this.acquireClient();
 
@@ -689,11 +682,11 @@ export class PostgresOrmDriver extends SqlDriver {
   // savepoint names cannot be bound parameters, so they are inlined through this driver's
   // own identifier escaper rather than passed as `?`
   protected async _savepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    await this.txConnection(ctx).query(`SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    await (ctx as IPostgresTransactionContext).connection.query(`SAVEPOINT ${pgEscapeIdentifier(name)}`);
   }
 
   protected async _releaseSavepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    await this.txConnection(ctx).query(`RELEASE SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    await (ctx as IPostgresTransactionContext).connection.query(`RELEASE SAVEPOINT ${pgEscapeIdentifier(name)}`);
   }
 
   protected async _rollbackToSavepoint(ctx: ITransactionContext, name: string): Promise<void> {

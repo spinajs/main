@@ -12,11 +12,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { join, normalize, resolve } from 'path';
 
-import { Bootstrapper, DI, IContainer, Injectable } from '@spinajs/di';
+import { Bootstrapper, DI, IContainer, Injectable, NewInstance } from '@spinajs/di';
 import '@spinajs/log';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { BaseFileSource, Config, Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike } from '@spinajs/configuration';
-import { Orm, OrmMigrationGuard, OrmMigrator, resolveMigrationTool } from '@spinajs/orm';
+import { Orm, OrmDriver, OrmMigrationGuard, OrmMigrator, QueryContext, resolveMigrationTool } from '@spinajs/orm';
 
 import { ConfigFileValidator, DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter, DbConfigWatcher } from './../src/index.js';
 import './migration/test_config_data_2022_02_08_01_13_00.js';
@@ -406,6 +406,16 @@ describe('Sqlite driver migration, updates, deletions & inserts', function () {
   });
 });
 
+/** The test below makes about 35 separate writes to a file; a slow CI disk needs half a second to sync each one. */
+@NewInstance()
+class UnsyncedSqliteDriver extends SqliteOrmDriver {
+  public async connect(): Promise<OrmDriver> {
+    await super.connect();
+    await this.executeOnDb('PRAGMA synchronous = OFF', [], QueryContext.Schema);
+    return this;
+  }
+}
+
 /**
  * A deployment that migrates with the CLI and boots no migrator: the configuration table is there before the
  * app starts, and the Orm's resolve is the only signal. A file, not `:memory:`: the table has to outlive the
@@ -423,12 +433,13 @@ describe('exposed options on a database migrated before the boot', function () {
     connection.Filename = join(scratch, 'configuration.sqlite');
 
     DI.register(ConnectionConf).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+    DI.register(UnsyncedSqliteDriver).as('orm-driver-sqlite');
   });
 
   after(async () => {
     // also stops the watch timer, which would keep the process alive
     await DI.dispose();
+    DI.unregister(UnsyncedSqliteDriver);
 
     connection.Filename = original.Filename;
 
@@ -460,12 +471,13 @@ describe('exposed options on a database migrated before the boot', function () {
     expect(before, 'migrate-up synced the exposed options itself').to.eql([]);
 
     // the application: bootstrappers, then the Orm, and no migrator
-    for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
+    const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
+    for (const b of bootstrappers) {
       await b.bootstrap();
     }
 
     const orm = await DI.resolve(Orm);
-    await wait(500);
+    await bootstrappers.find((b) => b instanceof DbConfigSourceBotstrapper)?.whenSwept();
 
     const rows = (await orm.Connections.get('sqlite')!.select().from('configuration').where('Slug', 'pre-migrated')) as Array<{ Value: string }>;
     expect(rows.map((r) => r.Value)).to.eql(['7']);

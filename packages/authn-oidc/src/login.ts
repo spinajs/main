@@ -1,3 +1,4 @@
+import { errorClassOf } from '@spinajs/exceptions';
 import type { Log } from '@spinajs/log';
 import { _is_string, _max_length, _try_check_arg, escapeHtml } from '@spinajs/util';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
@@ -91,8 +92,6 @@ function callbackQueryOf(q: Readonly<Record<string, unknown>>): OidcCallbackQuer
   return out;
 }
 
-const errorName = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
-
 /**
  * The login routes without a framework: `GET /auth/oidc/:provider` starts a flow, `/callback` completes it through
  * AuthnService, which runs the `authn.login.identified` hooks before it issues the session (D6). Every failure is one answer (D3).
@@ -109,7 +108,7 @@ export class OidcLogin {
       const { flow, location } = await strategy.provider.begin({ redirectUri, returnTo: req.query.returnTo, mode: 'login', now: req.ctx.now });
       return { status: 302, location, cookies: [flowCookie(flow, this.d.env)] };
     } catch (err) {
-      this.d.log?.warn({ provider, errorName: errorName(err) }, 'authn-oidc: could not start a login with provider ${provider}: ${errorName}');
+      this.d.log?.warn({ provider, errorName: errorClassOf(err) }, 'authn-oidc: could not start a login with provider ${provider}: ${errorName}');
       return this.failure(req);
     }
   }
@@ -134,7 +133,7 @@ export class OidcLogin {
     try {
       result = await this.d.service.authenticate(credentials, { ...req.ctx, purpose: 'login' });
     } catch (err) {
-      this.d.log?.error({ provider, errorName: errorName(err) }, 'authn-oidc: the login with provider ${provider} failed unexpectedly: ${errorName}');
+      this.d.log?.error({ provider, errorName: errorClassOf(err) }, 'authn-oidc: the login with provider ${provider} failed unexpectedly: ${errorName}');
       return this.failure(req);
     }
     if (result.status === 'failure') return this.failure(req, result.retryAfterSeconds);
@@ -155,7 +154,7 @@ export class OidcLogin {
     try {
       await this.d.sessions.set(handle, OIDC_ID_TOKEN_KEY.name, capture.idToken);
     } catch (err) {
-      this.d.log?.warn({ errorName: errorName(err) }, 'authn-oidc: the ID token could not be kept in the session: ${errorName}');
+      this.d.log?.warn({ errorName: errorClassOf(err) }, 'authn-oidc: the ID token could not be kept in the session: ${errorName}');
     }
   }
 
@@ -174,7 +173,7 @@ export class OidcLogin {
       const { flow, location } = await strategy.provider.begin({ redirectUri, returnTo: req.query.returnTo, mode: 'reauth', sessionHash: sessionBindingOf(session.id), now: req.ctx.now });
       return { status: 302, location, cookies: [flowCookie(flow, this.d.env)] };
     } catch (err) {
-      this.d.log?.warn({ provider, errorName: errorName(err) }, 'authn-oidc: could not start a re-authentication with provider ${provider}: ${errorName}');
+      this.d.log?.warn({ provider, errorName: errorClassOf(err) }, 'authn-oidc: could not start a re-authentication with provider ${provider}: ${errorName}');
       return this.failure(req);
     }
   }
@@ -192,7 +191,7 @@ export class OidcLogin {
       if (!(await this.d.service.reauthenticate(session, credentials, ctx))) return this.failure(req);
       next = await this.d.sessions.reissue(session, { authenticatedAt: ctx.now });
     } catch (err) {
-      this.d.log?.warn({ strategy: strategy.name, errorName: errorName(err) }, 'authn-oidc: the re-authentication with ${strategy} failed: ${errorName}');
+      this.d.log?.warn({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: the re-authentication with ${strategy} failed: ${errorName}');
       return this.failure(req);
     }
     // The reissued session carries the login's ID token over; the newer one is the better id_token_hint.
@@ -217,7 +216,7 @@ export class OidcLogin {
       const { flow, location } = await strategy.provider.begin({ redirectUri, mode: 'link', sessionHash: sessionBindingOf(session.id), now: req.ctx.now });
       return { status: 302, location, cookies: [flowCookie(flow, this.d.env)] };
     } catch (err) {
-      this.d.log?.warn({ provider, errorName: errorName(err) }, 'authn-oidc: could not start linking with provider ${provider}: ${errorName}');
+      this.d.log?.warn({ provider, errorName: errorClassOf(err) }, 'authn-oidc: could not start linking with provider ${provider}: ${errorName}');
       return this.failure(req);
     }
   }
@@ -241,7 +240,7 @@ export class OidcLogin {
       const linked = await this.d.linker.link(session, external, ctx);
       if (!linked.ok) return this.failure(req);
     } catch (err) {
-      this.d.log?.warn({ strategy: strategy.name, errorName: errorName(err) }, 'authn-oidc: linking with ${strategy} failed: ${errorName}');
+      this.d.log?.warn({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: linking with ${strategy} failed: ${errorName}');
       return this.failure(req);
     }
     return this.moveOn(req, this.d.redirects.success, [clearFlowCookie(this.d.env)]);
@@ -284,7 +283,7 @@ export class OidcLogin {
       const out = await this.d.linker.unlink(session, mine[0].id, { ...req.ctx, purpose: 'link', session });
       return out.ok ? { status: 204, cookies: [] } : { status: 403, cookies: [], body: REFUSED_BODY };
     } catch (err) {
-      this.d.log?.error({ strategy: strategy.name, errorName: errorName(err) }, 'authn-oidc: unlinking ${strategy} failed: ${errorName}');
+      this.d.log?.error({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: unlinking ${strategy} failed: ${errorName}');
       return { status: 403, cookies: [], body: REFUSED_BODY };
     }
   }

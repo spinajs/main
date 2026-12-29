@@ -2,10 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractControllers } from '../../src/extractors/controllers.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('@Idempotent', () => {
-  const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const unit = fixtureProgram('unit');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
   const extract = (name: string) => extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith(name))!);
 

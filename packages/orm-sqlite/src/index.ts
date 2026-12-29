@@ -378,7 +378,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   public supportedFeatures(): ISupportedFeature {
     // a second BEGIN on the one writer handle fails, so the core queues outermost transactions
-    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true };
+    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, upsertConflict: 'target', tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true };
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -421,6 +421,9 @@ export class SqliteOrmDriver extends SqlDriver {
         resolve(db);
       });
     });
+
+    // By default sqlite3 runs a handle's statements on several threads, so two sent together could run in either order.
+    writer.serialize();
 
     // Published only once set up: a statement must never reach a writer without its pragma.
     if (this.Options.ForeignKeys) {
@@ -584,8 +587,8 @@ export class SqliteOrmDriver extends SqlDriver {
     this._writerGate = new Promise<void>((resolve) => (this._openWriterGate = resolve));
 
     try {
-      // sqlite3 runs the statements of one handle in parallel, so an outside statement submitted
-      // before the gate closed could still run after BEGIN and join the transaction
+      // an outside statement submitted before the gate closed may still be waiting to retry after SQLITE_BUSY:
+      // sent again after BEGIN, it would join the transaction
       await Promise.all(this._outsideStatements);
       const suspend = this.foreignKeysSuspension.getStore();
       if (suspend !== undefined && !suspend.begun) {
