@@ -23,7 +23,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "watch": "tsc -b tsconfig.build.json -w",
+    "watch": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json -w",
     "build": "npm run clean && npm run compile && npm run copy",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "copy": "cpx \"src/views/**/*.{pug,js}\" lib/views/ && cpx \"src/static/**/*\" lib/static/ && cpx \"src/locales/**/*.json\" lib/locales/",

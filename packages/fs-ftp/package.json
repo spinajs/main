@@ -18,7 +18,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "watch": "tsc -b tsconfig.build.json -watch",
+    "watch": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json -watch",
     "build": "npm run clean && npm run compile",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "clean": "rimraf lib/",
