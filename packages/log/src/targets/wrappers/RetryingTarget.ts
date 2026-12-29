@@ -1,5 +1,5 @@
 import { ICommonTargetOptions, ILogEntry, ITargetsOption, LogTarget } from "@spinajs/log-common";
-import { Injectable, Singleton } from "@spinajs/di";
+import { Injectable, PerInstanceCheck } from "@spinajs/di";
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan } from "@spinajs/util";
 import { resolveTarget } from "../resolveTarget.js";
 
@@ -38,7 +38,7 @@ export interface IRetryingTargetOptions extends ICommonTargetOptions {
  * The inner target is declared inline and owned by this wrapper ( resolve /
  * flush / dispose ). Pure / browser-safe - just delegates to its child.
  */
-@Singleton()
+@PerInstanceCheck()
 @Injectable("RetryingTarget")
 export class RetryingTarget extends LogTarget<IRetryingTargetOptions> {
   protected Inner: LogTarget<ICommonTargetOptions>;

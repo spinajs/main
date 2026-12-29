@@ -17,13 +17,13 @@ Ship a log target as its own package: apps install it, import it once, and turn 
 ## Steps
 
 1. Type the options. Everything the app writes in the target definition lands in `this.Options`; the target's own settings sit in `this.Options.options`.
-2. Make it `@PerInstanceCheck()` with a `name` check, so an app can configure two intakes (eg. audit and application logs) with the same `type`.
+2. Make it `@PerInstanceCheck()`: one instance per target `name`, so an app can configure two intakes (eg. audit and application logs) with the same `type`.
 3. Create the `BatchQueue` in `resolve()`, drain it in `forceFlush()`, and stop it in `dispose()`.
 4. Stamp the time in `write()`. An entry carries no timestamp, and a batch can be sent seconds (or, after an outage, minutes) later.
 5. Decide per failure: requeue on a network error, `429` or `5xx`; drop on other `4xx`, because the intake will refuse the same batch again. Every dropped entry goes to `OnDropped`, and `write()` itself never rejects: this target owns its retries.
 
 ```ts sample
-import { IInstanceCheck, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { BatchQueue, ICommonTargetOptions, ILogEntry, LogLevelToSeverityNumber, LogTarget, safeStringify } from '@spinajs/log-common';
 
 export interface IIntakeTargetOptions extends ICommonTargetOptions {
@@ -43,12 +43,8 @@ interface IQueuedEntry {
 
 @PerInstanceCheck()
 @Injectable('IntakeTarget')
-export class IntakeTarget extends LogTarget<IIntakeTargetOptions> implements IInstanceCheck {
+export class IntakeTarget extends LogTarget<IIntakeTargetOptions> {
   protected Queue!: BatchQueue<IQueuedEntry>;
-
-  public __checkInstance__(creationOptions: IIntakeTargetOptions[]): boolean {
-    return this.Options.name === creationOptions[0].name;
-  }
 
   public resolve(): void {
     const { maxBatch = 100, maxQueue = 10_000, flushIntervalMs = 2_000 } = this.Options.options;
@@ -226,7 +222,7 @@ See [Log targets](../06-log-targets.md#the-logtarget-contract) for the full cont
 
 ## Pitfalls
 
-- **A singleton target with per-definition settings.** Without `@PerInstanceCheck()`, DI builds the type once and a second definition silently reuses the first one's URL.
+- **A singleton target with per-definition settings.** With `@Singleton()`, DI builds the type once and a second definition silently reuses the first one's URL.
 - **Rejecting and calling `OnDropped` for the same entry.** Inside a `FallbackGroupTarget` the entry then reaches the fallback twice. A buffered target resolves and reports through `OnDropped`; an unbuffered one rejects. Never both.
 - **Retrying every failure.** A `400` for a malformed record comes back on every retry and blocks the queue until `maxQueue` pushes it out. Requeue only what can succeed later.
 - **A timestamp taken at delivery.** `new Date()` in `toRecord()` gives every entry of a batch the send time. Stamp in `write()`.

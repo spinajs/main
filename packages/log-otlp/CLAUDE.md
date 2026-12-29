@@ -22,7 +22,7 @@ endpoint.
 - **Never log or keep the axios error.** Its `config` holds the endpoint and the `headers` with the API key. Use
   `loggableHttpError` and `loggableEndpoint`; `test/endpoint-redacted.test.ts` checks both.
 - **Options come flat or under `options`.** A new option is read from `this.Options` after the constructor merged both;
-  `__checkInstance__` gets the raw definition and has to look in both places.
+  a `__checkInstance__` of a subclass gets the raw definition and has to look in both places.
 
 ## Where a change reaches further
 

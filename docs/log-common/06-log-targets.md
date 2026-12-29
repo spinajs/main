@@ -147,16 +147,16 @@ The resolved routing record a logger keeps per target, in `Log.Targets`: `instan
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Log target | The string `type`, eg. `'FileTarget'`. Lifetime is the class's: `@Injectable` alone is a singleton. Resolved by name, with `[definition]` as the constructor argument | none here (abstract) | `@spinajs/log`: `ConsoleTarget` (`ColoredConsoleTarget` in Node, `BrowserConsoleTarget` in the browser), `FileTarget`, `JsonFileTarget`, `JsonTarget`, `MemoryTarget`, `BlackHoleTarget`, wrappers `RetryingTarget`, `FallbackGroupTarget`, `SplitGroupTarget`, `AutoFlushTarget`. `OtlpLogTarget` (`@spinajs/log-otlp`), `GraphanaLogTarget` (`@spinajs/log-source-graphana-loki`) | New target: subclass `LogTarget`, `@Injectable('<NewType>')`, reference the type in config. Replace a shipped type: register your class under the same string (eg. `@Injectable('ConsoleTarget')`) after `@spinajs/log` is imported. Wrap: resolve an inner target by its `type` in `resolve()`, as the wrapper targets do. |
+| Log target | The string `type`, eg. `'FileTarget'`. One instance per target `name`, unless the class sets another lifetime. Resolved by name, with `[definition]` as the constructor argument | none here (abstract) | `@spinajs/log`: `ConsoleTarget` (`ColoredConsoleTarget` in Node, `BrowserConsoleTarget` in the browser), `FileTarget`, `JsonFileTarget`, `JsonTarget`, `MemoryTarget`, `BlackHoleTarget`, wrappers `RetryingTarget`, `FallbackGroupTarget`, `SplitGroupTarget`, `AutoFlushTarget`. `OtlpLogTarget` (`@spinajs/log-otlp`), `GraphanaLogTarget` (`@spinajs/log-source-graphana-loki`) | New target: subclass `LogTarget`, `@Injectable('<NewType>')`, reference the type in config. Replace a shipped type: register your class under the same string (eg. `@Injectable('ConsoleTarget')`) after `@spinajs/log` is imported. Wrap: resolve an inner target by its `type` in `resolve()`, as the wrapper targets do. |
 
 ### Choosing a lifetime
 
-DI caches a singleton by class, and ignores the constructor options of later resolves. With two definitions of the same `type`, a singleton target is built once, with the first definition.
+`LogTarget` is `@PerInstanceCheck()` with a `name` check, and a subclass inherits that. Repeat the decorator on the class: the package manifest records only that one. DI caches a singleton by class, and ignores the constructor options of later resolves: with two definitions of the same `type`, a singleton target is built once, with the first definition.
 
 | Lifetime | Use when | Example |
 | --- | --- | --- |
-| Singleton (`@Injectable` alone, or `@Singleton()`) | One instance per type is enough: console, stdout, memory | `ConsoleTarget`, `JsonTarget` |
-| `@PerInstanceCheck()` + `__checkInstance__()` | Several definitions of the type, one instance per `name` | `FileTarget`, `OtlpLogTarget`, `GraphanaLogTarget` |
+| `@PerInstanceCheck()`, one instance per `name` | Several definitions of the type | `FileTarget`, `OtlpLogTarget`, `GraphanaLogTarget`, the wrapper targets |
+| `@Singleton()` | One instance per type is enough: console, stdout, memory | `ConsoleTarget`, `JsonTarget` |
 | `@NewInstance()` | Every resolve gets its own instance, including each logger that routes to it | Rarely right: a buffered target would be duplicated per logger |
 
 ### LogTarget: custom implementation
@@ -164,7 +164,7 @@ DI caches a singleton by class, and ignores the constructor options of later res
 Write a target to deliver entries to a system the shipped targets do not cover. Override `write()`; override `resolve()`, `forceFlush()` and `dispose()` when the target holds resources or buffers. Register it before the first logger resolves, so the config `type` can be found: import the module in your app's entry file.
 
 ```ts sample
-import { DI, IInstanceCheck, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { createLogMessageObject, ICommonTargetOptions, ILogEntry, LogLevel, LogTarget } from '@spinajs/log-common';
 
 interface ISlackTargetOptions extends ICommonTargetOptions {
@@ -175,11 +175,7 @@ interface ISlackTargetOptions extends ICommonTargetOptions {
 // several channels can be configured with the same type.
 @PerInstanceCheck()
 @Injectable('SlackTarget')
-class SlackTarget extends LogTarget<ISlackTargetOptions> implements IInstanceCheck {
-  public __checkInstance__(creationOptions: ISlackTargetOptions[]): boolean {
-    return this.Options.name === creationOptions[0].name;
-  }
-
+class SlackTarget extends LogTarget<ISlackTargetOptions> {
   public async write(entry: ILogEntry): Promise<void> {
     if (!this.Options.enabled) return;
 
@@ -215,7 +211,7 @@ void sec.write(createLogMessageObject('Admin role granted to %s', '', LogLevel.S
 Wrap a target to change entries before another target writes them, without touching that target. The inner target is any registered `type`, resolved exactly as the logger would resolve it. Forward `forceFlush()`, `dispose()` and `OnDropped` so the wrapper is transparent.
 
 ```ts sample
-import { DI, IInstanceCheck, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { createLogMessageObject, ICommonTargetOptions, ILogEntry, ITargetsOption, LogLevel, LogTarget } from '@spinajs/log-common';
 
 interface IRedactingTargetOptions extends ICommonTargetOptions {
@@ -227,12 +223,8 @@ const CARD_NUMBER = /\b\d(?:[ -]?\d){12,15}\b/g;
 // Masks card numbers in the message, then hands the entry to the wrapped target.
 @PerInstanceCheck()
 @Injectable('RedactingTarget')
-class RedactingTarget extends LogTarget<IRedactingTargetOptions> implements IInstanceCheck {
+class RedactingTarget extends LogTarget<IRedactingTargetOptions> {
   protected Inner!: LogTarget<ICommonTargetOptions>;
-
-  public __checkInstance__(creationOptions: IRedactingTargetOptions[]): boolean {
-    return this.Options.name === creationOptions[0].name;
-  }
 
   public resolve(): void {
     const inner = this.Options.options.target;
@@ -280,13 +272,13 @@ void target.write(createLogMessageObject('Charge for card 4111 1111 1111 1111 de
 - Several rules routing to one target produce one `write()` per entry: the logger keeps one descriptor per target, with the union of the rule windows.
 - A target with filters gets a shallow copy of the entry (`{ Level, Variables: { ...Variables } }`). A target without filters gets the entry every other target gets. Never change `entry.Variables` in `write()`; build a new object.
 - `removeTarget()` flushes a target but does not dispose it; the instance may be shared with other loggers.
-- `@spinajs/log`'s wrapper targets (`RetryingTarget`, `FallbackGroupTarget`, `SplitGroupTarget`, `AutoFlushTarget`) are singletons, so two definitions of the same wrapper type share the first definition's inner targets.
+- Two definitions of one `type` with the same `name` share the first one's instance and options, also when one is nested in a wrapper target.
 
 ## Best practices
 
 - Make `write()` async and reject on failure, so `RetryingTarget` and `FallbackGroupTarget` can wrap your target.
 - Buffer network writes with [`BatchQueue`](08-batch-queue.md) and call `OnDropped` for every entry the buffer drops.
-- Use `@PerInstanceCheck()` with a `name` check for any target with per-definition settings (URL, file, credentials).
+- Use `@PerInstanceCheck()` for any target with per-definition settings (URL, file, credentials).
 - Use `safeStringify()` for JSON output; a circular field must not throw out of `write()`.
 
 ## Patterns and antipatterns
@@ -294,17 +286,14 @@ void target.write(createLogMessageObject('Charge for card 4111 1111 1111 1111 de
 ```ts
 // Don't: a singleton target with per-definition settings. The second definition
 // silently gets the first one's webhook.
+@Singleton()
 @Injectable('SlackTarget')
 class SlackTarget extends LogTarget<ISlackTargetOptions> { /* ... */ }
 
-// Do
+// Do: one instance per target name
 @PerInstanceCheck()
 @Injectable('SlackTarget')
-class SlackTarget extends LogTarget<ISlackTargetOptions> implements IInstanceCheck {
-  public __checkInstance__(o: ISlackTargetOptions[]) {
-    return this.Options.name === o[0].name;
-  }
-}
+class SlackTarget extends LogTarget<ISlackTargetOptions> { /* ... */ }
 ```
 
 ```ts

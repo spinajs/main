@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `@Injectable("OtlpLogTarget")` registers the class under the string name `"OtlpLogTarget"` and under itself. `@PerInstanceCheck()` sets its lifetime: one instance per target `name` and `endpoint`.
+1. `@Injectable("OtlpLogTarget")` registers the class under the string name `"OtlpLogTarget"` and under itself. `@PerInstanceCheck()` sets its lifetime: one instance per target `name`.
 2. A logger resolves each target with `DI.resolve(def.type, [def])`. For a string name, DI picks the **last** class registered under it.
 3. DI constructs the class with `def` as the only constructor argument, sets `@Autoinject()` properties, then calls `resolve()`.
 4. `resolve()` builds `AxiosInstance`, `RetryPipeline` and `Queue`, in that order, then marks the service resolved.
@@ -25,7 +25,7 @@ So a subclass has two ways in:
 | `AxiosInstance` | Protected field | `axios.create({ baseURL: endpoint, headers, timeout })` | any `AxiosInstance` | Add interceptors or assign a new instance after `super.resolve()` |
 | `RetryPipeline` | Protected field | 5 retries, exponential 1 s to 5 s, jitter, `Retry-After` capped at 5 s | any `ResiliencePipeline<void>` | Assign a new pipeline after `super.resolve()` |
 | `send(batch)` | Protected method, the queue's `onFlush` | Export, then requeue or drop | none | Override and call `super.send()`; an override must resolve, never reject |
-| `__checkInstance__(options)` | Public method, used by `@PerInstanceCheck()` | Same instance when `name` and `endpoint` match | none | Override to share instances by another key, for example `endpoint` alone |
+| `__checkInstance__(options)` | Public method, used by `@PerInstanceCheck()` | Same instance when `name` matches | none | Override to share instances by another key, for example `endpoint` alone |
 
 Protected members you can use from a subclass:
 
