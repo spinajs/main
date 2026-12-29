@@ -1,7 +1,6 @@
 import { CliCommand, Command, Argument, Option } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _fs } from '../fp.js';
-import { IOFail } from '@spinajs/exceptions';
+import { provider } from '../helpers.js';
 import { fsService } from '../index.js';
 
 interface ZipOptions {
@@ -23,19 +22,13 @@ export class FsZipCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, paths: string, options: ZipOptions): Promise<void> {
-    const provider = _fs(fsName)();
-
-    if (!provider) {
-      throw new IOFail(`Filesystem ${fsName} not found`);
-    }
-
     const list = paths
       .split(',')
       .map((p) => p.trim())
       .filter((p) => p.length > 0);
 
-    const dstFs = options.dstFs ? _fs(options.dstFs)() : undefined;
-    const result = await provider.zip(list, dstFs, options.out);
+    const dstFs = options.dstFs ? provider(options.dstFs) : undefined;
+    const result = await provider(fsName).zip(list, dstFs, options.out);
 
     this.Log.success(
       { count: list.length, file: result.asFilePath(), fsName: result.fs.Name },
