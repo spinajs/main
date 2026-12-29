@@ -1,7 +1,7 @@
-import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { ColumnMethods, IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
-import { _columnWrap, SqlColumnMethodStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
+import { ColumnMethods, IdentifierQuoter, IDriverOptions, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
+import { _columnWrap, SqlColumnMethodStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlInSetStatement, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
  * Membership test against a delimited `@Set()` column, MSSQL dialect.
@@ -14,32 +14,9 @@ import { _columnWrap, SqlColumnMethodStatement, SqlDateTimeWrapper, SqlDateWrapp
  * `ISNULL` keeps a NULL column out of the result instead of propagating NULL.
  */
 @NewInstance()
-export class MsSqlInSetStatement extends InSetStatement {
-  @Autoinject(IdentifierQuoter)
-  public Quoter: IdentifierQuoter;
-
-  public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
-    const bindings: string[] = [];
-
-    const expressions = this.values().map((value) => {
-      bindings.push(`${SET_DELIMITER}${value}${SET_DELIMITER}`);
-      return `(CHARINDEX(?, '${SET_DELIMITER}' + ISNULL(${column}, '') + '${SET_DELIMITER}') > 0)`;
-    });
-
-    return {
-      Bindings: bindings,
-      Statements: [this.combine(expressions)],
-    };
-  }
-
-  public clone(): IQueryStatement {
-    const clone = new MsSqlInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
-    // a hand-constructed clone never goes through the container, so the injected
-    // quoter has to be carried over explicitly
-    clone.Quoter = this.Quoter;
-
-    return clone;
+export class MsSqlInSetStatement extends SqlInSetStatement {
+  protected membership(column: string, value: string): { sql: string; bindings: string[] } {
+    return { sql: `(CHARINDEX(?, '${SET_DELIMITER}' + ISNULL(${column}, '') + '${SET_DELIMITER}') > 0)`, bindings: [`${SET_DELIMITER}${value}${SET_DELIMITER}`] };
   }
 }
 

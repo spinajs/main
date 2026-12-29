@@ -614,31 +614,33 @@ function isListScalar(value: unknown): boolean {
  * Plain equality plus three LIKE patterns — value alone, first, last, in the middle —
  * so it needs no dialect function and no string concatenation operator ( `||` on
  * SQLite, `+` on MSSQL, `CONCAT()` on MySQL: there is no spelling all three accept ).
- * SQLite, MySQL and MSSQL replace this with their native form; PostgreSQL and an unknown
- * driver use it, and it is correct rather than fast.
+ * The MySQL, SQLite and MSSQL drivers override {@link membership} with their native function;
+ * PostgreSQL, and a driver that overrides nothing, uses this form: correct rather than fast.
  */
 @NewInstance()
 export class SqlInSetStatement extends InSetStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  build(): IQueryStatementResult {
+  public build(): IQueryStatementResult {
     const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
-    const bindings: string[] = [];
-
-    const expressions = this.values().map((value) => {
-      const pattern = escapeLikeValue(value);
-
-      // exact ( the column holds this value alone ), first, last, middle
-      bindings.push(value, `${pattern}${SET_DELIMITER}%`, `%${SET_DELIMITER}${pattern}`, `%${SET_DELIMITER}${pattern}${SET_DELIMITER}%`);
-
-      const like = `${column} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`;
-      return `(${column} = ? OR ${like} OR ${like} OR ${like})`;
-    });
+    const tests = this.values().map((value) => this.membership(column, value));
 
     return {
-      Bindings: bindings,
-      Statements: [this.combine(expressions)],
+      Bindings: tests.flatMap((test) => test.bindings),
+      Statements: [this.combine(tests.map((test) => test.sql))],
+    };
+  }
+
+  /** The test that the set in the quoted `column` holds `value`. */
+  protected membership(column: string, value: string): { sql: string; bindings: string[] } {
+    const pattern = escapeLikeValue(value);
+    const like = `${column} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`;
+
+    return {
+      sql: `(${column} = ? OR ${like} OR ${like} OR ${like})`,
+      // exact ( the column holds this value alone ), first, last, middle
+      bindings: [value, `${pattern}${SET_DELIMITER}%`, `%${SET_DELIMITER}${pattern}`, `%${SET_DELIMITER}${pattern}${SET_DELIMITER}%`],
     };
   }
 }
