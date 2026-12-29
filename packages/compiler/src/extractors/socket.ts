@@ -253,9 +253,12 @@ export const extractSocketControllers: Extractor<SocketControllerEntry> = (ctx, 
 const SOCKET_HANDLER_DECORATORS = ['Command', 'OnEvent', 'OnConnect', 'OnDisconnect'];
 const hasSocketHandler = (node: ts.ClassDeclaration): boolean => node.members.some((m) => ts.isMethodDeclaration(m) && SOCKET_HANDLER_DECORATORS.some((name) => findDecorator(m, name)));
 
-/** Nothing mounts an abstract or undecorated base, but a subclass serves its handlers and looks their types up here. */
+const SOCKET_CLASS_GUARDS = ['SocketAccess', 'SocketPolicy', 'SocketPolicyGroup', 'UseSocketMiddleware'];
+const hasSocketClassGuard = (node: ts.ClassDeclaration, ctx: ExtractorContext): boolean => !!declaredDecorator(node, HTTP_SOCKET, SOCKET_CLASS_GUARDS, ctx);
+
+/** Nothing mounts an abstract or undecorated base, but a subclass serves its handlers, looks their types up here and inherits its class guards. */
 export const extractSocketControllerBases: Extractor<SocketControllerEntry> = (ctx, file) =>
-  socketControllersIn(file, ctx, (node, sc) => (isAbstractClass(node) || !sc) && hasSocketHandler(node) && ctx.isSubclassOf(node, 'BaseSocketController', HTTP_SOCKET));
+  socketControllersIn(file, ctx, (node, sc) => (isAbstractClass(node) || !sc) && (hasSocketHandler(node) || hasSocketClassGuard(node, ctx)) && ctx.isSubclassOf(node, 'BaseSocketController', HTTP_SOCKET));
 
 function membersOf(type: ts.Type, ctx: ExtractorContext, node: ts.Node): Map<string, ts.Type> {
   return new Map(type.getProperties().map((p) => [p.name, ctx.checker.getTypeOfSymbolAtLocation(p, node)]));
