@@ -8,7 +8,6 @@ import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import { AUDIT_DATA_CONFIGURATION_SCHEMA, ruleFor } from '../src/rules.js';
 import type { DataRule } from '../src/rules.js';
-import shipped from '../src/config/orm-history.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -50,10 +49,10 @@ describe('audit.data.rules', function () {
     expect(DI.get(Array.ofType('__configurationSchema__'))).to.include(AUDIT_DATA_CONFIGURATION_SCHEMA);
   });
 
-  it('defaults the section to the values the package config ships', async () => {
+  it('defaults to no rule and a warning for unknown keys', async () => {
     const app = await createTestApp({ config: { logger: SILENT } });
     try {
-      expect(app.config.get('audit.data')).to.deep.eq(shipped.audit.data);
+      expect(app.config.get('audit.data')).to.deep.eq({ rules: [], onUnknownKeys: 'warn' });
     } finally {
       await app.dispose();
     }
