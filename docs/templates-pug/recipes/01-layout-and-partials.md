@@ -150,19 +150,18 @@ void main();
 
 ```ts sample
 import '@spinajs/templates-pug';
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { PugRenderer } from '@spinajs/templates-pug';
 
-@Injectable(TemplateRenderer)
 class ReloadablePugRenderer extends PugRenderer {
   public forgetCompiledTemplates(): void {
     this.Cache.clear();
   }
 }
 
-// PugRenderer comes first for `.pug`; remove it so the subclass handles those files
-DI.unregister(PugRenderer);
+// the subclass takes the place of PugRenderer for `.pug` files
+DI.register(ReloadablePugRenderer).as(PugRenderer);
 
 async function reloadTemplates(): Promise<void> {
   const templates = await DI.resolve(Templates);
@@ -174,7 +173,7 @@ async function reloadTemplates(): Promise<void> {
 void reloadTemplates();
 ```
 
-- **Try a page from a terminal.** `spinajs template-render ./views/orders/confirmation.pug -m ./fixtures/order.json -l pl` prints the HTML. See [CLI command and helpers](../../templates/09-cli-command-and-helpers.md).
+- **Try a page from a terminal.** List a module that imports `@spinajs/templates-pug` in [`system.cli.imports`](../../templates/09-cli-command-and-helpers.md#configuration); then `spinajs template-render ./views/orders/confirmation.pug -m ./fixtures/order.json -l pl` prints the HTML. See [CLI command and helpers](../../templates/09-cli-command-and-helpers.md).
 
 ## Pitfalls
 

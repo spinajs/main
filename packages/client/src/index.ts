@@ -3,7 +3,7 @@ export { generateClient } from './generate.js';
 export type { GenerateClientOptions } from './generate.js';
 export { buildClientModel } from './generate/model.js';
 export type { ArgumentModel, BuildClientModelOptions, ClientModel, ControllerModel, PaginationModel, RouteKind, RouteModel } from './generate/model.js';
-export { generateClientFiles, GENERATOR_TARGETS, requestedTargets } from './generate/files.js';
+export { generateClientFiles, requestedTargets } from './generate/files.js';
 export type { GeneratedFile, GenerateClientFilesOptions, GeneratorTarget, ZodOptions } from './generate/files.js';
 export type { ImportExtension, SiblingImports } from './generate/companion.js';
 export { emitZod } from './generate/zod/emit.js';

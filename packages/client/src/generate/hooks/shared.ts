@@ -125,7 +125,7 @@ function controllerHooks(controller: ControllerModel, prefix: string): LabelledH
   return hooks;
 }
 
-// FG-10 and FG-11 export one function per hook name, so a shared name would be a duplicate export.
+// The hook files export one function per hook name, so a shared name would be a duplicate export.
 // An infinite hook takes the name `<hook>Infinite`, which a handler named `<handler>Infinite` would take too.
 function refuseSharedNames(hooks: LabelledHook[]): void {
   const seen = new Map<string, string>();
@@ -137,7 +137,7 @@ function refuseSharedNames(hooks: LabelledHook[]): void {
   }
 }
 
-/** The routes that get hooks, in client order (decision 11: HEAD and file routes get none). */
+/** The routes that get hooks, in client order; HEAD and file routes get none. */
 export function hookRoutes(model: ClientModel, options: HookOptions = {}): HookRoute[] {
   const prefix = options.keyPrefix ?? DEFAULT_KEY_PREFIX;
   const hooks = model.controllers.flatMap((c) => controllerHooks(c, prefix));

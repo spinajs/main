@@ -10,8 +10,9 @@ A billing job charges each open invoice. It runs again after a crash, an operato
 
 ## What you need
 
-- Packages: `@spinajs/idempotency`, and an ORM driver for the default store
-- `import '@spinajs/idempotency'` in the app entry before the boot, so the `__idempotency` table is created. An app without a database sets `idempotency.store: 'MemoryIdempotencyStore'`. See [Choose where keys live and delete expired ones](05-choose-a-store-and-sweep.md).
+- Packages: `@spinajs/idempotency`; for the default store also an ORM driver and `@spinajs/orm-cli`
+- `import '@spinajs/idempotency'` in the app entry before the boot, so the ORM knows the `__idempotency` model and migration.
+- For the default store, a `default` connection ([Connections](../../orm/01-connections.md)) and `npx spinajs migrate-up` before the first start: it creates the table, the app never does. The command must load the import too ([`system.cli.imports`](../../cli/01-running-the-cli.md#configuration)). An app without a database sets `idempotency.store: 'MemoryIdempotencyStore'`. See [Choose where keys live and delete expired ones](05-choose-a-store-and-sweep.md).
 
 ## Steps
 

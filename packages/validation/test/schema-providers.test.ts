@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { Schema, DtoSchemaProvider } from '../src/index.js';
+import { Schema, DtoSchemaProvider, schemaOfClass } from '../src/index.js';
 
 const REF_ID = 'http://test/ref.schema.json';
 
@@ -17,6 +17,21 @@ class TestPaginationDto {}
 @Schema(REF_ID)
 class TestRefDto {}
 
+describe('schemaOfClass', () => {
+  it('returns the schema of a decorated class and of a class that extends it', () => {
+    class Child extends TestRefDto {}
+
+    expect(schemaOfClass(TestRefDto)).to.equal(REF_ID);
+    expect(schemaOfClass(Child)).to.equal(REF_ID);
+  });
+
+  it('returns undefined for a function without a prototype and for a value that is not a class', () => {
+    expect(schemaOfClass(() => TestRefDto)).to.equal(undefined);
+    expect(schemaOfClass({})).to.equal(undefined);
+    expect(schemaOfClass(undefined)).to.equal(undefined);
+  });
+});
+
 describe('DtoSchemaProvider', function () {
   let provider: DtoSchemaProvider;
 
@@ -29,9 +44,6 @@ describe('DtoSchemaProvider', function () {
   };
 
   before(() => {
-    // NOTE: don't clearCache here — `@Schema` populates the '__schemas__' map in the
-    // container cache at import time, and clearing it would wipe those registrations.
-
     provider = new DtoSchemaProvider();
     (provider as any).Validator = fakeValidator;
   });
@@ -61,30 +73,21 @@ describe('DtoSchemaProvider', function () {
     expect(provider.getSchema('NoSuchType')).to.equal(undefined);
   });
 
-  /**
-   * Runs last on purpose: it empties the container cache, which the tests above read from.
-   *
-   * `asMapValue` keeps its map in that cache, and the decorator that fills it runs exactly
-   * once - when the module is first imported. Nothing re-imports a module, so before this was
-   * fixed the FIRST `DI.clearCache()` after start-up destroyed the name → schema map for the
-   * rest of the process and every lookup returned undefined from then on. Silently: a DTO
-   * simply stopped resolving, and http-swagger degraded the reference to it into a bare
-   * `{ type: 'object' }` with nothing anywhere reporting a problem.
-   *
-   * It bit for real. Two `swagger-responses` assertions in http-swagger passed when their
-   * suite ran alone and failed in a full run - not because of anything either suite did, but
-   * because whichever suite booted the controllers first was the only one that ever saw the
-   * map, and adding an unrelated suite was enough to change which one that was.
-   */
-  describe('after DI.clearCache()', () => {
+  // `@Schema` runs once, at import: nothing fills the map again
+  describe('after DI.clearRegistry()', () => {
+    let registered: ReturnType<typeof DI.snapshot>;
+
     before(() => {
-      DI.clearCache();
+      registered = DI.snapshot();
+      DI.clearRegistry();
     });
+
+    after(() => DI.restore(registered));
 
     it('still resolves an inline @Schema(object) - a decorator is not a cached service', () => {
       const schema = provider.getSchema(TestPaginationDto.name) as any;
 
-      expect(schema, 'the DTO stopped resolving once the container cache was cleared').to.be.an('object');
+      expect(schema, 'the DTO stopped resolving once the container registry was cleared').to.be.an('object');
       expect(schema.properties.page.type).to.equal('integer');
     });
 

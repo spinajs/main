@@ -1,4 +1,5 @@
 import { compareStrings } from '@spinajs/util';
+import type { Deadline } from '@spinajs/util';
 import type { ModelSummary, AuthorizationModel } from '../../contracts/model.js';
 import type { PermissionDef } from '../../contracts/permission.js';
 import { principalKey } from '../../contracts/principal.js';
@@ -11,13 +12,13 @@ import { hostFor } from '../context/host.js';
 import { delegationOf } from '../pipeline/delegate.js';
 import { pipeline } from '../pipeline/index.js';
 import { principalGate } from '../pipeline/principal-gate.js';
-import type { Deadline } from '../support/deadline.js';
-import { THREW } from '../support/deadline.js';
 import { admits, contextCacheKey, newNested, principalCacheId } from '../support/misc.js';
 import { logAt, newRun } from '../support/plumbing.js';
 import { GLOBAL_TYPE, MAX_SUMMARY_PERMISSIONS, SUMMARY_BATCH } from '../types.js';
 import type { Checked, Engine, RequestScope, Run } from '../types.js';
 import { copySummary } from './entries.js';
+
+export const THREW: unique symbol = Symbol('threw');
 
 /** The principal gate lets `p` run models and its onBehalfOf chain resolves without a denial or a throw. */
 export function admitted(engine: Engine, p: unknown): boolean {

@@ -32,14 +32,6 @@ function opened(schema: Json): Json {
   return copy;
 }
 
-/**
- * Turns manifest schemas into what Ajv validates requests with:
- * - `x-*` keywords are dropped and `$ref`s to manifest ids made absolute;
- * - an `x-explicit: 'partial'` schema accepts anything: the analyzer could not read the explicit `@Schema`, and the
- *   runtime one, which validates that class on its own, may accept more than the class shape;
- * - the compiler derives `A & B` as an `allOf` of two closed objects, which no input satisfies. Each closed member is
- *   opened and the intersection closed over the union of their property names; with an open member it stays open.
- */
 const PROTO = '__proto__';
 
 /**
@@ -66,6 +58,14 @@ const declaresProto = (schema: Json): boolean =>
   namesProto(schema.prohibited) ||
   (Array.isArray(schema.deepRequired) && schema.deepRequired.some(pointsAtProto));
 
+/**
+ * Turns manifest schemas into what Ajv validates requests with:
+ * - `x-*` keywords are dropped and `$ref`s to manifest ids made absolute;
+ * - an `x-explicit: 'partial'` schema accepts anything: the analyzer could not read the explicit `@Schema`, and the
+ *   runtime one, which validates that class on its own, may accept more than the class shape;
+ * - the compiler derives `A & B` as an `allOf` of two closed objects, which no input satisfies. Each closed member is
+ *   opened and the intersection closed over the union of their property names; with an open member it stays open.
+ */
 class ManifestSchemaPreparer {
   protected prepared = new Map<string, Json>();
   protected inProgress = new Set<string>();
@@ -239,6 +239,8 @@ export class ManifestValidator {
     try {
       validate = options.openRoot && schema.additionalProperties === false ? ajv.compile(opened(schema)) : ajv.getSchema(schema.$id);
     } catch (error) {
+      // Of a `$ref` cycle Ajv keeps the schemas compiled before the failure, and they call the one that was not.
+      this.instances.delete(options.coerce);
       throw this.compileFailure(id, error);
     }
     if (!validate) {

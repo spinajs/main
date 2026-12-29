@@ -113,6 +113,47 @@ describe('Array.ofType order', () => {
 });
 
 describe('Array.ofType and a concurrent single resolve', () => {
+  it('keeps the order when the base class itself is in its list', async () => {
+    const c = new Container();
+    const resolved = spy();
+    c.on('di.resolved.MidStage', resolved);
+    c.register(FastStage).as(MidStage);
+    c.register(SlowStage).as(MidStage);
+    c.register(MidStage).asSelf();
+
+    const [first, second] = await Promise.all([c.resolve(Array.ofType(MidStage)), c.resolve(Array.ofType(MidStage))]);
+
+    expect(names(first)).to.deep.equal(['FastStage', 'SlowStage', 'MidStage']);
+    expect(second).to.deep.equal(first);
+    expect(resolved.callCount).to.equal(3);
+  });
+
+  it('keeps the order when the base class of the list is also being resolved on its own', async () => {
+    class Base extends AsyncService {
+      public async resolve() {
+        await delay(12);
+      }
+    }
+    class First extends Base {
+      public async resolve() {
+        await delay(2);
+      }
+    }
+    class Second extends Base {
+      public async resolve() {
+        await delay(25);
+      }
+    }
+    const c = new Container();
+    c.register(First).as(Base);
+    c.register(Second).as(Base);
+    c.register(Base).asSelf();
+
+    const [, all] = await Promise.all([c.resolve(Base), c.resolve(Array.ofType(Base))]);
+
+    expect(names(all).slice(0, 2)).to.deep.equal(['First', 'Second']);
+  });
+
   it('a single resolve while the list is creating that type gets the instance, not the list', async () => {
     const c = stages(SlowStage, FastStage);
 

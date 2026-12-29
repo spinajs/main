@@ -49,7 +49,7 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `InsertQueryCompiler` | `MySqlInsertQueryCompiler` | yes | [Inserts](04-inserts-and-generated-keys.md) |
 | `OnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` | | [Inserts](04-inserts-and-generated-keys.md) |
 | `CreateViewCompiler` | `MySqlCreateViewCompiler` | yes | [Schema](06-schema-views-and-events.md) |
-| `ColumnQueryCompiler` | `MySqlColumnQueryCompiler`: `SqlColumnQueryCompiler` that writes `NULL` on a nullable `TIMESTAMP` | yes | [Schema](06-schema-views-and-events.md#nullable-timestamp-columns) |
+| `ColumnQueryCompiler` | `MySqlColumnQueryCompiler`: `SqlColumnQueryCompiler` that writes `NULL` on a nullable `TIMESTAMP` and its string literals with the `LiteralQuoter` | yes | [Schema](06-schema-views-and-events.md#nullable-timestamp-columns) |
 | `AlterColumnQueryCompiler`, `AlterTableQueryCompiler` | `SqlAlterColumnQueryCompiler`, `SqlAlterTableQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
 | `TableCloneQueryCompiler`, `TruncateTableQueryCompiler` | `SqlTableCloneQueryCompiler`, `SqlTruncateTableQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `SqlEventQueryCompiler`, `SqlDropEventQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
@@ -57,6 +57,7 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `SqlExpressions` | `MySqlSqlExpressions`: `castText()`, `datetimeText()`, `contains()`, `equalsExactly()`, `readableDatetime()`, `concat()`, `rowLock()` | yes | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
 | `ClockQueryCompiler` | `MySqlClockQueryCompiler`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionClockQueryCompiler`: `NOW(3)`. The SQL of `driver.clock()` | yes | [Connection](01-mysql-driver.md#dates-and-time-zone) |
 | `DatetimeValueConverter` | `MySqlDatetimeValueConverter`, a factory registration bound to the connection's `TimeZone` | yes | [Connection](01-mysql-driver.md#dates-and-time-zone) |
+| `DateTimeWrapper` | `MySqlDateTimeWrapper`: `CAST(col AS DATETIME(6))`, because MySQL has no `DATETIME()` function | yes | [Statements](../orm-sql/03-statements.md) |
 | `TextWrapper` | `MySqlTextWrapper`: extends `SqlTextWrapper` and casts to `CHAR`, because `TEXT` is no `CAST` target in MySQL | yes | [Statements](../orm-sql/03-statements.md) |
 | `LimitQueryCompiler` | `SqlLimitQueryCompiler` | | [Query compilers](../orm-sql/02-query-compilers.md) |
 | `SelectQueryCompiler` | `MySqlSelectQueryCompiler`: `SqlSelectQueryCompiler` that refuses `distinct()` on a recursive query | yes | [Query compilers](../orm-sql/02-query-compilers.md) |
@@ -84,7 +85,7 @@ db: {
 | --- | --- | --- | --- | --- |
 | MySQL driver | `'orm-driver-mysql'`; `@NewInstance()` per connection | `MySqlOrmDriver` | `MySqlSSHOrmDriver` (`'orm-driver-mysql-ssh'`) | Subclass; `@Injectable('orm-driver-mysql')` for all connections, or a new string for some. |
 | Dialect classes | the tokens above, in `driver.Container` | the table above | per-page alternatives | `this.Container.register(X).as(Token)` after `super.resolve()`. |
-| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isRetryableError()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `executeStreamOnDb()`, `openDedicatedConnection()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [Connection](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
+| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isTransportError()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `executeStreamOnDb()`, `openDedicatedConnection()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [Connection](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
 | Transactions | `Transactions`, one per driver (`driver.Transactions`) | `MySqlTransactions` (`lockTableShared()`) | | Extend `MySqlTransactions` and register it `.as(Transactions)` after `super.resolve()`. See [Transactions](../orm/08-transactions.md#services-and-extension-points). |
 
 ### What other packages read from the driver
@@ -104,48 +105,20 @@ Override one of these in a subclass to change it for every package on the connec
 
 ### Dialect classes: custom implementation
 
-A driver for a reporting replica: views default to `SQL SECURITY INVOKER`, and statements retry when a failover leaves the old writer read-only. It is registered under a new string and used by one connection.
+To replace a dialect class, extend it, override one hook and register it after `super.resolve()`. [View compiler: custom implementation](06-schema-views-and-events.md#view-compiler-custom-implementation) is a complete example.
+
+A driver hook needs no registration. This driver for a reporting replica retries statements when a failover leaves the old writer read-only. It is registered under a new string and used by one connection.
 
 ```ts sample
-import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
-import { CreateViewCompiler, CreateViewQueryBuilder } from '@spinajs/orm';
-import { SqlCreateViewQueryCompiler } from '@spinajs/orm-sql';
+import { Injectable, NewInstance } from '@spinajs/di';
+import { someCause } from '@spinajs/exceptions';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
-
-@NewInstance()
-@Inject(Container)
-export class ReportingViewCompiler extends SqlCreateViewQueryCompiler {
-  protected Engine = 'mysql';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
-
-  protected _replace(): string {
-    return this.builder.Replace ? 'OR REPLACE' : '';
-  }
-
-  protected _prefixOptions(): string {
-    return [this.builder.Algorithm ? `ALGORITHM=${this.builder.Algorithm}` : '', `SQL SECURITY ${this.builder.Security ?? 'INVOKER'}`].filter((x) => x).join(' ');
-  }
-
-  protected _checkOption(): string {
-    return this.checkOptionSql();
-  }
-}
 
 @Injectable('orm-driver-mysql-reporting')
 @NewInstance()
 export class ReportingMySqlDriver extends MySqlOrmDriver {
-  public resolve() {
-    // registrations made before this line would be overwritten by the MySQL set
-    super.resolve();
-
-    this.Container.register(ReportingViewCompiler).as(CreateViewCompiler);
-  }
-
-  public isRetryableError(err: unknown): boolean {
-    return super.isRetryableError(err) || (!this.Transactions.Current && (err as any)?.inner?.code === 'ER_OPTION_PREVENTS_STATEMENT');
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => e.code === 'ER_OPTION_PREVENTS_STATEMENT');
   }
 }
 ```
@@ -156,7 +129,7 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 - Registering in the root container (`DI.register(MyCompiler).as(CreateViewCompiler)`) has no effect on MySQL: the driver's child container registers the token itself and answers first.
 - Register a driver subclass before `Orm` resolves. A module imported later changes no existing connection.
 - The `@spinajs/electron` renderer process registers its `RendererOrmDriverBridge` as `'orm-driver-mysql'`: there, `MySqlOrmDriver` is replaced the same way.
-- A statement subclass must implement `clone()`; a cloned query otherwise turns it back into the parent class.
+- A statement subclass must override `clone()`, or a cloned query turns it back into the parent class. Subclasses of `SqlJoinStatement`, `SqlInStatement`, `SqlStartsWithStatement` and `SqlWhereStatement` need no override when they keep the parent's constructor arguments: their `clone()` constructs `this.constructor`.
 
 ## Best practices
 
@@ -169,55 +142,30 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 ```ts
 // Don't: register before super.resolve(); MySqlOrmDriver.resolve() overwrites it
 public resolve() {
-  this.Container.register(ReportingViewCompiler).as(CreateViewCompiler);
+  this.Container.register(InvokerByDefaultViewCompiler).as(CreateViewCompiler);
   super.resolve();
 }
 
 // Do
 public resolve() {
   super.resolve();
-  this.Container.register(ReportingViewCompiler).as(CreateViewCompiler);
+  this.Container.register(InvokerByDefaultViewCompiler).as(CreateViewCompiler);
 }
 ```
 
 ## Examples
 
-### Check the reporting dialect without a server
+### Check a dialect without a server
 
-`DI.resolve()` builds the driver and runs `resolve()`; nothing connects until `connect()`.
+`DI.resolve()` builds the driver and runs `resolve()`; nothing connects until `connect()`. With the driver of [View compiler: custom implementation](06-schema-views-and-events.md#view-compiler-custom-implementation) registered:
 
 ```ts sample
-import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
 import { DI } from '@spinajs/di';
-import { CreateViewCompiler, CreateViewQueryBuilder, RawQuery } from '@spinajs/orm';
-import { SqlCreateViewQueryCompiler } from '@spinajs/orm-sql';
-import { MySqlOrmDriver } from '@spinajs/orm-mysql';
+import { OrmDriver, RawQuery } from '@spinajs/orm';
+import '@spinajs/orm-mysql';
 
-@NewInstance()
-@Inject(Container)
-export class InvokerViewCompiler extends SqlCreateViewQueryCompiler {
-  protected Engine = 'mysql';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
-
-  protected _prefixOptions(): string {
-    return `SQL SECURITY ${this.builder.Security ?? 'INVOKER'}`;
-  }
-}
-
-@Injectable('orm-driver-mysql-invoker')
-@NewInstance()
-export class InvokerMySqlDriver extends MySqlOrmDriver {
-  public resolve() {
-    super.resolve();
-    this.Container.register(InvokerViewCompiler).as(CreateViewCompiler);
-  }
-}
-
-export async function reportingViewSql(): Promise<string> {
-  const driver = await DI.resolve(InvokerMySqlDriver, [{ Name: 'dialect-check', Driver: 'orm-driver-mysql-invoker' }]);
+export async function paidOrdersViewSql(): Promise<string> {
+  const driver = await DI.resolve<OrmDriver>('orm-driver-mysql', [{ Name: 'dialect-check', Driver: 'orm-driver-mysql' }]);
   const view = driver.schema().createView('paid_orders', (v) => v.as(new RawQuery('SELECT * FROM orders WHERE Paid = 1')));
 
   // 'CREATE SQL SECURITY INVOKER VIEW `paid_orders` AS SELECT * FROM orders WHERE Paid = 1'

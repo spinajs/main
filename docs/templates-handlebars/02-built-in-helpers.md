@@ -97,14 +97,14 @@ Date arguments accept a JS `Date`, a luxon `DateTime` or an ISO 8601 string. For
 
 | Helper | Usage | Result |
 | --- | --- | --- |
-| `formatDate` | `{{formatDate createdAt "dd.MM.yyyy HH:mm"}}` | Formatted date; an unparsable string is returned as is; other types give `""` |
+| `formatDate` | `{{formatDate createdAt "dd.MM.yyyy HH:mm"}}` | Formatted date; an unparsable string is returned as is; an invalid `Date` and other types give `""` |
 | `now` | `{{now "yyyy"}}` | Current time, formatted, or ISO without a format |
 | `dateRelative` | `{{dateRelative lastLoginAt}}` | `2 days ago`, `in 3 hours` |
 | `dateAdd`, `dateSubtract` | `{{dateAdd createdAt 14 "days"}}` | ISO string; units `year(s)`, `month(s)`, `week(s)`, `day(s)`, `hour(s)`, `minute(s)`, `second(s)`; an unknown or missing unit means days |
 | `dateDiff` | `{{dateDiff start end "hours"}}` | Whole units from the first date to the second, rounded down; default unit `days` |
 | `dateBefore`, `dateAfter` | `{{#if (dateBefore dueAt (now))}}` | Compares the exact instants; `false` when either date is invalid |
 | `dateBetween` | `{{#if (dateBetween day start end)}}` | `start` before `day` and `day` before `end` |
-| `dateStartOf`, `dateEndOf` | `{{dateStartOf day "month"}}` | ISO string; units `year`, `month`, `week`, `day`, `hour`, `minute`, `second`; an unknown or missing unit means day |
+| `dateStartOf`, `dateEndOf` | `{{dateStartOf day "month"}}` | ISO string; units as for `dateAdd`; an unknown or missing unit means day |
 | `dateISO` | `{{dateISO createdAt}}` | ISO string; an unparsable string is returned as is |
 | `timestamp`, `unixTimestamp` | `{{timestamp createdAt}}` | Milliseconds / seconds since epoch; now without an argument |
 | `fromTimestamp` | `{{fromTimestamp ts "dd.MM.yyyy"}}` | Formatted date from milliseconds, or ISO without a format |
