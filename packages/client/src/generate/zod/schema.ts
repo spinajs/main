@@ -1,13 +1,14 @@
 import { hasType } from '../../formats/data-type.js';
 import * as formats from '../../formats/index.js';
+import { isDataRef, isJson, validPattern, type Json } from '../json.js';
 import { literal, propertyKey, type TypeContext } from '../ts-type.js';
 import { Coercions, KNOWN, MAX_MERGE_DEPTH, typesOf } from './coercions.js';
 import { child, type Diagnostics, type Location } from './diagnostics.js';
-import { dataChecks, DATA_KEYWORDS, isDataRef, locationKey, type DataOrder } from './data-refs.js';
+import { dataChecks, DATA_KEYWORDS, locationKey, type DataOrder } from './data-refs.js';
 import { arrayChecks, inputChecks, rangeChecks, regexpCheck, transform, type KeywordHost } from './keywords.js';
 import { resolveMergePatch } from './merge-patch.js';
 import { call, nodesIn, reopen, UNKNOWN, use, valueCode, type Check, type Property, type ZodNode } from './print.js';
-import { isJson, isPartial, refsIn, type Json, type NamedSchema, type SchemaGraph } from './refs.js';
+import { isPartial, refsIn, type NamedSchema, type SchemaGraph } from './refs.js';
 
 /** Where the builder is: the node's location, the declaration it belongs to, and whether a getter already defers it. */
 export interface Scope {
@@ -704,7 +705,7 @@ export class ZodBuilder {
     if (max !== undefined) checks.push({ kind: 'refine', fn: `${this.format('maxCodePoints')}(${max})`, message: `must NOT have more than ${max} characters` });
     checks.push(...regexpCheck(schema, this.host(scope)));
     if (typeof schema.pattern === 'string') {
-      if (this.validPattern(schema.pattern)) checks.push({ kind: 'regex', source: schema.pattern });
+      if (validPattern(schema.pattern)) checks.push({ kind: 'regex', source: schema.pattern });
       else this.diagnostics.report('ZOD001', child(scope.at, 'pattern'), 'pattern is not a valid regular expression with the u flag; it is dropped');
     }
     const name = typeof schema.format === 'string' ? schema.format : undefined;
@@ -713,14 +714,6 @@ export class ZodBuilder {
     }
     this.unknownFormat(schema, scope);
     return checks;
-  }
-
-  private validPattern(pattern: string): boolean {
-    try {
-      return new RegExp(pattern, 'u') instanceof RegExp;
-    } catch {
-      return false;
-    }
   }
 
   private numberChecks(schema: Json, scope: Scope): Check[] {

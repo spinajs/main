@@ -1,5 +1,6 @@
 import type { SocketCommandEntry, SocketControllerEntry, TypeRef } from '@spinajs/manifest';
 import { companionHeader, manifestHashCheck, siblingSpecifier, type SiblingImports } from '../companion.js';
+import { isJson, list } from '../json.js';
 import type { ClientModel } from '../model.js';
 import { commandFields, contractName } from '../socket.js';
 import { literal, type TypeContext } from '../ts-type.js';
@@ -82,20 +83,13 @@ function contractHooks(controller: SocketControllerEntry, model: ClientModel): S
   };
 }
 
-type Schema = Record<string, unknown>;
-
-const asSchema = (value: unknown): Schema | undefined => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Schema) : undefined);
-
-const members = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : []);
-
-function allowsNull(value: unknown, ctx: TypeContext, seen: ReadonlySet<string> = new Set()): boolean {
-  const schema = asSchema(value);
-  if (!schema) return false;
+function allowsNull(schema: unknown, ctx: TypeContext, seen: ReadonlySet<string> = new Set()): boolean {
+  if (!isJson(schema)) return false;
   if (typeof schema.$ref === 'string') return !seen.has(schema.$ref) && allowsNull(ctx.schemaOf(schema.$ref), ctx, new Set([...seen, schema.$ref]));
-  if (members(schema.type).includes('null') || schema.type === 'null' || schema.const === null || members(schema.enum).includes(null)) return true;
+  if (list(schema.type).includes('null') || schema.type === 'null' || schema.const === null || list(schema.enum).includes(null)) return true;
   const nullable = (m: unknown) => allowsNull(m, ctx, seen);
-  const allOf = members(schema.allOf);
-  return members(schema.anyOf).some(nullable) || members(schema.oneOf).some(nullable) || (allOf.length > 0 && allOf.every(nullable));
+  const allOf = list(schema.allOf);
+  return list(schema.anyOf).some(nullable) || list(schema.oneOf).some(nullable) || (allOf.length > 0 && allOf.every(nullable));
 }
 
 // A lifecycle name never reaches a server listener, and a nullable payload cannot be told apart from the null that turns a stream hook off.
