@@ -46,8 +46,27 @@ spinajs fs-hash uploads incoming/video.mp4 --algo sha512
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `system.dirs.cli` | `string[]` | includes `node_modules/@spinajs/fs/lib/cli` under `WORKSPACE_ROOT_PATH` (or `cwd`) and one directory up | directory paths | Where `@spinajs/cli` finds commands. Set `WORKSPACE_ROOT_PATH` when you run `spinajs` from another directory. |
+| `system.cli.imports` | `string[]` | `[]` | file paths | List a module that imports `@spinajs/log` and the package of every other provider you use, such as `@spinajs/fs-s3`. See [Running the CLI](../cli/01-running-the-cli.md#configuration). |
 
 Provider configuration is the same as for the application: see [Providers and configuration](01-providers-and-configuration.md#configuration).
+
+The `spinajs` binary loads your config files, not your application. When nothing loads `@spinajs/log`, a command ends with `this.Logger.info is not a function`. A module that only has imports is enough:
+
+```ts title="src/files.ts"
+import '@spinajs/log';
+import '@spinajs/fs-s3'; // only when a provider uses it
+```
+
+```ts title="src/config/cli.ts"
+export default {
+  system: {
+    cli: {
+      // the built file, since the binary runs on lib/
+      imports: ['./lib/files.js'],
+    },
+  },
+};
+```
 
 ## Services and extension points
 
