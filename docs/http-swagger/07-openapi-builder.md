@@ -13,7 +13,7 @@
 2. **`addController(controller, entry)`** documents one controller: its tag, then one operation per route, as described in [Documenting routes](02-documenting-routes.md), [Parameters and request bodies](03-parameters-and-request-bodies.md) and [Policies and access](05-policies-and-access.md), including the answers of the middlewares mounted on each route ([Route middlewares](05-policies-and-access.md#route-middlewares)). It registers components and standard responses as it meets them. It throws `InvalidArgument` for a path argument it cannot bind; routes added before the throw stay in the document.
 3. **`build()`** copies the collected tags into `tags` and returns the document. It returns the same object on every call.
 
-`config.basePath` is used without its leading and trailing `/`; `SwaggerService` fills it from `http.controllers.route.prefix` before it creates the builder.
+`config.basePath` is used without its leading and trailing `/`; `SwaggerService` passes `http.swagger.basePath` followed by `http.controllers.route.prefix`.
 
 ## Services and extension points
 

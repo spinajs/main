@@ -48,7 +48,7 @@ The SQL is the log message; bindings go to the structured `bindings` field only,
 | `SupportedIsolationLevels` | `OrmDriver` | when transactions take an isolation level | Empty by default: every explicit level is rejected. |
 | `poolMetrics()`, `isTransportError()` | `OrmDriver` | optional | Pool gauges; which errors mean a lost connection, so that `Lifecycle.withReconnect()` retries outside a transaction. |
 | `lockTableShared(table)` | a `Transactions` subclass, registered `.as(Transactions)` in `resolve()` | optional | Keeps other writers off a table until the transaction ends. Call `this.assertInTransaction('lockTableShared')` first. The base `Transactions` throws `NotSupported`. |
-| `MaxBindings`, `MaxInsertRows` | `OrmDriver` | when the server has limits | Parameters per statement and rows per `VALUES` list; `InsertQueryBuilder`, `insertChunked()` and `deleteChunked()` stay under them. Default `Infinity`. |
+| `MaxBindings`, `MaxInsertRows` | `OrmDriver` | when the server has limits | Parameters per statement and rows per `VALUES` list; `InsertQueryBuilder` splits its rows to stay under them. Default `Infinity`. |
 | `SqlExpressions` registration | `OrmDriver` registers the base | always | Register your subclass `.as(SqlExpressions)` in `resolve()`; the base throws `NotSupported` from every method. See [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions). |
 | `executeStreamOnDb(stmt, params, { batchSize })` | `SqlDriver` | when `streaming` is `true` | The rows of one statement as an async iterable, read from a cursor. The base throws `StreamNotSupported`. See [Streaming](#streaming). |
 | `execute(builder)` | `SqlDriver` | no | Compile, log, measure, send. |
@@ -56,6 +56,7 @@ The SQL is the log message; bindings go to the structured `bindings` field only,
 | `executeStatement(builder, sql, bindings, labels, rawSql?)` | `SqlDriver` (protected) | no | Runs one compiled statement: the query log, the spans, the record slow-query capture reads. |
 | `runExplain(prefix, sql, bindings, rawSql = true)` | `SqlDriver` (protected) | no; call it from your `explain()` | Runs `<prefix> <sql>` as a read outside the open transaction, for the plans of [slow-query capture](../orm/13-observability-and-resilience.md#slow-query-capture-in-a-driver-of-your-own). With `rawSql` it rejects anything but a single `SELECT` or `WITH` with `InvalidArgument`. |
 | `logQuery(expression, bindings, builder)` | `SqlDriver` (protected) | optional | Override to log differently; it must never throw. |
+| `ErrorContext` | `SqlDriver` (protected getter) | no; give it to the errors you throw | The `Host`, `User` and `Name` of the connection. `this.Options` holds the password, so it does not belong in an error. |
 | `toDriverParams(params)` | `SqlDriver` (protected) | no; call it from `executeOnDb()` | Converts every `Date` and luxon `DateTime` in `params` with the connection's `DatetimeValueConverter`, so raw SQL binds datetimes the way model writes store them. Returns `params` unchanged (or `[]` for `undefined`) when there is no date. |
 
 ### What `executeOnDb()` returns
@@ -142,15 +143,16 @@ All in the driver's own `this.Container`, after `OrmDriver.resolve()` registered
 | `DatetimeValueConverter`, `TimeValueConverter`, `BooleanValueConverter`, `SetValueConverter` | `SqlDatetimeValueConverter`, `SqlTimeValueConverter`, `SqlBooleanValueConverter`, `SqlSetConverter` |
 | `ClockQueryBuilder` | `SqlClockQueryBuilder` |
 | `SessionSettingsQueryCompiler`, `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler` | `UnsupportedSessionSettingsCompiler`, `UnsupportedCreatePolicyCompiler`, `UnsupportedDropPolicyCompiler`, `UnsupportedRowSecurityCompiler` |
+| `TableCloneQueryCompiler`, `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedTableCloneCompiler`, `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` |
 | `SessionSettingStatement`, `RoleMembershipStatement`, `PolicyExistsStatement` | `UnsupportedSessionSettingStatement`, `UnsupportedRoleMembershipStatement`, `UnsupportedPolicyExistsStatement` |
 
-The `Unsupported*` classes throw `NotSupported` with the driver's name when they compile, so a tenant policy or setting is never dropped silently. The PostgreSQL driver replaces all seven.
+The `Unsupported*` classes throw with the driver's name when they compile, so a tenant policy or setting is never dropped silently. The three for table clones and events throw `MethodNotImplemented`, and the MySQL driver replaces them; the other seven throw `NotSupported`, and the PostgreSQL driver replaces them.
 
 **Not** registered, because no spelling is portable. Every driver registers these itself:
 
 - `IdentifierQuoter`, `LiteralQuoter`, `ServerResponseMapper`, `CreateViewCompiler`.
 - `CatalogReader`, `TableExistsCompiler`, `SchemaExistsCompiler`, `TablesInCompiler`, `TableKeyOperations`, `SchemaOperations`, and a `Transactions` subclass for table locks.
-- `LimitQueryCompiler`, `OnDuplicateQueryCompiler`, `ColumnQueryCompiler`, `AlterColumnQueryCompiler`, `AlterTableQueryCompiler`, `TruncateTableQueryCompiler`, `TableCloneQueryCompiler`, `EventQueryCompiler`, `DropEventQueryCompiler`, `DefaultValueBuilder`.
+- `LimitQueryCompiler`, `OnDuplicateQueryCompiler`, `ColumnQueryCompiler`, `AlterColumnQueryCompiler`, `AlterTableQueryCompiler`, `TruncateTableQueryCompiler`, `DefaultValueBuilder`.
 - `ClockQueryCompiler`: each engine reads its clock differently (`UTC_TIMESTAMP(3)` on MySQL, `SYSDATETIMEOFFSET()` on MSSQL), so each registers a compiler that returns the SQL of `now()`, `ago()` and the epoch read. `driver.clock()` builds the `SqlClockQueryBuilder` that `SqlDriver` registers; it validates the arguments and runs the compiled epoch read as one statement.
 
 A driver that leaves one of these out makes that feature fail on first use rather than emit another dialect's SQL. The per-driver matrix is in [Adding a new SQL dialect](07-adding-a-sql-dialect.md#what-each-shipped-driver-registers).

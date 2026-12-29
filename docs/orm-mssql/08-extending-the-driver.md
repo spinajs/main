@@ -81,7 +81,6 @@ Methods a subclass overrides:
 | `LiteralQuoter` | `MsSqlLiteralQuoter` | nothing | [Query dialect](05-query-dialect.md#literal-quoting-custom-implementation) |
 | `TableAliasCompiler` | `MsSqlTableAliasCompiler` | `SqlTableAliasCompiler` | [Query dialect](05-query-dialect.md) |
 | `LimitQueryCompiler` | `MsSqlLimitCompiler` | nothing | [Query dialect](05-query-dialect.md#paging-custom-implementation) |
-| `OrderByQueryCompiler` | `MsSqlOrderByCompiler` | `SqlOrderByQueryCompiler` | [Query dialect](05-query-dialect.md) |
 | `SelectQueryCompiler` | `MsSqlSelectQueryCompiler` (row locks as table hints, recursive CTE) | `SqlSelectQueryCompiler` | [Query dialect](05-query-dialect.md) |
 | `JoinStatement` | `MsSqlJoinStatement` (joined tables named with database and schema) | `SqlJoinStatement` | [Query dialect](05-query-dialect.md) |
 | `DeleteQueryCompiler` | `MsSqlDeleteQueryCompiler` | `SqlDeleteQueryCompiler` | [Query dialect](05-query-dialect.md) |
@@ -104,11 +103,8 @@ Methods a subclass overrides:
 | `AlterColumnQueryCompiler` | `MsSqlAlterColumnQueryCompiler` | nothing | [Schema dialect](06-schema-dialect.md#altering-tables) |
 | `SqlExpressions` | `MsSqlSqlExpressions` (exported) | the base `SqlExpressions`, which throws | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
 | `CreateDatabaseCompiler` | `MsSqlCreateDatabaseQueryCompiler` | `SqlCreateDatabaseQueryCompiler` | [Schema dialect](06-schema-dialect.md) |
-| `DropDatabaseCompiler` | `MsSqlDropDatabaseQueryCompiler` | `SqlDropDatabaseQueryCompiler` | [Schema dialect](06-schema-dialect.md) |
 | `CreateViewCompiler` | `MsSqlCreateViewCompiler` | nothing | [Schema dialect](06-schema-dialect.md) |
 | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` (shared, claimed explicitly) | nothing | [Schema dialect](06-schema-dialect.md) |
-| `TableCloneQueryCompiler` | `MsSqlTableCloneQueryCompiler` (throws `MethodNotImplemented`) | nothing | [Schema dialect](06-schema-dialect.md) |
-| `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | nothing | [Schema dialect](06-schema-dialect.md) |
 | `DatetimeValueConverter` | `IsoDatetimeValueConverter` (`@spinajs/orm-sql`) | `SqlDatetimeValueConverter` | [Value conversion](07-value-conversion.md) |
 | `ServerResponseMapper` | `MsSqlServerResponseMapper` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#services-and-extension-points) |
 | `DefaultValueBuilder` | `MsSqlDefaultValueBuilder` | nothing | [Schema dialect](06-schema-dialect.md#column-defaults-custom-implementation) |
@@ -158,7 +154,7 @@ export class OfflineMsSqlDriver extends MsSqlOrmDriver {
 - **Register after `super.resolve()`.** A registration made before it is overwritten.
 - **A subclass is not registered under the parent's string.** Give it its own `@Injectable('<string>')`, or register it explicitly.
 - **Keep constructor signatures.** Compilers are resolved with fixed arguments (the builder, sometimes the container first); a replacement must accept the same.
-- **A statement subclass must override `clone()`**, or a cloned query turns it back into the parent class. `MsSqlInSetStatement.clone()` copies its injected `Quoter` by hand, because a clone does not go through the container. Subclasses of `SqlJoinStatement`, `SqlInStatement`, `SqlStartsWithStatement` and `SqlWhereStatement` need no override when they keep the parent's constructor arguments: their `clone()` constructs `this.constructor`.
+- **A statement subclass needs no `clone()`.** A cloned query keeps the class and every field of its statements; override `clone()` only for a builder reference of your own.
 - **The MSSQL compilers are not exported.** Extend the shared `Sql*` class and re-implement the T-SQL part, as the examples do.
 
 ## Best practices

@@ -4,12 +4,13 @@ import 'mocha';
 import { bootConfiguration } from '@spinajs/authz-testing';
 import type { IContainer } from '@spinajs/di';
 
-import shipped from '../src/config/db.js';
 import { AUTHZ_FS_ACL_CONFIGURATION_SCHEMA } from '../src/index.js';
+
+const shipped = { authz: { fsAcl: { connection: 'default', relations: ['owner', 'editor', 'viewer'] } } };
 
 const expect = chai.expect;
 
-describe('authz-fs shipped config', () => {
+describe('authz-fs configuration defaults', () => {
   const children: IContainer[] = [];
 
   afterEach(async () => {
@@ -22,11 +23,11 @@ describe('authz-fs shipped config', () => {
     return booted.configuration.get('authz.fsAcl');
   }
 
-  it('ships the authz.fsAcl defaults of the schema', async () => {
+  it('come from the schema', async () => {
     expect(shipped.authz.fsAcl).to.deep.equal(await fsAclAfterBoot({}));
   });
 
-  it('passes the schema unchanged', async () => {
+  it('pass the schema unchanged', async () => {
     expect(await fsAclAfterBoot({ authz: structuredClone(shipped.authz) })).to.deep.equal(shipped.authz.fsAcl);
   });
 });

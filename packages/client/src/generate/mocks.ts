@@ -1,16 +1,15 @@
 import { mockIssue, type MockSchema } from '../mocks/index.js';
 import { companionHeader, manifestHashCheck } from './companion.js';
+import { isJson } from './json.js';
 import type { ClientModel } from './model.js';
 import type { RouteModel } from './routes.js';
-import { literal, propertyKey, type TypeContext } from './ts-type.js';
+import { literal, objectKey, type TypeContext } from './ts-type.js';
 import { compare, type GeneratorDiagnostic } from './zod/diagnostics.js';
 
 export interface MocksEmitResult {
   contents: string;
   diagnostics: GeneratorDiagnostic[];
 }
-
-type Json = Record<string, unknown>;
 
 // Keys of these hold schemas by name, so a property called `x-foo` or `$ref` is data, not a keyword.
 const NAMED_SCHEMAS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
@@ -24,8 +23,6 @@ const PAGE_HELPERS = ['mockCursorPage', 'mockPage'];
 
 // x-explicit stays in schemas: the server accepts anything for a partial schema, which changes how allOf treats it.
 const dropped = (name: string, data: boolean): boolean => (name.startsWith('x-') && (data || name !== 'x-explicit')) || (!data && DROPPED.has(name));
-
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The schema table the runtime samples from: manifest `$ref`s become names, and relative ones `Name#/…`. */
 class Embedder {
@@ -65,7 +62,7 @@ class Embedder {
 
   private embed(value: unknown, owner: string, named: boolean, data = false): unknown {
     if (Array.isArray(value)) return value.map((item) => this.embed(item, owner, false, data));
-    if (!isObject(value)) return value;
+    if (!isJson(value)) return value;
     const entries: [string, unknown][] = [];
     for (const [name, child] of Object.entries(value)) {
       if (!named && dropped(name, data)) continue;
@@ -86,8 +83,6 @@ class Embedder {
   }
 }
 
-const key = (name: string): string => (name === '__proto__' ? `['__proto__']` : propertyKey(name));
-
 function fits(text: string, indent: string): boolean {
   return indent.length + text.length <= 110 && !text.includes('\n');
 }
@@ -99,8 +94,8 @@ function print(value: unknown, indent: string): string {
     const inline = `[${items.join(', ')}]`;
     return fits(inline, indent) ? inline : `[\n${items.map((i) => `${indent}  ${i},`).join('\n')}\n${indent}]`;
   }
-  if (!isObject(value)) return literal(value);
-  const entries = Object.entries(value).map(([name, child]) => `${key(name)}: ${print(child, `${indent}  `)}`);
+  if (!isJson(value)) return literal(value);
+  const entries = Object.entries(value).map(([name, child]) => `${objectKey(name)}: ${print(child, `${indent}  `)}`);
   if (entries.length === 0) return '{}';
   const inline = `{ ${entries.join(', ')} }`;
   return fits(inline, indent) ? inline : `{\n${entries.map((e) => `${indent}  ${e},`).join('\n')}\n${indent}}`;
@@ -140,8 +135,8 @@ export function emitMocks(model: ClientModel, clientModule = './client.js'): Moc
   const dtos = [...ctx.used].map((id) => embedder.add(id)).sort(compare);
   const replies = new Set<string>();
   const unsampled: GeneratorDiagnostic[] = [];
-  const routes = model.controllers.map((c) => `  ${key(c.key)}: {\n${c.routes.map((r) => `    ${key(r.name)}: ${print(replySchema(r, embedder, replies, unsampled), '    ')},`).join('\n')}\n  },`);
-  const schemas = [...embedder.table.keys()].sort(compare).map((name) => `  ${key(name)}: ${print(embedder.table.get(name), '  ')},`);
+  const routes = model.controllers.map((c) => `  ${objectKey(c.key)}: {\n${c.routes.map((r) => `    ${objectKey(r.name)}: ${print(replySchema(r, embedder, replies, unsampled), '    ')},`).join('\n')}\n  },`);
+  const schemas = [...embedder.table.keys()].sort(compare).map((name) => `  ${objectKey(name)}: ${print(embedder.table.get(name), '  ')},`);
   const functions = dtos.map((name) =>
     [
       `export function mock${name}(overrides?: Partial<${name}>, options?: MockOptions): ${name} {`,

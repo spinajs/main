@@ -77,7 +77,7 @@ describe('PGlite after hooks of a row no statement wrote', function () {
 
       const row = new PglUnwritten({ Name: 'a' });
       await row.insert();
-      await connection.del().from('pgl_unwritten');
+      await connection.del().from('pgl_unwritten').where(true);
       ran();
 
       row.Name = 'b';

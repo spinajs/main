@@ -30,7 +30,7 @@ It comes with the driver package. Install it yourself when your code imports fro
 | [Adding a new SQL dialect](07-adding-a-sql-dialect.md) | Write a driver package for another database, from an empty class to a connection |
 | [Extending an existing dialect](08-extending-an-existing-dialect.md) | Subclass a shipped driver, swap a compiler or statement, use it on one connection |
 | [Injecting your own builders](09-injecting-your-own-builders.md) | Write a subclass of a query builder and have drivers and models use it |
-| [Recipes](recipes/README.md) | Step-by-step guides, from checking the SQL of a query to guarding deletes |
+| [Recipes](recipes/README.md) | Step-by-step guides, from checking the SQL of a query to adding a condition of your own |
 
 ## Quick start
 

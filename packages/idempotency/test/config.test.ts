@@ -2,9 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import assert from 'node:assert/strict';
 import { Configuration } from '@spinajs/configuration';
-import { Bootstrapper, DI } from '@spinajs/di';
-import shipped from '../src/config/idempotency.js';
-import { IDEMPOTENCY_CONFIGURATION_SCHEMA, IdempotencyConfigBootstrapper, IdempotencyService } from '../src/index.js';
+import { DI } from '@spinajs/di';
+import { IDEMPOTENCY_CONFIGURATION_SCHEMA, IdempotencyService } from '../src/index.js';
 import { bootIdempotencyApp } from './support/app.js';
 
 describe('idempotency configuration', function () {
@@ -19,13 +18,8 @@ describe('idempotency configuration', function () {
     }
   });
 
-  it('ships the schema defaults in the package config', () => {
-    const defaults = Object.fromEntries(Object.entries(IDEMPOTENCY_CONFIGURATION_SCHEMA.properties).map(([key, property]) => [key, property.default]));
-    expect(shipped.idempotency).to.deep.equal(defaults);
-  });
-
-  it('registers the schema again at boot, where DI.clearCache() dropped the import-time registration', () => {
-    expect(DI.getRegisteredTypes(Bootstrapper)).to.include(IdempotencyConfigBootstrapper);
+  it('registers the schema at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(IDEMPOTENCY_CONFIGURATION_SCHEMA);
   });
 
   it('takes a lease in milliseconds as well as a duration', async () => {

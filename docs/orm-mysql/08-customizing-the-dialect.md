@@ -97,7 +97,7 @@ No shipped package checks for a MySQL `Driver` string or driver class. Packages 
 | `SqlExpressions` | `MySqlSqlExpressions`: `CAST(x AS CHAR[(n)])`, `LOCATE()`, `= CAST(? AS BINARY)` | raw SQL that renders lists, reads datetimes or compares bytes exactly; see [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
 | `supportedFeatures().nativeJson` | `true` | migrations that choose between a JSON column and text |
 | `Transactions.lockTableShared(table)` | `SELECT COUNT(*) FROM <table> FOR UPDATE` | migrations that check rows before they change a table; see [Transactions](../orm/08-transactions.md#shared-table-lock) |
-| `MaxBindings` | `65535` | `insertChunked()`, `deleteChunked()`, `whereInGroups()`; see [SQL helpers](../orm/17-sql-helpers.md#batches) |
+| `MaxBindings` | `65535` | the split of a multi-row insert; see [SQL helpers](../orm/17-sql-helpers.md#batches) |
 | Error mapping (`mapMySqlError()`) | `errno` `1062` rejects with `UniqueViolation` | stores that treat a duplicate key as a lost race; see [Duplicate keys](../orm/17-sql-helpers.md#duplicate-keys) |
 | `exact()` on a column | `CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_bin'` | binary key columns; see [Schema builder](../orm/09-schema-builder.md#exact-columns) |
 
@@ -129,7 +129,7 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 - Registering in the root container (`DI.register(MyCompiler).as(CreateViewCompiler)`) has no effect on MySQL: the driver's child container registers the token itself and answers first.
 - Register a driver subclass before `Orm` resolves. A module imported later changes no existing connection.
 - The `@spinajs/electron` renderer process registers its `RendererOrmDriverBridge` as `'orm-driver-mysql'`: there, `MySqlOrmDriver` is replaced the same way.
-- A statement subclass must override `clone()`, or a cloned query turns it back into the parent class. Subclasses of `SqlJoinStatement`, `SqlInStatement`, `SqlStartsWithStatement` and `SqlWhereStatement` need no override when they keep the parent's constructor arguments: their `clone()` constructs `this.constructor`.
+- A statement subclass needs no `clone()`: a cloned query keeps the class and every field of its statements.
 
 ## Best practices
 

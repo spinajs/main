@@ -81,7 +81,7 @@ The file goes to `--out`, not stdout: the bin's own log lines also go to stdout 
 npx spinajs migrate-up --env production
 ```
 
-`migrate-up` applies the pending migrations in timestamp order across connections, then runs the `data()` seeds of the ones it applied. Replicas that run it at the same time are safe: each run holds one lock per connection, so the others wait and then find nothing pending.
+`migrate-up` applies the pending migrations in timestamp order across connections, then runs the `data()` seeds of the ones it applied. Replicas that run it at the same time are safe: each run holds one lock per connection, so the others wait and then find nothing pending. On postgres, mysql and mssql there are two exceptions: the connection that holds the lock breaks during a migration, or a replica still runs version 3.0.28 or earlier. See [Session locks](../../orm/31-running-migrations.md#session-locks-postgres-mysql-and-mssql).
 
 | Exit code | Meaning | What the deploy does |
 | --- | --- | --- |

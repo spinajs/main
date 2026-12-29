@@ -48,7 +48,7 @@ export default {
 };
 ```
 
-`IValidationOptions` is the type of the whole key and `IStrictValidationOptions` that of the object form of `validation.strict`. `IValidationOptions` declares `removeAdditional`, `useDefaults` and `coerceTypes` as `boolean`; their string modes are accepted by the configuration schema and by Ajv, so do not type your config file with it when you use one.
+`IValidationOptions` is the type of the whole key and `IStrictValidationOptions` that of the object form of `validation.strict`. `IValidationOptions` takes every Ajv option, so you can type the `validation` object of your config file with it: `{ ... } satisfies IValidationOptions`.
 
 ## Services and extension points
 

@@ -52,10 +52,7 @@ export interface IMigrationRunOptions {
    */
   continueBatch?: boolean;
 
-  /** Set by a caller already holding the run lock ( `MigrationRunner.withRunLock()` ); the service then takes no lock of its own. */
-  locked?: boolean;
-
-  /** The run lock the caller holds. Checked before each migration, so a run that lost it stops. */
+  /** The run lock the caller holds; the service then takes none of its own. Checked before each migration, so a run that lost it stops. */
   lock?: IMigrationLockHandle;
 }
 
@@ -64,6 +61,12 @@ export interface IMigrationDownOptions extends IMigrationRunOptions {
    * Roll every applied migration back instead of only the last batch.
    */
   all?: boolean;
+
+  /**
+   * The units are the only migrations meant, in whatever batch they are; the other applied ones are not looked at.
+   * `MigrationRunner.down(name)` passes it.
+   */
+  named?: boolean;
 }
 
 export interface IMigrationStatusEntry {
@@ -78,7 +81,8 @@ export interface IMigrationStatusEntry {
    * The row was opened by a run that never reached either outcome: `StartedAt` is set while both
    * `FinishedAt` and `Logs` are NULL, and no run is currently holding the migration lock. A
    * process killed between the start and the outcome ( OOM, SIGKILL, a lost connection that took
-   * the failure write down with it ) leaves exactly this.
+   * the failure write down with it ) leaves exactly this. So does a run whose lock session broke,
+   * while it is still working.
    *
    * Orthogonal to `pending`, like `rolledBack`: such a migration IS pending and the next `up()`
    * WILL re-run it from the top. What the flag adds is that nobody knows how much of it already
@@ -133,7 +137,7 @@ export abstract class OrmMigrationService {
 
   /**
    * Takes this connection's migration lock for a whole run. Optional, so a service written before
-   * run locks existed stays valid: the runner then passes no `locked` and the service locks itself.
+   * run locks existed stays valid: the runner then passes no `lock` and the service locks itself.
    */
   public acquireRunLock?(): Promise<IMigrationLockHandle>;
 }
@@ -386,8 +390,8 @@ export class DefaultMigrationService extends OrmMigrationService {
 
   /**
    * Warns about every migration this run is about to re-run whose row says a previous attempt was
-   * started and never closed. No lock check is needed here, unlike in `status()`: this runs inside
-   * `withLock`, so the only run in flight on this connection is this one.
+   * started and never closed. No lock check here, unlike in `status()`: this run holds the lock
+   * itself. A run that lost its session lock may still be working; the warning says so.
    *
    * It warns rather than blocks, and that is a judgement call worth stating. The row records that
    * a run STARTED, not that anything reached the database, so blocking would escalate "unknown" to
@@ -414,7 +418,7 @@ export class DefaultMigrationService extends OrmMigrationService {
 
       this.Log.warn(
         { migration: u.name, connection: this.driver.Options.Name, startedAt: rec.StartedAt },
-        "Migration ${migration} on connection ${connection} was STARTED and never finished - its tracking row carries StartedAt with neither FinishedAt nor Logs, so the process running it was killed mid-migration ( started ${startedAt} ). It is being RE-RUN from the top and nothing recorded how far the first attempt got. Under Migration.Transaction.Mode None ( the default ) whatever it had already applied is still in the database: non-idempotent DDL will fail and land in the failed state, non-idempotent data changes will be applied a second time and nothing will say so. Check what the first attempt left behind, or record the truth with migrate-resolve ( OrmMigrator.Runner.resolve('${migration}', 'applied') or ('rolled-back') ) before running again.",
+        "Migration ${migration} on connection ${connection} was STARTED and never finished - its tracking row carries StartedAt with neither FinishedAt nor Logs, so the process running it was killed mid-migration, or it lost the migration lock and may still be working ( started ${startedAt} ). It is being RE-RUN from the top and nothing recorded how far the first attempt got. Under Migration.Transaction.Mode None ( the default ) whatever it had already applied is still in the database: non-idempotent DDL will fail and land in the failed state, non-idempotent data changes will be applied a second time and nothing will say so. Check what the first attempt left behind, or record the truth with migrate-resolve ( OrmMigrator.Runner.resolve('${migration}', 'applied') or ('rolled-back') ) before running again.",
       );
     }
   }
@@ -487,7 +491,7 @@ export class DefaultMigrationService extends OrmMigrationService {
    * leave the connection locked.
    */
   protected async withLock<R>(fn: (lock: IMigrationLockHandle | undefined) => Promise<R>, options?: IMigrationRunOptions): Promise<R> {
-    if (options?.locked || !this.lockOptions().enabled) {
+    if (options?.lock || !this.lockOptions().enabled) {
       return fn(options?.lock);
     }
 
@@ -501,11 +505,10 @@ export class DefaultMigrationService extends OrmMigrationService {
       } catch (err) {
         // a throw out of `finally` replaces whatever the run was already throwing, and the
         // migration error is the one the operator actually needs - the likeliest reason the
-        // release died is the same dead connection that killed the run. The lock is left behind
-        // instead: it goes stale and the next run steals it, which is what StaleAfter is for.
+        // release died is the same dead connection that killed the run
         this.Log.error(
-          { error: err, connection: this.driver.Options.Name, lockTable: this.lockTable },
-          'Could not release the migration lock on connection ${connection}. It will block further runs until it goes stale ( Migration.Lock.StaleAfter ) or its row is deleted from ${lockTable} by hand.',
+          { error: err, connection: this.driver.Options.Name, holder: lock.holder, lockTable: this.lockTable },
+          'Could not release the migration lock on connection ${connection} held as ${holder}. A row in ${lockTable} blocks further runs until it goes stale ( Migration.Lock.StaleAfter ) or is deleted by hand; a session lock ends with its session.',
         );
       }
     }
@@ -699,7 +702,9 @@ export class DefaultMigrationService extends OrmMigrationService {
       // undoes exactly that run rather than the whole history
       let target = appliedRows;
 
-      if (!options?.all) {
+      if (options?.named) {
+        target = appliedRows.filter((r) => units.some((u) => u.name === r.Migration));
+      } else if (!options?.all) {
         const lastBatch = Math.max(...appliedRows.map((r) => r.Batch ?? 0));
         target = appliedRows.filter((r) => (r.Batch ?? 0) === lastBatch);
       }

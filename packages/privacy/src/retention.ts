@@ -17,6 +17,7 @@ import { PersonalDataRegistry } from './registry.js';
 import type { PersonalColumnSpec, PersonalModelSpec } from './registry.js';
 import { ModelRows, distinct, valueOf } from './rows.js';
 import type { Row } from './rows.js';
+import './schema.js';
 import { PersonalDataScope, assertScopePort } from './scope.js';
 import { holds } from './self-check.js';
 

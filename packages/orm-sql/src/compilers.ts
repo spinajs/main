@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable prettier/prettier */
 import { InvalidOperation, InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration, asExecutionBuild } from '@spinajs/orm';import { use } from 'typescript-mix';
+import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, OrmException, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration, asExecutionBuild } from '@spinajs/orm';import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 import { escapeStringLiteral, inlineBindings } from './literals.js';
@@ -96,7 +96,7 @@ export abstract class SqlQueryCompiler<T extends QueryBuilder> extends SelectQue
   protected tryConvertValue(v: any) {
     let val = v;
     const converters = this._container.get(ORM_DB_VALUE_CONVERTERS);
-    const converterType = v ? converters?.get(v.constructor.name) : undefined;
+    const converterType = converters?.get(v?.constructor.name);
     if (converterType) {
       const converter = this._container.resolve<ValueConverter>(converterType);
       val = converter.toDB(val, null as any, null as any, null);
@@ -261,7 +261,7 @@ export class SqlWhereCompiler implements IWhereCompiler {
     const bindings: any[] = [];
     // Deferred statements are built first, each once: a correlated EXISTS registers its correlation from such a build.
     const deferred = new Map<IQueryStatement, IQueryStatementResult>(builder.Statements.filter((s) => s instanceof LazyQueryStatement).map((s) => [s, s.build()]));
-    const built = (builder.Statements as WhereStatement[])
+    const built = builder.Statements
       .filter((s) => !s.IsAggregate)
       .map((s): IBuiltCondition => ({ boolean: s.Boolean, result: deferred.get(s) ?? s.build(), scope: s.Scope, deferred: deferred.has(s) }));
 
@@ -383,7 +383,7 @@ export class SqlHavingCompiler implements IHavingCompiler {
   public having(builder: IWhereBuilder<unknown>) {
     const bindings: any[] = [];
 
-    const aggregates = (builder.Statements as WhereStatement[]).filter((x) => x.IsAggregate).map((stmt) => ({ boolean: stmt.Boolean, result: stmt.build() }));
+    const aggregates = builder.Statements.filter((s) => s.IsAggregate).map((stmt) => ({ boolean: stmt.Boolean, result: stmt.build() }));
 
     return {
       bindings,
@@ -500,7 +500,7 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
 
   private refuseRecursiveAggregates(): void {
     const aggregate = this._builder.getColumns().some((c) => c instanceof ColumnMethodStatement);
-    const having = this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true);
+    const having = this._builder.Statements.some((s) => s.IsAggregate === true);
     if (aggregate || this._builder.GroupStatements.length > 0 || having) {
       throw new NotSupported(`aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of ${this._builder.Table}: aggregate the rows in code`);
     }
@@ -600,7 +600,7 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
 
   /** The where compiler leaves an aggregate condition for HAVING, which an update has not: it would be dropped. */
   protected refuseAggregateConditions(): void {
-    if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+    if (this._builder.Statements.some((s) => s.IsAggregate === true)) {
       throw new InvalidArgument(`update of ${this._builder.Table} cannot take an aggregate column condition: it has no HAVING`);
     }
   }
@@ -682,7 +682,7 @@ export class SqlDeleteQueryCompiler extends SqlQueryCompiler<DeleteQueryBuilder<
 
   /** The where compiler leaves an aggregate condition for HAVING, which a delete has not: it would be dropped. */
   protected refuseAggregateConditions(): void {
-    if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+    if (this._builder.Statements.some((s) => s.IsAggregate === true)) {
       throw new InvalidArgument(`delete of ${this._builder.Table} cannot take an aggregate column condition: it has no HAVING`);
     }
   }
@@ -838,6 +838,37 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
   }
 }
 
+/**
+ * Upsert of the engines with `ON CONFLICT` (PostgreSQL, SQLite). `EXCLUDED` is the row being inserted, so each
+ * conflicting row of a multi row upsert gets its own values.
+ */
+@NewInstance()
+export class SqlOnConflictQueryCompiler extends SqlOnDuplicateQueryCompiler {
+  public compile() {
+    const parent = this._builder.getParent();
+    if (this._builder.getColumn().length === 0) {
+      throw new OrmException(`no unique or primary key columns defined in table ${parent.Table}`);
+    }
+
+    const { guard, columns: updates } = this.guardedColumns();
+    const q = (c: string) => this.Quoter.quote(c);
+    const table = q(parent.TableAlias ?? parent.Table);
+
+    const assign = (c: string): string => (guard === undefined ? `${q(c)} = EXCLUDED.${q(c)}` : `${q(c)} = CASE WHEN ${table}.${q(guard)} = EXCLUDED.${q(guard)} THEN EXCLUDED.${q(c)} ELSE ${table}.${q(c)} END`);
+    const columns = updates.map((c: string | RawQuery): string => (_.isString(c) ? assign(c) : c.Query));
+    const bindings = _.flatMap(updates, (c: string | RawQuery): any[] => (_.isString(c) ? [] : c.Bindings ?? []));
+    const action = columns.length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns.join(',')}`;
+
+    const returning = this._builder.getReturning();
+    const returningExpression = returning.length === 0 ? '' : ` RETURNING ${returning[0] === '*' ? '*' : returning.map(q).join(',')}`;
+
+    return {
+      bindings,
+      expression: `ON CONFLICT (${this._builder.getColumn().map(q).join(',')}) ${action}${returningExpression}`,
+    };
+  }
+}
+
 @NewInstance()
 export class SqlIndexQueryCompiler extends IndexQueryCompiler {
   @Autoinject(IdentifierQuoter)
@@ -858,7 +889,7 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
 
     return {
       bindings: [],
-      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')})${this._nullsNotDistinct()};`,
+      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this._table()} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')})${this._nullsNotDistinct()};`,
     };
   }
 
@@ -870,9 +901,14 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
     return '';
   }
 
+  /** The table as the statement names it. */
+  protected _table(): string {
+    return this.Quoter.quote(this._builder.Table);
+  }
+
   /** MySQL and MSSQL name the table; dialects with schema-wide index names override. */
   protected _drop(): string {
-    return `DROP INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)}`;
+    return `DROP INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this._table()}`;
   }
 }
 
@@ -1694,10 +1730,19 @@ export class SqlDropEventQueryCompiler extends DropEventQueryCompiler {
   }
 }
 
-/**
- * For engines with no native scheduler. Registered explicitly by those drivers, so asking for
- * an event says what is missing instead of failing inside the container.
- */
+/** The SQL default: a clone through `CREATE TABLE ... AS SELECT` would lose the keys, constraints and defaults of the source. */
+@NewInstance()
+export class UnsupportedTableCloneCompiler extends TableCloneQueryCompiler {
+  constructor(protected builder: CloneTableQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput[] {
+    throw new MethodNotImplemented(`${this.builder.Driver.Options.Driver} has no table clone`);
+  }
+}
+
+/** The SQL default, for engines with no native scheduler. */
 @NewInstance()
 @Inject(Container)
 export class UnsupportedEventQueryCompiler extends EventQueryCompiler {

@@ -1,3 +1,4 @@
+import { isPromise } from '@spinajs/util';
 import { ResolveType } from './enums.js';
 import { IAutoinjectOptions, IContainer, IInjectDescriptor, IToInject, RegisterOptions } from './interfaces.js';
 import { ResolveException } from './exceptions.js';
@@ -5,8 +6,9 @@ import { Class } from './types.js';
 import type { TypedArray } from './array.js';
 import * as DI from './root.js';
 import { notePendingProperty, PROPERTY_TYPE_RESOLVER } from './property-type.js';
-import { getTypeName, isChainArray, isConstructor, isPromise, isTypedArray } from './helpers.js';
+import { getTypeName, isChainArray, isConstructor, isTypedArray } from './helpers.js';
 import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
+import { toMap } from './to-map.js';
 
 export { DI_DESCRIPTION_SYMBOL };
 
@@ -243,20 +245,6 @@ function listName(list: TypedArray<unknown>) {
   return `Array.${isChainArray(list) ? 'chainOf' : 'ofType'}(${getTypeName(list)})`;
 }
 
-function toMap(value: unknown, mapFunc: (x: any) => string | undefined) {
-  if (!Array.isArray(value)) {
-    return value;
-  }
-  const map = new Map<string, unknown>();
-  for (const v of value) {
-    const key = mapFunc(v);
-    if (key !== undefined) {
-      map.set(key, v);
-    }
-  }
-  return map;
-}
-
 class LazyInjectBinding {
   constructor(
     public readonly container: IContainer,
@@ -380,21 +368,6 @@ export function PerChildInstance() {
 export function NewInstance() {
   return AddDependency((descriptor: IInjectDescriptor<unknown>) => {
     descriptor.resolver = ResolveType.NewInstance;
-  });
-}
-
-/**
- * If we have multiple registered types at one base type
- * we can resolve only one by default. Per instance means, that
- * we can resolve all types registered at base type once. Limitaiton is
- * that, you should call resolve not on base type, but on target type.
- *
- * In comparison, Singleton flag means that only one instance can be resolved
- * for base class
- */
-export function PerInstance() {
-  return AddDependency((descriptor: IInjectDescriptor<unknown>) => {
-    descriptor.resolver = ResolveType.PerInstance;
   });
 }
 

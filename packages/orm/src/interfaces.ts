@@ -492,19 +492,14 @@ export interface IDriverOptions {
       Enabled?: boolean;
 
       /**
-       * Ms to wait for the lock before failing. Default 30_000. A session lock ( postgres, mysql,
-       * mssql ) that finds a crashed run's lock-table row unrefreshed waits for it up to 10.5 s past
-       * this, so a shorter value still takes that row over. Against a live holder that still refreshes
-       * its row it fails at that holder's next refresh, up to 5 s past this.
+       * Ms to wait for the lock before failing. Default 30_000.
        */
       Timeout?: number;
 
       /**
        * Ms after which a lock-table row counts as stale and is stolen. Default 600_000. The holder
-       * refreshes its row every StaleAfter / 3, so only a dead holder goes stale. A row written under
-       * a session lock is taken over by the next holder of that lock once it goes 10 s unrefreshed,
-       * whatever its age. A session lock also takes its intervals from this: it refreshes its row
-       * every min(StaleAfter / 3, 5 s) and queries its session every min(StaleAfter / 3, 30 s).
+       * refreshes its row every StaleAfter / 3, so only a dead holder goes stale. A session lock
+       * ( postgres, mysql, mssql ) writes no row; it queries its session every min(StaleAfter / 3, 30 s).
        */
       StaleAfter?: number;
 
@@ -1035,8 +1030,7 @@ export interface IModelBase {
 
   /**
    *
-   * Shorthand for inserting model when no primary key exists, or update
-   * its value in db if primary key is set
+   * Updates the row with this model's key; inserts a new model without a key or without a row.
    */
   insertOrUpdate(): Promise<IUpdateResult>;
 
@@ -2443,23 +2437,4 @@ export interface SqlFragment<R = unknown> {
   readonly sql: string;
   readonly bindings: readonly unknown[];
   readonly __row?: R;
-}
-
-/** Options of `deleteChunked`. */
-export interface DeleteChunkedOptions {
-  /** Extra condition every delete also checks. */
-  readonly where?: WhereFunction<unknown>;
-  /** Values per statement; default `IN_CHUNK`, or fewer when the driver binds fewer. */
-  readonly size?: number;
-}
-
-/** Options of `purgeBatch`. */
-export interface PurgeBatchOptions {
-  readonly table: string;
-  /** A unique column: the batch is selected by it, ordered by it, and deleted by it. */
-  readonly key: string;
-  /** The rows to purge; checked again by the delete, so a row that stopped matching in between stays. */
-  readonly where: WhereFunction<unknown>;
-  /** Default 500. */
-  readonly limit?: number;
 }

@@ -31,7 +31,7 @@ describe('configuration branch helpers', () => {
 
   // CB-D12: a branch file has the shape of a shared file, where a key with a dot is a key, never a path.
   it('keeps an object that holds a key with a dot as one value, and refuses such a key at the root of a branch', () => {
-    const flat = flattenBranch({ limits: { __file__: ['x.json'], hosts: { 'acme.test': 5 }, exports: 7 }, mime: { '.png': 'image/png' } });
+    const flat = flattenBranch({ limits: { hosts: { 'acme.test': 5 }, exports: 7 }, mime: { '.png': 'image/png' } });
 
     expect([...flat]).to.deep.equal([
       ['limits.hosts', { 'acme.test': 5 }],
@@ -66,14 +66,14 @@ describe('configuration branch helpers', () => {
     expect([...valuesUnder(values, 'mail')]).to.deep.equal([['mail.from', 'a@b.test'], ['mail', {}]]);
   });
 
-  it('skips the __file__ tag and reads a ConfigVar once', () => {
+  it('reads a ConfigVar once', () => {
     let reads = 0;
     const secret = new ConfigVar(() => {
       reads += 1;
       return 's3cret';
     });
 
-    const flat = flattenBranch({ __file__: ['x.json'], mail: { __file__: ['x.json'], password: secret } });
+    const flat = flattenBranch({ mail: { password: secret } });
 
     expect([...flat]).to.deep.equal([['mail.password', 's3cret']]);
     expect(reads).to.equal(1);

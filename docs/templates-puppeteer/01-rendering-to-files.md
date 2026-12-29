@@ -71,7 +71,7 @@ The asset server serves the template's own directory. A model key with the same 
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `<key>.static.portRange` | `number[]` | `[]` | `[min, max]`, integers `0`..`65535`; `[]` for an OS-assigned port | Ports the asset server picks from at random; the last two elements are read |
+| `<key>.static.portRange` | `number[]` | `[]` | `[min, max]`, integers `0`..`65535`; `[]` for an OS-assigned port | Ports the asset server picks from at random |
 | `<key>.args` | `LaunchOptions` (puppeteer) | `{ headless: true }` | Any puppeteer launch options | Passed to `puppeteer.launch()` |
 | `<key>.executablePath` | `string` | none | Path to Chrome or Chromium | Overrides `args.executablePath` |
 | `<key>.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
@@ -80,7 +80,7 @@ The asset server serves the template's own directory. A model key with the same 
 | `<key>.blockedAddresses` | `string[]` | `[]` | IP addresses and CIDR subnets, v4 and v6; no host names | Addresses a page may not load from; see [Block chosen addresses](06-untrusted-content.md#block-chosen-addresses). `[]` checks nothing |
 | `<key>.debug.close` | `boolean` | `true` | `false` keeps it open | `false` keeps the page and its asset server open and disarms all timeouts |
 
-This package ships no config file: `@spinajs/templates-pdf` and `@spinajs/templates-image` ship the values of their keys.
+This package ships no config file: the schemas of `@spinajs/templates-pdf` and `@spinajs/templates-image` hold the defaults of their keys.
 
 ```ts title="config/templates.ts"
 export default {
@@ -123,7 +123,7 @@ export default {
 - With `debug.close: false` the page and its asset server stay open after the render, so the page can be reloaded. The server is never closed and the page only by `dispose()`; use it only while debugging. Combine it with `args.headless: false` to see the window.
 - Concurrent renders on one renderer share one Chromium. Each render gets its own page and its own asset server on its own port.
 - The browser stays alive between renders. A one-shot script must call `dispose()` on the renderer, or `DI.dispose()`, or the process does not exit.
-- An array in your app config replaces the package default, also `static.portRange` and `args.args` (see [Arrays](../configuration/01-configuration-service.md#arrays)). Package configs concatenate among themselves, so ranges set by two packages make the list longer; the asset server reads the **last** two elements.
+- An array in your app config replaces the package default, also `static.portRange` and `args.args` (see [Arrays](../configuration/01-configuration-service.md#arrays)).
 
 ## Best practices
 
