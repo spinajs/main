@@ -25,11 +25,11 @@ import {
   TimeSpan,
   _between,
   _check_arg,
+  _contains,
   _convert,
   _default,
   _is_array_of,
   _is_string,
-  _one_of,
   _reg_match,
   _to_lower,
   _trim,
@@ -50,7 +50,7 @@ interface Settings {
 }
 
 const port = _check_arg(_between(1, 65535));
-const logLevel = _check_arg(_default('info'), _is_string(), _trim(), _to_lower(), _one_of(['debug', 'info', 'warn', 'error']));
+const logLevel = _check_arg(_default('info'), _is_string(), _trim(), _to_lower(), _contains(['debug', 'info', 'warn', 'error']));
 const duration = _check_arg(
   _default('00:00:30'),
   _convert((v: string) => TimeSpan.parse(v)!),
@@ -133,7 +133,6 @@ The full list of checks and their error codes is in [Argument validation](../01-
   // { value: { email: 'ann@example.com' }, errors: { name: 'LENGTH_TOO_SHORT' } }
   ```
 
-- **Narrow a type inside a function.** `assertNonNil`, `assertString` and the other `asserts` guards check one value and narrow its type for the compiler; see [Assertions](../03-assertions.md).
 - **Your own check.** A check is any `(value, name) => any` function that returns the value or throws `InvalidArgument`; see [Custom argument checks](../02-custom-argument-checks.md).
 
 ## Pitfalls

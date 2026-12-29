@@ -38,7 +38,6 @@ sequenceDiagram
 | `TruncateTableQueryCompiler` | `SqliteTruncateTableQueryCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `TableExistsCompiler` | `SqliteTableExistsCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `SchemaExistsCompiler`, `TablesInCompiler` | `SqliteSchemaExistsCompiler`, `SqliteTablesInCompiler` | yes, both | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
-| `TableCloneQueryCompiler` | `SqliteTableCloneQueryCompiler` (throws `MethodNotImplemented`: no `CREATE TABLE ... LIKE`) | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `TableKeyOperations` | `SqliteTableKeyOperations` | yes | [Schema and DDL](04-schema-and-ddl.md#drop-a-unique-key) |
 | `CatalogReader` | `SqliteCatalogReader` | yes | [Connection](01-connection.md#table-reflection) |
 | `Transactions` | `SqliteTransactions` | yes | [Transactions](03-transactions.md) |
@@ -51,12 +50,10 @@ sequenceDiagram
 | `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` (`@spinajs/orm-sql`) | | [Schema and DDL](04-schema-and-ddl.md) |
 | `IndexQueryCompiler` | `SqliteIndexQueryCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `SqlExpressions` | `SqliteSqlExpressions` | yes | [Query dialect](06-query-dialect.md#sql-fragments) |
-| `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (`@spinajs/orm-sql`, throw) | | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `InsertQueryCompiler` | `SqliteInsertQueryCompiler` | yes | [Inserts and upserts](05-inserts-and-upserts.md) |
-| `OnDuplicateQueryCompiler` | `SqliteOnDuplicateQueryCompiler` | yes | [Inserts and upserts](05-inserts-and-upserts.md) |
+| `OnDuplicateQueryCompiler` | `SqlOnConflictQueryCompiler` (`@spinajs/orm-sql`) | | [Inserts and upserts](05-inserts-and-upserts.md) |
 | `ServerResponseMapper` | `SqliteServerResponseMapper` | yes | [Inserts and upserts](05-inserts-and-upserts.md) |
 | `ModelToSqlConverter` | `SqliteModelToSqlConverter` | yes | [Inserts and upserts](05-inserts-and-upserts.md#model-serialization) |
-| `OrderByQueryCompiler` | `SqliteOrderByCompiler` | yes | [Query dialect](06-query-dialect.md) |
 | `JoinStatement` | `SqlLiteJoinStatement` | yes | [Query dialect](06-query-dialect.md) |
 | `InSetStatement` | `SqliteInSetStatement` | yes | [Query dialect](06-query-dialect.md) |
 | `InStatement` | `SqliteInStatement` (long lists through `json_each`) | yes | [Query dialect](06-query-dialect.md) |
@@ -170,7 +167,7 @@ export async function boot() {
 - Registrations go to the subclass's child container, so they affect only connections that use the subclass.
 - `SqlJoinStatement.build()` refuses to join models whose drivers have different class names (`Cannot join models with different drivers`). Models on a subclass connection cannot be joined with models on a stock `orm-driver-sqlite` connection.
 - The replacement keeps the constructor signature of the class it replaces; builders pass fixed constructor arguments (see each page's services table).
-- A statement subclass must override `clone()`, or a cloned query turns it back into the parent class. Subclasses of `SqlJoinStatement`, `SqlInStatement`, `SqlStartsWithStatement` and `SqlWhereStatement` need no override when they keep the parent's constructor arguments: their `clone()` constructs `this.constructor`.
+- A statement subclass needs no `clone()`: a cloned query keeps the class and every field of its statements.
 - `@Injectable(...)` also registers the class under itself, so `DI.resolve(MySubclass)` works in tests.
 
 ## Best practices

@@ -5,7 +5,7 @@
 ## How it works
 
 1. `@spinajs/configuration` loads the package config file `lib/config/pdf.js` and merges it with your app's config. At boot the schema `PDF_TEMPLATES_CONFIGURATION_SCHEMA`, registered when the package is imported, checks `templates.pdf` and fills every key you leave out with the default below; a value outside the allowed ones fails the boot with `InvalidConfiguration`.
-2. `PdfRenderer.Options` is injected with `@Config('templates.pdf')` when the renderer is built.
+2. `PdfRenderer.Options` is a `@Config('templates.pdf')` getter: every read returns the current value of the section.
 3. The values are read lazily, per render:
    - `BrowserPool.acquire()` launches Chromium with `args`, overridden by `executablePath`, on the first render of each renderer instance.
    - `LocalAssetServer.serve()` reads `static.portRange` on every render.
@@ -49,7 +49,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Renderer options | Config key `templates.pdf`, injected into `PdfRenderer.Options` with `@Config` | The package config file | Any config source of `@spinajs/configuration` | Set the keys in your config; a subclass can bind `Options` to another key with its own `@Config(...)` |
+| Renderer options | Config key `templates.pdf`, injected into `PdfRenderer.Options` with `@Config` | The schema defaults | Any config source of `@spinajs/configuration` | Set the keys in your config; a subclass can bind `Options` to another key with its own `@Config(...)` |
 | Pooled browser | `BrowserPool` (from `@spinajs/templates-puppeteer`), one per renderer instance, built lazily; not in DI | `puppeteer.launch(args + executablePath)` | none | Change launch options in config; override `armRenderWatchdog()` / `configurePageTimeouts()` for timing; see [Extending the renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override) |
 | Asset server | `LocalAssetServer`, one per renderer instance, built lazily; not in DI | Express static on `127.0.0.1` | none | Configure `static.portRange` |
 
@@ -59,7 +59,7 @@ A subclass declares its own `Options` property, so one app can run two PDF setup
 
 ```ts sample
 import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { DI, PerInstanceCheck } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/templates-puppeteer';
 
@@ -67,7 +67,6 @@ import { IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/tem
 // the schema fills the keys the section leaves out, as it does for templates.pdf
 registerConfigurationSchemaAtImport(puppeteerRendererSchema('templates.pdfReports', { options: { type: 'object', default: {} } }));
 
-@PerInstanceCheck()
 export class ReportPdfRenderer extends PdfRenderer {
   @Config('templates.pdfReports')
   protected Options: IPuppeteerRendererOptions;

@@ -351,7 +351,6 @@ export const manifestSchema: Record<string, any> = {
         "singleton",
         "new-instance",
         "per-child",
-        "per-instance",
         "per-instance-check"
       ]
     },

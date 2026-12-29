@@ -2,7 +2,7 @@ import { EOL } from "os";
 import { posix } from "path";
 import { Configuration, format } from "@spinajs/configuration";
 import { InvalidOption } from "@spinajs/exceptions";
-import { DI, IInstanceCheck, Injectable, PerInstanceCheck } from "@spinajs/di";
+import { DI, Injectable, PerInstanceCheck } from "@spinajs/di";
 import { fs, getFs } from "@spinajs/fs";
 import { IFileTargetOptions, Logger, Log, ILogEntry, LogTarget, BatchQueue } from "@spinajs/log-common";
 
@@ -24,7 +24,7 @@ import { FileTargetDefaults, ILogArchiveContext, ResolvedFileTargetOptions } fro
  */
 @PerInstanceCheck()
 @Injectable("FileTarget")
-export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstanceCheck {
+export class FileTarget extends LogTarget<IFileTargetOptions> {
   @Logger("LogFileTarget")
   protected Log: Log;
 
@@ -73,10 +73,6 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
   protected Disposed = false;
 
   protected FileOptions: ResolvedFileTargetOptions;
-
-  __checkInstance__(creationOptions: IFileTargetOptions[]): boolean {
-    return this.Options.name === creationOptions[0].name;
-  }
 
   public resolve(): void {
     const config = DI.get(Configuration);

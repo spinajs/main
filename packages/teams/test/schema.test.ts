@@ -3,7 +3,6 @@ import 'mocha';
 
 import { bootConfiguration, violationPaths } from '@spinajs/authz-testing';
 
-import teamsConfig from '../src/config/teams.js';
 import { TEAMS_CONFIGURATION_SCHEMA, TEAMS_DEFAULTS } from '../src/index.js';
 
 const expect = chai.expect;
@@ -22,10 +21,14 @@ describe('teams configuration schema', () => {
     expect(TEAMS_DEFAULTS).to.deep.equal({ subTeamsInParent: true, graceDays: 30, defaultTtlHours: 168, subject: 'You are invited to join a team' });
   });
 
-  it('ships a config file equal to the schema defaults', async () => {
+  it('gives an app that sets nothing the defaults', async () => {
     const { child, configuration } = await bootConfiguration({}, [TEAMS_CONFIGURATION_SCHEMA]);
     try {
-      expect(configuration.get('teams')).to.deep.equal(teamsConfig.teams);
+      expect(configuration.get('teams')).to.deep.equal({
+        membership: { subTeamsInParent: true },
+        deletion: { graceDays: 30 },
+        invitations: { defaultTtlHours: 168, subject: 'You are invited to join a team' },
+      });
     } finally {
       await child.dispose();
     }

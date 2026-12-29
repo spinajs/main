@@ -1,7 +1,7 @@
 import { CliCommand, Command, Argument, Option } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
 import { Config } from '@spinajs/configuration';
-import { _hash } from '../fp.js';
+import { hash } from '../helpers.js';
 import { fsService } from '../index.js';
 
 interface HashOptions {
@@ -20,13 +20,8 @@ export class FsHashCommand extends CliCommand {
   protected DefaultAlgorithm: string;
 
   public async execute(fsName: string, path: string, options: HashOptions): Promise<void> {
-    try {
-      const hash = await _hash(path, options.algo, fsName);
-      const algo = options.algo || this.DefaultAlgorithm;
-      this.Log.info(`${algo}(${path}) = ${hash}`);
-    } catch (err) {
-      this.Log.error({ error: err, path, fsName }, 'Cannot hash ${path} on ${fsName}');
-      process.exitCode = 1;
-    }
+    const digest = await hash(path, options.algo, fsName);
+    const algo = options.algo || this.DefaultAlgorithm;
+    this.Log.info(`${algo}(${path}) = ${digest}`);
   }
 }

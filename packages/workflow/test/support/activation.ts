@@ -1,8 +1,20 @@
 import { DI } from '@spinajs/di';
 import { Clock, DbClock, FaultInjector, RowLease } from '@spinajs/durable';
 import type { Log } from '@spinajs/log-common';
-import packageConfig from '../../src/config/workflow.js';
-import { ActivationContext, InstanceStore, Journal, resolveWorkflowConfig, workflowDriver, WorkflowDefinition, WorkflowInstanceModel, type ActivationInit, type RegisteredWorkflow } from '../../src/index.js';
+import { ActivationContext, InstanceStore, Journal, resolveWorkflowConfig, workflowDriver, WorkflowDefinition, WorkflowInstanceModel, type ActivationInit, type RegisteredWorkflow, type WorkflowSection } from '../../src/index.js';
+
+/** The `workflow` section of an app that configures nothing. */
+export const WORKFLOW_DEFAULTS: WorkflowSection = {
+  enabled: true,
+  tick: 1000,
+  concurrency: 10,
+  leaseTtl: 60_000,
+  shutdownGrace: 30_000,
+  maxStepResultBytes: 262_144,
+  compensateOnCancel: false,
+  retry: { attempts: 3, backoff: 'exponential', delay: '1s', maxDelay: '5m' },
+  outbox: 'when-used',
+};
 
 const noop = (): void => undefined;
 export const quietLog: Log = { child: () => quietLog, trace: noop, debug: noop, info: noop, warn: noop, error: noop, success: noop } as unknown as Log;
@@ -40,7 +52,7 @@ export async function activation(instanceId: string, over: Partial<ActivationIni
     epoch: claim.epoch,
     clock,
     faults: await DI.resolve(FaultInjector),
-    config: resolveWorkflowConfig(packageConfig.workflow),
+    config: resolveWorkflowConfig(WORKFLOW_DEFAULTS),
     signal: abort.signal,
     log: quietLog,
     onLeaseLost: () => abort.abort('lease-lost'),

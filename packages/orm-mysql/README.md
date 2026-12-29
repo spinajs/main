@@ -7,7 +7,7 @@ which tunnels the connection over SSH.
 ## Install
 
 ```bash
-npm install @spinajs/orm @spinajs/orm-mysql
+npm install @spinajs/orm @spinajs/orm-mysql @spinajs/log
 ```
 
 ## Usage
@@ -16,6 +16,7 @@ npm install @spinajs/orm @spinajs/orm-mysql
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
+import '@spinajs/log'; // Orm needs a registered logger to boot
 
 DI.register(MySqlOrmDriver).as('orm-driver-mysql');
 // fails on pending migrations: run `npx spinajs migrate-up` first

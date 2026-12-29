@@ -97,7 +97,7 @@ A checksum mismatch alone does not set exit code `1`.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateStatusCommand` | Class token `MigrateStatusCommand`, singleton; also under `'__cli_command__'`. Resolved lazily by `Cli` when `migrate-status` runs | `MigrateStatusCommand` | none shipped | `DI.register(MySub).as(MigrateStatusCommand)`; override `state(entry)` for the STATE column, `printTable(entries, pending)` for the whole table, `toJson(entry)` for the `--json` entries, `explainFailed(failed)` and `explainInterrupted(interrupted)` for the guidance printed below the table. See [Customizing commands](08-customizing-commands.md) |
+| `MigrateStatusCommand` | Class token `MigrateStatusCommand`, singleton. Resolved lazily by `Cli` when `migrate-status` runs | `MigrateStatusCommand` | none shipped | `DI.register(MySub).as(MigrateStatusCommand)`; override `state(entry)` for the STATE column, `printTable(entries, pending)` for the whole table, `toJson(entry)` for the `--json` entries, `explainFailed(failed)` and `explainInterrupted(interrupted)` for the guidance printed below the table. See [Customizing commands](08-customizing-commands.md) |
 
 ### `MigrateStatusCommand`: point operators at your runbook
 
@@ -133,6 +133,7 @@ The table is printed by the protected `printTable()` and each `--json` entry is 
 - **Migrations for another environment are not listed.** The ORM drops them at discovery; see [Migrations: environments](../orm/10-migrations.md#environments).
 - **Migrations on unconfigured connections are not listed.** `migrate-up --name` reports those separately.
 - **`INTERRUPTED` is the opposite warning to `FAILED`.** It blocks nothing, and the next `migrate-up` re-runs the migration from the top. Under the default `Transaction.Mode: None`, non-idempotent data changes get applied twice.
+- **An `INTERRUPTED` migration can still be running.** On postgres, mysql and mssql the lock ends with its connection. When that connection breaks during a long migration, this command says `INTERRUPTED` while the first run still works, and a `migrate-up` then starts that same migration again from the top. Look for the first process before you start another run.
 - **With `Migration.Lock.Enabled: false`, every open row reads as interrupted**, including one a live run holds.
 - **A string `startedAt` is printed as is.** A dialect that returns timestamps as strings does not break the interrupted report.
 

@@ -21,7 +21,6 @@ describe('workflow configuration through the registered schema', function () {
     await DI.restore(clean);
   });
 
-  /** Boots as an application does, so that `WorkflowBootstrapper` has registered the schema when the configuration loads. */
   const configured = async (retry: Record<string, unknown>): Promise<WorkflowSection> => {
     await bootTestEnv({ bootstrap: true, workflow: { retry } });
     return (await DI.resolve(Configuration)).get<WorkflowSection>('workflow');

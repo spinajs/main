@@ -1,7 +1,7 @@
 import { OptionsSchema } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, FsTarget, FsTargetSpec, IFileInfo } from '@spinajs/fs';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, FsTarget, FsTargetSpec, IFileInfo, withLocalCopies } from '@spinajs/fs';
 import { Client, FileInfo, FTPError } from 'basic-ftp';
 import path from 'path';
 import { errorMessage, InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
@@ -204,13 +204,7 @@ export class fsFTP extends fs {
    * read all content of file
    */
   protected async doRead(path: string, encoding?: BufferEncoding): Promise<string | Buffer> {
-    const tmpName = await this.download(path);
-
-    try {
-      return await this.TempFs.read(tmpName, encoding);
-    } finally {
-      await this.TempFs.rm(tmpName);
-    }
+    return withLocalCopies(this, this.TempFs, [path], ([local]) => this.TempFs.read(local, encoding));
   }
 
   /**
@@ -287,8 +281,8 @@ export class fsFTP extends fs {
    * @param path - path to check
    */
   protected async doExists(p: string): Promise<boolean> {
-    const result = await this.stat(p);
-    return result?.IsFile ?? false;
+    const entry = await this._atRoot(() => this._findEntry(p));
+    return entry?.isFile ?? false;
   }
 
   protected async doDirExists(p: string): Promise<boolean> {
@@ -305,21 +299,9 @@ export class fsFTP extends fs {
    * @param dstFs - destination file system ( optional )
    */
   protected async doCopy(path: string, dest: string, dstFs?: fs): Promise<void> {
-    await this.refuseSameFile(path, dest, dstFs ?? this);
-    let tmpFile = '';
-
-    try {
-      tmpFile = await this.download(path);
-      if (dstFs) {
-        await dstFs.upload(tmpFile, dest);
-      } else {
-        await this.upload(tmpFile, dest);
-      }
-    } finally {
-      if (tmpFile) {
-        await this.TempFs.rm(tmpFile);
-      }
-    }
+    const target = dstFs ?? this;
+    await this.refuseSameFile(path, dest, target);
+    await withLocalCopies(this, this.TempFs, [path], ([local]) => target.upload(local, dest));
   }
 
   /**
@@ -328,16 +310,10 @@ export class fsFTP extends fs {
   protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
     if (dstFs) {
       await this.refuseSameFile(oldPath, newPath, dstFs);
-      let tmpFile = '';
-      try {
-        tmpFile = await this.download(oldPath);
-        await dstFs.upload(tmpFile, newPath);
+      await withLocalCopies(this, this.TempFs, [oldPath], async ([local]) => {
+        await dstFs.upload(local, newPath);
         await this.rm(oldPath);
-      } finally {
-        if (tmpFile) {
-          await this.TempFs.rm(tmpFile);
-        }
-      }
+      });
     } else {
       // rename also can move file betwen directories
       await this.rename(oldPath, newPath);
@@ -370,17 +346,10 @@ export class fsFTP extends fs {
       return false;
     }
     // One after the other: a wrapper around this provider shares its connection.
-    const source = await this.stat(path);
-    const target = await dstFs.stat(dest);
+    const source = await this._atRoot(() => this._findEntry(path));
+    const { Size, AdditionalData: target } = await dstFs.stat(dest);
     // basic-ftp fills modifiedAt only from MLSD; rawModifiedAt is always set (to the minute under LIST)
-    const raw = (s: IStat) => (s.AdditionalData instanceof FileInfo ? s.AdditionalData.rawModifiedAt : undefined);
-    // doStat() answers null for a missing path
-    return (
-      source?.IsFile === true &&
-      source.Size === target.Size &&
-      source.ModifiedTime?.toISO() === target.ModifiedTime?.toISO() &&
-      raw(source) === raw(target)
-    );
+    return source?.isFile === true && target instanceof FileInfo && source.size === Size && source.rawModifiedAt === target.rawModifiedAt;
   }
 
   /**
@@ -425,8 +394,8 @@ export class fsFTP extends fs {
       return true;
     }
 
-    const stat = await this.stat(dir);
-    return stat?.IsDirectory ?? false;
+    const entry = await this._atRoot(() => this._findEntry(dir));
+    return entry?.isDirectory ?? false;
   }
 
   /** The entry of `file` in the listing of its folder, undefined when there is no such entry or folder. */
@@ -450,19 +419,19 @@ export class fsFTP extends fs {
    */
   protected async doStat(file: string): Promise<IStat> {
     const found = await this._atRoot(() => this._findEntry(file));
-    if (found) {
-      return {
-        IsDirectory: found.isDirectory,
-        IsFile: found.isFile,
-        Size: found.size,
-        AccessTime: undefined,
-        ModifiedTime: DateTime.fromJSDate(found.modifiedAt!),
-        CreationTime: undefined,
-        AdditionalData: found,
-      };
+    if (!found) {
+      throw new IOFail(`Cannot stat ${file}, its folder on ftp server ${this.Options.host} lists no such entry`);
     }
 
-    return null as any;
+    return {
+      IsDirectory: found.isDirectory,
+      IsFile: found.isFile,
+      Size: found.size,
+      AccessTime: undefined,
+      ModifiedTime: DateTime.fromJSDate(found.modifiedAt!),
+      CreationTime: undefined,
+      AdditionalData: found,
+    };
   }
 
   public tmppath(): string {
@@ -488,17 +457,7 @@ export class fsFTP extends fs {
    * extracting directly onto the ftp server is not supported.
    */
   protected async doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
-    const local = await this.download(srcPath);
-
-    try {
-      return await this.TempFs.unzip(local, destPath, dstFs);
-    } finally {
-      try {
-        await this.TempFs.rm(local);
-      } catch {
-        /* best effort cleanup */
-      }
-    }
+    return withLocalCopies(this, this.TempFs, [srcPath], ([local]) => this.TempFs.unzip(local, destPath, dstFs));
   }
 
   /**
@@ -507,27 +466,16 @@ export class fsFTP extends fs {
    * remote paths.
    */
   protected async doZip(sources: string | (string | string[])[], dstFs: fs, dstFile: string): Promise<IZipResult> {
-    const paths = Array.isArray(sources) ? sources : [sources];
-    const downloaded: [string, string][] = [];
+    const entries = (Array.isArray(sources) ? sources : [sources]).map((s) => (Array.isArray(s) ? s : [s, s]));
+    const paths = entries.map(([path]) => path);
 
-    try {
-      for (const entry of paths) {
-        const remote = Array.isArray(entry) ? entry[0] : entry;
-        const entryName = Array.isArray(entry) ? entry[1] : entry;
-        const local = await this.download(remote);
-        downloaded.push([local, entryName]);
-      }
-
-      return await this.TempFs.zip(downloaded, dstFs, dstFile);
-    } finally {
-      for (const [local] of downloaded) {
-        try {
-          await this.TempFs.rm(local);
-        } catch {
-          /* best effort cleanup */
-        }
-      }
-    }
+    return withLocalCopies(this, this.TempFs, paths, (locals) =>
+      this.TempFs.zip(
+        locals.map((local, i) => [local, entries[i][1]]),
+        dstFs,
+        dstFile,
+      ),
+    );
   }
 
   protected zipDestination(): fs {
@@ -539,23 +487,11 @@ export class fsFTP extends fs {
   }
 
   protected async doHash(p: string, algo?: string): Promise<string> {
-    const local = await this.download(p);
-
-    try {
-      return await DI.resolve<FileHasher>(FileHasher, [algo]).hash(local);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+    return withLocalCopies(this, this.TempFs, [p], ([local]) => DI.resolve<FileHasher>(FileHasher, [algo]).hash(local));
   }
 
   protected async doMetadata(p: string): Promise<IFileInfo> {
-    const local = await this.download(p);
-
-    try {
-      return await this.FileInfo.getInfo(local);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+    return withLocalCopies(this, this.TempFs, [p], ([local]) => this.FileInfo.getInfo(local));
   }
 
   public resolvePath(_path: string): string {

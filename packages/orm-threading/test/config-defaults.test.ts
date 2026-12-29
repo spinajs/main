@@ -3,8 +3,9 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import '@spinajs/log';
 import { expect } from 'chai';
-import shipped from '../src/config/orm-threading.js';
-import { OrmThreadingConfigBootstrapper, THREADING_MUTEX_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { THREADING_MUTEX_CONFIGURATION_SCHEMA } from '../src/index.js';
+
+const DEFAULTS = { holder: '', checkInterval: 500, ttl: 0 };
 
 class SchemaConf extends FrameworkConfiguration {
   protected loadSources(): void {
@@ -21,15 +22,14 @@ describe('threading.mutex configuration', () => {
     child.register(SchemaConf).as(Configuration);
   });
 
-  it('registers the schema again from its Bootstrapper after DI.clearCache()', () => {
+  it('registers the schema at import, and DI.clearCache() keeps it', () => {
     DI.clearCache();
-    new OrmThreadingConfigBootstrapper().bootstrap();
     expect(DI.get(Array.ofType('__configurationSchema__'))).to.include(THREADING_MUTEX_CONFIGURATION_SCHEMA);
   });
 
-  it('fills the values the package config ships from the schema', async () => {
+  it('takes its defaults from the schema', async () => {
     const config = await child.resolve(Configuration);
-    expect(config.get('threading.mutex')).to.deep.equal(shipped.threading.mutex);
+    expect(config.get('threading.mutex')).to.deep.equal(DEFAULTS);
   });
 
   it('refuses a check interval of 0 ms, a negative ttl and a holder that is not a string of at most 32 characters', async () => {
@@ -38,6 +38,6 @@ describe('threading.mutex configuration', () => {
     expect(() => config.set('threading.mutex.ttl', -1)).to.throw(InvalidConfiguration, 'threading.mutex.ttl');
     expect(() => config.set('threading.mutex.holder', {})).to.throw(InvalidConfiguration, 'threading.mutex.holder');
     expect(() => config.set('threading.mutex.holder', 'h'.repeat(33))).to.throw(InvalidConfiguration, 'threading.mutex.holder');
-    expect(config.get('threading.mutex')).to.deep.equal(shipped.threading.mutex);
+    expect(config.get('threading.mutex')).to.deep.equal(DEFAULTS);
   });
 });

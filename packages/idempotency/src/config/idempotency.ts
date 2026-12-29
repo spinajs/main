@@ -5,12 +5,6 @@ const idempotency = {
       idempotency: 'default',
     },
   },
-  idempotency: {
-    store: 'OrmIdempotencyStore',
-    lease: '30s',
-    sweepBatch: 500,
-    sweepEvery: '5m',
-  },
 };
 
 export default idempotency;

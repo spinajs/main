@@ -6,7 +6,6 @@ import type { IController, IControllerDescriptor, IRateLimitOptions, IRoute, Res
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { DataValidator } from '@spinajs/validation';
 
-import shipped from '../src/config/teams-http.js';
 import { InvitationsController, TEAMS_HTTP_RATE_LIMITS, TEAMS_HTTP_RATE_LIMIT_SCHEMA, TeamInvitationsController, TeamsController } from '../src/index.js';
 
 const SCHEMAS = [TEAMS_HTTP_RATE_LIMIT_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
@@ -124,11 +123,6 @@ describe('teams-http: the limits of team creation and invitations', function () 
   it('the schema fills teams.http.rateLimit with the shipped defaults', async () => {
     const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
     expect((await container.resolve(Configuration)).get('teams.http.rateLimit')).to.deep.eq(DEFAULTS);
-  });
-
-  it('the package config ships the schema defaults', async () => {
-    const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    expect(shipped.teams.http.rateLimit).to.deep.eq((await container.resolve(Configuration)).get('teams.http.rateLimit'));
   });
 
   it('the schema refuses a value it cannot enforce and a name it does not know', async () => {

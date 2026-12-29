@@ -29,6 +29,31 @@ export const TEST_PORT = 34871;
 
 export const TEST_TOKEN = 'test-token-123';
 
+/** The `telemetry.auth` section of an app that configures nothing. */
+export const TELEMETRY_AUTH = {
+  token: '',
+  skipInDevelopment: false,
+  domain: 'root',
+  policies: {
+    metrics: 'AccessPolicy',
+    stats: 'AccessPolicy',
+    timeline: 'AccessPolicy',
+    routes: 'AccessPolicy',
+    perf: 'AccessPolicy',
+    health: 'PublicPolicy',
+    ready: 'PublicPolicy',
+    probeDetail: 'AccessPolicy',
+  },
+  permissions: {
+    metrics: 'telemetry:read',
+    stats: 'telemetry:read',
+    timeline: 'telemetry:read',
+    routes: 'telemetry:read',
+    perf: 'telemetry:read',
+    probeDetail: 'telemetry:read',
+  },
+};
+
 /**
  * Boots the telemetry controllers from `src` ( not the compiled `lib` ). The
  * checks are active: `telemetry.auth.skipInDevelopment` is false.
@@ -107,7 +132,7 @@ export function testConfig(): Record<string, any> {
     },
     telemetry: {
       auth: {
-        ...structuredClone(fragment.telemetry.auth),
+        ...structuredClone(TELEMETRY_AUTH),
         token: TEST_TOKEN,
       },
       collectDefaultMetrics: false,

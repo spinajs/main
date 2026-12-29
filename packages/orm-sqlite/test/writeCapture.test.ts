@@ -315,6 +315,18 @@ describe('write capture on sqlite', function () {
     expect(recorder.writes[0].rows).to.deep.eq([{ id: '1', before: { Id: 1, Name: 'red' }, after: undefined }]);
   });
 
+  it('refuses a delete and an update without a where(), and changes no row', async () => {
+    await UowTag.insert({ Name: 'red' });
+    await UowTag.insert({ Name: 'blue' });
+    recorder.writes = [];
+
+    await expect(createQuery(UowTag, DeleteQueryBuilder).query).to.be.rejectedWith(InvalidArgument, 'delete of uow_tag has no where clause');
+    await expect(UowTag.update({ Name: 'green' })).to.be.rejectedWith(InvalidArgument, 'update of uow_tag has no where clause');
+
+    expect((await rows<{ Name: string }>('uow_tag')).map((r) => r.Name)).to.deep.eq(['red', 'blue']);
+    expect(recorder.writes).to.deep.eq([]);
+  });
+
   it('reads once before and once after for two observers', async () => {
     DI.register(Everything).as(WriteObserver);
     try {

@@ -4,7 +4,6 @@ export type BinaryInput = string | Uint8Array;
 export const toBytes = (data: BinaryInput): Buffer => (typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data.buffer, data.byteOffset, data.byteLength));
 
 const B64URL = /^[A-Za-z0-9_-]*$/;
-const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const B32 = /^[A-Z2-7]*$/;
 const B32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 // A final base32 group of 1, 3 or 6 characters cannot come from whole bytes.
@@ -25,15 +24,6 @@ export function decodeB64url(text: unknown): Buffer | null {
   }
   const bytes = Buffer.from(text, 'base64url');
   return bytes.toString('base64url') === text ? bytes : null;
-}
-
-/** Strict standard base64 (RFC 4648 §4): padded, canonical (no stray bits), one text form per value; null otherwise. */
-export function decodeBase64Strict(text: unknown): Buffer | null {
-  if (typeof text !== 'string' || !B64.test(text) || text.length % 4 !== 0) {
-    return null;
-  }
-  const bytes = Buffer.from(text, 'base64');
-  return bytes.toString('base64') === text ? bytes : null;
 }
 
 /** RFC 4648 §6 base32, upper case; unpadded unless `pad` is set. */

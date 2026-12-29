@@ -12,7 +12,7 @@ The policy comes from `queue.routing` and from the connection, through `resolveD
 | --- | --- | --- |
 | 1 | the error has `crash: true` | throws `InvalidArgument`: a crash is never decided |
 | 2 | `isRedeliverLater(error)` | the queue's own (`isQueueRedelivery(error)`): `retry`, `attempt` unchanged, `delayMs` from the error, `forced: true`. A handler's own: `retry` with `attempt + 1` and `delayMs` from the error while `attempt < maxRetries`, otherwise `dead-letter`, `reason: 'exhausted'`; rule 4 does not apply to it |
-| 3 | `UnparseableMessageError` (the body could not be parsed) | `dead-letter`, `reason: 'unparseable'` |
+| 3 | `UnparseableMessageError` (the body is not a JSON object; `parseQueueMessage()` throws it) | `dead-letter`, `reason: 'unparseable'` |
 | 4 | an event, and `onEventFailure` is `'drop'` (the default) | `ack`, `dropped: true` |
 | 5 | `PermanentJobFailure`; a `NonRetryableError` or a subclass; an error named `NonRetryableError` from another copy of `@spinajs/durable` | `dead-letter`, `reason: 'non-retryable'` |
 | 6 | `attempt < maxRetries` | `retry` with `attempt + 1`, after `backoffDelay(backoff, attempt + 1)` |
@@ -114,6 +114,7 @@ describeQueueTransportConformance('MyTransport', () => myHarness(), {
 | --- | --- |
 | acks a message whose handler succeeded | redelivers or dead-letters a handled message |
 | keeps the MessageId and headers across a round trip | loses the `MessageId` or the message's `Headers` |
+| delivers CreatedAt as a DateTime | leaves `CreatedAt` the text JSON made of it |
 | retries a job maxRetries times, then dead-letters it with x-error, x-retry-count and x-original-destination | retries without limit, acks the failure, or leaves out a header |
 | dead-letters a PermanentJobFailure at once | retries it |
 | dead-letters a NonRetryableError at once | retries it |
@@ -124,8 +125,9 @@ describeQueueTransportConformance('MyTransport', () => myHarness(), {
 | counts a handler's RedeliverLater as a retry with its own delay, then dead-letters it, whatever onEventFailure says | acks a handler's `RedeliverLater` under `onEventFailure: 'drop'`, retries it without limit, or ignores its delay |
 | leaves a crashed delivery unsettled, so the broker redelivers it | acks, dead-letters or retries a crash (needs `redeliverUnsettled`) |
 | dead-letters an unparseable body | hands it to the handler or drops it (needs `injectRaw`) |
+| dead-letters a JSON body that is not an object | hands `null`, a number, a text or an array to the handler, or fails on it (needs `injectRaw`) |
 
-`AmqpQueueClient` runs every case on a fake broker in its unit tests, and every case but the crash case on RabbitMQ (`npm run test:integration`). `MemoryQueueClient` runs every case but the last, since it has no wire format. Its `redeliverUnsettled` does nothing: a crashed delivery stays in the memory broker, and the next `deliverAll()` hands it out again.
+`AmqpQueueClient` runs every case on a fake broker in its unit tests, and every case but the crash case on RabbitMQ (`npm run test:integration`). `MemoryQueueClient` runs every case but the last two, since it has no wire format. Its `redeliverUnsettled` does nothing: a crashed delivery stays in the memory broker, and the next `deliverAll()` hands it out again.
 
 ## Related
 

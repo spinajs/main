@@ -90,7 +90,7 @@ These decorators are described in [Models](02-models.md) and [Relations](06-rela
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@HasMany(target, options)` | Property | `orphan?: OrphanPolicy` | Decides what `save()` does with a child removed from the populated relation. |
-| `@HasManyToMany(junction, target, options)` | Property | `orphan?: OrphanPolicy` | Not read by `save()`. A removed member only loses its junction row; the target row is never touched. |
+| `@HasManyToMany(junction, target, options)` | Property | — | A removed member only loses its junction row; the target row is never touched. |
 | `@BelongsTo(target, foreignKey?, primaryKey?)` | Property | — | A set `Value` is always followed and inserted first if new. The foreign key is written from the target's `primaryKey` column. |
 | `@Primary({ generated })` | Property | `'auto'` (default), `'uuid'`, `'assigned'` | `auto`: key read back after insert. `uuid`: generated client-side before insert. `assigned`: insert throws when empty. |
 | `@SoftDelete()` | Property | — | Required by `OrphanPolicy.SoftDelete`. Turns `OrphanPolicy.Delete` into a soft delete. |
@@ -180,7 +180,7 @@ For a baseline outside a model, `createSnapshot()` returns an empty one and `sna
 - **Self-referencing trees insert in one call.** A category and its new parent category insert parent first; when two new rows of one table point at each other, one foreign key is written by a follow-up `UPDATE`. A cycle across two tables throws `OrmCycleException`.
 - **`reload` is last-write-wins, not conflict detection.** A column you edited keeps your value; a column you did not touch adopts the current database value and is not written. Two callers editing the same column still race. A row deleted meanwhile is re-inserted (its snapshot is cleared). A `@Version()` model is the exception: it keeps the version it was read at, so a changed or deleted row throws `OptimisticLockError`.
 - **Model inserts are one statement per row.** `chunk` does not batch them, because each generated key is needed by the next statement.
-- **`save()` does not throw on affected-row counts.** An `UPDATE` that matches no row (deleted by another process, outside the caller's tenant) is not counted in `Updated`, and the model keeps its changes; `NoRowsAffected` is never thrown. A connection without a count (MSSQL with `SET NOCOUNT ON`) counts the row. `NoRowsAffected` comes from the `insertModel()` and `deleteModel()` helpers; see [Model API](03-model-api.md).
+- **`save()` does not throw on affected-row counts.** An `UPDATE` that matches no row (deleted by another process, outside the caller's tenant) is not counted in `Updated`, and the model keeps its changes; `NoRowsAffected` is never thrown. A connection without a count (MSSQL with `SET NOCOUNT ON`) counts the row. `NoRowsAffected` comes from the `insertModel()` helper; see [Model API](03-model-api.md).
 - **The `UPDATE` payload excludes primary key columns.** Changing a key value on a loaded model is not written by `save()`.
 
 ## Best practices
@@ -344,7 +344,7 @@ export function describeSave(root: ModelBase): string[] {
 
 - [Transactions](08-transactions.md): `save()` runs in `OrmDriver.transaction()` and becomes a savepoint inside yours.
 - [Models](02-models.md): `@Primary` key generation, `@SoftDelete`, `@UpdatedAt` used by the executor.
-- [Model API](03-model-api.md): `insert()`, `update()`, `destroy()` and the `NoRowsAffected` helpers, which bypass the unit of work.
+- [Model API](03-model-api.md): `insert()`, `update()`, `destroy()` and the `insertModel()` helper, which bypass the unit of work.
 - [Converters and hydration](04-converters-and-hydration.md): `snapshotValue` / `snapshotEquals` converter hooks; hydration that takes the first snapshot.
 - [Relations](06-relations.md): relation objects, `populate()`, and `sync()` / `update()`, which write one relation without `save()`.
 - [Discrimination maps](14-discrimination-maps.md): why the identity map keys on table name.

@@ -1,6 +1,6 @@
 import { AsyncService, Autoinject, ClassInfo, Class, Container, DI, IContainer, Injectable } from '@spinajs/di';
 import { effectiveManifestOf } from '@spinajs/configuration';
-import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
+import { inScanOrder, ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
 import { BaseController } from './base-controller.js';
 import { CONTROLLED_DESCRIPTOR_SYMBOL } from './decorators.js';
 import { IControllerDescriptor } from './interfaces.js';
@@ -20,8 +20,8 @@ export abstract class ControllerSource extends AsyncService {
 }
 
 /**
- * Discovers controllers by scanning the directories configured at
- * `system.dirs.controllers`.
+ * Discovers controllers in the directories configured at `system.dirs.controllers`, or in `app.manifest.json` when a
+ * manifest is in effect. Both give the same order, so routes register the same way.
  */
 @Injectable(ControllerSource)
 export class FilesystemControllerSource extends ControllerSource {
@@ -32,18 +32,14 @@ export class FilesystemControllerSource extends ControllerSource {
   protected Container!: IContainer;
 
   public async getControllers(): Promise<Array<ClassInfo<BaseController>>> {
-    // ManifestControllerSource is the only file-backed source in require mode; reading `this.Controllers` would scan
-    if (effectiveManifestOf(this.Container)?.settings.mode === 'require') {
-      return [];
-    }
-
-    const scanned = (await this.Controllers) ?? [];
+    const listed = (await this.Controllers) ?? [];
+    const ordered = effectiveManifestOf(this.Container)?.manifest ? inScanOrder(listed) : listed;
 
     // a controller file may also export DTOs or helper classes; keep only the
     // exports that extend BaseController or carry the route descriptor.
-    // The scan result is memoized per process and Controllers.resolve() patches
+    // The result is memoized per process and Controllers.resolve() patches
     // `instance` into what it gets, so hand out copies, not the memoized entries.
-    return scanned
+    return ordered
       .filter((ci) => ci.type.prototype instanceof BaseController || Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, ci.type.prototype) !== undefined)
       .map((ci) => Object.assign(new ClassInfo<BaseController>(), { file: ci.file, name: ci.name, type: ci.type }));
   }

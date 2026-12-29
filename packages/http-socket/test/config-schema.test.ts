@@ -3,16 +3,16 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import _ from 'lodash';
 
-import socketConfig from '../src/config/http-socket.js';
-import { SOCKET_CONFIGURATION_SCHEMA, SocketConfigBootstrapper } from '../src/index.js';
+import { SOCKET_CONFIGURATION_SCHEMA } from '../src/index.js';
 import { bootChild, disposeChildren, violationPaths } from './child-config.js';
+import { SOCKET_DEFAULTS } from './socket-defaults.js';
 
-const socket = (patch: Record<string, unknown> = {}) => ({ http: { socket: { ..._.cloneDeep(socketConfig.http.socket), ...patch } } });
+const socket = (patch: Record<string, unknown> = {}) => ({ http: { socket: { ..._.cloneDeep(SOCKET_DEFAULTS), ...patch } } });
 
 describe('http.socket configuration schema', () => {
   afterEach(disposeChildren);
 
-  it('accepts the shipped configuration', async () => {
+  it('accepts the defaults', async () => {
     await bootChild(socket(), SOCKET_CONFIGURATION_SCHEMA);
   });
 
@@ -112,12 +112,10 @@ describe('http.socket configuration schema', () => {
     }
   });
 
-  it('fills every default of the shipped configuration file for an empty section', async () => {
+  it('fills every default for an empty section', async () => {
     const { config } = await bootChild({ http: {} }, SOCKET_CONFIGURATION_SCHEMA);
-    const { adapter, ...shipped } = socketConfig.http.socket;
 
-    expect(adapter).to.equal(undefined);
-    expect(config.get('http.socket')).to.deep.equal(shipped);
+    expect(config.get('http.socket')).to.deep.equal(SOCKET_DEFAULTS);
   });
 
   it('fills the keys a partial block leaves out', async () => {
@@ -127,23 +125,7 @@ describe('http.socket configuration schema', () => {
     expect(config.get('http.socket.streams')).to.deep.equal({ maxCredits: 16, maxPerConnection: 8, stallTimeoutMs: 60_000 });
   });
 
-  describe('SocketConfigBootstrapper', () => {
-    const schemas = (): unknown[] => (DI.get(Array.ofType('__configurationSchema__' as never)) as unknown[] | null) ?? [];
-    let saved: unknown[] = [];
-
-    beforeEach(() => {
-      saved = [...schemas()];
-    });
-
-    afterEach(() => {
-      DI.uncache('__configurationSchema__' as never);
-      for (const other of saved) DI.register(other as never).asValue('__configurationSchema__');
-    });
-
-    it('registers the schema in the root container', () => {
-      new SocketConfigBootstrapper().bootstrap();
-
-      expect(schemas()).to.include(SOCKET_CONFIGURATION_SCHEMA);
-    });
+  it('is registered at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(SOCKET_CONFIGURATION_SCHEMA);
   });
 });

@@ -87,7 +87,7 @@ async function main(): Promise<void> {
 
   // every delivered job is tracked in `queue_jobs`
   await DI.resolve(Orm);
-  // the senders look up `email.templateFs` when EmailService resolves
+  // fail here, not on every mail with a file
   await DI.resolve(fsService);
 
   const emails = await DI.resolve(EmailService);

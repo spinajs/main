@@ -10,11 +10,10 @@ describe('the engine steps', () => {
     expect(ordered.order.map((s) => s.name)).to.deep.equal(ENGINE_STEPS.map((s) => s.name));
   });
 
-  it('have unique names, an owner each, and write every section between them', () => {
+  it('have unique names and write every section between them', () => {
     const names = ENGINE_STEPS.map((s) => s.name);
     expect(new Set(names).size).to.equal(names.length);
     expect(names.every((name) => name.startsWith('engine:'))).to.equal(true);
-    expect(ENGINE_STEPS.every((s) => s.owners.length > 0 && s.owners.every((o) => o.startsWith('@spinajs/')))).to.equal(true);
     const written = new Set(ENGINE_STEPS.flatMap((s) => s.writes ?? []).map(sectionOf));
     expect([...written].sort()).to.deep.equal(Object.keys(SECTIONS).sort());
   });

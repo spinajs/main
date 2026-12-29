@@ -239,6 +239,20 @@ async function deadLettersUnparseable(h: TransportHarness): Promise<void> {
   assert.equal((await h.deadLetters(dlq)).length, 1);
 }
 
+// valid JSON, but no message: null, a number, a text and an array
+const NOT_AN_OBJECT = ['null', '5', '"text"', '[]'];
+
+async function deadLettersNonObject(h: TransportHarness): Promise<void> {
+  assert.ok(h.injectRaw, 'the suite runs this case only on a harness with injectRaw');
+  const { queue, dlq } = channels(h);
+  const seen: unknown[] = [];
+  await h.client.subscribe(queue, async (m) => void seen.push(m));
+  for (const body of NOT_AN_OBJECT) await h.injectRaw(queue, body);
+  await settle(h, 1, 1000);
+  assert.deepEqual(seen, [], 'such a body never reaches the handler');
+  assert.equal((await h.deadLetters(dlq)).length, NOT_AN_OBJECT.length);
+}
+
 export const DELIVERY_CASES: ConformanceCase[] = [
   ['retries a job maxRetries times, then dead-letters it with x-error, x-retry-count and x-original-destination', retriesThenDeadLetters],
   ['dead-letters a PermanentJobFailure at once', nonRetryableGoesStraightToDlq],
@@ -250,4 +264,5 @@ export const DELIVERY_CASES: ConformanceCase[] = [
   ["counts a handler's RedeliverLater as a retry with its own delay, then dead-letters it, whatever onEventFailure says", countsHandlersRedeliverLater],
   ['leaves a crashed delivery unsettled, so the broker redelivers it', leavesCrashedDeliveryUnsettled, 'redeliverUnsettled'],
   ['dead-letters an unparseable body', deadLettersUnparseable, 'injectRaw'],
+  ['dead-letters a JSON body that is not an object', deadLettersNonObject, 'injectRaw'],
 ];

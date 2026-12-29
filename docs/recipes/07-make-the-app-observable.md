@@ -91,23 +91,17 @@ void main();
 import { DI, Injectable, Singleton } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { Metrics } from '@spinajs/telemetry';
-import type { Counter, Histogram, MetricMap } from '@spinajs/telemetry';
+import type { Counter, Histogram, MetricDef, MetricMap } from '@spinajs/telemetry';
 import { withSpan } from '@spinajs/tracing';
 
-const DEFINED = new WeakMap<Metrics, MetricMap>();
+const CHECKOUT_METRICS: MetricDef[] = [
+  { name: 'completed_total', help: 'Completed checkouts', type: 'counter', labelNames: ['payment'] },
+  { name: 'value_eur', help: 'Checkout value in EUR', type: 'histogram', buckets: [10, 50, 100, 500, 1000] },
+];
 
 function checkoutMetrics(): MetricMap | null {
   try {
-    const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
-    let map = DEFINED.get(metrics);
-    if (!map) {
-      map = metrics.defineMetrics('checkout', [
-        { name: 'completed_total', help: 'Completed checkouts', type: 'counter', labelNames: ['payment'] },
-        { name: 'value_eur', help: 'Checkout value in EUR', type: 'histogram', buckets: [10, 50, 100, 500, 1000] },
-      ]);
-      DEFINED.set(metrics, map);
-    }
-    return map;
+    return (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics('checkout', CHECKOUT_METRICS);
   } catch {
     // a metrics failure never fails a checkout
     return null;

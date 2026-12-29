@@ -35,7 +35,7 @@ for (const [label, cache] of [
     runTokenServiceConformance(
       `token service conformance (sqlite, ${label})`,
       async () => {
-        await v3Connection().del().from('rbac_access_tokens');
+        await v3Connection().del().from('rbac_access_tokens').where(true);
         const identities = new FakeIdentityStore();
         const service = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]) });
         return {

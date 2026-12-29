@@ -42,9 +42,9 @@ export const HTTP_CONFIGURATION_SCHEMA = {
         secret: { ...nonEmpty, description: 'Signs cookies. The shipped value is public: set your own.' },
         options: {
           type: 'object',
-          default: { maxAge: 900000, httpOnly: true },
+          default: {},
           description: 'Express cookie options of every cookie a response sets; a cookie\'s own options win.',
-          properties: { maxAge: { type: 'integer', minimum: 0 }, httpOnly: { enum: [true, false] } },
+          properties: { maxAge: { type: 'integer', minimum: 0, default: 900000 }, httpOnly: { enum: [true, false], default: true } },
         },
       },
     },
