@@ -2,20 +2,19 @@ import { ts } from '@spinajs/compiler-api';
 import type { SqlDialectEntry, SqlDialectProfile } from '@spinajs/manifest';
 import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
 import { findDecorator, literalValue } from '../decorators.js';
+import { isPlainObject } from '@spinajs/util';
 
 const PLACEHOLDERS: readonly string[] = ['question', 'dollar', 'at-p0'] satisfies readonly SqlDialectProfile['placeholders'][];
 const STRINGS = ['name', 'grammar', 'count', 'predicates'] as const;
 const MAPS = ['families', 'sum', 'avg'] as const;
 
-const isStringMap = (value: unknown): boolean =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every((v) => typeof v === 'string');
+const isStringMap = (value: unknown): boolean => isPlainObject(value) && Object.values(value).every((v) => typeof v === 'string');
 
 function profileProblem(value: unknown): string | undefined {
-  if (typeof value !== 'object' || value === null) return 'it is not an object literal the compiler can evaluate';
-  const p = value as Record<string, unknown>;
-  const missing = [...STRINGS.filter((k) => typeof p[k] !== 'string'), ...MAPS.filter((k) => !isStringMap(p[k]))];
+  if (!isPlainObject(value)) return 'it is not an object literal the compiler can evaluate';
+  const missing = [...STRINGS.filter((k) => typeof value[k] !== 'string'), ...MAPS.filter((k) => !isStringMap(value[k]))];
   if (missing.length > 0) return `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing or not literal`;
-  return PLACEHOLDERS.includes(String(p.placeholders)) ? undefined : `placeholders must be one of ${PLACEHOLDERS.join(', ')}`;
+  return PLACEHOLDERS.includes(String(value.placeholders)) ? undefined : `placeholders must be one of ${PLACEHOLDERS.join(', ')}`;
 }
 
 function entryOf(node: NamedClass, ctx: ExtractorContext): SqlDialectEntry | undefined {
