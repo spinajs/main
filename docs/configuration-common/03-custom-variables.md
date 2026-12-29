@@ -5,7 +5,7 @@ Register a `ConfigVariable` subclass in DI to add a global `${name}` that every 
 ```ts
 abstract class ConfigVariable {
   abstract get Name(): string;              // the placeholder name, `${Name}`
-  abstract Value(option?: string): string;  // `option` is the part after `:`, or null
+  abstract Value(option?: string): string;  // `option` is the part after `:`, undefined without one
 }
 ```
 
@@ -134,7 +134,7 @@ console.log(format(null, 'by ${user}'));
 - **Later registrations are picked up.** The next `format()` after a registration sees the new variable. `DI.unregister()` of an already resolved class takes effect only after `DI.clearCache()`, because DI keeps returning the cached collection.
 - **One instance per class.** The instance is created once and reused; keep `Value()` free of per-call state, or compute it inside `Value()`.
 - **`Value()` must return a string.** A number or `undefined` is passed to `String.replace` and coerced; `undefined` prints `undefined`.
-- **`option` is `null`, not `undefined`, when absent** (`format()` passes `v[3] ?? null`). Test with `option ?? default` or `if (option)`, not `option === undefined`.
+- **`option` is `undefined` when absent**, so a default parameter works: `Value(option = 'short')`.
 - **Errors propagate.** A `Value()` that throws makes the whole `format()` call throw, which can break a log write.
 - **Custom vars still win.** `format({ release: 'dev' }, '${release}')` prints `dev`, whatever `ReleaseVariable` returns.
 

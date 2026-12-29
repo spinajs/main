@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { IOFail } from '@spinajs/exceptions';
 
 import './common.js';
 import { fsFTP } from '../src/index.js';
@@ -41,7 +42,13 @@ describe('fsFTP – root and missing folders', () => {
     expect(await ftp.isDir('missing/sub')).to.equal(false);
     expect(await ftp.dirExists('missing/sub')).to.equal(false);
     expect(await ftp.hasEntries('missing/sub')).to.equal(false);
-    expect(await ftp.stat('missing/a.txt')).to.equal(null);
+  });
+
+  it('stat rejects with IOFail for a missing file, a missing folder and the root', async () => {
+    for (const path of ['missing.txt', 'missing/a.txt', '/']) {
+      await expect(ftp.stat(path), path).to.be.rejectedWith(IOFail, 'Cannot stat');
+    }
+    expect(await ftp.exists('missing.txt')).to.equal(false);
   });
 
   it('rm of a path whose folder does not exist leaves the file of that name in the root', async () => {

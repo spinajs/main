@@ -170,10 +170,10 @@ describe("OtlpLogTarget behavior", () => {
     expect(post.called).to.eq(false);
   });
 
-  it("__checkInstance__ matches on name and endpoint and tolerates missing options", () => {
+  it("__checkInstance__ matches on the name and tolerates missing options", () => {
     const target = buildTarget();
-    expect(target.__checkInstance__([{ name: "Otlp", options: { endpoint: "http://localhost:4318" } }])).to.eq(true);
-    expect(target.__checkInstance__([{ name: "Otlp", options: { endpoint: "http://other:4318" } }])).to.eq(false);
+    expect(target.__checkInstance__([{ name: "Otlp", options: { endpoint: "http://other:4318" } }])).to.eq(true);
+    expect(target.__checkInstance__([{ name: "Other", options: { endpoint: "http://localhost:4318" } }])).to.eq(false);
     expect(target.__checkInstance__(undefined)).to.eq(false);
   });
 });

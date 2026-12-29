@@ -10,8 +10,6 @@ A route argument is a `RouteArgs` class plus a parameter decorator that names it
 4. `extract()` returns `{ CallData, Args }`. `Args` becomes the action argument. `CallData` is handed to the next handler; keep the incoming one unless you add to its `Payload`.
 5. Inside `extract()`, call `this.tryHydrateParam(value, param, route)` to get the standard filter, required check, conversion, validation and hydration; see [Route arguments](04-route-arguments.md#validation-and-conversion). Call `this.filterInput(value, param, route)` for the input filters alone.
 
-The `SupportedType` getter is abstract and should return the same name; the lookup itself uses the decorator's string.
-
 ## Decorators
 
 | Decorator | Target | Options | Effect |
@@ -27,13 +25,12 @@ The `SupportedType` getter is abstract and should return the same name; the look
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `RouteArgs` (abstract) | The handler's class name (string key); `@Injectable()` makes it a singleton; `@NewInstance()` builds one per request | one class per `ParameterType` (see [Route arguments](04-route-arguments.md#parameter-types)) | `LangArgument` (`@spinajs/intl-http`), `FromDbModel`, `AsDbModel`, `FilterModelRouteArg` (`@spinajs/orm-http`), `CurrentUserArg` (`@spinajs/users-http`), `CurrentPrincipalArg` (`@spinajs/authz-http`) | New argument: a class and a decorator. Replace a built-in: subclass it and `DI.register(Mine).as(FromQuery)` before the first request. |
-| `IRouteArgs` | interface | | | The shape `extractRouteArgs()` calls: `SupportedType`, `Priority?`, `extract()`. |
+| `IRouteArgs` | interface | | | The shape `extractRouteArgs()` calls: `Priority?`, `extract()`. |
 
 Members you use or override:
 
 | Member | Meaning |
 | --- | --- |
-| `get SupportedType(): ParameterType \| string` | Abstract. Return the DI name. |
 | `Priority?: number` | Higher runs earlier in the request. `FromFile` uses 9999. |
 | `extract(callData, callArgs, param, req, res, route?)` | Abstract. Returns `Promise<IRouteArgsResult>`. `callArgs` holds the arguments extracted so far, by index. |
 | `tryHydrateParam(arg, param, route)` | Protected. Filter, required check, conversion, validation, hydration. |
@@ -64,10 +61,6 @@ export function TenantId(options: ITenantIdOptions = { header: 'x-tenant-id' }) 
 
 @Injectable()
 export class TenantIdArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'TenantIdArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<ITenantIdOptions>, req: Request, _res: express.Response, route?: IRoute): Promise<IRouteArgsResult> {
     const options = param.Options ?? { header: 'x-tenant-id' };
     const raw = req.headers[options.header.toLowerCase()];
@@ -137,7 +130,7 @@ DI.register(TrimmingFromQuery).as(FromQuery);
 
 ## Best practices
 
-- Name the class and the decorator string identically, and return the same string from `SupportedType`.
+- Name the class and the decorator string identically.
 - Reuse `tryHydrateParam()` so your argument gets schemas, hydrators and input filters for free.
 - Make the handler `@NewInstance()` when it keeps state across `extract()` calls of one request, as the multipart handlers do.
 
@@ -192,10 +185,6 @@ export function ApiPrincipal() {
 
 @Injectable()
 export class ApiPrincipalArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'ApiPrincipalArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     const principal = req.storage?.apiPrincipal;
     if (!principal) {

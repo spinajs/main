@@ -16,13 +16,12 @@ npm install @spinajs/util
 | --- | --- |
 | [Argument validation](01-argument-validation.md) | Check and convert one value with a list of checks: options, environment, request input |
 | [Custom argument checks](02-custom-argument-checks.md) | Write your own check that validates, converts or narrows a value |
-| [Assertions](03-assertions.md) | Throw when a value is missing or of the wrong type; the compiler then knows its type |
 
 ### Async and resilience
 
 | Feature | What it does |
 | --- | --- |
-| [Async combinators](04-async-combinators.md) | Compose async steps: in order, in parallel, in batches, with branches and error handlers |
+| [Limited concurrency](04-async-combinators.md) | Map an array with at most n calls running at the same time |
 | [Async helpers, caches and graphs](14-async-helpers-caches-and-graphs.md) | Load once, share calls in flight, lock per key, cache with a time limit, find cycles |
 | [Process helpers](06-process-helpers.md) | Wait with a timeout, shut down gracefully, read typed environment variables |
 | [Resilience pipeline](07-resilience-pipeline.md) | Retry, timeout, fallback, circuit breaker, hedging and a concurrency limit for any call |

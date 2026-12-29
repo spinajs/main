@@ -4,10 +4,9 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/require-await */
 import { Autoinject, Injectable, Bootstrapper, DI, IContainer } from '@spinajs/di';
-import { registerConfigurationSchema } from '@spinajs/configuration';
 import { DbConfig, isConfigValueEqual } from './models/DbConfig.js';
 import { DbConfigValueConverter } from './converter.js';
-import CONFIGURATION_SCHEMA from './schemas/configuration.db.source.schema.js';
+import './schemas/configuration.db.source.schema.js';
 import { Configuration, IConfigEntryOptions, IConfigEntryOptions as IConfigEntryOptionsCommon, CONFIGURATION_PROPERTY, CONFIG_WATCH_INTERVAL } from '@spinajs/configuration-common';
 import { extractModelDescriptor, IColumnDescriptor, InsertBehaviour, Orm } from '@spinajs/orm';
 import { InternalLogger } from '@spinajs/internal-logger';
@@ -68,7 +67,6 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
   private sweep: Promise<void> = Promise.resolve();
 
   public async bootstrap(): Promise<void> {
-    registerConfigurationSchema(CONFIGURATION_SCHEMA);
     this.unbind();
     this.tableReady = false;
     this.sweep = Promise.resolve();

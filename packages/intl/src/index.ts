@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { Injectable, AsyncService, Autoinject, DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration-common';
-import { Log, Logger } from '@spinajs/log-common';
+import { Configuration } from '@spinajs/configuration';
+import { Log, Logger } from '@spinajs/log';
 import { InvalidArgument } from '@spinajs/exceptions';
 import _ from 'lodash';
 import * as util from 'util';
@@ -10,7 +10,6 @@ import intervalParse from 'math-interval-parser';
 import { TranslationSource } from './interfaces.js';
 
 export * from "./interfaces.js"
-export * from "./schemas/intl.configuration.js";
 
 const globalAny: any = global;
 
@@ -114,8 +113,7 @@ export class SpineJsInternationalizationFromJson extends Intl {
     const sources = await DI.resolve(Array.ofType(TranslationSource));
 
     for (const s of sources) {
-      const translations = await s.load();
-      this.Locales = _.merge(translations, this.Locales);
+      _.merge(this.Locales, await s.load());
     }
   }
 

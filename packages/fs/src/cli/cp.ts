@@ -1,6 +1,6 @@
 import { CliCommand, Command, Argument, Option } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _copy } from '../fp.js';
+import { copy } from '../helpers.js';
 import { fsService } from '../index.js';
 
 interface CpOptions {
@@ -21,15 +21,10 @@ export class FsCpCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, src: string, dst: string, options: CpOptions): Promise<void> {
-    try {
-      await _copy(src, dst, fsName, options.dstFs);
-      this.Log.success(
-        { src, fsName, dst, dstFs: options.dstFs ?? fsName },
-        'Copied ${src} ( ${fsName} ) -> ${dst} ( ${dstFs} )',
-      );
-    } catch (err) {
-      this.Log.error({ error: err, src }, 'Cannot copy ${src}');
-      process.exitCode = 1;
-    }
+    await copy(src, dst, fsName, options.dstFs);
+    this.Log.success(
+      { src, fsName, dst, dstFs: options.dstFs ?? fsName },
+      'Copied ${src} ( ${fsName} ) -> ${dst} ( ${dstFs} )',
+    );
   }
 }

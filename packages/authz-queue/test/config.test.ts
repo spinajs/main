@@ -7,7 +7,7 @@ import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 
-import { AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AuthzQueueConfigBootstrapper, AuthzQueueHook, StampedInitiatorPrincipalFactory } from '../src/index.js';
+import { AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AuthzQueueHook, StampedInitiatorPrincipalFactory } from '../src/index.js';
 import { AuthzQueueTrackingHook } from '../src/job/index.js';
 import { setPastSchema } from './support/set-past-schema.js';
 
@@ -133,16 +133,7 @@ describe('authz-queue configuration through @Config', () => {
     });
   });
 
-  it('the bootstrapper registers both schemas', () => {
-    const KEY = '__configurationSchema__';
-    const had = DI.RootContainer.Cache.has(KEY);
-    new AuthzQueueConfigBootstrapper().bootstrap();
-    try {
-      expect(DI.RootContainer.Cache.get(KEY)).to.include.members([AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA]);
-    } finally {
-      const list = DI.RootContainer.Cache.get(KEY) as unknown[];
-      for (const schema of [AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA]) list.splice(list.indexOf(schema), 1);
-      if (!had && list.length === 0) DI.uncache(KEY);
-    }
+  it('registers both schemas at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include.members([AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA]);
   });
 });

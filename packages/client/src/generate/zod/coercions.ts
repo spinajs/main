@@ -1,5 +1,6 @@
+import { isJson, list, type Json } from '../json.js';
 import { child, type Location } from './diagnostics.js';
-import { isJson, refsIn, type Json, type SchemaGraph } from './refs.js';
+import { refsIn, type SchemaGraph } from './refs.js';
 
 // The draft-07 keywords and annotations, Ajv's `nullable`, and the plugin keywords the emitter maps. Any other key is a
 // keyword the server's Ajv does not know, such as one an app adds in `createAppAjv()`.
@@ -37,10 +38,9 @@ export function typesOf(schema: Json): string[] {
   return schema.nullable === true && types.length > 0 && !types.includes('null') ? [...types, 'null'] : types;
 }
 
-const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const valuesOf = (value: unknown): unknown[] => (isJson(value) ? Object.values(value) : []);
 const isScalar = (value: unknown): boolean => value === null || typeof value !== 'object';
-const plain = (schema: Json): boolean => rules(schema).every((k) => PLAIN.has(k)) && isScalar(schema.const) && listOf(schema.enum).every(isScalar);
+const plain = (schema: Json): boolean => rules(schema).every((k) => PLAIN.has(k)) && isScalar(schema.const) && list(schema.enum).every(isScalar);
 
 // A union member without a type takes whatever the ones before it left, an infinity too, unless it fixes the values.
 const untypedPlain = (schema: Json, slot: boolean): boolean => !('items' in schema) && (slot || 'const' in schema || 'enum' in schema);
@@ -91,7 +91,7 @@ export class Coercions {
 
   private below(schema: Json, owner: string): Below[] {
     const one = [schema.not, schema.if, schema.then, schema.else, schema.additionalItems, schema.contains, schema.additionalProperties, ...(Array.isArray(schema.items) ? (schema.items as unknown[]) : [schema.items])];
-    const many = [...listOf(schema.anyOf), ...listOf(schema.oneOf), ...listOf(schema.allOf), ...valuesOf(schema.dependencies), ...valuesOf(schema.properties), ...valuesOf(schema.patternProperties)];
+    const many = [...list(schema.anyOf), ...list(schema.oneOf), ...list(schema.allOf), ...valuesOf(schema.dependencies), ...valuesOf(schema.properties), ...valuesOf(schema.patternProperties)];
     const target = this.target(schema, owner);
     return [
       ...[...one, ...many].map((s): Below => ({ schema: s, owner })),
@@ -134,7 +134,7 @@ export class Coercions {
     if (!isJson(schema) || depth > MAX_MERGE_DEPTH) return undefined;
     const target = this.target(schema, owner);
     if (target) return rules(schema).length === 1 ? this.objectMember(target.schema, target.owner, compiled || refsIn(target.schema).length > 0, depth + 1) : undefined;
-    if (rules(schema).join() === 'allOf') return listOf(schema.allOf).every((m) => this.objectMember(m, owner, compiled, depth + 1) === '') ? '' : undefined;
+    if (rules(schema).join() === 'allOf') return list(schema.allOf).every((m) => this.objectMember(m, owner, compiled, depth + 1) === '') ? '' : undefined;
     const types = typesOf(schema);
     if (!types.includes('object') || types.some((t) => t !== 'object' && t !== 'null')) return undefined;
     return types.length === 1 || compiled ? '' : `coerceLocal(${JSON.stringify(types)})`;
@@ -147,8 +147,8 @@ export class Coercions {
     if (reader) return child(at, reader);
     // A member left unchecked would make a second one match, or hand on another value than Ajv.
     const loose = (member: unknown): boolean => this.reaches(member, owner, (s, o) => this.reader(s, o) !== undefined);
-    if (listOf(schema.oneOf).some(loose)) return child(at, 'oneOf');
-    const parts = rules(schema).length - 1 + Math.max(1, listOf(schema.allOf).length);
+    if (list(schema.oneOf).some(loose)) return child(at, 'oneOf');
+    const parts = rules(schema).length - 1 + Math.max(1, list(schema.allOf).length);
     const turn = TURN.find((k) => k in schema && parts > 1 && (loose(only(schema, [k])) || this.handsOnOther(only(schema, [k]), owner)));
     return turn === undefined ? undefined : child(at, turn);
   }
@@ -168,7 +168,7 @@ export class Coercions {
     const unread: Record<string, boolean> = { uniqueItems: this.carried(schema.items, owner) !== undefined, dependencies: !valuesOf(schema.dependencies).some(isJson) };
     const reader = VALUE_READERS.find((k) => value && k in schema) ?? INSIDE_READERS.find((k) => inside && k in schema && !unread[k]);
     if (reader) return reader;
-    const union = ['anyOf', 'oneOf'].find((k) => listOf(schema[k]).some((m) => this.converts(m, owner)) && (rules(schema).length > 1 || !this.union(listOf(schema[k]), owner)));
+    const union = ['anyOf', 'oneOf'].find((k) => list(schema[k]).some((m) => this.converts(m, owner)) && (rules(schema).length > 1 || !this.union(list(schema[k]), owner)));
     // The type of the node converts too, after or before the schemas in turn.
     return union ?? (typesOf(schema).some((t) => t !== 'object') && this.earlier(schema, owner) ? TURN.find((k) => k in schema) : undefined);
   }

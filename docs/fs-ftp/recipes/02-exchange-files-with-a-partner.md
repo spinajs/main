@@ -128,7 +128,7 @@ Each method's FTP commands are in [File operations](../02-file-operations.md#met
 
 - **`exists()` on a folder.** It returns `false` for a folder; use `dirExists()`.
 - **Renaming onto an existing name.** Whether `RNTO` replaces the target depends on the server; some refuse with `550`. Give delivered and processed files unique names, eg. with the order number or a date.
-- **A missing file.** `rm()`, `read()` and `copy()` fail with the raw `basic-ftp` `FTPError` (`550 ...`), not `IOFail`. Check with `exists()` first when the file may be gone.
+- **A missing file.** `rm()`, `read()` and `copy()` fail with the raw `basic-ftp` `FTPError` (`550 ...`), `stat()` with `IOFail`. Check with `exists()` first when the file may be gone.
 - **`upload(..., { exclusive: true })` is not atomic.** `fsFTP` looks for the file, then sends `STOR`: another client can create the file in between. FTP has no create-if-absent; unique names are the safer guard.
 - **A dropped connection.** The call that was running rejects and is not repeated; the next one opens the connection again. While the server is down every call rejects with `IOFail`, also `exists()`.
 - **`fs-temp` too small.** Every `read()`, `readStream()`, `copy()` and cross-provider `move()` writes the whole file there first.

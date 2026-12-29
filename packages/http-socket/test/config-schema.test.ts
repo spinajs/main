@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import _ from 'lodash';
 
 import socketConfig from '../src/config/http-socket.js';
-import { SOCKET_CONFIGURATION_SCHEMA, SocketConfigBootstrapper } from '../src/index.js';
+import { SOCKET_CONFIGURATION_SCHEMA } from '../src/index.js';
 import { bootChild, disposeChildren, violationPaths } from './child-config.js';
 
 const socket = (patch: Record<string, unknown> = {}) => ({ http: { socket: { ..._.cloneDeep(socketConfig.http.socket), ...patch } } });
@@ -127,23 +127,7 @@ describe('http.socket configuration schema', () => {
     expect(config.get('http.socket.streams')).to.deep.equal({ maxCredits: 16, maxPerConnection: 8, stallTimeoutMs: 60_000 });
   });
 
-  describe('SocketConfigBootstrapper', () => {
-    const schemas = (): unknown[] => (DI.get(Array.ofType('__configurationSchema__' as never)) as unknown[] | null) ?? [];
-    let saved: unknown[] = [];
-
-    beforeEach(() => {
-      saved = [...schemas()];
-    });
-
-    afterEach(() => {
-      DI.uncache('__configurationSchema__' as never);
-      for (const other of saved) DI.register(other as never).asValue('__configurationSchema__');
-    });
-
-    it('registers the schema in the root container', () => {
-      new SocketConfigBootstrapper().bootstrap();
-
-      expect(schemas()).to.include(SOCKET_CONFIGURATION_SCHEMA);
-    });
+  it('is registered at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(SOCKET_CONFIGURATION_SCHEMA);
   });
 });

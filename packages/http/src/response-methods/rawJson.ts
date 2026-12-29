@@ -1,5 +1,5 @@
 import * as express from 'express';
-import { isPromise } from '@spinajs/di';
+import { isPromise } from '@spinajs/util';
 
 import { HTTP_STATUS_CODE, IResponseOptions, Response } from '../interfaces.js';
 

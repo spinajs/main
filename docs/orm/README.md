@@ -8,7 +8,7 @@ The SpinaJS ORM. You declare a table as a class with decorators, then query it, 
 npm install @spinajs/orm @spinajs/orm-sqlite
 ```
 
-Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-mysql`, `@spinajs/orm-postgres`, `@spinajs/orm-pglite` or `@spinajs/orm-mssql`.
+Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-mysql`, `@spinajs/orm-postgres`, `@spinajs/orm-pglite` or `@spinajs/orm-mssql`. `Orm` needs a registered logger to boot: with the MySQL or the SQL Server driver, install and import `@spinajs/log` as well.
 
 ## Features
 

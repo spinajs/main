@@ -128,17 +128,11 @@ What the model holds afterwards:
 
 A scope is a reusable set of conditions you call on a builder: `Invoice.query().overdue(now)`. See [Scopes and builder extensions](16-scopes-and-builder-extensions.md).
 
-### Helpers and fp wrappers
+### Helpers
 
 | Function | Behaviour |
 | --- | --- |
-| `getEntity(idOrEntity, Model, fresh?)` | A number loads with `Model.get()`; a model is returned as-is, or through `fresh()` when `fresh` is true. |
 | `insertModel(model \| model[], behaviour?)` | Inserts; throws `NoRowsAffected` when `RowsAffected <= 0`. An array goes through static `insert()`. Both forms refuse a belongs-to target without its key, as `insert()` does. |
-| `updateModel(model, data?)` | `model.update(data)`; resolves the model, also when nothing changed. |
-| `insertOrUpdateModel(model)` | `model.insertOrUpdate()`; resolves the model. |
-| `deleteModel(model)` | `model.destroy()`; throws `NoRowsAffected` when `RowsAffected <= 0`. |
-| `_getEntity(idOrEntity, Model, fresh?)` | Returns `() => getEntity(...)`. |
-| `_insert(behaviour?)` / `_update(data?)` / `_insertOrUpdate()` / `_delete()` | Return `(model) => insertModel(...)` and so on, for composing pipelines. |
 
 ### Driver and transaction helpers
 
@@ -179,14 +173,14 @@ its connections and `OrmConnectionMissing` (with `connection`) when no connectio
 | --- | --- |
 | `OrmException` | Invalid use: a missing descriptor or relation, `destroy()` executed without keys or `where()`, `newest()` without `@CreatedAt`, `archive()` without `@Archived`, an array insert with a behaviour. Driver errors carry `driver`, `query`, `bindings` and `inner`. |
 | `OrmNotFoundException` | `getOrFail()`, `fresh()`, `refresh()` and any builder's `firstOrFail()` when no row matches. Extends `OrmException`. |
-| `NoRowsAffected` | `insertModel()`, `deleteModel()` and the `_insert()` / `_delete()` wrappers when the statement changed no row. Extends `OrmException`. |
+| `NoRowsAffected` | `insertModel()` when the statement inserted no row. Extends `OrmException`. |
 | `UniqueViolation` | Any statement that breaks a primary key or unique constraint, on every driver. Extends `ResourceDuplicated` from `@spinajs/exceptions`, not `OrmException`. Carries `table`, `constraint` and `columns` when the driver reports them, and the native error as `inner`; its message is the native message. |
 | `ConstraintViolation` | A NOT NULL, CHECK or FOREIGN KEY failure. Extends `OrmException`. `kind` (`ConstraintKind`) is `'not_null'`, `'check'`, `'foreign_key'` or `'other'`; `table`, `constraint`, `columns` and `inner` as for `UniqueViolation`. A driver passes the first three as an `IConstraintViolationInfo`. |
 | `WriteOutcomeUnknown` | A write outside a transaction that MySQL or Postgres was sent and never answered: the connection was lost, or a client-side timeout ended the wait. The server may have run it, so the driver does not send it again. Check whether the write happened (read the row, or look for its unique key) before you repeat it. Extends `OrmException`; `inner` is the lost connection or the timeout. It is also thrown for some writes that never ran, because the client library, not the server, refused them: `pg` or PGlite could not serialize a parameter (`inner` is eg. `TypeError: Do not know how to serialize a BigInt`), or `mysql2` had already closed the connection (`Can't add new command when connection is in closed state`). |
 | `OptimisticLockError` | A write of a `@Version()` model whose row changed since it was read. See [Optimistic locking](22-optimistic-locking.md). |
 | `DataException` | A value the database refused: SQLSTATE class 22 on postgres, PGlite and mysql (out of range, invalid text representation, invalid encoding), MySQL's `ER_WRONG_VALUE` (1525, an incorrect value such as a datetime outside the column's range), SQL Server's conversion, overflow and truncation errors. The sqlite driver never throws it. Extends `OrmException`; `inner` is the native error. Its message names the code only, not the native message, which quotes the refused value. `paginate()` reports it as `InvalidCursor` when the request carried a cursor and the database refuses the cursor's predicate on its own as well. |
 | `OrmNotResolved` | `ormConnection()`, `modelDriver()`, the helpers built on them and `createQuery()` (so the model statics) before an Orm created its connections. Extends `OrmException`. |
-| `OrmConnectionMissing` | The same helpers, and the model statics, when no connection or `db.Aliases` entry has the name; `connection` holds it. Extends `OrmException`. |
+| `OrmConnectionMissing` | The same helpers, the model statics, `driver()` and `Container` of an instance, `populate()` and `save()`, when no connection or `db.Aliases` entry has the name; `connection` holds it. Extends `OrmException`. |
 | `NotAnOrmDriver`, `TransactionRequired`, `ConnectionMismatch` | `requireModelConnection()` / `requireModelTransaction()`. `ConnectionMismatch` carries `table`, `expected` (the model's connection) and `actual` (the given driver's). All extend `OrmException`. |
 
 ## Services and extension points
@@ -201,7 +195,7 @@ its connections and `OrmConnectionMissing` (with `connection`) when no connectio
 
 - Static methods exist only after `Orm.resolve()` reaches `applyModelMixins()`. A migration's `data()` uses them: it runs after the models its run touched were re-read. See [Migrations](10-migrations.md).
 - A service that queries models injects the `Orm` (`@Autoinject(Orm)`); resolving the service then resolves the `Orm` first.
-- Construct a model after `Orm` has resolved. `fill()` resolves the connection's container and throws `model <Name> have invalid connection ...` when it cannot.
+- Construct a model after `Orm` has resolved. `fill()` resolves the connection's container and throws `OrmNotResolved` before that, and `OrmConnectionMissing` when no connection has the name.
 - `fill(data)`, and so `new Model(data)`, `Model.create(data)`, `getOrCreate()`, `getOrNew()` and `update(data)`, take only the model's columns and relations. Any other key is dropped silently: a class property that is no column, a setter the class declares, a method, `constructor`, `__proto__`, `PrimaryKeyValue`, the model's own state such as `__snapshot__`. Assign non-column state after construction.
 - A model that declares its own `fill` method overrides `ModelBase.fill()`; the constructor calls it for the initial data.
 - `hydrate(row)` is for database rows and assigns every key of the row. Never pass request data to it; call `fill()`.
@@ -330,26 +324,6 @@ export async function unpaidCount(): Promise<number> {
 
 export async function invoicePage(page: number): Promise<Invoice[]> {
   return await Invoice.all(page, 25);
-}
-```
-
-### Compose writes with the fp wrappers
-
-```ts sample
-import { _getEntity, _update, Connection, Model, ModelBase, Primary } from '@spinajs/orm';
-
-@Connection('default')
-@Model('tickets')
-export class Ticket extends ModelBase<Ticket> {
-  @Primary()
-  public Id: number;
-
-  public Status: string;
-}
-
-export async function closeTicket(id: number): Promise<Ticket> {
-  const ticket = await _getEntity(id, Ticket)();
-  return await _update<Ticket>({ Status: 'closed' })(ticket);
 }
 ```
 

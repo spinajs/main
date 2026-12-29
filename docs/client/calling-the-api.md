@@ -235,7 +235,7 @@ export const historyUrl = `https://rates.example.com/history?${serializeQuery({ 
 | --- | --- |
 | `method` | `get`, `post`, `put`, `patch`, `delete` or `head` |
 | `path` | a template: `{name}` takes one segment, `{*name}` an array of segments joined with `/`, `[...]` is an optional group left out when a placeholder inside it has no value, and `\` escapes the next character |
-| `args` | one `ArgWire` per positional argument (below) |
+| `args` | one `ArgWire` per positional argument (below); leave it out for a route without arguments |
 | `void` | `true` when the reply has no body to read; the call resolves to `undefined` |
 
 `ArgWire` is `{ in, name?, shape, multiple? }`, the manifest's [`wire` binding](../manifest/01-manifest-format.md#controllers-and-routes) of the parameter. `in` is `path`, `query`, `header`, `cookie`, `body` or `multipart`. `shape` is one of:
@@ -250,8 +250,6 @@ export const historyUrl = `https://rates.example.com/history?${serializeQuery({ 
 - With `multiple`, each item of a multipart array is one part under `name`.
 - A `whole` multipart argument sends nested objects and arrays as `a[b]` and `a[0]` keys, which the server reads back with `qs`. `qs` turns an array of more than 20 items into an object.
 - A body argument next to a multipart argument throws `TypeError`: the server reads no body from a multipart request.
-
-A definition without `args` takes positional slots instead, each present only when the route declares it: `params` (path names, passed as one object), `query` (query names, one object), then `body` (`'json'` or `'multipart'`).
 
 ## Related
 

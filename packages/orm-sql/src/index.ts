@@ -104,7 +104,7 @@ export abstract class SqlDriver extends OrmDriver {
       });
 
       if (recorded) {
-        recordStatement(builder, { sql, bindings, rawSql, durationMs: performance.now() - started, driver: this, ...spanIds(span) });
+        (builder.Executed ??= []).push({ sql, bindings, rawSql, durationMs: performance.now() - started, driver: this, ...spanIds(span) });
       }
       endStatementSpan(span, result);
       return result;

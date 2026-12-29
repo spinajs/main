@@ -5,7 +5,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { mock, spy } from 'sinon';
 
 import 'mocha';
-import { Autoinject, Container, DI, Inject, Injectable, LazyInject, NewInstance, PerChildInstance, Singleton, IInjectDescriptor, AddDependencyForProperty, Class, PerInstance, AsyncService, SyncService, PerInstanceCheck } from '../src/index.js';
+import { Autoinject, Container, DI, Inject, Injectable, LazyInject, NewInstance, PerChildInstance, Singleton, IInjectDescriptor, AddDependencyForProperty, Class, AsyncService, SyncService, PerInstanceCheck } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -585,21 +585,21 @@ describe('Dependency injection', () => {
   });
 
   it('Should autoinject with service func', () => {
-    @PerInstance()
+    @Singleton()
     class SampleImplementation1Single extends SampleBaseClass {
       constructor() {
         super();
       }
     }
 
-    @PerInstance()
+    @Singleton()
     class SampleImplementation2Single extends SampleBaseClass {
       constructor() {
         super();
       }
     }
 
-    @PerInstance()
+    @Singleton()
     class SampleImplementation3Single extends SampleBaseClass {
       constructor() {
         super();

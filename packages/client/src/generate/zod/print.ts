@@ -1,4 +1,4 @@
-import { literal, propertyKey } from '../ts-type.js';
+import { literal, objectKey } from '../ts-type.js';
 
 export type Check =
   | {
@@ -61,9 +61,6 @@ export function valueCode(value: unknown): string {
   const json = JSON.stringify(value);
   return json.includes('"__proto__"') ? `JSON.parse(${literal(json)})` : json;
 }
-
-/** A key of an object literal; `__proto__` there would set the prototype instead. */
-export const objectKey = (key: string): string => (key === '__proto__' ? `['__proto__']` : propertyKey(key));
 
 /** The placeholder of `uses[i]` in a refine's `fn`: private-use characters, which no printed code contains. */
 export const use = (i: number): string => `${i}`;

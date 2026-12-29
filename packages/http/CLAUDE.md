@@ -42,8 +42,8 @@ From `packages/http`, one file or one test:
 - **A controller descriptor is shared by every boot in the process.** Put per-boot data on `controller.Routes`, not on
   `Descriptor.Routes`. Copy a new mutable field of `IRoute` in `detachInheritedRoutes()`, or a subclass changes its
   parent.
-- **Both discovery modes give the same routes in the same order.** Change `FilesystemControllerSource` and
-  `ManifestControllerSource` together.
+- **Both discovery modes give the same routes in the same order.** `FilesystemControllerSource` sorts a manifest's
+  controllers with `inScanOrder()`.
 - **Heavy parsers load on first use** (`src/lazy-modules.ts`): `typescript`, `formidable`, `csv` and `fast-xml-parser`
   have no static import, only `import type`.
 
@@ -56,6 +56,7 @@ From `packages/http`, one file or one test:
 - New decorator that mounts a middleware: `FACTORY_MIDDLEWARES` in `packages/compiler/src/extractors/policies.ts`, and
   `documentation()` on the middleware for the API documents.
 - Path rules live in `packages/manifest/src/route-path.ts`, shared by the server, `compiler` and `openapi`.
-- New `http.*` key: type and default in `src/schemas/http.configuration.ts`, kept equal to `src/config/http.ts`.
+- New `http.*` key: type and default in `src/schemas/http.configuration.ts`, on each key of an object;
+  `src/config/http.ts` holds the same value.
 - `src/index.ts` exports most modules with `export *`. A helper that drives request state stays out of the root:
   `test/public-exports.test.ts` lists the names.

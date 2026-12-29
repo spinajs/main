@@ -168,13 +168,6 @@ export class ValidationFailed extends Exception {
   }
 
   /**
-   * Gets the expected schema used for validation
-   */
-  public getExpectedSchema(): any {
-    return this.schema;
-  }
-
-  /**
    * Gets a simplified view of schema requirements for a specific field
    */
   public getFieldRequirements(field: string): any {
