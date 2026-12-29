@@ -95,7 +95,7 @@ this.Config = _.merge(this.Config, {
 | `connect()` | method of the driver | creates the pool from `poolConfig()`, verifies it, pins `search_path` | | Override only to change the connect sequence itself. |
 | `openDedicatedClient(applicationName?)` | public method of the driver | a connected `pg.Client` outside the pool, with the pool's options and `search_path`; a pool reconnect leaves it alone. The caller ends it with `client.end()` | | Use it for work that needs one session, such as a session advisory lock; see [Locks](08-row-security-session-settings-and-locks.md#locks). Statements on it bypass the ORM: no session settings, no error mapping, no query log. |
 | `mapPostgresError(err, driver, query, bindings)` | exported function, called by `_executeOnDbOnce()` | SQLSTATE `23xxx` to `UniqueViolation` / `ConstraintViolation`, `22xxx` to `DataException`, else `OrmException` | | Call it from an `executeOnDb()` override that sends statements itself. |
-| `isRetryableError(err)` | public engine hook of the driver | base transport codes plus PostgreSQL connection SQLSTATEs | | Override to retry more codes; keep the in-transaction guard. See [Retry when the server is out of connections](06-extending-the-driver.md#retry-when-the-server-is-out-of-connections). |
+| `isTransportError(err)` | protected engine hook of the driver, asked by `isRetryableError(err)` | base transport codes plus PostgreSQL connection SQLSTATEs | | Override to retry more codes. See [Retry when the server is out of connections](06-extending-the-driver.md#retry-when-the-server-is-out-of-connections). |
 | `poolMetrics()` | method of the driver | `pg.Pool` counters | | Override only for a pool that is not `pg.Pool`. |
 | Type parsers | `utcTypeParser(oid, format?)`, exported; the pool's `types` | `parseUtcTimestamp(text)` for `timestamp`, `parseUtcDate(text)` for `date` and both for their arrays; every other type as `pg` parses it | | Give `{ getTypeParser: utcTypeParser }` as `types` to a `pg` client of your own, so it reads what the pool reads. In `poolConfig()`, wrap it to parse one more type. |
 | Search path | `searchPathOf(options)`, `hasSearchPathList(options)`, `searchPathSql(path)`, `IPostgresDriverOptions`, exported | the schemas of `Options.Schema` in order (`undefined` for none), whether they were given as a list, and the quoted value for `SET search_path TO` | | Call them in a subclass that opens its own clients. |
@@ -108,7 +108,7 @@ this.Config = _.merge(this.Config, {
 > [!WARNING]
 > A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is not sent again: `executeOnDb()` rejects with `WriteOutcomeUnknown` (an `OrmException` from `@spinajs/orm`) whose `inner` is the lost connection. When you catch it, check whether the write happened before you repeat it, or put the write in `transaction()`.
 
-A read is a statement of a select builder, `SHOW`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
+A read is a statement of a select builder, `SHOW`, the plan query of `explain()`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
 
 A statement that carries [session settings](08-row-security-session-settings-and-locks.md#session-settings) runs in a transaction of its own, so it is not retried.
 
@@ -305,4 +305,4 @@ export async function registerEmail(email: string): Promise<'created' | 'taken'>
 - [`SqlDriver`](../orm-sql/01-sql-driver.md): the execute pipeline and query logging this driver inherits.
 - [Transactions](02-transactions.md): how a transaction pins one pooled client.
 - [Row security, session settings and locks](08-row-security-session-settings-and-locks.md): policies, the settings they read, advisory locks.
-- [Extending the driver](06-extending-the-driver.md): override `connect()`, `isRetryableError()` or `executeOnDb()`.
+- [Extending the driver](06-extending-the-driver.md): override `connect()`, `isTransportError()` or `executeOnDb()`.

@@ -35,7 +35,7 @@ describe('ListenerSet', () => {
 
   it('isolates a throwing and a rejecting listener', async () => {
     const errors: unknown[] = [];
-    const set = new ListenerSet<number>((err) => errors.push(err));
+    const set = new ListenerSet<number>((err, value) => errors.push([(err as Error).message, value]));
     const log: number[] = [];
     set.add(() => {
       throw new Error('sync');
@@ -45,7 +45,10 @@ describe('ListenerSet', () => {
     set.emit(7);
     await turn();
     expect(log).to.deep.eq([7]);
-    expect(errors.map((e) => (e as Error).message)).to.deep.eq(['sync', 'async']);
+    expect(errors).to.deep.eq([
+      ['sync', 7],
+      ['async', 7],
+    ]);
   });
 
   it('clear removes every listener', () => {

@@ -9,7 +9,7 @@ Exported classes to extend: `MsSqlOrmDriver`, `MsSqlServerResponseMapper`, `MsSq
 1. **Subclass.** `class MyDriver extends MsSqlOrmDriver`, decorated `@Injectable('<driver string>')` and `@NewInstance()`. The parent's `@Injectable('orm-driver-mssql')` is not inherited.
 2. **Override `resolve()`.** Call `super.resolve()` first. It runs `OrmDriver.resolve()` (child container, logger, standard converters), `SqlDriver.resolve()` (shared SQL classes) and `MsSqlOrmDriver.resolve()` (the T-SQL classes below), in that order.
 3. **Register.** `this.Container.register(MyClass).as(<token>)`. The container returns the last registration of a token, so yours wins.
-4. **Override methods.** `connect()`, `executeOnDb()`, `isRetryableError()`, `supportedFeatures()` and the transaction primitives are plain methods; call `super` to keep the stock behaviour. The catalog reads (`schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`) are not driver methods: subclass `MsSqlCatalogReader`, call `super` where the stock read still applies, and register it `.as(CatalogReader)` in your `resolve()`.
+4. **Override methods.** `connect()`, `executeOnDb()`, `isTransportError()`, `supportedFeatures()` and the transaction primitives are plain methods; call `super` to keep the stock behaviour. The catalog reads (`schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`) are not driver methods: subclass `MsSqlCatalogReader`, call `super` where the stock read still applies, and register it `.as(CatalogReader)` in your `resolve()`.
 5. **Select.** A connection with `Driver: '<driver string>'` resolves your subclass. Or register it under the stock string with `DI.register(MyDriver).as('orm-driver-mssql')` before `Orm` resolves, and every MSSQL connection uses it.
 
 Errors: a `Driver` string with no registration throws `OrmException('ORM connection driver <Driver> not registered')` at boot. A registration made before `super.resolve()` is overwritten.
@@ -62,7 +62,7 @@ Methods a subclass overrides:
 | `executeStreamOnDb(stmt, params, { batchSize })` | public | rows in `mssql` stream mode on a pooled connection of its own | [Executing statements](02-executing-statements.md#streaming-rows) |
 | `openDedicatedPool(appName?)`, `dedicatedPoolConfig(appName?)` | public, protected | a pool of one connection the caller closes | [Connection](01-configuration.md#services-and-extension-points) |
 | `tableSchemaName()` | public | `Options.Schema`, else `dbo` | [Schema dialect](06-schema-dialect.md) |
-| `isRetryableError(err)` | public | not used: `executeOnDb()` does not retry | [Executing statements](02-executing-statements.md#retry-statements-after-a-dropped-connection) |
+| `isTransportError(err)` | protected | not used: `executeOnDb()` does not retry | [Executing statements](02-executing-statements.md#retry-statements-after-a-dropped-connection) |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | protected | `mssql.Transaction`, `SAVE TRANSACTION` | [Transactions](03-transactions.md) |
 | `SupportedIsolationLevels` | public property | all four | [Transactions](03-transactions.md) |
 | `supportedFeatures()` | public | `{ events: false, insertReturning: false, concurrentTransactions: true, nativeJson: false, streaming: true, upsertGuard: true, tableIndexes: true, tableForeignKeys: true }` | [Inserts and upserts](04-inserts-and-upserts.md) |
@@ -110,7 +110,7 @@ Methods a subclass overrides:
 | `TableCloneQueryCompiler` | `MsSqlTableCloneQueryCompiler` (throws `MethodNotImplemented`) | nothing | [Schema dialect](06-schema-dialect.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | nothing | [Schema dialect](06-schema-dialect.md) |
 | `DatetimeValueConverter` | `IsoDatetimeValueConverter` (`@spinajs/orm-sql`) | `SqlDatetimeValueConverter` | [Value conversion](07-value-conversion.md) |
-| `ServerResponseMapper` | `MsSqlServerResponseMapper` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#insert-response-mapper-custom-implementation) |
+| `ServerResponseMapper` | `MsSqlServerResponseMapper` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#services-and-extension-points) |
 | `DefaultValueBuilder` | `MsSqlDefaultValueBuilder` | nothing | [Schema dialect](06-schema-dialect.md#column-defaults-custom-implementation) |
 | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | the base `ClockQueryCompiler`, which refuses `now()`, `ago()` and `epochMillis()` | [Query dialect](05-query-dialect.md) |
 | `Transactions` | `MsSqlTransactions` (exported): `lockTableShared()` | `Transactions` | [Transactions](03-transactions.md) |
@@ -187,35 +187,18 @@ public resolve() {
 
 ### One production driver with several changes
 
-A strict insert mapper, an application name in the server's session list and no `READ UNCOMMITTED`, for every MSSQL connection:
+An application name in the server's session list and no `READ UNCOMMITTED`, for every MSSQL connection:
 
 ```ts sample
 import { DI, Injectable, NewInstance } from '@spinajs/di';
-import { DbServerResponse, IsolationLevel, OrmException, ServerResponseMapper } from '@spinajs/orm';
-import { MsSqlOrmDriver, MsSqlServerResponseMapper } from '@spinajs/orm-mssql';
+import { IsolationLevel } from '@spinajs/orm';
+import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
 import mssql from 'mssql';
-
-export class StrictResponseMapper extends MsSqlServerResponseMapper {
-  public read(data: any): DbServerResponse {
-    const response = super.read(data);
-
-    if (!Array.isArray(data) && response.RowsAffected === 0) {
-      throw new OrmException('insert wrote no row');
-    }
-
-    return response;
-  }
-}
 
 @Injectable('orm-driver-mssql-production')
 @NewInstance()
 export class ProductionMsSqlDriver extends MsSqlOrmDriver {
   public readonly SupportedIsolationLevels: IsolationLevel[] = ['READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];
-
-  public resolve() {
-    super.resolve();
-    this.Container.register(StrictResponseMapper).as(ServerResponseMapper);
-  }
 
   protected connectionConfig(): mssql.config {
     const config = super.connectionConfig();
@@ -238,7 +221,7 @@ export function compiledSearch(term: string): string {
   const driver = DI.get(Orm)!.Connections.get('offline')!;
   const query = driver.select().from('products').where('Name', 'like', `%${term}%`).orderBy('Name').take(10);
 
-  // eg. SELECT ... FROM [products] as [#products#] WHERE ... ORDER BY [Name] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+  // SELECT * FROM [products] WHERE [Name] LIKE ? ORDER BY [Name] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
   return (query.toDB() as ICompilerOutput).expression!;
 }
 ```

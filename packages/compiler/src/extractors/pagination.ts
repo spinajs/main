@@ -6,6 +6,7 @@ import { isDeclaredIn } from '../schema/framework-members.js';
 import { unwrapTransparent } from '../schema/wrappers.js';
 import { isReference } from '../type-shapes.js';
 import { inDefaultLib } from '../schema/naming.js';
+import { asPlainObject } from '@spinajs/util';
 
 const PAGE_KINDS = new Map<string, RoutePagination['kind']>([['Page', 'offset'], ['CursorPage', 'cursor']]);
 const PAGE_NAMES: Record<RoutePagination['kind'], string[]> = { offset: ['page'], cursor: ['cursor', 'after'] };
@@ -100,20 +101,13 @@ function queryParamNamed(name: string, params: readonly TypedParam[], checker: t
 const firstFound = (names: readonly string[], params: readonly TypedParam[], checker: ts.TypeChecker): FoundParam | undefined =>
   names.reduce<FoundParam | undefined>((found, name) => found ?? queryParamNamed(name, params, checker), undefined);
 
-const asObject = (value: unknown): JsonSchema | undefined => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as JsonSchema) : undefined);
-
-function schemaById(id: string | undefined, ctx: ExtractorContext): JsonSchema | undefined {
-  if (id === undefined) return undefined;
-  return ctx.schemaRegistry.get(id) ?? asObject(ctx.schemas[id]);
-}
-
 /** The schema of `key` in an object schema, through `$ref` and `allOf` as the compiler derives an intersection. */
 function propertySchema(schema: JsonSchema | undefined, key: string, ctx: ExtractorContext, depth = 0): JsonSchema | undefined {
   if (!schema || depth > 8) return undefined;
-  const own = asObject(asObject(schema.properties)?.[key]);
+  const own = asPlainObject(asPlainObject(schema.properties)?.[key]);
   if (own) return own;
-  const ref = typeof schema.$ref === 'string' ? schemaById(schema.$ref, ctx) : undefined;
-  const parts = [ref, ...(Array.isArray(schema.allOf) ? schema.allOf.map(asObject) : [])];
+  const ref = typeof schema.$ref === 'string' ? ctx.schema(schema.$ref) : undefined;
+  const parts = [ref, ...(Array.isArray(schema.allOf) ? schema.allOf.map(asPlainObject) : [])];
   return parts.reduce<JsonSchema | undefined>((found, part) => found ?? propertySchema(part, key, ctx, depth + 1), undefined);
 }
 
@@ -123,13 +117,14 @@ function lowestOf(schema: JsonSchema | undefined, ctx: ExtractorContext, depth =
   const exclusive = typeof schema.exclusiveMinimum === 'number' ? schema.exclusiveMinimum + 1 : undefined;
   const bounds = [schema.minimum, exclusive].filter((bound): bound is number => typeof bound === 'number');
   if (bounds.length > 0) return Math.max(...bounds);
-  return typeof schema.$ref === 'string' ? lowestOf(schemaById(schema.$ref, ctx), ctx, depth + 1) : undefined;
+  return typeof schema.$ref === 'string' ? lowestOf(ctx.schema(schema.$ref), ctx, depth + 1) : undefined;
 }
 
 /** `0` when the page parameter's schema starts at 0; any other start counts from 1. */
 function firstPageOf(found: FoundParam, ctx: ExtractorContext): number {
   const { entry, path } = found;
-  const root = schemaById(entry.schema, ctx) ?? schemaById(entry.runtimeType.schema, ctx);
+  const schemaOf = (id: string | undefined): JsonSchema | undefined => (id === undefined ? undefined : ctx.schema(id));
+  const root = schemaOf(entry.schema) ?? schemaOf(entry.runtimeType.schema);
   const at = path.reduce<JsonSchema | undefined>((schema, key) => propertySchema(schema, key, ctx), root);
   return lowestOf(at, ctx) === 0 ? 0 : 1;
 }

@@ -1,13 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-empty-interface */
 /* eslint-disable prettier/prettier */
 import { InvalidOperation, InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration, asExecutionBuild } from '@spinajs/orm';import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 import { escapeStringLiteral, inlineBindings } from './literals.js';
-import { JoinStatement, quoterOf } from '@spinajs/orm';
+import { generatedKeyColumn, JoinStatement, quoterOf } from '@spinajs/orm';
 import type { IColumnDescriptor, JoinMiddlewareLists, ModelBase } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
 
@@ -211,7 +210,7 @@ export class SqlLimitQueryCompiler extends LimitQueryCompiler {
       bindings.push(limits.limit);
     } else {
       if ((limits.offset ?? 0) > 0) {
-        stmt += ` LIMIT 18446744073709551615`;
+        stmt += this.offsetWithoutLimit();
       }
     }
 
@@ -224,6 +223,11 @@ export class SqlLimitQueryCompiler extends LimitQueryCompiler {
       bindings,
       expression: stmt,
     };
+  }
+
+  /** What stands before `OFFSET` when there is no limit. MySQL has no bare `OFFSET`. */
+  protected offsetWithoutLimit(): string {
+    return ' LIMIT 18446744073709551615';
   }
 }
 
@@ -428,7 +432,7 @@ export interface SqlSelectQueryCompiler extends IWhereCompiler, IHavingCompiler,
 @NewInstance()
 @Inject(Container)
 export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder> {
-  @use(SqlWhereCompiler, SqlHavingCompiler, SqlColumnsCompiler, TableAliasCompiler, SqlJoinCompiler, SqlWithRecursiveCompiler, SqlGroupByCompiler) this: this;
+  @use(SqlWhereCompiler, SqlHavingCompiler, SqlColumnsCompiler, SqlJoinCompiler, SqlWithRecursiveCompiler, SqlGroupByCompiler) this: this;
 
   constructor(_container: IContainer, builder: SelectQueryBuilder) {
     super(builder, _container);
@@ -588,7 +592,7 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  @use(SqlWhereCompiler, TableAliasCompiler) this: this;
+  @use(SqlWhereCompiler) this: this;
 
   constructor(protected _container: IContainer, builder: UpdateQueryBuilder<unknown>) {
     super(builder, _container);
@@ -626,7 +630,7 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
   }
 
   protected set() {
-    let bindings: any[] = [];
+    const bindings: any[] = [];
     const exprr = [];
 
     for (const prop of Object.keys(this._builder.Value)) {
@@ -640,7 +644,7 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
 
       exprr.push(`${this.Quoter.quote(prop)} = ?`);
 
-      bindings = bindings.concat(this.tryConvertValue(v));
+      bindings.push(this.tryConvertValue(v));
     }
 
     for (const [column, by] of this._builder.Increments) {
@@ -670,7 +674,7 @@ export interface SqlDeleteQueryCompiler extends IWhereCompiler { }
 @NewInstance()
 @Inject(Container)
 export class SqlDeleteQueryCompiler extends SqlQueryCompiler<DeleteQueryBuilder<unknown>> {
-  @use(SqlWhereCompiler, TableAliasCompiler) this: this;
+  @use(SqlWhereCompiler) this: this;
 
   constructor(_container: IContainer, builder: DeleteQueryBuilder<unknown>) {
     super(builder, _container);
@@ -789,16 +793,12 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
   protected reportKey(): string | undefined {
     const model = this._builder.getParent().Model;
     const descriptor = model === undefined ? undefined : extractModelDescriptor(model);
-    if (!descriptor) {
+    const column = descriptor ? generatedKeyColumn(descriptor) : undefined;
+    if (!column) {
       return undefined;
     }
 
-    const keys = pkColumns(descriptor);
-    if (keys.length !== 1 || pkGeneration(descriptor, keys[0]) !== 'auto' || descriptor.Columns.find((c) => c.Name === keys[0])?.AutoIncrement !== true) {
-      return undefined;
-    }
-
-    const key = this.Quoter.quote(keys[0]);
+    const key = this.Quoter.quote(column.Name);
     return `${key} = LAST_INSERT_ID(${key})`;
   }
 
@@ -881,8 +881,6 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
 export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder> {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-  @use(TableAliasCompiler) this: this;
 
   constructor(_container: IContainer, builder: InsertQueryBuilder) {
     super(builder, _container);
@@ -992,6 +990,21 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
     return 'DEFAULT VALUES';
   }
 
+  /** What a column without a value in one row renders as inside a VALUES tuple. */
+  protected omittedValue(_column: ColumnStatement): string {
+    return 'DEFAULT';
+  }
+
+  /** For the `compile()` of an engine that has RETURNING. Empty beside an upsert clause, which carries its own. */
+  protected returning(): string {
+    if (this._builder.Update || this._builder.Returning.length === 0) {
+      return '';
+    }
+
+    const cols = this._builder.Returning[0] === '*' ? ['*'] : this._builder.Returning.map((c: string) => this.Quoter.quote(c));
+    return ` RETURNING ${cols.join(',')}`;
+  }
+
   protected values() {
     if (this._builder.Values.length === 0) {
       throw new InvalidArgument('values count invalid');
@@ -1010,7 +1023,8 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
         // eslint-disable-next-line security/detect-object-injection
         const v = val[i];
         // eslint-disable-next-line security/detect-object-injection
-        const descriptor = (this._builder.getColumns()[i] as ColumnStatement).Descriptor;
+        const column = this._builder.getColumns()[i] as ColumnStatement;
+        const descriptor = column.Descriptor;
 
         if (descriptor) {
           const serverDefault = v === undefined && descriptor.DefaultValue instanceof RawQuery;
@@ -1025,7 +1039,7 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
         }
 
         if (v === undefined) {
-          return 'DEFAULT';
+          return this.omittedValue(column);
         }
 
         if (v === null) {
@@ -1170,8 +1184,6 @@ export class SqlDropDatabaseQueryCompiler extends DropDatabaseCompiler {
   }
 }
 
-export interface SqlAlterTableQueryCompiler { }
-
 @NewInstance()
 @Inject(Container)
 export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
@@ -1242,15 +1254,11 @@ export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
   }
 }
 
-export interface SqlTableCloneQueryCompiler { }
-
 @NewInstance()
 @Inject(Container)
 export class SqlTableCloneQueryCompiler extends TableCloneQueryCompiler {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-  @use(TableAliasCompiler) this: this;
 
   constructor(protected container: Container, protected builder: CloneTableQueryBuilder) {
     super();
@@ -1296,8 +1304,6 @@ export class SqlTableCloneQueryCompiler extends TableCloneQueryCompiler {
   }
 }
 
-export interface SqlTruncateTableQueryCompiler { }
-
 @NewInstance()
 export class SqlTruncateTableQueryCompiler extends TableQueryCompiler {
   constructor(protected container: Container, protected builder: TableQueryBuilder) {
@@ -1311,8 +1317,6 @@ export class SqlTruncateTableQueryCompiler extends TableQueryCompiler {
     };
   }
 }
-
-export interface SqlTableQueryCompiler { }
 
 @NewInstance()
 @Inject(Container)
@@ -1502,8 +1506,6 @@ export class SqlColumnQueryCompiler implements ColumnQueryCompiler {
   }
 }
 
-export interface SqlAlterColumnQueryCompiler { }
-
 @NewInstance()
 @Inject(Container)
 export class SqlAlterColumnQueryCompiler extends AlterColumnQueryCompiler {
@@ -1548,8 +1550,6 @@ export class SqlAlterColumnQueryCompiler extends AlterColumnQueryCompiler {
    * parent AlterTableQueryCompiler filters such columns out.
    */
   protected _add(definition: string): string | null {
-    // escapeIdentifier, not raw backticks: an identifier containing a backtick would
-    // otherwise terminate the quote and splice arbitrary SQL into the DDL ( A3 ).
     return `ADD ${definition} ${this.builder.AfterColumn ? `AFTER ${this.Quoter.quote(this.builder.AfterColumn)}` : ''}`;
   }
 

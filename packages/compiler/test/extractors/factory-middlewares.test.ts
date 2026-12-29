@@ -4,11 +4,11 @@ import { hashManifest, type ControllerEntry } from '@spinajs/manifest';
 import { createContext } from '../../src/context.js';
 import { extractControllerBases, extractControllers } from '../../src/extractors/controllers.js';
 import { FACTORY_MIDDLEWARES, globalRouteMiddlewaresOf } from '../../src/extractors/policies.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import { fixture } from '../doctor/fixture.js';
 
 describe('middlewares mounted by factory decorators', () => {
-  const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const unit = fixtureProgram('unit');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
   const file = unit.sourceFiles.find((f) => f.fileName.endsWith('factory-middlewares.ts'))!;
   const [controller] = extractControllers(ctx, file);

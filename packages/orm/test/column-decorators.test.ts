@@ -3,7 +3,7 @@ import 'mocha';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
-import { Column, Index, Model, SoftDelete } from '../src/decorators.js';
+import { Archived, Bool, Column, CreatedAt, DateTime as DateTimeColumn, Index, Int64, Model, Set as SetColumn, SoftDelete, UpdatedAt } from '../src/decorators.js';
 import { extractModelDescriptor } from '../src/descriptor.js';
 import { MODELS } from '../src/tokens.js';
 import { ModelBase } from '../src/model.js';
@@ -75,6 +75,34 @@ describe('@Column, @Index and @Model options', () => {
       expect(extractModelDescriptor(PartialModel)!.ColumnsMode).to.equal(undefined);
     });
   });
+});
+
+describe('decorators that give a property its converter', () => {
+  const marks = { CreatedAt, UpdatedAt, DeletedAt: SoftDelete, ArchivedAt: Archived };
+  for (const [mark, decorator] of Object.entries(marks)) {
+    it(`the date marker ${mark} names itself when the type is wrong`, () => {
+      expect(() => {
+        class Stringly extends ModelBase {
+          @decorator()
+          public Stamp: string;
+        }
+        return Stringly;
+      }).to.throw(`Property Stamp marked as ${mark} must be DateTime type, but is String. Type: Stringly`);
+    });
+  }
+
+  for (const [name, decorator] of Object.entries({ DateTimeColumn, Bool, Int64, SetColumn })) {
+    it(`${name} refuses a property that has a converter`, () => {
+      expect(() => {
+        class Twice extends ModelBase {
+          @decorator()
+          @Int64()
+          public Value: undefined;
+        }
+        return Twice;
+      }).to.throw(InvalidArgument, 'property Value already have data converter attached');
+    });
+  }
 });
 
 describe('@SoftDelete', () => {

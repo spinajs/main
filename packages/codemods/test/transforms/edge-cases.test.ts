@@ -86,6 +86,26 @@ describe('lib-mjs-imports edge cases', () => {
   });
 });
 
+describe('lib-mjs-imports notes', () => {
+  it('keep CRLF line endings', () => {
+    const { text } = run('lib-mjs-imports', "import '@spinajs/orm/lib/mjs/config/orm.js';\r\nfoo();\r\n");
+    expect(text).to.contain('TODO(spinajs-4)');
+    expect(text).to.not.match(/[^\r]\n/);
+  });
+
+  it('go above the JSDoc of the statement', () => {
+    const { text } = run('lib-mjs-imports', "/** Loads the queue. */\nconst lazy = import('@spinajs/queue/lib/mjs/job.js');\n");
+    expect(text).to.match(/^\/\/ TODO\(spinajs-4\)[^\n]*\n\/\*\* Loads the queue\. \*\/\nconst lazy/);
+    expect(run('lib-mjs-imports', text).changed, 'idempotent').to.equal(false);
+  });
+
+  it('keep every note of a line', () => {
+    const { text } = run('lib-mjs-imports', "  const lazy = [import('@spinajs/queue/lib/mjs/job.js'), import('@spinajs/fs/lib/mjs/local.js'), import('@spinajs/queue/lib/mjs/job.js')];\n");
+    expect(text).to.match(/^ {2}\/\/ TODO\(spinajs-4\): "@spinajs\/queue[^\n]*\n {2}\/\/ TODO\(spinajs-4\): "@spinajs\/fs[^\n]*\n {2}const lazy/);
+    expect(run('lib-mjs-imports', text).changed, 'idempotent').to.equal(false);
+  });
+});
+
 describe('http-middleware-hooks edge cases', () => {
   it('notes a class expression and leaves a one-context hook alone', () => {
     const source = 'export const M = class extends RouteMiddleware {\n  onBefore(ctx) {}\n  onAfter(req, res) {}\n};\n';

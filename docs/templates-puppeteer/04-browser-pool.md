@@ -37,10 +37,9 @@ The renderer's `dispose()` only disposes the pool it built itself. When you over
 
 ```ts sample
 import puppeteer, { Browser } from 'puppeteer';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Log } from '@spinajs/log';
-import { TemplateRenderer } from '@spinajs/templates';
 import { BrowserPool } from '@spinajs/templates-puppeteer';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 
@@ -76,10 +75,18 @@ export class RemoteBrowserPool extends BrowserPool {
   }
 }
 
-@Injectable(TemplateRenderer)
-@PerInstanceCheck()
+// eg. templates.pdf.remoteEndpoint: 'ws://chrome.internal:3000'; without it the app does not start
+const REMOTE_PDF_SCHEMA = {
+  $id: 'app/templates.pdf.remote.configuration.schema.json',
+  $configurationModule: 'templates.pdf',
+  type: 'object',
+  required: ['remoteEndpoint'],
+  properties: { remoteEndpoint: { type: 'string', minLength: 1 } },
+};
+registerConfigurationSchemaAtImport(REMOTE_PDF_SCHEMA);
+
 export class RemotePdfRenderer extends PdfRenderer {
-  @Config('templates.pdf.remoteEndpoint', { defaultValue: 'ws://chrome.internal:3000' })
+  @Config('templates.pdf.remoteEndpoint')
   protected RemoteEndpoint: string;
 
   private remotePool?: RemoteBrowserPool;
@@ -95,7 +102,6 @@ export class RemotePdfRenderer extends PdfRenderer {
 }
 
 // before Templates or PdfRenderer is first resolved
-DI.unregister(PdfRenderer);
 DI.register(RemotePdfRenderer).as(PdfRenderer);
 ```
 
@@ -108,7 +114,7 @@ Each render still opens a page and closes it; only the browser is shared. The as
 - The pool does not limit how many pages are open at once: every running render has one. See [Cap concurrent renders](recipes/02-cap-concurrent-renders.md).
 - Launch options are read once per launch. Changing `args` after the first render takes effect only after a crash or `dispose()`.
 - A crashed browser is detected on the next `acquire()` through `browser.connected`. Renders that are running when Chromium dies fail at once; the next one relaunches.
-- A crash of a single page leaves the browser connected. The page is closed, so its render fails at once with Puppeteer's error for a closed page. A crash while `page.screenshot()` runs is the exception: Puppeteer closes and opens no page until that call ends, at the latest after `args.protocolTimeout` (180 s by default).
+- A crash of a single page leaves the browser connected. The page is closed, so its render fails at once with Puppeteer's error for a closed page.
 - `args.timeout` (30 s) limits a launch. `renderTimeout` does not: the watchdog starts when the page is open.
 - `dispose()` closes the browser even when other renders still use it. Dispose at shutdown, after the running renders settled, not between renders.
 - Puppeteer installs its own signal handlers when it launches: `SIGTERM` and `SIGHUP` close the browser under the running renders, `SIGINT` also ends the process. To finish running renders first, set `args.handleSIGTERM: false`, wait for them in your own handler and call `DI.dispose()` there.

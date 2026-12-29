@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { DI } from '@spinajs/di';
 import type { ClassInfo } from '@spinajs/di';
 import { Migration } from '../src/decorators.js';
 import { extractMigrationDescriptor } from '../src/descriptor.js';
@@ -62,6 +63,11 @@ function probe(): Probe {
 }
 
 describe('PerPlacement migrations', () => {
+  // @Migration registers in the root container at import, and migration.test.ts counts what is registered there.
+  after(() => {
+    for (const type of [PpShared_2026_01_01_00_00_00, PpPlaced_2026_01_02_00_00_00, PpOtherPlaced_2026_01_03_00_00_00]) DI.unregister(type);
+  });
+
   it('records the marker on the migration', () => {
     expect(extractMigrationDescriptor(PpPlaced_2026_01_02_00_00_00)?.PerPlacement).to.equal(true);
     expect(extractMigrationDescriptor(PpShared_2026_01_01_00_00_00)?.PerPlacement).to.equal(undefined);
