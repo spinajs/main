@@ -7,6 +7,7 @@ import * as DI from './root.js';
 import { notePendingProperty, PROPERTY_TYPE_RESOLVER } from './property-type.js';
 import { getTypeName, isChainArray, isConstructor, isPromise, isTypedArray } from './helpers.js';
 import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
+import { toMap } from './to-map.js';
 
 export { DI_DESCRIPTION_SYMBOL };
 
@@ -241,20 +242,6 @@ function propertyInjection<T>(type: Class<unknown>, propertyKey: string | symbol
 
 function listName(list: TypedArray<unknown>) {
   return `Array.${isChainArray(list) ? 'chainOf' : 'ofType'}(${getTypeName(list)})`;
-}
-
-function toMap(value: unknown, mapFunc: (x: any) => string | undefined) {
-  if (!Array.isArray(value)) {
-    return value;
-  }
-  const map = new Map<string, unknown>();
-  for (const v of value) {
-    const key = mapFunc(v);
-    if (key !== undefined) {
-      map.set(key, v);
-    }
-  }
-  return map;
 }
 
 class LazyInjectBinding {
