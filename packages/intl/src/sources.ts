@@ -1,85 +1,39 @@
- import { DI, Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import * as fs from 'fs';
 import _ from 'lodash';
-import { normalize, resolve, basename } from 'path';
+import { normalize, resolve, parse } from 'path';
 import { TranslationSource } from "./interfaces.js";
 
-/** One glob per existing dir; glob is imported only when there is one. */
-async function globIn(dirs: string[], pattern: string): Promise<string[][]> {
-  const existing = dirs.filter((d) => fs.existsSync(d));
-  if (existing.length === 0) return [];
-  const { default: glob } = await import('glob');
-  return existing.map((d) => glob.sync(`${d}/**/${pattern}`.replace(/\\/g, '/')));
-}
+/** One table per file of `system.dirs.locales`, the language is the file name. */
+abstract class FileTranslationSource extends TranslationSource {
+  protected abstract Pattern: string;
 
+  protected abstract read(file: string): unknown;
 
-@Injectable(TranslationSource)
-export class JsonTranslationSource extends TranslationSource {
   public async load(): Promise<{}> {
-    const localeDirs = this.Configuration.get<string[]>('system.dirs.locales');
     const translations = {};
+    const dirs = this.Configuration.get<string[]>('system.dirs.locales').filter((d) => fs.existsSync(d));
+    if (dirs.length === 0) return translations;
 
-    (await globIn(localeDirs, '*.json'))
-      .reduce((prev, current) => {
-        return prev.concat(_.flattenDeep(current));
-      }, [])
-      .map((f) => normalize(resolve(f)))
-      .map((f) => {
-        this.Log.trace({ file: f }, 'Found json localisation file at ${file}');
-        return f;
-      })
-      .forEach((f) => {
-        const lang = basename(f, '.json');
-        let data;
+    // imported here: a start without locale folders does not load glob
+    const { default: glob } = await import('glob');
+    const files = dirs.flatMap((d) => glob.sync(`${d}/**/${this.Pattern}`.replace(/\\/g, '/'))).map((f) => normalize(resolve(f)));
 
-        try {
-          data = JSON.parse(fs.readFileSync(f, 'utf-8'));
-        } catch (ex) {
-          this.Log.warn({ error: ex, file: f, lang }, 'Cannot load localisation data from file ${file} for lang ${lang}');
-          return;
-        }
-
-        if (!data) {
-          this.Log.warn({ file: f, lang }, 'No localisation data at ${file} for lang ${lang}');
-          return;
-        }
-
-        _.merge(translations, { [lang]: (data as any)[lang] ?? data });
-      });
-
-    return translations;
-  }
-}
-
-@Injectable(TranslationSource)
-export class JsTranslationSource extends TranslationSource {
-  public async load(): Promise<{}> {
-    const localeDirs = this.Configuration.get<string[]>('system.dirs.locales');
-    const translations = {};
-
-    const files = (await globIn(localeDirs, '*.{js,cjs}'))
-      .reduce((prev, current) => {
-        return prev.concat(_.flattenDeep(current));
-      }, [])
-      .map((f) => normalize(resolve(f)))
-      .map((f) => {
-        this.Log.trace({ file: f }, 'Found js localisation file at ${file}');
-        return f;
-      });
-
-    for (const f of files) {
-      const lang = basename(basename(f, '.js'), '.cjs');
+    for (const file of files) {
+      const lang = parse(file).name;
       let data;
 
+      this.Log.trace({ file }, 'Found localisation file at ${file}');
+
       try {
-        data = await DI.__spinajs_require__(f);
-      } catch (ex) {
-        this.Log.warn({ error: ex, file: f, lang }, 'Cannot load localisation data from file ${file} for lang ${lang}');
+        data = await this.read(file);
+      } catch (error) {
+        this.Log.warn({ error, file, lang }, 'Cannot load localisation data from file ${file} for lang ${lang}');
         continue;
       }
 
       if (!data) {
-        this.Log.warn({ file: f, lang }, 'No localisation data at ${file} for lang ${lang}');
+        this.Log.warn({ file, lang }, 'No localisation data at ${file} for lang ${lang}');
         continue;
       }
 
@@ -87,5 +41,23 @@ export class JsTranslationSource extends TranslationSource {
     }
 
     return translations;
+  }
+}
+
+@Injectable(TranslationSource)
+export class JsonTranslationSource extends FileTranslationSource {
+  protected Pattern = '*.json';
+
+  protected read(file: string): unknown {
+    return JSON.parse(fs.readFileSync(file, 'utf-8'));
+  }
+}
+
+@Injectable(TranslationSource)
+export class JsTranslationSource extends FileTranslationSource {
+  protected Pattern = '*.{js,cjs}';
+
+  protected read(file: string): unknown {
+    return DI.__spinajs_require__(file);
   }
 }
