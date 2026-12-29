@@ -13,7 +13,7 @@ Wrapper targets decorate other targets declared inline under `options`: fan out 
 | `SplitGroupTarget` | All inner writes in parallel, `Promise.allSettled`; never rejects. | All inner. | All inner. |
 | `AutoFlushTarget` | Inner write, then `inner.forceFlush()` when `entry.Level >= flushLevel`. | Inner. | Inner. |
 | `RetryingTarget` | Inner write through a `@spinajs/util` retry pipeline (exponential backoff with jitter); rejects after the last attempt. | Inner. | Inner. |
-| `FallbackGroupTarget` | Inner targets in order; resolves on the first that does not reject; when all reject, logs a warning and resolves. | All inner. | All inner. |
+| `FallbackGroupTarget` | Inner targets in order; resolves on the first that does not reject; when all reject, logs a warning and resolves. | All inner. | All inner, one after another, so entries dropped by a final flush still reach the next target. |
 
 ### The write-rejection contract
 

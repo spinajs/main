@@ -33,7 +33,7 @@
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Puppeteer renderer | `TemplateRenderer` list, plus its own class; `@PerInstanceCheck()` in the shipped renderers | none here | `PdfRenderer` (`.pdf`, `templates.pdf`), `ImageRenderer` (`.png` or `.<type>`, `templates.image`) | Subclass `PuppeteerRenderer`; register with `@Injectable(TemplateRenderer)` |
-| Shipped renderer for an extension | `TemplateRenderer` list; the first match wins | `PdfRenderer` for `.pdf` | Your subclass | `DI.unregister(PdfRenderer)`, then register your subclass, before `Templates` is first resolved |
+| Shipped renderer for an extension | `TemplateRenderer` list; the first match wins | `PdfRenderer` for `.pdf` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)`, before `Templates` is first resolved |
 | Page setup hooks | protected methods of `PuppeteerRenderer` | see the table below | your overrides | Override in a subclass and call `super` where it makes sense |
 | Per-options instances | `IInstanceCheck.__checkInstance__()` | `JSON.stringify(instanceOptions) === JSON.stringify(creationOptions?.[0])` | your override | Override `instanceOptions` or `__checkInstance__()` |
 
@@ -45,7 +45,7 @@
 | `renderContentToFile(filePath, opts, prepare)` | The whole flow; `prepare(page, port, markLoading)` fills the page | Wrap `prepare` to set up the page before content loads (request interception, cookies, emulation) |
 | `configurePageTimeouts(page)` | `setDefaultNavigationTimeout()` and `setDefaultTimeout()` from config | Set other per-page defaults |
 | `armRenderWatchdog(page)` | Closes the page after `renderTimeout` (never when it is `0`); returns a canceller | Change what happens on timeout, eg. a metric |
-| `addPageEventListeners(page)` | Logs console, page errors, responses, failed requests; returns a cleanup function | Add listeners; return a cleanup that also runs the base cleanup |
+| `addPageEventListeners(page)` | Logs console, page errors, responses, failed requests; closes a crashed page; returns a cleanup function | Add listeners; return a cleanup that also runs the base cleanup |
 | `injectBaseHref(html, baseUrl)` | Adds `<base href>` for raw HTML | Rewrite asset URLs differently |
 | `warnIfSlow(filePath, duration)` | Warns above `renderDurationWarning` | Report slow renders elsewhere |
 | `closePage(page)` | `page.close()`, errors downgraded to warnings | Keep pages for a page pool |
@@ -169,17 +169,15 @@ void renderProductThumbnails();
 
 Wrap `prepare` in `renderContentToFile()` to change the page before any content loads. Here a PDF renderer refuses every request that does not go to the local asset server, so a template cannot leak data to a tracking pixel or stall on a slow CDN.
 
-`PdfRenderer` already sits in the `TemplateRenderer` list and `Templates` takes the first `.pdf` match. Remove it, then register the subclass, before anything resolves `Templates` or `PdfRenderer`.
+Register the subclass under `PdfRenderer`, before anything resolves `Templates` or `PdfRenderer`. It then takes the place of the shipped renderer for both.
 
 ```ts sample
 import { Page } from 'puppeteer';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { RenderProgressCallback, Templates, TemplateRenderer } from '@spinajs/templates';
+import { RenderProgressCallback, Templates } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 
-@Injectable(TemplateRenderer)
-@PerInstanceCheck()
 export class OfflinePdfRenderer extends PdfRenderer {
   protected async renderContentToFile(
     filePath: string,
@@ -207,7 +205,6 @@ export class OfflinePdfRenderer extends PdfRenderer {
 }
 
 // swap the shipped renderer: Templates and DI.resolve(PdfRenderer) now get the offline one
-DI.unregister(PdfRenderer);
 DI.register(OfflinePdfRenderer).as(PdfRenderer);
 
 async function renderPayslip(employeeId: string): Promise<void> {
@@ -225,7 +222,6 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 ## Important behaviour
 
 - `Templates` takes the **first** registered renderer for an extension. A second `@Injectable(TemplateRenderer)` class with `.pdf` is never picked while `PdfRenderer` is registered.
-- `DI.unregister(PdfRenderer)` removes it from every key, including its own class key. Register your subclass `.as(PdfRenderer)` so code that resolves `PdfRenderer` directly, like the `render-pdf` CLI and `@spinajs/queue-templates-pdf`, gets it too.
 - The renderer in the `Templates` list is resolved without constructor options. `PdfRenderer` there prints with Puppeteer's default `PDFOptions`; `ImageRenderer` takes a PNG with default `ScreenshotOptions`.
 - The inherited `__checkInstance__()` compares `instanceOptions` with the first element of the options array the container passes (`[options]`). DI caches every instance: equal options return the same renderer, another option set builds one more, with its own Chromium, and `DI.dispose()` closes them all.
 - Give constructor options a default: `Templates` resolves the renderer without options. Such an instance matches only the options that equal the default, not a resolve without options, so pass the options whenever you resolve the class yourself.
@@ -236,7 +232,7 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 
 ## Best practices
 
-- Give every renderer its own config key and `@Config()` property; the base class reads nothing else. Register `puppeteerRendererSchema(key)` for that key (pass the subclass's own keys as the second argument): without it an unset timeout is `undefined`, and the watchdog closes the page at once. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, as `@spinajs/templates-pdf` does.
+- Give every renderer its own config key and `@Config()` property; the base class reads nothing else. Register `puppeteerRendererSchema(key)` for that key (pass the subclass's own keys as the second argument): without it a section with no `debug` fails every render with a `TypeError`. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, as `@spinajs/templates-pdf` does.
 - Use `this.Log` (logger `puppeteer-templates`) in your hooks so render logs stay together.
 - Call `super.dispose()` from any `dispose()` override; it closes the pooled browser.
 - Keep `performRender()` to the output step. Page setup belongs in a `prepare` wrapper or `configurePageTimeouts()`, so `renderToFile()` and `renderHtmlToFile()` both get it.
@@ -248,10 +244,8 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 @Injectable(TemplateRenderer)
 class BrandedPdfRenderer extends PdfRenderer {}
 
-// Do: take the shipped renderer out first
-@Injectable(TemplateRenderer)
+// Do: put the subclass in the place of the shipped renderer
 class BrandedPdfRenderer extends PdfRenderer {}
-DI.unregister(PdfRenderer);
 DI.register(BrandedPdfRenderer).as(PdfRenderer);
 ```
 

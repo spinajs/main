@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createContext } from '../../src/context.js';
 import { extractConfigModules } from '../../src/extractors/config.js';
-import { generateConfigDeclarations, generateConfigTypes, leafPaths } from '../../src/generate/config-declarations.js';
+import { generateConfigTypes, leafPaths } from '../../src/generate/config-declarations.js';
 import { createProgramFromTsconfig } from '../../src/program.js';
 import type { Manifest } from '@spinajs/manifest';
 
@@ -14,14 +14,14 @@ const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
 
 const withSchemas = (schemas: Record<string, unknown>, modules: { module: string; schemaId: string }[]): Manifest => ({ hash: 'h', configModules: modules, schemas }) as unknown as Manifest;
 
-describe('generateConfigDeclarations', () => {
+describe('generateConfigTypes', () => {
   it('flattens schemas into leaf and node paths', () => {
     const paths = leafPaths({ type: 'object', properties: { timeoutMs: { type: 'integer' }, nested: { type: 'object', properties: { a: { type: 'string' } } }, __file__: { type: 'string' } } }, 'hooks');
     expect(paths.map((p) => p.path)).to.deep.equal(['hooks.timeoutMs', 'hooks.nested', 'hooks.nested.a']);
   });
 
   it('matches the committed snapshot and declares app.name as string', async () => {
-    const source = await generateConfigDeclarations(manifest);
+    const { source } = await generateConfigTypes(manifest);
     if (!existsSync(snapshotPath)) writeFileSync(snapshotPath, source);
     expect(source).to.equal(readFileSync(snapshotPath, 'utf8'));
     expect(source).to.include(`'app.name': string;`);
@@ -29,10 +29,10 @@ describe('generateConfigDeclarations', () => {
   });
 
   it('restricts to the requested modules and is deterministic', async () => {
-    const only = await generateConfigDeclarations(manifest, { modules: ['app'] });
+    const { source: only } = await generateConfigTypes(manifest, { modules: ['app'] });
     expect(only).to.include(`'app.name': string;`);
-    expect(await generateConfigDeclarations(manifest, { modules: ['app'] })).to.equal(only);
-    expect(await generateConfigDeclarations(manifest, { modules: ['hooks'] })).to.not.include(`'app.name'`);
+    expect((await generateConfigTypes(manifest, { modules: ['app'] })).source).to.equal(only);
+    expect((await generateConfigTypes(manifest, { modules: ['hooks'] })).source).to.not.include(`'app.name'`);
   });
 
   it('resolves a local #/definitions ref and a ref to another manifest schema id', async () => {

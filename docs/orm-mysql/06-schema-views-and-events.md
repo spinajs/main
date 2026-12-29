@@ -12,7 +12,7 @@
 | Token | MySQL registers | Emits |
 | --- | --- | --- |
 | `ColumnQueryCompiler` | `MySqlColumnQueryCompiler` | `` `name` TYPE [UNSIGNED] [CHARACTER SET '...'] [COLLATE '...'] [NOT NULL \| NULL] [DEFAULT ...] [AUTO_INCREMENT] [COMMENT '...'] [UNIQUE] ``; `NULL` only on a `TIMESTAMP` without `notNull()`; `exact()` fills the character set and collation, see below |
-| `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | one `ALTER TABLE` per dropped column (`` DROP COLUMN `c` ``), rename and changed column |
+| `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | one `ALTER TABLE` per dropped column (`` DROP COLUMN `c` ``) and changed column, then the table rename |
 | `IndexQueryCompiler` | `SqlIndexQueryCompiler` (from `SqlDriver`) | `` CREATE [UNIQUE] INDEX `i` ON `t` (...) ``, or `` DROP INDEX `i` ON `t` `` after `drop()` |
 | `AlterColumnQueryCompiler` | `SqlAlterColumnQueryCompiler` | `ADD <column> [AFTER x]`, `MODIFY <column>`, `RENAME COLUMN a TO b` |
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `date()`: `(CURRENT_DATE())`; `dateTime()`: `CURRENT_TIMESTAMP(3)`, the precision of a `DATETIME(3)` column; `value(v)`; `raw(q)`. Both read the session clock, in the session zone (`TimeZone`, see [Connection](01-mysql-driver.md)). |
@@ -131,38 +131,14 @@ Server settings this page depends on: `event_scheduler = ON` for events; MySQL 8
 MySQL defaults a view to `SQL SECURITY DEFINER`: it runs with its creator's privileges. This compiler makes `INVOKER` the default, so a reporting user reads only what its own grants allow, unless a migration asks for `security('DEFINER')`.
 
 ```ts sample
-import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
-import { CreateViewCompiler, CreateViewQueryBuilder } from '@spinajs/orm';
-import { SqlCreateViewQueryCompiler } from '@spinajs/orm-sql';
-import { MySqlOrmDriver } from '@spinajs/orm-mysql';
+import { Injectable, NewInstance } from '@spinajs/di';
+import { CreateViewCompiler } from '@spinajs/orm';
+import { MySqlCreateViewCompiler, MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 @NewInstance()
-@Inject(Container)
-export class InvokerByDefaultViewCompiler extends SqlCreateViewQueryCompiler {
-  protected Engine = 'mysql';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
-
-  protected _replace(): string {
-    return this.builder.Replace ? 'OR REPLACE' : '';
-  }
-
+export class InvokerByDefaultViewCompiler extends MySqlCreateViewCompiler {
   protected _prefixOptions(): string {
-    const options: string[] = [];
-
-    if (this.builder.Algorithm) {
-      options.push(`ALGORITHM=${this.builder.Algorithm}`);
-    }
-
-    options.push(`SQL SECURITY ${this.builder.Security ?? 'INVOKER'}`);
-
-    return options.join(' ');
-  }
-
-  protected _checkOption(): string {
-    return this.checkOptionSql();
+    return [super._prefixOptions(), this.builder.Security ? '' : 'SQL SECURITY INVOKER'].filter(Boolean).join(' ');
   }
 }
 
@@ -179,7 +155,7 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 ## Important behaviour
 
 - A multi-statement compile (`alterTable()` with several changes, `cloneTable()` with `deepClone()`) is sent one statement after another, in compile order. Outside a transaction each statement may take a different pooled connection.
-- `comment()`, `enum()` and `set()` members and string defaults double single quotes only, and MySQL reads a backslash in them as an escape. Double it: `comment('C:\\\\temp')` stores `C:\temp`.
+- `comment()`, `enum()` and `set()` members and string defaults are written with the connection's `LiteralQuoter`, which escapes quotes and backslashes: write the text as you want it stored.
 - `TRUNCATE TABLE` resets the auto-increment counter and cannot be rolled back.
 - `onDelete` / `onUpdate` foreign keys need InnoDB tables; MyISAM accepts the syntax and ignores the constraint.
 - A view body has no placeholders: its bindings are inlined by `MySqlLiteralQuoter`, which escapes backslashes (`'it\'s'`).
@@ -193,20 +169,6 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 - Keep one DDL change per migration step, so a partial failure is easy to reason about.
 - Write `down()` with `ifExists()` on every drop, since it may run after a half-applied `up()`.
 - Guard event migrations with `supportedFeatures().events`, so the same migration runs on SQLite in tests.
-
-## Patterns and antipatterns
-
-```ts
-// Don't: a rename next to another change; the rename is sent first, so the next ALTER names a table that is gone
-await connection.schema().alterTable('invoices', (t) => {
-  t.rename('invoice');
-  t.int('DueDays').addColumn();
-});
-
-// Do: rename last, in a call of its own
-await connection.schema().alterTable('invoices', (t) => t.int('DueDays').addColumn());
-await connection.schema().alterTable('invoices', (t) => t.rename('invoice'));
-```
 
 ## Examples
 
