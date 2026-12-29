@@ -267,19 +267,6 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
     }
   }
 
-  /**
-   * RETURNING on a plain INSERT. Skipped when an upsert clause is present — the ON CONFLICT
-   * compiler emits its own RETURNING and two would be invalid SQL.
-   */
-  protected returning() {
-    if (this._builder.Update || this._builder.Returning.length === 0) {
-      return '';
-    }
-
-    const cols = this._builder.Returning[0] === '*' ? ['*'] : this._builder.Returning.map((c: string) => `\`${c}\``);
-    return ` RETURNING ${cols.join(',')}`;
-  }
-
   protected into() {
     return `INSERT${this._builder.Ignore ? ' OR IGNORE' : ''}${this._builder.Replace ? ' OR REPLACE' : ''} INTO ${this._container.resolve(TableAliasCompiler).compile(this._builder)}`;
   }
@@ -293,66 +280,15 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
   }
 
   /**
-   * A row that leaves out a column other rows set renders NULL only when that is provably what
-   * the column default gives ( a nullable column without a default ). Anything else cannot be
-   * written in one sqlite VALUES list, so it fails here naming the column.
+   * NULL only when that is provably what the column default gives ( a nullable column without a default ). Anything
+   * else cannot be written in one sqlite VALUES list, so it fails here naming the column.
    */
-  protected values() {
-    if (this._builder.Values.length === 0) {
-      throw new InvalidArgument('values count invalid');
+  protected omittedValue(column: ColumnStatement): string {
+    if (column.Descriptor && _.isNil(column.Descriptor.DefaultValue)) {
+      return 'NULL';
     }
 
-    if (this.isKeyOnlyRow()) {
-      return { bindings: [], data: this.keyOnlyValues() };
-    }
-
-    const kept = this.keptColumnIndices();
-    const columns = this._builder.getColumns() as ColumnStatement[];
-    const bindings: unknown[] = [];
-
-    const rows = this._builder.Values.map((val) => {
-      const toInsert = kept.map((i) => {
-        const v: unknown = val[i];
-        const descriptor = columns[i].Descriptor;
-
-        if (descriptor) {
-          if (!descriptor.Nullable && (v === null || v === undefined) && !descriptor.AutoIncrement) {
-            throw new InvalidArgument(`value column ${descriptor.Name} cannot be null`);
-          }
-
-          if (descriptor.AutoIncrement && descriptor.PrimaryKey && (v === undefined || v === null)) {
-            return this.autoIncrementPlaceholder();
-          }
-        }
-
-        if (v === undefined) {
-          if (descriptor && _.isNil(descriptor.DefaultValue)) {
-            return 'NULL';
-          }
-
-          throw new InvalidArgument(`insert into ${this._builder.Table}: a row has no value for column ${String(columns[i].Column)} that other rows set, and sqlite has no DEFAULT inside VALUES; pass null or the value explicitly`);
-        }
-
-        if (v === null) {
-          return 'NULL';
-        }
-
-        if (v instanceof RawQuery) {
-          bindings.push(...v.Bindings);
-          return v.Query;
-        }
-
-        bindings.push(this.tryConvertValue(v));
-        return '?';
-      });
-
-      return `(${toInsert.join(',')})`;
-    });
-
-    return {
-      bindings,
-      data: `VALUES ${rows.join(',')}`,
-    };
+    throw new InvalidArgument(`insert into ${this._builder.Table}: a row has no value for column ${String(column.Column)} that other rows set, and sqlite has no DEFAULT inside VALUES; pass null or the value explicitly`);
   }
 }
 
