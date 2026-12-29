@@ -68,6 +68,7 @@ Each fallback accepts more than the server, never less, and is reported as a dia
 | `ZOD001` | a `$ref` the manifest does not hold (a `@Schema` file in `system.dirs.schemas`), a schema Ajv refuses, or a `propertyNames` that coerces its key | accepts anything |
 | `ZOD002` | a format the server's Ajv does not know | no format check; the server does none either |
 | `ZOD003` | a keyword not mapped: `$async`, `instanceof`, `dynamicDefaults`, `select`, `regexp` with flags, a `$merge` it cannot resolve, a keyword an app adds | the keyword is dropped |
+| `ZOD003` | a `contains` in the schema of `items`, `additionalItems`, `additionalProperties` or `patternProperties`: the server answers an empty array there as it answered the item before | the item or property value accepts anything, and a `not`, `if`, `oneOf` or `contains` around it is not checked |
 | `ZOD004` | in a `<Name>Coerced` schema, a keyword that reads a value Ajv coerced in place | may accept more than the server |
 | `ZOD005` | the replay of Ajv's coercions is cut (a recursive `$ref`, or 40 keyword levels) | may accept more than the server |
 

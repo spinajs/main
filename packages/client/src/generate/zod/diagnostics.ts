@@ -1,7 +1,8 @@
 /**
  * - `ZOD001`: a schema or `$ref` the generator cannot see or Ajv refuses; that node accepts anything.
  * - `ZOD002`: a format Ajv does not know; the server accepts every value, and so does the schema.
- * - `ZOD003`: a keyword the emitter does not map; it is dropped, so the schema accepts more than the server.
+ * - `ZOD003`: a keyword the emitter does not map; it is dropped, so the schema accepts more than the server. A `contains`
+ *   in a schema checked once per item or key makes that schema accept any value.
  * - `ZOD004`: Ajv coerces a value in place, and a later keyword reads the result; zod reads the value as sent, so a
  *   `Coerced` schema may accept more than the server. Reported only where a coerced variant is generated.
  * - `ZOD005`: the replay of Ajv's coercions is cut: it reaches `PLAN_DEPTH` keyword levels above a coercion, or it would

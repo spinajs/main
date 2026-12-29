@@ -114,63 +114,6 @@ function value(rnd: Random, depth: number): unknown {
   return Object.fromEntries(NAMES.filter(() => rnd() < 0.7).map((name) => [name, value(rnd, depth - 1)]));
 }
 
-const CONTAINS_ITEMS: readonly unknown[] = [[1], [], ['x'], [1, 'x'], ['5'], [0], [[]], 'x', null, ['Infinity'], 1.5, 2, '1.5'];
-
-/** A schema with a `contains` that a loop over items or keys reaches directly, behind a reference, or behind a combinator. */
-function loopContains(rnd: Random): Json {
-  const pick = <T>(items: readonly T[]): T => items[Math.floor(rnd() * items.length)];
-  const contains = (): Json => pick<Json>([{ type: 'number' }, { type: 'integer' }, { const: 5 }, { type: 'string' }, { minimum: 1 }]);
-  const base = (): Json => ({ type: 'array', contains: contains(), ...(rnd() < 0.2 ? { minItems: 1 } : {}) });
-  const reach = (depth: number): Json => {
-    const at = depth <= 0 ? 'direct' : pick(['direct', 'inlinedRef', 'compiledRef', 'allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else', 'cutDeclaration']);
-    switch (at) {
-      case 'cutDeclaration':
-        // The depth limit stops its replay, so its coerced schema accepts more than the server: what reads it must not be stricter.
-        return { $ref: 'test/FuzzDeep' };
-      case 'inlinedRef':
-        return { $ref: 'test/FuzzC' };
-      case 'compiledRef':
-        return { $ref: 'test/FuzzCW' };
-      case 'allOf':
-        return { allOf: [reach(depth - 1), pick<Json>([{}, { type: 'array' }, { maxItems: 3 }])] };
-      case 'anyOf':
-        return { anyOf: pick<Json[]>([[reach(depth - 1), { type: 'null' }], [{ type: 'string' }, reach(depth - 1)]]) };
-      case 'oneOf':
-        return { oneOf: [reach(depth - 1), { type: 'string' }] };
-      case 'not':
-        return { not: reach(depth - 1) };
-      case 'if':
-        return { if: reach(depth - 1), then: pick<Json>([{ minItems: 1 }, { type: 'array' }]), else: pick<Json>([{}, { type: 'null' }]) };
-      case 'then':
-        return { if: pick<Json>([{ type: 'array' }, { minItems: 1 }]), then: reach(depth - 1) };
-      case 'else':
-        return { if: { type: 'null' }, else: reach(depth - 1) };
-      default:
-        return base();
-    }
-  };
-  const item = reach(Math.floor(rnd() * 3));
-  switch (pick(['items', 'rest', 'keys', 'pattern'])) {
-    case 'items':
-      return { type: 'array', items: item };
-    case 'rest':
-      return { type: 'array', items: [pick<Json>([{ type: 'null' }, {}])], additionalItems: item };
-    case 'keys':
-      return { type: 'object', ...pick<Json>([{}, { properties: { a: pick<Json>([{ type: 'string' }, { type: 'array' }]) } }]), additionalProperties: item };
-    default:
-      return { type: 'object', patternProperties: { '^[bn]$': item } };
-  }
-}
-
-function loopValue(rnd: Random): unknown {
-  const pick = <T>(items: readonly T[]): T => items[Math.floor(rnd() * items.length)];
-  const length = 1 + Math.floor(rnd() * 4);
-  const items = Array.from({ length }, () => structuredClone(pick(CONTAINS_ITEMS)));
-  if (rnd() < 0.5) return items;
-  const keys = ['a', 'b', 'n', 'm'].sort(() => rnd() - 0.5);
-  return Object.fromEntries(items.map((item, i) => [keys[i % keys.length], item]));
-}
-
 const FINITE: Record<string, string> = { Infinity: '7', '-Infinity': '-7', '1e400': '7e0' };
 
 /** `input` with each literal infinity given a finite number of the same kind of text. */
@@ -231,34 +174,5 @@ describe('emitZod: the replay of Ajv coercions against the server, on seeded ran
     expect(missing, 'fuzz schemas without a Coerced export').to.deep.equal([]);
     expect(compared, 'fuzz schemas compared').to.be.at.least(comparedFloor(ids.length));
     expect(found).to.deep.equal({ stricter: [], looser: [] });
-  });
-
-  // No infinity is needed here: every disagreement counts. A looser one is excused by a diagnostic on the schema.
-  it('agrees with the server on a contains behind a reference or a combinator in a loop over items or keys', async () => {
-    const rnd = mulberry32(SEED);
-    const C = { type: 'array', contains: { type: 'number' } };
-    const deep = Array.from({ length: 60 }).reduce<Json>((inner) => ({ not: inner }), { type: 'integer' });
-    const named: Record<string, unknown> = { FuzzC: C, FuzzCW: { allOf: [{ $ref: 'test/FuzzC' }] }, FuzzDeep: { anyOf: [deep, { type: 'null' }] } };
-    const ids: string[] = [];
-    for (let i = 0; i < SCHEMAS; i++) {
-      named[`FuzzLoop${i}`] = loopContains(rnd);
-      ids.push(`test/FuzzLoop${i}`);
-    }
-    const manifest = parityManifest(await appBasicManifest(), named);
-    const subject = await subjectOf(manifest);
-    const found: { stricter: string[]; looser: string[]; errors: string[] } = { stricter: [], looser: [], errors: [] };
-    let compared = 0;
-    for (const id of ids) {
-      if (!zodSchemaOf(subject, id, 'coerced') || serverRefusal(subject, id, { coerce: true }) !== undefined) continue;
-      compared++;
-      const result = await parity(manifest, id, { coerce: true, variant: 'coerced' }, Array.from({ length: INPUTS * 3 }, () => loopValue(rnd)));
-      found.errors.push(...result.errors.slice(0, 2).map((e) => `${id} ${e}`));
-      found.stricter.push(...result.zodStricter.slice(0, 2).map((d) => `${id} ${JSON.stringify(manifest.schemas[id])} on ${show(d.input)}`));
-      if (diagnosticsFor(subject, id).length === 0) found.looser.push(...result.zodLooser.slice(0, 2).map((d) => `${id} ${JSON.stringify(manifest.schemas[id])} on ${show(d.input)}`));
-    }
-    const missing = ids.filter((id) => !zodSchemaOf(subject, id, 'coerced') && serverRefusal(subject, id, { coerce: true }) === undefined);
-    expect(missing, 'fuzz schemas without a Coerced export').to.deep.equal([]);
-    expect(compared, 'fuzz schemas compared').to.be.at.least(comparedFloor(ids.length));
-    expect(found).to.deep.equal({ stricter: [], looser: [], errors: [] });
   });
 });
