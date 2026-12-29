@@ -5,7 +5,7 @@
 ## How it works
 
 1. `@spinajs/configuration` loads the package config file `lib/config/pdf.js` and merges it with your app's config. At boot the schema `PDF_TEMPLATES_CONFIGURATION_SCHEMA`, registered when the package is imported, checks `templates.pdf` and fills every key you leave out with the default below; a value outside the allowed ones fails the boot with `InvalidConfiguration`.
-2. `PdfRenderer.Options` is injected with `@Config('templates.pdf')` when the renderer is built.
+2. `PdfRenderer.Options` is a `@Config('templates.pdf')` getter: every read returns the current value of the section.
 3. The values are read lazily, per render:
    - `BrowserPool.acquire()` launches Chromium with `args`, overridden by `executablePath`, on the first render of each renderer instance.
    - `LocalAssetServer.serve()` reads `static.portRange` on every render.
@@ -17,10 +17,11 @@
 | --- | --- | --- | --- | --- |
 | `templates.pdf.args` | `LaunchOptions` (Puppeteer) | `{ headless: true }` | Any Puppeteer launch options | Passed to `puppeteer.launch()` for the pooled browser |
 | `templates.pdf.executablePath` | `string` | not set | Absolute path to a Chrome / Chromium binary | Overrides `args.executablePath`; use it where Puppeteer cannot download Chromium |
-| `templates.pdf.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]` (integers `0`..`65535`), or `[]` | Port range of the per-render asset server. A random port is tried up to 10 times on `EADDRINUSE`. An empty array uses an OS-assigned port |
+| `templates.pdf.static.portRange` | `number[]` | `[]` | `[min, max]` (integers `0`..`65535`), or `[]` | Port range of the per-render asset server. An empty array uses an OS-assigned port. A random port in a range is tried up to 10 times on `EADDRINUSE` |
 | `templates.pdf.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
 | `templates.pdf.renderTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it and the watchdog | `page.setDefaultTimeout()` and the watchdog that closes the page of a render running longer |
 | `templates.pdf.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | A render longer than this logs a `warn` |
+| `templates.pdf.blockedAddresses` | `string[]` | `[]` | IP addresses and CIDR subnets, v4 and v6; no host names | Addresses a page may not load from; see [Block chosen addresses](../templates-puppeteer/06-untrusted-content.md#block-chosen-addresses). `[]` checks nothing |
 | `templates.pdf.debug.close` | `boolean` | `true` | `true`, `false` | `false` keeps each rendered page open and disables both timeouts, for inspection with `headless: false` |
 | `templates.pdf.options` | `object` | `{}` | puppeteer `PDFOptions` | Default `PDFOptions` for every render. Options the renderer is resolved with override these keys |
 | `system.dirs.cli` | `string[]` | appends `node_modules/@spinajs/templates-pdf/lib/cli` under `WORKSPACE_ROOT_PATH ?? cwd`, and the same path one directory up | Directory paths | Makes the [`render-pdf` command](05-render-pdf-command.md) discoverable |
@@ -58,7 +59,7 @@ A subclass declares its own `Options` property, so one app can run two PDF setup
 
 ```ts sample
 import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { DI, PerInstanceCheck } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/templates-puppeteer';
 
@@ -66,7 +67,6 @@ import { IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/tem
 // the schema fills the keys the section leaves out, as it does for templates.pdf
 registerConfigurationSchemaAtImport(puppeteerRendererSchema('templates.pdfReports', { options: { type: 'object', default: {} } }));
 
-@PerInstanceCheck()
 export class ReportPdfRenderer extends PdfRenderer {
   @Config('templates.pdfReports')
   protected Options: IPuppeteerRendererOptions;
@@ -92,7 +92,7 @@ export async function printAnnualReport(html: string): Promise<void> {
 
 - In containers set `executablePath` and pass `--no-sandbox` and `--disable-dev-shm-usage` in `args.args`; the default `/dev/shm` is too small for large documents.
 - Raise `renderTimeout` for documents with hundreds of images, and keep `navigationTimeout` short to fail fast on unreachable remote assets.
-- Use `static.portRange: []`: the OS picks a free port, and never one of the few in `3000`..`4000` that Chromium refuses to open (see [Local asset server](../templates-puppeteer/05-local-asset-server.md)).
+- Keep `static.portRange: []`, the default: the OS picks a free port, and never one that Chromium refuses to open (see [Local asset server](../templates-puppeteer/05-local-asset-server.md)).
 
 ## Related
 

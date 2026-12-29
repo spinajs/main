@@ -10,6 +10,9 @@ About 55 packages run their tests on this driver in memory, so a change shows up
 From `packages/orm-sqlite`, no server needed: `npx mocha test/<file>.test.ts --grep "<name>" --bail`. Sibling packages
 load from `lib/`. Other packages borrow this `.mocharc.json` to run one file, so do not add a `spec` glob to it.
 
+`npm test` runs the files in four processes: every boot reads the table of every model that any file of its process
+declares. `test/setup.ts`, loaded by `npm test` only, disposes each `Orm` a suite drops with `DI.clearCache()`.
+
 ## Invariants
 
 - **Routing has one decision, `usesWriter()`.** `handleFor()` and the gate in `gatedStatement()` both follow it. A

@@ -10,7 +10,6 @@ import 'mocha';
 import * as sinon from 'sinon';
 import '@spinajs/log';
 import {
-  AlterColumnQueryBuilder,
   AlterTableQueryBuilder,
   BooleanValueConverter,
   ColumnAlterationType,
@@ -96,7 +95,7 @@ function columnsOf(builder: TableQueryBuilder | AlterTableQueryBuilder): IColumn
 function altered(existing: IColumnDescriptor[], builder: AlterTableQueryBuilder): IColumnDescriptor[] {
   let result = existing.filter((c) => !builder.DroppedColumns.includes(c.Name));
 
-  (builder.Columns as AlterColumnQueryBuilder[]).forEach((c) => {
+  builder.Columns.forEach((c) => {
     const desc = columnOf(c);
 
     if (c.AlterType === ColumnAlterationType.Add) {

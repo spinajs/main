@@ -2,10 +2,10 @@ import { isAbstractClass } from './abstract.js';
 import { ts } from '@spinajs/compiler-api';
 import type { MiddlewareRef, PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
 import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
-import { decoratorsOf, findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
-import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
+import { decoratorsOf, findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { declaredDecorator, decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { arrayLiteralOf, literalArgs, policyGroupsOf } from './policies.js';
+import { alsoOf, AUTHZ_HTTP, HTTP, HTTP_SOCKET, literalArgs, policyGroupsOf, spreadArgs } from './policies.js';
 import { owningPackage } from '../schema/framework-members.js';
 import { resolveAlias } from '../symbols.js';
 import { isReference } from '../type-shapes.js';
@@ -22,9 +22,9 @@ interface SocketAccessArgs {
 
 /** The arguments of `@SocketAccess` on `node`, with spreads of array constants expanded. */
 function socketAccessArgs(node: ts.HasDecorators, ctx: ExtractorContext): SocketAccessArgs | undefined {
-  const d = findDecorator(node, 'SocketAccess');
+  const d = declaredDecorator(node, HTTP_SOCKET, ['SocketAccess'], ctx)?.decorator;
   if (!d) return undefined;
-  const args = d.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
+  const args = spreadArgs(d, ctx);
   const unread = args.find(ts.isSpreadElement);
   if (!unread) return { permission: args[0], options: args[1] };
   return unread === args[0] ? { unread } : { permission: args[0], unread };
@@ -96,31 +96,21 @@ type SocketScope = 'handler' | 'class';
 
 /** http guard decorators, each with the socket form that `@spinajs/http-socket` mounts in its place. */
 const HTTP_GUARDS = [
-  ['Access', 'SocketAccess'],
-  ['Policy', 'SocketPolicy'],
+  [AUTHZ_HTTP, 'Access', 'SocketAccess'],
+  [HTTP, 'Policy', 'SocketPolicy'],
 ] as const;
-
-/** The `also` policies of `@SocketAccess(permission, { also: [A, B] })`, by class name. */
-function alsoOf(node: ts.HasDecorators, ctx: ExtractorContext): string[] {
-  const options = socketAccessArgs(node, ctx)?.options;
-  if (!options || !ts.isObjectLiteralExpression(options)) return [];
-  const also = propertyInitializer(options, 'also');
-  return also && ts.isArrayLiteralExpression(also) ? also.elements.map((e) => identifierName(e) ?? 'unknown') : [];
-}
 
 /** `@SocketAccess` joins the `@SocketPolicy` groups as one more alternative: its policy and the `also` policies, ANDed. */
 function guardsOf(node: ts.HasDecorators, scope: SocketScope, ctx: ExtractorContext): { access?: string[]; policies: PolicyRef[][] } {
   const access = socketAccessOf(node, ctx);
-  const policies = policyGroupsOf(node, ctx, scope === 'class' ? 'class' : 'route', 'socket');
-  for (const [http, socket] of HTTP_GUARDS) {
-    const written = findDecorator(node, http);
+  const policies = policyGroupsOf(node, ctx, 'socket');
+  for (const [declaredIn, http, socket] of HTTP_GUARDS) {
+    const written = declaredDecorator(node, declaredIn, [http], ctx)?.decorator;
     if (written) ctx.warn('AUTHZ013', `@${http} guards no socket handler: @spinajs/http-socket mounts @${socket}, so this check never runs here`, written.node);
   }
-  if (access) policies.push([{ type: SOCKET_ACCESS_POLICY, options: [scope] }, ...alsoOf(node, ctx).map((type) => ({ type, options: [] as unknown[] }))]);
+  if (access) policies.push([{ type: SOCKET_ACCESS_POLICY, options: [scope] }, ...alsoOf(socketAccessArgs(node, ctx)?.options, ctx).map((type) => ({ type, options: [] as unknown[] }))]);
   return { ...(access ? { access } : {}), policies };
 }
-
-const HTTP_SOCKET = '@spinajs/http-socket';
 
 /** `@UseSocketMiddleware(Type, ...options)` of `@spinajs/http-socket` on `node`, in source order; omitted when there are none. */
 function socketMiddlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): { middlewares?: MiddlewareRef[] } {
@@ -263,9 +253,12 @@ export const extractSocketControllers: Extractor<SocketControllerEntry> = (ctx, 
 const SOCKET_HANDLER_DECORATORS = ['Command', 'OnEvent', 'OnConnect', 'OnDisconnect'];
 const hasSocketHandler = (node: ts.ClassDeclaration): boolean => node.members.some((m) => ts.isMethodDeclaration(m) && SOCKET_HANDLER_DECORATORS.some((name) => findDecorator(m, name)));
 
-/** Nothing mounts an abstract or undecorated base, but a subclass serves its handlers and looks their types up here. */
+const SOCKET_CLASS_GUARDS = ['SocketAccess', 'SocketPolicy', 'SocketPolicyGroup', 'UseSocketMiddleware'];
+const hasSocketClassGuard = (node: ts.ClassDeclaration, ctx: ExtractorContext): boolean => !!declaredDecorator(node, HTTP_SOCKET, SOCKET_CLASS_GUARDS, ctx);
+
+/** Nothing mounts an abstract or undecorated base, but a subclass serves its handlers, looks their types up here and inherits its class guards. */
 export const extractSocketControllerBases: Extractor<SocketControllerEntry> = (ctx, file) =>
-  socketControllersIn(file, ctx, (node, sc) => (isAbstractClass(node) || !sc) && hasSocketHandler(node) && ctx.isSubclassOf(node, 'BaseSocketController', '@spinajs/http-socket'));
+  socketControllersIn(file, ctx, (node, sc) => (isAbstractClass(node) || !sc) && (hasSocketHandler(node) || hasSocketClassGuard(node, ctx)) && ctx.isSubclassOf(node, 'BaseSocketController', HTTP_SOCKET));
 
 function membersOf(type: ts.Type, ctx: ExtractorContext, node: ts.Node): Map<string, ts.Type> {
   return new Map(type.getProperties().map((p) => [p.name, ctx.checker.getTypeOfSymbolAtLocation(p, node)]));
