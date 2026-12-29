@@ -263,6 +263,24 @@ describe('scaffold', () => {
     expect(readFileSync(join(tmp, 'my-app', '.env'), 'utf8')).to.match(/^PORT=3000\nCOOKIE_SECRET=[A-Za-z0-9_-]{43}\n$/);
   });
 
+  it('lets a MySQL app fetch the key of the server on a loopback host only', async () => {
+    scaffold(options({ template: 'api-orm', db: 'mysql' }), '4.0.0');
+    const source = readFileSync(join(tmp, 'my-app', 'src/config/db.ts'), 'utf8').replace("import '../env.js';", '');
+    const saved = process.env.DB_HOST;
+    try {
+      for (const [host, allowed] of [['127.0.0.1', true], ['::1', true], ['localhost', true], ['db.internal', false], ['127.0.0.1.example.com', false], [undefined, false]] as const) {
+        if (host === undefined) delete process.env.DB_HOST;
+        else process.env.DB_HOST = host;
+        const url = `data:text/javascript,${encodeURIComponent(`${source}// ${String(host)}`)}`;
+        const config = (await import(url)) as { default: { db: { Connections: [{ Options: unknown }] } } };
+        expect(config.default.db.Connections[0].Options, String(host)).to.deep.equal({ allowPublicKeyRetrieval: allowed });
+      }
+    } finally {
+      if (saved === undefined) delete process.env.DB_HOST;
+      else process.env.DB_HOST = saved;
+    }
+  });
+
   for (const db of ['postgres', 'mysql'] as const) {
     it(`takes the ${db} credentials from the environment only, never from a fallback`, () => {
       scaffold(options({ template: 'api-orm', db }), '4.0.0');

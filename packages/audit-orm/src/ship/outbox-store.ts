@@ -2,6 +2,7 @@ import { AuditConfigError, AuditNotSupported, AuditReader, AuditStore, AuditWrit
 import type { AuditAppend, AuditFilter, AuditPage, AuditPinnedHead, AuditRedaction, AuditSubject, AuditSubjectsRedaction, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
+import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { quote } from '@spinajs/util';
 
@@ -125,6 +126,8 @@ export class OutboxAuditStore extends AuditStore {
 
   async reader(trail: TrailConfig): Promise<AuditReader | undefined> {
     if (trail.reader === undefined) return undefined;
+    // As in TableAuditStore: an archive reader needs the connections, an erasure needs those that buffer.
+    await DI.resolve(Orm);
     return new ShippedAuditReader(await namedService(AuditReader, trail.reader, `audit.trails.${trail.name}.reader`));
   }
 }

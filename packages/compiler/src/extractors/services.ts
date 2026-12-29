@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { ServiceEntry } from '@spinajs/manifest';
-import { isNamedClass, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
+import { isNamedClass, walk, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
 import { findDecorator } from '../decorators.js';
 import { ctorConcreteOf, ctorInjectsOf, imperativeResolvesOf, lifetimeOf, propertyInjectsOf, tokenKey } from './injections.js';
 import { conditionOf } from './conditions.js';
@@ -63,7 +63,7 @@ export function mergeById(entries: ServiceEntry[]): ServiceEntry[] {
 
 export const extractServices: Extractor<ServiceEntry> = (ctx, file) => {
   const out: ServiceEntry[] = [];
-  const visit = (node: ts.Node): void => {
+  walk(file, (node) => {
     if (isNamedClass(node)) {
       const entry = fromDecorator(node, ctx);
       if (entry) out.push(entry);
@@ -73,8 +73,6 @@ export const extractServices: Extractor<ServiceEntry> = (ctx, file) => {
         if (entry) out.push(entry);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return mergeById(out);
 };

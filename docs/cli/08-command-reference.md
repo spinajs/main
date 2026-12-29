@@ -31,7 +31,7 @@ These work with every command. `@spinajs/configuration` consumes them and the ar
 | `authz:export` | `@spinajs/authz-ir` | Writes the policy IR as an OpenFGA model |
 | `authz:import <model>` | `@spinajs/authz-ir` | Turns an OpenFGA model into an `authz.rebac` config fragment |
 
-The packages in the "Needs" column are optional peers of `@spinajs/cli`. A command whose package is missing fails with `install <package> to use <command>` (`authz:export` and `authz:import`: `install @spinajs/authz-ir to use the authz commands`; `upgrade`: `Install @spinajs/codemods to use upgrade: npm i -D @spinajs/codemods`).
+The packages in the "Needs" column are optional peers of `@spinajs/cli`. A command whose package is missing fails with `install <package> to use <command>` (`authz:export` and `authz:import`: `install @spinajs/authz-ir to use the authz commands`; `upgrade`: `install @spinajs/codemods to use upgrade: npm i -D @spinajs/codemods`). When the package is there and one of its own dependencies is missing, the command fails with Node's error, which names that dependency.
 
 ### `build`
 
@@ -99,7 +99,7 @@ spinajs manifest:diff <base> <head> [--format <format>] [--fail-on <level>] [-o,
 | `<base>`, `<head>` | required | Two manifest files, the earlier and the later |
 | `--format <format>` | `markdown` | `markdown` or `json` |
 | `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change or the head lost its policy IR. `widening`: that, access that widened or could not be compared, and a removed or loosened personal-data declaration |
-| `-o, --out <path>` | stdout | Write the report to this file. Stdout also carries the framework log, so use `--out` whenever a tool reads the report |
+| `-o, --out <path>` | stdout | Write the report to this file; missing folders are created. Stdout also carries the framework log, so use `--out` whenever a tool reads the report |
 
 Details, classification and the CI workflow: [Manifest diff and CI](../manifest/diff-and-ci.md).
 
@@ -130,7 +130,7 @@ spinajs generate:asyncapi [-m, --manifest <path>] [-o, --out <path>] [--title <t
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `-m, --manifest <path>` | `app.manifest.json` | Application manifest |
-| `-o, --out <path>` | `asyncapi.json` | Output file; its folder must exist |
+| `-o, --out <path>` | `asyncapi.json` | Output file; missing folders are created |
 | `--title <title>` | the app name | Document title |
 | `--doc-version <version>` | `1.0.0` | Document version |
 | `--server-url <url>` | none | Server URL such as `ws://localhost:4557` |
@@ -167,9 +167,9 @@ spinajs generate:client [-m, --manifest <path>] [-o, --out <path>] [--module <na
 | `--import-extension <js\|ts\|none>` | `js` | How the generated files import each other: `./client.js` as Node's ESM resolution needs, `./client.ts` for `allowImportingTsExtensions`, `./client` for a bundler such as Turbopack |
 | `--check` | off | Write nothing. Exit with code 1 and list each generated file that is missing or differs from disk |
 
-All generated files come from one read of the manifest, so they never disagree. A flag whose generator is not part of the installed `@spinajs/client` fails before anything is written, with `<flag> is not available in this version`. Update `@spinajs/client` when you see it.
+All generated files come from one read of the manifest, so they never disagree. Keep `@spinajs/client` on the version of `@spinajs/cli`: an older client ignores a flag it does not know.
 
-Diagnostics of the generators (`ZOD001`...`ZOD005`, `MOCK001`, `MSW001`) are printed to stderr, one per line: `client.zod.ts: warning ZOD002 app/UserDto#/properties/email: <message>`. A warning never changes the exit code. With `--zod-unsupported error` the zod diagnostics are errors: nothing is written, `--check` compares nothing, the line `<n> generator diagnostic(s) are errors (--zod-unsupported error); no file was written or checked` follows the diagnostics on stderr, and the exit code is 1, as for a stale file under `--check`. The mock and MSW diagnostics are always warnings.
+Diagnostics of the generators (`ZOD001`...`ZOD004`, `MOCK001`, `MSW001`) are printed to stderr, one per line: `client.zod.ts: warning ZOD002 app/UserDto#/properties/email: <message>`. A warning never changes the exit code. With `--zod-unsupported error` the zod diagnostics are errors: nothing is written, `--check` compares nothing, the line `<n> generator diagnostic(s) are errors (--zod-unsupported error); no file was written or checked` follows the diagnostics on stderr, and the exit code is 1, as for a stale file under `--check`. The mock and MSW diagnostics are always warnings.
 
 `--import-extension none` needs `.ts` files: TypeScript resolves an extensionless import to `client.ts`, never to `client.mts`. With an `--out` ending in `.mts` the command refuses it, writes nothing and fails with `generateClientFiles: importExtension 'none' needs fileExtension '.ts'; TypeScript does not resolve an extensionless import to .mts`. `generateClientFiles({ fileExtension: '.mts', importExtension: 'none' })` throws the same error.
 

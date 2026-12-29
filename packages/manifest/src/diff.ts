@@ -139,9 +139,12 @@ const routeRefs = (m: Manifest): Keyed<RouteRef>[] => m.controllers.flatMap((con
 
 const policyName = (p: PolicyRef): string => `policy ${p.type}${p.options?.length ? `(${p.options.map((o) => (typeof o === 'string' ? o : canonicalize(o))).join(',')})` : ''}`;
 
+/** The permissions of one `@Access` are one requirement: any of them is enough. */
+const anyOf = (permissions: string[] | undefined): string[] => (permissions?.length ? [[...permissions].sort(compareStrings).join(' OR ')] : []);
+
 function requirements({ route, controller }: RouteRef): Set<string> {
   const policies = [...controller.policies, ...route.policies].flat();
-  return new Set([...(controller.access ?? []), ...(route.access ?? []), ...policies.map(policyName)]);
+  return new Set([...anyOf(controller.access), ...anyOf(route.access), ...policies.map(policyName)]);
 }
 
 function diffPermissions(base: Manifest, head: Manifest): Change[] {
