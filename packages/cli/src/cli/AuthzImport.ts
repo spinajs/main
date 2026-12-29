@@ -1,6 +1,6 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { CliCommand, Command, Option } from '../index.js';
+import { writeOutput } from '../write-output.js';
 import { loadIr } from './AuthzExport.js';
 
 interface AuthzImportOptions {
@@ -19,10 +19,8 @@ export class AuthzImport extends CliCommand {
     const { namespaces, permissions, caveats, problems } = ir.irToRebacConfig(ir.readOpenFga(await readFile(model, 'utf8')));
     for (const p of problems) console.error(`authz:import: ${p}`);
     if (options.strict === true && problems.length > 0) throw new Error(`authz:import --strict: ${problems.length} part(s) of ${model} have no authz.rebac form`);
-    const out = resolve(options.out);
-    await mkdir(dirname(out), { recursive: true });
     const rebac = { namespaces, permissions, ...(Object.keys(caveats).length > 0 ? { caveats } : {}) };
-    await writeFile(out, `${JSON.stringify({ authz: { rebac } }, null, 2)}\n`);
+    const out = await writeOutput(options.out, `${JSON.stringify({ authz: { rebac } }, null, 2)}\n`);
     console.log(`authz.rebac config written to ${out}`);
   }
 }

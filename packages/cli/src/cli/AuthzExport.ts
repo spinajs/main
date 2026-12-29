@@ -1,7 +1,7 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { CliCommand, Command, Option } from '../index.js';
 import { optionalPeer } from '../optional-peer.js';
+import { writeOutput } from '../write-output.js';
 
 interface AuthzExportOptions {
   ir: string;
@@ -25,10 +25,7 @@ export class AuthzExport extends CliCommand {
     const { dsl, warnings } = ir.writeOpenFga(JSON.parse(await readFile(options.ir, 'utf8')) as unknown, { strict: options.strict === true });
     for (const w of warnings) console.error(`authz:export: ${w}`);
     if (options.out === undefined) return this.write(dsl);
-    const out = resolve(options.out);
-    await mkdir(dirname(out), { recursive: true });
-    await writeFile(out, dsl);
-    console.log(`OpenFGA model written to ${out}`);
+    console.log(`OpenFGA model written to ${await writeOutput(options.out, dsl)}`);
   }
 }
 

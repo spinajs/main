@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Manifest } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
 import { optionalPeer } from '../optional-peer.js';
+import { writeOutput } from '../write-output.js';
 
 interface GenerateConfigTypesOptions {
   manifest: string;
@@ -28,9 +29,6 @@ export class GenerateConfigTypes extends CliCommand {
     const { source, warnings } = await generateConfigTypes(manifest, { modules });
     for (const warning of warnings) console.error(warning);
 
-    const out = resolve(options.out);
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, source);
-    console.log(`Wrote ${out}`);
+    console.log(`Wrote ${await writeOutput(options.out, source)}`);
   }
 }
