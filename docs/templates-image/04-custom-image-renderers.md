@@ -118,7 +118,7 @@ export default {
 };
 ```
 
-Without the schema every render fails with a `TypeError`, because the section above has no `debug`. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, which drops the registration made at import.
+Without the schema every render fails with a `TypeError`, because the section above has no `debug`. `DI.clearCache()` in your tests keeps the registration made at import.
 
 ### Replace the default `.png` renderer
 

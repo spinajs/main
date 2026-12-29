@@ -24,7 +24,7 @@ From `packages/cli`, one file:
 - **A file in `src/cli/` exports command classes only.** `Cli.Commands` skips an export without
   `@Command`, but an undecorated `CliCommand` base class there logs a warning on every run. Helpers live in `src/`, like
   `verify-module.ts`.
-- **Commands are found by the scan of `system.dirs.cli` or in the manifest**, not by the `@Command` registration in DI.
+- **Commands are found by the scan of `system.dirs.cli` or in the manifest.** `@Command` registers nothing in DI.
 - **Commands are listed without being created.** An instance is resolved only for the command that runs and its
   parents. A service that must start before it goes in the `dependencies` of `@Command`.
 - **A failed command throws.** The bin prints the message, logs the whole error and exits with -1 (255 on POSIX).
@@ -46,9 +46,9 @@ From `packages/cli`, one file:
   commander parses. Add another one to `SPINAJS_ARGV_OPTIONS` (`src/argv.ts`), or commander rejects it.
 - **An option for all commands is a `CliCommandHook`** (`src/hooks.ts`). `@spinajs/tenancy` adds its tenant options
   this way; do not hard-code one here.
-- **No static import of `@spinajs/log`:** log depends on fs, and fs on this package. Use `@spinajs/log-common` and
-  `resolveCliLog()`. `authz-ir` and `authz-verify` depend on this package as well, so not even their types are imported:
-  see `AuthzIrModule` in `src/authz-ir.ts`.
+- **No import of `@spinajs/log` in `src/`:** it is a devDependency for the tests, because log depends on fs, and fs on
+  this package. Use `@spinajs/log-common` and `resolveCliLog()`. `authz-ir` and `authz-verify` depend on this
+  package as well, so not even their types are imported: see `AuthzIrModule` in `src/authz-ir.ts`.
 - **`Build` passes booted configuration to the compiler as data.** The compiler evaluates none. A configuration value
   that analysis needs is read in `src/cli/Build.ts` and becomes an option of `buildAppManifest`.
 - **A new command or option** also goes in [08-command-reference.md](../../docs/cli/08-command-reference.md).

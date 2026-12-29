@@ -30,9 +30,9 @@ from `lib/`: rebuild it first.
   the root container does not replace one.
 - **Where, having, join, column, group and recursive compilers cannot be replaced through DI.** They are mixed in with
   `@use(...)` or built with `new SqlWhereCompiler()`. Vary them per engine through the statement classes.
-- **Statement clones are built with `new`**, so nothing is injected: copy `Quoter`, point builder references at the
-  `parent` argument, and override `clone()` in a driver subclass when the shared one names its class, or the clone falls
-  back to the shared SQL.
+- **A statement class has no `clone()` here.** `QueryStatement.clone()` in `packages/orm` copies every field without
+  running the constructor, and the abstract statement that holds a builder moves it to `parent`. A new token that holds
+  one does the same.
 - **`toDB()` can run several times, or only to print the SQL.** `build()` and `compile()` change nothing on the builder.
 - **One binding per `?`, in the order of the text.** Names go through the injected `IdentifierQuoter`. Statements that
   cannot bind (views, events, DDL) write values through `LiteralQuoter`.

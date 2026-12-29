@@ -48,6 +48,11 @@ describe('puppeteer renderer configuration schema', () => {
     }
   }
 
+  it('keeps headless when the app sets other launch options', async () => {
+    expect((await boot({ templates: { shot: { args: { args: ['--no-sandbox'] } } } })).section).to.deep.include({ args: { args: ['--no-sandbox'], headless: true } });
+    expect((await boot({ templates: { shot: { args: { headless: 'shell' } } } })).section).to.deep.include({ args: { headless: 'shell' } });
+  });
+
   // a shipped range such as 3000-4000 holds 3659, which Chromium refuses to open; the OS assigns no such port
   it('fills every option a renderer reads when the section is unset', async () => {
     expect((await boot({})).section).to.deep.equal({

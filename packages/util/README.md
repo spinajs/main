@@ -1,6 +1,6 @@
 # @spinajs/util
 
-Utility functions shared across the `@spinajs` framework — argument validation, functional/async combinators, a `TimeSpan` duration type, a Polly-style resilience pipeline, and an assortment of small helpers.
+Utility functions shared across the `@spinajs` framework — argument validation, limited concurrency, a `TimeSpan` duration type, a Polly-style resilience pipeline, and an assortment of small helpers.
 
 ```ts
 import { TimeSpan, ResiliencePipelineBuilder, _check_arg, sleep } from '@spinajs/util';

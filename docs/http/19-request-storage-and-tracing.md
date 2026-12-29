@@ -7,10 +7,10 @@ Every request carries `req.storage`, a per-request object that the server middle
 Per request, the server middlewares fill `req.storage` in `Order`:
 
 1. `TracingMiddleware` (Order -3) starts the OpenTelemetry SERVER span in `onAround`, as a child of an inbound `traceparent`, and runs the rest of the request with it active. Its `onFinish`, when the request finishes, names it `<METHOD> <route path>` (`http.route`) if a route matched, sets `url.path` and `http.response.status_code`, and ends it. `url.path` is the route path as declared (`/reset/:token`), not the request path (`/reset/8f3c...`), because a path segment can carry a secret and a trace backend keeps it. A request whose path a route serves only with another method gets that route's path (the span keeps the method as its name and has no `http.route`); a request whose path no route serves gets `<unmatched>`. The span carries no query string (`url.query`, `url.full`). ERROR on a 5xx (`error.type` is the status) and on a client that left before the status line went out (`error.type` `aborted`, no status code). A streamed reply the client closed after its status line keeps that status and gets `spina.http.aborted: true`. A method outside the standard ones is recorded as `_OTHER` (`http.request.method_original` keeps it) and the span is named `HTTP`. A failure to start the span is logged and the request runs untraced.
-2. `HttpServer`'s first handler, before `http.middlewares` and every server middleware, sets `req.storage = {}`.
+2. `HttpServer`'s first handler, before `http.middlewares` and every server middleware, sets `req.storage` with `responseStart`, the time the request came in. Every duration below counts from it, so it includes `http.middlewares` and the server middlewares before Order 2.
 3. `RequestId` (Order 1) sets `requestId` (UUID v4) and the `x-request-id` response header, then `traceId`, `spanId` and the outbound `traceparent` response header from the active server span. Without one (`tracing.enabled: false`) it makes the ids itself: it continues the inbound `traceparent` header, or starts a new trace.
 4. `RealIp` (Order 1; `AuthnRealIp` with `@spinajs/authn-http`) sets `realIp`; see [Client IP](17-client-ip-and-trust-proxy.md).
-5. `ResponseTime` (Order 2) sets `responseStart` in `onBefore`; its `onAfter`, when the reply is ready, sets `responseEnd`, `responseTime` (ms) and the `x-response-time` header.
+5. `ResponseTime` (Order 2), in `onAfter`, when the reply is ready, sets `responseEnd`, `responseTime` (ms) and the `x-response-time` header.
 6. `ServerTiming` (Order 2) creates `serverTiming = []` in `onBefore`; its `onAfter` appends `total` and writes the `Server-Timing` header from all entries, after the route middlewares' `onAfter` (`RouteTiming`'s `route` entry).
 7. `AccessLog` (Order 2) logs one line in `onFinish`, aborted requests too: `aborted: true`, with the status only when the headers were already sent. A request answered before Order 2, such as a CORS preflight, is not logged.
 8. `SlowRequestWarning` (Order 2) warns in `onFinish` when the request took `thresholdMs` or longer; an aborted request is not judged.
@@ -54,7 +54,8 @@ export default {
 | `traceId`, `spanId` | `RequestId` | W3C trace context, merged into log lines. |
 | `realIp` | `RealIp` | Client address; also `@Ip()`. |
 | `proxyTrust` | `RealIp` | The parsed proxy trust `realIp` came from; read it with `requestProxyTrust(req)`. |
-| `responseStart`, `responseEnd`, `responseTime` | `ResponseTime` | Timing; `responseEnd` and `responseTime` exist only once the reply is ready, and not for static files or replies an action wrote to `res` itself. |
+| `responseStart` | `HttpServer` | When the request came in (`Date`). |
+| `responseEnd`, `responseTime` | `ResponseTime` | Timing; both exist only once the reply is ready, and not for static files or replies an action wrote to `res` itself. |
 | `serverTiming` | `ServerTiming` | `IServerTimingEntry[]`: `{ name, dur?, desc? }`; push your own. |
 | `perf` | `PerfRollup` | `IPerfScope` accumulator filled by the `Perf` facade. |
 | `signal`, `deadline` | `RequestDeadline`, `@Deadline` | `AbortSignal` aborted at the deadline or when the client goes away, and the deadline in epoch ms; see [Request deadlines](29-request-deadlines.md). |

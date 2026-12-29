@@ -1,6 +1,6 @@
 import { GLOBAL } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
-import { _check_arg, _one_of } from '@spinajs/util';
+import { _check_arg, _contains } from '@spinajs/util';
 
 import { normalizeFsPath } from '@spinajs/fs';
 import type { FsPathKind } from '@spinajs/fs';
@@ -25,7 +25,7 @@ const isFsName = (name: unknown): name is string => typeof name === 'string' && 
 /** `{ type: 'fs', id: fsName }` for the root, else `{ type: kind, id: '<fsName>:<normalised path>' }`. */
 export function fsRef(fsName: string, path: string, kind: FsPathKind): ResourceRef {
   checkFsName(fsName);
-  _check_arg(_one_of(['file', 'dir']))(kind, 'kind');
+  _check_arg(_contains(['file', 'dir']))(kind, 'kind');
   const normalised = normalizeFsPath(path);
   return normalised === '' ? { type: 'fs', id: fsName } : { type: kind, id: `${fsName}:${normalised}` };
 }

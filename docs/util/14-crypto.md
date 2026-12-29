@@ -27,7 +27,6 @@ Data is a `BinaryInput`: a `Uint8Array`, or a string taken as its UTF-8 bytes. D
 | Function | Accepts |
 | --- | --- |
 | `encodeB64url(data)` / `decodeB64url(text)` | Unpadded base64url (RFC 4648 §5). The decoder refuses padding, the standard alphabet and non-zero unused bits, so every value has exactly one text form |
-| `decodeBase64Strict(text)` | Padded standard base64 (RFC 4648 §4) with zero unused bits, the form RFC 8941 byte sequences use |
 | `base32Encode(data, { pad })` / `base32Decode(text)` | RFC 4648 §6 base32. The encoder writes upper case, unpadded unless `pad: true`. The decoder takes upper case only, with no padding or exactly the padding the length needs, and zero unused bits |
 
 ### Random values and keys

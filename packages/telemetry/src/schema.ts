@@ -3,6 +3,9 @@ import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 const name = { type: 'string', minLength: 1 };
 const permission = { type: 'string', pattern: PERMISSION_PATTERN.source };
+const policy = (value: string) => ({ ...name, default: value });
+const permissions = { anyOf: [permission, { type: 'array', minItems: 1, items: permission }] };
+const read = { ...permissions, default: 'telemetry:read' };
 const flag = (value: boolean) => ({ type: 'boolean', default: value });
 const count = (value: number) => ({ type: 'integer', minimum: 1, default: value });
 const endpoint = { type: 'object', default: {}, properties: { enabled: flag(true) } };
@@ -22,29 +25,24 @@ export const TELEMETRY_CONFIGURATION_SCHEMA = {
         domain: { ...name, default: 'root' },
         policies: {
           type: 'object',
-          additionalProperties: name,
-          default: {
-            metrics: 'AccessPolicy',
-            stats: 'AccessPolicy',
-            timeline: 'AccessPolicy',
-            routes: 'AccessPolicy',
-            perf: 'AccessPolicy',
-            health: 'PublicPolicy',
-            ready: 'PublicPolicy',
-            probeDetail: 'AccessPolicy',
+          default: {},
+          properties: {
+            metrics: policy('AccessPolicy'),
+            stats: policy('AccessPolicy'),
+            timeline: policy('AccessPolicy'),
+            routes: policy('AccessPolicy'),
+            perf: policy('AccessPolicy'),
+            health: policy('PublicPolicy'),
+            ready: policy('PublicPolicy'),
+            probeDetail: policy('AccessPolicy'),
           },
+          additionalProperties: name,
         },
         permissions: {
           type: 'object',
-          additionalProperties: { anyOf: [permission, { type: 'array', minItems: 1, items: permission }] },
-          default: {
-            metrics: 'telemetry:read',
-            stats: 'telemetry:read',
-            timeline: 'telemetry:read',
-            routes: 'telemetry:read',
-            perf: 'telemetry:read',
-            probeDetail: 'telemetry:read',
-          },
+          default: {},
+          properties: { metrics: read, stats: read, timeline: read, routes: read, perf: read, probeDetail: read },
+          additionalProperties: permissions,
         },
       },
     },

@@ -1,12 +1,14 @@
+import { hasType } from '../../formats/data-type.js';
 import * as formats from '../../formats/index.js';
+import { isDataRef, isJson, validPattern, type Json } from '../json.js';
 import { literal, propertyKey, type TypeContext } from '../ts-type.js';
 import { Coercions, KNOWN, MAX_MERGE_DEPTH, typesOf } from './coercions.js';
 import { child, type Diagnostics, type Location } from './diagnostics.js';
-import { dataChecks, DATA_KEYWORDS, isDataRef, locationKey, type DataOrder } from './data-refs.js';
+import { dataChecks, DATA_KEYWORDS, locationKey, type DataOrder } from './data-refs.js';
 import { arrayChecks, inputChecks, rangeChecks, regexpCheck, transform, type KeywordHost } from './keywords.js';
 import { resolveMergePatch } from './merge-patch.js';
 import { call, nodesIn, reopen, UNKNOWN, use, valueCode, type Check, type Property, type ZodNode } from './print.js';
-import { isJson, isPartial, refsIn, type Json, type NamedSchema, type SchemaGraph } from './refs.js';
+import { isPartial, refsIn, type NamedSchema, type SchemaGraph } from './refs.js';
 
 /** Where the builder is: the node's location, the declaration it belongs to, and whether a getter already defers it. */
 export interface Scope {
@@ -75,16 +77,6 @@ const UNCHECKED_FORMATS = new Set(['password', 'binary', 'float', 'double']);
 
 const has = (schema: Json, keys: string[]): boolean => keys.some((k) => k in schema);
 
-const OF_TYPE: Record<JsonType, (v: unknown) => boolean> = {
-  string: (v) => typeof v === 'string',
-  number: (v) => typeof v === 'number' && Number.isFinite(v),
-  integer: (v) => typeof v === 'number' && Number.isInteger(v),
-  boolean: (v) => typeof v === 'boolean',
-  null: (v) => v === null,
-  array: Array.isArray,
-  object: isJson,
-};
-
 // A const or enum fixes the values; the node's other keywords still apply to them.
 const hasSiblings = (schema: Json): boolean =>
   has(schema, [...STRING_KEYWORDS, ...NUMBER_KEYWORDS, ...ARRAY_KEYWORDS, ...OBJECT_KEYWORDS, 'format']) || ('type' in schema && !typeFitsValues(schema));
@@ -96,7 +88,7 @@ function typeFitsValues(schema: Json): boolean {
   if (types.length !== declared.length || types.length === 0) return false;
   if (schema.nullable === true) types.push('null');
   const values = [...('const' in schema && !isDataRef(schema.const) ? [schema.const] : []), ...(Array.isArray(schema.enum) ? schema.enum : [])];
-  return values.every((v) => types.some((t) => OF_TYPE[t](v)));
+  return values.every((v) => types.some((t) => hasType(t, v)));
 }
 
 // A slot schema this small is printed in every tuple; anything else is declared once.
@@ -500,7 +492,7 @@ export class ZodBuilder {
   private constant(value: unknown): ZodNode {
     if (value === null) return call('null');
     if (typeof value !== 'object') return call('literal', { code: literal(value) });
-    const check = `(v) => ${this.format('ajvEqual')}(v, ${valueCode(value)})`;
+    const check = `(v) => ${this.format('jsonEqual')}(v, ${valueCode(value)})`;
     return { kind: 'call', fn: 'custom', typeArg: valueType(value), args: [{ code: check }, { code: literal('must be equal to constant') }] };
   }
 
@@ -516,7 +508,7 @@ export class ZodBuilder {
       kind: 'call',
       fn: 'custom',
       typeArg: [...new Set(unique.map(valueType))].join(' | '),
-      args: [{ code: `(v) => [${members}].some((e) => ${this.format('ajvEqual')}(v, e))` }, { code: literal('must be equal to one of the allowed values') }],
+      args: [{ code: `(v) => [${members}].some((e) => ${this.format('jsonEqual')}(v, e))` }, { code: literal('must be equal to one of the allowed values') }],
     };
   }
 
@@ -713,7 +705,7 @@ export class ZodBuilder {
     if (max !== undefined) checks.push({ kind: 'refine', fn: `${this.format('maxCodePoints')}(${max})`, message: `must NOT have more than ${max} characters` });
     checks.push(...regexpCheck(schema, this.host(scope)));
     if (typeof schema.pattern === 'string') {
-      if (this.validPattern(schema.pattern)) checks.push({ kind: 'regex', source: schema.pattern });
+      if (validPattern(schema.pattern)) checks.push({ kind: 'regex', source: schema.pattern });
       else this.diagnostics.report('ZOD001', child(scope.at, 'pattern'), 'pattern is not a valid regular expression with the u flag; it is dropped');
     }
     const name = typeof schema.format === 'string' ? schema.format : undefined;
@@ -722,14 +714,6 @@ export class ZodBuilder {
     }
     this.unknownFormat(schema, scope);
     return checks;
-  }
-
-  private validPattern(pattern: string): boolean {
-    try {
-      return new RegExp(pattern, 'u') instanceof RegExp;
-    } catch {
-      return false;
-    }
   }
 
   private numberChecks(schema: Json, scope: Scope): Check[] {

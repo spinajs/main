@@ -142,7 +142,7 @@ Full flow and the table schema: [Job tracking](../03-job-tracking.md). Emit and 
 
 - **A missing row is not an error.** The row appears only when a worker receives the job. Show "queued" until then.
 - **Emits vanish with the default config.** `queue.default` is `black-hole` until you configure a connection, and `emit()` still resolves.
-- **The static `emit(values, options)` needs a full `IMessageOptions` as `options`.** Put single options such as `ScheduleDelay` or `RetryCount` into `values`.
+- **`RetryCount` goes into `values`.** The second argument of `emit(values, options)` takes only persistence, priority and scheduling (`IMessageOptions`).
 - **`Result` is stored as JSON.** Return a file path or an id, not a buffer or a large document.
 - **Do not retry inside `execute()`.** Throw instead: the failed attempt is recorded and the transport retries with backoff; see [Retry failed jobs](03-retry-and-dead-letter.md).
 

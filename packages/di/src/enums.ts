@@ -18,18 +18,8 @@ export enum ResolveType {
   PerChildContainer,
 
   /**
-   * Singleton per target type
-   *
-   * eg. if we have multiple registered types at one base type
-   * we can resolve any of it once
-   *
-   * In comparison, Singleton flag means that only one instance can be resolved
-   * for base class
+   * Only one instance with given name can exists of the same service.
+   * The number is fixed: two versions of this package can share class metadata in one process.
    */
-  PerInstance,
-
-  /**
-   * Only one instance with given name can exists of the same service
-   */
-  PerInstanceCheck,
+  PerInstanceCheck = 4,
 }

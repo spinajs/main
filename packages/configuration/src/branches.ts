@@ -5,9 +5,6 @@ import { InvalidConfiguration } from './exception.js';
 
 export type BranchValues = ReadonlyMap<string, unknown>;
 
-// The JSON file source tags every root section of a file with the files it came from.
-const FILE_TAG = '__file__';
-
 export interface PathValue {
   path: readonly string[];
   value: unknown;
@@ -36,14 +33,14 @@ export function flattenBranch(tree: unknown, at: readonly string[] = [], into = 
     into.set(at.join('.'), tree instanceof ConfigVar ? readAtLoad(tree) : tree);
     return into;
   }
-  const entries = Object.entries(tree as Record<string, unknown>).filter(([key]) => key !== FILE_TAG);
+  const entries = Object.entries(tree as Record<string, unknown>);
   const dotted = entries.find(([key]) => holdsDot(key));
   if (dotted === undefined) {
     for (const [key, child] of entries) flattenBranch(child, [...at, key], into);
   } else if (at.length === 0) {
     throw new InvalidConfiguration(`the root key ${JSON.stringify(dotted[0])} is empty or holds a dot: write it as nested objects`);
   } else {
-    into.set(at.join('.'), Object.fromEntries(entries));
+    into.set(at.join('.'), tree);
   }
   return into;
 }

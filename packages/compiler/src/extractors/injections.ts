@@ -14,7 +14,6 @@ const LIFETIMES: Record<string, Lifetime> = {
   Singleton: 'singleton',
   NewInstance: 'new-instance',
   PerChildInstance: 'per-child',
-  PerInstance: 'per-instance',
   PerInstanceCheck: 'per-instance-check',
 };
 

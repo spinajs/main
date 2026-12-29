@@ -1,5 +1,6 @@
 import { Container, NewInstance } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { use } from 'typescript-mix';
 import { QueryMethod } from '../enums.js';
 import { DeleteQueryCompiler, QueryContext } from '../interfaces.js';
@@ -78,6 +79,10 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
   }
 
   public toDB(): ICompilerOutput {
+    // At compile time the query middlewares have run, so a condition of the framework counts.
+    if (!this.hasCondition()) {
+      throw new InvalidArgument(`delete of ${this.Table} has no where clause; add .where(true) to delete every row, or call truncate()`);
+    }
     return this._compileStatement(false, () => this._container.resolve<DeleteQueryCompiler>(DeleteQueryCompiler, [this]).compile());
   }
 

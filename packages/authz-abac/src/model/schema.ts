@@ -1,7 +1,6 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { CONFIGURATION_SCHEMA, Configuration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import type { IConfigurationSchema } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
 /** The policy stores `authz.<model>.stores` may name (design §8.3). */
@@ -72,11 +71,4 @@ export function registerAbacConfigurationSchema(name: string, container: IContai
   let owner = container;
   while (owner.Parent && !owner.Registry.ownsRegistration(Configuration)) owner = owner.Parent;
   registerConfigurationSchema(schema, owner);
-}
-
-@Injectable(Bootstrapper)
-export class AbacConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUTHZ_ABAC_CONFIGURATION_SCHEMA);
-  }
 }

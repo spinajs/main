@@ -25,9 +25,6 @@ Type checks (`_is_string`, `_is_number`, ...) take nested checks: they test the 
 | `_is_array(...checks)` | `Array.isArray(arg)` | `TYPE_MISMATCH` | Nested checks receive the whole array |
 | `_is_array_of(...checks)` | an array whose every element passes `checks` | `TYPE_MISMATCH`, `ARRAY_ELEMENT_VALIDATION_FAILED` | Elements are validated as `name[index]`; returns the mapped array; the element error is the `inner` |
 | `_is_object(...checks)` | a non-null object that is not an array | `TYPE_MISMATCH` | Class instances pass |
-| `_is_map(...checks)` | `arg instanceof Map` | `TYPE_MISMATCH` | |
-| `_is_instance_of(Ctor, ...checks)` | an object that is `instanceof Ctor` | `TYPE_MISMATCH` | A subclass instance passes |
-| `_contains_key(key)` | a `Map` with `key`, or an object with own enumerable key `String(key)` | `MISSING_KEY` | Any other type passes, except `null`, which fails with a plain `TypeError`: put `_is_object()` first |
 
 ### Presence and defaults
 
@@ -47,7 +44,6 @@ Type checks (`_is_string`, `_is_number`, ...) take nested checks: they test the 
 | `_between(min, max, error?)` | a number in `[min, max]`, or a string or array whose length is in `[min, max]` | `RANGE_ERROR` | Pass |
 | `_min_length(n, error?)` | string or array length `>= n` | `LENGTH_TOO_SHORT` | Throw `TYPE_MISMATCH` |
 | `_max_length(n, error?)` | string or array length `<= n` | `LENGTH_TOO_LONG` | Throw `TYPE_MISMATCH` |
-| `_min(v, error?)` / `_max(v, error?)` | `arg >= v` / `arg <= v` | `VALUE_TOO_SMALL` / `VALUE_TOO_LARGE` | Compared with `<` and `>` as they are; `undefined` passes |
 | `_lt(v, error?)` / `_lte(v, error?)` | `arg < v` / `arg <= v` | `VALUE_TOO_LARGE` | Pass |
 | `_gt(v, error?)` / `_gte(v, error?)` | `arg > v` / `arg >= v` | `VALUE_TOO_SMALL` | Pass |
 | `_positive(error?)` | a number `> 0` | `NEGATIVE_OR_ZERO` | Throw |
@@ -58,9 +54,8 @@ Type checks (`_is_string`, `_is_number`, ...) take nested checks: they test the 
 
 | Check | Passes when | Error code | Non-strings |
 | --- | --- | --- | --- |
-| `_contains(values, error?)` / `_one_of(values, error?)` | `values.includes(arg)` | `INVALID_CHOICE`; `TYPE_MISMATCH` when `values` is not an array | |
+| `_contains(values, error?)` | `values.includes(arg)` | `INVALID_CHOICE`; `TYPE_MISMATCH` when `values` is not an array | |
 | `_reg_match(regex, error?)` | `regex.test(arg)` | `PATTERN_MISMATCH` | Pass |
-| `_glob_match(glob, error?)` | the string matches the glob (converted by `glob-to-regexp`) | `PATTERN_MISMATCH` | Pass |
 | `_is_email()` | `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$` | `PATTERN_MISMATCH` | Pass |
 | `_is_uuid()` | a lower-case version 4 UUID | `PATTERN_MISMATCH` | Pass |
 | `_custom(predicate, error?)` | `predicate(arg)` is truthy | `CUSTOM_VALIDATION_FAILED` | |
@@ -71,9 +66,8 @@ Type checks (`_is_string`, `_is_number`, ...) take nested checks: they test the 
 | Check | Returns | Error code |
 | --- | --- | --- |
 | `_trim(char?)` | the string trimmed of whitespace, or of `char` at both ends | none; non-strings pass |
-| `_to_upper()` / `_to_lower()` | the string in upper or lower case | none; non-strings pass |
+| `_to_lower()` | the string in lower case | none; non-strings pass |
 | `_to_int(error?)` | `parseInt(arg)` | `PARSE_ERROR` when the result is `NaN` |
-| `_to_float(error?)` | `parseFloat(arg)` | `PARSE_ERROR` when the result is `NaN` |
 | `_to_date(fromFormat?, error?)` | a Luxon `DateTime` at the start of the day, from a `Date`, an ISO string, or a string in `fromFormat` | `PARSE_ERROR` |
 | `_convert(fn, error?)` | `fn(arg)` | `CONVERSION_FAILED` when `fn` throws |
 
@@ -121,11 +115,11 @@ const port: number = _check_arg(_is_string(), _reg_match(/^\d+$/), _to_int(), _b
 
 ```ts sample
 import { InvalidArgument } from '@spinajs/exceptions';
-import { _check_arg, _is_array_of, _is_email, _is_string, _max_length, _min_length, _one_of, _to_lower, _trim, _try_check_arg } from '@spinajs/util';
+import { _check_arg, _contains, _is_array_of, _is_email, _is_string, _max_length, _min_length, _to_lower, _trim, _try_check_arg } from '@spinajs/util';
 
 const email = _check_arg(_is_string(), _trim(), _to_lower(), _is_email());
 const displayName = _check_arg(_is_string(), _trim(), _min_length(2), _max_length(40));
-const roles = _check_arg(_is_array_of(_is_string(), _to_lower(), _one_of(['reader', 'editor'])));
+const roles = _check_arg(_is_array_of(_is_string(), _to_lower(), _contains(['reader', 'editor'])));
 
 function parseSignUp(input: Record<string, unknown>) {
   try {
@@ -167,5 +161,4 @@ console.log(page(query.page, 'page'), pageSize(query.pageSize, 'pageSize'), sinc
 ## Related
 
 - [Custom argument checks](02-custom-argument-checks.md): write your own checks for `_check_arg`.
-- [Assertions](03-assertions.md): imperative guards that narrow a type inside a function body.
 - [`@spinajs/exceptions`](../exceptions/README.md): `InvalidArgument` and its `fieldName` and `errorCode`.
