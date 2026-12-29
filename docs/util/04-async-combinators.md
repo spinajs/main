@@ -39,31 +39,11 @@ const total = await _chain(
 | `_all()` | `(val) => Promise` | `Promise.all` for an array, `Promise.resolve` for anything else |
 | `_race(...fns)` | `(val) => Promise<R>` | Calls every function with the value; settles with the first to settle |
 | `_use(factory, name)` | `(acc?) => Promise<acc & { [name] }>` | Awaits `factory()` and merges the result into the accumulator object under `name` |
-| `_to_array()` | `(val) => T[]` | Wraps a single value in an array; arrays pass through |
+| `_tap(sideEffect)` | `(val) => Promise<T>` | Runs a function or awaits a promise, then passes the input through unchanged |
 
-### Branching
+### Branching and errors
 
-| Combinator | Behaviour |
-| --- | --- |
-| `_either(cond, onTrue, onFalse?)` | Calls `onTrue(arg)` or `onFalse(arg)`; resolves `null` when `cond` is falsy and `onFalse` is missing |
-| `_when(cond, fn)` | Calls `fn(arg)` when `cond` is truthy, otherwise passes `arg` through |
-| `_unless(cond, fn)` | Calls `fn(arg)` when `cond` is falsy, otherwise passes `arg` through |
-| `_or_else(default)` | Replaces `null` or `undefined` with `default`, or with `default()` when it is a function; `0`, `''` and `false` are kept |
-| `_tap(sideEffect)` | Runs a function or awaits a promise, then passes the input through unchanged |
-
-### Error handling
-
-Each wraps a function and returns a function with the same arguments. Synchronous throws in the wrapped function become rejections, so the handler always runs.
-
-| Combinator | Handles | Handler receives |
-| --- | --- | --- |
-| `_catch(fn, onError)` | Every error | `(err, ...args)` |
-| `_catchException(fn, onError, ErrorClass)` | `err instanceof ErrorClass`; others rethrown | `(err)` |
-| `_catchFilter(fn, onError, filter)` | `filter(err)` is true; others rethrown | `(err)` |
-| `_catchValue(fn, onError, value)` | `err === value`; others rethrown | `(err)` |
-| `_fallback(fn, fallback)` | Every error; resolves with `fallback(err)` | `(err)` |
-| `_tapError(fn, onError)` | Every error; awaits `onError`, then rethrows the original | `(err, ...args)` |
-| `_finally(fn, cleanup)` | Runs `cleanup()` after success or failure; passes the result through | nothing |
+There is no combinator for these. Write an `async` function: `if` and `??` for a branch, `try` / `catch` / `finally` for errors. It is a valid step.
 
 Exported types: `Constructor<T>`, `MaybePromise<T>` (`T | Promise<T>`) and `ChainStep`.
 
@@ -71,7 +51,7 @@ Exported types: `Constructor<T>`, `MaybePromise<T>` (`T | Promise<T>`) and `Chai
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Chain step, `(arg?) => unknown` | Not registered in DI; passed by value | The combinators above | Your own step factories | Write a function that returns `(arg) => MaybePromise<R>`; it works in `_chain`, `_pipe`, `_zip`, `_race` and the branching combinators |
+| Chain step, `(arg?) => unknown` | Not registered in DI; passed by value | The combinators above | Your own step factories | Write a function that returns `(arg) => MaybePromise<R>`; it works in `_chain`, `_pipe`, `_zip` and `_race` |
 
 ### Custom step: run a step through a resilience pipeline
 
@@ -110,13 +90,11 @@ fetchTitles(['https://example.com']).then(console.log, console.error);
 - `_concurrent` and `_batch` throw at creation when `n` or `size` is not a positive integer.
 - `_concurrent` rejects on the first failure, but the other workers keep taking elements until the input runs out.
 - `_use` expects an object accumulator (or none). After a step that returned a number or a boolean it starts a fresh object; a string or an array is copied into it by index, so do not put `_use` after such a step.
-- `_catchFilter`, `_catchValue`, `_catchException` and `_fallback` pass only the error to the handler; `_catch` and `_tapError` also pass the original arguments.
 
 ## Best practices
 
 - Use `_sequence` for calls that must not overlap, `_concurrent` to cap load on a dependency, and `_map` only for small inputs.
 - Combine `_batch` with `_sequence` to write records in chunks: `_chain(rows, _batch(500), _sequence((b) => repo.insert(b)))`.
-- Prefer `_catchException` over `_catch`: errors you did not expect still propagate.
 
 ## Patterns and antipatterns
 
@@ -133,7 +111,7 @@ await _chain(() => loadUser(id), () => sendWelcomeMail(id));
 ### Load a dashboard from several sources with a fallback
 
 ```ts sample
-import { _catchException, _chain, _either, _or_else, _use, _zip } from '@spinajs/util';
+import { _zip } from '@spinajs/util';
 
 class NotFound extends Error {}
 
@@ -143,18 +121,18 @@ const loadBanner = async (): Promise<string | null> => {
   throw new NotFound('no banner');
 };
 
+async function bannerOrNull() {
+  try {
+    return await loadBanner();
+  } catch (err) {
+    if (err instanceof NotFound) return null;
+    throw err;
+  }
+}
+
 async function dashboard(userId: number) {
   const [user, stats] = await _zip(loadUser, loadStats)(userId);
-
-  return _chain(
-    _use(_catchException(loadBanner, () => null, NotFound), 'banner'),
-    async (ctx: { banner: unknown }) => ({ ...ctx, user, stats }),
-    _either(
-      (d: { user: { isAdmin: boolean } }) => d.user.isAdmin,
-      (d) => ({ ...d, view: 'admin' }),
-      (d) => ({ ...d, view: 'user' }),
-    ),
-  ).then(_or_else({ view: 'empty' }));
+  return { user, stats, banner: await bannerOrNull(), view: user.isAdmin ? 'admin' : 'user' };
 }
 
 dashboard(1).then(console.log, console.error);
