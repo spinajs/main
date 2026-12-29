@@ -15,7 +15,7 @@
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `fs.hasher.defaultAlgorithm` | `string` | `sha256` | any name in `crypto.getHashes()` | Algorithm when a caller passes none. |
+| `fs.hasher.defaultAlgorithm` | `string` | `sha256` | any name in `crypto.getHashes()` | Algorithm when a caller passes none. On `fsS3` only `sha256` can come from the stored metadata: with another default each `hash()` without an algorithm reads the whole object. |
 
 ```ts
 { fs: { hasher: { defaultAlgorithm: 'sha512' } } }

@@ -1,5 +1,5 @@
 import { Autoinject, Injectable, Singleton } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, someCause } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { InsertBehaviour, Orm, rowsAffected } from '@spinajs/orm';
 import type { IWhereBuilder, OrmDriver } from '@spinajs/orm';
@@ -66,19 +66,10 @@ export interface CompletedValues {
 const matched = (result: unknown): boolean => rowsAffected(result) === 1;
 
 // MySQL ER_LOCK_DEADLOCK and ER_LOCK_WAIT_TIMEOUT by errno; Postgres serialization_failure and deadlock_detected by SQLSTATE.
-const MYSQL_LOCK_CONFLICTS = new Set([1213, 1205]);
-const POSTGRES_LOCK_CONFLICTS = new Set(['40001', '40P01']);
+const MYSQL_LOCK_CONFLICTS = new Set<unknown>([1213, 1205]);
+const POSTGRES_LOCK_CONFLICTS = new Set<unknown>(['40001', '40P01']);
 
-/** The drivers throw an OrmException that carries the native error in `inner`. */
-function isLockConflict(err: unknown): boolean {
-  let current = err as { errno?: unknown; code?: unknown; inner?: unknown; cause?: unknown } | null | undefined;
-  for (let depth = 0; current && depth < 5; depth++) {
-    if (typeof current.errno === 'number' && MYSQL_LOCK_CONFLICTS.has(current.errno)) return true;
-    if (typeof current.code === 'string' && POSTGRES_LOCK_CONFLICTS.has(current.code)) return true;
-    current = (current.inner ?? current.cause) as typeof current;
-  }
-  return false;
-}
+const isLockConflict = (err: unknown): boolean => someCause(err, (e) => MYSQL_LOCK_CONFLICTS.has(e.errno) || POSTGRES_LOCK_CONFLICTS.has(e.code));
 
 /**
  * Every statement on the upload tables, built from their models so write observers and hooks see them. A state change is

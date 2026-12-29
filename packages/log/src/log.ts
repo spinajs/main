@@ -3,11 +3,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 import { Configuration } from "@spinajs/configuration";
 import { DI, IContainer, NewInstance } from "@spinajs/di";
-import { ICommonTargetOptions, LogLevel, ILogOptions, ILogEntry, StrToLogLevel, createLogMessageObject, renderTemplate, ILogRule, ITargetsOption, LogTarget, Log, LogFilter, ILogFilterOptions, ILogTargetDesc, readPersistedLevel, LOG, LOG_IMPLEMENTATION } from "@spinajs/log-common";
+import { ICommonTargetOptions, LogLevel, ILogOptions, ILogEntry, StrToLogLevel, createLogEntry, ILogRule, ITargetsOption, LogTarget, Log, LogFilter, ILogFilterOptions, ILogTargetDesc, readPersistedLevel, LOG, LOG_IMPLEMENTATION } from "@spinajs/log-common";
 import GlobToRegExp from "glob-to-regexp";
-import { InvalidOperation, InvalidOption } from "@spinajs/exceptions";
+import { InvalidOption } from "@spinajs/exceptions";
 import { InternalLoggerProxy } from "@spinajs/internal-logger";
 import { captureCallsite } from "./callsite.js";
+import { resolveTarget } from "./targets/resolveTarget.js";
 import _ from "lodash";
 
 // Module-level cache of compiled glob->RegExp so a rule pattern is compiled ONCE
@@ -31,26 +32,7 @@ function wrapWrite(this: Log, level: LogLevel) {
     const extra = (this as FrameworkLogger).CaptureCallsite ? { callsite: captureCallsite() } : undefined;
     const vars = extra ? { ...this.Variables, ...extra } : this.Variables;
 
-    if (err instanceof Error) {
-      return this.write(createLogMessageObject(err, message, level, this.Name, vars, ...args));
-    } else if (err !== null && typeof err === "object" && !Array.isArray(err)) {
-      // merging-object form: `err` is a bag of structured fields, `message` is a
-      // `${field}` template ( see renderTemplate ), the rest are printf args. Fields are spread into Variables
-      // ( so a nested `error` key still runs the serializer ).
-      const fields = err as Record<string, unknown>;
-      const fmt = typeof message === "string" ? renderTemplate(message, fields, args.length !== 0) : "";
-      // core fields stay owned by the entry; a `logger` field would also make write() drop it
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { logger: _logger, level: _level, message: _message, ...entryFields } = fields;
-      return this.write(createLogMessageObject(null as any, fmt, level, this.Name, { ...vars, ...entryFields }, ...args));
-    } else {
-      const sErr = err as string;
-      if (message) {
-        return this.write(createLogMessageObject(sErr, null as any, level, this.Name, vars, ...[message, ...args]));
-      } else {
-        return this.write(createLogMessageObject(sErr, null as any, level, this.Name, vars, ...args));
-      }
-    }
+    return this.write(createLogEntry(err, message, level, this.Name, vars, args));
   };
 }
 
@@ -75,7 +57,7 @@ export class FrameworkLogger extends Log {
   // caller-frame capture in wrapWrite so logging stays zero-cost otherwise.
   public CaptureCallsite = false;
 
-  constructor(public Name: string, variables?: Record<string, unknown>, protected Parent?: Log) {
+  constructor(public Name: string, variables?: Record<string, unknown>) {
     super();
 
     this.Variables = variables ?? {};
@@ -221,7 +203,8 @@ export class FrameworkLogger extends Log {
         // WINDOW membership: dispatch to a target when the entry's level falls in
         // ANY of the target's `ranges` ( a min-only rule yields [min, Security],
         // so this is unchanged for existing configs ).
-        this.Targets.filter((t) => t.ranges.some((w) => kept.Level >= w.min && kept.Level <= w.max)).map((t) => {
+        this.Targets.filter((t) => t.ranges.some((w) => kept.Level >= w.min && kept.Level <= w.max)).map(async (t) => {
+          // async: a filter or target that throws becomes a rejection, so the caller and the other targets go on.
           // PER-TARGET filters run AFTER the logger-level pipeline, for this
           // target ONLY. A filter may MUTATE the entry ( eg. WhenRepeated's (xN) ),
           // so isolate a per-target clone BEFORE applying them - only when this
@@ -235,11 +218,7 @@ export class FrameworkLogger extends Log {
             }
           }
           // a target filter dropped it for THIS target only
-          if (!e) return Promise.resolve();
-
-          if (!t.instance) {
-            throw new InvalidOperation(`Target ${t.rule.target} for rule ${t.rule.name} not exists`);
-          }
+          if (!e) return;
 
           return t.instance.write(e);
         })
@@ -265,7 +244,7 @@ export class FrameworkLogger extends Log {
     // and several rules can route to the SAME target with DIFFERENT windows, so
     // one min-level is not enough. We collect ALL windows per target ( their
     // UNION ) into `ranges`, and keep the representative `rule` as the one with
-    // the LOWEST min ( used for the "no target" error and back-compat ).
+    // the LOWEST min ( kept for back-compat ).
     const byTarget = new Map<ITargetsOption, { rule: ILogRule; ranges: { min: LogLevel; max: LogLevel }[] }>();
 
     for (const r of this.Rules) {
@@ -319,13 +298,8 @@ export class FrameworkLogger extends Log {
    * state ).
    */
   protected buildTargetDesc(def: ITargetsOption, ranges: { min: LogLevel; max: LogLevel }[], rule: ILogRule): ILogTargetDesc {
-    const instance = DI.resolve<LogTarget<ICommonTargetOptions>>(def.type, [def]);
-    if (!instance) {
-      throw new InvalidOption(`Log target ${def.name} has unregistered type '${def.type}'`);
-    }
-
     return {
-      instance,
+      instance: resolveTarget(def),
       options: def,
       rule,
       ranges,
@@ -393,8 +367,7 @@ export class FrameworkLogger extends Log {
     }
     this.Targets = this.Targets.filter((t) => t.options?.name !== def.name);
 
-    // Synthesize a representative rule mirroring the window for back-compat /
-    // the "no target" error path.
+    // Synthesize a representative rule mirroring the window, for back-compat.
     const rule: ILogRule = { name: this.Name, level: levelName, maxLevel: opts?.maxLevel, target: def.name };
 
     const desc = this.buildTargetDesc(mergedDef, [window], rule);

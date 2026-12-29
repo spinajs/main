@@ -70,7 +70,6 @@ const PUBLIC_API = [
   'SocketArgumentResolver',
   'SocketClientGone',
   'SocketCommandContext',
-  'SocketConfigBootstrapper',
   'SocketConnection',
   'SocketConnectionContext',
   'SocketController',

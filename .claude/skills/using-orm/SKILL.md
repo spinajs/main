@@ -21,7 +21,7 @@ For editing `packages/orm`, `packages/orm-sql` or a driver, read the `CLAUDE.md`
 | Rows before and after a bulk write | `WriteObserver` | `25-write-capture.md` |
 | Tables of the package | Migration in `src/migrations/`, exported from the package entry | `10-migrations.md` |
 | SQL that differs per engine | `SqlExpressions`, `IdentifierQuoter` from `driver.Container`; a missing one goes on the driver | `17-sql-helpers.md` |
-| Affected rows, batches, chunks, raw SQL | `rowsAffected`, `insertChunked`, `purgeBatch`, `sql` | `17-sql-helpers.md` |
+| Affected rows, batches, raw SQL | `rowsAffected`, `insert().values(rows)` (splits by itself), `sql` | `17-sql-helpers.md` |
 
 Tests use an in-memory SQLite or PGlite connection: `docs/testing-orm/01-test-databases.md`.
 

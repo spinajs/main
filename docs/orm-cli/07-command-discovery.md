@@ -49,7 +49,6 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Command directory | Config key `system.dirs.cli`, read once per `Cli` instance | The two paths above | Your own directories, appended by your config | Append a directory that holds your own command files; this package's entries stay, because arrays concatenate |
-| `'__cli_command__'` | String token; `@Command` registers each command class under it when the module is evaluated | the seven command classes | none | Read-only. `Cli` does not use it, so importing `@spinajs/orm-cli` does not by itself add commands to the bin |
 
 ### Run the commands without the bin
 
@@ -59,7 +58,7 @@ Every command is a DI class with an `execute(options)` method. Resolve `Configur
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { MigrateCreateCommand, MigrateStatusCommand } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** A `db` script: `node db.js new CreateInvoices` or `node db.js status`. */
 async function main(): Promise<void> {
@@ -72,6 +71,7 @@ async function main(): Promise<void> {
     await (await DI.resolve(MigrateStatusCommand)).execute();
   }
 
+  await Log.flushAll();
   process.exit(process.exitCode ?? 0);
 }
 
@@ -93,7 +93,7 @@ void main();
 ## Patterns and antipatterns
 
 ```ts
-// Don't: expect a side-effect import to add the commands to the bin; discovery ignores '__cli_command__'
+// Don't: expect a side-effect import to add the commands to the bin
 import '@spinajs/orm-cli';
 
 // Do: rely on the shipped system.dirs.cli entry

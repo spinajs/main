@@ -87,9 +87,9 @@ sequenceDiagram
 | `db.Connections[].Migration.Service` | `string` | `DefaultMigrationService` | DI token | `OrmMigrationService` implementation for this connection. |
 | `db.Connections[].Migration.Transaction.Mode` | `MigrationTransactionMode` | `None` | `None`, `PerMigration`, `PerRun` | Transaction wrapping of a migration run. |
 | `db.Connections[].Migration.Lock.Enabled` | `boolean` | `true` | | Concurrency guard for migration runs. |
-| `db.Connections[].Migration.Lock.Timeout` | `number` | `30000` | ms | Wait for the migration lock before failing. A session lock waits up to 10.5 s longer for a lock-table row it found unrefreshed; against a live holder that lost its session but still refreshes the row, it fails at that holder's next refresh, up to 5 s past the timeout. |
-| `db.Connections[].Migration.Lock.StaleAfter` | `number` | `600000` | ms | Age after which a held lock-table row is stolen. Applies to rows not written under this run's own session lock; such a row is taken over once it goes 10 s unrefreshed instead, whatever its age. Also sets a session lock's row refresh (`StaleAfter / 3`, at most 5 s) and session keep-alive (`StaleAfter / 3`, at most 30 s). |
-| `db.Connections[].Migration.Lock.Mode` | `string` | `'auto'` | `'auto'`, `'table'` | `'auto'` uses the driver's own lock. `'table'` forces the lock-table row, for a pooler that does not keep a session. See [Running migrations](31-running-migrations.md#locking). |
+| `db.Connections[].Migration.Lock.Timeout` | `number` | `30000` | ms | Wait for the migration lock before failing. |
+| `db.Connections[].Migration.Lock.StaleAfter` | `number` | `600000` | ms | Age after which a held lock-table row is stolen. Also sets a session lock's keep-alive (`StaleAfter / 3`, at most 30 s). |
+| `db.Connections[].Migration.Lock.Mode` | `string` | `'auto'` | `'auto'`, `'table'` | `'auto'` uses the driver's own lock. `'table'` forces the lock-table row, for a pooler that does not keep a session. Use one value for all processes that migrate the database. See [Running migrations](31-running-migrations.md#locking). |
 | `db.DefaultConnection` | `string` | unset | a connection `Name` | Stores that driver under the extra name `default`. |
 | `db.Aliases` | `Record<string, string>` | `{}` | alias → connection `Name` | Stores an existing driver under extra names. |
 | `db.MigrationCheck` | `'fail' \| 'warn' \| 'off'` | `'fail'` | `'fail'`, `'warn'`, `'off'` | `'fail'` rejects `Orm.resolve()` with `PendingMigrationsException` while a migration is pending or failed, `'warn'` logs it and boots, `'off'` reads nothing. See [Migrations: configuration](10-migrations.md#configuration). |
@@ -106,7 +106,7 @@ sequenceDiagram
 
 How each driver applies `Pool.*` and `Options` is driver-specific: see [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md) and [`@spinajs/orm-pglite`](../orm-pglite/README.md).
 
-`IDriverOptions` is the type of one entry, and `IPoolOptions` the type of its `Pool`. `ORM_CONFIGURATION_SCHEMA` is the JSON schema of the `db.*` keys that belong to no connection (`StrictTableCheck`, `MigrationCheck`, `Explain`, `Models`, `WriteCapture`, `Transaction`). The package registers it with the configuration service on import, so a wrong value fails the configuration check at boot. The entries of `db.Connections` are not part of that schema.
+`IDriverOptions` is the type of one entry, and `IPoolOptions` the type of its `Pool`. `ORM_CONFIGURATION_SCHEMA` is the JSON schema of the `db.*` keys. The package registers it with the configuration service on import, so a wrong value fails the configuration check at boot. Of `Connections`, `DefaultConnection` and `Aliases` it checks only the shape: a list of objects, a string and an object. The keys inside one entry of `db.Connections` are not checked.
 
 ```ts
 this.Config = _.merge(this.Config, {
@@ -169,7 +169,7 @@ this.Config = _.merge(this.Config, {
 | `MaxBindings`, `MaxInsertRows` | The server's parameters per statement and rows per `VALUES` list. `Infinity` unless the driver declares them: `MaxBindings` is `32766` on SQLite, `65535` on MySQL and PostgreSQL, `2000` on MSSQL; `MaxInsertRows` is `1000` on MSSQL. `InsertQueryBuilder` splits a multi-row insert to stay within both. See [SQL helpers](17-sql-helpers.md#batches). |
 | `Lifecycle` | The connection's `ConnectionLifecycle`, one per driver: `State`, `setState(state)`, `opened()`, `whenOpen(run)` (opens a deferred connection, then runs `run`), `trackUse()` (marks the connection as used until the function it returns is called; a driver calls it around a cursor), the effective pool and resilience settings (`resolvedPoolOptions()`, `resolvedResilienceOptions()`), the life of a connection added at run time (`deferConnect(prepare?)`, `Deferred`, `Idle`, `LastUse`, `closeIfIdle(idleMs, now?)`, `retire()`: it opens on first use, closes when idle, and refuses statements once retired; `Orm.addConnection()` and `removeConnection()` call them), `withReconnect(operation)`, the health probe (`startHealthCheck()`, `stopHealthCheck()`) and the metrics (`publishPoolMetrics()`, `observeAcquireSeconds(s)`). See [Connections added at run time](#connections-added-at-run-time) and [Observability and resilience](13-observability-and-resilience.md). |
 | `poolMetrics()` | Engine hook: the driver's pool now (`Size`, `InUse`, `Waiting`). The base reports an empty pool; drivers with a real pool override it. `Lifecycle.publishPoolMetrics()` publishes it. |
-| `isRetryableError(err)` | Engine hook: whether an error means the transport died, so `Lifecycle.withReconnect()` may retry. Drivers override it to add their own codes. |
+| `isRetryableError(err)` | Whether `Lifecycle.withReconnect()` may run the statement again: `false` inside a transaction and for `WriteOutcomeUnknown`, else the answer of the protected engine hook `isTransportError(err)`, which drivers override to add their own codes. |
 
 `ISupportedFeature` tells the ORM what the dialect can do:
 
@@ -180,6 +180,7 @@ this.Config = _.merge(this.Config, {
 | `concurrentTransactions` | `boolean` (optional, default `true`) | Two outermost transactions can be open at once. `false` (SQLite, PGlite) makes `transaction()` queue outermost calls. |
 | `nativeJson` | `boolean` (optional, default `false`) | The database has a JSON column type of its own. Without it, `json()` columns are stored as text. `true` on MySQL, PostgreSQL and PGlite. |
 | `upsertGuard` | `boolean` (optional, default `false`) | Its `OnDuplicateQueryCompiler` honours `onDuplicate().whenSame(column)` (see [Guarded upserts](29-insert-update-and-delete.md#guarded-upserts)). `true` on every SQL driver of this repository (PostgreSQL, PGlite, MySQL, SQLite, SQL Server). |
+| `upsertConflict` | `'target' \| 'anyUnique'` (optional) | Which unique keys can turn an upsert into an update: only the columns `onDuplicate()` names (`'target'`: PostgreSQL, PGlite, SQLite), or every unique key of the table (`'anyUnique'`: MySQL). Unset on SQL Server: the write capture then checks both. |
 | `sessionSettings` | `boolean` (optional, default `false`) | The driver sends `SessionSettings` (from `ConnectionSessionSettings`) as transaction-local settings when a transaction begins. `true` on PostgreSQL and PGlite. Features that depend on those settings, such as tenant row level security, check this flag. |
 | `millisecondDateTimes` | `boolean` (optional, default `false`) | The `dateTime()` and `timestamp()` columns the ORM creates keep milliseconds. Without it, callers compare instants to the second. `true` on SQLite, MySQL, PostgreSQL and PGlite; unset on SQL Server. The authz change log and replay read their precision from it. |
 | `streaming` | `boolean` (optional, default `false`) | `executeStream()` reads a server-side cursor. Without it `stream()` reads keyset pages. `true` on MySQL, SQL Server, PostgreSQL and PGlite. SQLite sets it only for a file database with a read pool in WAL mode. |
@@ -283,6 +284,7 @@ The third argument is an `IRuntimeConnectionLifetime`:
 - `Orm` logs only `Database`, `User`, `Host`, `Port`, `Filename`, `Driver` and `Name` of a connection. `Password` never reaches the log.
 - `default` and every alias point to the same driver instance as the connection they name. They share one pool and one health probe.
 - `Orm.dispose()` stops the health probe and calls `disconnect()` once per `Orm.Connections` entry. A driver stored under `default` or an alias is disconnected more than once, so `disconnect()` must be idempotent. It also stops the sweep for idle connections, retires the connections added at run time, disconnects the read replicas and releases the storage of each `Transactions` service.
+- A connection that fails to close does not keep the others open: `Orm.dispose()` closes them all, then rejects with one `AggregateError` that names each connection that failed. `DI.dispose()` prints it and goes on with the other services.
 - `db.Connections[].DefaultConnection: true` has no effect. Only `db.DefaultConnection` creates the `default` entry.
 - An unknown target in `db.Aliases` logs `Connection alias <alias> points at <name>, which does not exist; models and migrations on <alias> are skipped`, and boot continues. A package can therefore default an alias (`db.Aliases.authz: 'default'`) without breaking an app that has no `default` connection.
 - Model static methods (`where`, `get`, `query`, ...) throw `OrmException` (`Invoice.where(): the Orm has not installed the model methods of Invoice; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call`) until `Orm.resolve()` completes. `Orm` installs them in step 10, on the models registered by then only. A class whose `@Model` runs after the root container's `Orm` resolved logs `Model Invoice was registered after the Orm resolved; ...` on the `ORM` logger and keeps the throwing statics.
@@ -337,7 +339,7 @@ await startHttpServer();
 ```
 
 ```ts
-// Don't: Orm never reads the per-connection flag, so no `default` entry exists
+// Don't: an entry of `Connections` has no such key; it is ignored, so no `default` connection exists
 db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', DefaultConnection: true }] }
 
 // Do

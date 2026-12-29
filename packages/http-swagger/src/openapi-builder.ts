@@ -3,7 +3,8 @@ import { Autoinject, ClassInfo, DI, NewInstance, isTypedArray, type TypedArray }
 import { BaseController, FromBody, IRoute, IRouteParameter, PROBLEM_DETAILS_SCHEMA, ParameterType, RouteType } from '@spinajs/http';
 import type { IDocumentedAnswer, IDocumentedHeader, IDocumentedRequestHeader, IRouteMiddlewareDoc, RouteMiddleware } from '@spinajs/http';
 import { Logger, Log } from '@spinajs/log';
-import { DataValidator, SCHEMA_SYMBOL, SCHEMAS, SchemaProvider } from '@spinajs/validation';
+import { controllerMountPath, routeFullPath, servedPath, withRoutePrefix } from '@spinajs/manifest';
+import { DataValidator, SCHEMAS, SchemaProvider, schemaOfClass } from '@spinajs/validation';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { safeParse, tryStringify } from '@spinajs/util';
 import { DateTime } from 'luxon';
@@ -33,11 +34,6 @@ const INTERNAL_PARAMS = new Set<string>([
   ParameterType.FromDi,
   ParameterType.FromSession,
   ParameterType.RequestType,
-  'ArgAsRequest',
-  'ArgAsResponse',
-  'FromDi',
-  'FromSession',
-  'RequestTypeRouteArgs',
 ]);
 
 /** Header arguments read as sent: RouteArgs never refuses them, and the manifest records them as not sent. */
@@ -54,13 +50,6 @@ const BODY_PARAMS = new Set<string>([
   ParameterType.FromFile,
   ParameterType.FromCSV,
   ParameterType.FromJSONFile,
-  'FromBody',
-  'BodyFieldRouteArgs',
-  'FromForm',
-  'FromFormField',
-  'FromFile',
-  'FromCSV',
-  'FromJSONFile',
   // orm-http: @AsModel — alias for FromBody (creates instance from request body)
   'AsDbModel',
   ParameterType.RawBody,
@@ -75,13 +64,7 @@ const FROM_BODY = new Set<string>([ParameterType.FromBody]);
  * @spinajs/http FromForm route-args). Any of these on a route means the
  * request body is multipart/form-data, not application/json.
  */
-const MULTIPART_BODY_PARAMS = new Set<string>([
-  ParameterType.FromFile, 'FromFile',
-  ParameterType.FromForm, 'FromForm',
-  ParameterType.FormField, 'FromFormField',
-  ParameterType.FromCSV, 'FromCSV',
-  ParameterType.FromJSONFile, 'FromJSONFile',
-]);
+const MULTIPART_BODY_PARAMS = new Set<string>([ParameterType.FromFile, ParameterType.FromForm, ParameterType.FormField, ParameterType.FromCSV, ParameterType.FromJSONFile]);
 
 /**
  * Body params whose WIRE representation is an uploaded file, whatever the action ends up
@@ -91,11 +74,7 @@ const MULTIPART_BODY_PARAMS = new Set<string>([
  *
  * @Form() and @FormField() are deliberately absent - those are ordinary form fields.
  */
-const FILE_BODY_PARAMS = new Set<string>([
-  ParameterType.FromFile, 'FromFile',
-  ParameterType.FromCSV, 'FromCSV',
-  ParameterType.FromJSONFile, 'FromJSONFile',
-]);
+const FILE_BODY_PARAMS = new Set<string>([ParameterType.FromFile, ParameterType.FromCSV, ParameterType.FromJSONFile]);
 
 /**
  * Of the file params, only @File() / @Files() can carry more than one file under one field.
@@ -103,7 +82,7 @@ const FILE_BODY_PARAMS = new Set<string>([
  * FromJSONFile in @spinajs/http's route-args/FromForm.ts ), so an array-typed argument there
  * describes the PARSED rows, never the upload.
  */
-const MULTI_FILE_PARAMS = new Set<string>([ParameterType.FromFile, 'FromFile']);
+const MULTI_FILE_PARAMS = new Set<string>([ParameterType.FromFile]);
 
 /**
  * Media type per framework response class that streams a file instead of serialising JSON.
@@ -417,12 +396,8 @@ export class OpenApiBuilder {
     const descriptor = controller.instance?.Descriptor;
     if (!descriptor) return;
 
-    // Mirror the runtime BasePath resolution (BaseController.BasePath): when no
-    // @BasePath decorator is present the routes mount under the lowercased class
-    // name (e.g. UsersController -> /userscontroller/...). Documenting an empty
-    // basePath here produced wrong URLs for every undecorated controller. The
-    // instance getter also applies a config-driven @BasePath.
-    const basePath = controller.instance!.BasePath || descriptor.BasePath || controller.instance!.constructor.name.toLowerCase();
+    // The instance getter also applies a config-driven @BasePath.
+    const basePath = controllerMountPath(controller.instance!.BasePath || descriptor.BasePath, controller.instance!.constructor.name);
     const controllerName = controller.name.replace(/Controller$/, '');
 
     // Register tag from class documentation or controller name
@@ -654,28 +629,11 @@ ${line}` : line;
    * Build the full URL path for a route.
    */
   private buildPath(basePath: string, routePath: string | undefined, methodName: string): string {
-    let path = '';
-
-    const configuredBase = this.config.basePath?.replace(/^\/+|\/+$/g, '');
-    const prefix = configuredBase ? `/${configuredBase}` : '';
-
-    // Mirrors buildRoutePath() in @spinajs/http, which mounts route '/' at '/<base>'.
-    if (routePath) {
-      if (routePath === '/') {
-        path = `/${basePath}`;
-      } else if (basePath === '/') {
-        path = `/${routePath}`;
-      } else {
-        path = `/${basePath}/${routePath}`;
-      }
-    } else {
-      path = `/${basePath}/${methodName}`;
-    }
+    const prefix = this.config.basePath?.replace(/^\/+|\/+$/g, '');
+    const path = servedPath(withRoutePrefix(prefix, routeFullPath(basePath, routePath, methodName)));
 
     // Convert Express-style params (:id) to OpenAPI style ({id})
-    path = path.replace(/:([a-zA-Z_][a-zA-Z0-9_]*)/g, '{$1}');
-
-    return `${prefix}${path}`;
+    return path.replace(/:([a-zA-Z_][a-zA-Z0-9_]*)/g, '{$1}');
   }
 
   /**
@@ -684,7 +642,6 @@ ${line}` : line;
   private mapRouteType(type: RouteType): string | null {
     switch (type) {
       case RouteType.GET:
-      case RouteType.FILE:
         return 'get';
       case RouteType.POST:
         return 'post';
@@ -1402,17 +1359,15 @@ ${line}` : line;
     const runtimeType = param.RuntimeType;
     if (runtimeType) {
       if (isTypedArray(runtimeType)) {
-        const itemType = (runtimeType as TypedArray<any>).Type as any;
-        const itemSchema = Reflect.getMetadata(SCHEMA_SYMBOL, itemType) ?? (itemType?.prototype ? Reflect.getMetadata(SCHEMA_SYMBOL, itemType.prototype) : undefined);
+        const itemSchema = schemaOfClass((runtimeType as TypedArray<any>).Type);
         if (itemSchema) {
           return { type: 'array', items: this.convertJsonSchema(itemSchema) };
         }
       } else {
-        const rt = runtimeType as any;
-        const classSchema = Reflect.getMetadata(SCHEMA_SYMBOL, rt) ?? (rt?.prototype ? Reflect.getMetadata(SCHEMA_SYMBOL, rt.prototype) : undefined);
+        const classSchema = schemaOfClass(runtimeType);
         if (classSchema) {
           const converted = this.convertJsonSchema(classSchema);
-          this.applyRelationMetadata(converted, rt);
+          this.applyRelationMetadata(converted, runtimeType);
           return converted;
         }
       }

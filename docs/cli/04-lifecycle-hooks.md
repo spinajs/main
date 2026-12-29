@@ -52,22 +52,19 @@ sequenceDiagram
 
 ### Re-exported commander API
 
-`@spinajs/cli` re-exports commander 10 so commands do not depend on `commander` directly. The three classes whose names collide with this package's decorators get a `Commander` prefix.
+`@spinajs/cli` re-exports commander 10 so commands do not depend on `commander` directly. The two classes whose names collide with this package's decorators get a `Commander` prefix. Import anything else from `commander`.
 
 | Export | commander name | Kind |
 | --- | --- | --- |
 | `CommanderCommand` | `Command` | class |
 | `CommanderOption` | `Option` | class |
-| `CommanderArgument` | `Argument` | class |
-| `Help` | `Help` | class |
 | `CommanderError` | `CommanderError` | class |
 | `InvalidArgumentError` | `InvalidArgumentError` | class |
-| `createCommand`, `createOption`, `createArgument` | same | functions |
-| `CommandOptions`, `ExecutableCommandOptions`, `OptionValues`, `OptionValueSource`, `HookEvent`, `HelpConfiguration`, `OutputConfiguration`, `ParseOptions`, `AddHelpTextPosition` | same | types |
+| `CommandOptions`, `HelpConfiguration`, `AddHelpTextPosition` | same | types |
 
 ### `onCreation`: add what the decorators cannot express
 
-Use it for commander features without a decorator field: hidden options, variadic options, an `Option` built with `createOption`, extra help sections that depend on runtime state.
+Use it for commander features without a decorator field: hidden options, variadic options, a `CommanderOption` you build yourself, extra help sections that depend on runtime state.
 
 ```ts sample
 import { Autoinject } from '@spinajs/di';

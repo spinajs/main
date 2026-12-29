@@ -15,7 +15,7 @@ A second run changes nothing: a TODO that is already there is not written twice.
 ## Run it
 
 1. Commit or set aside your changes, so that `git diff` shows only the codemods.
-2. Install 4.x of the `@spinajs/*` packages and `@spinajs/codemods`. `lib-mjs-imports` reads the installed packages to learn which names they export.
+2. Install 4.x of the `@spinajs/*` packages and `@spinajs/codemods`. `lib-mjs-imports` reads the installed packages to learn which names they export. Add `@spinajs/log` and `@spinajs/fs` to your `package.json` if you import them or run `fs-*` commands: `@spinajs/cli` no longer installs them.
 3. List the files that would change:
 
    ```sh

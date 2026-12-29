@@ -19,16 +19,12 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "rimraf": "./node_modules/rimraf/bin.js",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
     "coverage": "c8 npm run test",
-    "build-docs": "rimraf docs && typedoc --options typedoc.json src/",
     "format": "prettier --write \"src/**/*.ts\"",
-    "lint": "cd ../.. && npm run lint -- packages/fs-onedrive",
-    "preversion": "npm run lint",
-    "version": "npm run format && git add -A src"
+    "lint": "cd ../.. && npm run lint -- packages/fs-onedrive"
   },
   "files": [
     "lib/**/*"
@@ -56,18 +52,12 @@
     "@spinajs/configuration": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/di": "3.0.23",
-    "@azure/identity": "^3.1.3",
-    "@azure/msal-node": "^1.9.1",
-    "@microsoft/microsoft-graph-client": "^3.0.5",
-    "archiver": "^5.3.1",
-    "lodash": "^4.17.21",
-    "luxon": "^3.6.1",
-    "uuid": "^9.0.0"
+    "@azure/identity": "^4.14.1",
+    "@microsoft/microsoft-graph-client": "^3.1.0",
+    "luxon": "^3.6.1"
   },
   "devDependencies": {
-    "@types/archiver": "^5.3.1",
-    "@types/luxon": "^3.6.1",
-    "@types/uuid": "^9.0.0"
+    "@types/luxon": "^3.6.1"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

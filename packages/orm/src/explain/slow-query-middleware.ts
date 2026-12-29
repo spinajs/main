@@ -1,11 +1,12 @@
 import { DI, Injectable } from '@spinajs/di';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { LruTtlCache, settleWithin, singleFlight, SystemClock, TaskTracker } from '@spinajs/util';
 import type { Clock } from '@spinajs/util';
 import { QueryContext, QueryMiddleware } from '../interfaces.js';
 import type { QueryBuilder } from '../builders.js';
 import type { OrmDriver } from '../driver.js';
-import { executedStatements, setStatementRecording } from './execution.js';
+import { setStatementRecording } from './execution.js';
 import type { ExecutedStatement } from './execution.js';
 import { fingerprint, sanitizeSql } from './fingerprint.js';
 import { explainOptions } from './options.js';
@@ -30,7 +31,7 @@ interface PlanOutcome {
 
 /** Driver errors embed the statement's bindings, so their text is kept only where bindings are. */
 function describeError(err: unknown, withMessage: boolean): string {
-  const name = err instanceof Error ? err.constructor.name : typeof err;
+  const name = errorClassOf(err);
   return withMessage && err instanceof Error ? `${name}: ${err.message}` : name;
 }
 
@@ -75,7 +76,7 @@ export class SlowQueryMiddleware extends QueryMiddleware {
       return;
     }
 
-    const statements = executedStatements(query);
+    const statements = query.Executed ?? [];
     const durationMs = statements.reduce((sum, s) => sum + s.durationMs, 0);
     if (statements.length === 0 || durationMs < options.SlowQueryMs) {
       return;

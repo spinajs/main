@@ -46,7 +46,7 @@ function service(): ProbedEmailService {
   return email;
 }
 
-describe('email shipped config', function () {
+describe('email configuration defaults', function () {
   this.timeout(15000);
 
   after(() => {
@@ -54,15 +54,28 @@ describe('email shipped config', function () {
     DI.clearCache();
   });
 
-  it('equals the schema defaults, connections aside', async () => {
+  it('comes from the schema', async () => {
     const cfg = await boot({});
-    // Config arrays concatenate, so the file ships no connections list.
-    expect(cfg.get('email')).to.deep.eq({ ...shipped.email, connections: [] });
+    const template = (file: string) => ({ file: `authn/${file}.mjml`, fs: 'email-builtin-templates' });
+    expect(cfg.get('email')).to.deep.eq({
+      templateFs: 'email-templates',
+      retry: { count: 3 },
+      attachments: { check: true },
+      connections: [],
+      password: {
+        reset: { subject: 'Reset your password', template: template('reset') },
+        invite: { subject: 'Set up your account', template: template('invite') },
+        verify: { subject: 'Confirm your email address', template: template('verify') },
+        code: { subject: 'Your sign-in code', template: template('code') },
+        'account-exists': { subject: 'You already have an account', template: template('account-exists') },
+        'email-change': { subject: 'Confirm your new email address', template: template('email-change') },
+      },
+    });
   });
 
   it('leaves the resilience of a connection to its sender class', async () => {
-    const cfg = await boot({ connections: [{ name: 'main', service: 'BlackHoleEmailTransport' }] });
-    expect(cfg.get('email.connections')).to.deep.eq([{ name: 'main', service: 'BlackHoleEmailTransport' }]);
+    const cfg = await boot({ connections: [{ name: 'main', service: 'BlackHoleEmailSender' }] });
+    expect(cfg.get('email.connections')).to.deep.eq([{ name: 'main', service: 'BlackHoleEmailSender' }]);
   });
 
   it('keeps a password purpose default the app did not override', async () => {
@@ -73,11 +86,11 @@ describe('email shipped config', function () {
   for (const [what, email] of [
     ['a negative retry count', { retry: { count: -1 } }],
     ['a fractional retry count', { retry: { count: 1.5 } }],
-    ['port 0', { connections: [{ name: 'main', service: 'BlackHoleEmailTransport', port: 0 }] }],
-    ['a negative port', { connections: [{ name: 'main', service: 'BlackHoleEmailTransport', port: -1 }] }],
-    ['port 65536', { connections: [{ name: 'main', service: 'BlackHoleEmailTransport', port: 65536 }] }],
-    ['a negative resilience retries', { connections: [{ name: 'main', service: 'BlackHoleEmailTransport', resilience: { retries: -1 } }] }],
-    ['a zero resilience timeout', { connections: [{ name: 'main', service: 'BlackHoleEmailTransport', resilience: { timeout: 0 } }] }],
+    ['port 0', { connections: [{ name: 'main', service: 'BlackHoleEmailSender', port: 0 }] }],
+    ['a negative port', { connections: [{ name: 'main', service: 'BlackHoleEmailSender', port: -1 }] }],
+    ['port 65536', { connections: [{ name: 'main', service: 'BlackHoleEmailSender', port: 65536 }] }],
+    ['a negative resilience retries', { connections: [{ name: 'main', service: 'BlackHoleEmailSender', resilience: { retries: -1 } }] }],
+    ['a zero resilience timeout', { connections: [{ name: 'main', service: 'BlackHoleEmailSender', resilience: { timeout: 0 } }] }],
   ] as const) {
     it(`fails the boot on ${what}`, async () => {
       await expect(boot(email)).to.be.rejectedWith(InvalidConfiguration);
@@ -87,13 +100,13 @@ describe('email shipped config', function () {
   describe('a lazy value that is not set', () => {
     for (const key of ['port', 'templates', 'ssl', 'host', 'user', 'password']) {
       it(`leaves connections[].${key} unset`, async () => {
-        const cfg = await boot({ connections: [{ name: 'main', service: 'BlackHoleEmailTransport', [key]: unset() }] });
+        const cfg = await boot({ connections: [{ name: 'main', service: 'BlackHoleEmailSender', [key]: unset() }] });
         expect(cfg.get(`email.connections.0.${key}`)).to.eq(null);
       });
     }
 
     it('leaves templates.defaults and resilience.timeout of a connection unset', async () => {
-      const cfg = await boot({ connections: [{ name: 'main', service: 'BlackHoleEmailTransport', templates: { defaults: unset() }, resilience: { timeout: unset() } }] });
+      const cfg = await boot({ connections: [{ name: 'main', service: 'BlackHoleEmailSender', templates: { defaults: unset() }, resilience: { timeout: unset() } }] });
       expect(cfg.get('email.connections.0.templates.defaults')).to.eq(null);
       expect(cfg.get('email.connections.0.resilience.timeout')).to.eq(null);
     });
@@ -111,14 +124,18 @@ describe('email shipped config', function () {
   });
 
   it('checks the port a lazy value holds', async () => {
-    const connection = (port: ConfigVar) => ({ connections: [{ name: 'main', service: 'BlackHoleEmailTransport', port }] });
+    const connection = (port: ConfigVar) => ({ connections: [{ name: 'main', service: 'BlackHoleEmailSender', port }] });
     const cfg = await boot(connection(new ConfigVar(() => '2525')));
     expect(cfg.get('email.connections.0.port')).to.eq(2525);
     await expect(boot(connection(new ConfigVar(() => '70000')))).to.be.rejectedWith(InvalidConfiguration);
   });
 });
 
-describe('email shipped paths', () => {
+describe('email shipped config', () => {
+  it('holds email.templateFs, which other packages read without the email schema', () => {
+    expect(shipped.email.templateFs).to.eq('email-templates');
+  });
+
   it('reads the built-in templates from the installed package', () => {
     const provider = shipped.fs.providers.find((p) => p.name === 'email-builtin-templates');
 

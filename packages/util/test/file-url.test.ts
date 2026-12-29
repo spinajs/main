@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { filePathOfUrl } from '../src/index.js';
+import { captureSourceFile, filePathOfUrl } from '../src/index.js';
 
 describe('filePathOfUrl', () => {
   describe('with POSIX rules', () => {
@@ -32,5 +32,19 @@ describe('filePathOfUrl', () => {
     it('decodes an escaped character', () => {
       expect(filePathOfUrl('file:///C:/my%20app/x.js', true)).to.equal('C:/my app/x.js');
     });
+  });
+});
+
+describe('captureSourceFile', () => {
+  it('gives the file of the caller', () => {
+    expect(captureSourceFile([])).to.equal(filePathOfUrl(import.meta.url));
+  });
+
+  it('skips the frames that hold a marker', () => {
+    expect(captureSourceFile(['file-url.test'])).to.match(/runnable\.js$/);
+  });
+
+  it('gives undefined when no frame is left', () => {
+    expect(captureSourceFile(['at '])).to.equal(undefined);
   });
 });

@@ -62,7 +62,7 @@ const passes = (o: Outcome): void => {
 
 describe('CsrfOriginGuard without the session cookie (A22, L1, X1 default-deny)', () => {
   it('ships no route list: every unsafe request a browser sends is checked', () => {
-    expect((authnHttpConfig.authn.http as Record<string, unknown>).csrf).to.eq(undefined);
+    expect(authnHttpConfig).to.not.have.nested.property('authn.http.csrf');
   });
 
   describe('any route', () => {

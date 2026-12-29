@@ -186,6 +186,12 @@ The rows of an update or delete are those the key select finds; of an insert tho
 
 An upsert is also refused after it ran, when the read after it finds more rows than the limit. In the capture's own transaction that rolls it back. In the caller's transaction only the caller's rollback undoes it, and without a transaction it has already committed.
 
+Code that changes many rows splits them with `captureBatch(size)`: it returns `size`, or `MaxRows` when that is lower.
+
+```ts
+for (const part of chunk(ids, captureBatch(500))) await Invoice.destroy().whereIn('id', part);
+```
+
 Other limits:
 
 - The model needs a single-column primary key. A captured write of a model with a composite key throws `InvalidOperation`: `write capture: <Model> needs a single-column primary key, it has <n>`.
@@ -222,7 +228,7 @@ How names are compared:
 
 What else is refused for a listed table, with the message `write capture: an insert of invoice, a table db.WriteCapture.Required lists, does not go through the table's model, …`:
 
-- a builder without a model: `driver.insert().into('invoice')`, `driver.update().in('invoice')`, `driver.del().from('invoice')`, `driver.truncate('invoice')`, and the helpers built on them (`insertChunked`, `deleteChunked`, `purgeBatch`, `bumpVersionRow`);
+- a builder without a model: `driver.insert().into('invoice')`, `driver.update().in('invoice')`, `driver.del().from('invoice')`, `driver.truncate('invoice')`;
 - `Invoice.truncate()`;
 - a model builder pointed at the table with `into()`, `in()` or `from()`. Any name that differs from the model's table name counts, case and quotes included;
 - a write past a model that names no table, or a name the check cannot read, while the list names any table.
@@ -245,7 +251,7 @@ Framework tables written past a model fail once you list them:
 
 Only statements built on a model reach the capture. It does not see:
 
-- builders without a model: `driver.insert()`, `driver.update()`, `driver.del()`, `driver.truncate()`, `insertChunked`, `Model.truncate()`;
+- builders without a model: `driver.insert()`, `driver.update()`, `driver.del()`, `driver.truncate()`, `Model.truncate()`;
 - a model builder pointed at another table with `into()`, `in()` or `from()` (`Invoice.update(...).in('invoice_2024')`);
 - `RawQuery` statements, `driver.execute()` with a compiled expression, `driver.executeOnDb()` and raw SQL;
 - schema builders;

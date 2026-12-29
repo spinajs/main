@@ -7,10 +7,11 @@ import type { Configuration } from '@spinajs/configuration';
 import { testHost } from '@spinajs/authz-testing';
 
 import fragment from '../src/config/telemetry.js';
-import { bridgeTelemetryToken } from '../src/index.js';
+import { TELEMETRY_CONFIGURATION_SCHEMA, bridgeTelemetryToken } from '../src/index.js';
 import { TEST_TOKEN } from './common.js';
 import { startApp, stopApp } from './support/app.js';
 import type { TestApp } from './support/app.js';
+import { bootChild, disposeChildren } from './support/child-config.js';
 import { registerHeaderSource } from './support/principals.js';
 
 const GUARDED = ['metrics', 'stats', 'timeline', 'routes', 'perf'] as const;
@@ -30,18 +31,20 @@ function recordingLog() {
   return { lines, info: (message: string) => void lines.push(message) };
 }
 
-describe('telemetry config fragment', () => {
-  it('guards the data endpoints with AccessPolicy and telemetry:read, and leaves the probes public', () => {
+describe('telemetry configuration and its fragment', () => {
+  afterEach(disposeChildren);
+
+  it('guards the data endpoints with AccessPolicy and telemetry:read, and leaves the probes public', async () => {
+    const { config } = await bootChild({}, TELEMETRY_CONFIGURATION_SCHEMA);
+    const { policies, permissions } = config.get<{ policies: Record<string, string>; permissions: Record<string, string> }>('telemetry.auth');
     for (const endpoint of GUARDED) {
-      expect(fragment.telemetry.auth.policies[endpoint], endpoint).to.eq('AccessPolicy');
-      expect(fragment.telemetry.auth.permissions[endpoint], endpoint).to.eq('telemetry:read');
+      expect(policies[endpoint], endpoint).to.eq('AccessPolicy');
+      expect(permissions[endpoint], endpoint).to.eq('telemetry:read');
     }
     for (const endpoint of PROBES) {
-      expect(fragment.telemetry.auth.policies[endpoint], endpoint).to.eq('PublicPolicy');
-      expect(fragment.telemetry.auth.permissions, endpoint).to.not.have.property(endpoint);
+      expect(policies[endpoint], endpoint).to.eq('PublicPolicy');
+      expect(permissions, endpoint).to.not.have.property(endpoint);
     }
-    expect(fragment.telemetry.auth.token).to.eq('');
-    expect(fragment.telemetry.auth.domain).to.eq('root');
   });
 
   it('registers telemetry:read and grants it to service:telemetry through the telemetry role', () => {

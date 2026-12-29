@@ -1,9 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
+import { DI } from '@spinajs/di';
 
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA, AuthnSessionConfigBootstrapper } from '../src/index.js';
-import { registeredSchemasAfter } from './support/registered-schemas.js';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '../src/index.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA];
@@ -13,9 +13,9 @@ describe('authn.session through the schemas', function () {
   this.timeout(30000);
   afterEach(disposeTestApps);
 
-  it('AuthnSessionConfigBootstrapper registers the authn.session fragment', () => {
+  it('registers the authn.session fragment at import', () => {
     expect(AUTHN_SESSION_CONFIGURATION_SCHEMA.$configurationModule).to.eq('authn.session');
-    expect(registeredSchemasAfter(() => new AuthnSessionConfigBootstrapper().bootstrap())).to.include(AUTHN_SESSION_CONFIGURATION_SCHEMA);
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_SESSION_CONFIGURATION_SCHEMA);
   });
 
   it('with no user config, the effective authn.session equals the defaults of the former single authn schema', async () => {

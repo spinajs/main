@@ -6,9 +6,8 @@ import { InvalidConfiguration } from '@spinajs/configuration';
 import { ModelBase } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
-import { AUDIT_DATA_CONFIGURATION_SCHEMA, AuditDataConfigBootstrapper, ruleFor } from '../src/rules.js';
+import { AUDIT_DATA_CONFIGURATION_SCHEMA, ruleFor } from '../src/rules.js';
 import type { DataRule } from '../src/rules.js';
-import shipped from '../src/config/orm-history.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -45,16 +44,15 @@ describe('audit.data.rules', function () {
     }
   });
 
-  it('registers the schema again from its Bootstrapper after DI.clearCache()', () => {
+  it('registers the schema at import, and DI.clearCache() keeps it', () => {
     DI.clearCache();
-    new AuditDataConfigBootstrapper().bootstrap();
     expect(DI.get(Array.ofType('__configurationSchema__'))).to.include(AUDIT_DATA_CONFIGURATION_SCHEMA);
   });
 
-  it('defaults the section to the values the package config ships', async () => {
+  it('defaults to no rule and a warning for unknown keys', async () => {
     const app = await createTestApp({ config: { logger: SILENT } });
     try {
-      expect(app.config.get('audit.data')).to.deep.eq(shipped.audit.data);
+      expect(app.config.get('audit.data')).to.deep.eq({ rules: [], onUnknownKeys: 'warn' });
     } finally {
       await app.dispose();
     }

@@ -9,7 +9,7 @@ import { IdempotencyScopePart, MemoryThrottleStore, RateLimitMiddleware } from '
 import type { IController, IRateLimitOptions, IRoute } from '../src/index.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 
-const ROUTE = { InternalType: 'post', Method: 'export' } as unknown as IRoute;
+const ROUTE = { Type: 'post', Method: 'export' } as unknown as IRoute;
 const CONTROLLER = {} as IController;
 
 /** A part read from the store as given, so a test can hand it what no tenant id may contain. */

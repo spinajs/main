@@ -155,7 +155,7 @@ void loginFailuresAreCounted();
 
 ## Related
 
-- [Metric definitions](02-metric-definitions.md): what `defineMetrics()` builds and its rebuild rule.
+- [Metric definitions](02-metric-definitions.md): what `defineMetrics()` builds, and what a second call returns.
 - [Custom metrics service](03-custom-metrics-service.md): replacing or extending this service.
 - [`@spinajs/telemetry`](../telemetry/README.md): the `GET /metrics` endpoint and `telemetry.collectDefaultMetrics`.
 - [Lifetimes](../di/04-lifetimes.md): how the singleton is cached.

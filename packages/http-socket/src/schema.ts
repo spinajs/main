@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 // setTimeout runs a longer delay after 1 ms
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -68,10 +67,3 @@ export const SOCKET_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(SOCKET_CONFIGURATION_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class SocketConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(SOCKET_CONFIGURATION_SCHEMA);
-  }
-}

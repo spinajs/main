@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const INVITATION_SECRET_MIN_LENGTH = 32;
 export const MAX_INVITATION_TTL_HOURS = 24 * 365;
@@ -34,11 +33,3 @@ export const TEAMS_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(TEAMS_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import.
-@Injectable(Bootstrapper)
-export class TeamsConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(TEAMS_CONFIGURATION_SCHEMA);
-  }
-}

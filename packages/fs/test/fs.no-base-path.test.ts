@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import unzipper from 'unzipper';
+
 import { DI } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
@@ -48,6 +50,24 @@ describe('fsNative without a basePath', function () {
     expect(await files.dirExists('/')).to.be.true;
     expect(await files.hasEntries('/')).to.be.true;
     expect((await files.stat('/')).IsDirectory).to.be.true;
+  });
+
+  it('rejects readStream of a directory', async () => {
+    await expect(files.readStream('/')).to.be.rejectedWith(IOFail, 'directory');
+    await expect(files.readStream('dir')).to.be.rejectedWith(IOFail, 'directory');
+  });
+
+  it('zips its root, the working directory', async () => {
+    const archives = await mkdtemp(join(tmpdir(), 'spinajs-fs-zip-'));
+    try {
+      const target = new fsNative({ name: 'archives', service: 'fsNative', basePath: archives });
+      const zip = await files.zip('/', target, 'root.zip');
+
+      const { files: entries } = await unzipper.Open.file(zip.asFilePath());
+      expect(entries.map((e) => e.path)).to.have.members(['a.txt', 'dir/']);
+    } finally {
+      await rm(archives, { recursive: true, force: true });
+    }
   });
 
   it('does not empty the working directory on rm of the root', async () => {

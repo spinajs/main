@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractModels } from '../../src/extractors/models.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('extractModels', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+  const loaded = fixtureProgram('pkg-basic');
   const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('model.ts'))!;
   const models = extractModels(ctx, file);
@@ -28,7 +28,7 @@ describe('extractModels', () => {
     ]);
     expect(post.relations).to.deep.equal([
       { name: 'Owner', kind: 'belongsTo', target: 'User', foreignKey: 'owner_id' },
-      { name: 'MainTag', kind: 'forwardBelongsTo', target: 'Tag', foreignKey: 'maintag_id' },
+      { name: 'MainTag', kind: 'belongsTo', target: 'Tag', foreignKey: 'maintag_id' },
       { name: 'Tags', kind: 'hasMany', target: 'Tag', foreignKey: 'post_id' },
       { name: 'AllTags', kind: 'hasManyToMany', target: 'Tag', junction: { model: 'PostTag', sourceKey: 'post_id', targetKey: 'tag_id' } },
     ]);

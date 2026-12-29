@@ -171,7 +171,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
     // Registered on the shared schemas alone: the driver then knows, before the connection opens, that its tables are
     // found through a list; the tenant's schema goes in front when the connection opens.
     const options = askSchemaDriver(own, () =>
-      own.optionsForSchemas(shared, { ...own.Options, Name: name, Replicas: undefined, Migration: undefined, DefaultConnection: false, Pool: tenantPool(own.Options.Pool, pool) }),
+      own.optionsForSchemas(shared, { ...own.Options, Name: name, Replicas: undefined, Migration: undefined, Pool: tenantPool(own.Options.Pool, pool) }),
     );
 
     orm.addConnection(name, options, {

@@ -44,7 +44,6 @@ Dialect variants: `MySqlLiteralQuoter.quoteString()` uses `mysql.escape()` (back
 | Export | Use |
 | --- | --- |
 | `escapeIdentifier(name)` | Backtick-quotes one name. For a driver's own internal SQL in a backtick dialect (savepoint names, schema probes). Compilers do not call it. |
-| `escapeQualifiedIdentifier(name)` | `escapeIdentifier()` per dot-separated part. |
 | `escapeStringLiteral(value)` | Doubles `'`; returns the value without surrounding quotes. For DDL string literals of an engine that does not read backslashes; MySQL needs its `LiteralQuoter`. |
 | `assertCharsetName(name, clause)` | Returns `name` when it matches `[A-Za-z0-9_]+`, else throws `InvalidArgument('invalid <clause> name ...')`. |
 | `inlineBindings(expression, bindings, quoter)` | Replaces each `?` with `quoter.quote(binding)`. Skips `?` inside `'...'`, `"..."`, `` `...` `` and `--` / `/* */` comments. A backslash is not an escape and `[...]` is not quoting. |

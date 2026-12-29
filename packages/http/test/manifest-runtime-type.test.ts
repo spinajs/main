@@ -21,7 +21,6 @@ import {
   Controllers,
   FilesystemControllerSource,
   HttpServer,
-  ManifestControllerSource,
   type IControllerDescriptor,
   type IRoute,
   type IRouteParameter,
@@ -60,7 +59,6 @@ async function boot(controller: Class<BaseController>, manifest?: Manifest, mode
     const app = await httpApp({
       register: (c) => {
         c.unregister(ControllerSource, FilesystemControllerSource);
-        c.unregister(ControllerSource, ManifestControllerSource);
         c.register(controller).as(BaseController);
       },
       resolve: [Intl, Controllers],
@@ -95,7 +93,6 @@ async function httpBootWith(source: Class<ControllerSource>, manifest: Manifest)
     return await httpApp({
       register: (c) => {
         c.unregister(ControllerSource, FilesystemControllerSource);
-        c.unregister(ControllerSource, ManifestControllerSource);
         c.register(source).as(ControllerSource);
       },
       resolve: [Intl, Controllers],

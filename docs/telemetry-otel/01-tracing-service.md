@@ -75,7 +75,7 @@ sequenceDiagram
 
 The service name, the resource attributes and the sampler are configured once for every exporter, under `tracing.*` of `@spinajs/tracing`: `tracing.serviceName`, `tracing.resourceAttributes`, `tracing.sampler` and `tracing.enabled`. `otel.serviceName` and `otel.resourceAttributes` are not keys: nothing reads their values. When either is set, `start()` logs one warning on the `otel` logger: `otel: otel.serviceName, otel.resourceAttributes is no longer read; set tracing.serviceName and tracing.resourceAttributes instead` (it names only the keys that are set).
 
-The schema `otel` (`OTEL_CONFIGURATION_SCHEMA`) checks these keys at boot and fills a missing one with its default; a bad value fails the boot with `InvalidConfiguration`. `src/config/otel.ts` ships the same defaults.
+The schema `otel` (`OTEL_CONFIGURATION_SCHEMA`) checks these keys at boot and fills a missing one with its default; a bad value fails the boot with `InvalidConfiguration`.
 
 ```ts
 // src/config/otel.ts of your app: send traces to a local OpenTelemetry Collector

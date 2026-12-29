@@ -3381,7 +3381,7 @@ what each fix changes for an app.
   `lower` and `clear` on success) over pluggable storage, and `MemoryThrottleStore`, a store with one
   `KeyedBackoff` per flow. Also exported: `ThrottleKey`, `ThrottleGate`, `ThrottleFlowRules`, `ThrottleOptions`,
   `MemoryThrottleStoreOptions`, the `KeyedBackoff*` types and `DEFAULT_SWEEP_BATCH`. The util `ThrottleKey` is
-  not the `ThrottleKey` of `@spinajs/authn/contracts` (that one has a narrower `kind`); alias one if you import both. "Writing a store" is in `packages/util/documentation/resilience.md`.
+  not the `ThrottleKey` of `@spinajs/authn/contracts` (that one has a narrower `kind`); alias one if you import both. Writing a store is described in `docs/util/11-custom-throttle-stores.md`.
 
 ### Validation (`@spinajs/validation`)
 

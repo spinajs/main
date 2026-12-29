@@ -10,4 +10,4 @@ Versioned types, JSON Schema and helpers for the SpinaJS application manifest.
 
 ## Schema
 
-`src/schema.json` and `src/schema.ts` are generated from `src/types.ts`. After changing the types run `npm run schema` and commit both files; a test fails when they drift.
+`src/schema.ts` is generated from `src/types.ts`. After changing the types run `npm run schema` and commit the file; a test fails when it drifts.

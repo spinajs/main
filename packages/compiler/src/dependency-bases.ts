@@ -22,6 +22,23 @@ export function fragmentOf(owner: OwningPackage): LocatedFragment {
   return fragment ? { owner, fragment } : { owner, problem: UNREADABLE };
 }
 
+function fragmentReader(): (symbol: ts.Symbol) => ManifestFragment | undefined {
+  const byRoot = new Map<string, ManifestFragment | undefined>();
+  return (symbol) => {
+    const file = symbol.declarations?.[0]?.getSourceFile();
+    const owner = file?.isDeclarationFile ? owningPackage(file.fileName) : undefined;
+    if (!owner) return undefined;
+    if (!byRoot.has(owner.root)) byRoot.set(owner.root, fragmentOf(owner).fragment);
+    return byRoot.get(owner.root);
+  };
+}
+
+/**
+ * The fragment of the dependency that declares `symbol`: a class of a dependency is only a `.d.ts` here, without decorators.
+ * It is found by the folder of that file, because a package can be installed twice.
+ */
+export const declaringFragment = (symbol: ts.Symbol, ctx: ExtractorContext): ManifestFragment | undefined => ctx.once(fragmentReader)(symbol);
+
 const stem = (file: string): string => file.replace(/\.d\.[mc]?ts$|\.[mc]?[jt]s$/, '');
 
 /**

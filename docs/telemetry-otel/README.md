@@ -10,7 +10,7 @@ It does **not** own a provider: the service name, resource attributes and sample
 npm install @spinajs/telemetry-otel
 ```
 
-Importing the package registers `OtelTracing`, `LongSpanRegistry` and the `PerfSink` `OtelPerfSink` in the root DI container, all as singletons. Its default config (`otel.*`, tracing off) is picked up from `lib/config/otel.js` by `@spinajs/configuration`.
+Importing the package registers `OtelTracing`, `LongSpanRegistry` and the `PerfSink` `OtelPerfSink` in the root DI container, all as singletons. It also registers the schema that holds the `otel.*` defaults (tracing off).
 
 ## Features
 

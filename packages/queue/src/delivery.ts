@@ -1,7 +1,8 @@
 import { DateTime } from 'luxon';
-import { InvalidArgument, isCrash } from '@spinajs/exceptions';
+import { errorClassOf, errorMessage, InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { NonRetryableError } from '@spinajs/durable';
-import { QueueHeaders } from './headers.js';
+import { isPlainObject } from '@spinajs/util';
+import { QueueHeaders, readQueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
 import { QueueMessageType, isJob } from './interfaces.js';
 import type { DeliveryBackoff, IQueueMessage, QueueClient } from './interfaces.js';
@@ -23,9 +24,34 @@ export type DeliveryDecision =
 
 export class UnparseableMessageError extends Error {
   constructor(cause: unknown) {
-    super(`unparseable message body: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    super(`unparseable message body: ${errorMessage(cause)}`, { cause });
     this.name = 'UnparseableMessageError';
   }
+}
+
+/**
+ * The message in a body a broker delivered. The body wins for `MessageId`, then the broker's own `brokerId`, then the
+ * header; the broker's standard headers win over the body's, since retries and dead letters rewrite them.
+ *
+ * @throws UnparseableMessageError when the body is not a JSON object
+ */
+export function parseQueueMessage(body: string, headers: Record<string, unknown> | undefined, brokerId?: string): IQueueMessage {
+  let message: IQueueMessage;
+  try {
+    message = JSON.parse(body) as IQueueMessage;
+  } catch (err) {
+    throw new UnparseableMessageError(err);
+  }
+  if (!isPlainObject(message)) throw new UnparseableMessageError(new TypeError('the body is not a JSON object'));
+
+  const createdAt: unknown = message.CreatedAt;
+  if (typeof createdAt === 'string') message.CreatedAt = DateTime.fromISO(createdAt);
+
+  const standard = readQueueHeaders(headers);
+  const messageId = message.MessageId ?? brokerId ?? standard[QueueHeaders.MessageId];
+  if (messageId !== undefined) message.MessageId = messageId;
+  if (message.Headers || Object.keys(standard).length > 0) message.Headers = { ...message.Headers, ...standard };
+  return message;
 }
 
 /** Stands in for a body that could not be parsed: no Name, so only the connection defaults apply. */
@@ -65,15 +91,6 @@ export function backoffDelay(backoff: DeliveryBackoff, attempt: number): number 
   return toDelay(backoff.maxDelayMs === undefined ? delay : Math.min(delay, backoff.maxDelayMs));
 }
 
-// a rejection value is anything a handler throws; one that cannot be turned into text must not make the decision throw
-const errorText = (error: unknown): string => {
-  try {
-    return (error instanceof Error ? error.message || error.name : String(error)).slice(0, DELIVERY_ERROR_MAX_LENGTH);
-  } catch {
-    return 'unknown error';
-  }
-};
-
 /** `instanceof` for subclasses, which rename themselves; the name for another copy of `@spinajs/durable`, where `instanceof` fails. */
 export const isNonRetryableFailure = (error: unknown): boolean => isPermanentJobFailure(error) || error instanceof NonRetryableError || (error instanceof Error && error.name === 'NonRetryableError');
 
@@ -88,7 +105,7 @@ export function decideDelivery(message: IQueueMessage, attempt: number, error: u
     throw new InvalidArgument('decideDelivery: a crash is never decided; the transport leaves the message unsettled');
   }
 
-  const reason = errorText(error);
+  const reason = (errorMessage(error) || errorClassOf(error)).slice(0, DELIVERY_ERROR_MAX_LENGTH);
   const headers = (retryCount?: number, forcedCount?: number): Record<string, string> => ({
     ...(message.MessageId ? { [QueueHeaders.MessageId]: message.MessageId } : {}),
     [QueueHeaders.Error]: reason,

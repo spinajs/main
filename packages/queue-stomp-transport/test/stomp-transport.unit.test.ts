@@ -484,6 +484,16 @@ describe('stomp queue transport - unit', function () {
       expect(second.called).to.be.false;
     });
 
+    it('refuses a class whose later channel holds another handler, and registers nothing on the earlier one', async () => {
+      const c = await connected();
+      sinon.stub(c, 'getChannelForMessage').returns(['/queue/a', '/queue/b']);
+      await c.subscribe(OrderShipped, sinon.stub().resolves());
+      c.unsubscribe('/queue/a');
+
+      await expect(c.subscribe(OrderShipped, sinon.stub().resolves())).to.be.rejectedWith(InvalidArgument, /already has a handler/);
+      expect([...c.subs.keys()]).to.deep.equal(['/queue/b']);
+    });
+
     it('delivers to every message class routed to the same channel and keeps the subscription until the last one leaves', async () => {
       class EventA {}
       class EventB {}
@@ -521,6 +531,48 @@ describe('stomp queue transport - unit', function () {
       await tick();
 
       expect(c.fake.published.some((p) => p.destination === '/queue/dlq')).to.be.true;
+    });
+
+    it('runs the handlers of one channel one after another, and settles the message when none is running', async () => {
+      const c = await connected();
+      const calls: string[] = [];
+      await c.subscribe('/queue/shared', async () => {
+        calls.push('first starts');
+        await tick();
+        calls.push('first ends');
+      });
+      sinon.stub(c, 'getChannelForMessage').returns(['/queue/shared']);
+      await c.subscribe(OrderPacked, async () => {
+        calls.push('second fails');
+        throw new Error('boom');
+      });
+
+      const msg = brokerMessage(failingJob());
+      msg.ack.callsFake(() => calls.push('settled'));
+      subscriptionOn(c, '/queue/shared').callback(msg);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      expect(calls).to.deep.equal(['first starts', 'first ends', 'second fails', 'settled']);
+    });
+
+    it('does not run the handlers after one that fails, on the retry either', async () => {
+      const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+      const failing = sinon.stub().rejects(new Error('boom'));
+      const later = sinon.stub().resolves();
+      await c.subscribe('/queue/shared', failing);
+      sinon.stub(c, 'getChannelForMessage').returns(['/queue/shared']);
+      await c.subscribe(OrderPacked, later);
+      const sub = subscriptionOn(c, '/queue/shared');
+
+      sub.callback(brokerMessage(failingJob({ RetryCount: 1 })));
+      await tick();
+      const retry = c.fake.published[0];
+      sub.callback(brokerMessage(retry.body, retry.headers));
+      await tick();
+
+      expect(c.fake.published.map((p) => p.destination)).to.deep.equal(['/queue/shared', '/queue/dlq']);
+      expect(failing.callCount).to.equal(2);
+      expect(later.callCount).to.equal(0);
     });
 
     it('throws for a durable subscription without a subscription id', async () => {

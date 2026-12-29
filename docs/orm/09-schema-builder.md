@@ -64,11 +64,9 @@ The optional `schema` argument of `dropTable`, `dropView` and `tableExists` qual
 | --- | --- |
 | `<columnType>(name, ...args)` | Adds a column; see [Column types](#column-types). |
 | `increments(name)` | Shorthand for `int(name).autoIncrement().notNull().primaryKey()`. |
-| `uuid(name)` | Shorthand for `binary(name, 16)`, the 16-byte form `UuidConverter` writes. |
 | `foreignKey(column)` | Adds a `ForeignKeyBuilder` for `column` and returns it. |
 | `ifExists()` | The SQL compilers emit `CREATE TABLE IF NOT EXISTS`. |
 | `temporary()` | `CREATE TEMPORARY TABLE`. |
-| `comment(text)`, `charset(name)` | Store the value only. No shipped compiler emits a table comment or charset, and both return `void`. |
 
 Several columns marked `primaryKey()` form a composite key: the SQL compiler emits one table-level `PRIMARY KEY (a, b)`.
 
@@ -85,12 +83,12 @@ Several columns marked `primaryKey()` form a composite key: the SQL compiler emi
 | `boolean`, `bit` | `BOOLEAN`, `BIT` | none |
 | `date`, `dateTime`, `time`, `timestamp` | `DATE`, `DATE_TIME`, `TIME`, `TIMESTAMP` | none |
 | `enum` | `ENUM` | `values: any[]` |
-| `set` | `SET` | `allowed: string[]` (`TableQueryBuilder` only) |
+| `set` | `SET` | `allowed: string[]` |
 | `json` | `JSON` | none |
 | `binary` | `BINARY` | `size: number` |
 | `tinyblob`, `mediumblob`, `longblob` | `TINY_BLOB`, `MEDIUM_BLOB`, `LONG_BLOB` | none |
 
-`smalltext` is declared on both builders but has no `ColumnType` value, so calling it throws `TypeError: table.smalltext is not a function`. Use `text`.
+Both builders also have `uuid(name)`, a shorthand for `binary(name, 16)`: the 16-byte form `UuidConverter` writes.
 
 How each type maps to SQL is dialect business: see [`@spinajs/orm-sql` compilers](../orm-sql/02-query-compilers.md#ddl) and the [SQLite type mapping](../orm-sqlite/04-schema-and-ddl.md#type-mapping).
 
@@ -386,7 +384,7 @@ A builder stores what its methods were given in public members. You read them on
 | `CreatePolicyQueryBuilder` | `Name`, `Table`, `Command`, `Roles`, `Kind` (a `PolicyKind`), `Check`; its `Statements` are the `USING` clause |
 | `RowSecurityQueryBuilder` | `Table`, `Enabled`, `Forced`, `OnlyWithoutPolicies` |
 | `CreateDatabaseQueryBuilder` | `Name`, `Exists` (`ifNotExists()`), `Charset`, `Collation` |
-| `EventQueryBuilder` | `Name`, `Every`, `FromNow`, `At`, `Starts`, `Ends`, `Preserve`, `Enabled`, `IfNotExists`, `Comment`, `Actions` |
+| `EventQueryBuilder` | `Table` (the event's name), `Every`, `FromNow`, `At`, `Starts`, `Ends`, `Preserve`, `Enabled`, `IfNotExists`, `Comment`, `Actions` |
 | `CreateSchemaQueryBuilder`, `DropSchemaQueryBuilder` | `Schema`, and `Comment` or `Drop` |
 | `DropTableQueryBuilder`, `DropViewQueryBuilder`, `DropDatabaseQueryBuilder`, `DropEventQueryBuilder`, `DropPolicyQueryBuilder` | `Exists` (`ifExists()`) |
 
@@ -572,15 +570,15 @@ export class SchedulePasswordResetPurge_2026_10_04_09_00_00 extends OrmMigration
 }
 ```
 
-### Archive last year's orders into a copy table
+### Create an empty archive table like `orders`
 
-`cloneTable()` works on MySQL only.
+`cloneTable()` works on MySQL only. `shallowClone()` copies no rows; `deepClone()` does.
 
 ```ts sample
 import { Migration, OrmMigration, OrmDriver } from '@spinajs/orm';
 
 @Migration('default')
-export class ArchiveOrders_2026_10_05_09_00_00 extends OrmMigration {
+export class CreateOrdersArchive_2026_10_05_09_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     if (await connection.schema().tableExists('orders_archive')) {
       return;

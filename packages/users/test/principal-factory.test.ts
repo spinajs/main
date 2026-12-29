@@ -5,24 +5,20 @@ import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
-import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import { Connection, MIGRATIONS, Model, MODELS } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService, Job, QueueJob, QueueMessageHook } from '@spinajs/queue';
 import { ChangeBus, GLOBAL, SYSTEM, UNATTENDED, currentPrincipal, runWithPrincipal } from '@spinajs/authz';
 import type { Decision, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import { PrincipalFactory } from '@spinajs/authn/contracts';
 import type { AuthnFacts } from '@spinajs/authn/contracts';
-import { join, normalize, resolve } from 'path';
 
 import { PrincipalAttributeProvider, RBAC_USER_MODEL, User, UserIsBanned, UserNotActive, UserPrincipalFactory, UserQueryScopes } from '../src/index.js';
-import { TestConfiguration } from './common.test.js';
 import { TEST_USER_UUID, TEST_USER_UUID_3 } from './migration/rbac.migration.js';
-import { registerAuthzHost, rootAdmin, rootAuthz } from './support/authz-host.js';
-import { seedUser, setIdentityFlags } from './support/users-db.js';
+import { rootAdmin, rootAuthz } from './support/authz-host.js';
+import { bootUsersDb, registerUsersTestHost, seedUser, setIdentityFlags } from './support/users-db.js';
 
 type AuthzQueue = typeof import('@spinajs/authz-queue');
 type UsersQueue = typeof import('../src/queue/index.js');
@@ -30,10 +26,6 @@ type AuthzWorkflow = typeof import('@spinajs/authz-workflow');
 type UsersWorkflow = typeof import('../src/workflow/index.js');
 
 chai.use(chaiAsPromised);
-
-function dir(path: string) {
-  return resolve(normalize(join(process.cwd(), 'test', path)));
-}
 
 @Connection('default')
 @Model('users')
@@ -81,9 +73,7 @@ describe('UserPrincipalFactory', function () {
   this.timeout(120000);
 
   before(() => {
-    DI.register(TestConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    registerAuthzHost();
+    registerUsersTestHost();
     // referenced so the decorators register them
     void [FirstTestProvider, SecondTestProvider];
   });
@@ -91,12 +81,7 @@ describe('UserPrincipalFactory', function () {
   beforeEach(async () => {
     sinon.stub(DefaultQueueService.prototype, 'emit').returns(Promise.resolve(undefined));
 
-    for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
-      await b.bootstrap();
-    }
-
-    await DI.resolve(Configuration, [null, null, [dir('./config')]]);
-    await migrateTestDatabase();
+    await bootUsersDb();
   });
 
   afterEach(() => {

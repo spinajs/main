@@ -3,27 +3,52 @@ import { expect } from 'chai';
 
 import fragment from '../src/config/telemetry.js';
 import { TELEMETRY_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { TELEMETRY_AUTH } from './common.js';
 import { bootChild, disposeChildren, violationPaths } from './support/child-config.js';
+
+const DEFAULTS = {
+  telemetry: {
+    auth: TELEMETRY_AUTH,
+    collectDefaultMetrics: true,
+    http: { enabled: true },
+    endpoints: {
+      metrics: { enabled: true },
+      stats: { enabled: true },
+      timeline: { enabled: true },
+      routes: { enabled: true },
+      perf: { enabled: true },
+      health: { enabled: true },
+      ready: { enabled: true },
+    },
+    prefix: 'http',
+    buckets: [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000],
+    apdexThresholdMs: 25,
+    timeline: { length: 60, bucketMs: 60000 },
+    routes: { enabled: true, maxEntries: 500 },
+    perf: { enabled: true, maxNames: 200 },
+    health: { timeoutMs: 2000, failOnDegraded: false },
+  },
+};
 
 describe('telemetry configuration defaults', () => {
   afterEach(disposeChildren);
 
-  it('gives an unconfigured app the telemetry values of the shipped config file', async () => {
+  it('come from the schema', async () => {
     const { config } = await bootChild({}, TELEMETRY_CONFIGURATION_SCHEMA);
 
-    expect(config.get('telemetry')).to.deep.equal(fragment.telemetry);
+    expect(config.get('telemetry')).to.deep.equal(DEFAULTS.telemetry);
   });
 
-  it('passes the shipped config file unchanged', async () => {
-    const { config } = await bootChild({ telemetry: structuredClone(fragment.telemetry) }, TELEMETRY_CONFIGURATION_SCHEMA);
+  it('pass the schema unchanged', async () => {
+    const { config } = await bootChild(structuredClone(DEFAULTS), TELEMETRY_CONFIGURATION_SCHEMA);
 
-    expect(config.get('telemetry')).to.deep.equal(fragment.telemetry);
+    expect(config.get('telemetry')).to.deep.equal(DEFAULTS.telemetry);
   });
 
   it('leaves health.version unset unless the app sets it', async () => {
     const { config } = await bootChild({ telemetry: { health: { version: '1.2.3' } } }, TELEMETRY_CONFIGURATION_SCHEMA);
 
-    expect(config.get('telemetry.health')).to.deep.equal({ ...fragment.telemetry.health, version: '1.2.3' });
+    expect(config.get('telemetry.health')).to.deep.equal({ ...DEFAULTS.telemetry.health, version: '1.2.3' });
   });
 
   it('keeps the enabled flag of an endpoint the package does not ship', async () => {

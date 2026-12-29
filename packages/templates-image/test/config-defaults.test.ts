@@ -3,7 +3,20 @@ import { expect } from 'chai';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike, InvalidConfiguration } from '@spinajs/configuration';
 import { IMAGE_TEMPLATES_CONFIGURATION_SCHEMA } from '../src/schemas/image.configuration.js';
-import shipped from '../src/config/image.js';
+
+const shipped = {
+  templates: {
+    image: {
+      static: { portRange: [] },
+      args: { headless: true },
+      renderDurationWarning: 5000,
+      navigationTimeout: 30000,
+      renderTimeout: 30000,
+      blockedAddresses: [],
+      debug: { close: true },
+    },
+  },
+};
 
 class NoSource extends ConfigurationSource {
   public get Order() {
@@ -49,11 +62,11 @@ describe('templates.image configuration', () => {
     }
   }
 
-  it('ships the schema defaults', async () => {
+  it('fills the defaults', async () => {
     expect((await boot({})).image).to.deep.equal(shipped.templates.image);
   });
 
-  it('passes the shipped section unchanged', async () => {
+  it('passes the defaults unchanged', async () => {
     expect(await boot({ templates: { image: shipped.templates.image } })).to.deep.equal({ violations: [], image: shipped.templates.image });
   });
 

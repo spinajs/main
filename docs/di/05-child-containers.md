@@ -8,7 +8,7 @@ A child container inherits every registration and cached instance of its parent 
 2. **Lookup.** A key the child has not registered is looked up in the parent, then the grandparent, up to the root. A key the child registers hides the parent's list for single resolves and for `Array.ofType`. `Array.chainOf` merges all levels; see [Multiple implementations](06-multiple-implementations.md).
 3. **Owner.** For each resolve the container finds the **owner** of the key: the nearest container, starting at itself, that registered the key. A key registered nowhere is owned by the resolving container. A container created with `child({ isolateSingletons: true })` owns every key resolved through it (or through a plain child of it) that it reaches before the registering ancestor, and never reuses an ancestor's cached instance.
 4. **Where the instance is built and cached:**
-   - `Singleton`, `PerInstance`, `PerInstanceCheck`: in the owner, with the owner's dependencies.
+   - `Singleton`, `PerInstanceCheck`: in the owner, with the owner's dependencies.
    - `PerChildContainer`: in the resolving container.
    - `NewInstance` and factories: in the resolving container, never cached.
 5. **Disposal.** `child.dispose()` disposes the child's own children, then every `Service` in the child's cache, then clears the cache and emits `di.dispose`. `child.dispose({ plainOwners: true })` also calls `dispose()` on cached instances that are not a `Service`. The parent's instances are untouched. See [Service lifecycle](10-service-lifecycle.md).

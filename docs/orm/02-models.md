@@ -263,6 +263,7 @@ The descriptor and key helpers are plain exported functions.
 | `pkColumns(descriptor)` | Key columns in declaration order. |
 | `hasPk(descriptor)`, `isCompositePk(descriptor)` | Key presence, and key with more than one column. |
 | `pkGeneration(descriptor, column)` | Strategy of one key column, `'auto'` when unrecorded. |
+| `generatedKeyColumn(descriptor)` | The single `'auto'` key column that the database numbers itself, or `undefined`. |
 | `normalizePkTuple(descriptor, value)` | Turns a scalar, an array in key order or an object keyed by column into a tuple. Throws `OrmException` on a wrong length or a missing column. |
 | `pkValueOf(source, descriptor)` | Reads a key: a scalar for one column, a tuple for a composite key. |
 | `setPkValue(target, descriptor, value)` | Writes a key. Mirror of `pkValueOf()`. |
@@ -281,7 +282,6 @@ Exported metadata symbols:
 | `MODEL_DESCTRIPTION_SYMBOL` | `Symbol.for('MODEL_DESCRIPTOR')`. Key of the model descriptor in `Reflect` metadata. The misspelling is part of the name. |
 | `MIGRATION_DESCRIPTION_SYMBOL` | `Symbol.for('MIGRATION_DESCRIPTOR')`. See [Migrations](10-migrations.md). |
 | `MIGRATION_FILE_REGEXP` | Matches `Name_yyyy_MM_dd_HH_mm_ss` migration class names. See [Migrations](10-migrations.md). |
-| `SCHEMA_SYMBOL` | `Symbol.for('ORM_SCHEMA_SYMBOL')`. The ORM core does not read it. |
 
 A custom model decorator writes into the descriptor through `extractDecoratorPropertyDescriptor()`,
 the same way the built-in ones do:

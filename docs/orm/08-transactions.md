@@ -111,7 +111,6 @@ await driver.transaction(async () => reserveStock(orderId), { isolation: 'SERIAL
 | `ITransactionOptions` | `{ isolation?: IsolationLevel }`. |
 | `ITransactionContext` | `connection?` (driver handle, absent for a single shared handle such as SQLite), `depth` (savepoints taken so far), `IdentityMap?` (shared by every `save()` in the transaction), `afterCommit?` (queued callbacks, owned by `Transactions`), `WrittenTables?` (what `writtenTables()` reads), `level?` (the outermost `ITransactionLevel`, owned by `Transactions`), `ending?` (its `COMMIT` or `ROLLBACK` was sent), `ended?` (it ended; the context no longer names a transaction) and `end?` (settles once `ended` is set; late work waits for it), all set by `Transactions`. |
 | `ITransactionLevel` | One level of a transaction, the outermost one or a savepoint: `parent?` (the level the savepoint was taken from), `held` (a savepoint taken from it is open), `waiting` (statements and savepoints waiting for that savepoint to end, in arrival order), `running` (its statements in flight), `queued` (`afterCommit` callbacks queued inside the savepoint), `ended?` (set as the savepoint's end statement is sent), `transaction` (the context it belongs to), `watch?` (the timer behind `TurnWarnMs`). Owned by `Transactions`. |
-| `ITransaction` | `{ commit(); rollback() }`. Exported, but no `@spinajs/orm` API returns it; use `transaction()`. |
 | `MigrationTransactionMode` | `None`, `PerMigration`, `PerRun`. See [Migrations](10-migrations.md). |
 
 ## Important behaviour

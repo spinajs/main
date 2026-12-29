@@ -6,7 +6,6 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { Class, DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 
-import '../src/transports.js';
 import { DefaultEmailService, EmailSender } from '../src/index.js';
 
 class FixesConf extends FrameworkConfiguration {
@@ -36,14 +35,14 @@ describe('email fixes', function () {
     expect(error).to.be.instanceOf(InvalidOperation);
   });
 
-  it('BlackHoleEmailTransport can be named as a connection service', async () => {
+  it('BlackHoleEmailSender can be named as a connection service', async () => {
     DI.clearCache();
     DI.register(FixesConf).as(Configuration);
     await DI.resolve(Configuration);
 
     // Resolved by class name like @AutoinjectService does; several EmailSender implementations may be registered
-    const type = DI.getRegisteredTypes(EmailSender).find((t) => t.name === 'BlackHoleEmailTransport') as Class<EmailSender>;
-    const sender = await DI.resolve<EmailSender>(type, [{ name: 'hole', service: 'BlackHoleEmailTransport' }]);
+    const type = DI.getRegisteredTypes(EmailSender).find((t) => t.name === 'BlackHoleEmailSender') as Class<EmailSender>;
+    const sender = await DI.resolve<EmailSender>(type, [{ name: 'hole', service: 'BlackHoleEmailSender' }]);
 
     expect(sender.ServiceName).to.equal('hole');
   });

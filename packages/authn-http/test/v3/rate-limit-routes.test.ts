@@ -99,7 +99,7 @@ function mounted(options: IRateLimitOptions, path: string, configured: unknown) 
   inject(mw, (key) => (key === options.config ? configured : undefined));
   const set: string[] = [];
   const enabled = mw.isEnabled({} as IRoute, {} as IController);
-  if (enabled) mw.onRegister({ InternalType: 'post' } as unknown as IRoute, path);
+  if (enabled) mw.onRegister({ Type: 'post' } as unknown as IRoute, path);
   const call = (storage: object = {}) =>
     mw.onBefore({ req: { socket: { remoteAddress: '192.0.2.9' } }, res: { set: (name: string) => set.push(name) }, storage: { realIp: '192.0.2.9', ...storage } } as unknown as IMiddlewareContext);
   return { mw, enabled, set, call };
@@ -220,13 +220,13 @@ describe('the shipped rate limits of the anonymous authn routes', () => {
     it('a wrong configured value fails the route registration naming the key', () => {
       const mw = new RateLimitMiddleware(login());
       inject(mw, () => ({ limit: 'many' }));
-      expect(() => mw.onRegister({ InternalType: 'post' } as unknown as IRoute, '/auth/login')).to.throw(InvalidOption, 'authn.http.rateLimit.login.limit');
+      expect(() => mw.onRegister({ Type: 'post' } as unknown as IRoute, '/auth/login')).to.throw(InvalidOption, 'authn.http.rateLimit.login.limit');
     });
 
     it('a configured headers fails the route registration: the route locks X-RateLimit-* off', () => {
       const mw = new RateLimitMiddleware(login());
       inject(mw, () => ({ headers: true }));
-      expect(() => mw.onRegister({ InternalType: 'post' } as unknown as IRoute, '/auth/login')).to.throw(InvalidOption, 'unknown key headers');
+      expect(() => mw.onRegister({ Type: 'post' } as unknown as IRoute, '/auth/login')).to.throw(InvalidOption, 'unknown key headers');
     });
 
     it('counts a pending session on an HMAC of its id, apart from the address', async () => {

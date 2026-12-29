@@ -5,7 +5,6 @@ import { MIGRATION_DESCRIPTION_SYMBOL, MIGRATION_DI_SOURCE, MigrationSource, Orm
 import type { IMigrationDescriptor, OrmDriver } from '@spinajs/orm';
 import { outboxConfig, type IQueueOutboxConfig } from './config.js';
 import { OUTBOX_MESSAGE_ID_MAX, OUTBOX_TABLE } from './row.js';
-import { assertInsertOrIgnore, insertOrIgnoreProbe } from './targets.js';
 
 const STAMP = '2026_11_16_00_00_00';
 
@@ -86,13 +85,7 @@ export class QueueOutboxMigrationSource extends MigrationSource {
    * fails the boot. The Orm itself is still resolving and cannot be asked for its connection map.
    */
   protected check(connection: string): void {
-    const driver = DI.resolve<OrmDriver | null>('OrmConnection', [connection]);
-    if (!driver) throw new InvalidConfiguration(`queue.outbox.connections: ORM connection "${connection}" does not exist`);
-    assertInsertOrIgnore({ connection, driver }, (probed) => this.probe(probed));
-  }
-
-  protected probe(driver: OrmDriver): void {
-    insertOrIgnoreProbe(driver);
+    if (!DI.resolve<OrmDriver | null>('OrmConnection', [connection])) throw new InvalidConfiguration(`queue.outbox.connections: ORM connection "${connection}" does not exist`);
   }
 
   /**

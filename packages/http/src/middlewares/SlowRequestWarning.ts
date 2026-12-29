@@ -3,10 +3,8 @@ import { Config } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
 
 import { ServerMiddleware } from '../interfaces.js';
-import type { IFinishContext, IMiddlewareContext } from '../interfaces.js';
+import type { IFinishContext } from '../interfaces.js';
 import { loggableUrl } from '../reply-pipeline.js';
-
-const STARTED = Symbol('slowRequestStarted');
 
 /**
  * Logs a warning when a request exceeds a configurable duration threshold, once the response finished. A request
@@ -36,18 +34,13 @@ export class SlowRequestWarning extends ServerMiddleware {
     return this.Enabled;
   }
 
-  public onBefore({ res }: IMiddlewareContext): void {
-    (res.locals as Record<symbol, number>)[STARTED] = Date.now();
-  }
-
   public onFinish({ req, res, storage, path, aborted }: IFinishContext): void {
-    const started = (res.locals as Record<symbol, number | undefined>)[STARTED];
-    if (aborted || started === undefined) {
+    if (aborted) {
       return;
     }
 
-    const ms = Date.now() - started;
-    const threshold = storage?.slowThresholdMs ?? this.ThresholdMs;
+    const ms = Date.now() - storage.responseStart.getTime();
+    const threshold = storage.slowThresholdMs ?? this.ThresholdMs;
     if (ms < threshold) {
       return;
     }
@@ -60,7 +53,7 @@ export class SlowRequestWarning extends ServerMiddleware {
         ms,
         threshold,
         status: res.statusCode,
-        requestId: storage?.requestId,
+        requestId: storage.requestId,
       },
       'Slow request: ${method} ${path} took ${ms}ms (threshold ${threshold}ms)',
     );

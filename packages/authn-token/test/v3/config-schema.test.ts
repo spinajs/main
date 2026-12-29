@@ -4,8 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { AUTHN_JWT_CONFIGURATION_SCHEMA, AUTHN_TOKEN_CONFIGURATION_SCHEMA } from '../../src/schema.js';
-import { AuthnTokenConfigBootstrapper } from '../../src/bootstrap.js';
-import { registeredSchemasAfter } from '../support/registered-schemas.js';
+import { DI } from '@spinajs/di';
 
 import authnToken from '../../src/config/authn-token.js';
 import { SecureRandomTokenProvider } from '../../src/generator.js';
@@ -33,9 +32,9 @@ describe('authn.token and authn.jwt through the schema', () => {
   afterEach(disposeTestApps);
 
   describe('defaults', () => {
-    it('AuthnTokenConfigBootstrapper registers the authn.token and authn.jwt fragments', () => {
+    it('registers the authn.token and authn.jwt fragments at import', () => {
       expect([AUTHN_TOKEN_CONFIGURATION_SCHEMA.$configurationModule, AUTHN_JWT_CONFIGURATION_SCHEMA.$configurationModule]).to.deep.eq(['authn.token', 'authn.jwt']);
-      expect(registeredSchemasAfter(() => new AuthnTokenConfigBootstrapper().bootstrap())).to.include.members([AUTHN_TOKEN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA]);
+      expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include.members([AUTHN_TOKEN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA]);
     });
 
     it('with no user config, the effective authn.token and authn.jwt equal the defaults of the former single authn schema', async () => {
@@ -59,9 +58,10 @@ describe('authn.token and authn.jwt through the schema', () => {
       expect(configuration.get('authn.token')).to.deep.include({ prefix: 'spt_', length: 32, maxTtlDays: 90, defaultTtlDays: 30, agentMaxTtlMinutes: 1440, headerName: 'x-api-key', lastUsedUpdateInterval: 60 });
     });
 
-    it('equals the shipped package config', async () => {
+    it('ships only the generator of authn.token, with the default of the schema', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.token')).to.deep.eq(authnToken.authn.token);
+      expect(authnToken).to.have.deep.property('authn', { token: { generation: { service: 'SecureRandomTokenProvider' } } });
+      expect(configuration.get('authn.token.generation')).to.deep.eq({ service: 'SecureRandomTokenProvider' });
     });
 
     it('ships no rbac root key and no AccessToken queue routing', () => {

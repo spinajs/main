@@ -82,7 +82,6 @@ sequenceDiagram
 | `app` | `--app <name>` | `string` | `''` | App name. Adds the app's config directories (see [Config files](03-config-files.md)). |
 | `cfgCustomPaths` | `--config-path <dir>` (one directory, relative to the working directory) | `string[]` | `[]` | Extra config directories, searched after all others, so they win. |
 | `appBaseDir` | `--apppath <dir>` | `string` | `<cwd>/../apps/` | Directory that holds the apps; `<appBaseDir>/<app>/config` is searched. |
-| `watchFileChanges` | none | `boolean` | none | Declared in the contract; not read by any shipped implementation. |
 | none | `--env <name>` | `string` | `APP_ENV` | Environment name (see [Environments](02-environments.md)). |
 
 The options win over the command line. A command-line value is its own token or follows an equals sign: `--env prod` or `--env=prod`.
@@ -211,7 +210,6 @@ Some arrays collect entries from several packages and the app, so they concatena
 | `authz.admin.guard.keepHolders` | role holders the admin guard keeps |
 | `authz.fields.neverRead` | fields no response may carry |
 | `validation.strict.idPrefixes` | schema ids validated without type coercion; a list that replaced the shipped one would put `authn.` and `authz.` input back on coercion |
-| `*.__file__` | a key the merge and the strict-keys check tolerate on a section that carries it; the file sources do not write it |
 
 ```js
 // @spinajs/http-socket ships  http: { socket: { transports: ['websocket', 'polling'] } }

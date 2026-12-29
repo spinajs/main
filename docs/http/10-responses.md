@@ -17,7 +17,7 @@ An action returns a `Response` object; the framework turns it into the HTTP answ
 
 1. Offers the formats enabled in `http.AcceptHeaders`, in this order: `json`, `html`, `xml`. JSON comes first so `*/*` or a missing `Accept` gets JSON.
 2. Picks the best with `req.accepts(offered)`, which honours the client's order and `q` values.
-3. **HTML**: downloads `template` from the `__fs_http_response_templates__` provider and renders it with `Templates` (pug), the data as the model. A missing template or a render error renders `serverError.pug` with status 500. When that fails too, or `serverError.pug` itself is missing, it answers 500 with `http.FatalTemplate` and a random 7-character ticket, or with plain text naming the ticket for a client that does not accept HTML. It logs one `error` line on the `http` logger with the ticket. The templates reach `lib/views` through the root `copy-static` step or the package's own `npm run build` (its `copy` script); a build that skips both, such as a bare `tsc -b`, has none.
+3. **HTML**: downloads `template` from the `__fs_http_response_templates__` provider and renders it with `Templates` (pug), the data as the model. A missing template or a render error renders `serverError.pug` with status 500. When that fails too, or `serverError.pug` itself is missing, it answers 500 with `http.FatalTemplate` and a random 7-character ticket, or with plain text naming the ticket when `http.FatalTemplate` is empty. It logs one `error` line on the `http` logger with the ticket. The templates reach `lib/views` through the root `copy-static` step or the package's own `npm run build` (its `copy` script); a build that skips both, such as a bare `tsc -b`, has none.
 4. **JSON**:
    - status 400 or above: runs the error [data transformer](12-data-transformers.md) named in `x-error-transform` (default `default-http-error-transform`);
    - an `x-data-transform` header: runs that data transformer;
@@ -57,7 +57,7 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | `BufferResponse` | 200 or `options.StatusCode` | none | | `new BufferResponse(bytes, mimeType, options?)`. Sends a `Buffer` or `Uint8Array`, such as a rendered PNG, always with the given `Content-Type`. The bytes are not copied, so do not change them afterwards. Anything else, or an empty mime type, throws `InvalidArgument`. |
 | `SseResponse` | 200 | none | | `new SseResponse(handler, options?)`. See [Server-sent events](30-server-sent-events.md). |
 | `ZipResponse` | 200 | none | | Zips a file from a provider and sends the archive; the archive is deleted afterwards. |
-| `JsonFileResponse` | 200 | none | | Writes `data` as JSON to the `fs-temp` provider and sends it as an attachment named `filename`. |
+| `JsonFileResponse` | 200 or `options.StatusCode` | none | | `Json` sent as an attachment named `filename`: `new JsonFileResponse(data, filename, options?)`. Sent whole, without byte ranges. |
 | `Redirect` | 302 or the given status | none | | `new Redirect(url, status?, responseOptions?)`. |
 | `NotModified` | 304 | none | | No body; sends only its `Headers`. For a middleware that answers a conditional request itself; see [ETag and 304](#etag-and-304). |
 
@@ -247,7 +247,7 @@ import type { Page } from '@spinajs/orm-http';
 | `http.etag` | `'express' \| 'weak' \| 'strong' \| false` | `'express'` | | See [ETag and 304](#etag-and-304). |
 | `fs.providers` `__fs_http_response_templates__` | provider | `<package>/lib/views/responses` | any provider | Templates for the negotiated HTML answers. Point it at your own directory to restyle them; keep every file name. |
 | `fs.providers` `__fs_http_templates__` | provider | not set | any provider | Templates for `TemplateResponse`. |
-| `fs.providers` `local`, `fs-temp` | provider | from `@spinajs/fs` | | Default providers of `FileResponse`/`ZipResponse` and `JsonFileResponse`. |
+| `fs.providers` `local` | provider | from `@spinajs/fs` | | Default provider of `FileResponse` and `ZipResponse`. |
 
 ```ts
 export default {
@@ -370,7 +370,6 @@ A class that writes the body itself applies the options with `_setHeaders(res, o
 - A JSON answer with status 400 or above always goes through the error transformer named by `x-error-transform`; an unknown name answers 400 `invalid data transformer`.
 - `Xml` and the XML branch wrap arrays and scalars in `<response>`; an object becomes the document root, so give it a single root key for well-formed XML.
 - `TemplateResponse` needs the `__fs_http_templates__` provider, which the package does not configure.
-- `JsonFileResponse` needs a provider named `fs-temp`.
 - An action must return a `Response`. A plain object fails with 500; `undefined` answers 404.
 - Response data is serialized as is with `res.json()` (`JSON.stringify`); map domain objects to plain data before returning them.
 - `FileResponse` with a remote provider downloads a temporary copy on every request. A range request transfers the whole object first, and the copy's `ETag` and `Last-Modified` change on every request, so 304 and `If-Range` never match. Serve ranges from a local provider; redirect to a presigned URL for a remote one.
