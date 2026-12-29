@@ -179,6 +179,26 @@ async function bootWithTimeout(container: IContainer, options: TestAppOptions, a
   }
 }
 
+/** The app of a finished boot; `teardown` runs once, on the first `dispose()`. */
+function openApp(container: IContainer, config: Configuration, contract: ContractTestingHandle | undefined, teardown: () => Promise<void>): TestApp {
+  let disposed: Promise<void> | undefined;
+  const app: TestApp = {
+    container,
+    config,
+    contractViolations: contract?.violations.list ?? [],
+    resolve: <T>(type: Class<T> | string) => Promise.resolve(container.resolve(type as Class<T>) as T | Promise<T>),
+    dispose: () => {
+      if (!disposed) {
+        open.delete(app);
+        disposed = finishContractTesting(teardown, contract);
+      }
+      return disposed;
+    },
+  };
+  open.add(app);
+  return app;
+}
+
 async function createRootApp(options: TestAppOptions): Promise<TestApp> {
   assertRootFree();
   const container = DI.RootContainer;
@@ -208,32 +228,17 @@ async function createRootApp(options: TestAppOptions): Promise<TestApp> {
     throw err;
   }
 
-  let disposed: Promise<void> | undefined;
-  const app: TestApp = {
-    container,
-    config: configuration,
-    contractViolations: contract?.violations.list ?? [],
-    resolve: <T>(type: Class<T> | string) => Promise.resolve(container.resolve(type as Class<T>) as T | Promise<T>),
-    dispose: async () => {
-      if (!disposed) {
-        claim.phase = 'disposing';
-        open.delete(app);
-        disposed = finishContractTesting(async () => {
-          try {
-            await container.restore(snapshot);
-            await clearLoggersAfterLastApp(claim);
-            strictSizeCheck(container, sizeBefore);
-          } finally {
-            release();
-          }
-        }, contract);
-      }
-      await disposed;
-    },
-  };
-  open.add(app);
   claim.phase = 'live';
-  return app;
+  return openApp(container, configuration, contract, async () => {
+    claim.phase = 'disposing';
+    try {
+      await container.restore(snapshot);
+      await clearLoggersAfterLastApp(claim);
+      strictSizeCheck(container, sizeBefore);
+    } finally {
+      release();
+    }
+  });
 }
 
 /**
@@ -284,24 +289,11 @@ async function createChildApp(options: TestAppOptions): Promise<TestApp> {
     throw err;
   }
 
-  let disposed: Promise<void> | undefined;
-  const app: TestApp = {
-    container,
-    config: configuration,
-    contractViolations: contract?.violations.list ?? [],
-    resolve: <T>(type: Class<T> | string) => Promise.resolve(container.resolve(type as Class<T>) as T | Promise<T>),
-    dispose: () =>
-      (disposed ??= (() => {
-        open.delete(app);
-        return finishContractTesting(async () => {
-          await container.dispose({ plainOwners: true });
-          await dropRootSingletonsSince(rootBefore);
-          await clearLoggersAfterLastApp();
-        }, contract);
-      })()),
-  };
-  open.add(app);
-  return app;
+  return openApp(container, configuration, contract, async () => {
+    await container.dispose({ plainOwners: true });
+    await dropRootSingletonsSince(rootBefore);
+    await clearLoggersAfterLastApp();
+  });
 }
 
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {

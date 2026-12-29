@@ -2,10 +2,10 @@ import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractControllers } from '../../src/extractors/controllers.js';
 import { extractSocketControllers } from '../../src/extractors/socket.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('socket decorators the manifest records', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const [board] = extractSocketControllers(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith('socket-decorators.ts'))!);
 
@@ -28,7 +28,7 @@ describe('socket decorators the manifest records', () => {
 });
 
 describe('socket decorators the manifest records: the edges', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('socket-decorators-edges.ts'))!;
   const [look] = extractSocketControllers(ctx, file);
@@ -51,7 +51,7 @@ describe('socket decorators the manifest records: the edges', () => {
 });
 
 describe('socket decorators the manifest records: a group in a constant', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('socket-decorators-edges.ts'))!;
   const shared = extractSocketControllers(ctx, file).find((c) => c.className === 'SharedGroupSocket')!;

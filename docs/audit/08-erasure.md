@@ -68,5 +68,5 @@ With `@spinajs/tenancy-orm` installed, `forget` inside a tenant scope blanks onl
 
 ## Limits
 
-- A payload blanked by hand with its `data_hash` kept looks exactly like a lawful erasure; only the `erasure` event tells them apart. A forged `erasure` record that got sealed proves nothing against someone who can write the trail table: the chain is keyless, so ship the sealer's head hash out of the database and pin it.
+- A payload blanked by hand with its `data_hash` kept looks exactly like a lawful erasure; only the `erasure` event tells them apart. A forged `erasure` record that got sealed proves nothing against someone who can write the trail table: the sealer seals it like any other row, with `audit.seal.keys` too. A pinned head does not show it either, because a blanked payload leaves the chain unchanged. Keep a log of the erasures outside the database.
 - `forget` erases payloads, not the fields that identify the event, and not copies outside the trail (logs, backups, a broker's dead-letter queue).

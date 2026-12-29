@@ -5,7 +5,7 @@ import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
-import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
+import { errorClassOf, InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
@@ -601,7 +601,7 @@ export class Users extends BaseController {
         this.Log.warn({ userUuid: target.Uuid, retryAfterSeconds: asked.retryAfterSeconds }, 'The verify mail of user ${userUuid} was not sent: too many requests, try again in ${retryAfterSeconds} s');
       }
     } catch (err) {
-      this.Log.warn({ userUuid: target.Uuid, errorClass: err instanceof Error ? err.constructor.name : typeof err }, 'The verify mail of user ${userUuid} was not requested: ${errorClass}');
+      this.Log.warn({ userUuid: target.Uuid, errorClass: errorClassOf(err) }, 'The verify mail of user ${userUuid} was not requested: ${errorClass}');
     }
   }
 

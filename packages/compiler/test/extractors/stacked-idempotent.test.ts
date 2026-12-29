@@ -3,10 +3,10 @@ import { expect } from 'chai';
 import type { ControllerEntry } from '@spinajs/manifest';
 import { createContext } from '../../src/context.js';
 import { declarationOf, extractControllers, routeOverridesOf } from '../../src/extractors/controllers.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('stacked @Idempotent', () => {
-  const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const unit = fixtureProgram('unit');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
   const controllers = extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('stacked-idempotent.ts'))!);
   const entry = (className: string): ControllerEntry => controllers.find((c) => c.className === className)!;

@@ -3,6 +3,7 @@ import _ from "lodash";
 import { appendsAsEmpty, format, formatArgCount } from "./format.js";
 import { applySerializers, type ISerializedError } from "./serializers.js";
 import { persistLevel, clearPersistedLevel } from "./persistence.js";
+import { renderTemplate } from "./template.js";
 
 export * from "./serializers.js";
 export * from "./template.js";
@@ -330,20 +331,13 @@ export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncServ
   constructor(options: T) {
     super();
 
-    if (options) {
-      this.Options = _.merge(
-        _.merge(this.Options, {
-          enabled: true,
-          layout: "${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} (${logger})",
-        }),
-        options
-      );
-    } else {
-      this.Options = {
+    this.Options = _.merge(
+      {
         enabled: true,
         layout: "${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} (${logger})",
-      } as T;
-    }
+      },
+      options
+    );
   }
 
   /**
@@ -381,8 +375,8 @@ export interface ILogTargetDesc {
 
   /**
    * Representative rule for this target ( the one with the LOWEST min level ).
-   * Kept for the "no target" error message and back-compat; actual dispatch uses
-   * {@link ranges }, not this rule's single level.
+   * Kept for back-compat; actual dispatch uses {@link ranges }, not this rule's
+   * single level.
    */
   rule: ILogRule;
 
@@ -475,6 +469,30 @@ export function createLogMessageObject(err: Error | string, message: string | an
     Level: level,
     Variables: theVars,
   };
+}
+
+/**
+ * Builds the entry of a level method from its arguments: `( message, ...args )`, `( err, message, ...args )` or
+ * `( fields, template, ...args )`. For a `Log` of your own, so its entries look like those of the shipped loggers.
+ */
+export function createLogEntry(err: unknown, message: unknown, level: LogLevel, logger: string, variables: Record<string, unknown>, args: unknown[]): ILogEntry {
+  if (isError(err)) {
+    return createLogMessageObject(err, message as string, level, logger, variables, ...args);
+  }
+
+  if (err !== null && typeof err === "object" && !Array.isArray(err)) {
+    const text = typeof message === "string" ? renderTemplate(message, err as Record<string, unknown>, args.length !== 0) : "";
+    const fields: Record<string, unknown> = { ...err };
+    // core fields stay owned by the entry; a `logger` field would also make write() drop it
+    delete fields.logger;
+    delete fields.level;
+    delete fields.message;
+    return createLogMessageObject("", text, level, logger, { ...variables, ...fields }, ...args);
+  }
+
+  // an `undefined` argument still takes its placeholder when others follow
+  const formatArgs = message !== undefined || args.length !== 0 ? [message, ...args] : [];
+  return createLogMessageObject(err as string, "", level, logger, variables, ...formatArgs);
 }
 
 export const WARN_ONCE_MAX_KEYS = 1024;
