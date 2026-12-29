@@ -1,11 +1,11 @@
 import { ts } from '@spinajs/compiler-api';
 import type { SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
+import { identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { classSymbolOf, modelIdOf } from './access-resources.js';
 import { declaredDecorator } from './decorator-origin.js';
 import { constantValueOf, memberOf } from './object-literals.js';
-import { arrayLiteralOf } from './policies.js';
+import { arrayLiteralOf, AUTHZ_HTTP, HTTP_SOCKET } from './policies.js';
 import { classChain, ownMethodOf } from '../symbols.js';
 
 /** What an access ref of an entry point carries after its permissions. */
@@ -19,7 +19,10 @@ export interface AccessOptions {
 // The argument that names the resource type, per extractor of authz-http and http-socket.
 const TYPED_EXTRACTORS: Readonly<Record<string, number>> = { fromParam: 1, fromBody: 1, fromQuery: 1, fromPayload: 1, typedExtractor: 0 };
 
-const ACCESS_DECORATORS = ['Access', 'SocketAccess'];
+const ACCESS_PACKAGES = { Access: AUTHZ_HTTP, SocketAccess: HTTP_SOCKET } as const;
+type AccessDecorator = keyof typeof ACCESS_PACKAGES;
+
+const accessDecoratorOn = (node: ts.HasDecorators, name: AccessDecorator, ctx: ExtractorContext): DecoratorInfo | undefined => declaredDecorator(node, ACCESS_PACKAGES[name], [name], ctx)?.decorator;
 
 function extractorOf(expr: ts.Expression, ctx: ExtractorContext): AccessOptions['resource'] {
   if (!ts.isCallExpression(expr)) return undefined;
@@ -84,22 +87,21 @@ function optionsArgOf(decorator: DecoratorInfo, ctx: ExtractorContext): ts.Expre
   return args.find(ts.isSpreadElement) ?? args[1];
 }
 
-/** The `resource` extractor and `allowAnonymous` of the `@Access` / `@SocketAccess` on `node`, and the `unfilteredInput` of `@SocketAccess`; `decorators` narrows which of them count. */
-export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: ExtractorContext, decorators: readonly string[] = ACCESS_DECORATORS): AccessOptions {
-  const decorator = node && findDecorator(node, ...decorators);
+/** The `resource` extractor and `allowAnonymous` of the `@Access` or `@SocketAccess` on `node`, and the `unfilteredInput` of `@SocketAccess`. */
+export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: ExtractorContext, name: AccessDecorator): AccessOptions {
+  const decorator = node && accessDecoratorOn(node, name, ctx);
   const options = decorator && optionsArgOf(decorator, ctx);
   if (!decorator || !options) return {};
-  if (decorator.name === 'SocketAccess') return socketOptionsOf(options, ctx);
+  if (name === 'SocketAccess') return socketOptionsOf(options, ctx);
   const read = memberOf(options, 'resource', { checker: ctx.checker, info: () => undefined });
   const resource = read.set && read.value ? extractorOf(read.value, ctx) : undefined;
   const anonymous = propertyInitializer(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
   return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}) };
 }
 
-/** The class-level options as the runtime inherits them: the nearest class of the chain that declares `@Access` / `@SocketAccess`. */
-export function classAccessOptionsOf(cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext, decorators: readonly string[] = ACCESS_DECORATORS): AccessOptions {
-  const declaring = classChain(ctx.checker, cls).find((decl) => findDecorator(decl, ...decorators));
-  return declaring ? accessOptionsOf(declaring, ctx, decorators) : {};
+/** The class-level options as the runtime inherits them: the nearest class of the chain that declares `@Access` or `@SocketAccess`. */
+export function classAccessOptionsOf(cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext, name: AccessDecorator): AccessOptions {
+  return accessOptionsOf(classChain(ctx.checker, cls).find((decl) => accessDecoratorOn(decl, name, ctx)), ctx, name);
 }
 
 /** The method `name` a class has, its own or inherited. */
@@ -108,8 +110,6 @@ export function methodOf(cls: ts.ClassDeclaration | undefined, name: string | un
   const decl = symbol && name ? ctx.checker.getDeclaredTypeOfSymbol(symbol).getProperty(name)?.valueDeclaration : undefined;
   return decl && ts.isMethodDeclaration(decl) ? decl : undefined;
 }
-
-const AUTHZ_HTTP = '@spinajs/authz-http';
 
 function unfilteredReasonOn(node: ts.HasDecorators | undefined, ctx: ExtractorContext): string | undefined {
   return node && unfilteredReasonOf(declaredDecorator(node, AUTHZ_HTTP, ['UnfilteredInput'], ctx)?.decorator.args[0], ctx);

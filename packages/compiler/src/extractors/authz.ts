@@ -73,29 +73,27 @@ function declaredOpen(access: PolicyRef[][], anonymous: boolean, reason: string 
 function routeEntryPoints(controllers: ControllerEntry[], classes: Map<string, ts.ClassDeclaration>, ctx: ExtractorContext): EntryPoint[] {
   return controllers.flatMap((c) => {
     const cls = classes.get(sourceKey(c.source));
-    const classOptions = classAccessOptionsOf(cls, ctx);
+    const classOptions = classAccessOptionsOf(cls, ctx, 'Access');
     return c.routes.map((r) => {
       const anonymous = r.allowAnonymous === true || c.allowAnonymous === true;
       const method = methodOf(cls, r.handler, ctx);
       const unfilteredInput = unfilteredInputOf(method, cls, ctx);
       const flag = { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(unfilteredInput !== undefined ? { unfilteredInput } : {}) };
-      const scopes = { class: { permissions: c.access, options: { ...classOptions, ...flag } }, route: { permissions: r.access, options: { ...accessOptionsOf(method, ctx), ...flag } } };
+      const scopes = { class: { permissions: c.access, options: { ...classOptions, ...flag } }, route: { permissions: r.access, options: { ...accessOptionsOf(method, ctx, 'Access'), ...flag } } };
       const access = withPermissions(combineScopes(c.policies, r.policies), scopes);
       return { kind: 'route' as const, id: routeEntryId(r), access: declaredOpen(access, anonymous, r.public ?? c.public), source: r.source };
     });
   });
 }
 
-const SOCKET_ACCESS = ['SocketAccess'] as const;
-
 function socketEntryPoints(controllers: SocketControllerEntry[], classes: Map<string, ts.ClassDeclaration>, ctx: ExtractorContext): EntryPoint[] {
   return controllers.flatMap((c) => {
     const cls = classes.get(sourceKey(c.source));
     // http-socket mounts only @SocketAccess; an @Access written above it must not hide its options.
-    const classScope = { permissions: c.access, options: classAccessOptionsOf(cls, ctx, SOCKET_ACCESS) };
+    const classScope = { permissions: c.access, options: classAccessOptionsOf(cls, ctx, 'SocketAccess') };
     const fullName = (name: string): string => (c.prefix ? `${c.prefix}.${name}` : name);
     const access = (handler: { handler?: string; access?: string[]; policies?: PolicyRef[][] }): PolicyRef[][] =>
-      withPermissions(combineScopes(c.policies ?? [], handler.policies ?? []), { class: classScope, route: { permissions: handler.access, options: accessOptionsOf(methodOf(cls, handler.handler, ctx), ctx, SOCKET_ACCESS) } });
+      withPermissions(combineScopes(c.policies ?? [], handler.policies ?? []), { class: classScope, route: { permissions: handler.access, options: accessOptionsOf(methodOf(cls, handler.handler, ctx), ctx, 'SocketAccess') } });
     return [
       ...c.commands.map((cmd) => ({ kind: 'socket-command' as const, id: fullName(cmd.name), access: access(cmd), source: cmd.source })),
       ...c.events.map((ev) => ({ kind: 'socket-event' as const, id: fullName(ev.name), access: access(ev), source: c.source })),

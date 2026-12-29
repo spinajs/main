@@ -3,9 +3,9 @@ import { ts } from '@spinajs/compiler-api';
 import type { MiddlewareRef, PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
 import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
 import { decoratorsOf, findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
-import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
+import { declaredDecorator, decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { alsoOf, arrayLiteralOf, literalArgs, policyGroupsOf } from './policies.js';
+import { alsoOf, arrayLiteralOf, AUTHZ_HTTP, HTTP, HTTP_SOCKET, literalArgs, policyGroupsOf } from './policies.js';
 import { owningPackage } from '../schema/framework-members.js';
 import { resolveAlias } from '../symbols.js';
 import { isReference } from '../type-shapes.js';
@@ -22,7 +22,7 @@ interface SocketAccessArgs {
 
 /** The arguments of `@SocketAccess` on `node`, with spreads of array constants expanded. */
 function socketAccessArgs(node: ts.HasDecorators, ctx: ExtractorContext): SocketAccessArgs | undefined {
-  const d = findDecorator(node, 'SocketAccess');
+  const d = declaredDecorator(node, HTTP_SOCKET, ['SocketAccess'], ctx)?.decorator;
   if (!d) return undefined;
   const args = d.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
   const unread = args.find(ts.isSpreadElement);
@@ -96,23 +96,21 @@ type SocketScope = 'handler' | 'class';
 
 /** http guard decorators, each with the socket form that `@spinajs/http-socket` mounts in its place. */
 const HTTP_GUARDS = [
-  ['Access', 'SocketAccess'],
-  ['Policy', 'SocketPolicy'],
+  [AUTHZ_HTTP, 'Access', 'SocketAccess'],
+  [HTTP, 'Policy', 'SocketPolicy'],
 ] as const;
 
 /** `@SocketAccess` joins the `@SocketPolicy` groups as one more alternative: its policy and the `also` policies, ANDed. */
 function guardsOf(node: ts.HasDecorators, scope: SocketScope, ctx: ExtractorContext): { access?: string[]; policies: PolicyRef[][] } {
   const access = socketAccessOf(node, ctx);
   const policies = policyGroupsOf(node, ctx, scope === 'class' ? 'class' : 'route', 'socket');
-  for (const [http, socket] of HTTP_GUARDS) {
-    const written = findDecorator(node, http);
+  for (const [declaredIn, http, socket] of HTTP_GUARDS) {
+    const written = declaredDecorator(node, declaredIn, [http], ctx)?.decorator;
     if (written) ctx.warn('AUTHZ013', `@${http} guards no socket handler: @spinajs/http-socket mounts @${socket}, so this check never runs here`, written.node);
   }
   if (access) policies.push([{ type: SOCKET_ACCESS_POLICY, options: [scope] }, ...alsoOf(socketAccessArgs(node, ctx)?.options, ctx).map((type) => ({ type, options: [] as unknown[] }))]);
   return { ...(access ? { access } : {}), policies };
 }
-
-const HTTP_SOCKET = '@spinajs/http-socket';
 
 /** `@UseSocketMiddleware(Type, ...options)` of `@spinajs/http-socket` on `node`, in source order; omitted when there are none. */
 function socketMiddlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): { middlewares?: MiddlewareRef[] } {
@@ -257,7 +255,7 @@ const hasSocketHandler = (node: ts.ClassDeclaration): boolean => node.members.so
 
 /** Nothing mounts an abstract or undecorated base, but a subclass serves its handlers and looks their types up here. */
 export const extractSocketControllerBases: Extractor<SocketControllerEntry> = (ctx, file) =>
-  socketControllersIn(file, ctx, (node, sc) => (isAbstractClass(node) || !sc) && hasSocketHandler(node) && ctx.isSubclassOf(node, 'BaseSocketController', '@spinajs/http-socket'));
+  socketControllersIn(file, ctx, (node, sc) => (isAbstractClass(node) || !sc) && hasSocketHandler(node) && ctx.isSubclassOf(node, 'BaseSocketController', HTTP_SOCKET));
 
 function membersOf(type: ts.Type, ctx: ExtractorContext, node: ts.Node): Map<string, ts.Type> {
   return new Map(type.getProperties().map((p) => [p.name, ctx.checker.getTypeOfSymbolAtLocation(p, node)]));

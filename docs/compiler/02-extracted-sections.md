@@ -2,9 +2,10 @@
 
 `spinajs build` turns declarations in the source into sections of the manifest. This page lists what is recognised for each section and what is recorded. The exact shape of each entry is in [Manifest format](../manifest/01-manifest-format.md).
 
-Two rules hold for every section:
+Three rules hold for every section:
 
-- **The declaring package decides, not the name.** `BaseController` counts when it is the one of `@spinajs/http`, also under an import alias. Your own class or decorator of the same name does not.
+- **The declaring package decides for classes and functions.** `BaseController` counts when it is the one of `@spinajs/http`, also under an import alias. Your own class of the same name does not. The same holds for the access guards (`@Access`, `@Policy`, `@SocketAccess`, `@SocketPolicy`): a guard of your own with that name, also one that wraps the framework's or `const Access = FrameworkAccess`, is not read. `@AllowAnonymous`, `@Hidden` and `@Schema` count either way, by package or by the written name, so a wrapper of your own named like them works too.
+- **Do not rename other decorators on import.** Routes, arguments, columns and most other decorators are matched by the name written in the source: `import { Get as Read }` hides the route.
 - **Only what can be read is recorded.** The compiler evaluates literals, enum members, `const` values, `as`, `satisfies`, `!` and `Object.freeze`. A `let`, a call or a computed value is left out, and [CMP001](diagnostics/CMP001.md) says so.
 
 ## Overview

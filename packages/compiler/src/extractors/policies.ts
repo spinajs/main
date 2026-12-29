@@ -1,11 +1,15 @@
 import { ts } from '@spinajs/compiler-api';
 import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { decoratorsOf, identifierName, initializerOf, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
-import { decoratorOrigin, originOf } from './decorator-origin.js';
+import { decoratorsOf, findDecorator, identifierName, initializerOf, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
+import { declaredDecorator, decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { isPlainJson, memberOf, objectLiteralOf } from './object-literals.js';
 import { unwrapExpression } from '../symbols.js';
+
+export const HTTP = '@spinajs/http';
+export const AUTHZ_HTTP = '@spinajs/authz-http';
+export const HTTP_SOCKET = '@spinajs/http-socket';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
   const value = identifierName(expr) ?? literalValue(expr, ctx);
@@ -62,16 +66,17 @@ function accessArgsOf(d: DecoratorInfo, ctx: ExtractorContext): Omit<AccessInfo,
   return unread ? { access, also: [], fieldsFilter: true, unreadFields: unread } : { access, ...accessOptions(args[1], ctx) };
 }
 
-export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessInfo {
-  const info: AccessInfo = { also: [], fieldsFilter: false, unreadFields: undefined };
-  for (const d of decoratorsOf(node)) {
-    if (d.name === 'Access') Object.assign(info, accessArgsOf(d, ctx));
-    if (d.name === 'AllowAnonymous') info.allowAnonymous = true;
-  }
-  return info;
-}
+/** By package or by written name, unlike the guards: a lost `@AllowAnonymous` would show an open route as closed. */
+export const allowsAnonymous = (node: ts.HasDecorators, ctx: ExtractorContext): boolean =>
+  !!findDecorator(node, 'AllowAnonymous') || !!declaredDecorator(node, AUTHZ_HTTP, ['AllowAnonymous'], ctx);
 
-const HTTP_SOCKET = '@spinajs/http-socket';
+export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessInfo {
+  const access = declaredDecorator(node, AUTHZ_HTTP, ['Access'], ctx)?.decorator;
+  return {
+    ...(access ? accessArgsOf(access, ctx) : { also: [], fieldsFilter: false, unreadFields: undefined }),
+    ...(allowsAnonymous(node, ctx) ? { allowAnonymous: true } : {}),
+  };
+}
 
 /** The array literal `expr` is written as, through wrappers and constants. */
 export function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
@@ -105,13 +110,14 @@ function socketPolicyGroup(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[]
  * decorator writes, and `@Access` writes http's.
  */
 export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, scope: 'route' | 'class', transport: 'http' | 'socket'): PolicyRef[][] {
-  const policyDecorator = transport === 'http' ? 'Policy' : 'SocketPolicy';
+  const policyDecorator = transport === 'http' ? { package: HTTP, name: 'Policy' } : { package: HTTP_SOCKET, name: 'SocketPolicy' };
   const groups: PolicyRef[][] = [];
   for (const d of decoratorsOf(node)) {
     // The runtime ignores an empty group.
     const grouped = transport === 'socket' ? socketPolicyGroup(d, ctx) : [];
     if (grouped.length) groups.push(grouped);
-    if (d.name !== policyDecorator) continue;
+    const origin = decoratorOrigin(d, ctx);
+    if (origin?.name !== policyDecorator.name || origin.package !== policyDecorator.package) continue;
     const first = d.args[0];
     const members = first && ts.isArrayLiteralExpression(first) ? [...first.elements] : first ? [first] : [];
     const options = d.args.slice(1).map((a) => literalValue(a, ctx));

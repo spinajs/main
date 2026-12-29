@@ -6,7 +6,7 @@ import { classesIn, type Extractor, type ExtractorContext, type NamedClass } fro
 import { globalRef } from '../runtime-ref.js';
 import { decoratorsOf, findDecorator, isArrayOfType, literalValue, type DecoratorInfo } from '../decorators.js';
 import { declaredDecorator } from './decorator-origin.js';
-import { accessOf, MIDDLEWARE_DECORATORS, middlewaresOf, policyGroupsOf } from './policies.js';
+import { accessOf, allowsAnonymous, AUTHZ_HTTP, HTTP, MIDDLEWARE_DECORATORS, middlewaresOf, policyGroupsOf } from './policies.js';
 import { routeDocOf } from './jsdoc.js';
 import { isDeprecated, publicOf } from './public.js';
 import { conditionOf } from './conditions.js';
@@ -34,7 +34,6 @@ export const UNDERIVED_KINDS = new Set(['FromFile', 'ArgAsRequest', 'ArgAsRespon
 // The argument always has a value, so its TypeScript type says nothing about what the client must send; only `required` does.
 const REQUIRED_BY_OPTION_ONLY = new Set(['ContentDigestArg']);
 
-const HTTP = '@spinajs/http';
 // Decorators whose first argument is neither the schema nor the options but still shapes the wire (header key, key location).
 const WIRE_FIRST_ARG = new Set(['Header', 'PKey', 'Uuid']);
 // `@PKey(type?)` / `@Uuid(type?)` register under the ParameterType given as their first argument.
@@ -226,9 +225,10 @@ function controllersIn(file: ts.SourceFile, ctx: ExtractorContext, wanted: (node
 
 export const extractControllers: Extractor<ControllerEntry> = (ctx, file) => controllersIn(file, ctx, (node) => !isAbstractClass(node) && (hasRoute(node) || ctx.isSubclassOf(node, 'BaseController', '@spinajs/http')));
 
-const CLASS_GUARDS = ['BasePath', 'Policy', 'Access', 'AllowAnonymous', 'Public', ...MIDDLEWARE_DECORATORS];
-const hasClassGuard = (node: ts.ClassDeclaration): boolean => decoratorsOf(node).some((d) => CLASS_GUARDS.includes(d.name));
+const CLASS_DECORATORS = ['BasePath', 'Public', ...MIDDLEWARE_DECORATORS];
+const hasClassGuard = (node: ts.ClassDeclaration, ctx: ExtractorContext): boolean =>
+  decoratorsOf(node).some((d) => CLASS_DECORATORS.includes(d.name)) || allowsAnonymous(node, ctx) || !!declaredDecorator(node, AUTHZ_HTTP, ['Access'], ctx) || !!declaredDecorator(node, HTTP, ['Policy'], ctx);
 
 /** Abstract controllers are never mounted, but a subclass serves their routes and inherits their path and guards. */
 export const extractControllerBases: Extractor<ControllerEntry> = (ctx, file) =>
-  controllersIn(file, ctx, (node) => isAbstractClass(node) && (hasRoute(node) || (hasClassGuard(node) && ctx.isSubclassOf(node, 'BaseController', '@spinajs/http'))));
+  controllersIn(file, ctx, (node) => isAbstractClass(node) && (hasRoute(node) || (hasClassGuard(node, ctx) && ctx.isSubclassOf(node, 'BaseController', '@spinajs/http'))));
