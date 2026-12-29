@@ -1,7 +1,7 @@
 import { ts } from '@spinajs/compiler-api';
 import type { SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
+import { identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
 import { classSymbolOf, modelIdOf } from './access-resources.js';
 import { declaredDecorator } from './decorator-origin.js';
 import { constantValueOf, memberOf } from './object-literals.js';
@@ -87,7 +87,7 @@ function optionsArgOf(decorator: DecoratorInfo, ctx: ExtractorContext): ts.Expre
   return args.find(ts.isSpreadElement) ?? args[1];
 }
 
-/** The `resource` extractor and `allowAnonymous` of the `@Access` or `@SocketAccess` on `node`, and the `unfilteredInput` of `@SocketAccess`. */
+/** The `resource` extractor of the `@Access` or `@SocketAccess` on `node`; of `@SocketAccess` also `allowAnonymous` and `unfilteredInput`. */
 export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: ExtractorContext, name: AccessDecorator): AccessOptions {
   const decorator = node && accessDecoratorOn(node, name, ctx);
   const options = decorator && optionsArgOf(decorator, ctx);
@@ -95,8 +95,7 @@ export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: Extract
   if (name === 'SocketAccess') return socketOptionsOf(options, ctx);
   const read = memberOf(options, 'resource', { checker: ctx.checker, info: () => undefined });
   const resource = read.set && read.value ? extractorOf(read.value, ctx) : undefined;
-  const anonymous = propertyInitializer(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
-  return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}) };
+  return resource ? { resource } : {};
 }
 
 /** The class-level options as the runtime inherits them: the nearest class of the chain that declares `@Access` or `@SocketAccess`. */
