@@ -109,8 +109,6 @@ export class LedgerDriver extends SqlDriver {
 | `getSchema(typeName)` | `descriptor.Schema` properties plus relations `fill()` takes (not in `@Guarded()`, no belongs-to of a guarded foreign key), with `required`. `undefined` for an unknown name. |
 | `getResponseSchema(typeName)` | `descriptor.ResponseSchema` properties plus relations not in `@Hidden()`, no `required`. When `ResponseSchema` has no properties and `descriptor.Schema` has, it is rebuilt from `descriptor.Columns`, or, with no columns, taken from `descriptor.Schema` minus `@Hidden()` columns. |
 
-`SCHEMA_SYMBOL` from `@spinajs/orm` is `Symbol.for('ORM_SCHEMA_SYMBOL')`. Nothing in `@spinajs/orm` reads it. It is a different symbol from the `SCHEMA_SYMBOL` that `@spinajs/validation`'s `@Schema()` writes.
-
 ## Important behaviour
 
 - Schemas exist only after `Orm` resolves. Before that, `descriptor.Schema` and `descriptor.ResponseSchema` are `{}` and `ModelSchemaProvider` returns `undefined`.
@@ -138,11 +136,7 @@ export class LedgerDriver extends SqlDriver {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: orm's SCHEMA_SYMBOL is not the key @Schema() writes, this is always undefined
-import { SCHEMA_SYMBOL } from '@spinajs/orm';
-const dtoSchema = Reflect.getMetadata(SCHEMA_SYMBOL, CreateInvoiceDto.prototype);
-
-// Do: read @Schema() metadata with the validation package's symbol
+// Read @Schema() metadata with the validation package's symbol
 import { SCHEMA_SYMBOL } from '@spinajs/validation';
 const dtoSchema = Reflect.getMetadata(SCHEMA_SYMBOL, CreateInvoiceDto.prototype);
 ```

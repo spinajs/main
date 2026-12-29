@@ -73,7 +73,6 @@ Every token is an abstract class with `compile(): ICompilerOutput` (or `ICompile
 | `OnDuplicateQueryCompiler` | the dialect's insert compiler, for an upsert | `ICompilerOutput` |
 | `ColumnQueryCompiler`, `ForeignKeyQueryCompiler` | the dialect's table compilers | `ICompilerOutput` |
 | `AlterColumnQueryCompiler` | the dialect's alter-table compiler | `ICompilerOutput` |
-| `JoinQueryCompiler` | declared; nothing in this repository registers or resolves it | |
 
 The per-clause interfaces `IColumnsCompiler`, `IWhereCompiler`, `IHavingCompiler`, `IJoinCompiler`, `ILimitCompiler`, `IGroupByCompiler` and `IRecursiveCompiler` describe the methods a dialect compiler mixes in. `ICompilerOutput.expression` and `bindings` are both nullable.
 

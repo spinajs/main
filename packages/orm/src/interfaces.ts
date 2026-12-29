@@ -520,12 +520,6 @@ export interface IDriverOptions {
    * Example: SELECT $users$.Name FROM users as $users$
    */
   AliasSeparator?: string;
-
-  /**
-   * Is this connection default. Later can be referenced under 'default' name
-   * eg. @Connection('default')
-   */
-  DefaultConnection?: boolean;
 }
 
 /** How long a connection added with `Orm.addConnection()` lives. */
@@ -937,19 +931,6 @@ export interface IModelStatic extends Constructor<ModelBase<unknown>> {
   whereExists<T extends typeof ModelBase>(query: ISelectQueryBuilder<T>): ISelectQueryBuilder<Array<InstanceType<T>>>;
   whereNotExists<R extends typeof ModelBase, T extends typeof ModelBase>(relation: string, func: WhereFunction<InstanceType<R>>): ISelectQueryBuilder<Array<InstanceType<T>>>;
   whereNotExists<T extends typeof ModelBase>(query: ISelectQueryBuilder<T>): ISelectQueryBuilder<Array<InstanceType<T>>>;
-
-  /**
-   * Gets schema for filter columns of this model
-   */
-  filterSchema(): object;
-
-  /**
-   * Get list of filterable columns
-   */
-  filterColumns(): {
-    column: string;
-    operators: string[];
-  };
 }
 
 export interface IModelBase {
@@ -1839,11 +1820,6 @@ export abstract class SelectQueryCompiler implements IQueryCompiler {
 }
 
 @NewInstance()
-export abstract class JoinQueryCompiler implements IQueryCompiler {
-  public abstract compile(): ICompilerOutput;
-}
-
-@NewInstance()
 export abstract class IndexQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
@@ -2364,11 +2340,6 @@ export interface IJoinStatementOptions<R = ModelBase> {
   nestedJoins?: IQueryStatement[];
 }
 
-export interface ITransaction {
-  commit(): Promise<void>;
-  rollback(): Promise<void>;
-}
-
 /**
  * SQL standard transaction isolation levels. Which of these a driver actually honours is
  * declared per driver in `OrmDriver.SupportedIsolationLevels`; requesting one that is not
@@ -2390,11 +2361,8 @@ export interface ITransactionOptions {
  */
 export interface IIdentityMap {
   get(model: Constructor<ModelBase>, pk: unknown): ModelBase | undefined;
-  has(model: Constructor<ModelBase>, pk: unknown): boolean;
   /** Registers `model`, returning the canonical instance for its identity. */
   add(model: ModelBase): ModelBase;
-  readonly Size: number;
-  clear(): void;
 }
 
 /**

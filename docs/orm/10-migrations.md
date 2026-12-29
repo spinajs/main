@@ -256,8 +256,6 @@ export default {
 | `MigrationRunner` | Cross-connection planning and ordering; `OrmMigrator.Runner`. | `MigrationRunner` | Not resolved through DI. Construct one over any `IMigrationRunnerHost` (`Migrations`, `Connections`, optional `Models` for the touched report) for tooling or tests. |
 | `PlacementMigrations` | Migrates the placements of a connection after `migrate-up` applied the unmarked migrations: `requested()`, `run()`. | None | Register a class over it; see [Migrations per placement](#migrations-per-placement). |
 
-`DefaultMigrationService` also has `applied()`, which returns the raw applied rows of its connection.
-
 Types and constants you meet when you write one of these:
 
 | Name | What it is |

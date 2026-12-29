@@ -1181,5 +1181,3 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     return result;
   }
 }
-
-export class SelectQueryBuilderC<T = any> extends SelectQueryBuilder<T> { }

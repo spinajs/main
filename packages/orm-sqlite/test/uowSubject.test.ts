@@ -33,7 +33,7 @@ describe('SubjectBuilder - traversal and classification', function () {
     const set = builder().build(order);
 
     expect(set.Subjects[0].Operation).to.equal(SubjectOperation.None);
-    expect(set.IsEmpty).to.equal(true);
+    expect([...set.Junctions, ...set.Orphans]).to.deep.equal([]);
   });
 
   it('classifies a mutated loaded model as an update naming only the changed column', async () => {

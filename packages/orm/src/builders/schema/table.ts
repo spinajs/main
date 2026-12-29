@@ -185,10 +185,6 @@ export class TableQueryBuilder extends ColumnsStatement<ColumnQueryBuilder> {
 
   protected _foreignKeys: ForeignKeyBuilder[] = [];
 
-  protected _comment = '';
-
-  protected _charset = '';
-
   protected _checkExists!: boolean;
 
   protected _temporary = false;
@@ -207,14 +203,6 @@ export class TableQueryBuilder extends ColumnsStatement<ColumnQueryBuilder> {
 
   public increments(name: string) {
     return this.int(name).autoIncrement().notNull().primaryKey();
-  }
-
-  public comment(comment: string) {
-    this._comment = comment;
-  }
-
-  public charset(charset: string) {
-    this._charset = charset;
   }
 
   public foreignKey(foreignKey: string) {

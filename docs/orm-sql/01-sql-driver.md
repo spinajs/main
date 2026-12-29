@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. **Boot.** `Orm.createConnections()` resolves the class registered under the connection's `Driver` string (eg. `'orm-driver-sqlite'`) with the connection entry as the constructor argument. `OrmDriver`'s constructor merges it into `Options` over the defaults `{ AliasSeparator: '$', Driver: 'unknown', Name: 'orm-driver', DefaultConnection: false }`.
+1. **Boot.** `Orm.createConnections()` resolves the class registered under the connection's `Driver` string (eg. `'orm-driver-sqlite'`) with the connection entry as the constructor argument. `OrmDriver`'s constructor merges it into `Options` over the defaults `{ AliasSeparator: '$', Driver: 'unknown', Name: 'orm-driver' }`.
 2. **`resolve()`.** The DI container calls `resolve()` on the new driver (`OrmDriver` is a `SyncService`). `OrmDriver.resolve()` creates the `orm-driver-<Name>` logger and `this.Container`, a child of the root container, and registers the standard model and object converters. `SqlDriver.resolve()` then registers the classes in [What `SqlDriver.resolve()` registers](#what-sqldriverresolve-registers). Your driver's `resolve()` runs last and registers its dialect.
 3. **Connect.** `Orm` calls `driver.connect()`, stores the driver under the connection name and starts its health check.
 4. **Execute.** A builder awaited on this connection calls `SqlDriver.execute(builder)`:
