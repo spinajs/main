@@ -85,7 +85,7 @@ db: {
 | --- | --- | --- | --- | --- |
 | MySQL driver | `'orm-driver-mysql'`; `@NewInstance()` per connection | `MySqlOrmDriver` | `MySqlSSHOrmDriver` (`'orm-driver-mysql-ssh'`) | Subclass; `@Injectable('orm-driver-mysql')` for all connections, or a new string for some. |
 | Dialect classes | the tokens above, in `driver.Container` | the table above | per-page alternatives | `this.Container.register(X).as(Token)` after `super.resolve()`. |
-| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isRetryableError()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `executeStreamOnDb()`, `openDedicatedConnection()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [Connection](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
+| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isTransportError()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `executeStreamOnDb()`, `openDedicatedConnection()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [Connection](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
 | Transactions | `Transactions`, one per driver (`driver.Transactions`) | `MySqlTransactions` (`lockTableShared()`) | | Extend `MySqlTransactions` and register it `.as(Transactions)` after `super.resolve()`. See [Transactions](../orm/08-transactions.md#services-and-extension-points). |
 
 ### What other packages read from the driver
@@ -111,13 +111,14 @@ A driver hook needs no registration. This driver for a reporting replica retries
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
+import { someCause } from '@spinajs/exceptions';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 @Injectable('orm-driver-mysql-reporting')
 @NewInstance()
 export class ReportingMySqlDriver extends MySqlOrmDriver {
-  public isRetryableError(err: unknown): boolean {
-    return super.isRetryableError(err) || (!this.Transactions.Current && (err as any)?.inner?.code === 'ER_OPTION_PREVENTS_STATEMENT');
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => e.code === 'ER_OPTION_PREVENTS_STATEMENT');
   }
 }
 ```
