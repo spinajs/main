@@ -1,3 +1,4 @@
+import { hasType } from '../../formats/data-type.js';
 import * as formats from '../../formats/index.js';
 import { literal, propertyKey, type TypeContext } from '../ts-type.js';
 import { Coercions, KNOWN, MAX_MERGE_DEPTH, typesOf } from './coercions.js';
@@ -75,16 +76,6 @@ const UNCHECKED_FORMATS = new Set(['password', 'binary', 'float', 'double']);
 
 const has = (schema: Json, keys: string[]): boolean => keys.some((k) => k in schema);
 
-const OF_TYPE: Record<JsonType, (v: unknown) => boolean> = {
-  string: (v) => typeof v === 'string',
-  number: (v) => typeof v === 'number' && Number.isFinite(v),
-  integer: (v) => typeof v === 'number' && Number.isInteger(v),
-  boolean: (v) => typeof v === 'boolean',
-  null: (v) => v === null,
-  array: Array.isArray,
-  object: isJson,
-};
-
 // A const or enum fixes the values; the node's other keywords still apply to them.
 const hasSiblings = (schema: Json): boolean =>
   has(schema, [...STRING_KEYWORDS, ...NUMBER_KEYWORDS, ...ARRAY_KEYWORDS, ...OBJECT_KEYWORDS, 'format']) || ('type' in schema && !typeFitsValues(schema));
@@ -96,7 +87,7 @@ function typeFitsValues(schema: Json): boolean {
   if (types.length !== declared.length || types.length === 0) return false;
   if (schema.nullable === true) types.push('null');
   const values = [...('const' in schema && !isDataRef(schema.const) ? [schema.const] : []), ...(Array.isArray(schema.enum) ? schema.enum : [])];
-  return values.every((v) => types.some((t) => OF_TYPE[t](v)));
+  return values.every((v) => types.some((t) => hasType(t, v)));
 }
 
 // A slot schema this small is printed in every tuple; anything else is declared once.
