@@ -55,7 +55,7 @@ export class FallbackGroupTarget extends LogTarget<IFallbackGroupTargetOptions> 
     for (let i = 0; i < this.Inner.length - 1; i++) {
       const next = this.Inner[i + 1];
       this.Inner[i].OnDropped = (entry: ILogEntry) => {
-        void Promise.resolve(next.write(entry)).catch(() => {
+        void (async () => next.write(entry))().catch(() => {
           /* fallback itself gave up - nothing more to do */
         });
       };

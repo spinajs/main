@@ -203,7 +203,8 @@ export class FrameworkLogger extends Log {
         // WINDOW membership: dispatch to a target when the entry's level falls in
         // ANY of the target's `ranges` ( a min-only rule yields [min, Security],
         // so this is unchanged for existing configs ).
-        this.Targets.filter((t) => t.ranges.some((w) => kept.Level >= w.min && kept.Level <= w.max)).map((t) => {
+        this.Targets.filter((t) => t.ranges.some((w) => kept.Level >= w.min && kept.Level <= w.max)).map(async (t) => {
+          // async: a filter or target that throws becomes a rejection, so the caller and the other targets go on.
           // PER-TARGET filters run AFTER the logger-level pipeline, for this
           // target ONLY. A filter may MUTATE the entry ( eg. WhenRepeated's (xN) ),
           // so isolate a per-target clone BEFORE applying them - only when this
@@ -217,7 +218,7 @@ export class FrameworkLogger extends Log {
             }
           }
           // a target filter dropped it for THIS target only
-          if (!e) return Promise.resolve();
+          if (!e) return;
 
           return t.instance.write(e);
         })
