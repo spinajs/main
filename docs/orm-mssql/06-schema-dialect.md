@@ -61,7 +61,7 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | ... `.collation(c)` | | `CREATE DATABASE [name] COLLATE c` |
 | ... `.ifNotExists()` | | `IF DB_ID('name') IS NULL EXEC('CREATE DATABASE [name]')` |
 | ... `.charset(c)` | | throws `NotSupported('mssql has no CHARACTER SET for a database, use collation() instead')` |
-| `schema().dropDatabase(name).ifExists()` | `MsSqlDropDatabaseQueryCompiler` | `DROP DATABASE IF EXISTS [name]` |
+| `schema().dropDatabase(name).ifExists()` | shared `SqlDropDatabaseQueryCompiler` | `DROP DATABASE IF EXISTS [name]` |
 | `schema().createView(name, v => v.as(...))` | `MsSqlCreateViewCompiler` | `CREATE VIEW [name] AS ...`, bindings inlined with `MsSqlLiteralQuoter` |
 | ... `.orReplace()` | | `CREATE OR ALTER VIEW` |
 | ... `.columns([...])`, `.checkOption()` | | `([a],[b])`, `WITH CHECK OPTION` |
@@ -96,7 +96,7 @@ All in the driver's child container, registered by `MsSqlOrmDriver.resolve()`. O
 | `CREATE TABLE` | `TableQueryCompiler`, new instance | `MsSqlTableQueryCompiler` | `SqlTableQueryCompiler` (MySQL spelling) | Extend `SqlTableQueryCompiler`; override `compile()`, `_table()`, `_columns()` or `_foreignKeys()`. |
 | Column defaults | `DefaultValueBuilder`, new instance | `MsSqlDefaultValueBuilder` | `SqlDefaultValueBuilder` (`@spinajs/orm-sql`, `CURRENT_DATE()` is not T-SQL) | Extend `SqlDefaultValueBuilder`, decorate `@NewInstance()`, register `.as(DefaultValueBuilder)`. |
 | Table existence | `TableExistsCompiler`, new instance | `MsSqlTableExistsCompiler` | | Implement `TableExistsCompiler.compile()`; return a query that yields a row when the table exists. |
-| Databases | `CreateDatabaseCompiler`, `DropDatabaseCompiler`, new instance | `MsSqlCreateDatabaseQueryCompiler`, `MsSqlDropDatabaseQueryCompiler` | `SqlCreateDatabaseQueryCompiler`, `SqlDropDatabaseQueryCompiler` (MySQL spelling) | Extend the abstract token, implement `compile()`. |
+| Databases | `CreateDatabaseCompiler`, `DropDatabaseCompiler`, new instance | `MsSqlCreateDatabaseQueryCompiler`, shared `SqlDropDatabaseQueryCompiler` | `SqlCreateDatabaseQueryCompiler` (MySQL spelling) | Extend the abstract token, implement `compile()`. |
 | Views | `CreateViewCompiler`, new instance | `MsSqlCreateViewCompiler` | `SqlCreateViewQueryCompiler` | Extend `SqlCreateViewQueryCompiler`; override the hooks (`_replace()`, `_name()`, `_checkOption()`, ...). See [View compiler hooks](../orm-sql/06-view-compiler-hooks.md). |
 | Truncate | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` | | Register your own `.as(TruncateTableQueryCompiler)`. |
 | Scheduled events | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | | Implement with SQL Server Agent jobs, and override `supportedFeatures()` to return `events: true`. |

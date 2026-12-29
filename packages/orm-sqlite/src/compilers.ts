@@ -2,10 +2,9 @@
 /* eslint-disable prettier/prettier */
 
 import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
-import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter, TableCloneQueryCompiler, CloneTableQueryBuilder, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
+import { ICompilerOutput, RawQuery, ColumnStatement, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, IdentifierQuoter, TableCloneQueryCompiler, CloneTableQueryBuilder, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
 import { InvalidArgument, NotSupported, MethodNotImplemented } from '@spinajs/exceptions';
-import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
-import { Logger, Log } from '@spinajs/log';
+import { NewInstance, Inject, Container, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 
 @NewInstance()
@@ -23,47 +22,11 @@ export class SqliteTruncateTableQueryCompiler extends TableQueryCompiler {
 }
 
 @NewInstance()
-export class SqliteOrderByCompiler extends OrderByQueryCompiler {
-  @Autoinject(IdentifierQuoter)
-  public Quoter: IdentifierQuoter;
-
-  protected _builder: OrderByBuilder;
-
-  constructor(builder: OrderByBuilder) {
-    super();
-
-    if (!builder) {
-      throw new Error('builder cannot be null or undefined');
-    }
-
-    this._builder = builder;
-  }
-  public compile(): ICompilerOutput {
-    const sorts = this._builder.getSorts();
-    let stmt = '';
-    const bindings = [] as unknown[];
-
-    if (sorts.length > 0) {
-      stmt = ` ORDER BY ${sorts.map((s) => `${s.tableAlias ? `${this.Quoter.quote(s.tableAlias)}.` : ''}${this.Quoter.quote(s.column)} ${s.order.toLowerCase() === 'asc' ? 'ASC' : 'DESC'}`).join(', ')}`;
-    }
-
-    return {
-      bindings,
-      expression: stmt,
-    };
-  }
-}
-
-@NewInstance()
 export class SqliteTableExistsCompiler implements TableExistsCompiler {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  constructor(protected builder: TableExistsQueryBuilder) {
-    if (builder === null) {
-      throw new Error('table exists query builder cannot be null');
-    }
-  }
+  constructor(protected builder: TableExistsQueryBuilder) {}
 
   public compile(): ICompilerOutput {
     const catalog = this.builder.Database ? `${this.Quoter.quote(this.builder.Database)}.sqlite_master` : 'sqlite_master';
@@ -185,12 +148,7 @@ export class SqliteTableQueryCompiler extends SqlTableQueryCompiler {
 }
 
 @NewInstance()
-@Inject(Container)
 export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
-  constructor(container: IContainer, builder: InsertQueryBuilder) {
-    super(container, builder);
-  }
-
   public compile() {
     this.refuseKeysWithoutGenerator();
 
@@ -396,9 +354,6 @@ export interface SqliteAlterColumnQueryCompiler { }
 @NewInstance()
 @Inject(Container)
 export class SqliteAlterColumnQueryCompiler extends SqlAlterColumnQueryCompiler {
-  @Logger('ORM')
-  protected Log: Log;
-
   /**
    * The ADD path needs a body free of CREATE-TABLE-only syntax.
    *
@@ -427,13 +382,8 @@ export class SqliteAlterColumnQueryCompiler extends SqlAlterColumnQueryCompiler 
 }
 
 @NewInstance()
-@Inject(Container)
 export class SqliteCreateViewCompiler extends SqlCreateViewQueryCompiler {
   protected Engine = 'sqlite';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
 
   protected _temporary(): string {
     return this.builder.Temporary ? 'TEMP' : '';

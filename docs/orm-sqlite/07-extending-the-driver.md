@@ -56,7 +56,6 @@ sequenceDiagram
 | `OnDuplicateQueryCompiler` | `SqlOnConflictQueryCompiler` (`@spinajs/orm-sql`) | | [Inserts and upserts](05-inserts-and-upserts.md) |
 | `ServerResponseMapper` | `SqliteServerResponseMapper` | yes | [Inserts and upserts](05-inserts-and-upserts.md) |
 | `ModelToSqlConverter` | `SqliteModelToSqlConverter` | yes | [Inserts and upserts](05-inserts-and-upserts.md#model-serialization) |
-| `OrderByQueryCompiler` | `SqliteOrderByCompiler` | yes | [Query dialect](06-query-dialect.md) |
 | `JoinStatement` | `SqlLiteJoinStatement` | yes | [Query dialect](06-query-dialect.md) |
 | `InSetStatement` | `SqliteInSetStatement` | yes | [Query dialect](06-query-dialect.md) |
 | `InStatement` | `SqliteInStatement` (long lists through `json_each`) | yes | [Query dialect](06-query-dialect.md) |

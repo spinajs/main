@@ -1,4 +1,4 @@
-import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ColumnMethods, IdentifierQuoter, IDriverOptions, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
 import { _columnWrap, SqlColumnMethodStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlInSetStatement, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
@@ -86,12 +86,7 @@ export class MsSqlJoinStatement extends SqlJoinStatement {
 }
 
 @NewInstance()
-@Inject(Container)
 export class MsSqlLiteralQuoter extends SqlLiteralQuoter {
-  constructor(container: IContainer) {
-    super(container);
-  }
-
   // N'' keeps non-latin text intact whatever the database collation is
   protected quoteString(value: string): string {
     // executeOnDb strips every backtick from every statement, so one in an inlined literal
