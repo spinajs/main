@@ -306,7 +306,7 @@ export class SqliteColumnCompiler extends SqlColumnQueryCompiler {
   public compile(): ICompilerOutput {
     const _stmt: string[] = [];
 
-    _stmt.push(`\`${this.builder.Name}\``);
+    _stmt.push(this.Quoter.quote(this.builder.Name));
 
     switch (this.builder.Type) {
       case 'binary':
@@ -384,7 +384,7 @@ export class SqliteColumnCompiler extends SqlColumnQueryCompiler {
    * {@link SqliteAddColumnCompiler}.
    */
   protected _booleanDefinition(): string {
-    return `BOOLEAN NOT NULL CHECK ( \`${this.builder.Name}\` IN (0, 1))`;
+    return `BOOLEAN NOT NULL CHECK ( ${this.Quoter.quote(this.builder.Name)} IN (0, 1))`;
   }
 
   protected _defaultCompiler() {
@@ -419,7 +419,7 @@ export class SqliteColumnCompiler extends SqlColumnQueryCompiler {
 @NewInstance()
 export class SqliteAddColumnCompiler extends SqliteColumnCompiler {
   protected _booleanDefinition(): string {
-    return `BOOLEAN CHECK ( \`${this.builder.Name}\` IN (0, 1))`;
+    return `BOOLEAN CHECK ( ${this.Quoter.quote(this.builder.Name)} IN (0, 1))`;
   }
 }
 
