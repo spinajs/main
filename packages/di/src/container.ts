@@ -1,10 +1,10 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-import { uniqueBy } from '@spinajs/util';
+import { isPromise, uniqueBy } from '@spinajs/util';
 import 'reflect-metadata';
 import { ChainArray, TypedArray } from './array.js';
 import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
 import { ResolveType } from './enums.js';
-import { getTypeName, isAsyncService, isChainArray, isContextual, isFactory, isTypedArray, isPromise } from './helpers.js';
+import { getTypeName, isAsyncService, isChainArray, isContextual, isFactory, isTypedArray } from './helpers.js';
 import { isToken, Token } from './token.js';
 import { ChildOptions, ContainerCacheStats, ContainerDescription, ContainerSnapshot, IBind, IContainer, IDisposeOptions, IInjectDescriptor, IResolvedInjection, SyncService, IToInject, AsyncService, ResolvableObject, Service, ResolveChainResult } from './interfaces.js';
 import { Class, Factory, ResolveArrayResult, ResolveResult } from './types.js';

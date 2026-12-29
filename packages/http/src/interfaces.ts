@@ -1,8 +1,9 @@
 import * as express from 'express';
 import type { ResolvedIdempotentOptions } from './idempotency/options.js';
-import { Constructor, AsyncService, Class, DI, isPromise } from '@spinajs/di';
+import { Constructor, AsyncService, Class, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
+import { isPromise } from '@spinajs/util';
 import { fs, IFileInfo } from '@spinajs/fs';
 import type formidable from 'formidable';
 import { loadXmlBuilder } from './lazy-modules.js';
