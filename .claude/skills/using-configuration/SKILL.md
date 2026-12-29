@@ -34,8 +34,8 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
   package is installed; a schema only applies once your module is imported. A value in the file beats the schema
   default, so one repeated there must match, pinned by a test like `packages/authn/test/boot/config-defaults.test.ts`.
 - **Paths in a config file** come from `packageLibDirs('<name without scope>', '<dir>')` of `@spinajs/util`.
-- **Register the schema twice:** `registerConfigurationSchemaAtImport` at the top level, `registerConfigurationSchema`
-  in a `Bootstrapper`. Write it as a literal with `$id` and `$configurationModule`, or the manifest misses it.
+- **Register the schema once:** `registerConfigurationSchemaAtImport` at the top level of the schema's module, no
+  `Bootstrapper`. Write it as a literal with `$id` and `$configurationModule`, or the manifest misses it.
 - **Schema traps:** a nested object needs `default: {}` or its defaults are not filled. `additionalProperties: false`
   deletes unknown keys; `propertyNames` refuses them. `null` counts as set: an `integer` turns it into `0`.
 - **Arrays:** the app's array replaces yours, except at the paths in `COMPOSED_CONFIG_ARRAYS`.

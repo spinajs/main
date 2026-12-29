@@ -40,8 +40,8 @@ export default {
 2. Give your own settings a schema, so a missing or wrong value fails the boot with the path that is wrong:
 
 ```ts sample
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
-import { Config, Configuration, InvalidConfiguration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Config, Configuration, InvalidConfiguration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const PAYMENTS_SCHEMA = {
   $id: 'shop/payments.configuration.schema.json',
@@ -56,13 +56,6 @@ export const PAYMENTS_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(PAYMENTS_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class PaymentsConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(PAYMENTS_SCHEMA);
-  }
-}
 
 export class PaymentsClient {
   @Config('payments.apiUrl')

@@ -49,8 +49,7 @@ const schedulerOf = (d: Values) => ({
   ],
 });
 
-// createTestApp runs every Bootstrapper, so SchedulerBootstrapper registers the schema as it does in an app. The boot
-// timeout is generous because boots take tens of seconds on a loaded machine; it stays below the mocha timeout.
+// The boot timeout is generous because boots take tens of seconds on a loaded machine; it stays below the mocha timeout.
 const boot = (d: Values) => createTestApp({ config: { ...logging, scheduler: schedulerOf(d) }, bootTimeout: 150_000 });
 
 const stored = (app: TestApp): Values => Object.fromEntries(KEYS.map((k) => [k, app.config.get<unknown>(`scheduler.${k}`)]));

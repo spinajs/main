@@ -27,17 +27,16 @@ export default {
 ```
 
 2. Describe the section with a schema. `$configurationModule` names the dotted path it checks, `$id` names it in error messages. Put the defaults here.
-3. Register the schema twice: with `registerConfigurationSchemaAtImport` at the top of the module, so a module loaded after boot is still checked, and with `registerConfigurationSchema` in a `Bootstrapper`, because `DI.clearCache()` drops the import-time registration.
+3. Register the schema once, with `registerConfigurationSchemaAtImport` at the top level of the module. A module loaded after boot is checked too.
 4. Read the values with `@Config(path)` in your service.
 5. Resolve the configuration first in your entry point, and print the violations when it fails.
 
 ```ts sample
-import { AsyncService, Bootstrapper, DI, Injectable } from '@spinajs/di';
+import { AsyncService, DI, Injectable } from '@spinajs/di';
 import {
   Config,
   Configuration,
   InvalidConfiguration,
-  registerConfigurationSchema,
   registerConfigurationSchemaAtImport,
 } from '@spinajs/configuration';
 
@@ -54,13 +53,6 @@ export const MAILER_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(MAILER_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class MailerConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(MAILER_SCHEMA);
-  }
-}
 
 @Injectable()
 export class Mailer extends AsyncService {

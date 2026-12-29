@@ -1,9 +1,9 @@
 import { InvalidOperation } from '@spinajs/exceptions';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 import { Perf } from '@spinajs/log';
-import { Config, normalizeEnvironment, registerConfigurationSchema } from '@spinajs/configuration';
+import { Config, normalizeEnvironment } from '@spinajs/configuration';
 import { IEmail, EmailService } from './interfaces.js';
-import CONFIGURATION_SCHEMA from './schemas/email.smtp.configuration.js';
+import './schemas/email.smtp.configuration.js';
 import { EmailSent } from './events/EmailSent.js';
 import { EmailSend } from './jobs/EmailSend.js';
 import { redirectRecipients } from './redirect.js';
@@ -24,13 +24,6 @@ export * from './fp.js';
 export * from './redirect.js';
 export * from './redact.js';
 export * from './password-mailer.js';
-
-@Injectable(Bootstrapper)
-export class EmailBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(CONFIGURATION_SCHEMA);
-  }
-}
 
 /**
  * Email sending service.
