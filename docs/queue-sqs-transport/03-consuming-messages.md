@@ -9,14 +9,13 @@
 3. **One loop per URL.** An empty or `undefined` URL (no routing entry and no default channel) makes `subscribe()` throw `InvalidArgument` before any loop starts. In `'transport'` mode `subscribe()` then [checks the redrive policy](#fifo-queues-in-transport-mode) of every FIFO URL, and may throw too. For each URL, `subscribe()` stores a descriptor in `this.Subscriptions` and starts `pollLoop(desc)` without awaiting it. A URL that already has a loop gets the new callback added to that loop instead, keyed by the message class name (or by the URL for a string subscribe). The same key again with the same callback is a no-op; with a different callback `subscribe()` throws `InvalidArgument` (`<url> already has a handler for <key> on this connection …`) before it registers anything on any URL, and the first handler stays. `QueueService.consume()` wraps its handler in a new callback each time, so a second `consume()` of one class throws: call both from one handler. `subscribe()` resolves at once.
 4. **Receive.** `pollLoop()` sends `ReceiveMessageCommand({ QueueUrl, WaitTimeSeconds, MaxNumberOfMessages, VisibilityTimeout, MessageAttributeNames: ['All'], MessageSystemAttributeNames: ['ApproximateReceiveCount', 'MessageGroupId'] })` with the descriptor's abort signal. The call waits up to `waitTimeSeconds` for messages. The system attributes arrive in `Message.Attributes`.
 5. **Handle, one at a time.** For each message in the batch, in order, `handleMessage(desc, m)`, where `m` is an `SqsReceived` (`Body`, `ReceiptHandle`, `MessageId`, `MessageAttributes`, `Attributes`):
-   1. `JSON.parse(m.Body)`. An unparseable body, or a non-object result (`null`, number, string, boolean), goes to `handleUnparseable()`: in `'redrive'` mode it logs `Unparseable SQS message` and leaves the message; in `'transport'` mode it dead-letters it.
-   2. A string `CreatedAt` becomes a luxon `DateTime` (`DateTime.fromISO`).
-   3. `readMessageAttributes(m.MessageAttributes)`. A body without `MessageId` takes it from `x-spinajs-message-id`. The standard headers among the attributes are merged into `Headers`, the attributes winning; other attributes are not.
-   4. `attemptOf()`: the received copy's `x-retry-count`, or on a FIFO queue in `'transport'` mode `ApproximateReceiveCount - 1`, which is then written to `Headers['x-retry-count']`.
-   5. On a standard queue, an `x-spinajs-not-before` still in the future: the message is [sent again and deleted](#delayed-messages), and the callback does not run.
-   6. `await desc.callback(message)`, which runs every callback subscribed on the URL in turn.
-   7. A callback throws: `handleFailure()`. A `crash: true` error is logged and the message left as it is. Otherwise `'redrive'` mode logs `Handler failed for <Name>` and leaves the message (nack), and `'transport'` mode runs `decideDelivery()` and `executeDecision()`.
-   8. All callbacks succeed: `deleteMessage(url, receiptHandle)`, a `DeleteMessageCommand` (ack). A failed delete is logged as `ack/delete failed ... it will redeliver`.
+   1. `readMessageAttributes(m.MessageAttributes)`, then [`parseQueueMessage()`](../queue/04-transports.md#the-transport-contract) of `@spinajs/queue` with the body and these attributes. `CreatedAt` becomes a luxon `DateTime`. A body without `MessageId` takes it from `x-spinajs-message-id`. The standard headers among the attributes are merged into `Headers`, the attributes winning; other attributes are not.
+   2. A body that is not a JSON object (`{not json`, `null`, `5`, `[]`) goes to `handleUnparseable()`: in `'redrive'` mode it logs `Unparseable SQS message` and leaves the message; in `'transport'` mode it dead-letters it.
+   3. `attemptOf()`: the received copy's `x-retry-count`, or on a FIFO queue in `'transport'` mode `ApproximateReceiveCount - 1`, which is then written to `Headers['x-retry-count']`.
+   4. On a standard queue, an `x-spinajs-not-before` still in the future: the message is [sent again and deleted](#delayed-messages), and the callback does not run.
+   5. `await desc.callback(message)`, which runs every callback subscribed on the URL in turn.
+   6. A callback throws: `handleFailure()`. A `crash: true` error is logged and the message left as it is. Otherwise `'redrive'` mode logs `Handler failed for <Name>` and leaves the message (nack), and `'transport'` mode runs `decideDelivery()` and `executeDecision()`.
+   7. All callbacks succeed: `deleteMessage(url, receiptHandle)`, a `DeleteMessageCommand` (ack). A failed delete is logged as `ack/delete failed ... it will redeliver`.
 6. **Loop.** Back to step 4 until the descriptor stops running.
 7. **Stop.** `unsubscribe()` or `dispose()` clears `desc.running` and aborts the in-flight receive; the loop exits after the message it is handling and sets `desc.exited = true`. `dispose()` waits for every loop to exit before it destroys the `SQSClient`.
 
@@ -35,7 +34,7 @@ sequenceDiagram
     L->>SQS: ReceiveMessage(url, WaitTimeSeconds, MaxNumberOfMessages)
     SQS-->>L: Messages[]
     loop each message
-      L->>L: handleMessage: JSON.parse, CreatedAt -> DateTime
+      L->>L: handleMessage: parseQueueMessage()
       L->>QS: callback(message)
       alt callback resolved
         L->>SQS: DeleteMessage(ReceiptHandle)

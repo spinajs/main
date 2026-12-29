@@ -47,12 +47,14 @@ The queue relies on these rules. The [conformance suite](11-delivery-contract.md
 | Publish headers | Copy `MessageId` and `Headers` to the broker's metadata, without the headers a transport writes itself | `QueueHeaders`, `withoutTransportHeaders()` |
 | Subscribe | Give each `subscriptionId` on a topic its own copy, and keep it while the consumer is away when `durable` is `true`. Consumers of a queue channel share the messages | |
 | Several handlers | Two classes on one queue channel share one stream: call every handler for each message, because a handler skips a message of another class and the message would be lost. Call them one after another and stop at the first that rejects; a retry starts again with the first, so a handler after one that always fails never runs. The AMQP, SQS and STOMP transports do this. Refuse a second, different handler of the same class | `InvalidArgument` |
-| Receive | Parse the JSON, make `CreatedAt` a luxon `DateTime` again, take `MessageId` from the metadata when the body has none, and let the broker's standard headers win over the body's | `readQueueHeaders()` |
-| Bad body | Never call the handler. Decide it like a failure | `unparseableMessage()`, `UnparseableMessageError` |
+| Receive | Parse the JSON, make `CreatedAt` a luxon `DateTime` again, take `MessageId` from the metadata when the body has none, and let the broker's standard headers win over the body's | `parseQueueMessage()` |
+| Bad body | A body that is not JSON, or not a JSON object (`null`, `5`, `[]`), never reaches the handler. `parseQueueMessage()` throws an `UnparseableMessageError` for it; decide it like a failure | `unparseableMessage()` |
 | Success | Acknowledge after the callback resolved, never before | |
 | Failure | Decide with the shared rule, then carry out the answer | `resolveDeliveryPolicy()`, `retryCountOf()`, `decideDelivery()` |
 | Crash | Leave the delivery unsettled: no ack, nack, delete or retry. The broker gives it out again | `isCrash()` of `@spinajs/exceptions` |
 | Dispose | Stop taking messages, reject what still waits to be sent, close the connection | |
+
+`parseQueueMessage(body, headers, brokerId?)` does the whole "Receive" row. Pass the raw body as text, the broker's headers, and the broker's own id property when it has one (AMQP's `messageId`). The body's `MessageId` wins, then `brokerId`, then the `x-spinajs-message-id` header.
 
 A failed ack must not count as a failed handler. The handler already ran, so log the error and let the broker redeliver.
 
@@ -89,10 +91,9 @@ import { Autoinject, Constructor, Injectable, PerInstanceCheck } from '@spinajs/
 import { Clock, TimerHandle } from '@spinajs/durable';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import {
-  IQueueMessage, QueueClient, QueueHeaders, QueueMessage, UnparseableMessageError,
-  decideDelivery, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders,
+  IQueueMessage, QueueClient, QueueHeaders, QueueMessage,
+  decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders,
 } from '@spinajs/queue';
-import { DateTime } from 'luxon';
 
 type Target = string | Constructor<QueueMessage>;
 type Handler = (message: IQueueMessage) => Promise<void>;
@@ -181,9 +182,9 @@ export class InProcessQueueClient extends QueueClient {
   protected async deliver(subscription: Subscription, delivery: Delivery): Promise<void> {
     let message: IQueueMessage;
     try {
-      message = this.parse(delivery);
-    } catch (cause) {
-      this.onFailure(subscription, delivery, unparseableMessage(), new UnparseableMessageError(cause));
+      message = parseQueueMessage(delivery.body, delivery.headers);
+    } catch (error) {
+      this.onFailure(subscription, delivery, unparseableMessage(), error);
       return;
     }
 
@@ -193,14 +194,6 @@ export class InProcessQueueClient extends QueueClient {
     } catch (error) {
       this.onFailure(subscription, delivery, message, error);
     }
-  }
-
-  protected parse(delivery: Delivery): IQueueMessage {
-    const message = JSON.parse(delivery.body) as IQueueMessage;
-    message.CreatedAt = DateTime.fromISO(String(message.CreatedAt));
-    message.MessageId = message.MessageId ?? delivery.headers[QueueHeaders.MessageId];
-    message.Headers = { ...message.Headers, ...readQueueHeaders(delivery.headers) };
-    return message;
   }
 
   protected onFailure(subscription: Subscription, delivery: Delivery, message: IQueueMessage, error: unknown): void {

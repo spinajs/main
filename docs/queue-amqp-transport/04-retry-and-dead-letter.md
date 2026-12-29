@@ -1,11 +1,11 @@
 # Retry and dead-letter
 
-Every delivery is acked manually. A handler that resolves acks the message. A failed delivery is decided by the [delivery decision](../queue/11-delivery-contract.md) of `@spinajs/queue` (`decideDelivery()`), which this transport executes: a retry goes through a broker-side TTL queue into the subscriber's own queue, a dead letter goes to a dead-letter queue, and a dropped event is acked. A message that is not valid JSON goes straight to the dead-letter queue.
+Every delivery is acked manually. A handler that resolves acks the message. A failed delivery is decided by the [delivery decision](../queue/11-delivery-contract.md) of `@spinajs/queue` (`decideDelivery()`), which this transport executes: a retry goes through a broker-side TTL queue into the subscriber's own queue, a dead letter goes to a dead-letter queue, and a dropped event is acked. A message whose body is not a JSON object goes straight to the dead-letter queue.
 
 ## How it works
 
 1. The consumer started by `startConsumer()` receives a delivery. A `null` delivery (consumer cancelled by the broker) is ignored.
-2. It parses the body with `JSON.parse()`. On failure, the body is decided as an `UnparseableMessageError` of a stand-in message with no name, so only the connection's `defaultQueueDeadLetterChannel` applies; see step 7.
+2. It reads the body and the standard headers with [`parseQueueMessage()`](../queue/04-transports.md#the-transport-contract) of `@spinajs/queue`; `CreatedAt` becomes a luxon `DateTime`. A body that is not a JSON object (`{not json`, `null`, `5`, `[]`) is decided as an `UnparseableMessageError` of a stand-in message with no name, so only the connection's `defaultQueueDeadLetterChannel` applies; see step 7.
 3. It calls the subscription callback. For `QueueService` subscriptions that runs the handler or `QueueJob.execute()` and rethrows job errors after recording the attempt.
 4. The callback resolves: the message is acked on the channel it was delivered on (`settleMessage()`), even when a reconnect has replaced `ConsumeChannel` meanwhile.
 5. The callback rejects: `handleFailedMessage()` runs.

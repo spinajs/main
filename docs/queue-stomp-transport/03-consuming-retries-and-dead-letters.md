@@ -20,8 +20,8 @@ Subscribing:
 
 Receiving one message:
 
-1. The body is parsed as JSON. A body that does not parse goes to `handleUnparseableMessage(message, desc, err)`: the decision is a dead letter to `defaultQueueDeadLetterChannel`, with an `x-error` that starts with `unparseable message body:` and the frame's `x-spinajs-message-id`.
-2. A string `CreatedAt` becomes a luxon `DateTime`.
+1. [`parseQueueMessage()`](../queue/04-transports.md#the-transport-contract) of `@spinajs/queue` reads the body and the standard headers of the frame; `CreatedAt` becomes a luxon `DateTime`.
+2. A body that is not a JSON object (`{not json`, `null`, `5`, `[]`) goes to `handleUnparseableMessage(message, desc, err)`: the decision is a dead letter to `defaultQueueDeadLetterChannel`, with an `x-error` that starts with `unparseable message body:` and the frame's `x-spinajs-message-id`.
 3. The handlers tracked for the channel run one after another, in the order they were added; when one rejects, the ones after it do not run for this delivery. When all of them resolve, the message is acked. An ack that throws because the socket is gone is logged as a warning; the broker redelivers the message after the reconnect.
 4. When one rejects, `handleFailedMessage(message, qMessage, desc, err)`:
    - a **crash** (an error with `crash: true`) is logged as an error and the frame is left unsettled: no ack, no nack (see [Crash](#crash) for what the broker does with it);
@@ -38,7 +38,7 @@ sequenceDiagram
   participant C as StompQueueClient
   participant QS as QueueService handler
   B->>C: MESSAGE /queue/invoices (x-retry-count: n)
-  C->>C: JSON.parse, CreatedAt -> DateTime
+  C->>C: parseQueueMessage()
   C->>QS: callback(message)
   alt handler resolves
     C->>B: ACK
