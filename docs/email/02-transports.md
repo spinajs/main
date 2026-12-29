@@ -222,7 +222,7 @@ export class OutboxEmailSender extends EmailSender {
 - **`service` is a class name.** A bundler or minifier that renames classes breaks the lookup. Keep class names in production builds.
 - **Every connection is built and resolved when `EmailService` is.** One broken entry fails the whole service, not only its own mails.
 - **`email.templateFs` is checked for every sender**, the black hole included. Register a filesystem under the shipped name `'email-templates'`, set the key to your template filesystem, or set it to `''` when no mail names its template by a plain string. With `''`, such a mail fails in the SMTP transport with `IOFail` (`No filesystem to load email template from...`); a `{ file, fs }` template still works.
-- **Resolve `fsService` before `EmailService`.** Nothing in this package does it, and until then no filesystem is registered: the lookup of `email.templateFs` fails the resolve. See [Boot service and provider lookup](../fs/08-boot-service-and-provider-lookup.md).
+- **Resolve `fsService` before `EmailService`.** Only the [CLI commands](09-cli-commands.md) of this package do it for you, and until then no filesystem is registered: the lookup of `email.templateFs` fails the resolve. See [Boot service and provider lookup](../fs/08-boot-service-and-provider-lookup.md).
 - **Each entry gets its own instance.** State on a sender (a connection pool, a counter) is per connection; share it through a static or another singleton.
 - **The sender sees the redirected copy** with the local `file` of every attachment set (with `email.attachments.check` on).
 
