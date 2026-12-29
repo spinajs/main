@@ -107,7 +107,6 @@ The options of an entry belong to the class it names in `service`. `fsNative`, `
 | `provider(name?)` | `getFs(name ?? fs.defaultProvider)` | throws `ResolveException`; throws `IOFail` when neither a name nor `fs.defaultProvider` is set |
 | `@FileSystem(name)` | the provider, read lazily on every property access | throws on property access |
 | `new URI('fs://name/path')` | `URI` with `Fs` (the provider) and `Path` (`path`, `''` for `fs://name`) | throws `ResolveException`; a malformed URI throws `InvalidArgument` |
-| `_fs(name)` | a function returning `getFs(name)` | throws when called |
 | `DI.resolve(FILE_PROVIDER, [name])` | the provider; `FILE_PROVIDER` is the typed token of `'__file_provider__'` | throws `ResolveException` |
 
 All of them return the provider itself, the instance `fsService` created. [Middlewares](07-middlewares.md) run inside its methods.

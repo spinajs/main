@@ -1,6 +1,6 @@
 import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _download } from '../fp.js';
+import { download } from '../helpers.js';
 import { fsService } from '../index.js';
 
 @Command({
@@ -15,12 +15,7 @@ export class FsDownloadCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    try {
-      const local = await _download(path, fsName);
-      this.Log.success({ path, fsName, local }, 'Downloaded ${path} ( fs: ${fsName} ) -> ${local}');
-    } catch (err) {
-      this.Log.error({ error: err, path, fsName }, 'Cannot download ${path} from ${fsName}');
-      process.exitCode = 1;
-    }
+    const local = await download(path, fsName);
+    this.Log.success({ path, fsName, local }, 'Downloaded ${path} ( fs: ${fsName} ) -> ${local}');
   }
 }

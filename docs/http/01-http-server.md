@@ -192,7 +192,7 @@ export default {
 
 ### Configuration schema and file providers
 
-The package registers the `http.configuration` JSON schema twice: at import (`registerConfigurationSchemaAtImport`) and from `HttpConfigBootstrapper`. `HttpsConfigBootstrapper` does the same for the schema of the top-level `https` key. The configuration validates the merged tree against it and fills its defaults. It checks `http.port`, `http.host`, `http.cookie.secret`, `http.trustProxy`, `http.cors`, `http.bodyLimits`, `http.bodyParsers` (`enabled` and `limit`), `http.static` (`enabled`, `order`), the `http.Static` entries, `http.etag`, `http.contractTesting`, `http.errors`, `http.routes`, `http.csrf`, `http.throttle`, `http.maintenance`, `http.concurrency`, `http.deadline` and `http.bot`.
+The package registers the `http.configuration` JSON schema (`HTTP_CONFIGURATION_SCHEMA`) and the schema of the top-level `https` key (`HTTPS_CONFIGURATION_SCHEMA`) at import. The configuration validates the merged tree against it and fills its defaults. It checks `http.port`, `http.host`, `http.cookie.secret`, `http.trustProxy`, `http.cors`, `http.bodyLimits`, `http.bodyParsers` (`enabled` and `limit`), `http.static` (`enabled`, `order`), the `http.Static` entries, `http.etag`, `http.contractTesting`, `http.errors`, `http.routes`, `http.csrf`, `http.throttle`, `http.maintenance`, `http.concurrency`, `http.deadline` and `http.bot`.
 
 The package configuration also adds three `fs.providers` entries and two `system.dirs` entries:
 
@@ -224,8 +224,6 @@ A listener that throws is logged at `warn` and does not break `start()` or `stop
 | --- | --- | --- | --- | --- |
 | `HttpServer` | Class `HttpServer`, `@Injectable()`, singleton; resolved by `Controllers` (`@Autoinject`) and by the app entry | `HttpServer` | none shipped | Subclass and `DI.register(MyServer).as(HttpServer)` before anything resolves `HttpServer`. Override `resolve()` (call `super.resolve()` first) to add Express settings; call `use()` to add a handler. |
 | `HttpBootstrapper` | `Bootstrapper` list, singleton | Attaches the last registered `DateTimeHydrator` to luxon `DateTime` | | See [Argument hydrators](06-argument-hydrators.md#datetimehydrator). |
-| `HttpConfigBootstrapper` | `Bootstrapper` list, singleton | Registers `HTTP_CONFIGURATION_SCHEMA` | | Register your own schema for your own keys; do not unregister this one. |
-| `HttpsConfigBootstrapper` | `Bootstrapper` list, singleton | Registers `HTTPS_CONFIGURATION_SCHEMA` | | Do not unregister it: without the schema a wrong `https` value is not refused. |
 
 ### `HttpServer`: custom implementation
 

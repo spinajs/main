@@ -142,7 +142,6 @@ export class ImageFileInfo extends DefaultFileInfo {
 
 - A mismatch throws `IOFail` naming the requested and detected type.
 - A type `file-type` cannot detect throws `IOFail` too. Plain text is one: `isOfType('notes.txt', 'txt')` fails.
-- `_isOfType()` and `_isOfMimetype()` return a function that runs the check later.
 
 ## Important behaviour
 

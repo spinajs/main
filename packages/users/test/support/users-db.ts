@@ -28,8 +28,6 @@ const USERS_HOST_KEYS = [
   'InternalLogger',
   'FsBootstrapper',
   'LogBotstrapper',
-  'AuthzConfigBootstrapper',
-  'RbacConfigBootstrapper',
   'RbacBootstrapper',
   'RbacUserModel',
   'ConfigurationSource',

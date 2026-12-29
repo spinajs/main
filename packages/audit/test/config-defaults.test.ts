@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import { createRequire } from 'node:module';
 
 import shipped from '../src/config/audit.js';
-import { AUDIT_CONFIGURATION_SCHEMA, AuditConfigBootstrapper, deferredConfig } from '../src/index.js';
+import { AUDIT_CONFIGURATION_SCHEMA, deferredConfig } from '../src/index.js';
 
 const expect = chai.expect;
 const require = createRequire(import.meta.url);
@@ -32,29 +32,15 @@ describe('audit shipped config', () => {
     expect(shipped.audit).to.deep.eq(filled({}));
   });
 
+  it('registers the schema at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUDIT_CONFIGURATION_SCHEMA);
+  });
+
   it('passes the schema unchanged', () => {
     expect(filled(shipped.audit)).to.deep.eq(shipped.audit);
   });
 
   it('is what a container without a Configuration reads', () => {
     expect(deferredConfig()).to.deep.eq({ ...shipped.audit.deferred, blockCeilingMs: 10 * shipped.audit.deferred.timeoutMs });
-  });
-});
-
-describe('AuditConfigBootstrapper', () => {
-  const SCHEMAS = '__configurationSchema__';
-  const schemas = (): object[] => DI.get(Array.ofType<object>(SCHEMAS)) ?? [];
-
-  it('registers the schema again after the import-time registration is gone', () => {
-    const saved = [...schemas()];
-    DI.uncache(SCHEMAS);
-    try {
-      expect(schemas()).to.not.include(AUDIT_CONFIGURATION_SCHEMA);
-      new AuditConfigBootstrapper().bootstrap();
-      expect(schemas()).to.include(AUDIT_CONFIGURATION_SCHEMA);
-    } finally {
-      DI.uncache(SCHEMAS);
-      for (const other of saved) DI.register(other).asValue(SCHEMAS);
-    }
   });
 });

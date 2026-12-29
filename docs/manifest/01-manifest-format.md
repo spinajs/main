@@ -106,7 +106,7 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | --- | --- |
 | `id`, `className` | `<package>:<className>` and the class name |
 | `registeredAs` | DI keys the class is bound to |
-| `lifetime` | `Lifetime`: `singleton`, `new-instance`, `per-child`, `per-instance` or `per-instance-check` |
+| `lifetime` | `Lifetime`: `singleton`, `new-instance`, `per-child` or `per-instance-check` |
 | `async`, `bootstrapper` | The class extends `AsyncService` or `Bootstrapper` |
 | `ctorInjects`, `ctorConcrete?` | Constructor keys by position, and which of them are concrete classes |
 | `propertyInjects` | `PropertyInject[]`: `property`, `token`, `optional`, `array`, and `lazy`, `concrete`, `check` or `tokenRef` when they apply |

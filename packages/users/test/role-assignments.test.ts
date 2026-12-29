@@ -1,30 +1,22 @@
-import { Bootstrapper, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
-import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService } from '@spinajs/queue';
 import { AuthzAdminFailure, DefaultAuthzAdmin, GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { AUTHZ_ASSIGNMENT_TABLE, subjectFromColumns, subjectKeyOf } from '@spinajs/authz-rbac';
 import { v4 as uuidv4 } from 'uuid';
-import { join, normalize, resolve } from 'path';
 
 import { User, globalRoleHoldersQuery, rootAuthzAdmin, userRef } from '../src/index.js';
 import { create, getUsersByRole } from '../src/actions.js';
-import { TestConfiguration } from './common.test.js';
 import { TEST_USER_UUID } from './migration/rbac.migration.js';
-import { globalAssignmentRoles, globalRolesOf, registerAuthzHost, rootAdmin } from './support/authz-host.js';
+import { globalAssignmentRoles, globalRolesOf, rootAdmin } from './support/authz-host.js';
+import { bootUsersDb, registerUsersTestHost } from './support/users-db.js';
 
 chai.use(chaiAsPromised);
-
-function dir(path: string) {
-  return resolve(normalize(join(process.cwd(), 'test', path)));
-}
 
 async function refusal(p: Promise<unknown>): Promise<InvalidArgument> {
   const err = await p.then(
@@ -67,21 +59,12 @@ async function insertAssignmentRow(row: { subject_type: string; subject_id: stri
 describe('roles as GLOBAL assignments (H13)', function () {
   this.timeout(30000);
 
-  before(() => {
-    DI.register(TestConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    registerAuthzHost();
-  });
+  before(registerUsersTestHost);
 
   beforeEach(async () => {
     sinon.stub(DefaultQueueService.prototype, 'emit').returns(Promise.resolve(undefined));
 
-    for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
-      await b.bootstrap();
-    }
-
-    await DI.resolve(Configuration, [null, null, [dir('./config')]]);
-    await migrateTestDatabase();
+    await bootUsersDb();
   });
 
   afterEach(() => {

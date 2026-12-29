@@ -5,7 +5,7 @@ You configure each IdP under `authn.oidc.providers.<name>`. Each provider become
 ## How it works
 
 1. Importing `@spinajs/authn-oidc` registers the `authn.oidc` configuration schema (`AUTHN_OIDC_CONFIGURATION_SCHEMA`) and the `OidcBootstrapper`.
-2. `OidcBootstrapper.bootstrap()` registers the schema again, resolves `Configuration` (which validates `authn.oidc` and fills its defaults), then calls `registerOidcStrategies(providerNamesOf(config))`.
+2. `OidcBootstrapper.bootstrap()` resolves `Configuration` (which validates `authn.oidc` and fills its defaults), then calls `registerOidcStrategies(providerNamesOf(config))`.
 3. `registerOidcStrategies()` registers one factory per provider name as an `AuthenticationStrategy`, named `oidc:<name>`. A name already registered in the container is left as it is.
 4. The core's `StrategyRegistry` reads `authn.strategies` and resolves the service `oidc:<name>`. The factory resolves `OidcProviders` and returns its strategy for that name.
 5. `OidcProviders.resolve()` reads the app env, the global `authn.linking` switches and `authn.oidc`, and calls `buildOidcOptions()`. It then builds one `OidcProvider` (one discovery cache, one JWKS cache) and one `OidcStrategy` per provider.

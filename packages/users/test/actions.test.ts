@@ -1,14 +1,10 @@
-import { Bootstrapper, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { User, UserActivated, UserChanged, deactivate, UserDeactivated, create, UserCreated, deleteUser, UserDeleted, ban, unban, updateUser, USER_COMMON_METADATA, UserBanned, UserUnbanned } from '../src/index.js';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { UserAlreadyExists, UserCreatedIncomplete } from '../src/exceptions.js';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { join, normalize, resolve } from 'path';
-import { TestConfiguration } from './common.test.js';
 import * as sinon from 'sinon';
 import { expect } from 'chai';
 
@@ -21,35 +17,22 @@ import { UserMetadataChange } from '../src/events/UserMetadataChange.js';
 import { DateTime } from 'luxon';
 import { expirePassword } from '../src/actions.js';
 import { UserPasswordExpired } from '../src/events/UserPasswordExpired.js';
-import { globalRolesOf, registerAuthzHost } from './support/authz-host.js';
+import { globalRolesOf } from './support/authz-host.js';
 import { TestPasswordService } from './support/password-service.js';
 import { ScriptedActionHook } from '@spinajs/authn-testing';
 import type { UserDraft, UsersCreateOutput } from '../src/index.js';
 import { withHook } from './hooks/support.js';
+import { bootUsersDb, registerUsersTestHost } from './support/users-db.js';
 
 chai.use(chaiAsPromised);
-
-function dir(path: string) {
-  return resolve(normalize(join(process.cwd(), 'test', path)));
-}
 
 describe('User model tests', function () {
   this.timeout(15000);
 
-  before(async () => {
-    DI.register(TestConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    registerAuthzHost();
-  });
+  before(registerUsersTestHost);
 
   beforeEach(async () => {
-    const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
-    for (const b of bootstrappers) {
-      await b.bootstrap();
-    }
-
-    await DI.resolve(Configuration, [null, null, [dir('./config')]]);
-    await migrateTestDatabase();
+    await bootUsersDb();
   });
 
   afterEach(async () => {

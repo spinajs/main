@@ -23,7 +23,7 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
     pepper: {
       ...secretRefSchema('HMAC-SHA256 pepper applied before argon2.', {
         // An empty pepper would add nothing while looking set.
-        secret: { type: ['string', 'null'], minLength: 1 },
+        secret: { type: ['string', 'null'], minLength: 1, default: null },
         version: { type: 'integer', minimum: 1, maximum: 999999999, default: 1, description: 'Stored in the hash prefix so the pepper can rotate.' },
         previous: {
           type: 'array',
@@ -41,7 +41,7 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
           },
         },
       }),
-      default: { secret: null, version: 1, previous: [] },
+      default: {},
     },
     legacyHashes: {
       type: 'array',

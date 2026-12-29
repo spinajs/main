@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { encodeCursor, keysetHash } from '../src/keyset.js';
-import { advisoryKeyPair, migrationLockAdvisoryMark } from '../src/migration-lock.js';
+import { advisoryKeyPair } from '../src/migration-lock.js';
 import { migrationChecksum } from '../src/migration-service.js';
 import { fingerprint } from '../src/explain/fingerprint.js';
 import { OrmMigration } from '../src/interfaces.js';
@@ -32,8 +32,7 @@ describe('stored hash vectors', () => {
     expect(encodeCursor([{ column: 'Id', order: 'asc' }], { Id: 'ünï' })).to.equal('eyJoIjoiQXVJZFBJUW9ObXRZTkwybCIsInYiOlsiw7xuw68iXX0');
   });
 
-  it('migration lock mark and advisory key pair derive from sha256 of the key', () => {
-    expect(migrationLockAdvisoryMark('spinajs_migration:db::tbl')).to.equal(':advisory:b089dc8e');
+  it('the advisory key pair derives from sha256 of the key', () => {
     expect(advisoryKeyPair('spinajs_migration:db::tbl')).to.eql([-1333142386, 821847408]);
   });
 

@@ -95,7 +95,6 @@
     "ts-mocha": "^10.0.0",
     "ts-node": "^10.9.1",
     "tsx": "^4.19.2",
-    "typedoc": "^0.28.13",
     "typescript": "^5.9.2",
     "typescript-7": "npm:typescript@^7.0.2",
     "typescript-eslint": "^8.71.2"

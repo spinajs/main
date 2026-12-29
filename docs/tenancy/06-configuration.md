@@ -4,7 +4,7 @@ Everything tenancy reads lives under `tenancy`. This package reads the root keys
 
 ## How it works
 
-1. Importing the package registers `TENANCY_CONFIGURATION_SCHEMA` (`$id` `spinajs/tenancy.configuration.schema.json`) with `registerConfigurationSchemaAtImport`, and `TenancyConfigBootstrapper` registers it again at boot.
+1. Importing the package registers `TENANCY_CONFIGURATION_SCHEMA` (`$id` `spinajs/tenancy.configuration.schema.json`) with `registerConfigurationSchemaAtImport`.
 2. When the configuration is not resolved yet, it applies the schema when it boots. When it is already resolved, the schema validates `tenancy` at once: a refused value is logged, and every later read of `tenancy` throws `InvalidConfiguration` until it validates.
 3. The schema holds the defaults, and the package's configuration file `tenancy` ships the same values. The configuration fills them into an unset key at boot, so the code reads every key but `tenancy.access` as set.
 4. `tenancy.registry` and `tenancy.access` are read once per container, when `TenancyServices` resolves. `tenancy.registryCacheMs` is read on every registry lookup. `tenancy.tenants` is parsed again whenever the configured array is replaced.
@@ -93,7 +93,6 @@ DI.register(TenancyAppConfiguration).as(Configuration);
 - A `tenancy.registry` or `tenancy.access` that names no registered class throws `InvalidOption` on the first `tenantRegistry()`, `tenantAccess()`, `admitTenant()` or `forEachTenant()` call in a container.
 - A tenant entry or a `tenancy.config.overridable` path the schema refuses fails the boot with `InvalidConfiguration`; `ConfigTenantRegistry` and the configuration overrides read the checked values as they are.
 - `Configuration.get('tenancy.registry')` answers `'ConfigTenantRegistry'` when unset: the schema default is merged into the configuration.
-- `DI.clearCache()` drops the schema registration made at import; `TenancyConfigBootstrapper` registers the schema again at the next boot, so its defaults still apply.
 
 ## Best practices
 

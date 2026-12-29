@@ -113,6 +113,7 @@ sequenceDiagram
 - **Answers that read `env` must not be cached.** The engine itself refuses to cache a decision that read the time or the IP. Your value cannot see that: leave such permissions out of a cached result.
 - **Some reloads bump no tag.** An expiring grant, the ABAC policy store check and the RBAC role check reload a model without a change on the bus. A value built before them keeps the old answer until its `ttl` ends; keep the `ttl` short ([What a missed change costs](../README.md#what-a-missed-change-costs)).
 - **Every domain in the lineage, plus `undefined`.** Tagging only the domain the check ran in misses changes made in `root` and changes without a domain.
+- **An application in a child container needs its own cache.** `cache()` reads the root container, but the bus bumps the tags in the container that built it. Pass that container, `cache('default', container)`, or a revoked right leaves the value in place until its `ttl`.
 - **Only `TagBusChangeBus` bumps these tags.** With `InProcessChangeBus` or `QueueChangeBus` the decision tags never move and the value lives until its `ttl`.
 
 ## See also

@@ -106,7 +106,7 @@ Your models need tables, and tables change between releases. Write each change a
 
 1. `Orm.resolve()` discovers migrations from `system.dirs.migrations` (by default `src/migrations`, `lib/migrations`, `dist/migrations`, `build/migrations` and `migrations`), the app manifest, and every imported `@Migration()` class.
 2. The class name is the migration's identity and its order: `<Name>_yyyy_MM_dd_HH_mm_ss`. A row per migration is kept in the `spinajs_migration` tracking table of its connection.
-3. `migrate-up` boots in tool mode, takes a lock per connection so parallel deploys are safe, applies pending migrations in timestamp order across connections, re-reads the models whose tables changed, then runs the `data()` of the migrations it applied.
+3. `migrate-up` boots in tool mode, takes a lock per connection so parallel deploys are safe ([two exceptions](../31-running-migrations.md#session-locks-postgres-mysql-and-mssql) on postgres, mysql and mssql), applies pending migrations in timestamp order across connections, re-reads the models whose tables changed, then runs the `data()` of the migrations it applied.
 4. The application's own `DI.resolve(Orm)` applies nothing. Its boot check reads the tracking tables and fails with `PendingMigrationsException` while a migration is pending or failed (`db.MigrationCheck: 'fail'`, the default).
 
 ```mermaid

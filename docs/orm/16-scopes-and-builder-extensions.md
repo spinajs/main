@@ -27,7 +27,7 @@ The model statics declare `T['_queryScopes']` in their return types, so scope me
 The way `@spinajs/orm-http` (`.filter()`), `@spinajs/intl-orm` (`.translate()`) and `@spinajs/authz-orm` (`.accessible()`, `.within()`) add methods:
 
 1. Declare the method with module augmentation of `ISelectQueryBuilder<T>` (and `IUpdateQueryBuilder<T>` / `IDeleteQueryBuilder<T>` when it applies to writes).
-2. Write a subclass of the base for the builder you extend, `SelectQueryExtension`, `UpdateQueryExtension`, `DeleteQueryExtension` or `InsertQueryExtension`, with a `name` and the `methods`, and register it with `@Injectable(<that base>)`. A method for several builders is several classes sharing one `methods` object. `defineQueryExtension({ name, target, methods, onClone, onMerge })` builds such a class from a plain object (a `QueryExtensionDefinition`) and picks the base from `target`; another `target` throws `InvalidArgument`. Register it with `DI.register(MyExtension).as(SelectQueryExtension)` (or the matching base).
+2. Write a subclass of the base for the builder you extend, `SelectQueryExtension`, `UpdateQueryExtension`, `DeleteQueryExtension` or `InsertQueryExtension`, with a `name` and the `methods`, and register it with `@Injectable(<that base>)`. A method for several builders is several classes sharing one `methods` object.
 3. `Orm.resolve()` installs every registered extension once, before it opens a connection. Every builder of that class then has the methods: model queries, relation queries, `driver.select()` and clones. A class that extends `QueryExtension` directly throws `InvalidArgument`.
 4. A method runs with `this` set to the builder. `this.state()` returns a `BuilderState`: `model`, `relations`, `container`, `owner` (the relation the builder belongs to), `connection` and `execution`, which says how the builder reaches the database (see the table below). `populatedFrom(query)` returns the select whose `populate()` created the query.
 5. Keep what a method declares on the builder in the builder's context (`this.Context.myMember = value`, see [Builder context](30-query-middlewares.md#builder-context)): the ORM copies it to every clone. `onClone(source, clone)` still runs whenever a select builder is cloned, for state that cannot live there.
@@ -132,17 +132,16 @@ declare module '@spinajs/orm' {
   }
 }
 
-export const Traced = defineQueryExtension({
-  name: 'app.traced',
-  target: 'select',
-  methods: {
+@Injectable(SelectQueryExtension)
+export class Traced extends SelectQueryExtension {
+  public readonly name = 'app.traced';
+  public readonly methods: QueryExtension['methods'] = {
     traced(this: QueryBuilder, label: string) {
       this.Context.trace = { label };
       return this;
     },
-  },
-});
-DI.register(Traced).as(SelectQueryExtension);
+  };
+}
 ```
 
 ## Examples

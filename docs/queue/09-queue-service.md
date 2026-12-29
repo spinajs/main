@@ -27,7 +27,7 @@
 | `Retention` | `DefaultQueueService`, protected | The `JobRetentionService`, or `undefined` |
 | `Log` | `DefaultQueueService`, protected, `@Logger('queue')` | Queue logger |
 | `Outbox`, `Relay` | `DefaultQueueService`, protected | The [`OutboxWriter`](14-outbox-table-and-classes.md#outboxwriter), and the [`OutboxRelay`](14-outbox-table-and-classes.md#outboxrelay) or `undefined` |
-| `connectionsFor(message)` | `DefaultQueueService`, protected | The routed `[name, QueueClient]` pairs; throws `ConnectionNotFound` for an unknown name |
+| `connectionsFor(message \| MessageClass)` | `DefaultQueueService`, protected | The routed `[name, QueueClient]` pairs; throws `ConnectionNotFound` for an unknown name |
 | `beforeAck(message, subscriptionId)` | `DefaultQueueService`, protected | Runs after a delivery was handled, just before the transport acknowledges it. An error here makes the transport treat the delivery as failed |
 | `dispose()` | `DefaultQueueService` | Stop the relay, dispose retention and connections |
 
@@ -140,7 +140,7 @@ export async function useRecordingQueue() {
 
 ## Important behaviour
 
-- **Every sender goes through `QueueService`.** The static `emit()`, `ev()` and `_ev()` all resolve it, so a replacement also sees messages emitted by other packages (`@spinajs/email`, `@spinajs/users`, `@spinajs/scheduler`).
+- **Every sender goes through `QueueService`.** The static `emit()` and `ev()` both resolve it, so a replacement also sees messages emitted by other packages (`@spinajs/email`, `@spinajs/users`, `@spinajs/scheduler`).
 - **Building the service needs the `Configuration` resolved**, because `@AutoinjectService` reads it synchronously. Resolve `Configuration` first, as the framework bootstrap does.
 - **`dispose()` does not wait for running handlers.** Whether a transport does is up to it: SQS waits, STOMP and AMQP do not, and an unfinished delivery comes back later.
 - **`dispose()` waits for the connections.** It disposes them in parallel, logs each failure, and clears the `Map` once all have settled.

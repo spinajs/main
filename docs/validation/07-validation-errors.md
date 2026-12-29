@@ -59,7 +59,6 @@ With `validation.messages: false` (the default) Ajv builds no `message`. `Valida
 | `getSummary()` | `string` | `field: message` pairs joined with `; `. |
 | `getFieldErrors(field)` | `IValidationErrorDetail[]` | Details whose `field` equals `field` or starts with `field + '/'`. |
 | `getFieldRequirements(field)` | schema node or `null` | Walks `schema.properties` along `field` (`'user/email'` or `'/user/email'`). `null` as well for a class with `@Schema('<id>')`: `schema` then holds the id. |
-| `getExpectedSchema()` | `any` | Same as `schema`. |
 | `toString()` | `string` | Multi-line report: message, each field, rule, message and params, and `Expected schema: <$id>` (or `inline schema`). |
 
 ### Types
