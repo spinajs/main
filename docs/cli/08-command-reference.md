@@ -99,7 +99,7 @@ spinajs manifest:diff <base> <head> [--format <format>] [--fail-on <level>] [-o,
 | `<base>`, `<head>` | required | Two manifest files, the earlier and the later |
 | `--format <format>` | `markdown` | `markdown` or `json` |
 | `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change or the head lost its policy IR. `widening`: that, access that widened or could not be compared, and a removed or loosened personal-data declaration |
-| `-o, --out <path>` | stdout | Write the report to this file. Stdout also carries the framework log, so use `--out` whenever a tool reads the report |
+| `-o, --out <path>` | stdout | Write the report to this file; missing folders are created. Stdout also carries the framework log, so use `--out` whenever a tool reads the report |
 
 Details, classification and the CI workflow: [Manifest diff and CI](../manifest/diff-and-ci.md).
 
