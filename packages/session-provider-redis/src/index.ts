@@ -13,7 +13,6 @@ import { sameInstant } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
-export * from './bootstrap.js';
 export * from './schemas/session-redis.configuration.js';
 
 /** The JSON value of `session:<SessionId>`. */

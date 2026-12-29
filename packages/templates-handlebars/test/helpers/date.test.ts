@@ -109,6 +109,26 @@ describe('Date Helpers', () => {
     });
   });
 
+  it('should take a unit in singular and plural, and a day for an unknown one', () => {
+    for (const unit of ['year', 'month', 'week', 'day', 'hour', 'minute', 'second']) {
+      const plural = `${unit}s`;
+      expect(dateHelpers.dateAdd(testDate, 2, plural)).to.equal(dateHelpers.dateAdd(testDate, 2, unit));
+      expect(dateHelpers.dateDiff(testDate, testDate2, plural)).to.equal(dateHelpers.dateDiff(testDate, testDate2, unit));
+      expect(dateHelpers.dateStartOf(testDate, plural)).to.equal(dateHelpers.dateStartOf(testDate, unit));
+      expect(dateHelpers.dateEndOf(testDate, plural)).to.equal(dateHelpers.dateEndOf(testDate, unit));
+    }
+    expect(dateHelpers.dateAdd(testDate, 2, 'fortnight')).to.equal(dateHelpers.dateAdd(testDate, 2, 'day'));
+  });
+
+  it('should print nothing for an invalid Date and an unparsable string as it is', () => {
+    const invalid = new Date('nonsense');
+    expect(dateHelpers.formatDate(invalid, 'yyyy')).to.equal('');
+    expect(dateHelpers.dateISO(invalid)).to.equal('');
+    expect(dateHelpers.timestamp(invalid)).to.equal(0);
+    expect(dateHelpers.formatDate('nonsense', 'yyyy')).to.equal('nonsense');
+    expect(dateHelpers.dateISO('nonsense')).to.equal('nonsense');
+  });
+
   describe('Conversions', () => {
     it('should convert to ISO', () => {
       const result = dateHelpers.dateISO(new Date(testDate));

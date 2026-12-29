@@ -36,8 +36,7 @@ Without `--no-config` the whole suite runs.
 - **`srcPath` of `doUpload` is a local file.** Hash it with `super.doHash`; `this.hash` reads a key of the bucket.
 - **`doHash` trusts the `hash` metadata.** Code that stores content writes the SHA-256 of the stored bytes, or leaves
   `hash` out as `doWriteStream` does.
-- **A field added to the `Metadata` of `doUpload` goes into `FILE_INFO_FIELDS` too**, or `doMetadata` returns it
-  lower-case and as a string. S3 allows 2 KB of user metadata in total.
+- **S3 allows 2 KB of user metadata in total**: think of it before you add a field to `FILE_INFO_FIELDS`.
 - **`setMetadata` repeats every content header**: `MetadataDirective: 'REPLACE'` drops the ones not given.
 - **`getMetadata` and `setMetadata` are public actions of this class**: keep them in `runAction`, or they skip the
   middlewares and `authz-fs`.

@@ -2,12 +2,11 @@
 
 Every provider exposes the same API, defined by the abstract `fs` class. Paths are relative to the provider's root, so code that writes `invoices/42.pdf` works the same on local disk, S3 or FTP.
 
-You reach the API in four ways:
+You reach the API in three ways:
 
 - [methods on a provider](#instance-api): the full API, use it by default;
 - [static methods on `fs`](#static-api-on-fs) that take `URI`s: for paths stored as `fs://name/path`;
-- [helper functions](#helper-functions) that take a provider name: for a single call on a provider named in a variable;
-- [`_`-prefixed wrappers](#functional-wrappers): steps for `_chain()` and `_pipe()` of `@spinajs/util`.
+- [helper functions](#helper-functions) that take a provider name: for a single call on a provider named in a variable.
 
 ## How it works
 
@@ -46,7 +45,6 @@ You reach the API in four ways:
 | `tmpname(ext?)` | `string` | A UUID, with `ext` appended (`ext` includes the dot: `.pdf`). |
 | `tmppath(ext?)` | `string` | `tmpname(ext)` inside the provider's root. |
 | `signedUrl(path, { until?, disposition? })` | `Promise<string>` | Time-limited public URL. Throws `MethodNotImplemented` on a provider without signed URLs, such as `fsNative`; a wrapper such as `fsTemp` asks its backend. |
-| `getSignedUrl(path, until?)` | `Promise<string>` | Alias of `signedUrl(path, { until })`. |
 | `hasEntries(path)` | `Promise<boolean>` | Something lives under `path`: a non-empty directory, or on a key store such as S3 any key with that prefix. |
 | `BasePath` | `string \| undefined` | The root that absolute paths are made relative to. `undefined` when the provider has none. |
 | `ReadOnly` / `ScopedPaths` | `boolean` | What the provider allows: see [Capabilities](13-wrapping-providers.md#capabilities-readonly-and-scopedpaths). |
@@ -92,7 +90,7 @@ await once(out, 'close'); // from node:events; rejects on 'error'
 
 ## Static API on `fs`
 
-Static methods take `URI` objects and call the instance method on `uri.Fs` with `uri.Path`. They exist for every instance method except `metadata`, `hasEntries`, `tmpname`, `signedUrl` and `getSignedUrl`.
+Static methods take `URI` objects and call the instance method on `uri.Fs` with `uri.Path`. They exist for every instance method except `metadata`, `hasEntries`, `tmpname` and `signedUrl`.
 
 | Method | Note |
 | --- | --- |
@@ -130,48 +128,6 @@ Each helper resolves a provider with `provider(fileSystem)` and calls the instan
 | `fileInfo(path)` | `FileInfoService.getInfo()` on an absolute local path |
 | `isOfType(path, extension)` / `isOfMimetype(path, mime)` | Detects the type from the content of a local file; throws `IOFail` on a mismatch or an unknown type. See [File metadata](10-file-metadata.md#file-type-checks). |
 | `readFile(path, options?)` | node `readFile` on a local path, as a promise |
-
-### Functional wrappers
-
-Every helper except `provider()` has a `_`-prefixed twin with the same arguments. Use them to compose file steps with the [async combinators](../util/04-async-combinators.md) of `@spinajs/util`; elsewhere call the helper or the provider.
-
-Five return a **function**, a step you pass to `_chain()` as it is:
-
-| Wrapper | Returns |
-| --- | --- |
-| `_fs(fileSystem)` | `() => fs \| undefined` |
-| `_exists(path, fileSystem?)` | `() => Promise<boolean>` |
-| `_isOfType(path, extension)` | `() => Promise<void>` |
-| `_isOfMimetype(path, mimetype)` | `() => Promise<void>` |
-| `_readFile(path, options?)` | `() => Promise<Buffer>` |
-
-The others start the work at once and return the helper's promise, so inside a chain wrap the call in a function:
-
-| Wrapper | Work |
-| --- | --- |
-| `_read`, `_write`, `_append` | Content of a file on a provider. |
-| `_copy`, `_move`, `_rename`, `_rm`, `_mkdir` | Files and directories on a provider; `_copy` and `_move` take a source and a destination provider. |
-| `_list`, `_stat`, `_dirExists`, `_isDir` | What is under a path. |
-| `_upload`, `_download` | Between the local disk and a provider. |
-| `_zip`, `_unzip` | Archives; the source provider defaults to `fs-temp`. |
-| `_hash` | Digest of a file on a provider. |
-| `_fileHash`, `_fileInfo` | Digest and metadata of an absolute **local** path; no provider involved. |
-
-`@spinajs/util` exports a different `_zip` (it calls functions in parallel): alias one of them when a module needs both.
-
-```ts sample
-import { _append, _isOfMimetype, _list, _move } from '@spinajs/fs';
-import { _chain } from '@spinajs/util';
-
-export async function acceptScan(localPath: string, name: string): Promise<string[]> {
-  return _chain<string[]>(
-    _isOfMimetype(localPath, 'application/pdf'),
-    () => _move(`incoming/${name}`, `accepted/${name}`, 'scans'),
-    () => _append('accepted/log.txt', `${name}\n`, 'utf-8', 'scans'),
-    () => _list('accepted', 'scans'),
-  );
-}
-```
 
 ## Zip and unzip
 

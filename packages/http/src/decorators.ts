@@ -4,8 +4,9 @@ import { RouteType, IRouteParameter, ParameterType, IControllerDescriptor, Mount
 import { ArgHydrator } from './route-args/ArgHydrator.js';
 import { ROUTE_ARG_SCHEMA } from './schemas/RouteArgsSchemas.js';
 import type { Options as CsvParseOptions } from 'csv-parse';
-import { filePathOfUrl, toArray } from '@spinajs/util';
+import { captureSourceFile, toArray } from '@spinajs/util';
 
+import type { ICsvOptions } from './route-args/FromForm.js';
 import { RequestTypeRouteArgs } from './route-args/RequestFields.js';
 import { ExpectedResponseUnacceptable, InvalidArgument } from '@spinajs/exceptions';
 import type { ErrorClass, OnErrorHandler, OnErrorOptions } from './errors/on-error.js';
@@ -41,7 +42,7 @@ function Controller(callback: (controller: IControllerDescriptor, target: any, p
       // otherwise keeps the ancestor's value, so stamp the class's own file
       // here - this is also the only frame from which the V8 stack still points
       // at the controller source rather than at the collapse machinery.
-      metadata.SourceFile = captureControllerSourceFile();
+      metadata.SourceFile = captureSourceFile(['decorators.ts', 'decorators.js', 'descriptor-inheritance']);
       detachInheritedRoutes(metadata);
     }
 
@@ -96,51 +97,6 @@ function createDefaultControllerDescriptor(): IControllerDescriptor {
     // the controller was added through DI rather than the file scan.
     SourceFile: undefined,
   };
-}
-
-/**
- * Walk the current V8 stack and return the absolute path of the first frame
- * that is NOT inside this decorators module or a common transpiler helper.
- * That frame is the user's controller source file. Works equally for CJS
- * (path frames like `at ... (C:\\foo\\bar.js:12:3)`) and ESM (URL frames like
- * `at ... (file:///C:/foo/bar.js:12:3)`).
- */
-export function captureControllerSourceFile(): string | undefined {
-  const stack = new Error().stack;
-  if (!stack) return undefined;
-
-  const lines = stack.split('\n');
-  const skipMarkers = [
-    'decorators.ts',
-    'decorators.js',
-    // The descriptor collapse machinery in @spinajs/di sits between this module
-    // and the controller source whenever it calls back into us, so its frames
-    // must never be mistaken for the controller's file.
-    'descriptor-inheritance',
-    'tslib',
-    'reflect-metadata',
-    '__decorate',
-    '__esDecorate',
-    'node:internal',
-  ];
-
-  for (const line of lines) {
-    if (skipMarkers.some(m => line.includes(m))) continue;
-    // Match `(path:line:col)` or bare `path:line:col` at the end of the frame.
-    const m = line.match(/\(([^()]+):\d+:\d+\)\s*$/) || line.match(/at\s+([^\s()]+):\d+:\d+\s*$/);
-    if (!m) continue;
-
-    let file = m[1];
-    if (file.startsWith('file://')) {
-      try {
-        file = filePathOfUrl(file);
-      } catch {
-        // fall through with the raw match
-      }
-    }
-    return file;
-  }
-  return undefined;
 }
 
 export function Route(callback: (controller: IControllerDescriptor, route: IRoute, target: any, propertyKey?: string | symbol, indexOrDescriptor?: number | PropertyDescriptor) => void) {
@@ -662,18 +618,18 @@ export function FromXml(options?: any) {
 /**
  * Data taken from csv file that is uploaded. Actions receives parsed data
  *
- * @param cvsParseOptions - csv parser options
+ * @param options - csv parser options, the schema of one row and whether to delete the file afterwards
  */
-export function CsvFile(cvsParseOptions?: CsvParseOptions) {
-  return Route(Parameter(ParameterType.FromCSV, null, cvsParseOptions));
+export function CsvFile(options?: CsvParseOptions & Pick<ICsvOptions, 'Schema' | 'DeleteFile'>) {
+  return Route(Parameter(ParameterType.FromCSV, null, options));
 }
 
 /**
  * Data taken from json file that is uploaded. Actions receives parsed data
  *
- * @param options - upload options
+ * @param options - upload options; `fs` is left out, because the file must stay local to be read
  */
-export function JsonFile(options?: IUploadOptions) {
+export function JsonFile(options?: Omit<IUploadOptions, 'fs'> & { DeleteFile?: boolean }) {
   return Route(Parameter(ParameterType.FromJSONFile, null, options));
 }
 

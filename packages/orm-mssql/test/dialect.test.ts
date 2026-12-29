@@ -90,7 +90,7 @@ describe('mssql dialect', function () {
         })
         .toDB();
 
-    expect(compile).to.throw(MethodNotImplemented, 'table clone is not supported on mssql');
+    expect(compile).to.throw(MethodNotImplemented, 'orm-driver-mssql has no table clone');
   });
 
   it('writes datetimes as DATETIMEOFFSET(3), defaulting to SYSDATETIMEOFFSET()', () => {
@@ -371,7 +371,7 @@ describe('mssql statements', function () {
   });
 
   it('writes a limited delete as DELETE TOP (n)', () => {
-    expect(sql(driver.del().from('users').take(5)).expression).to.contain('DELETE TOP (5) FROM');
+    expect(sql(driver.del().from('users').where(true).take(5)).expression).to.contain('DELETE TOP (5) FROM');
   });
 
   it('sorts by every column and pages without an explicit sort', () => {

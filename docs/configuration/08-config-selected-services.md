@@ -9,7 +9,7 @@ Register several implementations of one abstract service, then let a config valu
 | One implementation, picked by name, with a default | `@AutoinjectNamedService(path, Type, { default, is, optional })` | `'StripeGateway'` | the instance |
 | An ordered list of implementations, keyed | `@AutoinjectNamedServices(path, Type, { lineage: true, keyBy })` | `[{ name: 'sms', service: 'SmsChannel' }, ...]` | `Map<key, instance>` |
 | Implementations built with per-entry options (connections) | `@AutoinjectService(path, Type)` | `'Name'`, `{ service: 'Name', ...options }` or a list of those | the instance, or `Map<ServiceName, instance>` for a list |
-| The same, from a function | `resolveNamedService()`, `resolveNamedServices()`, `service()`, `_service()` | as above | a promise of the above |
+| The same, from a function | `resolveNamedService()`, `resolveNamedServices()` | as above | a promise of the above |
 
 An implementation's **name** is its class name, or the function name of a factory registered with `DI.register(factory).as(Type)`.
 
@@ -29,6 +29,21 @@ An implementation's **name** is its class name, or the function name of a factor
 6. `container.resolveNamed(Type, name)` resolves the registration nearest to the container; its lifetime applies.
 7. `options.is(instance)`, when given, must return `true`, or `InvalidOption('<path> "<name>" is not an <Type>')` is thrown.
 
+```mermaid
+sequenceDiagram
+  participant DI
+  participant R as resolveNamedService
+  participant C as Configuration
+  participant Reg as Registry (lineage)
+  DI->>R: build Checkout: property Gateway
+  R->>C: get('payments.gateway')
+  C-->>R: 'StripeGateway' (or unset: options.default)
+  R->>Reg: getRegisteredNames(PaymentGateway)
+  R->>Reg: resolveNamed(PaymentGateway, 'StripeGateway')
+  Reg-->>R: instance (nearest container first)
+  R-->>DI: inject Checkout.Gateway
+```
+
 ### `@AutoinjectNamedServices` and `resolveNamedServices`
 
 1. The decorator resolves `resolveNamedServices(container, path, Type, options)` when the instance is built; the class's resolve returns a promise.
@@ -44,25 +59,6 @@ An implementation's **name** is its class name, or the function name of a factor
 2. The value becomes service requests: a string `'Name'` is `{ service: 'Name' }`; an object is `{ service: obj.service, options: obj }`; a list maps each object the same way. An empty value throws `InvalidOperation` naming `path`; with `{ optional: true }` it logs a warning and leaves the property `undefined`.
 3. DI takes the types registered for `Type` in the nearest container that has any, finds each by class name (`ServiceNotFound` when missing) and resolves it with `options` as the first constructor argument. When the class or a base of it has an `@OptionsSchema`, `options` is a checked copy of the entry with defaults and coercion applied; see [Options schemas](06-schema-validation.md#options-schemas).
 4. A list is injected as a `Map` keyed by each instance's `ServiceName`, or its class name when `ServiceName` is empty.
-
-### `service()` and `_service()`
-
-`service(path, Type, options?)` reads the service name at `path` (`'Name'` or `{ service: 'Name' }`) from the root configuration, finds the registered type of that class name in the root container and resolves it. Resolution errors are wrapped in `ResolveException('Cannot resolve service from <path>: ...')`. `_service()` returns `() => service(...)`.
-
-```mermaid
-sequenceDiagram
-  participant DI
-  participant R as resolveNamedService
-  participant C as Configuration
-  participant Reg as Registry (lineage)
-  DI->>R: build Checkout: property Gateway
-  R->>C: get('payments.gateway')
-  C-->>R: 'StripeGateway' (or unset: options.default)
-  R->>Reg: getRegisteredNames(PaymentGateway)
-  R->>Reg: resolveNamed(PaymentGateway, 'StripeGateway')
-  Reg-->>R: instance (nearest container first)
-  R-->>DI: inject Checkout.Gateway
-```
 
 ## Decorators
 
@@ -316,7 +312,6 @@ A factory is called on every resolve and its result is not cached.
 - Names match `name` exactly and are case-sensitive. A minifier that renames classes breaks config names; register named factories in bundled builds.
 - `@AutoinjectNamedServices` passes nothing from the entry to the instance; the instance reads its own settings (with `@Config`). `@AutoinjectService` passes the whole entry, `service` key included; a class with an `@OptionsSchema` gets a checked copy of it.
 - `@AutoinjectNamedServices` checks `instance[keyBy] === entry[keyBy]`. A typo in config fails at resolve with both names in the message.
-- `service()` accepts `'Name'` or `{ service: 'Name' }` at `path`. It looks in the root container only.
 - An unknown name fails when the owning class is resolved, not at boot. Resolve such classes in a `Bootstrapper` or at startup to fail early.
 
 ## Best practices

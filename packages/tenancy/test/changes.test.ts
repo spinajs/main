@@ -84,6 +84,23 @@ describe('TenantChangeBus', () => {
     expect(seen).to.deep.eq(['acme', undefined]);
   });
 
+  it('InProcessTenantChangeBus logs an async listener that fails', async () => {
+    const warnings: unknown[] = [];
+    class WarnedBus extends InProcessTenantChangeBus {
+      protected override warn(error: unknown, message: string): void {
+        warnings.push([(error as Error).message, message]);
+      }
+    }
+    const bus = new WarnedBus();
+    const sendMail = (): unknown => Promise.reject(new Error('mail server down'));
+    bus.subscribe(sendMail);
+
+    await bus.publish({ tenant: 'acme' });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(warnings).to.deep.eq([['mail server down', 'A tenant change listener failed']]);
+  });
+
   it('tenantChanged(id) makes the registry cache read that tenant again, tenantChanged() every tenant', async () => {
     app = await tenancyApp(TENANCY, withRegistry);
     await lookups();

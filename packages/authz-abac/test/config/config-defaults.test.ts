@@ -4,12 +4,13 @@ import 'mocha';
 import { bootConfiguration } from '@spinajs/authz-testing';
 import type { IContainer } from '@spinajs/di';
 
-import shipped from '../../src/config/abac.js';
 import { AUTHZ_ABAC_CONFIGURATION_SCHEMA } from '../../src/index.js';
+
+const shipped = { authz: { abac: { stores: ['ConfigPolicyStore'], policies: [], cache: { policiesCheckSeconds: 60 } } } };
 
 const expect = chai.expect;
 
-describe('authz-abac shipped config', () => {
+describe('authz-abac configuration defaults', () => {
   const children: IContainer[] = [];
 
   afterEach(async () => {
@@ -22,11 +23,11 @@ describe('authz-abac shipped config', () => {
     return booted.configuration.get('authz.abac');
   }
 
-  it('ships the authz.abac defaults of the schema', async () => {
+  it('come from the schema', async () => {
     expect(shipped.authz.abac).to.deep.equal(await abacAfterBoot({}));
   });
 
-  it('passes the schema unchanged', async () => {
+  it('pass the schema unchanged', async () => {
     expect(await abacAfterBoot({ authz: structuredClone(shipped.authz) })).to.deep.equal(shipped.authz.abac);
   });
 });

@@ -115,16 +115,21 @@ DI.register(GatewayLokiTarget).as('GraphanaLogTarget');
 
 ### Retry policy: custom implementation
 
-Replace `RetryPipeline` to change retry counts, delays or the total time one flush may take. Reuse `isRetryableLokiError` and `retryAfterMs` so your policy agrees with `send()`: after the retries, `send()` still calls `isRetryableLokiError` to choose between requeue and drop.
+Replace `RetryPipeline` to change retry counts, delays or the total time one flush may take. Reuse `isRetryableHttpStatus` and `retryAfterMs` of `@spinajs/util` so your policy agrees with `send()`: after the retries, `send()` still calls `isRetryableHttpStatus` to choose between requeue and drop.
 
 This policy caps `Retry-After` at 30 s, retries up to 8 times and bounds a whole flush to 60 s. The outer timeout rejects with `TimeoutRejectedException`, which has no HTTP response, so `send()` requeues the batch.
 
 ```ts sample
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipelineBuilder, TimeSpan } from '@spinajs/util';
-import { GraphanaLokiLogTarget, isRetryableLokiError, retryAfterMs } from '@spinajs/log-source-graphana-loki';
+import { BackoffType, ResiliencePipelineBuilder, TimeSpan, isRetryableHttpStatus, retryAfterMs } from '@spinajs/util';
+import { GraphanaLokiLogTarget } from '@spinajs/log-source-graphana-loki';
 
 const MAX_RETRY_AFTER_MS = 30_000;
+
+// `undefined` for a failure without an HTTP response
+function responseOf(error: unknown) {
+  return (error as { response?: { status: number; headers: Record<string, unknown> } }).response;
+}
 
 @PerInstanceCheck()
 @Injectable('PatientLokiTarget')
@@ -140,9 +145,9 @@ export class PatientLokiTarget extends GraphanaLokiLogTarget {
         MaxDelay: TimeSpan.fromSeconds(10),
         BackoffType: BackoffType.Exponential,
         UseJitter: true,
-        ShouldHandle: (outcome) => outcome.Error !== undefined && isRetryableLokiError(outcome.Error),
+        ShouldHandle: ({ Error: error }) => error !== undefined && isRetryableHttpStatus(responseOf(error)?.status),
         DelayGenerator: ({ Outcome }) => {
-          const ms = retryAfterMs(Outcome.Error);
+          const ms = retryAfterMs(responseOf(Outcome.Error)?.headers['retry-after']);
           return ms === undefined ? undefined : TimeSpan.fromMilliseconds(Math.min(ms, MAX_RETRY_AFTER_MS));
         },
       })
@@ -218,7 +223,7 @@ export class HostScopedLokiTarget extends GraphanaLokiLogTarget {
 
 - Register a subclass under its own type name first; switch `GraphanaLogTarget` over only when every config must change at once.
 - Build on `super.send()` and `super.resolve()` instead of copying their code; the retry, requeue and drop-hook rules stay in one place.
-- Keep the `ShouldHandle` of a custom pipeline aligned with `isRetryableLokiError`. A status you retry but `isRetryableLokiError` rejects is dropped after the retries, not requeued.
+- Keep the `ShouldHandle` of a custom pipeline aligned with `isRetryableHttpStatus`. A status you retry but `isRetryableHttpStatus` rejects is dropped after the retries, not requeued.
 
 ## Patterns and antipatterns
 

@@ -10,7 +10,6 @@ import 'mocha';
 import * as sinon from 'sinon';
 import '@spinajs/log';
 import {
-  AlterColumnQueryBuilder,
   AlterTableQueryBuilder,
   BooleanValueConverter,
   ColumnAlterationType,
@@ -96,7 +95,7 @@ function columnsOf(builder: TableQueryBuilder | AlterTableQueryBuilder): IColumn
 function altered(existing: IColumnDescriptor[], builder: AlterTableQueryBuilder): IColumnDescriptor[] {
   let result = existing.filter((c) => !builder.DroppedColumns.includes(c.Name));
 
-  (builder.Columns as AlterColumnQueryBuilder[]).forEach((c) => {
+  builder.Columns.forEach((c) => {
     const desc = columnOf(c);
 
     if (c.AlterType === ColumnAlterationType.Add) {
@@ -627,6 +626,35 @@ describe('OrmMigrator', function () {
     // only the connection with a registered migration is locked: the other one is never touched
     expect(duringSeed, 'the seeds run under the lock').to.eql(['take']);
     expect(lockWrites()).to.eql(['take', 'release']);
+  });
+
+  it('migrate({ placement }) holds the lock of the placement, not of its base connection, until after data()', async () => {
+    createUsersMigration();
+
+    @Migration(CONNECTION, { PerPlacement: true })
+    class MigratorTestPlaced_2026_10_23_00_00_00 extends OrmMigration {
+      public async up() {}
+      public async down() {}
+    }
+
+    const execute = sinon.spy(MigratorTestDriver.prototype, 'execute');
+    const lockWrites = () =>
+      execute
+        .getCalls()
+        .filter((c) => (c.args[0] instanceof InsertQueryBuilder || c.args[0] instanceof DeleteQueryBuilder) && c.args[0].Table === LOCK_TABLE)
+        .map((c) => `${c.args[0] instanceof InsertQueryBuilder ? 'take' : 'release'} ${(c.thisValue as OrmDriver).Options.Name}`);
+    let duringSeed: string[] = [];
+    sinon.stub(MigratorTestPlaced_2026_10_23_00_00_00.prototype, 'data').callsFake(async () => {
+      duringSeed = lockWrites();
+    });
+
+    const migrator = await resolveMigrationTool();
+    const base = migrator.Orm.Connections.get(CONNECTION)!;
+    migrator.Orm.addConnection('migrator#t1', { ...base.Options, Name: 'migrator#t1' });
+    await migrator.migrate({ connection: CONNECTION, placement: 'migrator#t1' });
+
+    expect(duringSeed, 'the seeds run under the lock').to.eql(['take migrator#t1']);
+    expect(lockWrites()).to.eql(['take migrator#t1', 'release migrator#t1']);
   });
 
   it('migrate({ name }) refuses an unknown name before it takes a lock or creates storage', async () => {

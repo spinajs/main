@@ -88,18 +88,61 @@ describe('shipped http config and the http schema', () => {
     return config.get<Record<string, unknown>>('http');
   };
 
-  it('ships the schema defaults, besides the cookie secret, the port, the helmet handlers and its static folder', async () => {
-    const { cookie, middlewares, Static, port, ...rest } = shipped.http;
-    const { secret, ...cookieRest } = cookie;
-    const { middlewares: noHandlers, Static: noFolders, ...defaults } = await schemaDefaults();
+  it('fills every key the app and the shipped file leave out', async () => {
+    const { FatalTemplate, ...defaults } = await schemaDefaults();
 
-    expect({ ...rest, cookie: cookieRest }).to.deep.eq(defaults);
-    expect(secret).to.eq(HTTP_PUBLIC_COOKIE_SECRET);
+    expect(FatalTemplate).to.contain('HTTP 500 - Internal Server Error');
+    expect(FatalTemplate).to.contain('{ticket}');
+    expect(defaults).to.deep.eq({
+      AcceptHeaders: 1 | 2,
+      Static: [],
+      accessLog: { enabled: true },
+      bodyLimits: [],
+      bodyParsers: {},
+      bot: { enabled: false, header: 'x-bot-token', verifierHeader: 'x-bot-verifier', verifiers: [], checks: {} },
+      compression: { enabled: true, threshold: 1024, level: -1 },
+      concurrency: { enabled: false, max: 500, retryAfter: 1 },
+      contractTesting: { enabled: false, mode: 'throw' },
+      controllers: { route: { prefix: '' } },
+      cookie: { options: { maxAge: 900000, httpOnly: true } },
+      csrf: { enabled: true, allowedOrigins: [], exempt: [], ambientCookies: [] },
+      deadline: { enabled: false, ms: 30000 },
+      errors: { includeStack: false, includeFields: [], handlers: [] },
+      etag: 'express',
+      maintenance: { enabled: false, retryAfter: 60, allow: [], message: 'The service is down for maintenance, try again later' },
+      middlewares: [],
+      perf: { enabled: true },
+      routes: { middlewares: [] },
+      serverTiming: { enabled: true },
+      shutdownTimeout: 10000,
+      slowRequest: { enabled: true, thresholdMs: 1000 },
+      ssl: { key: '', cert: '' },
+      static: { enabled: true, order: 4.5 },
+      throttle: { enabled: false, ipv6Prefix: 64, rules: [] },
+      trustProxy: null,
+      upload: { middlewares: ['FileInfoMiddleware'] },
+    });
+  });
+
+  it('ships the cookie secret, the port, the helmet handlers and its static folder', () => {
+    const { cookie, middlewares, Static, port } = shipped.http;
+
+    expect(cookie.secret).to.eq(HTTP_PUBLIC_COOKIE_SECRET);
     expect(port).to.eq(1337);
     expect(middlewares).to.not.be.empty;
     expect(Static).to.have.length(1);
-    expect(noHandlers).to.deep.eq([]);
-    expect(noFolders).to.deep.eq([]);
+  });
+
+  it('ships the values that authn, authz and the cli read without the http schema', () => {
+    const { trustProxy, etag, throttle, routes, controllers } = shipped.http;
+
+    expect({ trustProxy, etag, throttle, routes, controllers }).to.deep.eq({
+      trustProxy: null,
+      etag: 'express',
+      throttle: { ipv6Prefix: 64 },
+      routes: { middlewares: [] },
+      controllers: { route: { prefix: '' } },
+    });
   });
 
   it('passes the schema', async () => {

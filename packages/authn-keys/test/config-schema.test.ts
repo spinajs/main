@@ -2,8 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_KEYS_CONFIGURATION_SCHEMA } from '../src/schema.js';
-import { AuthnKeysConfigBootstrapper } from '../src/bootstrap.js';
-import { registeredSchemasAfter } from './support/registered-schemas.js';
+import { DI } from '@spinajs/di';
 import { MemorySecretStore, FakeBackoffThrottle, throttleParams } from '@spinajs/authn-testing';
 
 import { keysOptionsOf } from '../src/options/index.js';
@@ -30,9 +29,9 @@ describe('authn.keys through the schema', () => {
   afterEach(disposeTestApps);
 
   describe('defaults', () => {
-    it('AuthnKeysConfigBootstrapper registers the authn.keys fragment', () => {
+    it('registers the authn.keys fragment at import', () => {
       expect(AUTHN_KEYS_CONFIGURATION_SCHEMA.$configurationModule).to.eq('authn.keys');
-      expect(registeredSchemasAfter(() => new AuthnKeysConfigBootstrapper().bootstrap())).to.include(AUTHN_KEYS_CONFIGURATION_SCHEMA);
+      expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_KEYS_CONFIGURATION_SCHEMA);
     });
 
     it('with no user config, the effective authn.keys equals the defaults of the former single authn schema', async () => {

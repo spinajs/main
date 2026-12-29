@@ -157,7 +157,7 @@ export async function recordSentMails(timeline: (to: string[], subject: string) 
 ## Pitfalls
 
 - **`connection` is required.** `send()` never falls back to `email.defaultConnection`; an unknown name throws `InvalidOperation`.
-- **A name in `email.templateFs` must be a registered filesystem**, and `fsService` must be resolved before `EmailService`. Every sender looks the name up when `EmailService` is first resolved, and a missing one fails all connections. An app that sends no template files sets the key to `''`.
+- **A name in `email.templateFs` must be a registered filesystem.** Every sender looks the name up when `EmailService` is first resolved, and a missing one fails all connections. An app that sends no template files sets the key to `''`.
 - **Every connection connects when `EmailService` is first resolved.** `EmailSenderSmtp` verifies its server there, so a server that is down fails that resolve, not the first mail.
 - **The field is spelled `attachements`.** A correctly spelled `attachments` key is a type error in TypeScript and is ignored at runtime.
 - **The subject is logged at info level** and copied into `EmailSent`. Keep codes and tokens out of it; see [Send a mail that carries a token or code](03-send-a-mail-with-secrets.md).

@@ -191,7 +191,7 @@ In every mode, a migration with `transaction = false` runs without a transaction
 | --- | --- | --- | --- |
 | `@Migration(connection, options?)` | class extending `OrmMigration` | `connection: string`: connection name from `db.Connections`. `options` (`IMigrationOptions`): `Env?: string`, the environment the migration belongs to; `PerPlacement?: boolean`, run it once per [placement](#migrations-per-placement) and never on the connection itself. | Records an `IMigrationDescriptor` (`Connection`, `Env`, `PerPlacement`, `SourceFile`) and registers the class in DI under `__migrations__`. |
 
-- `SourceFile` is the file `@Migration()` was applied in, captured from the stack with `captureSourceFile()`. A bundler that mangles paths leaves it `undefined`.
+- `SourceFile` is the file `@Migration()` was applied in, captured from the stack with [`captureSourceFile()`](../util/06-process-helpers.md#package-lib-folders) of `@spinajs/util`. A bundler that mangles paths leaves it `undefined`.
 - Read the descriptor with `extractMigrationDescriptor()` (walks the prototype chain) or `extractOwnMigrationDescriptor()` (own class only).
 - Decorating a subclass creates its own descriptor and leaves the parent's untouched.
 
@@ -205,10 +205,10 @@ In every mode, a migration with `transaction = false` runs without a transaction
 | `db.Connections[].Migration.Table` | `string` | `spinajs_migration` | table name | Tracking table. The lock table is `<Table>_lock`. |
 | `db.Connections[].Migration.Service` | `string` | unset (`DefaultMigrationService`) | DI token | `OrmMigrationService` implementation for this connection. |
 | `db.Connections[].Migration.Transaction.Mode` | `MigrationTransactionMode` | `None` | `None`, `PerMigration`, `PerRun` | See [Transaction modes](#transaction-modes). |
-| `db.Connections[].Migration.Lock.Enabled` | `boolean` | `true` | `true`, `false` | Guard runs with the lock table. |
-| `db.Connections[].Migration.Lock.Timeout` | `number` (ms) | `30000` | positive integer | How long to wait for the lock before throwing. A session lock that finds a lock-table row of its own key unrefreshed waits for it up to 10.5 s past this, so a shorter value still takes the row over of a crashed run; against a live holder that still refreshes it, the run fails at that holder's next refresh, up to about 5 s past this. |
-| `db.Connections[].Migration.Lock.StaleAfter` | `number` (ms) | `600000` | positive integer | Age after which a lock-table row counts as abandoned and is stolen. The holder refreshes it every `StaleAfter / 3`. This applies to unmarked rows (an earlier release, `Lock.Mode: 'table'`) and to rows marked under another key; a row a session lock wrote under this run's own key is taken over by the next holder of that lock once it goes 10 s unrefreshed instead, whatever its age. A session lock also takes its intervals from it: the row refresh every `min(StaleAfter / 3, 5 s)` and the session keep-alive every `min(StaleAfter / 3, 30 s)`. |
-| `db.Connections[].Migration.Lock.Mode` | `'auto' \| 'table'` | `'auto'` | `'auto'`, `'table'` | `'auto'` takes the driver's `MigrationLock`; `'table'` forces the lock-table row, for PgBouncer transaction pooling and mysql multi-primary clusters. Any other value fails the run with an `OrmException`. |
+| `db.Connections[].Migration.Lock.Enabled` | `boolean` | `true` | `true`, `false` | Take the migration lock for each run. |
+| `db.Connections[].Migration.Lock.Timeout` | `number` (ms) | `30000` | positive integer | How long to wait for the lock before throwing. |
+| `db.Connections[].Migration.Lock.StaleAfter` | `number` (ms) | `600000` | positive integer | Age after which a lock-table row counts as abandoned and is stolen. The holder refreshes it every `StaleAfter / 3`. A session lock writes no row; it takes its keep-alive interval from this value, `min(StaleAfter / 3, 30 s)`. |
+| `db.Connections[].Migration.Lock.Mode` | `'auto' \| 'table'` | `'auto'` | `'auto'`, `'table'` | `'auto'` takes the driver's `MigrationLock`; `'table'` forces the lock-table row, for PgBouncer transaction pooling and mysql multi-primary clusters. Use one value for all processes that migrate the database. Any other value fails the run with an `OrmException`. |
 | `system.dirs.migrations` | `string[]` | `[]` (fallback directories) | directory paths | Directories `FilesystemMigrationSource` scans. A non-empty value replaces the fallbacks. |
 | `process.env.APP_ENV` | `string` | unset (`prod`) | `[A-Za-z0-9_-]+` | Environment the process runs as; selects tagged migrations. |
 
@@ -263,7 +263,7 @@ Types and constants you meet when you write one of these:
 | Name | What it is |
 | --- | --- |
 | `IMigrationUnit` | One migration handed to a service: `name`, `created` (luxon `DateTime`), `type`. |
-| `IMigrationRunOptions`, `IMigrationDownOptions`, `IMigrationStatusOptions` | Options of a service's `up()`, `down()` (adds `all`) and `status()` (`readOnly`). |
+| `IMigrationRunOptions`, `IMigrationDownOptions`, `IMigrationStatusOptions` | Options of a service's `up()`, `down()` (adds `all` and `named`) and `status()` (`readOnly`). |
 | `IMigrationLockRequest` | What `MigrationLock.acquire()` gets: `key`, `lockTable`, `timeout`, `staleAfter`. |
 | `IMigrationLockSession` | The session a `SessionMigrationLock` subclass opens in `openSession()`: `name`, `tryLock()`, `isLocked()`, `unlock()`, `close()`. The subclass also implements `isLockedByAnySession()`. |
 | `IPendingMigration` | `{ name, connection }`, an entry of `PendingMigrationsException.pending` and `failed`. |

@@ -149,7 +149,7 @@ Members a subclass can use:
 | --- | --- |
 | `tmppath` | Throws `MethodNotImplemented`: the drive has no local temp paths. Use the `fs-temp` provider |
 | `resolvePath` | Throws `MethodNotImplemented`: the drive has no local paths. A `fs-path://` config value for this provider stays `null` |
-| `signedUrl`, `getSignedUrl` | Reject with `MethodNotImplemented` |
+| `signedUrl` | Rejects with `MethodNotImplemented` |
 | `unzip` onto a OneDrive provider | Rejects with `MethodNotImplemented`, because it needs a local destination path |
 
 `zip()` onto a OneDrive provider works, but the `asFilePath()`, `asStream()` and `asBase64()` of its result expect a local file. Read the archive with `zip.fs.readStream()`.

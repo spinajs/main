@@ -160,7 +160,7 @@ export function queueHarness(): BehaviourHarness {
           const cls = jobs.get(job);
           if (!cls) throw new Error(`queueHarness: no job ${job} in the world`);
           const id = await (cls as unknown as { emit(v: object): Promise<string | undefined> }).emit({ ...payload });
-          const wire = client.Emitted.find((m) => (m as { JobId?: string }).JobId === id);
+          const wire = client.published.find((m) => (m as { JobId?: string }).JobId === id);
           if (!wire) throw new Error(`queueHarness: ${job} reached no transport`);
           return wire as unknown as QueueMessage;
         },

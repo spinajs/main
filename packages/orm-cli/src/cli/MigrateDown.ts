@@ -15,7 +15,7 @@ export interface IMigrateDownCommandOptions {
  * a short "rolled back 1 migration" as a complete teardown.
  */
 @Command('migrate-down', 'Rolls ORM migrations back - the LAST APPLIED BATCH only, unless --all is given')
-@Option('-n, --name [name]', false, 'roll back a single migration, by class name')
+@Option('-n, --name [name]', false, 'roll back a single migration of any batch, by class name')
 @Option('-c, --connection [connection]', false, 'limit the rollback to one connection, by name')
 @Option('-a, --all', false, 'roll back EVERY applied migration, not just the last batch')
 @Option('-f, --fake', false, 'record the migrations as rolled back without executing them')
@@ -60,15 +60,7 @@ export class MigrateDownCommand extends CliCommand {
     }
 
     if (options.name) {
-      // A named rollback hands the migration service a one-element unit list, so every other
-      // applied row in the target batch looks unmatched to it and it warns about them. Those rows
-      // are healthy - only the warning is wrong - and the remedy it suggests is destructive if
-      // followed here, which is why this line says what to do with those warnings instead of
-      // leaving the operator to act on them.
-      this.Log.warn(
-        { migration: options.name },
-        'Rolling back a single migration: ${migration}. The migration service may warn during this run that other migrations have no matching registered class - that is an artifact of a named rollback, those rows are fine. Do not edit or delete them.',
-      );
+      this.Log.info({ migration: options.name }, 'Rolling back a single migration, whatever batch it was applied in: ${migration}');
       return;
     }
 

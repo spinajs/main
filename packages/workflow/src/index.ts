@@ -6,7 +6,6 @@ export * from './models/WorkflowStepModel.js';
 export * from './models/WorkflowEventModel.js';
 export * from './migrations/index.js';
 export * from './schemas/workflow.configuration.js';
-export * from './bootstrap.js';
 export * from './errors.js';
 export * from './sql.js';
 export * from './registry.js';

@@ -1,11 +1,10 @@
 /* eslint-disable security/detect-object-injection */
 /* eslint-disable prettier/prettier */
 
-import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
-import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter, TableCloneQueryCompiler, CloneTableQueryBuilder, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
-import { InvalidArgument, NotSupported, MethodNotImplemented } from '@spinajs/exceptions';
-import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
-import { Logger, Log } from '@spinajs/log';
+import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
+import { ICompilerOutput, RawQuery, ColumnStatement, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, IdentifierQuoter, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
+import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
+import { NewInstance, Inject, Container, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 
 @NewInstance()
@@ -23,79 +22,11 @@ export class SqliteTruncateTableQueryCompiler extends TableQueryCompiler {
 }
 
 @NewInstance()
-export class SqliteOrderByCompiler extends OrderByQueryCompiler {
-  @Autoinject(IdentifierQuoter)
-  public Quoter: IdentifierQuoter;
-
-  protected _builder: OrderByBuilder;
-
-  constructor(builder: OrderByBuilder) {
-    super();
-
-    if (!builder) {
-      throw new Error('builder cannot be null or undefined');
-    }
-
-    this._builder = builder;
-  }
-  public compile(): ICompilerOutput {
-    const sorts = this._builder.getSorts();
-    let stmt = '';
-    const bindings = [] as unknown[];
-
-    if (sorts.length > 0) {
-      stmt = ` ORDER BY ${sorts.map((s) => `${s.tableAlias ? `${this.Quoter.quote(s.tableAlias)}.` : ''}${this.Quoter.quote(s.column)} ${s.order.toLowerCase() === 'asc' ? 'ASC' : 'DESC'}`).join(', ')}`;
-    }
-
-    return {
-      bindings,
-      expression: stmt,
-    };
-  }
-}
-@NewInstance()
-export class SqliteOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
-
-  constructor(builder: OnDuplicateQueryBuilder) {
-    super(builder);
-  }
-
-  public compile() {
-    if (this._builder.getColumn().length === 0) {
-      throw new OrmException(`no unique or primary key columns defined in table ${this._builder.getParent().Table}`);
-    }
-
-    const { guard, columns: updates } = this.guardedColumns();
-    const q = (c: string) => this.Quoter.quote(c);
-    const parent = this._builder.getParent();
-    const table = q(parent.TableAlias ?? parent.Table);
-
-    // `excluded.col` is the row being inserted, so each conflicting row of a multi row upsert
-    // gets its own values
-    const assign = (c: string): string => (guard === undefined ? `${q(c)} = excluded.${q(c)}` : `${q(c)} = CASE WHEN ${table}.${q(guard)} = excluded.${q(guard)} THEN excluded.${q(c)} ELSE ${table}.${q(c)} END`);
-    const columns = updates.map((c: string | RawQuery): string => (_.isString(c) ? assign(c) : c.Query));
-    const bindings = _.flatMap(updates, (c: string | RawQuery): unknown[] => (_.isString(c) ? [] : c.Bindings ?? []));
-    const action = columns.length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns.join(',')}`;
-
-    const returning = this._builder.getReturning()[0] === '*' ? ['*'] : this._builder.getReturning().map((c: string) => `\`${c}\``);
-
-    return {
-      bindings,
-      expression: `ON CONFLICT(${this._builder.getColumn().map((c) => this.Quoter.quote(c)).join(',')}) ${action} RETURNING ${returning.join(',')};`,
-    };
-  }
-}
-
-@NewInstance()
 export class SqliteTableExistsCompiler implements TableExistsCompiler {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  constructor(protected builder: TableExistsQueryBuilder) {
-    if (builder === null) {
-      throw new Error('table exists query builder cannot be null');
-    }
-  }
+  constructor(protected builder: TableExistsQueryBuilder) {}
 
   public compile(): ICompilerOutput {
     const catalog = this.builder.Database ? `${this.Quoter.quote(this.builder.Database)}.sqlite_master` : 'sqlite_master';
@@ -164,21 +95,6 @@ export class SqliteDropDatabaseQueryCompiler extends DropDatabaseCompiler {
   }
 }
 
-/**
- * SQLite has no `CREATE TABLE ... LIKE`. `CREATE TABLE ... AS SELECT` would drop keys,
- * constraints and defaults, so a clone is refused rather than copied lossily.
- */
-@NewInstance()
-export class SqliteTableCloneQueryCompiler extends TableCloneQueryCompiler {
-  constructor(protected builder: CloneTableQueryBuilder) {
-    super();
-  }
-
-  public compile(): ICompilerOutput[] {
-    throw new MethodNotImplemented('table clone is not supported on sqlite');
-  }
-}
-
 @NewInstance()
 @Inject(Container)
 export class SqliteTableQueryCompiler extends SqlTableQueryCompiler {
@@ -217,12 +133,7 @@ export class SqliteTableQueryCompiler extends SqlTableQueryCompiler {
 }
 
 @NewInstance()
-@Inject(Container)
 export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
-  constructor(container: IContainer, builder: InsertQueryBuilder) {
-    super(container, builder);
-  }
-
   public compile() {
     this.refuseKeysWithoutGenerator();
 
@@ -267,19 +178,6 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
     }
   }
 
-  /**
-   * RETURNING on a plain INSERT. Skipped when an upsert clause is present — the ON CONFLICT
-   * compiler emits its own RETURNING and two would be invalid SQL.
-   */
-  protected returning() {
-    if (this._builder.Update || this._builder.Returning.length === 0) {
-      return '';
-    }
-
-    const cols = this._builder.Returning[0] === '*' ? ['*'] : this._builder.Returning.map((c: string) => `\`${c}\``);
-    return ` RETURNING ${cols.join(',')}`;
-  }
-
   protected into() {
     return `INSERT${this._builder.Ignore ? ' OR IGNORE' : ''}${this._builder.Replace ? ' OR REPLACE' : ''} INTO ${this._container.resolve(TableAliasCompiler).compile(this._builder)}`;
   }
@@ -293,66 +191,15 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
   }
 
   /**
-   * A row that leaves out a column other rows set renders NULL only when that is provably what
-   * the column default gives ( a nullable column without a default ). Anything else cannot be
-   * written in one sqlite VALUES list, so it fails here naming the column.
+   * NULL only when that is provably what the column default gives ( a nullable column without a default ). Anything
+   * else cannot be written in one sqlite VALUES list, so it fails here naming the column.
    */
-  protected values() {
-    if (this._builder.Values.length === 0) {
-      throw new InvalidArgument('values count invalid');
+  protected omittedValue(column: ColumnStatement): string {
+    if (column.Descriptor && _.isNil(column.Descriptor.DefaultValue)) {
+      return 'NULL';
     }
 
-    if (this.isKeyOnlyRow()) {
-      return { bindings: [], data: this.keyOnlyValues() };
-    }
-
-    const kept = this.keptColumnIndices();
-    const columns = this._builder.getColumns() as ColumnStatement[];
-    const bindings: unknown[] = [];
-
-    const rows = this._builder.Values.map((val) => {
-      const toInsert = kept.map((i) => {
-        const v: unknown = val[i];
-        const descriptor = columns[i].Descriptor;
-
-        if (descriptor) {
-          if (!descriptor.Nullable && (v === null || v === undefined) && !descriptor.AutoIncrement) {
-            throw new InvalidArgument(`value column ${descriptor.Name} cannot be null`);
-          }
-
-          if (descriptor.AutoIncrement && descriptor.PrimaryKey && (v === undefined || v === null)) {
-            return this.autoIncrementPlaceholder();
-          }
-        }
-
-        if (v === undefined) {
-          if (descriptor && _.isNil(descriptor.DefaultValue)) {
-            return 'NULL';
-          }
-
-          throw new InvalidArgument(`insert into ${this._builder.Table}: a row has no value for column ${String(columns[i].Column)} that other rows set, and sqlite has no DEFAULT inside VALUES; pass null or the value explicitly`);
-        }
-
-        if (v === null) {
-          return 'NULL';
-        }
-
-        if (v instanceof RawQuery) {
-          bindings.push(...v.Bindings);
-          return v.Query;
-        }
-
-        bindings.push(this.tryConvertValue(v));
-        return '?';
-      });
-
-      return `(${toInsert.join(',')})`;
-    });
-
-    return {
-      bindings,
-      data: `VALUES ${rows.join(',')}`,
-    };
+    throw new InvalidArgument(`insert into ${this._builder.Table}: a row has no value for column ${String(column.Column)} that other rows set, and sqlite has no DEFAULT inside VALUES; pass null or the value explicitly`);
   }
 }
 
@@ -370,7 +217,7 @@ export class SqliteColumnCompiler extends SqlColumnQueryCompiler {
   public compile(): ICompilerOutput {
     const _stmt: string[] = [];
 
-    _stmt.push(`\`${this.builder.Name}\``);
+    _stmt.push(this.Quoter.quote(this.builder.Name));
 
     switch (this.builder.Type) {
       case 'binary':
@@ -448,7 +295,7 @@ export class SqliteColumnCompiler extends SqlColumnQueryCompiler {
    * {@link SqliteAddColumnCompiler}.
    */
   protected _booleanDefinition(): string {
-    return `BOOLEAN NOT NULL CHECK ( \`${this.builder.Name}\` IN (0, 1))`;
+    return `BOOLEAN NOT NULL CHECK ( ${this.Quoter.quote(this.builder.Name)} IN (0, 1))`;
   }
 
   protected _defaultCompiler() {
@@ -483,7 +330,7 @@ export class SqliteColumnCompiler extends SqlColumnQueryCompiler {
 @NewInstance()
 export class SqliteAddColumnCompiler extends SqliteColumnCompiler {
   protected _booleanDefinition(): string {
-    return `BOOLEAN CHECK ( \`${this.builder.Name}\` IN (0, 1))`;
+    return `BOOLEAN CHECK ( ${this.Quoter.quote(this.builder.Name)} IN (0, 1))`;
   }
 }
 
@@ -492,9 +339,6 @@ export interface SqliteAlterColumnQueryCompiler { }
 @NewInstance()
 @Inject(Container)
 export class SqliteAlterColumnQueryCompiler extends SqlAlterColumnQueryCompiler {
-  @Logger('ORM')
-  protected Log: Log;
-
   /**
    * The ADD path needs a body free of CREATE-TABLE-only syntax.
    *
@@ -523,13 +367,8 @@ export class SqliteAlterColumnQueryCompiler extends SqlAlterColumnQueryCompiler 
 }
 
 @NewInstance()
-@Inject(Container)
 export class SqliteCreateViewCompiler extends SqlCreateViewQueryCompiler {
   protected Engine = 'sqlite';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
 
   protected _temporary(): string {
     return this.builder.Temporary ? 'TEMP' : '';

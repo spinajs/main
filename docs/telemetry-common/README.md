@@ -53,7 +53,7 @@ It does not serve an endpoint. `GET /metrics`, the HTTP request metrics, the `Pe
 | --- | --- | --- |
 | `Metrics` service | `DI.register(MyMetrics).as(Metrics)` before the first resolve | [Custom metrics service](03-custom-metrics-service.md#metrics-custom-implementation) |
 | `Metrics` methods | Subclass, override `defineMetrics()`, `render()`, `contentType()` or `collectDefault()` | [Custom metrics service](03-custom-metrics-service.md#extending-instead-of-replacing) |
-| Your package's metric set | `defineMetrics(prefix, defs)` once per `Metrics` instance | [Metric definitions](02-metric-definitions.md#publish-metrics-from-a-library) |
+| Your package's metric set | `defineMetrics(prefix, defs)` | [Metric definitions](02-metric-definitions.md#publish-metrics-from-a-library) |
 | prom-client registry | `getRegistry()`, then any prom-client API | [Registry access](04-registry-access.md#examples) |
 
 ## Who writes into `Metrics`
@@ -67,7 +67,7 @@ It does not serve an endpoint. `GET /metrics`, the HTTP request metrics, the `Pe
 | `@spinajs/http-socket` | `socket` | Commands, durations, connections, streams; see [Socket observability](../http-socket/16-observability.md) |
 | `@spinajs/scheduler` | `scheduler` | `scheduler_runs_total`, `scheduler_run_duration_seconds`, `scheduler_step_duration_seconds`, `scheduler_lag_seconds`, `scheduler_retries_total`, `scheduler_consecutive_failures` |
 
-Pick a prefix no other package uses: `defineMetrics()` replaces a metric with the same full name.
+Pick a prefix no other package uses: `defineMetrics()` throws when the full name is taken by a metric with another definition.
 
 ## Related packages
 

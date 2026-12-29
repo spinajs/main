@@ -4,7 +4,7 @@ A command is a class that extends `CliCommand`, carries `@Command` and implement
 
 ## How it works
 
-1. **Declaration.** `@Command` stores an `ICommand` under the `cli:command` metadata key (`META_COMMAND`) on the class and calls `DI.register(target).asToken(CLI_COMMAND)`.
+1. **Declaration.** `@Command` stores an `ICommand` under the `cli:command` metadata key (`META_COMMAND`) on the class.
 2. **Discovery.** `Cli.resolve()` lists the file through `system.dirs.cli` ([Command discovery](05-command-discovery.md)). A listed `CliCommand` subclass without `@Command` is skipped with the warning `Command ... is not marked as command`; any other export without it is skipped silently.
 3. **Build.** `Cli.resolve()` creates a commander `Command` named after the first token of `nameAndArgs`, declares the rest of `nameAndArgs` as its arguments, applies the `ICommand` fields, adds the options and arguments ([Arguments and options](03-arguments-and-options.md)), and registers `preAction`, `postAction` and action handlers.
 4. **Tree.** Commands with `parent` are attached to the command whose name matches; the rest go to the top level. `opts` is passed to `addCommand`.
@@ -34,7 +34,7 @@ export class RenameUserCommand extends CliCommand {
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Command(nameAndArgs, description, opts?)` | class | `nameAndArgs`: command name with optional arguments; `description`; `opts`: commander `CommandOptions` | Marks the class as a command and registers it under `CLI_COMMAND` |
+| `@Command(nameAndArgs, description, opts?)` | class | `nameAndArgs`: command name with optional arguments; `description`; `opts`: commander `CommandOptions` | Marks the class as a command |
 | `@Command(config: ICommand)` | class | every field of `ICommand`, below | Same, with the full option set |
 | `@SystemTask(reason)` | class | `reason`: why the command runs without a user | Records the reason; see [Commands that run as `SYSTEM`](#commands-that-run-as-system) |
 
@@ -112,7 +112,6 @@ export class CacheClearCommand extends CliCommand { /* spinajs cache clear */ }
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `CliCommand` | Abstract base; each subclass is resolved by its own class with `DI.resolve(type)`, lazily, at most once per run. Lifetime is the class's own: singleton unless the class has `@NewInstance()` or another lifetime decorator | none; every command is user code | [This package's commands](08-command-reference.md) and [those of other packages](09-commands-of-other-packages.md) | Subclass `CliCommand` and add `@Command`; share code through an abstract undecorated base; swap a shipped command's instance with `DI.register(Sub).as(ShippedCommand)` |
-| `CLI_COMMAND` | `Token<CliCommand>` with the key `'__cli_command__'`; every `@Command` class is registered under it at decoration time | every decorated command class | none | Read-only for you: `Cli` does not resolve it. `DI.getRegisteredTypes(CLI_COMMAND.key)` lists the command classes imported so far without instantiating them |
 
 ### `CliCommand`: what you implement
 

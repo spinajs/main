@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { Autoinject, Class, DI, Injectable, isTypedArray, LazyInject, Singleton, TypedArray as OwnTypedArray } from '../src/index.js';
+import { AddDependency, Autoinject, Class, DI, Injectable, isTypedArray, LazyInject, ResolveType, Singleton, TypedArray as OwnTypedArray } from '../src/index.js';
 
 // Stands in for the TypedArray of a second @spinajs/di copy loaded in the same process: same shape, another class.
 class TypedArray<R> extends Array<R> {
@@ -72,6 +72,20 @@ describe('a second copy of @spinajs/di in the process', () => {
     expect(isTypedArray(foreignOfType(class {}))).to.equal(true);
     expect(isTypedArray([])).to.equal(false);
     expect(isTypedArray(class {})).to.equal(false);
+  });
+
+  it('reads the lifetime a 3.x copy wrote as a number', () => {
+    expect(ResolveType.PerInstanceCheck).to.equal(4);
+
+    // What @PerInstance() of a 3.x copy leaves on the class.
+    const perInstance: number = 3;
+
+    @AddDependency((descriptor) => {
+      descriptor.resolver = perInstance;
+    })
+    class Mailer {}
+
+    expect(DI.resolve(Mailer)).to.equal(DI.resolve(Mailer));
   });
 
   it('a second copy does not replace Array.ofType and Array.chainOf once installed', async () => {

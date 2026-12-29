@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `scheduleRenderPdf(payload, options)` copies only the schedule options you set into a `Partial<IMessageOptions>`: `delay` to `ScheduleDelay`, `cron` to `ScheduleCron`, `period` to `SchedulePeriod`, `repeat` to `ScheduleRepeat`.
+1. `scheduleRenderPdf(payload, options)` maps the options to message fields (`IMessageOptions`): `delay` to `ScheduleDelay`, `cron` to `ScheduleCron`, `period` to `SchedulePeriod`, `repeat` to `ScheduleRepeat`.
 2. It calls `RenderPdfJob.emit(payload, scheduleOptions)`. `QueueJob.emit()` builds the message: `Persistent: true`, the payload fields, `Type: 'JOB'`, `CreatedAt: now`, `Name: 'RenderPdfJob'`, then the schedule options.
 3. `QueueService.emit()` picks the connections from `queue.routing.RenderPdfJob` (or `queue.default`), generates a `JobId` (UUID v4) and sends the message to each connection. An unknown connection throws `ConnectionNotFound`.
 4. It returns the `JobId`.

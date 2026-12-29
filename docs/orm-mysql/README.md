@@ -5,10 +5,10 @@ The MySQL and MariaDB driver for [`@spinajs/orm`](../orm/README.md). It runs you
 ## Install
 
 ```sh
-npm install @spinajs/orm @spinajs/orm-mysql
+npm install @spinajs/orm @spinajs/orm-mysql @spinajs/log
 ```
 
-Importing the package registers `orm-driver-mysql` and, for a server behind a bastion, `orm-driver-mysql-ssh`.
+Importing the package registers `orm-driver-mysql` and, for a server behind a bastion, `orm-driver-mysql-ssh`. Import `@spinajs/log` once as well: `Orm` needs a registered logger to boot.
 
 ## Features
 
@@ -30,6 +30,7 @@ Importing the package registers `orm-driver-mysql` and, for a server behind a ba
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
+import '@spinajs/log';
 import '@spinajs/orm-mysql';
 import _ from 'lodash';
 

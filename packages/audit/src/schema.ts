@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 /** `audit.trails.<name>.retry.delay` as a string: milliseconds, seconds or minutes. */
 export const RETRY_DELAY = /^(\d+)(ms|s|m)?$/;
@@ -57,11 +56,3 @@ export const AUDIT_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUDIT_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class AuditConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUDIT_CONFIGURATION_SCHEMA);
-  }
-}

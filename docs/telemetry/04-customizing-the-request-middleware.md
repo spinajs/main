@@ -78,7 +78,7 @@ DI.unregister(TelemetryMiddleware);
 
 - Without `DI.unregister(TelemetryMiddleware)` both middlewares run:
   - both write to the singleton `TelemetryStore`, so `/telemetry/stats`, `/timeline` and `/routes` report double counts;
-  - both call `defineMetrics()` with the same prefix, which removes and recreates the series. One instance keeps references to deregistered metric objects, so which `routeLabel()` reaches the rendered histogram depends on middleware order.
+  - both call `defineMetrics()` with the same prefix and get the same metrics, so the `http_*` series count every request twice, once under each `routeLabel()`.
 - `DI.unregister()` does not touch the cache. Run it before `HttpServer` is resolved; a middleware list already mounted keeps running.
 - A `Prefix` other than `'http'` in a subclass wins over `telemetry.prefix`. Set it only in a subclass that replaces the base registration.
 - The base class guards its own code: a failing metric or store logs a `warn` and never breaks the request. A throw out of an overridden `record()` is caught and logged the same way; guard additions to `onBefore` yourself.
