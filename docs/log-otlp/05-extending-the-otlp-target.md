@@ -90,13 +90,14 @@ Override `resolve()` and replace `RetryPipeline`. This version, registered under
 
 ```ts sample
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
-import { OtlpLogTarget, isRetryableOtlpError, retryAfterMs } from '@spinajs/log-otlp';
-import { BackoffType, ResiliencePipelineBuilder, TimeSpan } from '@spinajs/util';
+import { OtlpLogTarget } from '@spinajs/log-otlp';
+import { BackoffType, ResiliencePipelineBuilder, TimeSpan, isRetryableHttpStatus, retryAfterMs } from '@spinajs/util';
 
 const MAX_RETRY_AFTER_MS = 30_000;
 
-function statusOf(error: unknown): number | undefined {
-  return (error as { response?: { status?: number } } | undefined)?.response?.status;
+// `undefined` for a failure without an HTTP response
+function responseOf(error: unknown) {
+  return (error as { response?: { status: number; headers: Record<string, unknown> } }).response;
 }
 
 @PerInstanceCheck()
@@ -112,9 +113,9 @@ export class PatientOtlpLogTarget extends OtlpLogTarget {
         MaxDelay: TimeSpan.fromSeconds(30),
         BackoffType: BackoffType.Exponential,
         UseJitter: true,
-        ShouldHandle: (outcome) => outcome.Error !== undefined && (isRetryableOtlpError(outcome.Error) || statusOf(outcome.Error) === 500),
+        ShouldHandle: ({ Error: error }) => error !== undefined && isRetryableHttpStatus(responseOf(error)?.status, [429, 500, 502, 503, 504]),
         DelayGenerator: ({ Outcome }) => {
-          const ms = retryAfterMs(Outcome.Error);
+          const ms = retryAfterMs(responseOf(Outcome.Error)?.headers['retry-after']);
           return ms !== undefined ? TimeSpan.fromMilliseconds(Math.min(ms, MAX_RETRY_AFTER_MS)) : undefined;
         },
       })
@@ -123,7 +124,7 @@ export class PatientOtlpLogTarget extends OtlpLogTarget {
 }
 ```
 
-`send()` still uses `isRetryableOtlpError()` to choose between requeue and drop once the pipeline gives up. In this example a `500` is retried 10 times, then dropped.
+`send()` still uses `isRetryableHttpStatus()` with its default statuses to choose between requeue and drop once the pipeline gives up. In this example a `500` is retried 10 times, then dropped.
 
 ### Send a short-lived bearer token on every export
 
@@ -241,7 +242,7 @@ export class SharedOtlpLogTarget extends OtlpLogTarget {
 
 - Prefer a new DI name over replacing `"OtlpLogTarget"`: config then shows which class each target uses, and the original stays available for other targets.
 - Copy `entry.Variables` before changing it, as in the redaction example. The same entry object can be dispatched to other targets.
-- Reuse `isRetryableOtlpError()` and `retryAfterMs()` in a custom pipeline instead of re-implementing status checks.
+- Reuse `isRetryableHttpStatus()` and `retryAfterMs()` of `@spinajs/util` in a custom pipeline instead of re-implementing status checks.
 
 ## Patterns and antipatterns
 

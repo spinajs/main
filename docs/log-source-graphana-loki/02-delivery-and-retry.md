@@ -23,7 +23,7 @@ sequenceDiagram
   participant Fallback as OnDropped (fallback)
   Queue->>Target: send(batch)
   Target->>Retry: execute(post)
-  loop up to 6 attempts while isRetryableLokiError
+  loop up to 6 attempts while the failure is transient
     Retry->>Loki: POST /loki/api/v1/push
     Loki-->>Retry: 503 + Retry-After
   end
@@ -36,7 +36,7 @@ sequenceDiagram
 
 ### Which failures are retried
 
-`isRetryableLokiError(error)` decides. The same function decides between requeue and drop after the retries.
+`isRetryableHttpStatus(status)` of [`@spinajs/util`](../util/17-http-and-network-helpers.md) decides. The same function decides between requeue and drop after the retries.
 
 | Failure | Retried | When retries run out |
 | --- | --- | --- |
@@ -45,6 +45,8 @@ sequenceDiagram
 | HTTP `400`, `401`, `403`, `404`, `413`, `500` and every other status | no | batch dropped, sent to `OnDropped` |
 
 ### Retry schedule
+
+`RetryPipeline` is `httpPushRetry()` of [`@spinajs/util`](../util/17-http-and-network-helpers.md), the policy the OTLP target uses too.
 
 | Setting | Value |
 | --- | --- |
@@ -55,7 +57,7 @@ sequenceDiagram
 | `Retry-After` header | when present, its delay replaces the computed one, capped at the `5 s` delay cap |
 | Attempt timeout | `options.timeout` (default `1000` ms) per HTTP request |
 
-`retryAfterMs(error)` reads `Retry-After` as delta-seconds (`5`, `"5"`) or as an HTTP date, and returns milliseconds (never negative). It returns `undefined` when the header is missing or unreadable.
+`Retry-After` is read as delta-seconds (`5`, `"5"`) or as an HTTP date. A missing or unreadable header leaves the computed delay.
 
 ## Configuration
 
@@ -73,8 +75,7 @@ The retry schedule is fixed in `resolve()`. Change it by subclassing, see [Custo
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Drop hook `OnDropped` | Public field of the target instance, `null` by default | none: dropped entries are discarded | `FallbackGroupTarget` (`@spinajs/log`) wires it to the next target's `write()` | Wrap the target in `FallbackGroupTarget`, or assign `target.OnDropped` yourself. |
-| Retry pipeline `RetryPipeline` | Protected field, built in `resolve()`, one per target instance | `ResiliencePipelineBuilder<void>().addRetry(...)` as in the table above | none shipped | Subclass, call `super.resolve()`, assign a new pipeline. See [Extending the Loki target](03-extending-the-loki-target.md#retry-policy-custom-implementation). |
-| Error classification | Exported functions `isRetryableLokiError`, `retryAfterMs` | as documented above | none | Reuse them in a custom pipeline; override `send()` to change the requeue-or-drop decision. |
+| Retry pipeline `RetryPipeline` | Protected field, built in `resolve()`, one per target instance | `httpPushRetry()`, as in the table above | none shipped | Subclass, call `super.resolve()`, assign a new pipeline; override `send()` to change the requeue-or-drop decision. See [Extending the Loki target](03-extending-the-loki-target.md#retry-policy-custom-implementation). |
 | Batch queue `Queue` | Protected `BatchQueue<ILogEntry>` field, built in `resolve()` | `BatchQueue` from `@spinajs/log-common` | none | Read `Queue.size` in a subclass; `forceFlush()` and `dispose()` drive it. |
 
 ### Drop hook: custom implementation

@@ -1,44 +1,44 @@
 import "mocha";
 import { expect } from "chai";
 
-import { loggableExportError } from "../src/export-error.js";
+import { loggableHttpError } from "../src/index.js";
 
-describe("loggableExportError", () => {
+describe("loggableHttpError", () => {
   const endpoint = "http://user:planted-secret@collector:4318/ingest/sk_live_plantedsecretvalue?token=planted-token";
 
   it("keeps the name, the code and the status, and nothing else of the error", () => {
     const error = Object.assign(new Error("Request failed with status code 401"), { code: "ERR_BAD_REQUEST", response: { status: 401 }, config: { baseURL: endpoint } });
-    expect(loggableExportError(error, endpoint)).to.deep.eq({ name: "Error", message: "Request failed with status code 401", code: "ERR_BAD_REQUEST", status: 401 });
+    expect(loggableHttpError(error, endpoint)).to.deep.eq({ name: "Error", message: "Request failed with status code 401", code: "ERR_BAD_REQUEST", status: 401 });
   });
 
   it("prints the endpoint redacted where the message repeats it", () => {
     const error = new TypeError(`cannot post to ${endpoint}: secret planted-secret, token planted-token`);
-    expect(loggableExportError(error, endpoint).message).to.eq("cannot post to http://collector:4318/ingest/***: secret ***, token ***");
+    expect(loggableHttpError(error, endpoint).message).to.eq("cannot post to http://collector:4318/ingest/***: secret ***, token ***");
   });
 
   it("prints the endpoint as a placeholder where it does not parse", () => {
     const unparsable = "http://user:planted-secret@collector:99999/v1/logs";
-    expect(loggableExportError(new Error(`Invalid URL ${unparsable}`), unparsable).message).to.eq("Invalid URL <not a URL>");
+    expect(loggableHttpError(new Error(`Invalid URL ${unparsable}`), unparsable).message).to.eq("Invalid URL <not a URL>");
   });
 
   it("describes a rejection that is not an error", () => {
-    expect(loggableExportError({ response: { status: 503 } }, endpoint)).to.deep.eq({ name: "Error", message: "[object Object]", status: 503 });
+    expect(loggableHttpError({ response: { status: 503 } }, endpoint)).to.deep.eq({ name: "Error", message: "[object Object]", status: 503 });
   });
 });
 
 // The cases of telemetry-otel's loggableReason tests, on the message alone.
-describe("loggableExportError message, as telemetry-otel's loggableReason", () => {
+describe("loggableHttpError message, as telemetry-otel's loggableReason", () => {
   const ENDPOINT = "http://pl4nteduser:p%40ss%3Apl4ntedpct@127.0.0.1:4318/ingest/0f8c2a4be1d94c3e9a7b5d6e8f901234/v1/traces?token=planted-token&weird=PLWEIRD&PLQBARE#PLFRAG";
   const SAFE = "http://127.0.0.1:4318/ingest/***/v1/traces";
   const PLANTED = ["pl4nteduser", "p%40ss", "p@ss", "pl4ntedpct", "planted-token", "PLWEIRD", "PLQBARE", "PLFRAG", "0f8c2a4be1d94c3e9a7b5d6e8f901234"];
-  const messageOf = (error: unknown, endpoint = ENDPOINT): string => loggableExportError(error, endpoint).message;
+  const messageOf = (error: unknown, endpoint = ENDPOINT): string => loggableHttpError(error, endpoint).message;
 
   function expectNonePlanted(message: string): void {
     for (const planted of PLANTED) expect(message).to.not.contain(planted);
   }
 
   it("is the error message, with the class on its own", () => {
-    expect(loggableExportError(new URIError("URI malformed"), ENDPOINT)).to.deep.eq({ name: "URIError", message: "URI malformed" });
+    expect(loggableHttpError(new URIError("URI malformed"), ENDPOINT)).to.deep.eq({ name: "URIError", message: "URI malformed" });
   });
 
   it("prints the endpoint the message repeats in its redacted form", () => {
