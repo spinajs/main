@@ -72,7 +72,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 1. `dehydrate(options)` resolves `StandardModelDehydrator`; `dehydrateWithRelations(options)` resolves `StandardModelWithRelationsDehydrator`. Both add the model's `@Hidden()` properties to `options.omit`.
 2. For each column the dehydrator:
    - skips columns in `omit`;
-   - reads an empty foreign-key column from the related model's key, when the relation holds one;
+   - reads an empty foreign-key column from the related model's join column, when the relation holds one;
    - skips a `Virtual` column without a value;
    - throws `OrmException` (`Field <name> cannot be null`) for a non-key, non-nullable column holding `null`, `undefined` or `''`, unless `ignoreNullable` is set;
    - writes `column.Converter.toDB(value, model, column, converterOptions, options)`, then applies `skipNull`, `skipUndefined` and `skipEmptyArray`.

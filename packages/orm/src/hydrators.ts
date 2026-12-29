@@ -77,10 +77,11 @@ function assignColumns(target: ModelBase, values: any, descriptor: IModelDescrip
 
       // A relation FK column may receive either a raw scalar id or an
       // already-resolved model instance (eg. from a DTO @Relation field).
-      // When a model instance arrives, translate it to its primary key value
-      // so the FK column stores the id, not the object.
+      // When a model instance arrives, translate it to the value the relation joins on
+      // so the FK column stores the key, not the object.
       if (isModel(incoming)) {
-        (target as any)[k] = incoming.PrimaryKeyValue;
+        const relation = [...descriptor.Relations.values()].find((r) => r.Type === RelationType.One && r.ForeignKey === k && incoming instanceof r.TargetModel);
+        (target as any)[k] = relation ? Reflect.get(incoming, relation.PrimaryKey) : incoming.PrimaryKeyValue;
       } else {
         (target as any)[k] = column?.Converter ? column.Converter.fromDB(incoming, values, descriptor.Converters.get(column.Name)?.Options) : incoming;
       }
@@ -224,11 +225,11 @@ function hydrateOneToOne(target: ModelBase, values: any, descriptor: IModelDescr
       const entity = target as any;
 
       // Accept an already-resolved model instance passed under the relation
-      // name: attach it directly and translate its PK into the FK column,
+      // name: attach it directly and copy its join column into the FK column,
       // instead of trying to re-hydrate it from a plain data object.
       if (isModel(values[key])) {
         entity[key] = new SingleRelation(target, val.TargetModel, val, values[key]);
-        (target as any)[val.ForeignKey] = values[key].PrimaryKeyValue;
+        (target as any)[val.ForeignKey] = Reflect.get(values[key], val.PrimaryKey);
         continue;
       }
 
