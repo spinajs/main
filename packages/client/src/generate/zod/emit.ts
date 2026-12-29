@@ -5,7 +5,7 @@ import { literal, propertyKey } from '../ts-type.js';
 import { coercedClosure, COERCED_KINDS, convertedFits, isStrictId, scalarRuntime, wrapsWithoutEnd } from './coerced.js';
 import { defaultsLiteral, defaultsOf } from './defaults.js';
 import { compare, Diagnostics, type GeneratorDiagnostic } from './diagnostics.js';
-import { isPlainObject, nodesIn, Printer, reopen, UNKNOWN, type ZodNode } from './print.js';
+import { isPlainObject, isUntyped, nodesIn, Printer, reopen, UNKNOWN, type ZodNode } from './print.js';
 import { isPartial, refsIn, SchemaGraph, type NamedSchema } from './refs.js';
 import { REPLY_RUNTIME, replyClosure, replyName } from './replies.js';
 import { ZodBuilder, type Variant } from './schema.js';
@@ -111,13 +111,10 @@ class ZodFile {
   private readonly replyRoutes: ReplyRoute[] = [];
   private readonly types = new Set<string>(['manifestHash']);
   private usesZod = false;
-  /** The declarations (`key|variant`) whose build cut a node or a replay: they accept more than the server does. */
-  public readonly cut = new Set<string>();
 
   constructor(
     private readonly model: ClientModel,
     options: ZodOptions,
-    tainted: ReadonlySet<string> = new Set(),
   ) {
     const { ctx } = model;
     this.diagnostics = new Diagnostics(options.unsupported === 'error' ? 'error' : 'warning');
@@ -129,7 +126,7 @@ class ZodFile {
     const inlineNamed = inlineIds.filter((id) => !ctx.used.has(id) && containsLocalRef(ctx.schemaOf(id)));
     this.graph = new SchemaGraph(ctx, [...ctx.used, ...inlineNamed, ...this.inlineRefs()]);
     this.nameVariants();
-    this.builder = new ZodBuilder(this.graph, ctx, this.diagnostics, (entry, variant) => this.variantName(entry, variant), tainted);
+    this.builder = new ZodBuilder(this.graph, ctx, this.diagnostics, (entry, variant) => this.variantName(entry, variant));
   }
 
   private variantName(entry: NamedSchema, variant: Variant): string {
@@ -242,11 +239,9 @@ class ZodFile {
       this.diagnostics.report('ZOD001', { schema: entry.owner, pointer: entry.pointer }, `the server does not validate this schema: ${refused}; it accepts any value`);
       return custom;
     }
-    const cuts = this.builder.cutCount();
-    const node = this.builder.root(entry.schema, { at: { schema: entry.owner, pointer: entry.pointer }, current: entry.key, state, typePath: entry.typeName, variant });
-    if (this.builder.cutCount() !== cuts) this.cut.add(`${entry.key}|${variant}`);
+    const node = this.builder.node(entry.schema, { at: { schema: entry.owner, pointer: entry.pointer }, current: entry.key, state, typePath: entry.typeName, variant });
     this.collectTypes(node);
-    if (node.kind === 'call' && node.fn === 'unknown' && !node.checks?.length && !node.inputChecks?.length && !node.before?.length) {
+    if (isUntyped(node)) {
       return { ...custom, ...(node.description !== undefined ? { description: node.description } : {}) };
     }
     return node;
@@ -336,7 +331,7 @@ class ZodFile {
       this.diagnostics.report('ZOD001', { schema: arg.id, pointer: '' }, `the server does not validate this argument: ${refused}; it accepts any value`);
       return UNKNOWN;
     }
-    const node = this.builder.root(schema, { at: { schema: arg.id, pointer: '' }, variant });
+    const node = this.builder.node(schema, { at: { schema: arg.id, pointer: '' }, variant });
     this.collectTypes(node);
     return arg.mode === 'closed' ? node : reopen(node, arg.mode);
   }
@@ -368,7 +363,7 @@ class ZodFile {
   private reply(route: ReplyRoute): string {
     const entry = this.graph.get(route.id);
     if (entry) return this.replyNameOf(entry);
-    const node = this.builder.root(this.model.ctx.schemaOf(route.id), { at: { schema: route.id, pointer: '' }, variant: 'reply' });
+    const node = this.builder.node(this.model.ctx.schemaOf(route.id), { at: { schema: route.id, pointer: '' }, variant: 'reply' });
     this.collectTypes(node);
     return this.pure(this.printer.print(node, '    '));
   }
@@ -389,9 +384,28 @@ function oneOf<const T extends ${tuple}>(options: T) {
   return ${pipe(`z.custom<z.input<${union}<T>>>(${check})`, 'z.union(options)')};
 }`);
     }
+    // zod/mini's transform context has no addIssue.
+    const add = (issue: string): string => (mini ? `ctx.issues.push({ ...${issue}, input: value } as never)` : `ctx.addIssue(${issue} as never)`);
+    const transform = (body: string): string => (mini ? `z.pipe(z.unknown(), z.transform(${body}))` : `z.unknown().transform(${body})`);
+    if (used.has('inTurn')) {
+      // Not `pipe`: from zod 4.4 it goes on after an unrecognized key, and a union behind it drops that issue.
+      const body = `(value, ctx) => {
+    for (const step of steps) {
+      const result = step.safeParse(value);
+      if (!result.success) {
+        for (const issue of result.error.issues) ${add('issue')};
+        return z.NEVER;
+      }
+      value = result.data;
+    }
+    return value;
+  }`;
+      helpers.push(`// Ajv's allOf on a value it converts: each schema reads what the one before it left.
+function inTurn<T>(steps: readonly ${type}[]): ${type}<T> {
+  return ${transform(body)} as unknown as ${type}<T>;
+}`);
+    }
     if (used.has('guardDepth')) {
-      // zod/mini's transform context has no addIssue.
-      const add = (issue: string): string => (mini ? `ctx.issues.push({ ...${issue}, input: value } as never)` : `ctx.addIssue(${issue} as never)`);
       const body = `(value, ctx) => {
     try {
       const result = schema.safeParse(value);
@@ -405,7 +419,7 @@ function oneOf<const T extends ${tuple}>(options: T) {
   }`;
       helpers.push(`// Ajv refuses a value that recurses without end (maxDepth); zod would overflow the stack.
 function guardDepth<T>(schema: ${type}<T>): ${type}<T> {
-  return ${mini ? `z.pipe(z.unknown(), z.transform(${body}))` : `z.unknown().transform(${body})`} as unknown as ${type}<T>;
+  return ${transform(body)} as unknown as ${type}<T>;
 }`);
     }
     if (used.has('oneOfReply')) {
@@ -424,14 +438,5 @@ function oneOfReply<const A extends ${tuple}, const B extends ${tuple}>(exact: A
  * path, header or cookie argument reaches, `<Name>Defaults` for object schemas, and `routeSchemas` for the validated arguments.
  */
 export function emitZod(model: ClientModel, options: ZodOptions, clientModule = './client.js'): ZodEmitResult {
-  // A declaration that was cut accepts more than the server, so one that reads it through a test or a count would be stricter:
-  // what each one reads is taken from the pass before, until no declaration is newly cut. The loop ends: `tainted` only
-  // grows, and it holds at most one key per declaration and variant.
-  let tainted = new Set<string>();
-  for (;;) {
-    const file = new ZodFile(model, options, tainted);
-    const result = file.emit(clientModule);
-    if ([...file.cut].every((key) => tainted.has(key))) return result;
-    tainted = new Set([...tainted, ...file.cut]);
-  }
+  return new ZodFile(model, options).emit(clientModule);
 }

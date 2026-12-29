@@ -94,7 +94,7 @@ Generation fails, and writes nothing, on:
 | `would replace appKeys.all`, `would both be useX` | a controller or handler named `all`, or two hooks with one name: rename, or generate without hooks |
 | `msw needs mocks`, `socketHooks needs hooks`, `unknown hooks target` | an option without the one it needs |
 
-`GeneratorDiagnostic` reports what a file cannot reproduce of the server's validation: `code`, `severity`, `schema` (manifest schema id), `pointer` (JSON pointer into it) and `message`. Codes: `ZOD001` to `ZOD005` in [zod schemas](zod.md#what-cannot-be-mapped), `MOCK001` in [Mocks](mocks.md#mock001), `MSW001` in [MSW paths](mocks.md#paths). They are warnings; `zod: { unsupported: 'error' }` marks the zod ones `error`. The severity stops the command, not `generateClientFiles`: a script has to look at it.
+`GeneratorDiagnostic` reports what a file cannot reproduce of the server's validation: `code`, `severity`, `schema` (manifest schema id), `pointer` (JSON pointer into it) and `message`. Codes: `ZOD001` to `ZOD004` in [zod schemas](zod.md#what-cannot-be-mapped), `MOCK001` in [Mocks](mocks.md#mock001), `MSW001` in [MSW paths](mocks.md#paths). They are warnings; `zod: { unsupported: 'error' }` marks the zod ones `error`. The severity stops the command, not `generateClientFiles`: a script has to look at it.
 
 ## Building blocks
 
