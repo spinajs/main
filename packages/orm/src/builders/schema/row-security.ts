@@ -1,19 +1,14 @@
 import { Container, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { QueryMethod } from '../../enums.js';
 import { QueryContext, RowSecurityCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
-import { QueryBuilder } from '../base.js';
+import { SchemaStatement } from './statement.js';
 
 /** Switches row level security of `table`. A driver without row level security throws NotSupported. */
 @NewInstance()
-export class RowSecurityQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class RowSecurityQueryBuilder extends SchemaStatement {
   /** `true` ENABLE, `false` DISABLE, unset leaves it. */
   public Enabled?: boolean;
 

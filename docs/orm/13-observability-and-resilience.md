@@ -243,23 +243,21 @@ db: {
 | `OrmDriver.poolMetrics()` | Engine hook: point-in-time `IPoolMetrics` (`Size`, `InUse`, `Waiting`). Must never throw. | Base returns `{ Size: 0, InUse: 0, Waiting: 0 }` | Override in a driver that owns a pool. |
 | `driver.Lifecycle.observeAcquireSeconds(seconds)` | Records one pool-acquire wait in the histogram. Never throws. | `ConnectionLifecycle` | Call it from the driver's acquire callback: `this.Lifecycle.observeAcquireSeconds(s)`. |
 | `driver.Lifecycle.publishPoolMetrics()` | Sets the four gauges. Never throws. | `ConnectionLifecycle`, run on every probe tick | Call it yourself when the probe is disabled. |
-| `OrmDriver.isRetryableError(err)` | Engine hook (public): decides whether `Lifecycle.withReconnect()` retries. | `isRetryableErrorCode(err)` | Override in a driver subclass to add dialect codes. MySQL and Postgres return `false` inside a transaction. |
+| `OrmDriver.isRetryableError(err)` | Decides whether `Lifecycle.withReconnect()` retries. | `false` inside a transaction and for `WriteOutcomeUnknown`, else `isTransportError(err)` | Override `isTransportError()` instead: the two refusals stay. |
+| `OrmDriver.isTransportError(err)` | Engine hook (protected): whether the error means the transport died. | `isRetryableErrorCode(err)` | Override in a driver subclass to add dialect codes. |
 | `isRetryableErrorCode(err)` | Walks `err` and its `inner` / `cause` chain (5 levels) for a `code` or `errno` in `RETRYABLE_ERROR_CODES`. | | Not overridden. |
 | `RETRYABLE_ERROR_CODES` | `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `PROTOCOL_CONNECTION_LOST`, `PROTOCOL_SEQUENCE_TIMEOUT`, `PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR`, `PROTOCOL_ENQUEUE_AFTER_QUIT`, `ER_CON_COUNT_ERROR`, `SQLITE_BUSY` | | Read-only set. |
 | `backoffDelay(attempt, base, max)` | `min(base * 2^attempt, max)`. | | Not overridden. |
 
 ```ts
 import { DI } from '@spinajs/di';
+import { someCause } from '@spinajs/exceptions';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 class ShopMySqlDriver extends MySqlOrmDriver {
-  public isRetryableError(err: unknown): boolean {
-    // keep the base rule: a statement inside a transaction is never replayed
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    return super.isRetryableError(err) || (err as { code?: unknown } | null)?.code === 'ECONNABORTED';
+  // isRetryableError() asks this only outside a transaction, so a statement of a transaction is never replayed
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => e.code === 'ECONNABORTED');
   }
 }
 

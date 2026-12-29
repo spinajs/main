@@ -25,6 +25,17 @@ export function dir(path: string) {
 }
 
 export class TestConfiguration extends FrameworkConfiguration {
+  private static SharedValidator?: TestConfiguration['Validator'];
+
+  // Compiling the configuration schemas again would be half of every boot of the suite.
+  protected initValidator(): void {
+    if (!TestConfiguration.SharedValidator) {
+      super.initValidator();
+      TestConfiguration.SharedValidator = this.Validator;
+    }
+    this.Validator = TestConfiguration.SharedValidator;
+  }
+
   // The tests are written against no package config; the file sources would load every installed @spinajs package's.
   protected loadSources(): void {
     this.Sources = [];

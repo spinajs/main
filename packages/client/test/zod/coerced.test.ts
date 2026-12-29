@@ -13,6 +13,28 @@ const DEEP = { type: 'object', properties: { n: { type: 'number' } }, required: 
 
 const object = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ type: 'object', properties, additionalProperties: false, ...extra });
 
+const LIST = { type: 'array', items: { type: 'number' } };
+const TEXTS = { type: 'array', items: { type: 'string' } };
+const RANGE = { type: 'object', properties: { n: { type: 'number' }, s: { type: 'string' } }, required: ['n'] };
+
+// Unions in both forms: a member gets what the ones before it converted, one object among them takes no part in that.
+const UNIONS: Record<string, unknown[]> = {
+  NumAll: [{ type: 'number' }, { type: 'string', const: 'all' }],
+  AllNum: [{ const: 'all' }, { type: 'number' }],
+  StrNumBool: [{ type: 'string', maxLength: 2 }, { type: 'number', maximum: 10 }, { type: 'boolean' }],
+  EnumNull: [{ type: 'string', enum: ['a', 'b'] }, { type: 'null' }],
+  StrList: [{ type: 'string' }, TEXTS],
+  ListZero: [LIST, { type: 'string', pattern: '^0' }],
+  ListList: [{ type: 'array', items: { type: 'number', minimum: 5 } }, TEXTS],
+  Nested: [{ type: 'array', items: LIST }, TEXTS],
+  Multi: [{ type: ['integer', 'null'], minimum: 3 }, { type: 'string' }],
+  ObjNull: [RANGE, { type: 'null' }],
+  StrObj: [{ type: 'string' }, RANGE],
+  ObjList: [RANGE, LIST],
+  RefObjNum: [{ $ref: 'test/Window' }, { type: 'number' }],
+  ListText: [LIST, { type: 'string' }],
+};
+
 // Each field gets its own one-field root too, so a value that only that field decides is checked on its own.
 const FIELDS: Record<string, unknown> = {
   nullRef: { anyOf: [{ $ref: 'test/Page' }, { type: 'null' }] },
@@ -36,6 +58,13 @@ const FIELDS: Record<string, unknown> = {
   mergeNot: { not: { $merge: { source: DEEP, with: { minProperties: 1 } } } },
   patchNot: { not: { $patch: { source: DEEP, with: [{ op: 'add', path: '/minProperties', value: 1 }] } } },
   mergeAnyOf: { anyOf: [{ $merge: { source: DEEP, with: { minProperties: 2 } } }, { type: 'string' }] },
+  // Ajv runs `$merge` after `enum`, `const` and `allOf`.
+  enumMerge: { enum: ['5', 'a'], $merge: { source: { type: 'number' }, with: {} } },
+  constMerge: { const: 5, $merge: { source: { type: 'number' }, with: {} } },
+  allOfMerge: { allOf: [{ type: 'number' }], $merge: { source: { const: 5 }, with: {} } },
+  // A member without a type takes whatever the ones before it left.
+  untypedAfter: { anyOf: [{ type: 'number' }, { minLength: 2 }] },
+  untypedAfterDeep: { anyOf: [{ ...DEEP, required: ['s'] }, { maxLength: 2 }] },
   // A coercion deep in a branch stays in the data as well, and a failing member leaves what it coerced.
   notDeep: { not: DEEP },
   anyOfFailDeep: { anyOf: [{ ...DEEP, minProperties: 3 }, { type: 'object' }] },
@@ -52,10 +81,39 @@ const FIELDS: Record<string, unknown> = {
   inlineRef: { anyOf: [{ $ref: 'test/NumI' }, { type: 'string' }] },
   propsAfter: { type: 'object', not: { properties: { n: { type: 'number' } } }, properties: { n: { type: 'string' } } },
   recursiveNot: { $ref: 'test/Chain' },
+  shared: { allOf: [{ type: 'object', properties: { a: { type: 'number' }, n: { type: 'number' } }, required: ['a'] }, { type: 'object', properties: { n: { type: 'number', minimum: 1 }, b: { type: 'string' } } }] },
+  closed: { allOf: [{ $ref: 'test/Window' }, { required: ['n'] }] },
+  ...Object.fromEntries(Object.entries(UNIONS).flatMap(([name, members]) => [[`any${name}`, { anyOf: members }], [`one${name}`, { oneOf: members }]])),
+};
+
+// The fields the schema cannot follow: any value is accepted, and ZOD004 names the keyword.
+const UNCHECKED: Record<string, string> = {
+  nestedRef: 'anyOf',
+  notNum: 'not',
+  ifNum: 'if',
+  ifEmptyThen: 'if',
+  notRef: 'not',
+  mergeNot: 'not',
+  patchNot: 'not',
+  mergeAnyOf: 'anyOf',
+  untypedAfter: 'anyOf',
+  untypedAfterDeep: 'anyOf',
+  notDeep: 'not',
+  anyOfFailDeep: 'anyOf',
+  anyOfNested: 'anyOf',
+  ifDeep: 'if',
+  itemsNot: 'not',
+  tupleNot: 'not',
+  addlNot: 'not',
+  patNot: 'not',
+  depNot: 'not',
+  containsNot: 'not',
+  compiledRef: 'anyOf',
+  propsAfter: 'not',
 };
 
 // Values as a query string carries them; the non-finite ones are refused by the fixed server only.
-const VALUES: unknown[] = ['', '0', '05', 0, '1', 1, '5', 5, '12', 12, null, 'null', false, 'false', true, 'true', [null], ['0'], ['5'], ['1', 1], [], 'a', 'b', ['a'], {}, [1, '1'], [1, 2], 'Infinity', '-Infinity', '1e400', ['Infinity'], ' 1e400 ', { n: 'Infinity' }, { n: '1e400', x: 1 }, { n: 'Infinity', a: 1 }, { next: { n: 'Infinity' } }, { stop: 'Infinity' }, ['x', 'Infinity'], ['a', 'Infinity', 'Infinity'], { x: 'Infinity' }, { x1: 'Infinity' }, { n1: 'Infinity' }];
+const VALUES: unknown[] = ['', '0', '05', 0, '1', 1, '5', 5, '12', 12, null, 'null', false, 'false', true, 'true', [null], ['0'], ['5'], ['1', 1], [], 'a', 'b', ['a'], {}, [1, '1'], [1, 2], 'Infinity', '-Infinity', '1e400', ['Infinity'], ' 1e400 ', { n: 'Infinity' }, { n: '1e400', x: 1 }, { n: 'Infinity', a: 1 }, { next: { n: 'Infinity' } }, { stop: 'Infinity' }, ['x', 'Infinity'], ['a', 'Infinity', 'Infinity'], { x: 'Infinity' }, { x1: 'Infinity' }, { n1: 'Infinity' }, 'all', ['05', '7'], ['a', '5'], [[]], [['5']], [['05', 'x']], { n: '5' }, { n: 'x' }, { n: '5', s: 1 }, { a: '1', n: '0' }, { a: '1', n: '2', b: 3 }, { n: 1, zz: 1 }, { s: true }, [{ n: '5' }], '1.5', 1.5, -1];
 
 const EXTRA: Record<string, unknown> = {
   'test/Page': { type: 'integer', minimum: 1 },
@@ -78,6 +136,8 @@ const EXTRA: Record<string, unknown> = {
     both: { allOf: [{ type: 'object', properties: { a: { type: 'number' } } }, { type: 'object', properties: { b: { type: 'string' } } }] },
   }),
   'test/Inner': object({ n: { type: 'number' } }),
+  // It holds a reference, so Ajv compiles it apart.
+  'test/Window': object({ n: { type: 'number' }, inner: { $ref: 'test/Inner' } }),
   'test/get_id': { type: 'number', minimum: 1 },
   'test/get_flag': { type: 'boolean' },
   'test/get_name': { type: 'string', minLength: 2 },
@@ -167,6 +227,13 @@ describe('emitZod: coerced variants, scalar arguments and defaults', function ()
         expect(result.contents).to.include('export const InnerCoerced');
       });
 
+      it('names each keyword it cannot follow, and none else', () => {
+        const pointers = Object.entries(UNCHECKED).map(([name, keyword]) => `test/Field${cap(name)} /properties/v/${keyword}`);
+        const found = result.diagnostics.map((d) => `${d.schema} ${d.pointer}`);
+        expect(found.sort()).to.deep.equal([...pointers, 'test/Chain /not', 'test/Nested /not', 'test/NumC /anyOf'].sort());
+        expect(result.diagnostics.every((d) => d.code === 'ZOD004')).to.equal(true);
+      });
+
       // anyOf with { type: 'null' } coerces '', 0 and false to null, and a failing branch leaves the value it coerced.
       for (const name of Object.keys(FIELDS)) {
         it(`answers as the server for ${name}: ${JSON.stringify(FIELDS[name])}`, () => {
@@ -174,7 +241,7 @@ describe('emitZod: coerced variants, scalar arguments and defaults', function ()
           const schema = routes().items.fields[name];
           for (const v of VALUES) {
             const verdict = serverAccepts(server, `test/Field${cap(name)}`, { coerce: true }, { v });
-            expect(schema.safeParse({ v }).success, `${name} on ${JSON.stringify(v)}`).to.equal(verdict);
+            expect(schema.safeParse({ v }).success, `${name} on ${JSON.stringify(v)}`).to.equal(verdict || name in UNCHECKED || name === 'recursiveNot');
           }
         });
       }
@@ -189,20 +256,17 @@ describe('emitZod: coerced variants, scalar arguments and defaults', function ()
         }
       });
 
-      it('refuses a recursive array union at the root instead of overflowing the stack', async () => {
+      it('leaves a recursive array union unchecked instead of overflowing the stack', async () => {
         const recursive = manifestWith(manifest, {}, { 'test/Tree': { anyOf: [{ type: 'number' }, { type: 'array', items: { $ref: 'test/Tree' } }] } }, [
           route('tree', 'get', [json(0, 'tree', 'FromQuery', 'test/Tree', 'json')]),
         ]);
-        const { contents } = emitZod(buildClientModel(recursive), { mini });
+        const { contents, diagnostics } = emitZod(buildClientModel(recursive), { mini });
+        expect(diagnostics.filter((d) => d.schema === 'test/Tree').map((d) => `${d.code} ${d.pointer}`)).to.deep.equal(['ZOD004 /anyOf']);
         const pair = { 'client.ts': `${await generateClient({ manifest: recursive })}export const manifestHash = '${recursive.hash}';
 `, 'client.zod.ts': contents };
         expect(typecheckFiles(pair, { noUnusedLocals: true })).to.deep.equal([]);
         const tree = ((await loadZod(contents)).routeSchemas as Record<string, Record<string, Record<string, SafeParse>>>).items.tree.tree;
-        for (const value of ['x', '', ['x'], [['y']]]) {
-          expect(() => tree.safeParse(value), JSON.stringify(value)).to.not.throw();
-          expect(tree.safeParse(value).success, JSON.stringify(value)).to.equal(false);
-        }
-        for (const value of ['5', 5, [], [[]], ['5'], [['5', 6]]]) expect(tree.safeParse(value).success, JSON.stringify(value)).to.equal(true);
+        for (const value of ['x', '', ['x'], '5', 5, [], [[]], ['5'], [['5', 6]]]) expect(tree.safeParse(value).success, JSON.stringify(value)).to.equal(true);
       });
 
       it('refuses a coerced infinity, as the fixed server does', () => {

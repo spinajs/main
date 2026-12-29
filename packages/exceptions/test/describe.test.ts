@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { describeError, errorClassOf, errorCode, errorMessage, InvalidOption, isCrash, isErrorOf, toError } from '../src/index.js';
+import { describeError, errorClassOf, errorCode, errorMessage, InvalidOption, isCrash, isErrorOf, someCause, toError } from '../src/index.js';
 
 // A second copy of a class, as the cjs and the mjs build of one package each define it.
 const otherCopy = () => {
@@ -142,6 +142,31 @@ describe('error description helpers', () => {
 
     it('does not throw on an error whose getters throw', () => {
       expect(errorCode(throwing)).to.eq(undefined);
+    });
+  });
+
+  describe('someCause', () => {
+    const deadlock = (err: Record<string, unknown>): boolean => err.code === '40P01';
+
+    it('looks at the error and at what it wraps, by inner or cause', () => {
+      const native = Object.assign(new Error('x'), { code: '40P01' });
+      expect(someCause(native, deadlock)).to.eq(true);
+      expect(someCause(new InvalidOption('outer', native), deadlock)).to.eq(true);
+      expect(someCause(new Error('outer', { cause: { inner: native } }), deadlock)).to.eq(true);
+      expect(someCause(new InvalidOption('outer', new Error('other')), deadlock)).to.eq(false);
+    });
+
+    it('stops after five errors, also in a cycle', () => {
+      const chain = (length: number): unknown => (length === 0 ? { code: '40P01' } : { inner: chain(length - 1) });
+      const cycle: { inner?: unknown } = {};
+      cycle.inner = cycle;
+      expect(someCause(chain(4), deadlock)).to.eq(true);
+      expect(someCause(chain(5), deadlock)).to.eq(false);
+      expect(someCause(cycle, deadlock)).to.eq(false);
+    });
+
+    it('is false for a non-object and for an error whose getters throw', () => {
+      for (const err of [null, undefined, '40P01', 40, throwing]) expect(someCause(err, deadlock)).to.eq(false);
     });
   });
 

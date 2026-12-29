@@ -4,12 +4,13 @@ import { ts } from './ts.js';
 
 export interface OwningPackage {
   name: string;
+  version?: string;
   root: string;
   /** `package.json#spinajs.manifest`: the package ships a manifest fragment */
   fragment?: string;
 }
 
-type PackageJson = { name?: string; spinajs?: { manifest?: string } };
+type PackageJson = { name?: string; version?: string; spinajs?: { manifest?: string } };
 
 const packages = new Map<string, OwningPackage | undefined>();
 
@@ -28,7 +29,7 @@ function packageAt(directory: string): OwningPackage | undefined {
   const manifest = join(directory, 'package.json');
   const pkg = ts.sys.fileExists(manifest) ? readPackage(manifest) : {};
   const parent = dirname(directory);
-  const found = pkg.name ? { name: pkg.name, root: directory, fragment: pkg.spinajs?.manifest } : parent !== directory ? packageAt(parent) : undefined;
+  const found = pkg.name ? { name: pkg.name, version: pkg.version, root: directory, fragment: pkg.spinajs?.manifest } : parent !== directory ? packageAt(parent) : undefined;
   packages.set(directory, found);
   return found;
 }

@@ -37,10 +37,9 @@ The renderer's `dispose()` only disposes the pool it built itself. When you over
 
 ```ts sample
 import puppeteer, { Browser } from 'puppeteer';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Log } from '@spinajs/log';
-import { TemplateRenderer } from '@spinajs/templates';
 import { BrowserPool } from '@spinajs/templates-puppeteer';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 
@@ -76,10 +75,18 @@ export class RemoteBrowserPool extends BrowserPool {
   }
 }
 
-@Injectable(TemplateRenderer)
-@PerInstanceCheck()
+// eg. templates.pdf.remoteEndpoint: 'ws://chrome.internal:3000'; without it the app does not start
+const REMOTE_PDF_SCHEMA = {
+  $id: 'app/templates.pdf.remote.configuration.schema.json',
+  $configurationModule: 'templates.pdf',
+  type: 'object',
+  required: ['remoteEndpoint'],
+  properties: { remoteEndpoint: { type: 'string', minLength: 1 } },
+};
+registerConfigurationSchemaAtImport(REMOTE_PDF_SCHEMA);
+
 export class RemotePdfRenderer extends PdfRenderer {
-  @Config('templates.pdf.remoteEndpoint', { defaultValue: 'ws://chrome.internal:3000' })
+  @Config('templates.pdf.remoteEndpoint')
   protected RemoteEndpoint: string;
 
   private remotePool?: RemoteBrowserPool;
@@ -95,7 +102,6 @@ export class RemotePdfRenderer extends PdfRenderer {
 }
 
 // before Templates or PdfRenderer is first resolved
-DI.unregister(PdfRenderer);
 DI.register(RemotePdfRenderer).as(PdfRenderer);
 ```
 

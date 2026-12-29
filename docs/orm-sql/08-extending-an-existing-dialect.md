@@ -63,7 +63,7 @@ What to extend for a replacement:
 | A clause the dialect overrides | the dialect's exported class (`SqliteInsertQueryCompiler`) | its token |
 | A clause the dialect takes from the shared layer | the `Sql*` class from `@spinajs/orm-sql` | its token |
 | A dialect class that is not exported | the `Sql*` class it extends, re-implementing the dialect part | its token |
-| How statements are sent | the driver class: override `executeOnDb()`, `isRetryableError()`, `logQuery()` | (the driver itself) |
+| How statements are sent | the driver class: override `executeOnDb()`, `isTransportError()`, `logQuery()` | (the driver itself) |
 | How the connection is opened | the driver class: override `poolConfig()` (PostgreSQL, MySQL) or `connectionConfig()` (MSSQL) and spread `super`'s result, so the UTC session settings stay | (the driver itself) |
 
 ## Important behaviour

@@ -1,6 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { readManifest } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
+import { optionalPeer } from '../optional-peer.js';
+import { writeOutput } from '../write-output.js';
 
 interface GenerateAsyncApiOptions {
   manifest: string;
@@ -19,11 +20,7 @@ interface GenerateAsyncApiOptions {
 export class GenerateAsyncApi extends CliCommand {
   public async execute(options: GenerateAsyncApiOptions): Promise<void> {
     // Loaded lazily: @spinajs/asyncapi is an optional peer, command discovery must not need it.
-    const { readManifest } = await import('@spinajs/manifest');
-    const { manifestToAsyncApi } = await import('@spinajs/asyncapi').catch((err: NodeJS.ErrnoException) => {
-      if (err.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/asyncapi to use generate:asyncapi', { cause: err });
-      throw err;
-    });
+    const { manifestToAsyncApi } = await optionalPeer('@spinajs/asyncapi', 'to use generate:asyncapi', () => import('@spinajs/asyncapi'));
 
     const manifest = await readManifest(options.manifest);
     const doc = manifestToAsyncApi(manifest, {
@@ -32,9 +29,6 @@ export class GenerateAsyncApi extends CliCommand {
       serverUrl: options.serverUrl,
     });
 
-    const out = resolve(options.out);
-    await mkdir(dirname(out), { recursive: true });
-    await writeFile(out, JSON.stringify(doc, null, 2));
-    console.log(`AsyncAPI document written to ${out}`);
+    console.log(`AsyncAPI document written to ${await writeOutput(options.out, JSON.stringify(doc, null, 2))}`);
   }
 }

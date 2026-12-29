@@ -9,7 +9,7 @@ Exported classes to extend: `MsSqlOrmDriver`, `MsSqlServerResponseMapper`, `MsSq
 1. **Subclass.** `class MyDriver extends MsSqlOrmDriver`, decorated `@Injectable('<driver string>')` and `@NewInstance()`. The parent's `@Injectable('orm-driver-mssql')` is not inherited.
 2. **Override `resolve()`.** Call `super.resolve()` first. It runs `OrmDriver.resolve()` (child container, logger, standard converters), `SqlDriver.resolve()` (shared SQL classes) and `MsSqlOrmDriver.resolve()` (the T-SQL classes below), in that order.
 3. **Register.** `this.Container.register(MyClass).as(<token>)`. The container returns the last registration of a token, so yours wins.
-4. **Override methods.** `connect()`, `executeOnDb()`, `isRetryableError()`, `supportedFeatures()` and the transaction primitives are plain methods; call `super` to keep the stock behaviour. The catalog reads (`schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`) are not driver methods: subclass `MsSqlCatalogReader`, call `super` where the stock read still applies, and register it `.as(CatalogReader)` in your `resolve()`.
+4. **Override methods.** `connect()`, `executeOnDb()`, `isTransportError()`, `supportedFeatures()` and the transaction primitives are plain methods; call `super` to keep the stock behaviour. The catalog reads (`schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`) are not driver methods: subclass `MsSqlCatalogReader`, call `super` where the stock read still applies, and register it `.as(CatalogReader)` in your `resolve()`.
 5. **Select.** A connection with `Driver: '<driver string>'` resolves your subclass. Or register it under the stock string with `DI.register(MyDriver).as('orm-driver-mssql')` before `Orm` resolves, and every MSSQL connection uses it.
 
 Errors: a `Driver` string with no registration throws `OrmException('ORM connection driver <Driver> not registered')` at boot. A registration made before `super.resolve()` is overwritten.
@@ -62,7 +62,7 @@ Methods a subclass overrides:
 | `executeStreamOnDb(stmt, params, { batchSize })` | public | rows in `mssql` stream mode on a pooled connection of its own | [Executing statements](02-executing-statements.md#streaming-rows) |
 | `openDedicatedPool(appName?)`, `dedicatedPoolConfig(appName?)` | public, protected | a pool of one connection the caller closes | [Connection](01-configuration.md#services-and-extension-points) |
 | `tableSchemaName()` | public | `Options.Schema`, else `dbo` | [Schema dialect](06-schema-dialect.md) |
-| `isRetryableError(err)` | public | not used: `executeOnDb()` does not retry | [Executing statements](02-executing-statements.md#retry-statements-after-a-dropped-connection) |
+| `isTransportError(err)` | protected | not used: `executeOnDb()` does not retry | [Executing statements](02-executing-statements.md#retry-statements-after-a-dropped-connection) |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | protected | `mssql.Transaction`, `SAVE TRANSACTION` | [Transactions](03-transactions.md) |
 | `SupportedIsolationLevels` | public property | all four | [Transactions](03-transactions.md) |
 | `supportedFeatures()` | public | `{ events: false, insertReturning: false, concurrentTransactions: true, nativeJson: false, streaming: true, upsertGuard: true, tableIndexes: true, tableForeignKeys: true }` | [Inserts and upserts](04-inserts-and-upserts.md) |

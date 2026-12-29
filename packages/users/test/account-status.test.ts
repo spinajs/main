@@ -1,10 +1,7 @@
-import { Bootstrapper, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import * as chai from 'chai';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
-import { Configuration } from '@spinajs/configuration';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService } from '@spinajs/queue';
 import { GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommandResult, Principal } from '@spinajs/authz';
@@ -15,9 +12,9 @@ import chaiAsPromised from 'chai-as-promised';
 
 import { USER_COMMON_METADATA, User } from '../src/index.js';
 import { create } from '../src/actions.js';
-import { TestConfiguration, dir } from './common.test.js';
 import { TEST_USER_UUID, TEST_USER_UUID_3 } from './migration/rbac.migration.js';
-import { registerAuthzHost, rootAdmin } from './support/authz-host.js';
+import { rootAdmin } from './support/authz-host.js';
+import { bootUsersDb, registerUsersTestHost } from './support/users-db.js';
 
 chai.use(chaiAsPromised);
 
@@ -47,21 +44,12 @@ const code = (results: readonly AuthzCommandResult[]) => (results[0].ok ? 'ok' :
 describe('UserAccountStatusSource: accounts in service for the admin guard', function () {
   this.timeout(30000);
 
-  before(() => {
-    DI.register(TestConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    registerAuthzHost();
-  });
+  before(registerUsersTestHost);
 
   beforeEach(async () => {
     sinon.stub(DefaultQueueService.prototype, 'emit').returns(Promise.resolve(undefined));
 
-    for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
-      await b.bootstrap();
-    }
-
-    await DI.resolve(Configuration, [null, null, [dir('./config')]]);
-    await migrateTestDatabase();
+    await bootUsersDb();
   });
 
   afterEach(() => {

@@ -1461,7 +1461,7 @@
       "count": 1
     },
     "promise/catch-or-return": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authz-queue/src/hook/initiator.ts": {
@@ -2507,11 +2507,6 @@
   "packages/authz/src/engine/vote.ts": {
     "complexity": {
       "count": 3
-    }
-  },
-  "packages/authz/src/host/bus.ts": {
-    "promise/catch-or-return": {
-      "count": 1
     }
   },
   "packages/authz/src/host/config/defaults.ts": {
@@ -4108,16 +4103,10 @@
     }
   },
   "packages/http/src/file-middlewares/validation.ts": {
-    "@typescript-eslint/no-non-null-asserted-optional-chain": {
-      "count": 4
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 27
+      "count": 15
     },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    },
-    "complexity": {
       "count": 1
     }
   },
@@ -4645,16 +4634,6 @@
       "count": 1
     }
   },
-  "packages/log/src/context.browser.ts": {
-    "no-control-regex": {
-      "count": 1
-    }
-  },
-  "packages/log/src/context.ts": {
-    "no-control-regex": {
-      "count": 1
-    }
-  },
   "packages/log/src/filters/RateLimitFilter.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
@@ -5179,7 +5158,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 10
+      "count": 7
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -5282,7 +5261,7 @@
   },
   "packages/orm-postgres/src/index.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
+      "count": 5
     }
   },
   "packages/orm-postgres/test/compile.test.ts": {
@@ -6046,11 +6025,6 @@
       "count": 1
     }
   },
-  "packages/orm/src/builders/schema/table.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "packages/orm/src/builders/select.ts": {
     "@typescript-eslint/no-empty-object-type": {
       "count": 1
@@ -6246,9 +6220,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 3
-    },
-    "complexity": {
-      "count": 3
     }
   },
   "packages/orm/src/migration-sources.ts": {
@@ -6267,13 +6238,13 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 31
+      "count": 27
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 13
+      "count": 12
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
@@ -6338,11 +6309,6 @@
     },
     "prettier/prettier": {
       "count": 1
-    }
-  },
-  "packages/orm/src/resilience.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
     }
   },
   "packages/orm/src/schema-providers.ts": {
@@ -7525,10 +7491,7 @@
   },
   "packages/templates-handlebars/src/helpers/date.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
+      "count": 1
     }
   },
   "packages/templates-handlebars/src/helpers/text.ts": {
