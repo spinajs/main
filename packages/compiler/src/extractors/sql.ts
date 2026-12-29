@@ -1,20 +1,13 @@
 import { ts } from '@spinajs/compiler-api';
 import type { ModelSqlQuery, SqlRowColumn } from '@spinajs/manifest';
-import type { Extractor, ExtractorContext } from '../context.js';
+import { walk, type Extractor, type ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
 import { ORM } from '../model-members.js';
-import { isDeclaredIn } from '../schema/framework-members.js';
 import { renderSqlTemplate } from '../sql/render.js';
-import { resolveAlias } from '../symbols.js';
 import { NULLISH } from '../type-shapes.js';
+import { isFunctionOf } from './decorator-origin.js';
 
 type Interpolation = 'value' | 'list' | 'fragment';
-
-function isOrmSqlTag(tag: ts.Expression, checker: ts.TypeChecker): boolean {
-  if (!ts.isIdentifier(tag)) return false;
-  const symbol = resolveAlias(checker, checker.getSymbolAtLocation(tag));
-  return symbol?.name === 'sql' && isDeclaredIn(symbol.valueDeclaration ?? symbol.declarations?.[0], ORM);
-}
 
 function interpolation(type: ts.Type, checker: ts.TypeChecker): Interpolation {
   const value = checker.getNonNullableType(type);
@@ -64,10 +57,8 @@ function sqlQuery(node: ts.TaggedTemplateExpression, ctx: ExtractorContext): Mod
 /** Every `sql` template of `@spinajs/orm`; nested fragments too, which the doctor skips as non-statements. */
 export const extractSqlQueries: Extractor<ModelSqlQuery> = (ctx, file) => {
   const out: ModelSqlQuery[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isTaggedTemplateExpression(node) && isOrmSqlTag(node.tag, ctx.checker)) out.push(sqlQuery(node, ctx));
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  walk(file, (node) => {
+    if (ts.isTaggedTemplateExpression(node) && isFunctionOf(node.tag, 'sql', ORM, ctx.checker)) out.push(sqlQuery(node, ctx));
+  });
   return out;
 };

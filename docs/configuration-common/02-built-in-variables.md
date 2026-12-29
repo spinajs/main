@@ -6,7 +6,7 @@ The package ships sixteen `ConfigVariable` classes. Each is registered in DI whe
 
 1. Importing `@spinajs/configuration-common` runs `@Injectable(ConfigVariable)` on each class below. That registers the class under the `ConfigVariable` token and under itself, in the root container.
 2. `format()` resolves them all with `DI.resolve(Array.ofType(ConfigVariable))` and indexes them by `Name`.
-3. For `${name:option}`, `format()` calls `variable.Value(option)`; for `${name}`, `variable.Value(null)`.
+3. For `${name:option}`, `format()` calls `variable.Value(option)`; for `${name}`, `variable.Value(undefined)`.
 
 ## Catalog
 

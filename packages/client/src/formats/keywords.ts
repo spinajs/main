@@ -2,6 +2,7 @@
  * Ports of the Ajv 8 checks for minLength/maxLength (runtime/ucs2length.ts) and multipleOf.
  * ajv: MIT License, Copyright (c) 2015-2021 Evgeny Poberezkin. The full notice is in ajv-formats.ts.
  */
+import { hasType } from './data-type.js';
 import { jsonEqual } from './equal.js';
 
 /** Length in code points, as Ajv counts it: a lone surrogate counts as one. */
@@ -37,14 +38,6 @@ export function ajvMultipleOf(n: number): (value: number) => boolean {
 }
 
 /**
- * Deep equality as the server decides `const` and `enum` (see `jsonEqual`): 0 equals -0, NaN equals NaN, key order is
- * ignored, and an own `valueOf` or `toString` key is compared as data. Stock Ajv throws a TypeError there instead.
- */
-export function ajvEqual(a: unknown, b: unknown): boolean {
-  return jsonEqual(a, b);
-}
-
-/**
  * `uniqueItems: true`, as the server checks it with `jsonEqual`. A repeated '__proto__' string is a duplicate.
  * `types` are the primitive types of the `items` schema: like Ajv, only the items of those types are compared, so a
  * non-finite number a coercion left in the array is skipped.
@@ -55,7 +48,7 @@ export function ajvUniqueItems(items: readonly unknown[], types?: readonly strin
   const primitives = new Set<unknown>();
   const objects: unknown[] = [];
   for (const item of items) {
-    if (types && !types.some((t) => isOfType(t, item))) continue;
+    if (types && !types.some((t) => hasType(t, item))) continue;
     if (item !== null && typeof item === 'object') objects.push(item);
     else if (primitives.has(item)) return false;
     else primitives.add(item);
@@ -66,19 +59,6 @@ export function ajvUniqueItems(items: readonly unknown[], types?: readonly strin
     }
   }
   return true;
-}
-
-function isOfType(type: string, item: unknown): boolean {
-  switch (type) {
-    case 'number':
-      return typeof item === 'number' && Number.isFinite(item);
-    case 'integer':
-      return typeof item === 'number' && Number.isInteger(item);
-    case 'null':
-      return item === null;
-    default:
-      return typeof item === type;
-  }
 }
 
 /**

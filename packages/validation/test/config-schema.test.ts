@@ -6,6 +6,7 @@ import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@sp
 
 import shipped from '../src/config/validation.js';
 import CONFIGURATION_SCHEMA from '../src/schemas/validation.js';
+import type { IValidationOptions } from '../src/types.js';
 
 const children: IContainer[] = [];
 
@@ -49,7 +50,8 @@ describe('validation configuration schema', () => {
       { strict: { idPrefixes: [], ajvStrict: 'log' } },
       { strict: false },
       { strict: 'log' },
-    ]) {
+      { discriminator: true },
+    ] satisfies IValidationOptions[]) {
       const config = await boot(validation);
       expect(config.get('validation'), JSON.stringify(validation)).to.deep.include(validation);
     }

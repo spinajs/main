@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import '@spinajs/log';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
 
-import shipped from '../src/config/replay.js';
 import { REPLAY_CONFIGURATION_SCHEMA } from '../src/config.js';
 import { REPLAY_DEFAULTS, replayLimits, replayWindow } from '../src/index.js';
 
@@ -19,11 +18,10 @@ describe('replay configuration', function () {
     expect(replayLimits('authz')).to.deep.equal(REPLAY_DEFAULTS);
   });
 
-  it('ships the schema defaults as the package config', async () => {
+  it('takes its defaults from the schema', async () => {
     const app = await createTestApp({ config: { logger: SILENT }, schemas: [REPLAY_CONFIGURATION_SCHEMA], scope: 'child', bootstrap: false });
     try {
-      expect(app.config.get('replay')).to.deep.equal(shipped.replay);
-      expect(shipped.replay).to.deep.equal(REPLAY_DEFAULTS);
+      expect(app.config.get('replay')).to.deep.equal(REPLAY_DEFAULTS);
     } finally {
       await app.dispose();
     }

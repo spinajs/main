@@ -1,26 +1,18 @@
-import { Bootstrapper, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
-import { Configuration } from '@spinajs/configuration';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService } from '@spinajs/queue';
 import { GLOBAL, ResourceAdapter, SYSTEM } from '@spinajs/authz';
-import { join, normalize, resolve } from 'path';
 
 import { User, UserPrincipalFactory, UserResourceAdapter } from '../src/index.js';
 import { activate, create } from '../src/actions.js';
-import { TestConfiguration } from './common.test.js';
 import { TEST_USER_UUID } from './migration/rbac.migration.js';
-import { registerAuthzHost, rootAuthz } from './support/authz-host.js';
+import { rootAuthz } from './support/authz-host.js';
+import { bootUsersDb, registerUsersTestHost } from './support/users-db.js';
 
 chai.use(chaiAsPromised);
-
-function dir(path: string) {
-  return resolve(normalize(join(process.cwd(), 'test', path)));
-}
 
 const UNKNOWN_UUID = '0d7f3b8e-5a4e-4c1e-8f61-3b7a2c9d1e44';
 
@@ -32,21 +24,12 @@ async function adapter(): Promise<UserResourceAdapter> {
 describe('UserResourceAdapter', function () {
   this.timeout(30000);
 
-  before(() => {
-    DI.register(TestConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    registerAuthzHost();
-  });
+  before(registerUsersTestHost);
 
   beforeEach(async () => {
     sinon.stub(DefaultQueueService.prototype, 'emit').returns(Promise.resolve(undefined));
 
-    for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
-      await b.bootstrap();
-    }
-
-    await DI.resolve(Configuration, [null, null, [dir('./config')]]);
-    await migrateTestDatabase();
+    await bootUsersDb();
   });
 
   afterEach(() => {

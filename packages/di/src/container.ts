@@ -1,12 +1,12 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-import { uniqueBy } from '@spinajs/util';
+import { isPromise, uniqueBy } from '@spinajs/util';
 import 'reflect-metadata';
 import { ChainArray, TypedArray } from './array.js';
 import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
 import { ResolveType } from './enums.js';
-import { getTypeName, isAsyncService, isChainArray, isContextual, isFactory, isTypedArray, isPromise } from './helpers.js';
+import { getTypeName, isAsyncService, isChainArray, isContextual, isFactory, isTypedArray } from './helpers.js';
 import { isToken, Token } from './token.js';
-import { ChildOptions, ContainerCacheStats, ContainerDescription, ContainerSnapshot, IBind, IContainer, IDisposeOptions, IInjectDescriptor, IResolvedInjection, SyncService, IToInject, AsyncService, ResolvableObject, Service, ResolveChainResult } from './interfaces.js';
+import { ChildOptions, ContainerCacheStats, ContainerDescription, ContainerSnapshot, IBind, IContainer, IDisposeOptions, IInjectDescriptor, IResolvedInjection, IServiceFuncResult, SyncService, IToInject, AsyncService, ResolvableObject, Service, ResolveChainResult } from './interfaces.js';
 import { Class, Factory, ResolveArrayResult, ResolveResult } from './types.js';
 import { EventEmitter } from './events.js';
 import { Binder } from './binder.js';
@@ -16,6 +16,7 @@ import _ from 'lodash';
 import { ResolveException, RestoreIncomplete, ServiceNotFound } from './exceptions.js';
 import { noteBoundSingle, PROPERTY_TYPE_RESOLVER } from './property-type.js';
 import { describeContainer } from './describe.js';
+import { toMap } from './to-map.js';
 
 const MAX_RESTORE_GENERATIONS = 5;
 // restore() gives up on resolutions that keep starting ( a poller, a reconnect loop ) after these. Counts, not a time
@@ -369,14 +370,14 @@ export class Container extends EventEmitter implements IContainer {
   }
 
   /**
-   * clears container registered types information
+   * Forgets the resolved instances; registrations stay
    */
   public clearCache(): void {
     this.cache.clear();
   }
 
   /**
-   * Clears container resolved types
+   * Removes the registrations and the bound values; resolved instances stay
    */
   public clearRegistry(): void {
     this.Registry.clear();
@@ -468,11 +469,11 @@ export class Container extends EventEmitter implements IContainer {
     rejectContextual(service, 'get');
 
     // get value registered as TypedArray ( mean to return all created instances )
-    if (service instanceof Array && service.constructor.name === 'TypedArray' || service instanceof TypedArray) {
+    if (isTypedArray(service)) {
       return this.cache.get(getTypeName(service.Type), parent) as T[];
     }
 
-    const r = this.cache.get(this.getCurrentType(service, null as any, parent ?? true) ?? service, parent);
+    const r = this.cache.get(this.getCurrentType(service, parent) ?? service, parent);
     return r[r.length - 1] as T;
   }
 
@@ -512,11 +513,8 @@ export class Container extends EventEmitter implements IContainer {
     rejectChain(service, 'isResolved');
     rejectContextual(service, 'isResolved');
 
-    if (service instanceof Array && service.constructor.name === 'TypedArray' || service instanceof TypedArray) {
-      return this.Cache.has(this.getCurrentType(service.Type, null as any, parent ?? true) ?? service, parent);
-    }
-
-    return this.Cache.has(this.getCurrentType(service, null as any, parent ?? true) ?? service, parent);
+    const type = isTypedArray(service) ? service.Type : service;
+    return this.Cache.has(this.getCurrentType(type, parent) ?? type, parent);
   }
 
   public isCached(instance: unknown, parent = false): boolean {
@@ -567,7 +565,7 @@ export class Container extends EventEmitter implements IContainer {
    * @param options - options passed to constructor / factory
    */
   public resolve<T>(type: Token<T>, options?: unknown[]): T;
-  public resolve<T>(type: string, options?: unknown[], check?: boolean, tType?: Class<T>): T;
+  public resolve<T>(type: string, options?: unknown[], check?: boolean): T;
   public resolve<T>(type: string, check?: boolean): T;
 
   /**
@@ -602,7 +600,7 @@ export class Container extends EventEmitter implements IContainer {
    * @param options - options passed to constructor / factory
    * @param check - strict check if serivice is registered in container before resolving. Default behavior is not to check and resolve
    */
-  public resolve<T>(type: Class<T> | TypedArray<T> | string | Token<T>, options?: unknown[] | boolean, check?: boolean, tType?: Class<unknown>): Promise<T | T[]> | T | T[] {
+  public resolve<T>(type: Class<T> | TypedArray<T> | string | Token<T>, options?: unknown[] | boolean, check?: boolean): Promise<T | T[]> | T | T[] {
     if (isToken(type)) {
       return this.resolve<T>(type.key, options as unknown[] | undefined, check);
     }
@@ -611,14 +609,11 @@ export class Container extends EventEmitter implements IContainer {
       throw new InvalidArgument('argument `type` cannot be null or undefined');
     }
 
-    // UGLY HACK ?
-    // on electron instanceof TypedArray not working ?
-    const sourceType = type instanceof Array && type.constructor.name === 'TypedArray' ? type.Type : type;
     const sourceName = getTypeName(type);
     const opt = typeof options === 'boolean' ? null : options;
 
     if (options === true || check === true) {
-      if (!this.hasRegistered(sourceType as any)) {
+      if (!this.Registry.hasRegistered(type)) {
         throw new Error(`Type ${sourceName} is not registered at container`);
       }
     }
@@ -677,12 +672,12 @@ export class Container extends EventEmitter implements IContainer {
       return listed(this.get(type, false));
     } else {
 
-      const fType = this.getCurrentType(type, tType, check ?? true);
+      const fType = this.getCurrentType(type);
       if (fType === null) {
         return null as any;
       }
 
-      const rValue = this.resolveType(sourceType, fType, opt ?? undefined);
+      const rValue = this.resolveType(type, fType, opt ?? undefined);
       return rValue as any;
     }
   }
@@ -740,11 +735,11 @@ export class Container extends EventEmitter implements IContainer {
     return this.parent instanceof Container ? this.parent.isolatingBelow(owner) : owner;
   }
 
-  private getCurrentType<T>(type: Class<T> | string, tType?: Class<T>, check?: boolean) {
+  private getCurrentType<T>(type: Class<T> | string, parent = true) {
     // finaly resolve single type:
     // 1. last registered type OR
     // 2. if non is registered - type itself
-    let targetType = this.getRegisteredTypes(type, check ?? true);
+    let targetType = this.getRegisteredTypes(type, parent);
 
     if (!targetType) {
       // if nothing is register under string identifier, then return null
@@ -760,8 +755,7 @@ export class Container extends EventEmitter implements IContainer {
     //
     // if not, by default last registered type is resolved
     // if we have override for target type in registry, resolve it ( last registered ) otherwise resolve target type type itself
-    const fType = targetType[targetType.length - 1] ?? tType;
-    return fType;
+    return targetType[targetType.length - 1];
   }
 
   /**
@@ -863,7 +857,7 @@ export class Container extends EventEmitter implements IContainer {
 
     const target = this.followRegistered(registered);
     const resolver = resolverOf(target);
-    if (resolver !== ResolveType.Singleton && resolver !== ResolveType.PerInstance && resolver !== ResolveType.PerChildContainer) {
+    if (resolver !== ResolveType.Singleton && resolver !== ResolveType.PerChildContainer) {
       return undefined;
     }
 
@@ -899,7 +893,7 @@ export class Container extends EventEmitter implements IContainer {
 
     const kept = entries.map((e) => type.HasContext || (e.resolver !== null && e.resolver !== ResolveType.NewInstance));
     const resolved = resolveEach(entries, ({ target, resolver }) => {
-      const inOwner = resolver === ResolveType.Singleton || resolver === ResolveType.PerInstance || resolver === ResolveType.PerInstanceCheck;
+      const inOwner = resolver === ResolveType.Singleton || resolver === ResolveType.PerInstanceCheck;
       return (inOwner ? owner : this).resolveType(type.Type, target, options, true);
     });
 
@@ -930,7 +924,8 @@ export class Container extends EventEmitter implements IContainer {
     // resolving strategy per container is treatead as singleton
     // in this particular container
     const isSingletonInChild = descriptor.resolver === ResolveType.PerChildContainer;
-    const isSingleton = descriptor.resolver === ResolveType.Singleton || descriptor.resolver === ResolveType.PerInstanceCheck || descriptor.resolver === ResolveType.PerInstance;
+    // Any other value is a singleton: a 3.x copy of this package still writes the 3 of its `@PerInstance()`.
+    const isSingleton = !isSingletonInChild && descriptor.resolver !== ResolveType.NewInstance;
 
     // A private instance of the class that this container already holds wins over the owner's.
     if (isSingleton && owner !== this && !this.Cache.has(tType)) {
@@ -949,20 +944,20 @@ export class Container extends EventEmitter implements IContainer {
     // that only shares the class name; an isolating one never serves an ancestor's instance.
     const lookupParents = !ownsKey && !this.isolateSingletons;
 
-    const resolve = (d: IInjectDescriptor<unknown>, t: Class<T>, i: IResolvedInjection[]) => {
-      if (d.resolver === ResolveType.NewInstance) {
-        return this.getNewInstance(t, i, options);
+    const make = (injections: IResolvedInjection[]) => {
+      if (descriptor.resolver === ResolveType.NewInstance) {
+        return this.getNewInstance(tType, injections, options);
       }
 
       if (register) {
         // A registry write, not a registration: a listed class keeps its own condition, a class reached through an
         // override joins the list under the condition of the registration it overrides.
-        const listed = this.Registry.getTypes(sName, false)?.includes(t) ?? false;
-        this.Registry.register(sName, t, { when: this.Registry.conditionOf(sName, listed ? t : targetType) });
+        const listed = this.Registry.getTypes(sName, false)?.includes(tType) ?? false;
+        this.Registry.register(sName, tType, { when: this.Registry.conditionOf(sName, listed ? tType : targetType) });
       }
 
       // For singletons, don't check cache here - let getOrCreate handle it atomically
-      const created = this.getNewInstance(t, i, options);
+      const created = this.getNewInstance(tType, injections, options);
       if (!bare) {
         return created;
       }
@@ -974,23 +969,17 @@ export class Container extends EventEmitter implements IContainer {
       return isPromise(created) ? created.then(markBare) : markBare(created);
     };
 
+    const build = () => {
+      const deps = this.resolveDependencies(descriptor.inject);
+      return deps instanceof Promise ? deps.then(make) : make(deps as IResolvedInjection[]);
+    };
+
     // For singletons, use atomic cache operations to prevent concurrent creation
     if (isSingletonInChild || isSingleton) {
       return this.Cache.getOrCreate(
         sourceType,
         tType,
-        () => {
-          const deps = this.resolveDependencies(descriptor.inject);
-
-          if (deps instanceof Promise) {
-            return deps.then((resolvedDependencies) => {
-              return resolve(descriptor, tType, resolvedDependencies) as T;
-
-            });
-          } else {
-            return resolve(descriptor, tType, deps as IResolvedInjection[]) as T;
-          }
-        },
+        build,
         descriptor,
         options,
         lookupParents,
@@ -1012,64 +1001,35 @@ export class Container extends EventEmitter implements IContainer {
       return instance;
     };
 
-    const deps = this.resolveDependencies(descriptor.inject);
-
-    if (deps instanceof Promise) {
-      return deps.then((resolvedDependencies) => {
-        const resInstance = resolve(descriptor, tType, resolvedDependencies);
-        return (isPromise(resInstance) ? resInstance.then(emitResolved) : emitResolved(resInstance)) as T;
-      });
-    } else {
-      const resInstance = resolve(descriptor, tType, deps as IResolvedInjection[]);
-      return (isPromise(resInstance) ? resInstance.then(emitResolved) : emitResolved(resInstance)) as T;
-    }
+    const instance = build();
+    return (isPromise(instance) ? instance.then(emitResolved) : emitResolved(instance)) as T;
   }
 
-  protected getNewInstance(typeToCreate: Class<unknown> | Factory<unknown>, a?: IResolvedInjection[], options?: unknown[]): Promise<unknown> | unknown {
-    let args: unknown[] = [null];
-    let newInstance: unknown = null;
-
-    /**
-     * If type is not Constructable, we assume its factory function,
-     * just call it with `this` container.
-     */
+  protected getNewInstance(typeToCreate: Class<unknown> | Factory<unknown>, injections: IResolvedInjection[] = [], options?: unknown[]): Promise<unknown> | unknown {
     if (isFactory(typeToCreate)) {
-      newInstance = typeToCreate(this, ...(options ?? []));
-    } else {
-      if (a!.constructor.name === 'Array') {
-        args = args.concat(a!.filter((i) => !i.autoinject).map((i) => i.instance));
-      }
+      return typeToCreate(this, ...(options ?? []));
+    }
 
-      if (options && options.length !== 0) {
-        args = args.concat(options);
-      }
-
-      /* eslint-disable */
-      newInstance = new (Function.prototype.bind.apply(typeToCreate, args as any))();
-
-      for (const ai of a!.filter((i) => i.autoinject)) {
-        // TYPE HACK to tell typescript we dont care type
-        /* eslint-disable */
-        (newInstance as any)[`${String(ai.autoinjectKey)}`] = ai.instance;
-      }
-
-      if (isAsyncService(newInstance)) {
-        return new Promise((res, rej) => {
-          (newInstance as AsyncService)
-            .resolve()
-            .then(() => {
-              res(newInstance);
-            })
-            .catch((err) => rej(err));
-        });
-      } else {
-        if (newInstance instanceof SyncService) {
-          newInstance.resolve();
-        }
+    const args = [...injections.filter((i) => !i.autoinject).map((i) => i.instance), ...(options ?? [])];
+    const instance = Reflect.construct(typeToCreate, args) as Record<string | symbol, unknown>;
+    for (const { autoinject, autoinjectKey, instance: value } of injections) {
+      if (autoinject) {
+        instance[autoinjectKey] = value;
       }
     }
 
-    return newInstance;
+    if (isAsyncService(instance)) {
+      // An async function, so that a synchronous throw of resolve() is a rejection too.
+      return (async () => {
+        await instance.resolve();
+        return instance;
+      })();
+    }
+    if (instance instanceof SyncService) {
+      instance.resolve();
+    }
+
+    return instance;
   }
 
   public hasRegisteredType<T>(source: Class<T> | string, type: Class<T> | string | TypedArray<T>, parent?: boolean) {
@@ -1078,89 +1038,20 @@ export class Container extends EventEmitter implements IContainer {
 
   protected resolveDependencies(toInject: IToInject<unknown>[]) {
     const dependencies = resolveEach(toInject, (t) => {
+      const injected = (instance: unknown): IResolvedInjection => ({ autoinject: t.autoinject, autoinjectKey: t.autoinjectKey, instance });
       if (t.resolveFunc) {
-        const injected = (instance: unknown) => ({ autoinject: t.autoinject, autoinjectKey: t.autoinjectKey, instance });
         const value = t.resolveFunc(t.data, this);
         return isPromise(value) ? value.then(injected) : injected(value);
       }
 
-      let tInject = null;
-
-      // if we have service func, retrieve target
-      // we can have multiple implementation of same interface
-      // and service can request to inject specific one
-      // ( not just last one registered )
-      // if serviceFunc returns array,
-      // all services will be resolved and mapped
-      if (t.serviceFunc) {
-        const services = t.serviceFunc(t.data, this);
-
-        if (!services) {
-
-          return {
-            autoinject: t.autoinject,
-            autoinjectKey: t.autoinjectKey,
-            instance: undefined
-          };
-        }
-
-
-        const types = this.getRegisteredTypes(t.inject);
-        const findType = (name: string) => {
-          const found = types.find((t) => t.name === name);
-          if (!found) {
-            throw new ServiceNotFound(`Service ${name} is not registered in DI container`);
-          }
-
-          return found;
-        };
-
-        if (!types || types.length === 0) {
-          throw new ServiceNotFound(`Service ${(t.inject as any).name} is not registered in DI container`);
-        }
-
-        if (_.isArray(services)) {
-          tInject = services.map((x) => {
-            return {
-              type: findType(x.service),
-              options: x.options,
-            };
-          });
-        } else {
-          tInject = {
-            type: findType(services.service),
-            options: services.options,
-          };
-        }
+      const services = t.serviceFunc?.(t.data, this);
+      if (t.serviceFunc && !services) {
+        return injected(undefined);
       }
 
-      let promiseOrVal = null;
-      if (_.isArray(tInject)) {
-        const pVals = resolveEach(tInject, (x) => this.resolve(x.type as any, [t.options ?? x.options], false, x.type));
-        if (pVals.some((x) => isPromise(x))) {
-          promiseOrVal = Promise.all(pVals);
-        } else {
-          promiseOrVal = pVals;
-        }
-      } else {
-        promiseOrVal = this.resolve((tInject?.type as any) ?? t.inject, [t.options ?? tInject?.options], false, tInject?.type);
-      }
-
-      if (promiseOrVal instanceof Promise) {
-        return promiseOrVal.then((val: any) => {
-          return {
-            autoinject: t.autoinject,
-            autoinjectKey: t.autoinjectKey,
-            instance: valOrMap(val, t),
-          };
-        });
-      }
-
-      return {
-        autoinject: t.autoinject,
-        autoinjectKey: t.autoinjectKey,
-        instance: valOrMap(promiseOrVal, t),
-      };
+      const mapped = (value: unknown) => injected(t.mapFunc ? toMap(value, t.mapFunc) : value);
+      const value: unknown = services ? this.resolveServices(t, services) : this.resolve(t.inject as Class<unknown>, [t.options]);
+      return value instanceof Promise ? value.then(mapped) : mapped(value);
     });
 
     if (dependencies.some((p) => p instanceof Promise)) {
@@ -1168,21 +1059,28 @@ export class Container extends EventEmitter implements IContainer {
     }
 
     return dependencies;
+  }
 
-    function valOrMap(val: any, t: IToInject<unknown>) {
-      let instance = val;
-      if (_.isArray(val) && t.mapFunc) {
-        instance = new Map<string, unknown>();
-        for (const i of val) {
-          const key = t.mapFunc(i);
-          if (key !== undefined) {
-            (instance as Map<string, unknown>).set(key, i);
-          }
-        }
-      }
-
-      return instance;
+  /** The implementations a `serviceFunc` picked by name, instead of the last registered one. */
+  private resolveServices(t: IToInject<unknown>, services: IServiceFuncResult | IServiceFuncResult[]) {
+    const types = this.getRegisteredTypes(t.inject);
+    if (!types || types.length === 0) {
+      throw new ServiceNotFound(`Service ${getTypeName(t.inject)} is not registered in DI container`);
     }
+
+    const picked = [services].flat().map(({ service, options }) => {
+      const type = types.find((x) => x.name === service);
+      if (!type) {
+        throw new ServiceNotFound(`Service ${service} is not registered in DI container`);
+      }
+      return { type, options: [t.options ?? options] };
+    });
+
+    const resolved = resolveEach(picked, ({ type, options }): unknown => this.resolve(type, options));
+    if (!Array.isArray(services)) {
+      return resolved[0];
+    }
+    return resolved.some((x) => isPromise(x)) ? Promise.all(resolved) : resolved;
   }
 
   public extractDescriptor(type: Class<unknown>, options?: { record?: boolean }) {

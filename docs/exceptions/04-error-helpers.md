@@ -1,9 +1,9 @@
 # Error helpers
 
-Seven functions for a caught value of unknown type: name it in a log without its message, describe it, turn it into an `Error`, test its class across two copies of a package, and read its string code or its crash flag. None of them throws, whatever the value is (a Proxy, a throwing getter, `null`).
+Eight functions for a caught value of unknown type: name it in a log without its message, describe it, turn it into an `Error`, test its class across two copies of a package, read its string code or its crash flag, and search the errors that it wraps. None of them throws, whatever the value is (a Proxy, a throwing getter, `null`).
 
 ```ts
-import { describeError, errorClassOf, errorCode, errorMessage, isCrash, isErrorOf, toError } from '@spinajs/exceptions';
+import { describeError, errorClassOf, errorCode, errorMessage, isCrash, isErrorOf, someCause, toError } from '@spinajs/exceptions';
 ```
 
 ## Reference
@@ -16,6 +16,7 @@ import { describeError, errorClassOf, errorCode, errorMessage, isCrash, isErrorO
 | `toError(err)` | `err` itself when it is an `Error`; otherwise `new Error(errorMessage(err))`. The original value is not kept, not even as `cause`. |
 | `isErrorOf(err, Class)` | `true` when `err instanceof Class`, or when a class named like `Class` sits on `err`'s prototype chain. |
 | `errorCode(err)` | The `code` of an object when it is a string (`ENOTFOUND` of a Node system error), otherwise `undefined`; a throwing getter gives `undefined` |
+| `someCause(err, test)` | `true` when `test` accepts `err` or an error that it wraps, along `inner` / `cause`, five errors at most. `test` gets the error as a `Record<string, unknown>`. |
 | `isCrash(err)` | `true` for an object or function with `crash: true`, the crash contract of the durable fault model: a dead process, which writes and settles nothing. Narrows to `{ readonly crash: true }` |
 
 ## Important behaviour
@@ -39,6 +40,12 @@ if (err instanceof InvalidOption) throw err;
 
 // Do
 if (isErrorOf(err, InvalidOption)) throw err;
+
+// Don't: a database driver wraps the native error, which holds the code
+if (errorCode(err) === '40P01') return retry();
+
+// Do
+if (someCause(err, (e) => e.code === '40P01')) return retry();
 ```
 
 ## Related

@@ -51,6 +51,10 @@ against the directory `npm run sim` was started in. A seed whose database work n
 Replicas interleave only between settle points, never inside one `tickOnce()`, so a compare-and-set guard that
 is missing between a read and the write that depends on it is not found by the simulation.
 
+The `scheduler` suite calls `tickOnce()` during the steps, so the seed decides who ticks when, and starts the real
+scheduler loops for quiescence: a loop also wakes when a run ends and when an occurrence is due, which is what gives
+a freed schedule lease to a waiting retry before the next occurrence takes it.
+
 ## Profiling
 
 `npm run sim -- --suite <name> --seeds <n> --profile` (or `SIM_PROFILE=1`) prints, per seed, the wall-clock time of

@@ -12,23 +12,21 @@ endpoint.
 
 ## Invariants
 
-- **`send()` never rejects.** The timer of `BatchQueue` ignores the promise, so a rejection is an unhandled one and
-  ends the process.
+- **`send()` never rejects.** `write()` does not wait for a flush it starts, so a rejection is an unhandled one and
+  ends the process; the batch is lost.
 - **`write()` skips entries of the logger `LogOtlpTarget`.** Each export logs a line; without the check that line is
   exported, which logs the next one, forever.
 - **An entry goes to `OnDropped` once, and only when it is given up.** A requeued batch does not go there, or the
   fallback writes it twice. After `dispose()` the queue is stopped, so a failed batch goes to `OnDropped` instead of
   `requeueFront`.
 - **Never log or keep the axios error.** Its `config` holds the endpoint and the `headers` with the API key. Use
-  `loggableExportError` and `loggableEndpoint`; `test/endpoint-redacted.test.ts` checks both.
-- **Cap a delay from `DelayGenerator` yourself**: it bypasses `MaxDelay`, and one long `Retry-After` blocks every later
-  export and `dispose()`.
+  `loggableHttpError` and `loggableEndpoint`; `test/endpoint-redacted.test.ts` checks both.
 - **Options come flat or under `options`.** A new option is read from `this.Options` after the constructor merged both;
-  `__checkInstance__` gets the raw definition and has to look in both places.
+  a `__checkInstance__` of a subclass gets the raw definition and has to look in both places.
 
 ## Where a change reaches further
 
-- **`packages/log-source-graphana-loki/src/index.ts` is a sibling with the same queue, retry and drop rules.** Check
+- **`packages/log-source-graphana-loki/src/index.ts` is a sibling with the same queue and drop rules.** Check
   whether a fix here is needed there.
-- `BatchQueue` and `LogLevelToSeverityNumber` live in `packages/log-common`, the retry classification in
-  `packages/util`; file and Loki targets use them too.
+- `BatchQueue` and `LogLevelToSeverityNumber` live in `packages/log-common`, the retry policy
+  (`httpPushRetry`) in `packages/util`; file and Loki targets use them too.

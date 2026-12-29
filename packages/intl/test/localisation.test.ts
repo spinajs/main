@@ -1,11 +1,10 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { join, normalize, resolve } from 'path';
 import { DI } from '@spinajs/di';
-import '@spinajs/log';
 import _ from 'lodash';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { Intl, SpineJsInternationalizationFromJson } from '../src/index.node.js';
+import { Intl, SpineJsInternationalizationFromJson, guessLanguage } from '../src/index.node.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -55,6 +54,12 @@ describe('Internationalization tests', () => {
 
     const intl = await DI.resolve(Intl);
     expect(intl.constructor.name).to.eq('SpineJsInternationalizationFromJson');
+  });
+
+  it('takes the default language for an empty one', async () => {
+    await DI.resolve(Intl);
+
+    expect(guessLanguage('')).to.eq('pl');
   });
 
   it('Should load multiple json files', async () => {

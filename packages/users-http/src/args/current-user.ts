@@ -10,10 +10,6 @@ import type { User } from '@spinajs/users';
 /** Route arg of {@link CurrentUser}. http resolves a route arg by its class name, so the name must not clash with another package's. */
 @Injectable()
 export class CurrentUserArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'CurrentUserArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     return { CallData: callData, Args: await currentUser((req.storage as IAuthzAsyncStorage | undefined)?.Principal) };
   }

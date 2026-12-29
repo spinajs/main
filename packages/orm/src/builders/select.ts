@@ -12,7 +12,7 @@ import type { AggregateValue, ColumnName, ColumnRef, DeclaredColumn, LiteralColu
 import type { OrmDriver } from '../driver.js';
 import type { ModelBase } from '../model.js';
 import type { IOrmRelation } from '../relations.js';
-import { relationOf } from '../relation-registry.js';
+import { findRelation, relationOf } from '../relation-registry.js';
 import { isNullOrWhitespace } from '@spinajs/util';
 import { extractModelDescriptor } from '../descriptor.js';
 import { DataException, InvalidCursor, OrmException, StreamNotSupported } from '../exceptions.js';
@@ -20,6 +20,7 @@ import { applyKeysetPredicate, assertKeysetNotNull, decodeCursor, keysetColumns,
 import type { KeysetColumn } from '../keyset.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { hasPk } from '../primary-keys.js';
+import { whereVisible } from '../visibility.js';
 import { executeRecorded, inMigrationRun } from '../schema-touches.js';
 import { ReplicaRouter, wroteInScope } from '../replica-router.js';
 import { QueryResultCache } from '../result-cache.js';
@@ -27,7 +28,7 @@ import { noteRawSql, trackRawSql } from '../explain/raw-sql.js';
 import { loadsForCommittedRead, readRouteOf, withReadRoute } from '../read-route.js';
 import { ConnectionState } from '../resilience.js';
 import type { IRelationSort } from './internal.js';
-import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from './internal.js';
+import { cloneStatement, runCloneHooks, runMergeHooks } from './internal.js';
 import { embeddedIn, selectStatements } from './embedded.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import { QueryBuilder } from './base.js';
@@ -53,24 +54,9 @@ export interface SelectQueryBuilder<T> extends ITypedColumnsBuilder<T>, ILimitBu
 
 const DEFAULT_STREAM_BATCH = 500;
 
-const isAggregate = (s: IQueryStatement): boolean => 'IsAggregate' in s && s.IsAggregate === true;
-
 function joinedModel(join: IJoinDescription): Constructor<ModelBase> | undefined {
   const target = join.model ?? join.relation?.TargetModel;
   return isConstructor(target) ? target : undefined;
-}
-
-/** A statement clone is built from scratch, so the connector, the whereOnJoin() flag and the ORM's marks are copied by hand. */
-function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStatement {
-  const c = s.clone(into);
-  c.Boolean = s.Boolean;
-  c.OnJoin = s.OnJoin;
-  c.Scope = s.Scope;
-  c.RowFilter = s.RowFilter;
-  if (isRelationGroup(s)) {
-    markRelationGroup(c);
-  }
-  return c;
 }
 
 /** Reads the driver's value of a selectCondition() column as a boolean. */
@@ -428,7 +414,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
     const copy = (s: IQueryStatement) => {
       const merged = this.isMerged(s);
-      const c = cloneInto(s, merged ? undefined : builder);
+      const c = cloneStatement(s, merged ? undefined : builder);
       if (merged) {
         c.MergedInto = builder;
       }
@@ -489,54 +475,23 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     return joined;
   }
 
-  protected _getRelationInstance(relation: string) {
-
-    // TODO: do not use toLocaleLowerCase for comparison, relations should be case sensitive
-    // leave it now for backward compatibility
-    let relInstance: IOrmRelation | undefined = this._relations.find((r) => r.Name.toLocaleLowerCase() === relation.toLocaleLowerCase());
-
-    if (!relInstance) {
-      const descriptor = extractModelDescriptor(this._model);
-      let rDescriptor = null;
-      for (const [key, value] of descriptor!.Relations) {
-
-        // TODO: do not use toLocaleLowerCase for comparison, relations should be case sensitive
-        // leave it now for backward compatibility
-        if (key.toLowerCase() === relation.toLowerCase().trim()) {
-          rDescriptor = value;
-          break;
-        }
-      }
-
-      if (!rDescriptor) {
-        throw new InvalidArgument(`Relation ${relation} not exists in model ${this._model?.constructor.name}`);
-      }
-
-      if (rDescriptor.Recursive) {
-        relInstance = this._container.resolve<IOrmRelation>(relationOf('recursive'), [this, rDescriptor, this._owner]);
-      } else {
-        switch (rDescriptor.Type) {
-          case RelationType.One:
-            // if parent relation is one to many we dont set parent relation
-            // couse its new query to not mess with column aliases and hydrator
-            relInstance = this._container.resolve<IOrmRelation>(relationOf(RelationType.One), [this, rDescriptor, this._owner instanceof relationOf(RelationType.Many) ? null : this._owner]);
-            break;
-          case RelationType.Query:
-          case RelationType.Virtual:
-          case RelationType.Many:
-            relInstance = this._container.resolve<IOrmRelation>(relationOf(rDescriptor.Type), [this, rDescriptor, this._owner]);
-            break;
-          case RelationType.ManyToMany:
-            relInstance = this._container.resolve<IOrmRelation>(relationOf(RelationType.ManyToMany), [this, rDescriptor, null]);
-            break;
-        }
-      }
-      if (relInstance) {
-        this._relations.push(relInstance);
-      }
+  protected _getRelationInstance(relation: string): IOrmRelation {
+    const descriptor = findRelation(extractModelDescriptor(this._model), relation);
+    if (!descriptor) {
+      throw new InvalidArgument(`Relation ${relation} not exists in model ${this._model?.name}`);
     }
 
-    return relInstance;
+    const populated = this._relations.find((r) => r.Name === descriptor.Name);
+    if (populated) {
+      return populated;
+    }
+
+    // Under a to-many relation a to-one starts on its own, as a many-to-many always does: the owner would mix column
+    // aliases and hydrators of two queries.
+    const alone = descriptor.Type === RelationType.ManyToMany || (descriptor.Type === RelationType.One && !descriptor.Recursive && this._owner instanceof relationOf(RelationType.Many));
+    const instance = this._container.resolve<IOrmRelation>(relationOf(descriptor.Recursive ? 'recursive' : descriptor.Type), [this, descriptor, alone ? null : this._owner]);
+    this._relations.push(instance);
+    return instance;
   }
 
   // A nullish relation is a no-op, so routes with an optional `include` param
@@ -648,18 +603,18 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     // A join names its source by its builder's alias. An unaliased builder's FROM is gone after the merge, so its joins and
     // conditions become this query's own: bound to this query, they read its alias at compile time, also after setAlias().
     if (builder._joinStatements.length > 0 && !builder.TableAlias) {
-      const joins = builder._joinStatements.map((s) => cloneInto(s, this));
+      const joins = builder._joinStatements.map((s) => cloneStatement(s, this));
       // the columns a join callback selected, already taken over by mergeBuilder(), belong to the join copies now
       const joined = builder._joinedColumnCopies(joins);
       const own = new Set(builder._columns);
       const rebound = (c: IQueryStatement) => {
-        const copy = cloneInto(c, this);
+        const copy = cloneStatement(c, this);
         copy.TableAlias = this.TableAlias;
         return copy;
       };
       this._columns = this._columns.map((c) => joined.get(c) ?? (own.has(c) ? rebound(c) : c));
       this._joinStatements = this._joinStatements.concat(joins);
-      this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
+      this._statements = this._statements.concat(stms.map((s) => cloneStatement(s, this)));
       return;
     }
     // after the filter: the callback reads builder's own marks, which this overwrites
@@ -682,7 +637,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       const statement = this._container.resolve<WhereQueryStatement>(WhereQueryStatement, [group, false]);
       statement.Scope = true;
       this._markMerged([statement]);
-      markRelationGroup(statement);
+      statement.RelationGroup = true;
       this._statements.push(statement);
     }
 
@@ -710,7 +665,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * filters must stay top-level, where the recursive member of a CTE looks for them.
    */
   public groupWhere(): this {
-    const staysBeside = (s: IQueryStatement) => isAggregate(s) || isRelationGroup(s) || s.Scope === true || s.RowFilter === true;
+    const staysBeside = (s: IQueryStatement) => s.IsAggregate === true || s.RelationGroup === true || s.Scope === true || s.RowFilter === true;
     const conditions = this._statements.filter((s) => !staysBeside(s));
     if (conditions.length === 0) {
       return this;
@@ -1131,12 +1086,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     if (this._database) {
       probe.database(this._database);
     }
-    // createQuery's visibility filters, which this module cannot import
     const descriptor = extractModelDescriptor(this._model);
-    for (const hidden of [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt]) {
-      if (hidden && descriptor?.Columns?.some((c) => c.Name === hidden)) {
-        probe.whereNull(hidden);
-      }
+    if (descriptor) {
+      whereVisible(probe, descriptor);
     }
     // not `*`: a column computed at read time can refuse its own row data, which says nothing about the cursor
     probe.select(columns[0].column);
@@ -1229,5 +1181,3 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     return result;
   }
 }
-
-export class SelectQueryBuilderC<T = any> extends SelectQueryBuilder<T> { }

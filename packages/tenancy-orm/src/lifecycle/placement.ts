@@ -51,7 +51,7 @@ export const migrationConnectionName = (base: string, schema: string): string =>
 
 // The tenant schema alone on the search path: the run creates its tracking table there and cannot see the shared one.
 function migrationOptions(base: OrmDriver, name: string, schema: string): IDriverOptions {
-  return askSchemaDriver(base, () => base.optionsForSchemas([schema], { ...base.Options, Name: name, Replicas: undefined, DefaultConnection: false }));
+  return askSchemaDriver(base, () => base.optionsForSchemas([schema], { ...base.Options, Name: name, Replicas: undefined }));
 }
 
 export interface SchemaMigration {

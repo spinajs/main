@@ -1,10 +1,12 @@
+// Registers the Log implementation: orm and di know only the abstract class, and a CLI command may load nothing else that brings it.
+import '@spinajs/log';
 import { NotSupported } from '@spinajs/exceptions';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SqliteSqlExpressions } from './expressions.js';
 import { createTableParts, definedColumn, modifiedDefinition } from './rebuild.js';
 import { SqliteTableKeyOperations } from './table-key-operations.js';
 import { SqliteCatalogReader } from './catalog-reader.js';
-import { SqliteTableExistsCompiler, SqliteSchemaExistsCompiler, SqliteTablesInCompiler, SqliteColumnCompiler, SqliteTableQueryCompiler, SqliteOrderByCompiler, SqliteOnDuplicateQueryCompiler, SqliteInsertQueryCompiler, SqliteTruncateTableQueryCompiler, SqliteAlterColumnQueryCompiler, SqliteCreateDatabaseQueryCompiler, SqliteDropDatabaseQueryCompiler, SqliteCreateViewCompiler, SqliteLimitQueryCompiler, SqliteIndexQueryCompiler, SqliteTableCloneQueryCompiler } from './compilers.js';
+import { SqliteTableExistsCompiler, SqliteSchemaExistsCompiler, SqliteTablesInCompiler, SqliteColumnCompiler, SqliteTableQueryCompiler, SqliteInsertQueryCompiler, SqliteTruncateTableQueryCompiler, SqliteAlterColumnQueryCompiler, SqliteCreateDatabaseQueryCompiler, SqliteDropDatabaseQueryCompiler, SqliteCreateViewCompiler, SqliteLimitQueryCompiler, SqliteIndexQueryCompiler } from './compilers.js';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
@@ -30,12 +32,12 @@ export { SqliteClockQueryCompiler } from './clock.js';
 // orm-foundation; ConnectionState / IPoolMetrics are the connection-resilience additions from
 // orm-infra. QueryBuilder / TransactionCallback / ITransaction went with the old
 // `{ commit, rollback }` shape.
-import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
+import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
 import { SqliteTransactions } from './transactions.js';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 import sqlite3 from 'sqlite3';
-import { BacktickIdentifierQuoter, SqlAlterTableQueryCompiler, escapeIdentifier, SqlDriver, SqlLiteralQuoter, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
+import { BacktickIdentifierQuoter, SqlAlterTableQueryCompiler, escapeIdentifier, SqlDriver, SqlOnConflictQueryCompiler, SqlLiteralQuoter } from '@spinajs/orm-sql';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { SqlLiteJoinStatement, SqliteInSetStatement, SqliteInStatement, SqliteStartsWithStatement } from './statements.js';
 import { SqliteClockQueryCompiler } from './clock.js';
@@ -233,15 +235,6 @@ export class SqliteOrmDriver extends SqlDriver {
     }
   }
 
-  public isRetryableError(err: unknown): boolean {
-    // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    return super.isRetryableError(err);
-  }
-
   /** `sqlite3` binds a bigint as NULL. As text it takes the column's affinity, like the value of an `@Int64()` column. */
   protected toDriverParams(params: unknown[] | undefined): unknown[] {
     return super.toDriverParams(params).map((p) => (typeof p === 'bigint' ? p.toString() : p));
@@ -249,19 +242,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   protected _executeOnDbOnce(handle: sqlite3.Database, stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
     const queryParams = this.toDriverParams(params);
-    const fail = (reject: (reason: unknown) => void, err: unknown) =>
-      reject(
-        mapSqliteError(
-          err,
-          {
-            Host: this.Options.Host,
-            User: this.Options.User,
-            Name: this.Options.Name,
-          },
-          stmt,
-          params ? params.join(',') : 'none',
-        ),
-      );
+    const fail = (reject: (reason: unknown) => void, err: unknown) => reject(mapSqliteError(err, this.ErrorContext, stmt, params));
 
     return new Promise((resolve, reject) => {
       switch (queryContext) {
@@ -357,7 +338,7 @@ export class SqliteOrmDriver extends SqlDriver {
     }
 
     const handle = this.handleFor(QueryContext.Select);
-    const fail = (err: unknown) => mapSqliteError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params ? params.join(',') : 'none');
+    const fail = (err: unknown) => mapSqliteError(err, this.ErrorContext, stmt, params);
     const statement = await new Promise<sqlite3.Statement>((resolve, reject) => {
       const prepared: sqlite3.Statement = handle.prepare(stmt, this.toDriverParams(params), (err: Error | null) => {
         if (err) {
@@ -387,7 +368,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   public supportedFeatures(): ISupportedFeature {
     // a second BEGIN on the one writer handle fails, so the core queues outermost transactions
-    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true };
+    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, upsertConflict: 'target', tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true };
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -430,6 +411,9 @@ export class SqliteOrmDriver extends SqlDriver {
         resolve(db);
       });
     });
+
+    // By default sqlite3 runs a handle's statements on several threads, so two sent together could run in either order.
+    writer.serialize();
 
     // Published only once set up: a statement must never reach a writer without its pragma.
     if (this.Options.ForeignKeys) {
@@ -540,9 +524,8 @@ export class SqliteOrmDriver extends SqlDriver {
     this.Container.register(SqliteColumnCompiler).as(ColumnQueryCompiler);
     this.Container.register(SqliteAlterColumnQueryCompiler).as(AlterColumnQueryCompiler);
     this.Container.register(SqliteTableQueryCompiler).as(TableQueryCompiler);
-    this.Container.register(SqliteOrderByCompiler).as(OrderByQueryCompiler);
     this.Container.register(SqlLiteJoinStatement).as(JoinStatement);
-    this.Container.register(SqliteOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
+    this.Container.register(SqlOnConflictQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(SqliteInsertQueryCompiler).as(InsertQueryCompiler);
     this.Container.register(SqliteTableExistsCompiler).as(TableExistsCompiler);
     this.Container.register(SqliteSchemaExistsCompiler).as(SchemaExistsCompiler);
@@ -565,7 +548,6 @@ export class SqliteOrmDriver extends SqlDriver {
     this.Container.register(SqliteCreateDatabaseQueryCompiler).as(CreateDatabaseCompiler);
     this.Container.register(SqliteDropDatabaseQueryCompiler).as(DropDatabaseCompiler);
     this.Container.register(SqliteCreateViewCompiler).as(CreateViewCompiler);
-    this.Container.register(SqliteTableCloneQueryCompiler).as(TableCloneQueryCompiler);
 
     // SQLite accepts MySQL's backticks. Registered explicitly rather than inherited:
     // nothing dialect-specific is registered in the shared base any more.
@@ -577,10 +559,6 @@ export class SqliteOrmDriver extends SqlDriver {
     this.Container.register(SqliteLimitQueryCompiler).as(LimitQueryCompiler);
     this.Container.register(SqlAlterTableQueryCompiler).as(AlterTableQueryCompiler);
     this.Container.register(SqlLiteralQuoter).as(LiteralQuoter);
-
-    // No native scheduler in this engine, and nothing is simulated in its place.
-    this.Container.register(UnsupportedEventQueryCompiler).as(EventQueryCompiler);
-    this.Container.register(UnsupportedDropEventQueryCompiler).as(DropEventQueryCompiler);
   }
 
   /** The statement that opens an outermost transaction, eg. `BEGIN IMMEDIATE TRANSACTION` in a subclass. */
@@ -593,8 +571,8 @@ export class SqliteOrmDriver extends SqlDriver {
     this._writerGate = new Promise<void>((resolve) => (this._openWriterGate = resolve));
 
     try {
-      // sqlite3 runs the statements of one handle in parallel, so an outside statement submitted
-      // before the gate closed could still run after BEGIN and join the transaction
+      // an outside statement submitted before the gate closed may still be waiting to retry after SQLITE_BUSY:
+      // sent again after BEGIN, it would join the transaction
       await Promise.all(this._outsideStatements);
       const suspend = this.foreignKeysSuspension.getStore();
       if (suspend !== undefined && !suspend.begun) {
@@ -685,7 +663,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * the rest of the table, its rows, indexes and triggers are kept.
    */
   public execute(builder: Builder<any>) {
-    if (builder instanceof AlterTableQueryBuilder && builder.Columns.some((c) => (c as AlterColumnQueryBuilder).AlterType === ColumnAlterationType.Modify)) {
+    if (builder instanceof AlterTableQueryBuilder && builder.Columns.some((c) => c.AlterType === ColumnAlterationType.Modify)) {
       return this.modifyByRebuild(builder);
     }
     if (builder instanceof TableExistsQueryBuilder) {
@@ -700,7 +678,7 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   protected async modifyByRebuild(builder: AlterTableQueryBuilder): Promise<void> {
-    const columns = builder.Columns as AlterColumnQueryBuilder[];
+    const columns = builder.Columns;
     if (builder.DroppedColumns.length > 0 || builder.NewTableName || columns.some((c) => c.AlterType !== ColumnAlterationType.Modify)) {
       throw new NotSupported(`sqlite modifies columns of ${builder.Table} by rebuilding it: alter them in an alterTable() of their own`);
     }

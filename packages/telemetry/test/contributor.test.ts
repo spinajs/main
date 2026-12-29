@@ -7,7 +7,9 @@ import { testHost } from '@spinajs/authz-testing';
 import { TELEMETRY_CONFIGURATION_SCHEMA, TelemetryAccessContributor } from '../src/index.js';
 import { bootChild, disposeChildren } from './support/child-config.js';
 
-const SLOTS = { a: 'AccessPolicy', b: 'PublicPolicy', c: 'AccessPolicy' };
+// The schema fills every built-in slot an app leaves out; open ones contribute nothing.
+const BUILT_IN_OPEN = Object.fromEntries(['metrics', 'stats', 'timeline', 'routes', 'perf', 'health', 'ready', 'probeDetail'].map((slot) => [slot, 'PublicPolicy']));
+const SLOTS = { ...BUILT_IN_OPEN, a: 'AccessPolicy', b: 'PublicPolicy', c: 'AccessPolicy' };
 
 describe('TelemetryAccessContributor', function () {
   this.timeout(30000);
@@ -57,7 +59,7 @@ describe('TelemetryAccessContributor', function () {
   });
 
   it('reads the root configuration when a domain container resolves it, as TelemetryAccessPolicy does', async () => {
-    set('telemetry.auth.policies', { a: 'AccessPolicy' });
+    set('telemetry.auth.policies', { ...BUILT_IN_OPEN, a: 'AccessPolicy' });
     set('telemetry.auth.permissions', { a: 'telemetry:read' });
     const { child } = await bootChild({ telemetry: { auth: { domain: 'tel', policies: { b: 'AccessPolicy' }, permissions: { b: 'logs:read' } } } }, TELEMETRY_CONFIGURATION_SCHEMA);
 

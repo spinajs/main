@@ -9,7 +9,7 @@ How identifiers and literals are written on a PostgreSQL connection, and how the
    - `null` / `undefined` → `NULL`; finite numbers and bigints as digits; a non-finite number throws `InvalidArgument`.
    - booleans → `TRUE` / `FALSE` (`quoteBoolean()`).
    - strings → `pg.escapeLiteral(value)` (`quoteString()`): single quotes doubled; a string with a backslash becomes ` E'...'` with the backslash doubled.
-   - `Date` and luxon `DateTime` → converted by the connection's `DatetimeValueConverter` (`IsoDatetimeValueConverter`: ISO 8601 in UTC, `'2026-10-19T12:00:00.123Z'`), then quoted as a string.
+   - `Date` and luxon `DateTime` → converted by the connection's `DatetimeValueConverter` (`PostgresDatetimeValueConverter`: ISO 8601 in UTC, `'2026-10-19T12:00:00.123Z'`), then quoted as a string.
    - arrays (the one binding of a `whereIn()` over 1000 values) → one untyped array literal, `'{"a","b"}'`: every element in double quotes with `"` and `\` escaped by a backslash, `null` as `NULL`, numbers, booleans and dates written as above, and the whole text quoted as a string. PostgreSQL takes the element type from the column, as for a bound array; `ARRAY['a', 'b']` would be `text[]` and fail against a `uuid` or enum column. A nested array or an object element throws `InvalidArgument`.
 3. **Placeholders.** Compiled DML keeps `?` placeholders and a bindings array. `PostgresOrmDriver._executeOnDbOnce()` calls `toDriverStatement(stmt, params)` before sending:
    - with no bindings, the statement is sent unchanged, so a `?` inside an inlined literal survives;
@@ -24,7 +24,6 @@ How identifiers and literals are written on a PostgreSQL connection, and how the
 | Literal quoter | `LiteralQuoter`, `@NewInstance()`, `@Inject(Container)`, injected with `@Autoinject(LiteralQuoter)` into the view compiler and anything else that inlines values | `PostgresLiteralQuoter` | `SqlLiteralQuoter` (ANSI, `1`/`0` booleans), `MySqlLiteralQuoter`, `MsSqlLiteralQuoter` | Subclass and override `quoteString()`, `quoteBoolean()`, `quoteDate()`, `arrayElement()` or `quote()`. |
 | `pgEscapeIdentifier(name)` | exported function | | | Call it in raw SQL and custom compilers. |
 | `toDriverStatement(stmt, params?)` | exported function, used by `executeOnDb()` | | | Call it when you override `executeOnDb()` and send statements yourself. |
-| `toPositionalParameters(stmt)` | exported function | | | Rewrites every `?` regardless of bindings; not used by the driver. Use it only for statements you know contain no literal `?`. |
 
 ### Literal quoter: custom implementation
 
@@ -59,7 +58,6 @@ export class UtcLiteralsPostgresDriver extends PostgresOrmDriver {
 
 - Quoted identifiers are case-sensitive in PostgreSQL. The ORM quotes every model column, so a column created as `"CreatedAt"` must be read as `"CreatedAt"`; unquoted `CreatedAt` in raw SQL means `createdat`.
 - `toDriverStatement()` skips single-quoted literals, double-quoted identifiers and the jsonb operators `?|` and `?&`. The bare jsonb `?` operator is still indistinguishable from a placeholder; use `jsonb_exists()` in raw SQL that carries bindings.
-- `toPositionalParameters()` rewrites every `?`, including those inside string literals.
 - `PostgresLiteralQuoter.quote()` throws `InvalidArgument` for objects, nested arrays and invalid dates; bind them instead.
 - An inlined array literal carries no element type. Where PostgreSQL cannot infer one from the other operand (`SELECT '{"a"}'` alone), cast it in your SQL: `'{"a"}'::text[]`.
 

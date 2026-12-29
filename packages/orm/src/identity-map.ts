@@ -82,12 +82,6 @@ export function identityKey(pk: unknown): string | null {
 export class IdentityMap implements IIdentityMap {
   private _entries = new Map<unknown, Map<string, ModelBase>>();
 
-  private _size = 0;
-
-  public get Size(): number {
-    return this._size;
-  }
-
   public get(model: Constructor<ModelBase>, pk: unknown): ModelBase | undefined {
     const key = identityKey(pk);
     if (key === null) {
@@ -95,10 +89,6 @@ export class IdentityMap implements IIdentityMap {
     }
 
     return this._entries.get(scopeOf(model))?.get(key);
-  }
-
-  public has(model: Constructor<ModelBase>, pk: unknown): boolean {
-    return this.get(model, pk) !== undefined;
   }
 
   /**
@@ -128,14 +118,8 @@ export class IdentityMap implements IIdentityMap {
     }
 
     byKey.set(key, model);
-    this._size += 1;
 
     return model;
-  }
-
-  public clear(): void {
-    this._entries.clear();
-    this._size = 0;
   }
 }
 

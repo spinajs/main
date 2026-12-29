@@ -1,3 +1,5 @@
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+
 // The string branch has parseDuration's grammar (durable/src/duration.ts) and comes first. Ajv coerces in place and anyOf
 // stops at the first valid branch: a bare { type: 'string' } stored a number as a unit-less string, which parseDuration
 // refuses. A number now fails the pattern and the integer branch coerces it back. Integer first would take null as 0.
@@ -109,5 +111,7 @@ export const SCHEDULER_CONFIGURATION_SCHEMA = {
     },
   },
 };
+
+registerConfigurationSchemaAtImport(SCHEDULER_CONFIGURATION_SCHEMA);
 
 export default SCHEDULER_CONFIGURATION_SCHEMA;

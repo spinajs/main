@@ -2,9 +2,36 @@ import "mocha";
 import { expect } from "chai";
 import { DI, IContainer } from "@spinajs/di";
 import { Configuration, FrameworkConfiguration, InvalidConfiguration } from "@spinajs/configuration";
-import shipped from "../src/config/log.js";
 import { FrameworkLogger } from "../src/index.js";
 import CONFIGURATION_SCHEMA from "../src/schemas/log.configuration.js";
+
+const shipped = {
+  logger: {
+    exitOnUncaught: true,
+    file: {
+      fs: "fs-log-default",
+      compress: false,
+      maxSize: 1048576,
+      maxBufferSize: 100,
+      maxQueueSize: 100000,
+      flushInterval: 1000,
+      archiveInterval: 60,
+      archiveStrategy: "SizeLogArchiveStrategy",
+      retentionStrategies: ["CountLogRetentionStrategy"],
+      maxArchiveFiles: 5,
+      maxAge: 604800,
+    },
+    perf: {
+      enabled: true,
+      thresholds: { "orm.query": 200, "http.request": 1000, default: 0 },
+      overThresholdLevel: "warn",
+      underThresholdLevel: "trace",
+      logUnderThreshold: false,
+      logCounters: false,
+      sqlMaxLength: 2000,
+    },
+  },
+};
 
 class RoutedLogger extends FrameworkLogger {
   public routes() {
@@ -49,16 +76,19 @@ describe("logger shipped config and schema defaults", () => {
     }
   }
 
-  it("ships the schema defaults of exitOnUncaught, file and perf", async () => {
+  it("fills exitOnUncaught, file and perf", async () => {
     const config = await boot(undefined);
     expect(config.get("logger.exitOnUncaught")).to.eq(shipped.logger.exitOnUncaught);
     expect(config.get("logger.file")).to.deep.eq(shipped.logger.file);
     expect(config.get("logger.perf")).to.deep.eq(shipped.logger.perf);
   });
 
-  it("defaults targets, rules and filters in the schema only, as config files concatenate arrays", async () => {
-    expect(shipped.logger).to.not.have.any.keys("targets", "rules", "filters");
+  it("keeps the shipped slow thresholds when an app adds one of its own", async () => {
+    const config = await boot({ perf: { thresholds: { "report.build": 5000 } } });
+    expect(config.get("logger.perf.thresholds")).to.deep.eq({ "orm.query": 200, "http.request": 1000, default: 0, "report.build": 5000 });
+  });
 
+  it("fills targets, rules and filters", async () => {
     const config = await boot(undefined);
     expect(config.get("logger.targets")).to.deep.eq([{ name: "Console", type: "ConsoleTarget" }]);
     expect(config.get("logger.rules")).to.deep.eq([{ name: "*", level: "trace", target: "Console" }]);
@@ -85,9 +115,9 @@ describe("logger shipped config and schema defaults", () => {
     expect(child.resolve(RoutedLogger, ["config-defaults"]).routes()).to.deep.eq([{ rule: "*", target: "Console" }]);
   });
 
-  it("fills the default threshold when the app lists only its own", async () => {
+  it("fills the other thresholds when the app lists one of the shipped names", async () => {
     const config = await boot({ perf: { thresholds: { "orm.query": 50 } } });
-    expect(config.get("logger.perf.thresholds")).to.deep.eq({ "orm.query": 50, default: 0 });
+    expect(config.get("logger.perf.thresholds")).to.deep.eq({ "orm.query": 50, "http.request": 1000, default: 0 });
   });
 
   it("takes a list of metric names for logUnderThreshold", async () => {

@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike, InvalidConfiguration } from '@spinajs/configuration';
 import { INTL_CONFIGURATION_SCHEMA } from '../src/schemas/intl.configuration.js';
-import shipped from '../src/config/locales.js';
 
 class NoSource extends ConfigurationSource {
   public get Order() {
@@ -53,15 +52,13 @@ describe('intl configuration schema', () => {
     }
   }
 
-  it('accepts the shipped config and a custom set of locales', async () => {
-    expect(await violationsOf(shipped)).to.deep.equal([]);
+  it('accepts a custom set of locales', async () => {
     expect(await violationsOf({ intl: { defaultLocale: 'pl', locales: ['pl', 'en'], queryParameter: 'language' } })).to.deep.equal([]);
   });
 
-  it('fills the defaults the code reads, equal to the shipped config', async () => {
+  it('fills the defaults the code reads', async () => {
     const configuration = await boot({});
     expect(configuration.get('intl')).to.deep.equal({ defaultLocale: 'en', locales: ['en'], queryParameter: 'lang' });
-    expect(configuration.get('intl')).to.deep.equal(shipped.intl);
   });
 
   it('refuses locales that are not a list of names and an empty default locale', async () => {

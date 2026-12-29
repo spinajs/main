@@ -1,4 +1,4 @@
-import { Configuration, isProduction, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Configuration, isProduction, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { DeleteQueryBuilder, createQuery, rowsAffected } from '@spinajs/orm';
@@ -55,8 +55,6 @@ export function drainOffWarning(drainMs: number, production: boolean): string | 
 @Injectable(Bootstrapper)
 export class TenancyLifecycleBootstrapper extends Bootstrapper {
   public bootstrap(): void {
-    // Again at boot: DI.clearCache() drops the registration made at import.
-    registerConfigurationSchema(TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA);
     // The configuration is loaded when the Orm resolves, and a process that never resolves it deletes no tenant.
     DI.once('di.resolved.Orm', () => {
       const warning = drainOffWarning(lifecycleDrainMs(), isProduction(DI.get(Configuration) ?? undefined));

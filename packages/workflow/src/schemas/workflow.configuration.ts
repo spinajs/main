@@ -1,3 +1,5 @@
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+
 // parseDuration's grammar (durable/src/duration.ts), units case-insensitive
 const DURATION = { type: 'string', pattern: '^\\s*\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
 const MILLISECONDS = { type: 'integer', minimum: 0 };
@@ -35,3 +37,5 @@ export const WORKFLOW_CONFIGURATION_SCHEMA = {
     },
   },
 };
+
+registerConfigurationSchemaAtImport(WORKFLOW_CONFIGURATION_SCHEMA);

@@ -3,10 +3,10 @@ export const MANIFEST_VERSION = 2 as const;
 export interface SourceRef { file: string; line: number; col: number; package: string }
 
 export type Condition =
-  | { kind: 'config'; path: string; expected?: unknown }   // registered only when config at `path` is truthy / equals expected
+  | { kind: 'config'; path: string }       // registered only when config at `path` is truthy
   | { kind: 'dynamic'; reason: string };                    // analyzer could not decide; doctor reports it
 
-export type Lifetime = 'singleton' | 'new-instance' | 'per-child' | 'per-instance' | 'per-instance-check';
+export type Lifetime = 'singleton' | 'new-instance' | 'per-child' | 'per-instance-check';
 
 export interface ServiceEntry {
   id: string;                       // `${package}:${className}`

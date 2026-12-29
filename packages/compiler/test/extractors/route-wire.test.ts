@@ -3,12 +3,12 @@ import type { ParamWire } from '@spinajs/manifest';
 import { ContentDigestArg, ParameterType, RequestStreamArg } from '@spinajs/http';
 import { createContext } from '../../src/context.js';
 import { extractControllers } from '../../src/extractors/controllers.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import { PARAM_KINDS } from '../../src/extractors/controllers.js';
 import { hasWireRule } from '../../src/extractors/wire.js';
 
 describe('route argument wire format', () => {
-  const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const unit = fixtureProgram('unit');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
   const [wire] = extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('route-wire.ts'))!);
   const wireOf = (handler: string): Record<string, ParamWire | undefined> =>
@@ -140,8 +140,7 @@ describe('route argument wire format', () => {
   });
 
   it('every default kind is an http ParameterType value, an http route-arg type or an orm-http route-arg type', () => {
-    const supportedType = (arg: { prototype: object }): unknown => Reflect.get(arg.prototype, 'SupportedType', {});
-    const runtime = new Set<unknown>([...Object.values(ParameterType), supportedType(RequestStreamArg), supportedType(ContentDigestArg), 'AsDbModel', 'FromDbModel']);
+    const runtime = new Set<unknown>([...Object.values(ParameterType), RequestStreamArg.name, ContentDigestArg.name, 'AsDbModel', 'FromDbModel']);
     expect(Object.entries(PARAM_KINDS).filter(([, kind]) => !runtime.has(kind))).to.deep.equal([]);
   });
 
@@ -156,5 +155,14 @@ describe('route argument wire format', () => {
       b: { in: 'body', name: 'b', shape: 'field' },
       c: { in: 'header', name: 'h', shape: 'json' },
     });
+  });
+
+  it('reads one value of the body through a value class or a hydrator without a name', () => {
+    const [unnamed] = extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('/unnamed-values.ts'))!);
+    expect(unnamed.routes.map((r) => r.params[0].wire)).to.deep.equal([
+      { in: 'body', name: 'price', shape: 'field' },
+      { in: 'body', name: 'price', shape: 'field' },
+      { in: 'body', name: 'price', shape: 'field' },
+    ]);
   });
 });

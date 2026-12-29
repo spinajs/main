@@ -1,6 +1,6 @@
 # SQL helpers
 
-Small functions for stores that talk to a connection directly (`driver.select()`, `driver.insert()`, …) instead of through models. They cover what every such store repeats: counting affected rows, building SQL with bindings, matching composite keys, and writing or purging rows in batches that stay under the driver's parameter limits.
+Small functions for stores that talk to a connection directly (`driver.select()`, `driver.insert()`, …) instead of through models. They cover what every such store repeats: counting affected rows and building SQL with bindings. For composite keys, many rows and counters the query builder is enough; the sections below show how.
 
 All of them are exported from `@spinajs/orm`. None of them asks which database it runs on. What differs between databases is the driver's job: duplicate keys reject with `UniqueViolation` (a `ResourceDuplicated`), statement limits come from the driver, and SQL that each dialect spells its own way comes from the connection's `SqlExpressions`.
 
@@ -11,13 +11,8 @@ All of them are exported from `@spinajs/orm`. None of them asks which database i
 | `isSqlFragment(value)` | Type guard for a `SqlFragment` |
 | `executeSql(fragment, { connection? })` | Runs a `SqlFragment` and returns its rows; see [Typed raw SQL](#typed-raw-sql) |
 | `toRawQuery(fragment)` | A `RawQuery` for `where()`, `select()` and the other builder methods that take one |
-| `whereInGroups(query, groupColumn, column, groups)` | Composite-key `IN` without row values |
-| `insertChunked(driver, table, rows, rowsPerStatement?)` | Multi-row insert split into statements under the parameter limits |
-| `deleteChunked(driver, table, column, values, { where?, size? })` | `DELETE … WHERE column IN (…)` split into statements |
-| `purgeBatch(driver, { table, key, where, limit? })` | Deletes up to one batch of matching rows |
 | `toSingleLine(text)` | The text without line terminators; see [One-line text](#one-line-text) |
-| `everyNthCall(n)` | A counter that is `true` on every `n`-th call |
-| `bumpVersionRow(driver, table, key, column?)` | Atomic `column = column + 1` on a version row, created at `0` when absent |
+| `everyNthCall(n)` | A counter that is `true` on every `n`-th call, to purge old rows from a hot path now and then instead of on a timer |
 | `SqlExpressions` | Per-dialect SQL for a cast to text, a datetime as text, a substring test, a byte-exact comparison and a readable-datetime test; resolved from the connection |
 
 ## How it works
@@ -71,40 +66,41 @@ In `` sql`…` `` a nested fragment is inlined with its bindings, an array becom
 
 ### Composite keys
 
-Row-value `(a, b) IN ((?, ?), …)` is not portable. `whereInGroups()` adds one where group of the form `(groupColumn = ? AND column IN (…)) OR …`, one branch per map entry. Entries with no values are skipped. When nothing is left the group is `1 = 0`, so the query matches no rows.
+Row-value `(a, b) IN ((?, ?), …)` is not portable. Give [`whereAny()`](28-filtering.md#conditions) one callback per group with `where(a, …).whereIn(b, […])`; the groups are joined with `OR`. A group whose list is empty matches nothing, and so does a `whereAny()` without arguments. `edgesOf()` below does it.
 
 ### Batches
 
-Each driver declares its server's limits as `MaxBindings` (parameters per statement) and `MaxInsertRows` (rows per `VALUES` list); a driver that declares none has no limit. `insertChunked()` picks `min(MaxInsertRows, floor(MaxBindings / columns))` rows per statement from the widest row, and `deleteChunked()` binds `min(IN_CHUNK, MaxBindings)` values per statement (`IN_CHUNK` is 1000). The options of `deleteChunked()` are a `DeleteChunkedOptions`: `where`, more conditions for each statement, and `size`, the number of values per statement. Both run the statements in order and return the summed `rowsAffected()`. Each statement of `insertChunked()` is an insert of its own: when one fails, the rows of the ones before it stay. Call it inside `driver.transaction()` to keep all rows or none.
+Each driver declares its server's limits as `MaxBindings` (parameters per statement) and `MaxInsertRows` (rows per `VALUES` list); a driver that declares none has no limit.
 
-`purgeBatch()` takes a `PurgeBatchOptions` and runs two statements:
-
-1. It selects up to `limit` (default 500) values of `key` from the rows `where` matches, ordered by `key`.
-2. It deletes the rows with those keys that `where` still matches, so a row that changed in between stays.
-
-Pair it with `everyNthCall()` to purge from a hot path now and then instead of on a timer.
+- **Insert.** `driver.insert().into(table).values(rows)` splits `rows` into as many statements as the limits need. Several statements run in one transaction, and `RowsAffected` is their sum. An empty array throws `InvalidArgument`: check for it first.
+- **Delete.** `whereIn()` does not split its values. Loop over `chunk(values, 1000)` of `@spinajs/util`; every shipped driver binds at least 2000 values.
+- **Purge.** Select a limited number of keys, then delete them with the condition repeated, so that a row that changed in between stays. `purgeExpired()` below does it.
 
 ### Version rows
 
-`bumpVersionRow()` inserts `{ ...key, [column]: 0 }` with `orIgnore()`, then runs one `UPDATE … SET column = column + 1 WHERE …`. The increment is a single statement, so concurrent bumps never lose a count. Call it inside the caller's transaction when the bump must commit with the change it versions.
+A counter in a row takes two statements: an insert of `0` with `orIgnore()`, then an update with [`increment()`](29-insert-update-and-delete.md). The increment is a single statement, so concurrent calls never lose a count. Run both inside the caller's transaction when the new version must commit with the change it counts.
 
 ## Usage
 
 ```ts sample
 import { ResourceDuplicated } from '@spinajs/exceptions';
-import { IdentifierQuoter, OrmDriver, SqlExpressions, everyNthCall, insertChunked, purgeBatch, rowsAffected, sql, toRawQuery, whereInGroups } from '@spinajs/orm';
+import { IdentifierQuoter, IWhereBuilder, OrmDriver, SqlExpressions, everyNthCall, rowsAffected, sql, toRawQuery } from '@spinajs/orm';
+import { chunk } from '@spinajs/util';
 
 const purgeNow = everyNthCall(64);
 
+async function purgeExpired(driver: OrmDriver, now: Date): Promise<number> {
+  const expired = function (this: IWhereBuilder<unknown>) {
+    this.where('expires_at', '<=', now);
+  };
+  const rows = await driver.select().from('nonce').select('k').where(expired).orderBy('k').take(500).asRaw<{ k: string }[]>();
+  if (rows.length === 0) return 0;
+  return rowsAffected(await driver.del().from('nonce').whereIn('k', rows.map((r) => r.k)).where(expired));
+}
+
 export async function claim(driver: OrmDriver, key: string, expiresAt: Date, now: Date): Promise<boolean> {
   if (purgeNow()) {
-    await purgeBatch(driver, {
-      table: 'nonce',
-      key: 'k',
-      where: function () {
-        this.where('expires_at', '<=', now);
-      },
-    });
+    await purgeExpired(driver, now);
   }
   try {
     await driver.insert().into('nonce').values({ k: key, expires_at: expiresAt });
@@ -123,11 +119,28 @@ interface Edge {
 }
 
 export async function copyEdges(driver: OrmDriver, edges: Edge[]): Promise<number> {
-  return insertChunked(driver, 'edge', edges);
+  return edges.length === 0 ? 0 : rowsAffected(await driver.insert().into('edge').values(edges));
+}
+
+export async function removeChildren(driver: OrmDriver, ids: string[]): Promise<void> {
+  for (const part of chunk(ids, 1000)) {
+    await driver.del().from('edge').whereIn('child_id', part);
+  }
 }
 
 export async function edgesOf(driver: OrmDriver, parents: Map<string, string[]>): Promise<Edge[]> {
-  return whereInGroups(driver.select<Edge[]>().from('edge'), 'parent_type', 'parent_id', parents);
+  const groups = [...parents].map(
+    ([type, ids]) =>
+      function (this: IWhereBuilder<Edge>) {
+        this.where('parent_type', type).whereIn('parent_id', ids);
+      },
+  );
+  return driver.select<Edge[]>().from('edge').whereAny(...groups);
+}
+
+export async function bumpVersion(driver: OrmDriver, domain: string): Promise<void> {
+  await driver.insert().into('version').values({ domain, version: 0 }).orIgnore();
+  await driver.update().in('version').increment('version').where({ domain });
 }
 
 export async function visible(driver: OrmDriver, owner: string, teams: string[]): Promise<{ id: number }[]> {

@@ -1,4 +1,5 @@
 import {
+  consoleByLevel,
   IColoredConsoleTargetOptions,
   ILogEntry,
   LogTarget,
@@ -46,19 +47,7 @@ export const DEFAULT_THEME: IColoredConsoleTargetOptions["theme"] = {
 export class ColoredConsoleTarget extends LogTarget<IColoredConsoleTargetOptions> {
   protected theme: any[] = [];
 
-  protected StdConsoleCallbackMap = {
-    [LogLevel.Error]: console.error,
-    [LogLevel.Fatal]: console.error,
-    [LogLevel.Security]: console.error,
-
-    [LogLevel.Info]: console.log,
-    [LogLevel.Success]: console.log,
-
-    [LogLevel.Trace]: console.debug,
-    [LogLevel.Debug]: console.debug,
-
-    [LogLevel.Warn]: console.warn,
-  };
+  protected StdConsoleCallbackMap = consoleByLevel();
 
   public async resolve() {
     const theme = { ...DEFAULT_THEME, ...this.Options.theme };

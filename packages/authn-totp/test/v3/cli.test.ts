@@ -12,10 +12,9 @@ import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle,
 import { mfaKeyRingFrom } from '../../src/cipher/index.js';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
-import { TOTP_DEFAULTS, totpOpts } from './support/totp-defaults.js';
+import { totpOpts } from './support/totp-defaults.js';
 import { TotpService } from '../../src/service/index.js';
 import { MfaReset } from '../../src/cli/index.js';
-import authnTotpConfig from '../../src/config/authn-totp.js';
 import * as pkg from '../../src/index.js';
 import { renderTemplate } from '@spinajs/log';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -131,15 +130,6 @@ describe('v3 cli: authn:mfa-reset', () => {
     assert.strictEqual(typeof pkg.MfaReset, 'function');
     assert.strictEqual((pkg as Record<string, unknown>).CLI_ACTOR, undefined);
     assert.strictEqual((pkg as Record<string, unknown>).cliContext, undefined);
-  });
-
-  it('the package config lists no MFA step and keeps its defaults', () => {
-    const mfa = (authnTotpConfig as unknown as { authn: { mfa: { steps: unknown; encryptionKey: unknown; totp: { recoveryCodes: number; issuer: string } } } }).authn.mfa;
-    assert.strictEqual(mfa.steps, undefined, 'arrays concatenate across config files; the app lists the step');
-    assert.strictEqual(mfa.encryptionKey, undefined, 'every app loads this file; a null key would stand in for an unset one');
-    assert.strictEqual(mfa.totp.recoveryCodes, 10);
-    assert.strictEqual(mfa.totp.issuer, 'SpinaJS');
-    assert.deepStrictEqual(mfa.totp, { ...TOTP_DEFAULTS });
   });
 
   describe('under DI', () => {

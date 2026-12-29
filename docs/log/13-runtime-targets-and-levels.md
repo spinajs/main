@@ -47,7 +47,7 @@ On the abstract `Log`, `addTarget()` returns `undefined` and `removeTarget()` re
 
 - The override applies to calls **below** it only; it cannot route an entry to a target whose window does not hold it. `setLevel('trace')` on a logger whose rules start at `info` lets `trace` calls through the gate, and then no target takes them.
 - `addTarget()` recomputes `MinLevel` from the attached targets, so attaching a `trace` target lowers the gate for every target of the logger (each still filters by its own window).
-- `addTarget()` resolves the target through DI: attaching a singleton type (eg. `MemoryTarget`) returns the shared instance, already holding entries from other loggers.
+- `addTarget()` resolves the target through DI: attaching a singleton type (eg. `MemoryTarget`) returns the shared instance, already holding entries from other loggers. For the other types, a `name` already in use by that type returns the existing instance with its first options, so use a new `name` to change them.
 - The replaced target in `addTarget()` is flushed without waiting; use `removeTarget()` first when you need the flush to finish.
 - `removeTarget()` also removes config-routed targets with that name.
 - Runtime changes live in memory only and are lost when the logger is recreated (`Log.clearLoggers()`).

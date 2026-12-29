@@ -5,9 +5,6 @@ import { InvalidConfiguration } from './exception.js';
 
 export type BranchValues = ReadonlyMap<string, unknown>;
 
-// The JSON file source tags every root section of a file with the files it came from.
-const FILE_TAG = '__file__';
-
 export interface PathValue {
   path: readonly string[];
   value: unknown;
@@ -36,14 +33,14 @@ export function flattenBranch(tree: unknown, at: readonly string[] = [], into = 
     into.set(at.join('.'), tree instanceof ConfigVar ? readAtLoad(tree) : tree);
     return into;
   }
-  const entries = Object.entries(tree as Record<string, unknown>).filter(([key]) => key !== FILE_TAG);
+  const entries = Object.entries(tree as Record<string, unknown>);
   const dotted = entries.find(([key]) => holdsDot(key));
   if (dotted === undefined) {
     for (const [key, child] of entries) flattenBranch(child, [...at, key], into);
   } else if (at.length === 0) {
     throw new InvalidConfiguration(`the root key ${JSON.stringify(dotted[0])} is empty or holds a dot: write it as nested objects`);
   } else {
-    into.set(at.join('.'), Object.fromEntries(entries));
+    into.set(at.join('.'), tree);
   }
   return into;
 }
@@ -92,7 +89,7 @@ const emptyNode = (): ValueTree => ({ own: undefined, children: undefined, below
 export function splitValues(values: BranchValues): ValueTree {
   const top = emptyNode();
   const split = [...values].map(([path, value]): PathValue => ({ path: path.split('.'), value }));
-  // A shorter path is laid in first, so a longer one lands inside it (layOver); the sort is stable.
+  // A shorter path is laid in first, so a longer one lands inside it (layInto); the sort is stable.
   for (const entry of split.sort((a, b) => a.path.length - b.path.length)) {
     const safe = !entry.path.some(isUnsafeKey);
     let node = top;
@@ -130,11 +127,13 @@ function lookUp(segments: readonly string[], values: ValueTree): { above: PathVa
 
 const NONE: readonly PathValue[] = [];
 
-// `below` is ordered by splitValues; `from` is the depth of the read the values are laid into.
-function layOver(base: unknown, below: readonly PathValue[], from: number, copy: (node: unknown) => object): object {
-  const root = copy(base);
-  const fresh = new Set<object>([root]);
-  for (const { path, value } of below) {
+/**
+ * Writes `values` into `root`, the shortest path first, and copies each object on the way once with `copy`, so nothing
+ * but `root` itself changes. `from` is the depth of `root` in the paths.
+ */
+export function layInto(root: object, values: readonly PathValue[], from: number, copy: (node: unknown) => object): object {
+  const fresh = new Set<object>();
+  for (const { path, value } of values) {
     let node = root;
     for (const key of path.slice(from, -1)) {
       const existing: unknown = Reflect.get(node, key);
@@ -170,6 +169,6 @@ export function branchedValue(config: object, segments: readonly string[], value
   if (above === undefined && below.length === 0) return undefined;
   const top = above === undefined ? undefined : resolved(above.value);
   const base: unknown = above === undefined ? _.get(config, [...segments]) : segments.length === above.path.length ? top : _.get(top, segments.slice(above.path.length));
-  if (below.length !== 0) return { value: layOver(base, below, segments.length, copy) };
+  if (below.length !== 0) return { value: layInto(copy(base), below, segments.length, copy) };
   return base === null && above !== undefined && above.value instanceof ConfigVar ? { value: base, unready: true } : { value: base };
 }

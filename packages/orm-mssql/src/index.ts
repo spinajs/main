@@ -1,14 +1,14 @@
 import { MsSqlSqlExpressions } from './expressions.js';
 import { MsSqlClockQueryCompiler } from './clock.js';
-import { ColumnMethodStatement, DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, OrmException, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
+import { ColumnMethodStatement, DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, OrmException, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, CreateViewCompiler, LiteralQuoter, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
 import { MsSqlTransactions } from './transactions.js';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler, RowQueue } from '@spinajs/orm-sql';
+import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, RowQueue } from '@spinajs/orm-sql';
 import mssql from 'mssql';
-import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler, MsSqlTableCloneQueryCompiler, MsSqlSchemaExistsCompiler, MsSqlTablesInCompiler, MsSqlIndexQueryCompiler } from './compilers.js';
+import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler, MsSqlSchemaExistsCompiler, MsSqlTablesInCompiler, MsSqlIndexQueryCompiler } from './compilers.js';
 import { BracketIdentifierQuoter, MsSqlColumnMethodStatement, MsSqlDateTimeWrapper, MsSqlDateWrapper, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, connectionSchema, firstRowValue } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
@@ -139,7 +139,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     if (txContext) txContext.lastStatement = sending.catch(() => undefined);
 
     const result = await sending.catch((err: unknown) => {
-      throw mapMsSqlError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params);
+      throw mapMsSqlError(err, this.ErrorContext, stmt, params);
     });
 
     switch (context) {
@@ -165,7 +165,7 @@ export class MsSqlOrmDriver extends SqlDriver {
 
     const queue = new RowQueue(request, options.batchSize);
     request.on('row', (row: unknown) => queue.push(row));
-    request.on('error', (err: unknown) => queue.fail(mapMsSqlError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params)));
+    request.on('error', (err: unknown) => queue.fail(mapMsSqlError(err, this.ErrorContext, stmt, params)));
     request.on('done', () => queue.end());
     // in stream mode the outcome arrives through the events above; the promise repeats it
     void request.query(toNamedParameters(stmt.replaceAll('`', ''), params?.length ?? 0)).catch(() => undefined);
@@ -194,14 +194,8 @@ export class MsSqlOrmDriver extends SqlDriver {
   public supportedFeatures(): ISupportedFeature {
     return {
       /**
-       * FALSE. This driver registers `UnsupportedEventQueryCompiler` /
-       * `UnsupportedDropEventQueryCompiler`, which throw `MethodNotImplemented` rather than
-       * falling through to the shared ones. Scheduling on this platform is SQL Server Agent;
-       * until this driver implements it, claiming support only means the failure happens later
-       * and further from its cause.
-       *
-       * The dialect contract check is what surfaced this — it saw the shared
-       * MySQL event compiler answering for a driver whose dialect is `mssql`.
+       * FALSE. Scheduling on this platform is SQL Server Agent; until this driver implements it, claiming
+       * support only means the failure happens later and further from its cause.
        */
       events: false,
       insertReturning: false,
@@ -275,12 +269,15 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   public async connect(): Promise<OrmDriver> {
+    if (!this.Options.Database) {
+      throw new Error(`connection ${String(this.Options.Name)} has no Database option, which the mssql driver needs`);
+    }
+
     // A pool of its own: `mssql.connect()` hands every caller the one package-global pool.
     const pool = new mssql.ConnectionPool(this.connectionConfig());
 
     try {
       await pool.connect();
-      await pool.request().query(`USE ${msSqlEscapeIdentifier(this.Options.Database!)}`);
     } catch (err) {
       await this.closePool(pool);
       throw err;
@@ -318,7 +315,6 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(MsSqlSchemaExistsCompiler).as(SchemaExistsCompiler);
     this.Container.register(MsSqlTablesInCompiler).as(TablesInCompiler);
     this.Container.register(MsSqlLimitCompiler).as(LimitQueryCompiler);
-    this.Container.register(MsSqlOrderByCompiler).as(OrderByQueryCompiler);
     this.Container.register(MsSqlTableQueryCompiler).as(TableQueryCompiler);
     this.Container.register(MsSqlColumnQueryCompiler).as(ColumnQueryCompiler);
     this.Container.register(MsSqlDefaultValueBuilder).as(DefaultValueBuilder);
@@ -346,7 +342,6 @@ export class MsSqlOrmDriver extends SqlDriver {
 
     // T-SQL spells database DDL its own way - no CHARACTER SET, no IF NOT EXISTS.
     this.Container.register(MsSqlCreateDatabaseQueryCompiler).as(CreateDatabaseCompiler);
-    this.Container.register(MsSqlDropDatabaseQueryCompiler).as(DropDatabaseCompiler);
 
     this.Container.register(MsSqlCreateViewCompiler).as(CreateViewCompiler);
     this.Container.register(MsSqlLiteralQuoter).as(LiteralQuoter);
@@ -360,11 +355,6 @@ export class MsSqlOrmDriver extends SqlDriver {
 
     // `TRUNCATE TABLE` is valid T-SQL, so the shared compiler is claimed explicitly.
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
-    this.Container.register(MsSqlTableCloneQueryCompiler).as(TableCloneQueryCompiler);
-
-    // No native scheduler in this engine, and nothing is simulated in its place.
-    this.Container.register(UnsupportedEventQueryCompiler).as(EventQueryCompiler);
-    this.Container.register(UnsupportedDropEventQueryCompiler).as(DropEventQueryCompiler);
 
     this.Container.register(MsSqlMigrationLock).as(MigrationLock);
     this.Container.register(MsSqlMigrationService).as(DefaultMigrationService);

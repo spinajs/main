@@ -6,7 +6,6 @@ import type { IController, IControllerDescriptor, IRateLimitOptions, IRoute, Res
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { DataValidator } from '@spinajs/validation';
 
-import shipped from '../src/config/users-http.js';
 import { Security, USERS_HTTP_RATE_LIMITS, USERS_HTTP_RATE_LIMIT_SCHEMA, UserMetadataController, Users } from '../src/index.js';
 
 const SCHEMAS = [USERS_HTTP_RATE_LIMIT_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
@@ -136,11 +135,6 @@ describe('users-http: the limits of account and metadata writes', function () {
   it('the schema fills users.http.rateLimit with the shipped defaults', async () => {
     const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
     expect((await container.resolve(Configuration)).get('users.http.rateLimit')).to.deep.eq(DEFAULTS);
-  });
-
-  it('the package config ships the schema defaults', async () => {
-    const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    expect(shipped.users.http.rateLimit).to.deep.eq((await container.resolve(Configuration)).get('users.http.rateLimit'));
   });
 
   it('the schema refuses a value it cannot enforce and a name it does not know', async () => {

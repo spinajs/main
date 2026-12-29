@@ -1,6 +1,6 @@
 import { CliCommand, Command, Argument, Option } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _read } from '../fp.js';
+import { read } from '../helpers.js';
 import { fsService } from '../index.js';
 
 interface CatOptions {
@@ -16,12 +16,7 @@ export class FsCatCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string, options: CatOptions): Promise<void> {
-    try {
-      const content = await _read(path, options.encoding, fsName);
-      this.Log.info(content.toString());
-    } catch (err) {
-      this.Log.error({ error: err, path, fsName }, 'Cannot read ${path} on ${fsName}');
-      process.exitCode = 1;
-    }
+    const content = await read(path, options.encoding, fsName);
+    this.Log.info(content.toString());
   }
 }

@@ -1,4 +1,4 @@
-import { isJson, type Json } from './refs.js';
+import { isJson, unescapePointer, type Json } from '../json.js';
 
 /**
  * ajv-merge-patch's `$merge` (RFC 7396 JSON Merge Patch) and `$patch` (RFC 6902 JSON Patch), resolved at generation
@@ -23,11 +23,9 @@ function mergePatch(target: unknown, patch: unknown): unknown {
   return result;
 }
 
-const unescape = (segment: string): string => segment.replace(/~1/g, '/').replace(/~0/g, '~');
-
 function locate(document: unknown, pointer: string): { parent: unknown; key: string } {
   if (!pointer.startsWith('/')) throw new Error(`'${pointer}' is not a JSON pointer below the root`);
-  const segments = pointer.slice(1).split('/').map(unescape);
+  const segments = pointer.slice(1).split('/').map(unescapePointer);
   let parent = document;
   for (const segment of segments.slice(0, -1)) {
     if (!isJson(parent) && !Array.isArray(parent)) throw new Error(`'${pointer}' does not exist`);

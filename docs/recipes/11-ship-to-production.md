@@ -40,8 +40,8 @@ export default {
 2. Give your own settings a schema, so a missing or wrong value fails the boot with the path that is wrong:
 
 ```ts sample
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
-import { Config, Configuration, InvalidConfiguration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Config, Configuration, InvalidConfiguration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const PAYMENTS_SCHEMA = {
   $id: 'shop/payments.configuration.schema.json',
@@ -56,13 +56,6 @@ export const PAYMENTS_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(PAYMENTS_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class PaymentsConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(PAYMENTS_SCHEMA);
-  }
-}
 
 export class PaymentsClient {
   @Config('payments.apiUrl')
@@ -172,6 +165,7 @@ sequenceDiagram
 ## Pitfalls
 
 - **`spinajs build` reads `lib/`, not `src/`.** Compile first; a build that finds no `system.dirs` mapping to the app stops with `CMP007`.
+- **A secret that is absent in the build stage.** `spinajs` commands load the configuration too. `spinajs build` stops on a required value that is missing when the schema's module is loaded by a config file or by `system.cli.imports`, or when a bootstrapper that a command file loads calls `registerConfigurationSchema()`. Give that one step a placeholder the schema accepts: `RUN PAYMENTS_API_KEY=placeholder-for-the-build npx spinajs build --fail-on-warning`. The manifest does not change with the value.
 - **Build where the app runs.** Run it from the app's folder with the same `APP_ENV`, `--app`, `--apppath` and `--config-path` as the deployment, or the hashes differ and classes outside the scanned dirs are missing (`CMP006`).
 - **Rebuild the manifest after every change** to a controller, DTO, model, migration, schedule or `@spinajs/*` version. No mode notices every source change made after the build: a new controller is not loaded, and a changed DTO is checked against its old schema ([When to build again](../build-to-running-app.md#when-to-build-again)).
 - **`require` before the manifest exists.** Commands such as `spinajs migrate-up` stop with `ManifestMissing` when `require` is set and there is no manifest. Run `spinajs build` first, or set `SPINAJS_MANIFEST_MODE=require` only where the app starts, as the second stage of the Dockerfile does.

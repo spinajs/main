@@ -7,7 +7,7 @@
 1. **Get a logger.** `DI.resolve(Log, [name])` or a `@Logger(name)` property calls the factory registered under `Log`. `@spinajs/log` registers one that returns the cached logger from `Log.Loggers` for that name, or creates a `FrameworkLogger`.
 2. **Log a message.** `log.info(...)` (or any level method) checks `isEnabled(level)`, which compares the level with `getLevel()`. Below it, the call returns at once.
 3. **Build the entry.** The implementation turns the arguments into an `ILogEntry` with `createLogMessageObject()`; see [Log entries](03-log-entries.md).
-4. **Dispatch.** `log.write(entry)` hands the entry to the logger's targets and resolves with one `PromiseSettledResult` per target. In `FrameworkLogger`, a target whose `write()` rejects shows up as a `rejected` result; a target that throws synchronously makes the log call itself throw.
+4. **Dispatch.** `log.write(entry)` hands the entry to the logger's targets and resolves with one `PromiseSettledResult` per target. In `FrameworkLogger`, a target whose `write()` rejects or throws shows up as a `rejected` result; the log call returns and the other targets get the entry.
 5. **Drain.** `log.flush()` calls `forceFlush()` on every target of the logger. `Log.flushAll()` does this for every logger in `Log.Loggers`. `Log.clearLoggers()` flushes, disposes and forgets them.
 
 ## Decorators
@@ -75,14 +75,14 @@ Both tokens are typed as `Log`, so `DI.resolve()` needs no type argument.
 Implement `Log` when log calls must go somewhere other than the `@spinajs/log` pipeline: a test recorder, an IPC bridge, a host's own logger.
 
 - Implement the eight level methods and `write()`. One implementation signature per level method covers all four call forms.
-- Use `createLogMessageObject()` so entries look like `FrameworkLogger`'s; use `renderTemplate()` for the fields form.
+- Build entries with `createLogEntry()`: it takes the arguments of a level method in every call form, and the entries look like `FrameworkLogger`'s.
 - Call `isEnabled(level)` first, so `setLevel()` and `disableAll()` work.
 - Add each logger to `Log.Loggers`, so `Log.flushAll()` and `Log.clearLoggers()` reach it.
 - Register a factory, not the class: callers pass `[name, variables, parent]` as resolve options, and the factory decides between a cached and a new logger.
 
 ```ts sample
 import { DI, IContainer } from '@spinajs/di';
-import { createLogMessageObject, ILogEntry, Log, LogLevel, renderTemplate } from '@spinajs/log-common';
+import { createLogEntry, ILogEntry, Log, LogLevel } from '@spinajs/log-common';
 
 // Records entries in memory, for asserting on log output in unit tests.
 class RecordingLog extends Log {
@@ -127,18 +127,7 @@ class RecordingLog extends Log {
   private emit(level: LogLevel, err: Error | string | object, message: string | any[] | undefined, args: any[]): void {
     if (!this.isEnabled(level)) return;
 
-    let entry: ILogEntry;
-    if (err instanceof Error) {
-      entry = createLogMessageObject(err, message as string, level, this.Name, this.Variables, ...args);
-    } else if (typeof err === 'string') {
-      const formatArgs = message === undefined ? args : [message, ...args];
-      entry = createLogMessageObject(err, '', level, this.Name, this.Variables, ...formatArgs);
-    } else {
-      const fields = err as Record<string, unknown>;
-      const text = typeof message === 'string' ? renderTemplate(message, fields) : '';
-      entry = createLogMessageObject('', text, level, this.Name, { ...this.Variables, ...fields });
-    }
-    void this.write(entry);
+    void this.write(createLogEntry(err, message, level, this.Name, this.Variables, args));
   }
 }
 

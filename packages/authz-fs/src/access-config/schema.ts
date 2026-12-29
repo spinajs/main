@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 import { FS_ACL_DEFAULT_CONNECTION, FS_ACL_DEFAULT_RELATIONS, FS_ACL_RELATION_MAX_LENGTH } from './acl-config.js';
 
@@ -42,11 +41,3 @@ export const AUTHZ_FS_ACL_CONFIGURATION_SCHEMA = {
 
 registerConfigurationSchemaAtImport(AUTHZ_FS_CONFIGURATION_SCHEMA);
 registerConfigurationSchemaAtImport(AUTHZ_FS_ACL_CONFIGURATION_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class AuthzFsConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUTHZ_FS_CONFIGURATION_SCHEMA);
-    registerConfigurationSchema(AUTHZ_FS_ACL_CONFIGURATION_SCHEMA);
-  }
-}

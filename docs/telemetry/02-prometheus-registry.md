@@ -7,7 +7,7 @@
 ## How it works
 
 1. The first `DI.resolve(Metrics)` builds the singleton. Its constructor creates `new client.Registry()`, never prom-client's global default registry.
-2. `defineMetrics(prefix, defs)` builds one prom-client metric per `MetricDef`, named `${prefix}_${def.name}`, registered on that private registry. A name that is already registered is removed first and recreated.
+2. `defineMetrics(prefix, defs)` builds one prom-client metric per `MetricDef`, named `${prefix}_${def.name}`, registered on that private registry. A metric that is already defined the same way is returned as it is; a name taken by another definition throws.
 3. It returns a `MetricMap`: the metrics keyed by the unprefixed `def.name`. Narrow each entry to `Counter`, `Gauge`, `Histogram` or `Summary` before you call it.
 4. `TelemetryBootstrapper` calls `collectDefault()`, which adds prom-client's process, heap, CPU and event-loop metrics to the same registry.
 5. `MetricsController` (`GET /metrics`) returns a `PrometheusResponse`, which awaits `render()` and sets `contentType()` as the `Content-Type`.
@@ -16,7 +16,7 @@
 
 | Member | Returns | Effect |
 | --- | --- | --- |
-| `defineMetrics(prefix, defs)` | `MetricMap` | Builds, or rebuilds, the metrics in `defs` under `${prefix}_` |
+| `defineMetrics(prefix, defs)` | `MetricMap` | Returns the metrics in `defs` under `${prefix}_`, built on the first call |
 | `collectDefault()` | `void` | Registers prom-client default metrics on the private registry |
 | `render()` | `Promise<string>` | Prometheus exposition text of the whole registry |
 | `contentType()` | `string` | The registry's exposition `Content-Type` |
@@ -83,14 +83,14 @@ A replacement shares state with every other user of the global registry: a secon
 
 ## Important behaviour
 
-- `defineMetrics()` replaces a metric with the same full name. The new object starts at zero, and earlier references to the old object keep counting into a metric nobody renders. Call it once per metric set.
+- A second `defineMetrics()` call with the same definitions returns the existing metrics and keeps their values. Another type, other labels, buckets or percentiles under a taken name throw.
 - `render()` is async in prom-client 14; await it.
-- `DI.clearCache()` drops the singleton, so the next resolve builds a fresh, empty registry. Keep metric references keyed by the `Metrics` instance, not in module-level variables.
+- `DI.clearCache()` drops the singleton, so the next resolve builds a fresh, empty registry. Do not keep metric references in module-level variables.
 - Nothing caps label values. Every distinct label value is a new series in the registry and in Prometheus.
 
 ## Best practices
 
-- Build each metric set once per `Metrics` instance; `@spinajs/orm` and `@spinajs/http-socket` keep a `WeakMap<Metrics, MetricMap>` for that.
+- Keep the definitions in a constant and call `defineMetrics()` where you record, as `@spinajs/orm` and `@spinajs/http-socket` do.
 - Resolve with `DI.get(Metrics) ?? DI.resolve(Metrics)` and wrap the publish in `try`/`catch`, so a metrics failure never fails business code.
 - Keep label values to fixed vocabularies: never ids, emails or raw URLs.
 - Name units in the metric name (`_ms`, `_seconds`, `_total`).
@@ -98,18 +98,16 @@ A replacement shares state with every other user of the global registry: a secon
 ## Patterns and antipatterns
 
 ```ts
-// Don't: define on every call; each call resets the counter to zero
+// Don't: a module-level reference; after DI.clearCache() it counts into a registry nobody renders
+const { created_total } = DI.resolve(Metrics).defineMetrics('orders', [ORDER_CREATED]);
 export function onOrder(channel: string) {
-  const { created_total } = metrics.defineMetrics('orders', [ORDER_CREATED]);
   (created_total as Counter<string>).inc({ channel });
 }
 
-// Do: define once per Metrics instance, then reuse
-const DEFINED = new WeakMap<Metrics, MetricMap>();
-function orderMetrics(metrics: Metrics): MetricMap {
-  let map = DEFINED.get(metrics);
-  if (!map) DEFINED.set(metrics, (map = metrics.defineMetrics('orders', [ORDER_CREATED])));
-  return map;
+// Do: ask for the metric when you record
+export function onOrder(channel: string) {
+  const { created_total } = (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics('orders', [ORDER_CREATED]);
+  (created_total as Counter<string>).inc({ channel });
 }
 ```
 
@@ -120,23 +118,17 @@ function orderMetrics(metrics: Metrics): MetricMap {
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Metrics } from '@spinajs/telemetry';
-import type { Counter, Gauge, Histogram, MetricMap } from '@spinajs/telemetry';
+import type { Counter, Gauge, Histogram, MetricDef, MetricMap } from '@spinajs/telemetry';
 
-const DEFINED = new WeakMap<Metrics, MetricMap>();
+const ORDER_METRICS: MetricDef[] = [
+  { name: 'created_total', help: 'Orders created', type: 'counter', labelNames: ['channel'] },
+  { name: 'value_eur', help: 'Order value in EUR', type: 'histogram', buckets: [10, 50, 100, 500, 1000] },
+  { name: 'pending', help: 'Orders awaiting payment', type: 'gauge' },
+];
 
 function orderMetrics(): MetricMap | null {
   try {
-    const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
-    let map = DEFINED.get(metrics);
-    if (!map) {
-      map = metrics.defineMetrics('orders', [
-        { name: 'created_total', help: 'Orders created', type: 'counter', labelNames: ['channel'] },
-        { name: 'value_eur', help: 'Order value in EUR', type: 'histogram', buckets: [10, 50, 100, 500, 1000] },
-        { name: 'pending', help: 'Orders awaiting payment', type: 'gauge' },
-      ]);
-      DEFINED.set(metrics, map);
-    }
-    return map;
+    return (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics('orders', ORDER_METRICS);
   } catch {
     return null;
   }
