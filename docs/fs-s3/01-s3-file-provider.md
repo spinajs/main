@@ -43,7 +43,7 @@ sequenceDiagram
 | `fs.providers[].createBucketIfNotExists` | `boolean` | `true` | `true`, `false` | `false` stops `resolve()` from creating a missing bucket. |
 | `fs.providers[].conditionalDelete` | `boolean` | `true` | `true`, `false` | `false` makes `move()` and `rename()` delete the source without `If-Match` and without reading its ETag first. See Important behaviour. |
 | `fs.providers[].provider` | `string` | none | a provider name | `fsService` creates that provider before this one. `fsS3` itself does not read it. |
-| `fs.providers[].signer` | `object` | none | see [Signed URLs](04-signed-urls.md) | Enables `signedUrl()` and `getSignedUrl()`. |
+| `fs.providers[].signer` | `object` | none | see [Signed URLs](04-signed-urls.md) | Enables `signedUrl()`. |
 | `fs.defaultProvider` | `string` | none, required by `fsService` | a provider name | Provider used when none is named. |
 
 The entry options are declared on `fsS3` with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas). The check fills the defaults, reads `'false'` from an environment variable as `false`, refuses a bad entry with `InvalidConfiguration` and warns about an unknown key. Code that builds the provider itself calls it: `new fsS3(checkOptions(fsS3, options))`. Without it neither flag has its default, so a missing bucket is not created and `move()` deletes unconditionally.
@@ -93,7 +93,7 @@ fs: {
 | `list(path)` | `ListObjectsV2` with `Delimiter: '/'` | Full keys directly under the prefix `path` (`reports/a.pdf`, where `fsNative` answers `a.pdf`), from every result page; `list('/')` lists the top of the bucket. `doList` adds the trailing `/` to a non-empty `path` itself. |
 | `hasEntries(path)` | `ListObjectsV2`, `MaxKeys: 1`, no delimiter | `true` when any key lives under `path/`, nested keys included. |
 | `metadata`, `getMetadata`, `setMetadata`, `hash` | `HeadObject`, `CopyObject` | See [Object metadata](03-object-metadata.md). |
-| `signedUrl`, `getSignedUrl` | signer | See [Signed URLs](04-signed-urls.md). |
+| `signedUrl` | signer | See [Signed URLs](04-signed-urls.md). |
 | `zip`, `unzip` | `GetObject` | Work on local copies; see [Temporary files](02-temporary-files.md). |
 | `mkdir()` | none | No-op. |
 | `dirExists()` | none | Always `true`. |
