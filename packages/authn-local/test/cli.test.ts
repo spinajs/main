@@ -7,7 +7,7 @@ import type { IArgument, ICommand, IOption } from '@spinajs/cli';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { renderTemplate } from '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 
@@ -18,6 +18,7 @@ import { LocalPasswordService } from '../src/service.js';
 import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
 import { ExpirePasswords } from '../src/cli/ExpirePasswords.js';
 import { SetUserPassword } from '../src/cli/SetUserPassword.js';
+import { RecordingTokenService } from './recording-token-service.js';
 
 const OLD = 'Old-Password-1';
 const DAY = 86_400_000;
@@ -63,6 +64,7 @@ describe('authn-local cli commands', function () {
     DI.register(FakeIdentityStore).as(IdentityStore);
     DI.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
     DI.register(MemorySessionIssuer).as(SessionIssuer);
+    DI.register(RecordingTokenService).as(TokenService);
     DI.register(RecordingEventListener).as(AuthnEventListener);
     DI.register(CliBackoffThrottle).as(AuthnThrottle);
     DI.register(MemorySecretStore).as(SecretStore);
@@ -76,6 +78,7 @@ describe('authn-local cli commands', function () {
     DI.unregister(FakeIdentityStore);
     DI.unregister(MemoryPasswordCredentialStore);
     DI.unregister(MemorySessionIssuer);
+    DI.unregister(RecordingTokenService);
     DI.unregister(RecordingEventListener);
     DI.unregister(CliBackoffThrottle);
     DI.unregister(MemorySecretStore);
@@ -85,6 +88,7 @@ describe('authn-local cli commands', function () {
     DI.uncache(FakeIdentityStore);
     DI.uncache(MemoryPasswordCredentialStore);
     DI.uncache(MemorySessionIssuer);
+    DI.uncache(RecordingTokenService);
     DI.uncache(RecordingEventListener);
     DI.uncache(CliBackoffThrottle);
     DI.uncache(MemorySecretStore);
@@ -94,6 +98,7 @@ describe('authn-local cli commands', function () {
     DI.uncache(IdentityStore);
     DI.uncache(PasswordCredentialStore);
     DI.uncache(SessionIssuer);
+    DI.uncache(TokenService);
     DI.uncache(AuthnEventListener);
     DI.uncache(AuthnThrottle);
     DI.uncache(SecretStore);
