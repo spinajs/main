@@ -18,7 +18,7 @@
   "scripts": {
     "build": "npm run clean && npm run compile",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "clean": "rimraf lib/",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/orm-conformance"
   },

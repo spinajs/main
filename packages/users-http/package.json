@@ -20,7 +20,7 @@
   "scripts": {
     "build": "npm run clean && npm run compile",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "clean": "rimraf lib/",
     "test": "ts-mocha -p tsconfig.json",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
