@@ -3,7 +3,6 @@ import 'mocha';
 import { expectTypeOf } from 'expect-type';
 import type { Configuration } from '@spinajs/configuration-common';
 
-import shipped from '../src/config/hooks.js';
 import { boot, disposeChildren, rejectionOf } from './support.js';
 
 const expect = chai.expect;
@@ -40,14 +39,6 @@ describe('hooks configuration schema', function () {
       expect(String((e as Error).message)).to.contain(key);
     });
   }
-
-  it('ships the schema defaults in the package config', async () => {
-    const { child } = await boot({});
-    const { Configuration } = await import('@spinajs/configuration');
-    const configuration = await child.resolve(Configuration);
-
-    expect(shipped.hooks).to.deep.eq({ timeoutMs: configuration.get('hooks.timeoutMs'), maxDepth: configuration.get('hooks.maxDepth') });
-  });
 
   it('config paths are typed through the generated declaration', () => {
     expect(typedPathChecks).to.be.a('function');
