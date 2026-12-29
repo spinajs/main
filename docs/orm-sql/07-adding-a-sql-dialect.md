@@ -72,9 +72,8 @@ Mandatory, because `SqlDriver` has no portable implementation:
 | `SqlExpressions` | Stores and migrations that write raw SQL resolve it; the base `OrmDriver.resolve()` registers throws `NotSupported` from every method. | `SqliteSqlExpressions`, `MySqlSqlExpressions`, `MsSqlSqlExpressions`, `PostgresSqlExpressions`; see [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
 | `ServerResponseMapper` | Turns your insert result into `DbServerResponse`. The base `read()` throws `MethodNotImplemented`. `insertedKeys(response, insert)` reports the keys of the inserted rows; the default reads your `RETURNING` rows and nothing else. Override it when your dialect knows the keys another way; without `RETURNING` you must (see [Keys of inserted rows without RETURNING](#keys-of-inserted-rows-without-returning)). | one per driver |
 | `TableExistsCompiler` | Migrations and `createTableIfAbsent` ask it. | one per driver |
-| `LimitQueryCompiler` | The select and delete compilers resolve it. | `SqlLimitQueryCompiler` or your own |
+| `LimitQueryCompiler` | The select and delete compilers resolve it. | `SqlLimitQueryCompiler`, or a subclass that overrides `offsetWithoutLimit()` |
 | `CreateViewCompiler` | `SqlCreateViewQueryCompiler` refuses every optional clause. | a subclass per driver; see [View compiler hooks](06-view-compiler-hooks.md) |
-| `EventQueryCompiler`, `DropEventQueryCompiler` | Scheduled events. | `SqlEventQueryCompiler` (MySQL) or `UnsupportedEventQueryCompiler` / `UnsupportedDropEventQueryCompiler` |
 | `ClockQueryCompiler` | The SQL of `driver.clock()`. Subclass it and return the engine's SQL from `now()`, `ago(amount, unit)` and `epochMillis()` (a statement that reads the column `ms`); the base refuses with `NotSupported`. | one per driver (`UTC_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, ...) |
 | `CatalogReader` | `driver.schema().tableInfo()` and the other catalog reads resolve it with `[driver]`; the base class refuses every read with `NotSupported`, so the boot table read fails without it. | `SqliteCatalogReader`, `MySqlCatalogReader`, `MsSqlCatalogReader`, `PostgresCatalogReader` |
 
@@ -82,19 +81,20 @@ Register when the engine supports the feature; leave out otherwise, so the featu
 
 | Token | Shared class | Note |
 | --- | --- | --- |
-| `OnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` (`ON DUPLICATE KEY UPDATE`) | Write your own for `ON CONFLICT` or `MERGE`. |
+| `OnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` (`ON DUPLICATE KEY UPDATE`) or `SqlOnConflictQueryCompiler` (`ON CONFLICT`) | Write your own for `MERGE`. |
 | `ColumnQueryCompiler` | `SqlColumnQueryCompiler` | Needed by `createTable` and `alterTable`. Subclass for identity and type names. |
 | `AlterTableQueryCompiler`, `AlterColumnQueryCompiler` | `SqlAlterTableQueryCompiler`, `SqlAlterColumnQueryCompiler` | Override `_add()` / `_modify()` / `_rename()` / `IsStandaloneStatement` on the column compiler and `_renameTable()` on the table compiler as needed; throw `NotSupported` for what the engine lacks. |
 | `SchemaExistsCompiler`, `TablesInCompiler` | none | Your own: `schema().schemaExists()` and `tablesIn()`. |
-| `TableKeyOperations` | none | Your own: `dropUnique(columns)` in `alterTable()`, which needs the key's name from the catalog. |
+| `TableKeyOperations` | none | Your own: `dropUnique(columns)` in `alterTable()`, which needs the key's name from the catalog. The inherited `uniqueKeysOver()` finds the keys through your `CatalogReader`. |
 | `SchemaOperations` | none | Your own, when the engine has schemas: `createSchema()`, `dropSchema()`, `schemaComment()`. See [Schema builder](../orm/09-schema-builder.md). |
 | `MigrationLock` | `TableMigrationLock` (`@spinajs/orm`, registered by `OrmDriver`) | Replace it when the engine has a session lock (`GET_LOCK`, `pg_advisory_lock`, `sp_getapplock`). |
 | `SessionSettingsQueryCompiler`, `SessionSettingStatement`, `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler`, `RoleMembershipStatement`, `PolicyExistsStatement` | the `Unsupported*` classes, registered by `SqlDriver` | Replace them when the engine has transaction-local settings and row level security. |
 | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` | SQLite uses `DELETE FROM`. |
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `CURRENT_DATE()` is MySQL. |
-| `TableCloneQueryCompiler` | `SqlTableCloneQueryCompiler` | MySQL syntax (`CREATE TABLE ... LIKE`). |
+| `TableCloneQueryCompiler` | `UnsupportedTableCloneCompiler`, registered by `SqlDriver` | Register `SqlTableCloneQueryCompiler` when the engine has MySQL's `CREATE TABLE ... LIKE`, else your own. |
+| `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler`, registered by `SqlDriver` | Replace them when the engine has a scheduler; `SqlEventQueryCompiler` and `SqlDropEventQueryCompiler` write MySQL syntax. |
 
-Override shared registrations the engine cannot run: `InsertQueryCompiler` (`RETURNING`, `OUTPUT`, `INSERT IGNORE`), `OrderByQueryCompiler`, `TableAliasCompiler` (schema prefix), `CreateDatabaseCompiler` / `DropDatabaseCompiler`, `InSetStatement`, `JoinStatement`, `DatetimeValueConverter`, `TextWrapper` (when `TEXT` is no `CAST` target), `DateWrapper` and `DateTimeWrapper` (when the engine has no `DATE()` or `DATETIME()` function).
+Override shared registrations the engine cannot run: `InsertQueryCompiler` (`RETURNING`, `OUTPUT`, `INSERT IGNORE`), `TableAliasCompiler` (schema prefix), `CreateDatabaseCompiler` / `DropDatabaseCompiler`, `InSetStatement`, `JoinStatement`, `DatetimeValueConverter`, `TextWrapper` (when `TEXT` is no `CAST` target), `DateWrapper` and `DateTimeWrapper` (when the engine has no `DATE()` or `DATETIME()` function).
 
 Override for speed or correctness when the engine allows it: `InStatement`, to bind a long `whereIn()` list as one parameter (`listExpression()`, `listBinding()`, `listThreshold`; see [Statements](03-statements.md#services-and-extension-points)), and `StartsWithStatement`, when the engine's `LIKE` has more wildcards than `%` and `_` (`pattern()`).
 
@@ -114,23 +114,22 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `MigrationLock` | (OrmDriver, lock table) | `MySqlMigrationLock` | `MsSqlMigrationLock` | `PostgresMigrationLock` |
 | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` | shared | `MsSqlLimitCompiler` (`OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`) | `PostgresLimitQueryCompiler` |
 | `InsertQueryCompiler` | `SqliteInsertQueryCompiler` | `MySqlInsertQueryCompiler` | `MsSqlInsertQueryCompiler` | `PostgresInsertQueryCompiler` |
-| `OnDuplicateQueryCompiler` | `SqliteOnDuplicateQueryCompiler` | shared | `MsSqlOnDuplicateQueryCompiler` (`MERGE`) | `PostgresOnDuplicateQueryCompiler` |
+| `OnDuplicateQueryCompiler` | shared (`SqlOnConflictQueryCompiler`) | shared (`SqlOnDuplicateQueryCompiler`) | `MsSqlOnDuplicateQueryCompiler` (`MERGE`) | shared (`SqlOnConflictQueryCompiler`) |
 | `ColumnQueryCompiler` | `SqliteColumnCompiler` | `MySqlColumnQueryCompiler` (`NULL` on a nullable `TIMESTAMP`) | `MsSqlColumnQueryCompiler` | `PostgresColumnQueryCompiler` |
 | `AlterColumnQueryCompiler` | `SqliteAlterColumnQueryCompiler` | shared | `MsSqlAlterColumnQueryCompiler` | `PostgresAlterColumnQueryCompiler` |
 | `AlterTableQueryCompiler` | shared | shared | `MsSqlAlterTableQueryCompiler` (`sp_rename`) | shared |
 | `IndexQueryCompiler` | `SqliteIndexQueryCompiler` | (SqlDriver) | `MsSqlIndexQueryCompiler` | `PostgresIndexQueryCompiler` |
 | `SqlExpressions` | `SqliteSqlExpressions` | `MySqlSqlExpressions` | `MsSqlSqlExpressions` | `PostgresSqlExpressions` |
 | `TableQueryCompiler` | `SqliteTableQueryCompiler` | (SqlDriver) | `MsSqlTableQueryCompiler` | (SqlDriver) |
-| `OrderByQueryCompiler` | `SqliteOrderByCompiler` | (SqlDriver) | `MsSqlOrderByCompiler` | (SqlDriver) |
 | `SelectQueryCompiler` | (SqlDriver) | `MySqlSelectQueryCompiler` | `MsSqlSelectQueryCompiler` | (SqlDriver) |
 | `DeleteQueryCompiler` | (SqlDriver) | (SqlDriver) | `MsSqlDeleteQueryCompiler` | (SqlDriver) |
 | `TableAliasCompiler` | (SqlDriver) | (SqlDriver) | `MsSqlTableAliasCompiler` | `PostgresTableAliasCompiler` |
 | `TruncateTableQueryCompiler` | `SqliteTruncateTableQueryCompiler` | shared | shared | shared |
-| `TableCloneQueryCompiler` | `SqliteTableCloneQueryCompiler` (throws) | shared | `MsSqlTableCloneQueryCompiler` (throws) | `PostgresTableCloneQueryCompiler` (throws) |
-| `EventQueryCompiler`, `DropEventQueryCompiler` | `Unsupported*` | shared | `Unsupported*` | `Unsupported*` |
+| `TableCloneQueryCompiler` | (SqlDriver, throws) | shared | (SqlDriver, throws) | (SqlDriver, throws) |
+| `EventQueryCompiler`, `DropEventQueryCompiler` | (SqlDriver, throws) | shared | (SqlDriver, throws) | (SqlDriver, throws) |
 | `CreateViewCompiler` | `SqliteCreateViewCompiler` | `MySqlCreateViewCompiler` | `MsSqlCreateViewCompiler` | `PostgresCreateViewCompiler` |
 | `CreateDatabaseCompiler` | `SqliteCreateDatabaseQueryCompiler` (throws) | (SqlDriver) | `MsSqlCreateDatabaseQueryCompiler` | `PostgresCreateDatabaseQueryCompiler` |
-| `DropDatabaseCompiler` | `SqliteDropDatabaseQueryCompiler` (throws) | (SqlDriver) | `MsSqlDropDatabaseQueryCompiler` | shared |
+| `DropDatabaseCompiler` | `SqliteDropDatabaseQueryCompiler` (throws) | (SqlDriver) | (SqlDriver) | shared |
 | `DefaultValueBuilder` | `SqlLiteDefaultValueBuilder` | `SqlDefaultValueBuilder` | `MsSqlDefaultValueBuilder` | `PostgresDefaultValueBuilder` |
 | `DatetimeValueConverter` | `SqliteDatetimeValueConverter` | `MySqlDatetimeValueConverter` | `IsoDatetimeValueConverter` | `PostgresDatetimeValueConverter` |
 | `ClockQueryCompiler` | `SqliteClockQueryCompiler` | `MySqlClockQueryCompiler`, `MySqlSessionClockQueryCompiler` when `TimeZone` is not UTC | `MsSqlClockQueryCompiler` | `PostgresClockQueryCompiler` |
@@ -143,7 +142,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `DateTimeWrapper` | (SqlDriver, `DATETIME()`) | `MySqlDateTimeWrapper` (`CAST(... AS DATETIME(6))`) | `MsSqlDateTimeWrapper` (`CAST(... AS DATETIMEOFFSET)`) | `PostgresDateTimeWrapper` (`CAST(... AS TIMESTAMP)`) |
 | `DateWrapper` | (SqlDriver, `DATE()`) | (SqlDriver) | `MsSqlDateWrapper` (the UTC date) | (SqlDriver) |
 | Session settings and row level security compilers and statements | (SqlDriver, throw) | (SqlDriver, throw) | (SqlDriver, throw) | `Postgres*` |
-| Other | `SqliteModelToSqlConverter` as `ModelToSqlConverter` | | `MsSqlMigrationService` as `DefaultMigrationService` | `PostgresJsonValueConverter` as `JsonValueConverter` |
+| Other | `SqliteModelToSqlConverter` as `ModelToSqlConverter` | | `MsSqlMigrationService` as `DefaultMigrationService` | |
 
 ## Feature flags
 
@@ -155,6 +154,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `nativeJson` | Whether the engine has a JSON column type; without it `json()` is stored as text. Migrations branch on it. Optional, defaults to `false`. | `false` | `true` | `false` | `true` |
 | `streaming` | Whether `stream()` may read from a cursor through `executeStreamOnDb()`. Without it `stream()` pages by keyset. Optional, defaults to `false`. | with read handles in WAL mode | `true` | `true` | `true` |
 | `upsertGuard` | Whether the `OnDuplicateQueryCompiler` honours `onDuplicate().whenSame()`; callers that depend on the guard refuse a driver without the flag. Optional, defaults to `false`. | `true` | `true` | `true` | `true` |
+| `upsertConflict` | Which unique keys can turn an upsert into an update: `'target'` only the columns `onDuplicate()` names, `'anyUnique'` every unique key of the table. The write capture finds the rows of an upsert with it; unset, it checks both, and more upserts are reported as unknown. Optional. | `'target'` | `'anyUnique'` | not set | `'target'` |
 | `millisecondDateTimes` | Whether the datetime columns the ORM creates keep milliseconds; without it callers compare instants to the second. Optional, defaults to `false`. | `true` | `true` | `false` | `true` |
 | `sessionSettings` | Whether the driver applies `SessionSettings` after `BEGIN` through a `SessionSettingsQueryCompiler` it registers. Set it only together with that registration: features such as tenant row level security send no settings to a driver without it. Optional, defaults to `false`. | `false` | `false` | `false` | `true` |
 | `tableIndexes`, `tableForeignKeys` | Whether the `CatalogReader` answers `schema().tableIndexes()` / `tableForeignKeys()`. Schema diff, the write capture and the migrations read them only where the flag is set. Optional, defaults to `false`. | `true` | `true` | `true` | `true` |
@@ -229,8 +229,6 @@ import {
   ClockQueryCompiler,
   CreateViewCompiler,
   DbServerResponse,
-  DropEventQueryCompiler,
-  EventQueryCompiler,
   IColumnDescriptor,
   ICompilerOutput,
   IdentifierQuoter,
@@ -240,7 +238,6 @@ import {
   IsolationLevel,
   ITransactionContext,
   ITransactionOptions,
-  LimitBuilder,
   LimitQueryCompiler,
   LiteralQuoter,
   OnDuplicateQueryCompiler,
@@ -264,11 +261,10 @@ import {
   SqlCreateViewQueryCompiler,
   SqlDriver,
   SqlInsertQueryCompiler,
+  SqlLimitQueryCompiler,
   SqlLiteralQuoter,
-  SqlOnDuplicateQueryCompiler,
+  SqlOnConflictQueryCompiler,
   SqlTruncateTableQueryCompiler,
-  UnsupportedDropEventQueryCompiler,
-  UnsupportedEventQueryCompiler,
 } from '@spinajs/orm-sql';
 
 // ---- stand-in for the database's Node client ----------------------------------------------
@@ -372,43 +368,9 @@ export class AnsiTableExistsCompiler extends TableExistsCompiler {
 
 /** Bare OFFSET is valid here, so no stand-in LIMIT is needed. */
 @NewInstance()
-export class AnsiLimitQueryCompiler extends LimitQueryCompiler {
-  constructor(protected builder: LimitBuilder<unknown>) {
-    super();
-  }
-
-  public compile(): ICompilerOutput {
-    const { limit, offset } = this.builder.getLimits();
-    const bindings: unknown[] = [];
-    let expression = '';
-
-    if ((limit ?? 0) > 0) {
-      expression += ' LIMIT ?';
-      bindings.push(limit);
-    }
-    if ((offset ?? 0) > 0) {
-      expression += ' OFFSET ?';
-      bindings.push(offset);
-    }
-
-    return { expression, bindings };
-  }
-}
-
-@NewInstance()
-export class AnsiOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
-  public compile() {
-    const target = this._builder.getColumn().map((c: string) => this.Quoter.quote(c)).join(',');
-    const updates = this._builder.getColumnsToUpdate();
-
-    if (updates.length === 0) {
-      return { expression: `ON CONFLICT (${target}) DO NOTHING`, bindings: [] };
-    }
-
-    return {
-      expression: `ON CONFLICT (${target}) DO UPDATE SET ${updates.map((c: string | RawQuery) => (typeof c === 'string' ? `${this.Quoter.quote(c)} = EXCLUDED.${this.Quoter.quote(c)}` : c.Query)).join(',')}`,
-      bindings: updates.flatMap((c: string | RawQuery) => (typeof c === 'string' ? [] : c.Bindings ?? [])),
-    };
+export class AnsiLimitQueryCompiler extends SqlLimitQueryCompiler {
+  protected offsetWithoutLimit(): string {
+    return '';
   }
 }
 
@@ -418,10 +380,9 @@ export class AnsiInsertQueryCompiler extends SqlInsertQueryCompiler {
   public compile() {
     const values = this.values();
     const upsert = this.upsort();
-    const returning = this._builder.Returning.length > 0 && !this._builder.Update ? ` RETURNING ${this._builder.Returning.map((c: string) => (c === '*' ? '*' : this.Quoter.quote(c))).join(',')}` : '';
 
     return {
-      expression: `${this.into()} ${this.columns()} ${values.data} ${upsert.expression}${returning}`.trim(),
+      expression: `${this.into()} ${this.columns()} ${values.data} ${upsert.expression}${this.returning()}`.trim(),
       bindings: values.bindings.concat(upsert.bindings),
     };
   }
@@ -662,15 +623,11 @@ export class AnsiDbOrmDriver extends SqlDriver {
 
     // dialect spelling
     this.Container.register(AnsiInsertQueryCompiler).as(InsertQueryCompiler);
-    this.Container.register(AnsiOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
+    this.Container.register(SqlOnConflictQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(AnsiColumnQueryCompiler).as(ColumnQueryCompiler);
 
     // shared SQL that is valid here, claimed explicitly
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
-
-    // no scheduler in this engine
-    this.Container.register(UnsupportedEventQueryCompiler).as(EventQueryCompiler);
-    this.Container.register(UnsupportedDropEventQueryCompiler).as(DropEventQueryCompiler);
 
     // the base Transactions throws NotSupported from lockTableShared()
     this.Container.register(AnsiTransactions).as(Transactions);

@@ -51,7 +51,7 @@ sequenceDiagram
 | `Connected` (`'connected'`) | The last statement or probe succeeded. |
 | `Degraded` (`'degraded'`) | A probe failed or a reconnect is in progress. Queries are still attempted. |
 
-Each transition is logged once on the driver's logger (`orm-driver-<Name>`) as `connection <Name> is <state> (was <previous>)`: `Connected` at `info`, `Degraded` at `warn`, `Connecting` at `trace`. `Disconnected` is logged at `warn` when the retry loop gives up, and at `debug` when `disconnect()` closes the connection (`Orm.dispose()`, a migration tool closing its `Orm`). A driver tells the two apart through the second argument of the protected `setState(state, lost = false)`: `withReconnect()` passes `true`, a driver's own `disconnect()` passes nothing.
+Each transition is logged once on the driver's logger (`orm-driver-<Name>`) as `connection <Name> is <state> (was <previous>)`: `Connected` at `info`, `Degraded` at `warn`, `Connecting` at `trace`. `Disconnected` is logged at `warn` when the retry loop gives up, and at `debug` when `disconnect()` closes the connection (`Orm.dispose()`, a migration tool closing its `Orm`). A driver tells the two apart through the second argument of `Lifecycle.setState(state, lost = false)`: `withReconnect()` passes `true`, a driver's own `disconnect()` passes nothing.
 
 ### Published metrics
 
@@ -272,13 +272,11 @@ A driver built on `SqlDriver` supports the capture without further code; it need
 | --- | --- |
 | `statementRecording()` | Whether the driver has to keep its statements. `setStatementRecording(on)` switches it; `SlowQueryMiddleware` calls it from `db.Explain.Enabled`. |
 | `trackRawSql(compile)` | Runs `compile` and returns `[output, rawSql]`: `rawSql` says whether caller-written SQL went into the statement. A statement class that emits such text calls `noteRawSql()`. |
-| `recordStatement(builder, statement)` | Keeps one `ExecutedStatement` (`sql`, `bindings`, `durationMs`, `driver`, `rawSql`, `traceId?`, `spanId?`) for the builder. Does nothing while recording is off. |
-| `executedStatements(builder)` | The statements kept for a builder. |
-| `adoptStatements(owner, copy)` | Moves the statements of a copy to the builder the caller holds. The split of a large insert uses it. |
+| `builder.Executed` | The statements run for the builder, `undefined` or empty when none was recorded. While recording is on, push one `ExecutedStatement` (`sql`, `bindings`, `durationMs`, `driver`, `rawSql`, `traceId?`, `spanId?`) per statement: `(builder.Executed ??= []).push(statement)`. |
 | `isExplainable(sql)` | Whether the text is one `SELECT`, or a `WITH` that changes no data, without a comment, a backslash or a dollar quote. Refuse to explain caller-written SQL when it answers `false`. |
 | `planNode(label, children?, { detail?, estimatedRows?, estimatedCost? })` | One `PlanNode` of the `QueryPlan` that `explain()` returns; it leaves out fields without a value. |
 | `redactPlan(plan, ansiQuotedIdentifiers)` | The plan with every literal replaced by `?` and `raw` set to `null`. |
-| `explainOptions()` | `db.Explain` over `DEFAULT_EXPLAIN_OPTIONS`, as an `ExplainOptions`. |
+| `explainOptions()` | `db.Explain` as an `ExplainOptions`; everything off when no `Configuration` is resolved. |
 
 ## Important behaviour
 
@@ -309,9 +307,10 @@ for (let attempt = 0; attempt < 5; attempt++) {
   try { return await Invoice.insert(invoice); } catch { await delay(1000); }
 }
 
-// Do: retry only transport failures, with bounded backoff
+// Do: retry only transport failures, with bounded backoff, and only a read:
+// the server may have run an insert whose answer was lost
 for (let attempt = 0; ; attempt++) {
-  try { return await Invoice.insert(invoice); }
+  try { return await Invoice.get(id); }
   catch (err) {
     if (!isRetryableErrorCode(err) || attempt >= 3) throw err;
     await delay(backoffDelay(attempt, 200, 5000));

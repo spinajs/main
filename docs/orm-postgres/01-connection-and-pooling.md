@@ -108,7 +108,7 @@ this.Config = _.merge(this.Config, {
 > [!WARNING]
 > A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is not sent again: `executeOnDb()` rejects with `WriteOutcomeUnknown` (an `OrmException` from `@spinajs/orm`) whose `inner` is the lost connection. When you catch it, check whether the write happened before you repeat it, or put the write in `transaction()`.
 
-A read is a statement of a select builder, `SHOW`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
+A read is a statement of a select builder, `SHOW`, the plan query of `explain()`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
 
 A statement that carries [session settings](08-row-security-session-settings-and-locks.md#session-settings) runs in a transaction of its own, so it is not retried.
 
@@ -166,9 +166,9 @@ In every case the `pg` error is `inner`, and `UniqueViolation` and `ConstraintVi
 The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)).
 
 1. It takes `pg_try_advisory_lock(k1, k2)`, polled, where `(k1, k2)` is `advisoryKeyPair(migrationLockKey(driver, table))`. It runs on a `pg.Client` of its own from `openDedicatedClient()`, outside the pool, with the pool's settings and `search_path`, `application_name` `spinajs-migration-lock:<Name>`, and on postgres 14+ `idle_session_timeout = 0`, so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`.
-2. After the advisory lock it also takes the lock-table row, so a process that takes only the row is kept out.
+2. It writes no lock-table row. A process that takes only the row, such as one with `Migration.Lock.Mode: 'table'`, is not kept out: use one mode for all processes.
 3. Before each migration it checks `pg_locks` on that client. If the backend was terminated, the run stops with `MigrationLockLostException`.
-4. Advisory locks belong to a session. PgBouncer in transaction pooling mode does not keep one, so set `Migration.Lock.Mode: 'table'` there: under `'auto'` the lock lands on one server connection, its checks run on others, and the run fails with `MigrationLockLostException` while the lock stays on that pooled server connection.
+4. Advisory locks belong to a session. PgBouncer in transaction pooling mode does not keep one, so set `Migration.Lock.Mode: 'table'` there: under `'auto'` the lock lands on one server connection, its checks run on others, and the run fails with `MigrationLockLostException` while the lock stays on that pooled server connection. Two runs can also land on one server connection: both get the lock, and both start the first migration.
 
 To see a holder:
 

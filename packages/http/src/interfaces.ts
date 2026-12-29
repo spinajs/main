@@ -1,8 +1,9 @@
 import * as express from 'express';
 import type { ResolvedIdempotentOptions } from './idempotency/options.js';
-import { Constructor, AsyncService, Class, DI, isPromise } from '@spinajs/di';
+import { Constructor, AsyncService, Class, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
+import { isPromise } from '@spinajs/util';
 import { fs, IFileInfo } from '@spinajs/fs';
 import type formidable from 'formidable';
 import { loadXmlBuilder } from './lazy-modules.js';
@@ -340,6 +341,7 @@ export interface IActionLocalStoregeContext {
    * W3C span id identifying this service's span within the trace.
    */
   spanId?: string;
+  /** When `HttpServer` took the request, before every middleware. */
   responseStart: Date;
   responseEnd: Date;
   responseTime: number;
@@ -765,10 +767,6 @@ export enum ParameterType {
 }
 
 export interface IFormOptions {
-  multiples: boolean;
-}
-
-export interface IFormOptions {
   /**
    * default 1000; limit the number of fields that the Querystring parser will decode, set 0 for unlimited
    */
@@ -984,7 +982,7 @@ export interface IController {
   /**
    * Base path for all controller routes eg. my/custom/path/
    *
-   * It can be defined via `@BasePath` decorator, defaults to controller name without `Controller` part.
+   * It can be defined via `@BasePath` decorator, defaults to the lower-cased class name ( `UsersController` → `userscontroller` ).
    */
   BasePath: string;
 }
@@ -1152,7 +1150,7 @@ export abstract class RouteMiddleware extends HttpMiddleware {
 /**
  * A middleware of every request, mounted by `HttpServer` before static files and routing, in ascending `Order` (ties in
  * DI registration order). Its `onAfter` and `onFinish` run after the route's, in the exact reverse of the order it was
- * entered in. `onBefore` and `onAround` get no route; `onAfter` and `onFinish` get it when the request matched one.
+ * entered in. {@link IMiddlewareContext} says which route each hook gets.
  * Static files and replies an action wrote to `res` itself get `onFinish` only.
  */
 export abstract class ServerMiddleware extends HttpMiddleware {
@@ -1321,7 +1319,7 @@ export interface IControllerDescriptor {
   /**
    * Absolute path of the source file that declared the controller, captured
    * from the V8 stack frame the first time a route decorator runs on the
-   * class. Used by ControllersCache when a controller is registered through
+   * class. Used by DefaultControllerCache when a controller is registered through
    * DI rather than the directory scan, so JSDoc / parameter-name extraction
    * still has a real file to parse.
    */

@@ -62,9 +62,6 @@ jspm_packages/
 tsconfig.tsbuildinfo
 packages/orm/test/types/.budget.tsconfig.json
 
-# doc ( generated typedoc output, per package )
-packages/*/api-docs/
-
 lib/
  
 lerna-debug.log

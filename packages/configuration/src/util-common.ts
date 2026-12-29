@@ -44,7 +44,6 @@ export const COMPOSED_CONFIG_ARRAYS: readonly string[] = [
   'authz.admin.guard.keepHolders',
   'authz.fields.neverRead',
   'validation.strict.idPrefixes',
-  '*.__file__',
 ];
 
 const COMPOSED_PATTERNS = COMPOSED_CONFIG_ARRAYS.map((p) => p.split('.'));
@@ -108,22 +107,6 @@ export function mergeInto(stored: unknown, value: unknown): void {
   }
 }
 
-export function pickString(obj: { [key: string]: any }): [string, string][] {
-  return Object.keys(obj)
-    .filter((k) => typeof obj[k] === 'string')
-    .map((k) => {
-      return [k, obj[k]];
-    });
-}
-
-export function pickObjects(obj: { [key: string]: any }): [string, any][] {
-  return Object.keys(obj)
-    .filter((k) => (typeof obj[k] === 'object' || Array.isArray(obj[k])) && obj[k] !== null)
-    .map((k) => {
-      return [k, obj[k]];
-    });
-}
-
 /**
  * recursively maps object values
  *
@@ -131,7 +114,7 @@ export function pickObjects(obj: { [key: string]: any }): [string, any][] {
  * @param fn
  * @returns
  */
-export function mapObject(obj: any, fn: (obj: any) => any) {
+function mapObject(obj: any, fn: (obj: any) => any) {
   if (!_.isPlainObject(obj)) return obj;
   return Object.keys(obj).reduce((acc: any, key: string) => {
     const value = obj[key];
@@ -146,4 +129,11 @@ export function mapObject(obj: any, fn: (obj: any) => any) {
     }
     return acc;
   }, {});
+}
+
+/** `config` with each object that holds a lazy value replaced by `wrap` of it; `system` is only copied. */
+export function wrapLazyTree(config: Record<string, unknown>, wrap: (obj: Record<string, unknown>) => Record<string, unknown>): Record<string, unknown> {
+  const lazily = (obj: Record<string, unknown>) => (Object.values(obj).some((v) => v instanceof ConfigVar) ? wrap(obj) : obj);
+  // The root is wrapped last: spreading a wrapped object reads every lazy value in it.
+  return lazily({ system: { ...(config.system as object) }, ...(mapObject(_.omit(config, ['system']), lazily) as object) });
 }

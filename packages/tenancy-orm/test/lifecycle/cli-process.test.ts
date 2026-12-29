@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { testManifest } from '@spinajs/testing';
 
@@ -33,13 +33,22 @@ class ProbePart extends TenantDataPart {
 DI.register(ProbePart).as(TenantDataPart);
 `;
 
-const configOf = (database: string, cli: string, manifest: boolean): string => `export default ${JSON.stringify({
+interface AppOptions {
+  readonly manifest?: boolean;
+  /** The config file imports the ORM driver, and with it the fs package, before the command files load. */
+  readonly driver?: boolean;
+  readonly imports?: readonly string[];
+  readonly fs?: object;
+}
+
+const configOf = (database: string, cli: string, { manifest = false, driver = true, imports = [], fs }: AppOptions): string => `export default ${JSON.stringify({
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
   db: { DefaultConnection: 'lc', StrictTableCheck: false, MigrationCheck: 'off', Connections: [{ Driver: 'orm-driver-sqlite', Filename: database, Name: 'lc' }], Aliases: { tenancy: 'lc' } },
   tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, lifecycle: { drainMs: 0 } },
-  system: { dirs: { cli: [cli] }, ...(manifest ? { manifest: { mode: 'require', path: 'app.manifest.json' } } : {}) },
+  ...(fs === undefined ? {} : { fs }),
+  system: { dirs: { cli: [cli] }, cli: { imports }, ...(manifest ? { manifest: { mode: 'require', path: 'app.manifest.json' } } : {}) },
 })};
-import '@spinajs/orm-sqlite';
+${driver ? "import '@spinajs/orm-sqlite';" : ''}
 `;
 
 /** The manifest the build writes for this app: its packages, the one command used here, and, built after the bridge file, that file. */
@@ -80,7 +89,7 @@ describe('tenant:delete in a real spinajs process', function () {
   const purges = (): string[] => [...new Set(readFileSync(probe, 'utf-8').split('\n').filter((line) => line !== ''))];
 
   const write = (manifest: 'none' | 'with-file' | 'stale', bridgeFile: boolean): void => {
-    writeFileSync(join(app, 'config', 'app.js'), configOf(database, join(app, 'lib', 'cli'), manifest !== 'none'));
+    writeFileSync(join(app, 'config', 'app.js'), configOf(database, join(app, 'lib', 'cli'), { manifest: manifest !== 'none' }));
     if (manifest !== 'none') writeFileSync(join(app, 'app.manifest.json'), manifestOf(app, manifest === 'with-file'));
     if (bridgeFile) writeFileSync(join(app, 'lib', 'cli', 'bridges.js'), "import '../probe-part.js';\n");
   };
@@ -165,5 +174,68 @@ describe('tenant:delete in a real spinajs process', function () {
     expect(run.stderr).to.include('the manifest built again after adding it');
     expect(await stateOf('acme')).to.eq('suspended');
     expect(existsSync(probe)).to.eq(false);
+  });
+
+  describe('with @spinajs/tenancy/fs imported', () => {
+    const acmeFile = () => join(app, 'uploads', 'tenants', 'acme', 'docs', 'contract.pdf');
+    const globexFile = () => join(app, 'uploads', 'tenants', 'globex', 'logo.png');
+
+    const fsConfig = () => ({
+      defaultProvider: 'exports',
+      providers: [
+        { service: 'fsNative', name: 'exports', basePath: join(app, 'exports') },
+        { service: 'fsNative', name: 'uploads-shared', basePath: join(app, 'uploads') },
+        { service: 'fsTenant', name: 'uploads', provider: 'uploads-shared' },
+      ],
+    });
+
+    /** 'dirs': one file in system.dirs.cli brings the driver and the bridges. 'imports': system.cli.imports names it. */
+    const writeFilesApp = (setup: 'dirs' | 'imports', fs?: object): void => {
+      const bridges = join(app, 'lib', ...(setup === 'dirs' ? ['cli'] : []), 'bridges.js');
+      const probePart = setup === 'dirs' ? '../probe-part.js' : './probe-part.js';
+      writeFileSync(bridges, ['@spinajs/orm-sqlite', '@spinajs/tenancy/fs', probePart].map((name) => `import '${name}';`).join(''));
+      writeFileSync(join(app, 'config', 'app.js'), configOf(database, join(app, 'lib', 'cli'), { driver: false, imports: setup === 'imports' ? [bridges] : [], fs }));
+    };
+
+    beforeEach(() => {
+      for (const file of [acmeFile(), globexFile()]) {
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, 'content');
+      }
+    });
+
+    for (const setup of ['dirs', 'imports'] as const) {
+      it(`removes the tenant's files from the disk, and no other tenant's, with the bridges in system.${setup === 'dirs' ? 'dirs.cli' : 'cli.imports'}`, async () => {
+        writeFilesApp(setup, fsConfig());
+        const run = deletion();
+        expect(run.status, run.stderr || run.stdout).to.eq(0);
+        expect(await stateOf('acme')).to.eq('deleted');
+        expect(existsSync(acmeFile())).to.eq(false);
+        expect(existsSync(globexFile())).to.eq(true);
+      });
+    }
+
+    it('exports the tenant with its files', () => {
+      writeFilesApp('dirs', fsConfig());
+      const run = spinajs('tenant:export', 'acme', '--fs', 'exports', '--path', 'acme-final');
+      expect(run.status, run.stderr || run.stdout).to.eq(0);
+      expect(existsSync(join(app, 'exports', 'acme-final', 'manifest.json'))).to.eq(true);
+      expect(readFileSync(join(app, 'exports', 'acme-final', 'files', 'uploads', 'docs', 'contract.pdf'), 'utf-8')).to.eq('content');
+    });
+
+    it('fs-rm on the backend removes what a deletion left on the disk, as docs/tenancy-orm/09-admin-cli.md says', () => {
+      writeFilesApp('dirs', fsConfig());
+      const run = spinajs('fs-rm', 'uploads-shared', 'tenants/acme');
+      expect(run.status, run.stderr || run.stdout).to.eq(0);
+      expect(existsSync(dirname(dirname(acmeFile())))).to.eq(false);
+      expect(existsSync(globexFile())).to.eq(true);
+    });
+
+    it('deletes a tenant of an application that configures no provider of its own', async () => {
+      writeFilesApp('dirs');
+      const run = deletion();
+      expect(run.status, run.stderr || run.stdout).to.eq(0);
+      expect(await stateOf('acme')).to.eq('deleted');
+    });
   });
 });

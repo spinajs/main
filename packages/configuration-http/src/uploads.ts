@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import { DateTime } from 'luxon';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { _fileHash, FileInfoService, getFs } from '@spinajs/fs';
+import { fileHash, FileInfoService, getFs } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
 import { Forbidden, ResourceDuplicated } from '@spinajs/exceptions';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
@@ -128,7 +128,7 @@ export class ConfigFileUploads {
       throw duplicated();
     }
 
-    const hash = await _fileHash(localPath);
+    const hash = await fileHash(localPath);
     try {
       await target.upload(localPath, fileName, { exclusive: true });
     } catch (err) {

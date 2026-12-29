@@ -20,7 +20,7 @@ Hand a browser a URL that downloads one file until a set time, without credentia
 
 ## Steps
 
-1. Call `signedUrl(path, { until })` on the provider. `until` is a luxon `DateTime`; without it the provider's default applies (15 minutes for `S3UrlSigner`). `getSignedUrl(path, until?)` is the same call.
+1. Call `signedUrl(path, { until })` on the provider. `until` is a luxon `DateTime`; without it the provider's default applies (15 minutes for `S3UrlSigner`).
 
 ```ts sample
 import { FileSystem, fs } from '@spinajs/fs';
@@ -35,7 +35,7 @@ export class InvoiceLinks {
   }
 
   public forDownloadButton(invoiceNumber: string): Promise<string> {
-    return this.Invoices.getSignedUrl(`2026/${invoiceNumber}.pdf`, DateTime.now().plus({ minutes: 5 }));
+    return this.Invoices.signedUrl(`2026/${invoiceNumber}.pdf`, { until: DateTime.now().plus({ minutes: 5 }) });
   }
 }
 ```
@@ -68,7 +68,7 @@ export class SignedUrlLifetimeCap extends FsMiddleware {
 ## How it works
 
 1. `signedUrl(path, opts)` normalises the path and builds one target with access `share`.
-2. The middlewares run `before` in `order`. `getSignedUrl()` arrives as action `'signedUrl'` too, so one check covers both.
+2. The middlewares run `before` in `order`.
 3. When no `before` threw, the provider's protected `doSignedUrl(path, opts)` runs with the possibly replaced options. A provider without it throws `MethodNotImplemented`.
 4. `fsS3` checks that the object exists (one `HeadObject`) and asks its signer for the URL.
 

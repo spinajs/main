@@ -15,9 +15,8 @@ describe('the @spinajs/authn/boot entry', () => {
     expect(Object.keys(boot)).to.include.members(['checkAuthnConfig', 'checkAuthnSecrets', 'authnSecretFindings', 'secretStoringSteps', 'safeMessage', 'authnAppEnv', 'authnEnvFellBack', 'AUTHN_ENV_FALLBACK_WARNING', 'AUTHN_PUBLIC_COOKIE_SECRET']);
   });
 
-  it('is not re-exported from the root entry, which keeps the schema bootstrapper', () => {
+  it('is not re-exported from the root entry', () => {
     expect(Object.keys(root).filter((name) => name in boot)).to.deep.eq([]);
-    expect(root).to.have.property('AuthnConfigBootstrapper');
   });
 
   it('is a package subpath', () => {

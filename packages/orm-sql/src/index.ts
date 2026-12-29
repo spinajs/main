@@ -1,4 +1,4 @@
-import { SqlTableAliasCompiler, SqlSelectQueryCompiler, SqlUpdateQueryCompiler, SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlTableQueryCompiler, SqlOrderByQueryCompiler, SqlIndexQueryCompiler, SqlForeignKeyQueryCompiler, SqlDropTableQueryCompiler, SqlRawSchemaQueryCompiler, SqlDropViewQueryCompiler, SqlCreateDatabaseQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedSessionSettingsCompiler, UnsupportedCreatePolicyCompiler, UnsupportedDropPolicyCompiler, UnsupportedRowSecurityCompiler } from './compilers.js';
+import { SqlTableAliasCompiler, SqlSelectQueryCompiler, SqlUpdateQueryCompiler, SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlTableQueryCompiler, SqlOrderByQueryCompiler, SqlIndexQueryCompiler, SqlForeignKeyQueryCompiler, SqlDropTableQueryCompiler, SqlRawSchemaQueryCompiler, SqlDropViewQueryCompiler, SqlCreateDatabaseQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedSessionSettingsCompiler, UnsupportedTableCloneCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler, UnsupportedCreatePolicyCompiler, UnsupportedDropPolicyCompiler, UnsupportedRowSecurityCompiler } from './compilers.js';
 /* eslint-disable prettier/prettier */
 import { SqlDatetimeValueConverter, SqlSetConverter, SqlBooleanValueConverter, SqlTimeValueConverter } from './converters.js';
 import { SetValueConverter, ColumnCompareStatement, ColumnConditionStatement, GroupByStatement, DateTimeWrapper, DateWrapper, TextWrapper, OrmDriver, InStatement, InQueryStatement, RawQueryStatement, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, OrderByQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, TableAliasCompiler, DatetimeValueConverter, DropTableCompiler, QueryContext, Builder, BooleanValueConverter, LazyQueryStatement, TimeValueConverter, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, RawSchemaQueryCompiler, DropViewCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, SessionSettingsQueryCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, StreamNotSupported, QueryBuilder, recordStatement, statementRecording, trackRawSql, isExplainable, asExecutionBuild, ClockQueryBuilder } from '@spinajs/orm';
@@ -31,7 +31,9 @@ export abstract class SqlDriver extends OrmDriver {
 
   /** Whether `stmt` can be sent twice. `executeSql()` runs any text as a select, so the context alone does not tell. */
   protected isRead(stmt: string, context: QueryContext): boolean {
-    return context === QueryContext.Select && (/^[\s(]*(select|show)\b[^;]*;?\s*$/i.test(stmt) || isExplainable(stmt));
+    // the prefixes `explain()` of the drivers sends: they only plan, while EXPLAIN ANALYZE runs the statement
+    const text = stmt.replace(/^EXPLAIN (FORMAT=JSON|\(FORMAT JSON\)) /, '');
+    return context === QueryContext.Select && (/^[\s(]*(select|show)\b[^;]*;?\s*$/i.test(text) || isExplainable(text));
   }
 
   /**
@@ -107,7 +109,7 @@ export abstract class SqlDriver extends OrmDriver {
       });
 
       if (recorded) {
-        recordStatement(builder, { sql, bindings, rawSql, durationMs: performance.now() - started, driver: this, ...spanIds(span) });
+        (builder.Executed ??= []).push({ sql, bindings, rawSql, durationMs: performance.now() - started, driver: this, ...spanIds(span) });
       }
       endStatementSpan(span, result);
       return result;
@@ -251,6 +253,9 @@ export abstract class SqlDriver extends OrmDriver {
 
     this.Container.register(SqlCreateDatabaseQueryCompiler).as(CreateDatabaseCompiler);
     this.Container.register(SqlDropDatabaseQueryCompiler).as(DropDatabaseCompiler);
+    this.Container.register(UnsupportedTableCloneCompiler).as(TableCloneQueryCompiler);
+    this.Container.register(UnsupportedEventQueryCompiler).as(EventQueryCompiler);
+    this.Container.register(UnsupportedDropEventQueryCompiler).as(DropEventQueryCompiler);
     this.Container.register(UnsupportedSessionSettingsCompiler).as(SessionSettingsQueryCompiler);
     this.Container.register(UnsupportedSessionSettingStatement).as(SessionSettingStatement);
     this.Container.register(UnsupportedRoleMembershipStatement).as(RoleMembershipStatement);

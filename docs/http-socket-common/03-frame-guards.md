@@ -128,4 +128,4 @@ export function roomEventName(roomId: string, event: 'joined' | 'left'): string 
 
 - [Wire protocol](01-wire-protocol.md): the envelopes these guards check.
 - [Error codes and `SocketException`](04-error-codes.md): `isErrorCode` and `isSocketError`.
-- [`@spinajs/http-socket`](../../packages/http-socket/README.md): runs these guards on every incoming frame.
+- [`@spinajs/http-socket`](../http-socket/README.md): runs these guards on every incoming frame.

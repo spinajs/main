@@ -74,7 +74,7 @@ describe('DbTokenService validation cache', function () {
   });
 
   beforeEach(async () => {
-    await v3Connection().del().from('rbac_access_tokens');
+    await v3Connection().del().from('rbac_access_tokens').where(true);
     savedCache = DI.get(Configuration)!.get(CACHE_PATH);
     clock = new FakeClock();
     clock.install();

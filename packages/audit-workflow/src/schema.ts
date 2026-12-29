@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const WORKFLOW_AUDIT_EVENTS = ['instance.started', 'instance.signalled', 'instance.cancel-requested', 'instance.retry-requested', 'step.finished', 'step.compensated', 'instance.finished'] as const;
 
@@ -29,11 +28,3 @@ export const AUDIT_WORKFLOW_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUDIT_WORKFLOW_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class AuditWorkflowConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUDIT_WORKFLOW_CONFIGURATION_SCHEMA);
-  }
-}

@@ -19,7 +19,7 @@ SQL Server has no `RETURNING`. The driver reads the key of a one-row model inser
 1. Declare the model with a plain `@Primary()` key. Its default generation, `auto`, leaves the key to the database.
 2. Insert one model with `insert()`. The batch outputs the key of the row and the model gets it.
 3. For several rows whose keys you need, insert them one at a time inside one transaction. A multi-row insert reports no keys on SQL Server (see [How it works](#how-it-works)).
-4. Upsert one model with `insert(InsertBehaviour.InsertOrUpdate)`. The driver sends a `MERGE` on the table's unique columns; the model gets the key of the row it inserted or updated.
+4. Upsert one model with `insert(InsertBehaviour.InsertOrUpdate)`. The driver sends a `MERGE` on the one unique constraint of the table, here `Email`; the model gets the key of the row it inserted or updated.
 5. Catch `UniqueViolation` where a duplicate is an expected outcome.
 
 ```ts sample
@@ -111,7 +111,7 @@ export async function rememberDevice(userId: number, fingerprint: string): Promi
 
 - **One row of a model.** `MsSqlInsertQueryCompiler` sends one batch: the `INSERT` (or `MERGE`) writes the key columns with `OUTPUT inserted.[Id] INTO @spinajs_keys`, then the batch selects them and its own row count. `MsSqlServerResponseMapper.insertedKeys()` gives that key to the model. The key may come from `IDENTITY`, a `NEWID()` / `NEWSEQUENTIALID()` default or a `NEXT VALUE FOR` sequence default.
 - **Several rows.** A multi-row insert compiles without `OUTPUT` and reports no keys, by design: SQL Server does not promise the `OUTPUT` rows of a multi-row `INSERT ... VALUES` in `VALUES` order, so the driver cannot pair keys with models. The rows are written; the models keep an empty key. `LastInsertId` of the builder result is the last identity of the batch.
-- **Upsert.** `InsertOrUpdate` (or `onDuplicate()`) compiles to `MERGE INTO <table> WITH (HOLDLOCK) AS target USING (SELECT ? AS [Email]) AS source ON (...) WHEN MATCHED THEN UPDATE SET ... WHEN NOT MATCHED THEN INSERT ...`. Without columns, a model query matches on its unique columns, or on its primary key when none is unique. `HOLDLOCK` keeps two concurrent upserts of the same email from both inserting.
+- **Upsert.** `InsertOrUpdate` (or `onDuplicate()`) compiles to `MERGE INTO <table> WITH (HOLDLOCK) AS target USING (SELECT ? AS [Email]) AS source ON (...) WHEN MATCHED THEN UPDATE SET ... WHEN NOT MATCHED THEN INSERT ...`. A new model matches on its one unique constraint, here `Email`; [Which row an upsert matches](../04-inserts-and-upserts.md#which-row-an-upsert-matches) has the other cases. `HOLDLOCK` keeps two concurrent upserts of the same email from both inserting.
 - **Ignore.** `orIgnore()` wraps the insert in `BEGIN TRY ... END TRY BEGIN CATCH ... END CATCH` and swallows only errors 2627 and 2601 (duplicate key) raised by the insert itself.
 - **Errors** are mapped from the SQL Server error number:
 

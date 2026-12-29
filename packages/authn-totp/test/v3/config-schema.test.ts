@@ -4,8 +4,6 @@ import { randomBytes } from 'node:crypto';
 import { AuthnService, AuthnThrottle, MfaEnrolmentService, MfaStep, SessionIssuer } from '@spinajs/authn/contracts';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_TOTP_CONFIGURATION_SCHEMA } from '../../src/schema.js';
-import { AuthnTotpConfigBootstrapper } from '../../src/bootstrap.js';
-import { registeredSchemasAfter } from '../support/registered-schemas.js';
 import { FakeMfaStep } from '@spinajs/authn-testing';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
@@ -28,9 +26,9 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
   afterEach(disposeTestApps);
 
   describe('defaults', () => {
-    it('AuthnTotpConfigBootstrapper registers the authn.mfa.totp fragment', () => {
+    it('registers the authn.mfa.totp fragment at import', () => {
       expect(AUTHN_TOTP_CONFIGURATION_SCHEMA.$configurationModule).to.eq('authn.mfa.totp');
-      expect(registeredSchemasAfter(() => new AuthnTotpConfigBootstrapper().bootstrap())).to.include(AUTHN_TOTP_CONFIGURATION_SCHEMA);
+      expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_TOTP_CONFIGURATION_SCHEMA);
     });
 
     it('with no user config, the effective authn.mfa.totp equals the defaults of the former single authn schema', async () => {

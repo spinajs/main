@@ -48,7 +48,7 @@ What each driver package exports for subclassing:
 
 | Package | Driver class | Driver string | Also exported |
 | --- | --- | --- | --- |
-| `@spinajs/orm-sqlite` | `SqliteOrmDriver` | `orm-driver-sqlite` | `SqliteServerResponseMapper`, `mapSqliteError`, every compiler (`SqliteInsertQueryCompiler`, `SqliteColumnCompiler`, `SqliteOrderByCompiler`, `SqliteCreateViewCompiler`, ...) and statement (`SqlLiteJoinStatement`, `SqliteInStatement`, ...), `SqliteClockQueryCompiler`, `SqlLiteDefaultValueBuilder`, `SqliteModelToSqlConverter` |
+| `@spinajs/orm-sqlite` | `SqliteOrmDriver` | `orm-driver-sqlite` | `SqliteServerResponseMapper`, `mapSqliteError`, every compiler (`SqliteInsertQueryCompiler`, `SqliteColumnCompiler`, `SqliteCreateViewCompiler`, ...) and statement (`SqlLiteJoinStatement`, `SqliteInStatement`, ...), `SqliteClockQueryCompiler`, `SqlLiteDefaultValueBuilder`, `SqliteModelToSqlConverter` |
 | `@spinajs/orm-mysql` | `MySqlOrmDriver`, `MySqlSSHOrmDriver` | `orm-driver-mysql`, `orm-driver-mysql-ssh` | `MysqlServerResponseMapper`, `mapMySqlError`, `parseColumnDefault`, `IMySqlTransactionContext`, every compiler and statement (`MySqlInsertQueryCompiler`, `MySqlInSetStatement`, ...), `MySqlClockQueryCompiler`, `MySqlSessionClockQueryCompiler` |
 | `@spinajs/orm-mssql` | `MsSqlOrmDriver` | `orm-driver-mssql` | `MsSqlServerResponseMapper`, `MsSqlStartsWithStatement`, `MsSqlWhereStatement`, `MsSqlClockQueryCompiler`, `MsSqlSqlExpressions`, `mapMsSqlError`, `toNamedParameters`, `IMsSqlTransactionContext`. The other compilers and statements are not exported. |
 | `@spinajs/orm-postgres` | `PostgresOrmDriver` | `orm-driver-postgres` | every compiler and statement, `PostgresServerResponseMapper`, `mapPostgresError`, `parseUtcTimestamp`, `pgEscapeIdentifier`, `toPositionalParameters`, `toDriverStatement` |
@@ -71,7 +71,7 @@ What to extend for a replacement:
 - A driver subclass is not registered under its parent's string: `@Injectable('orm-driver-sqlite')` decorates `SqliteOrmDriver` only. Give the subclass its own `@Injectable(...)` or register it with `DI.register(...).as(...)`.
 - Registrations go to the subclass's own child container, so they affect only connections that use the subclass.
 - Registering in the root container (`DI.register(MyCompiler).as(OrderByQueryCompiler)`) does not work for a token the dialect registers: the driver's child container answers first.
-- A statement subclass must override `clone()`; otherwise a cloned query turns it back into the parent class. Subclasses of `SqlWhereStatement`, `SqlJoinStatement`, `SqlInStatement`, `SqlStartsWithStatement` and `SqlExactlyStatement` that keep the parent's constructor are the exception: those `clone()` methods build `this.constructor`, so a cloned SQLite join stays a `SqlLiteJoinStatement`.
+- A cloned query keeps the class and every field of its statements, so a statement subclass needs no `clone()`, unless it adds a builder reference of its own.
 - A compiler or statement you register replaces the class for every query on the connection, the ORM's own included (relation loads, keyset pages, counts).
 
 ## Best practices
@@ -116,10 +116,11 @@ SQLite compares text byte by byte, so `orderBy('Name')` puts `Zoe` before `adam`
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { ICompilerOutput, OrderByQueryCompiler } from '@spinajs/orm';
-import { SqliteOrderByCompiler, SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { SqlOrderByQueryCompiler } from '@spinajs/orm-sql';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 @NewInstance()
-export class NoCaseOrderByCompiler extends SqliteOrderByCompiler {
+export class NoCaseOrderByCompiler extends SqlOrderByQueryCompiler {
   public compile(): ICompilerOutput {
     const sorts = this._builder.getSorts().map((s) => {
       const alias = s.tableAlias ? `${this.Quoter.quote(s.tableAlias)}.` : '';
@@ -167,8 +168,6 @@ export class NoCaseInStatement extends SqlInStatement {
       Bindings: values,
     };
   }
-
-  // no clone() override: SqlInStatement.clone() builds this.constructor, so a clone stays a NoCaseInStatement
 }
 
 @Injectable('orm-driver-sqlite-nocase')

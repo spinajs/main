@@ -210,6 +210,25 @@ describe('Variable forma test', () => {
     }
   });
 
+  it('Should pass no option as undefined, so a default parameter applies', () => {
+    @Injectable(ConfigVariable)
+    class DefaultOptionVariable extends ConfigVariable {
+      public get Name(): string {
+        return 'defaultopt';
+      }
+      public Value(option = 'short'): string {
+        return option;
+      }
+    }
+
+    try {
+      const pad = (width = '3') => '7'.padStart(Number(width), '0');
+      expect(format({ pad }, '${defaultopt} ${defaultopt:long} ${pad} ${pad:5}')).to.eq('short long 007 00007');
+    } finally {
+      DI.unregister(DefaultOptionVariable);
+    }
+  });
+
   it('Should format against DI variables when custom vars are null', () => {
     expect(format(null, '${date}')).to.eq(DateTime.now().toFormat('dd/MM/yyyy'));
   });

@@ -17,15 +17,15 @@ You do not need one to replace `Cli` or a shipped command. Register the replacem
 ## Steps
 
 1. Subclass `Cli` when you need to change it: override `translate()` for help text and wrap `resolve()`, which builds and runs the whole CLI.
-2. Write the entry: run the bootstrappers, resolve `Configuration`, run the bootstrappers that the config files registered, register your replacements, then resolve `Cli`. Resolving `Cli` runs the command.
+2. Write the entry: run the bootstrappers, resolve `Configuration`, run the bootstrappers that the config files registered, register the configuration schemas again, import the command files and run the bootstrappers they registered, register your replacements, then resolve `Cli`. Resolving `Cli` runs the command.
 3. Map the outcome to an exit code. Errors arrive as rejections; `Cli` never calls `process.exit()` itself.
 
 ```ts sample
 #!/usr/bin/env node
 import { Bootstrapper, DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, CONFIGURATION_SCHEMA, registerConfigurationSchema, type IConfigurationSchema } from '@spinajs/configuration';
 import { Cli, CommanderError } from '@spinajs/cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 const PL: Record<string, string> = {
   'Sends invitations to new users': 'Wysyła zaproszenia do nowych użytkowników',
@@ -68,15 +68,23 @@ async function main(): Promise<void> {
     await runPendingBootstrappers();
     await DI.resolve(Configuration);
     await runPendingBootstrappers();
+    // Throws on a value refused by a module that a config file imports.
+    for (const schema of DI.get(Array.ofType<IConfigurationSchema>(CONFIGURATION_SCHEMA.key)) ?? []) registerConfigurationSchema(schema);
+    // Imports the command files, which register bootstrappers too.
+    await Cli.prototype.Commands;
+    await runPendingBootstrappers();
 
     DI.register(AcmeCli).as(Cli);
     await DI.resolve(Cli);
 
+    // process.exit() drops what a log target still buffers
+    await Log.flushAll();
     process.exit(process.exitCode ?? 0);
   } catch (err) {
     if (!(err instanceof CommanderError)) {
       console.error((err as Error).message);
     }
+    await Log.flushAll();
     // 2: the command line was wrong, 1: the command failed
     process.exit(err instanceof CommanderError ? 2 : 1);
   }
@@ -129,9 +137,10 @@ npx acme users:invite ann@example.com --env production
 
 ## Pitfalls
 
-- **Registering a `Cli` subclass from a command file.** `Cli` imports the command files while it is already resolving, so the registration comes too late. Register it in the entry, or in a `system.cli.imports` module for the stock bin.
+- **Resolving `Cli` before the command files are imported.** `Cli` then imports them while it is already resolving: a bootstrapper or a `Cli` subclass that a command file registers comes too late. Read `Cli.prototype.Commands` first, as above and as the stock bin does.
 - **Registering after `DI.resolve(Cli)`.** `Cli` is a singleton and the command has already run. Every registration goes before it.
-- **Skipping the bootstrappers.** Packages register schemas and services in them; a command may then fail on a missing service.
+- **Skipping the bootstrappers.** Packages register services in them; a command may then fail on a missing service.
+- **Skipping the second schema registration.** A wrong value in the section of a module that a config file imports is then only logged, and the command starts.
 - **Not exiting.** Open pools and timers keep Node alive after the command; call `process.exit()` as the stock bin does, after the command's own work is awaited.
 - **Logged errors disappear.** Commander's messages go to the `CLI` logger at `error` level. A log configuration that filters `error` for `CLI` hides parse errors.
 

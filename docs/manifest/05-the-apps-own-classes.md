@@ -34,7 +34,7 @@ The build does not follow `await import()`, because such a call may never run. A
 
 | What reads the manifest | Entries with `mountedBy` |
 | --- | --- |
-| `ManifestControllerSource`, `listFromManifest` (socket controllers, schedules, commands, migrations) | Skipped: this is what keeps the class unloaded |
+| `FilesystemControllerSource`, `listFromManifest` (socket controllers, schedules, commands, migrations) | Skipped: this is what keeps the class unloaded |
 | `ManifestControllerMetadata`, the runtime type fill, request validation, socket contracts | Read: a route a registration serves is typed and validated as any other |
 | `spinajs doctor` | Read: a route a registration serves must stay guarded, so its rules report these too |
 | `generate:openapi`, `generate:client`, `generate:asyncapi` | Left out: nothing static can tell that the registration runs. The Swagger UI of `@spinajs/http-swagger` lists what is really mounted, so it shows a class that is served |

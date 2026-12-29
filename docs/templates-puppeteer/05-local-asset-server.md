@@ -56,12 +56,12 @@ void usePdfPortsAbove9000();
 Every template references the same fonts and logos, kept in one folder. Instead of copying them next to each template, serve that folder under `/brand` on the same server.
 
 ```ts sample
+import cors from 'cors';
 import express from 'express';
 import * as http from 'http';
-import { Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log } from '@spinajs/log';
-import { TemplateRenderer } from '@spinajs/templates';
 import { LocalAssetServer } from '@spinajs/templates-puppeteer';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 
@@ -72,6 +72,8 @@ export class BrandAssetServer extends LocalAssetServer {
 
   public serve(basePath?: string): Promise<http.Server> {
     const app = express();
+    // the page has no origin of its own: without CORS headers Chromium refuses the fonts
+    app.use(cors());
     app.use('/brand', express.static(this.brandDir()));
     // not set when renderHtmlToFile() is called without assetBasePath
     if (basePath !== undefined) {
@@ -87,8 +89,6 @@ export class BrandAssetServer extends LocalAssetServer {
   }
 }
 
-@Injectable(TemplateRenderer)
-@PerInstanceCheck()
 export class BrandedPdfRenderer extends PdfRenderer {
   @Config('templates.pdf.brandDir', { defaultValue: 'assets/brand' })
   protected BrandDir: string;
@@ -99,6 +99,9 @@ export class BrandedPdfRenderer extends PdfRenderer {
     return (this.brandServer ??= new BrandAssetServer(this.Log, () => this.BrandDir));
   }
 }
+
+// before Templates or PdfRenderer is first resolved
+DI.register(BrandedPdfRenderer).as(PdfRenderer);
 ```
 
 In a template:
@@ -108,7 +111,7 @@ link(rel='stylesheet' href=__http_template_address__ + '/brand/fonts.css')
 img(src=__http_template_address__ + '/brand/logo.svg')
 ```
 
-Register `BrandedPdfRenderer` in place of `PdfRenderer` as shown in [Extend a shipped renderer](03-custom-renderers.md#extend-a-shipped-renderer-block-remote-requests). The inherited `close()` still closes your server.
+The inherited `close()` still closes your server.
 
 ## Important behaviour
 

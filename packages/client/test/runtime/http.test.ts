@@ -8,11 +8,11 @@ chai.use(chaiAsPromised);
 
 const definition: ClientDefinition = {
   users: {
-    get: { method: 'get', path: '/users/{id}', params: ['id'] },
-    list: { method: 'get', path: '/users', params: [], query: ['page', 'perPage'] },
-    create: { method: 'post', path: '/users', params: [], body: 'json' },
-    avatar: { method: 'post', path: '/users/{id}/avatar', params: ['id'], body: 'multipart', void: true },
-    update: { method: 'put', path: '/users/{id}', params: ['id'], query: ['dry'], body: 'json' },
+    get: { method: 'get', path: '/users/{id}', args: [{ in: 'path', shape: 'whole' }] },
+    list: { method: 'get', path: '/users', args: [{ in: 'query', shape: 'whole' }] },
+    create: { method: 'post', path: '/users', args: [{ in: 'body', shape: 'whole' }] },
+    avatar: { method: 'post', path: '/users/{id}/avatar', args: [{ in: 'path', shape: 'whole' }, { in: 'multipart', shape: 'whole' }], void: true },
+    update: { method: 'put', path: '/users/{id}', args: [{ in: 'path', shape: 'whole' }, { in: 'query', shape: 'whole' }, { in: 'body', shape: 'whole' }] },
   },
 };
 
@@ -89,7 +89,7 @@ describe('createClient runtime', () => {
     await client.users.get({ id: 1 });
   });
 
-  it('orders arguments as params, query, body when a route has all three', async () => {
+  it('sends path, query and body arguments of one route each to its place', async () => {
     let seenUrl = '';
     let seenBody: unknown;
     const client = createClient<{ users: Users }>(definition, {

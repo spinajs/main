@@ -4,7 +4,7 @@ Every `upload.*` key, with its default. The defaults live in the `upload` JSON s
 
 ## How it works
 
-1. `UploadConfigBootstrapper` registers `UPLOAD_CONFIGURATION_SCHEMA` (`$id` `spinajs/upload.configuration.schema.json`) for the `upload` module. The sweeper module registers it at import too, so the scheduler subpath and the `upload:sweep` command get the defaults even when they load after the configuration.
+1. Importing the package registers `UPLOAD_CONFIGURATION_SCHEMA` (`$id` `spinajs/upload.configuration.schema.json`) for the `upload` module. The sweeper module does it, so the scheduler subpath and the `upload:sweep` command get the defaults even when they load after the configuration.
 2. The configuration validates the merged `upload` tree against it, fills every missing key with its default and refuses a wrong value.
 3. The package's own config file adds three things: `system.dirs.cli` (the `upload:sweep` command), `db.Aliases.upload: 'default'`, and a `queue` route for every upload event to a black-hole connection.
 4. `UploadStorage` checks at resolve that `upload.fs.temp` and `upload.fs.files` name providers of `fs.providers`. A missing one throws `InvalidConfiguration`: `upload: file provider(s) <names> are not defined in fs.providers`.
@@ -54,10 +54,6 @@ export default {
 ```
 
 ## Services and extension points
-
-| Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
-| --- | --- | --- | --- | --- |
-| `UploadConfigBootstrapper` | `Bootstrapper` list, run before the configuration resolves | registers `UPLOAD_CONFIGURATION_SCHEMA` | none | Not meant to be replaced. Read the schema object from `UPLOAD_CONFIGURATION_SCHEMA` to build your own checks. |
 
 | Export | Effect |
 | --- | --- |

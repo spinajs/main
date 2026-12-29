@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 // The root stays open: each renderer package keeps its own section here (templates.pug, templates.pdf, ...).
 export const TEMPLATES_CONFIGURATION_SCHEMA = {
@@ -19,11 +18,3 @@ export const TEMPLATES_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(TEMPLATES_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class TemplatesConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(TEMPLATES_CONFIGURATION_SCHEMA);
-  }
-}

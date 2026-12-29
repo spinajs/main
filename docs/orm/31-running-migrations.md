@@ -14,7 +14,7 @@ Migrations and their seeds run in a process of their own, `npx spinajs migrate-u
 2. `OrmMigrator.migrate()` takes the run lock of every connection (see [Locking](#locking)), applies the pending migrations in `(timestamp, name)` order across connections, re-reads the table info of the models they touched and runs the `data()` seeds of the migrations it applied. See [A run](#a-run-migrationrunnerup).
 3. After a full run the command checks the model tables as the application's boot will, and exits `1` when a registered model still has no table. See [Applying migrations](../orm-cli/01-applying-migrations.md).
 
-Run it as a release step, a Kubernetes `Job` or init container, or a `predeploy` script. Replicas that run it at the same time are safe: each run holds one lock per connection for the whole run, seeds included, so the second one waits for the first and then finds nothing pending.
+Run it as a release step, a Kubernetes `Job` or init container, or a `predeploy` script. Replicas that run it at the same time are safe: each run holds one lock per connection for the whole run, seeds included, so the second one waits for the first and then finds nothing pending. On postgres, mysql and mssql there are two exceptions: the connection that holds the lock breaks during a migration, or one of the replicas still runs version 3.0.28 or earlier. See [Session locks](#session-locks-postgres-mysql-and-mssql).
 
 Seeds also run on demand, with `npx spinajs migrate-seed` ([Seeding](../orm-cli/09-seeding.md)). A desktop or Electron main process that has no deploy step migrates itself, explicitly, before anything else resolves the `Orm`:
 
@@ -130,10 +130,10 @@ The CLI commands of other packages that open the database (`@spinajs/authn-keys`
    - It groups units by driver, so two names aliased to one connection run once.
 2. The runner takes the run lock of every connection in the plan, in connection-name order, and holds it until the call ends (see [Locking](#locking)).
 3. `MigrationRunner.stretches()` asks each connection's service for `status()`, keeps pending and failed units, sorts them globally by `(timestamp, name)`, and cuts them into runs of consecutive same-connection migrations. A connection with nothing pending still gets an empty run at the end, so its failed-row guard still applies.
-4. For each run, `MigrationRunner` resolves the connection's `OrmMigrationService` (the `Migration.Service` token, or `DefaultMigrationService`), checks the run lock and calls `service.up(units, { fake, continueBatch, locked, lock })`. Returning to a connection continues the batch it opened earlier in the same call.
+4. For each run, `MigrationRunner` resolves the connection's `OrmMigrationService` (the `Migration.Service` token, or `DefaultMigrationService`), checks the run lock and calls `service.up(units, { fake, continueBatch, lock })`. Returning to a connection continues the batch it opened earlier in the same call.
 5. `DefaultMigrationService.up()`:
    1. `ensureStorage()` creates or upgrades the tracking table and the lock table.
-   2. With `locked`, it takes no lock of its own; otherwise `withLock()` takes the connection's lock for this call.
+   2. With `lock`, it takes no lock of its own; otherwise `withLock()` takes the connection's lock for this call.
    3. It reads the tracking rows and throws `OrmException` when any row is in the failed state.
    4. It filters out applied units and warns about [interrupted](#migration-states) ones it is about to re-run.
    5. It resolves every pending migration from the connection's container with the driver as constructor argument.
@@ -158,7 +158,7 @@ sequenceDiagram
   S->>T: ensureStorage()
   S->>L: INSERT Id=1 (wait, steal if stale), refresh every StaleAfter / 3
   R->>R: stretches()
-  R->>S: up(units, { fake, continueBatch, locked, lock })
+  R->>S: up(units, { fake, continueBatch, lock })
   S->>T: read rows, refuse if a row failed
   loop each pending migration
     S->>S: lock.assertHeld()
@@ -176,8 +176,8 @@ sequenceDiagram
 1. `plan()` runs as for `up()`. There is no global reordering: each connection rolls back in turn.
 2. The runner holds the run lock of each connection in the plan; `DefaultMigrationService.down()` ensures storage and checks the lock before each migration.
 3. Failed rows do not block a rollback. The service warns that they stay blocking afterwards.
-4. It targets the last batch, or every applied migration with `all: true`.
-5. Applied rows without a registered class are warned about as orphans and stay applied.
+4. It targets the last batch, every applied migration with `all: true`, or, with a `name`, only that migration, whatever batch it is in (the runner passes `named: true` to the service).
+5. Without a `name`, targeted rows without a registered class are warned about as orphans and stay applied.
 6. It runs `down(driver)` newest first, by `(timestamp, name)` descending, inside the transaction mode, and deletes each row after its `down()` succeeds. With `fake`, it deletes the rows without calling `down()`.
 7. A failing `down()` throws `OrmException('Migration <name> failed to roll back on connection <connection>: ...')`. No `Logs` row is written, so `down()` stays available as a recovery path.
 
@@ -193,7 +193,7 @@ sequenceDiagram
 | `constructor(Orm: Orm)` | Builds `Runner` over `Orm`. `resolveMigrationTool()` resolves it as `container.resolve(OrmMigrator, [orm])`. |
 | `Orm` | Read-only: the `Orm` the migrator runs over. |
 | `Runner` | The `MigrationRunner` over the `Orm`'s migrations and connections. |
-| `migrate(options?: IOrmMigrateOptions)` | `IMigrationUpOptions` plus `name` and `skipSeed`. Under one run lock per connection: applies, re-reads the touched models, runs `data()` (not with `fake` or `skipSeed`). Resolves with the applied migrations. With `name`, it locks only that migration's connection, and an unknown name throws before any lock is taken or storage created. Once the run locks are released it emits `orm.migrated` on the `Orm`'s container with `(container, orm, applied)`, so a listener of `di.resolved.Orm` that found no tables can look again. A run that applied nothing and a `fake` run emit too; a run that threw does not. A listener that throws is logged and does not change what `migrate()` resolves with; the container stops at that listener, so the ones registered after it do not receive the event. |
+| `migrate(options?: IOrmMigrateOptions)` | `IMigrationUpOptions` plus `name` and `skipSeed`. Under one run lock per connection: applies, re-reads the touched models, runs `data()` (not with `fake` or `skipSeed`). Resolves with the applied migrations. With `name`, it locks only that migration's connection, with `placement` that placement and not its base connection, and an unknown name throws before any lock is taken or storage created. Once the run locks are released it emits `orm.migrated` on the `Orm`'s container with `(container, orm, applied)`, so a listener of `di.resolved.Orm` that found no tables can look again. A run that applied nothing and a `fake` run emit too; a run that threw does not. A listener that throws is logged and does not change what `migrate()` resolves with; the container stops at that listener, so the ones registered after it do not receive the event. |
 | `seed(options?: IOrmSeedOptions)` | `name`, `connection`. Under the run lock (with `name`, only of the connection it runs on): runs `data()` of every applied migration (or only `name`, or only one connection's) in `(timestamp, name)` order; every hook runs and the failures are reported in one `OrmException`. It reads the tracking table without DDL. When no connection in scope has anything applied, it takes no lock and creates no table; otherwise taking the run locks creates any missing tracking and lock table of each connection it locks, also of one with nothing applied. A `name` that is registered but not applied throws `Migration <name> is not applied on any configured connection - nothing to seed` (`on connection <connection>` with `connection`). Resolves with the seeded migrations. What `migrate-seed` runs. |
 | `plan(options?: { name?, connection? })` | `Promise<IMigrationPlanEntry[]>`: what `migrate()` with the same options would apply, in order, as `{ name, connection, batch }`, then the FAILED migrations that stop it, with `failed: true`. Read-only: no tracking table is created, no lock taken, nothing applied. What `migrate-up --dry-run` prints. |
 
@@ -214,12 +214,12 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 
 | Method | Options | Result |
 | --- | --- | --- |
-| `up(name?, options?: IMigrationUpOptions)` | `fake`, `connection`, `placement`, `locked` | `Promise<IMigrationUpResult>`: `executed` and `touched.models` (`IMigrationTouched`). Re-reads the table info of `touched.models`; runs no `data()`, use `OrmMigrator.migrate()` for that. |
-| `down(name?, options?: IMigrationDownFacadeOptions)` | `fake`, `connection`, `placement`, `locked`, `all` | `Promise<OrmMigration[]>`: the migrations rolled back. |
+| `up(name?, options?: IMigrationUpOptions)` | `fake`, `connection`, `placement` | `Promise<IMigrationUpResult>`: `executed` and `touched.models` (`IMigrationTouched`). Re-reads the table info of `touched.models`; runs no `data()`, use `OrmMigrator.migrate()` for that. |
+| `down(name?, options?: IMigrationDownFacadeOptions)` | `fake`, `connection`, `placement`, `all` | `Promise<OrmMigration[]>`: the migrations rolled back, empty when `name` is not applied. |
 | `status(options?: IMigrationRunnerStatusOptions)` | `readOnly`, `connection`, `placement` | `Promise<IMigrationStatusEntry[]>`, see [Status and resolve](#status-and-resolve) |
 | `pending(name?, connection?, placement?)` | as `up()` | `Promise<IMigrationPlanEntry[]>`: what `up()` would apply, in run order; `batch` is one past the connection's highest applied batch. The FAILED migrations of every connection the run would touch follow, with `failed: true`, whatever `name` is: `up()` throws at the first stretch of such a connection, so nothing from there on, on any connection, is listed as applied. `batch` counts registered migrations only, so an applied row whose class is gone, in a higher batch, makes it lower than the one the run records. Read-only. |
 | `resolve(name, action: MigrationResolveAction, options?)` | `'applied'` or `'rolled-back'`; `connection`, `placement` | `Promise<void>` |
-| `withRunLock(connection, fn, name?)` | connection name, or `undefined` for all; migration name | Holds the run lock of every connection with registered migrations (or only `connection`, or only the connection `name` runs on) while `fn` runs, and resolves with its result. Locks an enclosing call already holds are reused. An unknown `name` throws before any lock is taken. |
+| `withRunLock(connection, fn, name?, placement?)` | connection name, or `undefined` for all; migration name; placement connection name | Holds the run lock of every connection with registered migrations (or only `connection`, or only the connection `name` runs on, or only the `placement` of `connection`) while `fn` runs, and resolves with its result. The runner calls inside `fn` reuse the locks it holds. An unknown `name` throws before any lock is taken. |
 | `assertRunLocksHeld()` | none | Rejects with `MigrationLockLostException` when a lock of the enclosing `withRunLock()` was lost. |
 
 | Option | Meaning |
@@ -227,8 +227,7 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 | `fake` | Record the outcome without calling `up()` / `down()`. |
 | `connection` | Limit the run to one connection, by name or alias. |
 | `placement` | Run the `PerPlacement` migrations of `connection` on this connection instead; needs `connection`. See [Migrations per placement](10-migrations.md#migrations-per-placement). |
-| `locked` | The caller holds `withRunLock()`; the call takes no lock of its own. |
-| `all` | `down()` only: roll back every batch instead of the last one. |
+| `all` | `down()` only: roll back every batch instead of the last one. A `name` is found in every batch without it. |
 
 `compareMigrationNames(a, b)` compares two migration names the way a run orders them: by timestamp, then by name.
 
@@ -240,7 +239,7 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 | --- | --- | --- |
 | `applied` | `FinishedAt` set, `RolledBackAt` null | Applied; skipped by `up()`. |
 | `failed` | `FinishedAt` null, `Logs` set | `up()` threw. Blocks every later `up()` on the connection. |
-| `interrupted` | `StartedAt` set; `FinishedAt`, `Logs`, `RolledBackAt` null; no fresh lock | The process died mid-run. Still pending; `up()` re-runs it with a warning. |
+| `interrupted` | `StartedAt` set; `FinishedAt`, `Logs`, `RolledBackAt` null; nobody holds the lock | The process died mid-run, or it lost its [session lock](#session-locks-postgres-mysql-and-mssql) and still works. Still pending; `up()` re-runs it with a warning. |
 | `rolledBack` | `RolledBackAt` set | Resolved as rolled back; pending again. |
 | `pending` | no row, or not applied and not failed | Will run on the next `up()`. |
 | `checksumMismatch` | stored `Checksum` differs | The class source changed after it was applied. Advisory. |
@@ -260,9 +259,9 @@ The entry also carries `name`, `connection`, `batch`, `startedAt` and `finishedA
 One migration run per connection at a time, across processes. `up()`, `down()` and `resolve()` of `MigrationRunner` each hold the run lock of every connection in their plan for the whole call. `OrmMigrator.migrate()` (`migrate-up`) holds it across the migrations and their `data()` seeds, so a second run waits for the seeds too. `status()` never takes it.
 
 1. The runner takes the locks before it reads anything, in connection-name order (code-unit order), so two runs cannot deadlock each other, and releases them in reverse. A failed release is logged, not thrown.
-2. Each lock comes from `service.acquireRunLock()`. `DefaultMigrationService` runs `ensureStorage()`, then takes the `MigrationLock` registered in the driver's container. The runner passes `{ locked: true, lock }` to the service, which then takes no lock of its own.
+2. Each lock comes from `service.acquireRunLock()`. `DefaultMigrationService` runs `ensureStorage()`, then takes the `MigrationLock` registered in the driver's container. The runner passes the held lock as `lock` to the service, which then takes no lock of its own.
 3. The lock is checked before each migration: the runner checks it before each stretch, `DefaultMigrationService` before each migration, and `migrate()` before the seeds. A lost lock throws `MigrationLockLostException`, the run stops, and no failure is recorded, because the next migration never started.
-4. A custom `OrmMigrationService` without `acquireRunLock()` gets no run lock and no `locked` option, and keeps locking inside its own calls. One that implements it should honour `locked` and call `lock.assertHeld()` before each migration.
+4. A custom `OrmMigrationService` without `acquireRunLock()` gets no run lock and no `lock` option, and keeps locking inside its own calls. One that implements it must take no lock of its own when `lock` is given (it would wait for the runner's until `Lock.Timeout`), and should call `lock.assertHeld()` before each migration.
 5. `Lock.Enabled: false` takes no lock at all.
 
 ### The lock-table row, `TableMigrationLock`
@@ -271,14 +270,12 @@ One migration run per connection at a time, across processes. `up()`, `down()` a
 
 1. It inserts row `Id = 1` into `<Table>_lock`, with `AcquiredAt` and `Owner` (`<hostname>:<pid>:<nonce>`). The unique `Id` lets the database pick the winner.
 2. When the insert fails and the holder's `AcquiredAt` is older than `Lock.StaleAfter`, it logs a warning, deletes the row where `Owner` and `AcquiredAt` are still the ones it read and retries at once. Two runs that judge one dead row together cannot both win: the second DELETE matches nothing, and neither does a DELETE of a row its holder refreshed after it was read. One acquisition steals at most `MIGRATION_LOCK_MAX_STEALS` (3) times.
-3. Otherwise it polls every `MIGRATION_LOCK_POLL_INTERVAL` (500 ms) until `Lock.Timeout` (a row written under this run's own session lock can run it past that, see below), then throws `OrmException` naming the holder and the time its row goes stale. `migrate-resolve` after a crash waits the same way: wait until then, or delete the row from `<Table>_lock` by hand.
-4. While held, it refreshes `AcquiredAt` every `StaleAfter / 3` where `Owner` is its own (a row taken under an advisory lock at most every `MIGRATION_LOCK_ADVISORY_HEARTBEAT`, 5 s), so only the row of a holder that stopped refreshing goes stale. A failed refresh is logged.
+3. Otherwise it polls every `MIGRATION_LOCK_POLL_INTERVAL` (500 ms) until `Lock.Timeout`, then throws `OrmException` naming the holder and the time its row goes stale. `migrate-resolve` after a crash waits the same way: wait until then, or delete the row from `<Table>_lock` by hand.
+4. While held, it refreshes `AcquiredAt` every `StaleAfter / 3` where `Owner` is its own, so only the row of a holder that stopped refreshing goes stale. A failed refresh is logged.
 5. `assertHeld()` fails once no refresh has gone through for longer than `StaleAfter`, or once a refresh matched no row: another run may have taken the row, or has. A refresh counts by the time its UPDATE returned, so one held back past `StaleAfter` still fails the run. A driver that reports no row count, such as mssql with `NOCOUNT ON`, leaves only the `StaleAfter` rule.
 6. `release()` stops the refresh and deletes row `Id = 1` only while `Owner` is its own, so a run that lost the row never deletes the row of the run that took it.
 
-A dialect lock that also takes the row calls `acquireUnderAdvisory(request)` while it holds its advisory lock. The row's `Owner` then ends with `migrationLockAdvisoryMark(request.key)`: `:advisory:` and the first 8 hex chars of the SHA-256 of the key. A row with the same mark found by the next advisory holder is deleted once that holder has seen it go two heartbeats unrefreshed: its writer lost that advisory lock, and either crashed or, when the server ended its session, is still migrating and refreshing the row. The two heartbeats are timed by the waiting process, not by `AcquiredAt`, so clock skew does not shorten them, and such a row's age is not judged at all: neither a `StaleAfter` below the heartbeat nor a clock running ahead takes over a row that is still refreshed. A marked row found unrefreshed at `request.timeout` is watched past it, for at most two heartbeats and a poll interval (10.5 s), so a shorter timeout still takes over a crashed run's row; the wait ends as soon as the row is refreshed. Any other row keeps the `StaleAfter` rule: a row without a mark, a row of an earlier release ending in `:advisory`, and a row marked under another key, which two configs spelling one table differently (`Schema` unset and `'public'`) both reach. `acquire()` keeps the rule for every row. Call `acquireUnderAdvisory()` only while holding the advisory lock exclusively for this acquisition, on a session of its own: advisory locks are re-entrant per session.
-
-`StaleAfter` is the staleness rule of this lock only; the session locks below take their row refresh and keep-alive intervals from it. Staleness is judged by the client clock, so hosts whose clocks disagree steal early or wait long by the skew. `status()` reports a row as interrupted only once no fresh lock row exists, so with `Lock.Enabled: false` it reports every open row as interrupted.
+`StaleAfter` is the staleness rule of this lock only; the session locks below take their keep-alive interval from it. Staleness is judged by the client clock, so hosts whose clocks disagree steal early or wait long by the skew. `status()` reports a row as interrupted only once no fresh lock row exists, so with `Lock.Enabled: false` it reports every open row as interrupted.
 
 ### A driver's own lock
 
@@ -297,20 +294,38 @@ this.Container.register(MyMigrationLock).as(MigrationLock);
 | Driver | Lock | Session | Inspect |
 |---|---|---|---|
 | `orm-driver-postgres` | `PostgresMigrationLock`: `pg_try_advisory_lock(k1, k2)` with `advisoryKeyPair(key)` | a `pg.Client` outside the pool | `pg_locks` where `locktype = 'advisory'` |
-| `orm-driver-mysql`, `orm-driver-mysql-ssh` | `MySqlMigrationLock`: `GET_LOCK('spinajs_mig_<sha1 of key>', 0)` | a connection outside the pool (through its own SSH channel) | `SELECT IS_USED_LOCK(name)` |
+| `orm-driver-mysql`, `orm-driver-mysql-ssh` | `MySqlMigrationLock`: `GET_LOCK('spinajs_mig_<sha1 of key>', 0)` | a connection outside the pool (through an SSH tunnel of its own) | `SELECT IS_USED_LOCK(name)` |
 | `orm-driver-mssql` | `MsSqlMigrationLock`: `sp_getapplock` with `@LockOwner = 'Session'` | a pool of exactly one connection | `sys.dm_tran_locks` where `resource_type = 'APPLICATION'` |
 
-1. `acquire()` opens the session and polls a non-blocking attempt every `MIGRATION_LOCK_POLL_INTERVAL` until `Lock.Timeout`. Holding the lock takes no pooled connection, so `Pool.Max: 1` still serves the migrations, but the row refresh does: see the `Pool.Max: 1` caveat in [Best practices](#best-practices). The session is named `spinajs-migration-lock:<connection>`, and its idle limit is turned off where the server has one (mysql `wait_timeout`, postgres 14+ `idle_session_timeout`; SQL Server has none).
-2. It then takes the lock-table row with `TableMigrationLock.acquireUnderAdvisory()`, with its refresh, inside the same `Lock.Timeout`. A process that takes only the row is kept out too. If the row cannot be taken, the session lock is given back.
-3. `assertHeld()` asks the lock's own session whether it still holds the lock. A dead or killed session frees the lock, and the run stops with `MigrationLockLostException` before its next migration. It also checks the row. Between migrations the session is asked the same every `min(StaleAfter / 3, MIGRATION_LOCK_SESSION_KEEPALIVE)` (30 s), so a proxy or gateway does not drop it as idle; a failed answer marks the lock lost for good.
-4. `release()` deletes the row, then unlocks and closes the session.
-5. `isHeld()` is true when any session holds the lock or a fresh row exists.
+1. `acquire()` opens the session and polls a non-blocking attempt every `MIGRATION_LOCK_POLL_INTERVAL` until `Lock.Timeout`. Holding the lock takes no pooled connection, so `Pool.Max: 1` still serves the migrations. The session is named `spinajs-migration-lock:<connection>`, and its idle limit is turned off where the server has one (mysql `wait_timeout`, postgres 14+ `idle_session_timeout`; SQL Server has none).
+2. It writes no row to the lock table, and a row there does not keep it out.
+3. `assertHeld()` asks the lock's own session whether it still holds the lock. A dead or killed session frees the lock, and the run stops with `MigrationLockLostException` before its next migration. Between migrations the session is asked the same every `min(StaleAfter / 3, MIGRATION_LOCK_SESSION_KEEPALIVE)` (30 s), so a proxy or gateway does not drop it as idle; a failed answer marks the lock lost for good.
+4. `release()` unlocks and closes the session.
+5. `isHeld()` is true while any session holds the lock.
 
-A crashed run leaves its row behind, marked with the key's advisory mark, and its session lock is freed. The next run that takes the session lock for the same key deletes that row once it has seen it go two heartbeats (10 s) unrefreshed, so it does not wait for `StaleAfter`. A run whose session the server ended while it still migrates keeps refreshing its row, so the next run waits until that run stops before its next migration and releases the row, or until `Lock.Timeout`, plus the overrun described next. A `Lock.Timeout` shorter than the two heartbeats does not prevent the takeover: a run that finds the row unrefreshed at its timeout goes on watching it, for at most 10.5 s (two heartbeats and a poll interval) past the timeout, and fails at once if the row is refreshed meanwhile. So a run facing a live holder that lost its session but still refreshes its row fails at that holder's next refresh, up to about 5 s past `Lock.Timeout`, and the error names the wait made. The wait is timed with a monotonic clock, so a step of the waiting host's wall clock does not shorten it. Its error says which: the row is still being refreshed (that run may still be migrating), or it was not watched long enough to tell. An unmarked row, from an earlier release or `Lock.Mode: 'table'`, still waits for `StaleAfter`.
+A crashed run frees its lock at once, so the next run starts without a wait.
+
+The server also frees the lock when the connection that holds it breaks during a long migration. That migration still runs, on another connection:
+
+- A second run can take the lock. It finds the migration unfinished and starts that same migration again from the top, while the first run is still in it. A migration that is not safe to run twice can damage data.
+- `migrate-status` says `INTERRUPTED` for the migration, although the first run still works in it.
+- The first run stops with `MigrationLockLostException` before its next migration.
+- A second `migrate-down` starts the same `down()` again too. `migrate-status` still says `applied` for that migration, and no warning is logged.
+
+Two runs keep each other out only when they take the same lock. For all processes that migrate one database:
+
+- Use one `Lock.Mode`. A run with `'auto'` holds the session lock and a run with `'table'` holds the row; they do not see each other.
+- Use the same `Database`, `Options.Schema` and `Migration.Table` values. They are part of the lock key, so `Schema` unset in one process and `'public'` in another give two different locks.
+- Stop the migrations of version 3.0.28 and earlier before the first run of this version: they know only the lock-table row. Version 3.0.29 and later takes the same session lock as this one.
 
 A host that disappears without closing its connections (power loss, a network partition) leaves its session open on the server, and the lock with it, until the server's TCP keepalive gives up on the connection, often two hours with operating-system defaults. Until then the next run fails after `Lock.Timeout` naming the lock; end the session by hand (`pg_terminate_backend`, `KILL`) to go on sooner.
 
-Use `Lock.Mode: 'table'` where a session lock does not exclude: postgres behind PgBouncer in transaction pooling (or any pooler that does not pin a session), where the lock and its checks land on different server connections, and mysql multi-primary clusters (Galera / Percona XtraDB Cluster, Group Replication in multi-primary mode), where `GET_LOCK` is local to one node. `release()` after the session died only logs, at debug level, that the unlock failed: the lost lock was already reported by `assertHeld()`.
+Use `Lock.Mode: 'table'` where a session lock does not exclude. Nothing else keeps two runs apart there:
+
+- Postgres behind PgBouncer in transaction pooling, or any pooler that does not pin a session. The lock and its checks land on different server connections. Two runs can also land on the same one, which grants the lock to both, and both start the first migration.
+- MySQL multi-primary clusters (Galera / Percona XtraDB Cluster, Group Replication in multi-primary mode), where `GET_LOCK` is local to one node.
+
+`release()` after the session died only logs, at debug level, that the unlock failed: the lost lock was already reported by `assertHeld()`.
 
 ## Schema
 
@@ -339,7 +354,7 @@ The name comes from `Migration.Table`. `IMigrationRecord` is the row type.
 | --- | --- | --- |
 | `Id` | `int`, unique, not null | Always `1`; the unique constraint makes the insert the lock. |
 | `AcquiredAt` | `dateTime`, not null | Client time the lock was taken or last refreshed. |
-| `Owner` | `string(255)`, not null | `<hostname>:<pid>:<nonce>` of the holder, with `:advisory:<hash8>` of the advisory key appended when the holder also holds the driver's advisory lock. |
+| `Owner` | `string(255)`, not null | `<hostname>:<pid>:<nonce>` of the holder. |
 
 ## Important behaviour
 
@@ -352,15 +367,15 @@ The name comes from `Migration.Table`. `IMigrationRecord` is the row type.
 - A failed row on a connection blocks every later `up()` there, even one with nothing pending, until `resolve()` clears it.
 - An interrupted migration re-runs from the top. Under `MigrationTransactionMode.None`, whatever it applied before the crash is still in the database, and non-idempotent data changes apply twice.
 - The checksum hashes the transpiled class source, so a compiler upgrade changes it as readily as an edit. A mismatch only logs a warning.
-- `down(name)` passes a one-element unit list to the service, which warns that the other applied migrations of that batch are orphans. The warning is wrong in this case; the rollback itself is correct.
+- `down(name)` rolls that migration back even when later migrations were applied on top of it. A custom `OrmMigrationService` gets one unit and `named: true`; one that ignores `named` and looks at the last batch only does not find an older migration.
 - `resolve('applied')` through `MigrationRunner` stores the checksum. Calling the service's `resolve()` without the `unit` argument leaves `Checksum` null, so drift is never reported for that row.
-- Two connections on one database that share `Migration.Table` share one lock row. A run over both takes the first connection's lock and then waits for itself on the second until `Lock.Timeout`, and fails. Give each connection on a database its own `Migration.Table`.
+- Two connections on one database that share `Migration.Table` share one lock. A run over both takes the first connection's lock and then waits for itself on the second until `Lock.Timeout`, and fails. Give each connection on a database its own `Migration.Table`.
 
 ## Best practices
 
-- Keep `Lock.StaleAfter` well above the longest stretch a run may go without reaching the database, such as a long synchronous step: the lock-table row is refreshed every `StaleAfter / 3`, and a run that cannot refresh it for `StaleAfter` loses it.
+- With the lock-table row (sqlite, or `Lock.Mode: 'table'`), keep `Lock.StaleAfter` well above the longest stretch a run may go without reaching the database, such as a long synchronous step: the lock-table row is refreshed every `StaleAfter / 3`, and a run that cannot refresh it for `StaleAfter` loses it.
 - With `Pool.Max: 1` and the lock-table row (sqlite, or `Lock.Mode: 'table'`), the refresh can wait behind an open `PerRun` or `PerMigration` transaction. Keep `Lock.StaleAfter` above the longest such transaction, or the run stops before its next migration.
-- With a session lock (postgres, mysql, mssql) the row refresh shares the pool too. With `Pool.Max: 1`, a single statement longer than 10 s, such as a large `CREATE INDEX`, leaves the row unrefreshed for that long. If the lock session also dies during it, the next run takes the row over after 10 s while that statement is still running. The first run stops at its next `assertHeld()`, before its next migration (with `PerRun` its open transaction rolls back), but the long statement has already run alongside the next run. Use `Pool.Max` of 2 or more for long migrations.
+- With a session lock (postgres, mysql, mssql), write a long migration so that it can run twice: check for the table or the column first, and update only the rows that still need it. A broken lock connection lets a second run start it again.
 - Run `npx spinajs migrate-up` as a deploy step, before the new application version starts, and let the boot check stop a start that skipped it.
 - Boot processes that inspect or operate on migrations, such as deploy gates, with `resolveMigrationTool()`.
 - Gate a deploy with `npx spinajs migrate-status` or `migrate-up --dry-run`, which exit `1` while anything is pending or failed, or with `migrator.Runner.status()` in a script.

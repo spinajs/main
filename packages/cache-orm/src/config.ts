@@ -1,5 +1,5 @@
-import { Configuration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
+import { Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import shipped from './config/cache-orm.js';
 
 export type OpaquePolicy = 'throw' | 'skip';
@@ -46,14 +46,6 @@ export const CACHE_ORM_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(CACHE_ORM_CONFIGURATION_SCHEMA);
-
-// Registered again at boot: uncaching '__configurationSchema__' drops the registration made at import.
-@Injectable(Bootstrapper)
-export class CacheOrmConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(CACHE_ORM_CONFIGURATION_SCHEMA);
-  }
-}
 
 /** `cache.orm`, read on every call, so a test application or a reload sees its own values. */
 export function cacheOrmSettings(): CacheOrmSettings {

@@ -7,8 +7,10 @@ import { join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { IOFail, InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { FsMiddleware, URI, _read, copy as copyHelper, fs, fsService, fsTemp, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
+import { FsMiddleware, URI, copy as copyHelper, fs, fsService, fsTemp, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
 import type { FsActionContext } from '@spinajs/fs';
+// The real logger, as in an application and as in the whole suite, where other files load it.
+import '@spinajs/log';
 import { Log } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
@@ -458,7 +460,7 @@ describe('files per tenant', function () {
       await up.write('a.txt', 'A');
       const writes = [() => up.copy('a.txt', 'c.txt', theirs), () => up.move('a.txt', 'c.txt', theirs), () => up.zip('a.txt', theirs, 'z.zip'), () => shared.unzip('good.zip', 'u', theirs), () => shared.copy('good.zip', 'c.zip', theirs)];
       for (const write of writes) await expect(write()).to.be.rejectedWith(InvalidOperation, /without the tenant's view/);
-      for (const read of [() => readHelper('logo.png', 'utf-8', 'bucket'), () => _read('logo.png', 'utf-8', 'bucket'), () => new URI('fs://bucket/logo.png').Fs.read('logo.png'), () => publishedFs('bucket')!.list(''), () => copyHelper('a.txt', 'c.txt', up, 'bucket')]) await expect(read()).to.be.rejectedWith(InvalidOperation);
+      for (const read of [() => readHelper('logo.png', 'utf-8', 'bucket'), () => new URI('fs://bucket/logo.png').Fs.read('logo.png'), () => publishedFs('bucket')!.list(''), () => copyHelper('a.txt', 'c.txt', up, 'bucket')]) await expect(read()).to.be.rejectedWith(InvalidOperation);
       expect(await getFs('uploads').exists('logo.png')).to.equal(false);
       await expect(up.upload(join(bucket, 'logo.png'), 'stolen.png')).to.be.rejectedWith(InvalidArgument, /outside this tenant's own/);
     });
@@ -724,7 +726,7 @@ describe('files per tenant: the configuration at boot', function () {
     const cases: Array<[BootOptions, RegExp]> = [
       [{ config: { upload: { fs: { temp: 'other', files: 'uploads' } } } }, /fs "uploads" is a tenant provider, which the framework uses outside any tenant scope: upload\.fs\.files names it\. .*name a provider there that holds no tenant's files\.$/],
       [{ config: { email: { templateFs: 'docs' } } }, /fs "docs" is a tenant provider, .*email\.templateFs names it/],
-      [{ config: { logger: { targets: [{ name: 'file', type: 'FileTarget', options: { fs: 'other', archiveFs: 'uploads' } }] } } }, /logger\.targets\[0\]\.options\.archiveFs/],
+      [{ config: { logger: { targets: [{ name: 'file', type: 'FileTarget', options: { path: 'app.log', fs: 'other', archiveFs: 'uploads' } }], rules: [{ name: '*', level: 'trace', target: 'file' }] } } }, /logger\.targets\[0\]\.options\.archiveFs/],
       [{ providers: [{ service: 'fsTemp', name: 'tmp-docs', provider: 'docs', cleanup: false }] }, /backend of the temporary file system "tmp-docs"/],
       [{ providers: [{ service: 'fsTenant', name: '__fs_http_response_templates__', provider: 'other' }] }, /starts with __fs_/],
     ];

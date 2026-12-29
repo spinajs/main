@@ -22,15 +22,10 @@ export class CreateUser extends RbacCliCommand {
   protected Log: Log;
 
   public async execute(options: UserCreationOptions): Promise<void> {
-    try {
-      const authz = (await DI.resolve(AuthzService)) as AuthzService;
-      const roles = options.roles ? options.roles.split(',') : undefined;
-      await authz.runAs(SYSTEM, 'cli', () => create({ Email: options.email, Login: options.login, Password: options.password }, roles, SYSTEM));
+    const authz = (await DI.resolve(AuthzService)) as AuthzService;
+    const roles = options.roles ? options.roles.split(',') : undefined;
+    await authz.runAs(SYSTEM, 'cli', () => create({ Email: options.email, Login: options.login, Password: options.password }, roles, SYSTEM));
 
-      this.Log.success(options.password ? `User created` : `User created and invited to set a password`);
-    } catch (e) {
-      this.Log.error({ error: e }, 'Error while creating user');
-      process.exitCode = 1;
-    }
+    this.Log.success(options.password ? `User created` : `User created and invited to set a password`);
   }
 }

@@ -1,21 +1,8 @@
-import { IMessageOptions } from '@spinajs/queue';
 import { RenderPdfJob } from './RenderPdfJob.js';
-import { IRenderOutput } from './protocol.js';
+import { IRenderRequest } from './protocol.js';
 
 /** Payload for a {@link RenderPdfJob} - the fields describing what to render and where. */
-export interface IRenderPdfJobPayload {
-  /** Template path (template mode) or raw HTML string. */
-  input: string;
-  /** When true, `input` is a template rendered by extension; otherwise raw HTML. */
-  template?: boolean;
-  model?: unknown;
-  lang?: string;
-  /** Destination @spinajs/fs provider + path. */
-  output: IRenderOutput;
-  pdfOptions?: Record<string, unknown>;
-  assetBasePath?: string;
-  /** Optional inline worker config; omit to re-bootstrap the ambient app config. */
-  config?: unknown;
+export interface IRenderPdfJobPayload extends IRenderRequest {
   /** Max render duration before the worker is killed (ms). */
   timeoutMs?: number;
 }
@@ -50,14 +37,10 @@ export interface IScheduleRenderPdfOptions {
  * await scheduleRenderPdf({ input: 'report.pug', template: true, output: { provider: 'local', path: 'daily.pdf' } }, { cron: '0 6 * * *' });
  */
 export async function scheduleRenderPdf(payload: IRenderPdfJobPayload, options?: IScheduleRenderPdfOptions): Promise<string | undefined> {
-  // Only include schedule fields that are set. IMessageOptions declares all fields
-  // required, but emit() spreads options into the message, so absent fields behave
-  // exactly like calling emit with no options.
-  const scheduleOptions: Partial<IMessageOptions> = {};
-  if (options?.delay !== undefined) scheduleOptions.ScheduleDelay = options.delay;
-  if (options?.cron !== undefined) scheduleOptions.ScheduleCron = options.cron;
-  if (options?.period !== undefined) scheduleOptions.SchedulePeriod = options.period;
-  if (options?.repeat !== undefined) scheduleOptions.ScheduleRepeat = options.repeat;
-
-  return RenderPdfJob.emit(payload, scheduleOptions as IMessageOptions);
+  return RenderPdfJob.emit(payload, {
+    ScheduleDelay: options?.delay,
+    ScheduleCron: options?.cron,
+    SchedulePeriod: options?.period,
+    ScheduleRepeat: options?.repeat,
+  });
 }

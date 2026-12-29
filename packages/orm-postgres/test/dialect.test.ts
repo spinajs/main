@@ -72,7 +72,7 @@ describe('postgres dialect', function () {
         })
         .toDB();
 
-    expect(compile).to.throw(MethodNotImplemented, 'table clone is not supported on postgres');
+    expect(compile).to.throw(MethodNotImplemented, 'orm-driver-postgres has no table clone');
   });
 
   it('refuses scheduled events, which postgres does not have natively', () => {
@@ -92,7 +92,7 @@ describe('postgres dialect', function () {
   });
 
   it('reports RETURNING support and no events', () => {
-    expect(driver.supportedFeatures()).to.deep.eq({ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming: false, upsertGuard: true, sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true });
+    expect(driver.supportedFeatures()).to.deep.eq({ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming: false, upsertGuard: true, upsertConflict: 'target', sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true });
   });
 
   describe('positional parameters', () => {
