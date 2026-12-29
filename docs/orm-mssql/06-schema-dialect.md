@@ -68,7 +68,7 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | ... `.ifNotExists()`, `.temporary()`, `.algorithm()`, `.security()`, `.checkOption('CASCADED' \| 'LOCAL')`, a `database()` prefix | | throw `MethodNotImplemented` |
 | `schema().dropView(name).ifExists()` | shared `SqlDropViewQueryCompiler` | `DROP VIEW IF EXISTS [name]` |
 | `schema().createEvent()`, `dropEvent()` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | throw `MethodNotImplemented('<Driver> has no native scheduled events')`, `<Driver>` being the connection's driver string |
-| `schema().cloneTable()` | `MsSqlTableCloneQueryCompiler` | throws `MethodNotImplemented('table clone is not supported on mssql')`, shallow or deep: T-SQL has no `CREATE TABLE ... LIKE`, and `SELECT ... INTO` would drop keys, constraints and defaults |
+| `schema().cloneTable()` | `UnsupportedTableCloneCompiler` | throws `MethodNotImplemented('<Driver> has no table clone')`, shallow or deep: T-SQL has no `CREATE TABLE ... LIKE`, and `SELECT ... INTO` would drop keys, constraints and defaults |
 
 `tableIndexes()` reads `sys.indexes` (heaps and included columns left out) and `tableForeignKeys()` reads `sys.foreign_keys`, both in `Options.Schema` (default `dbo`). The `schema` argument is the database, as `tableInfo()` reads it: without it, or with the connection's own `Database`, they read the connection's database; with another database of the server they read its views (`[<database>].sys.indexes`, ...); a database that does not exist gives `[]`.
 
@@ -102,7 +102,7 @@ All in the driver's child container, registered by `MsSqlOrmDriver.resolve()`. O
 | Scheduled events | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | | Implement with SQL Server Agent jobs, and override `supportedFeatures()` to return `events: true`. |
 | Table changes | `AlterTableQueryCompiler`, new instance | `MsSqlAlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` (`RENAME TO`) | Extend `SqlAlterTableQueryCompiler`; override `compile()`. The MSSQL class writes `DROP COLUMN`, both `sp_rename` calls and the `ALTER TABLE` prefix for each column change. |
 | Column changes | `AlterColumnQueryCompiler`, new instance | `MsSqlAlterColumnQueryCompiler` | `SqlAlterColumnQueryCompiler` (`MODIFY`, `RENAME COLUMN`, `AFTER`) | Extend `SqlAlterColumnQueryCompiler`; override `_add()` or `_modify()`. Its `_rename()` throws: the table compiler writes column renames. |
-| Table cloning | `TableCloneQueryCompiler` | `MsSqlTableCloneQueryCompiler` (throws `MethodNotImplemented`) | the shared `Sql*` class writes MySQL syntax | Implement the token in T-SQL and register it in its place. |
+| Table cloning | `TableCloneQueryCompiler` | `UnsupportedTableCloneCompiler` (throws `MethodNotImplemented`) | `SqlTableCloneQueryCompiler` writes MySQL syntax | Implement the token in T-SQL and register it in its place. |
 | Unique keys | `TableKeyOperations`, new instance, resolved with `[driver]` by `alterTable()` with a `dropUnique()` | `MsSqlTableKeyOperations` (exported): `ALTER TABLE ... DROP CONSTRAINT` for a unique constraint, `DROP INDEX ... ON` otherwise, filtered indexes left; the table is looked up and dropped in `tableSchemaName()` (`Options.Schema`, else dbo) | | Extend `MsSqlTableKeyOperations`, register `.as(TableKeyOperations)`. See [Drop a unique key the database named](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named). |
 
 ### Column definition: custom implementation
