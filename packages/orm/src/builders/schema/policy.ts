@@ -2,7 +2,6 @@ import { Container, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 import { use } from 'typescript-mix';
-import { QueryMethod } from '../../enums.js';
 import { CreatePolicyCompiler, DropPolicyCompiler, QueryContext } from '../../interfaces.js';
 import type { ICompilerOutput, IWhereBuilder } from '../../interfaces.js';
 import type { IQueryStatement } from '../../statements.js';
@@ -10,8 +9,8 @@ import type { OrmDriver } from '../../driver.js';
 import type { WhereFunction } from '../../types.js';
 import type { SchemaTouch } from '../../schema-touches.js';
 import { assertOneOf, foldEmbedded } from '../internal.js';
-import { QueryBuilder } from '../base.js';
 import { WhereBuilder } from '../where.js';
+import { DropStatement, SchemaStatement } from './statement.js';
 
 export type PolicyCommand = 'ALL' | 'SELECT' | 'INSERT' | 'UPDATE' | 'DELETE';
 
@@ -28,11 +27,7 @@ export interface CreatePolicyQueryBuilder extends IWhereBuilder<unknown> { }
  * compiler writes their values as literals. A driver without row level security throws NotSupported.
  */
 @NewInstance()
-export class CreatePolicyQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class CreatePolicyQueryBuilder extends SchemaStatement {
   public Command: PolicyCommand = 'ALL';
   public Roles: string[] = [];
 
@@ -112,23 +107,12 @@ export class CreatePolicyQueryBuilder extends QueryBuilder {
 }
 
 @NewInstance()
-export class DropPolicyQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
-  public Exists = false;
-
+export class DropPolicyQueryBuilder extends DropStatement {
   constructor(container: Container, driver: OrmDriver, public readonly Name: string, table: string) {
     super(container, driver, undefined);
 
     this.setTable(table);
     this.QueryContext = QueryContext.Schema;
-  }
-
-  public ifExists() {
-    this.Exists = true;
-    return this;
   }
 
   protected schemaTouches(): SchemaTouch {

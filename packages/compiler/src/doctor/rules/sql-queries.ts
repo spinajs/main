@@ -1,19 +1,23 @@
 import type { Diagnostic, Manifest, ModelSqlQuery, SqlDialectProfile } from '@spinajs/manifest';
 import { analyzeSql, GENERIC_SQL_DIALECT, isSqlStatement, resolveSqlDialect } from '../../sql/index.js';
 import { configAt, diagnostic, type DoctorContext, type DoctorRule } from '../rule.js';
-import { asString } from '@spinajs/util';
+import { asString, isPlainObject } from '@spinajs/util';
 
-function configuredDriver(config: Record<string, unknown> | undefined, connection: string): string | undefined {
+/** The `db.Connections` entry a connection name resolves to, through `db.Aliases` and `db.DefaultConnection`. */
+export function connectionEntry(config: Record<string, unknown> | undefined, connection: string): Record<string, unknown> | undefined {
   const connections = configAt(config, 'db.Connections');
   if (!Array.isArray(connections)) return undefined;
-  const name = asString(configAt(config, `db.Aliases.${connection}`)) ?? (connection === 'default' ? asString(configAt(config, 'db.DefaultConnection')) : undefined) ?? connection;
-  const found = (connections as Array<Record<string, unknown>>).find((c) => c.Name === name);
-  return asString(found?.Driver);
+  const alias = configAt(config, `db.Aliases.${connection}`);
+  const fallback = connection === 'default' ? configAt(config, 'db.DefaultConnection') : undefined;
+  const named = typeof alias === 'string' ? alias : fallback;
+  const name = typeof named === 'string' ? named : connection;
+  const entries: unknown[] = connections;
+  return entries.find((entry): entry is Record<string, unknown> => isPlainObject(entry) && entry.Name === name);
 }
 
 /** D6 and P3: the app's package.json, then the driver of the loaded configuration, then the only installed dialect. */
 export function dialectFor(connection: string, manifest: Manifest, ctx: DoctorContext): SqlDialectProfile | undefined {
-  return resolveSqlDialect(manifest, ctx.sqlDialects?.[connection], configuredDriver(ctx.config, connection));
+  return resolveSqlDialect(manifest, ctx.sqlDialects?.[connection], asString(connectionEntry(ctx.config, connection)?.Driver));
 }
 
 const UNCHECKED_TAIL = 'its queries are checked with the generic mysql grammar and driver-dependent columns are typed unknown';

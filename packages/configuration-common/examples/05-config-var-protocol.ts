@@ -2,7 +2,7 @@
  * Protocol-backed config values — `ConfigVarProtocol` + `ConfigVar`.
  *
  * The concrete `@spinajs/configuration` module lets a config entry be a string
- * like `"aws-secret://db/password"`. The prefix before `://` selects a
+ * like `"aws-secrets://db/password"`. The prefix before `://` selects a
  * `ConfigVarProtocol` implementation that knows how to resolve it (a secret
  * manager, the database, a vault, ...). This file shows the shape you implement
  * — it is a definition example, the resolution itself is driven by the

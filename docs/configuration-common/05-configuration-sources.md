@@ -13,16 +13,9 @@ function StaticConfigurationSource(cfg: object | (() => object), order = 0): Cla
 
 ## How it works
 
-This is the flow in `FrameworkConfiguration` (`@spinajs/configuration`).
+The configuration creates each registered source class once, sorts the instances by `Order` and calls `Load(configuration)` on each in turn. A source can read what earlier sources loaded through `configuration.get()`.
 
-1. `FrameworkConfiguration.resolve()` throws `InvalidOperation('No configuration sources configured...')` when nothing is registered under `ConfigurationSource`.
-2. `loadSources()` calls `container.resolve(Array.ofType(ConfigurationSource), [RunApp, CustomConfigPaths, AppBaseDir, Env])`. Each source class is created once, with those four values as constructor arguments.
-3. The sources are sorted by `Order`, ascending. Equal orders keep registration order.
-4. `load()` calls `await source.Load(this)` on each source in turn and deep-merges the result into the config. An array replaces the one already there, see [Important behaviour](#important-behaviour). A source can read what earlier sources loaded through `configuration.get()`.
-5. A source with a `LoadLayers()` method, as the file sources have, is asked for it instead: it returns package defaults and app values apart, so that no package value covers one of the app. See [Config files](../configuration/03-config-files.md#how-it-works).
-6. `mergeSource(SourceClass)` resolves one more source after boot, merges its result at once and keeps it for later `load()` calls.
-
-`BrowserFrameworkConfiguration` follows the same steps without constructor arguments and without the "no sources" check.
+How `FrameworkConfiguration` collects the sources and merges their results, `LoadLayers()` included, is in [Custom configuration sources](../configuration/04-custom-configuration-sources.md#how-it-works). `BrowserFrameworkConfiguration` passes no constructor arguments and does not check that a source is registered.
 
 ## Shipped sources
 

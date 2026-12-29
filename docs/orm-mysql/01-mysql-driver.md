@@ -44,7 +44,7 @@ sequenceDiagram
 
 - `executeOnDb()` retries on a transport failure only: a read always, a write only while it has no connection yet, so was not sent.
 - A connection lost while a statement runs (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`) does not say whether the server applied it, so a write is not sent again: `executeOnDb()` rejects with `WriteOutcomeUnknown` (an `OrmException` from `@spinajs/orm`) whose `inner` is the lost connection. When you catch it, check whether the write happened before you repeat it, or run the write inside [`transaction()`](03-transactions.md), where the server rolls a lost transaction back.
-- A read is a statement of a select builder, `SHOW`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
+- A read is a statement of a select builder, `SHOW`, the plan query of `explain()`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
 - A row stream (`builder.stream()`, `executeStreamOnDb()`) is not retried. It holds one pooled connection until it is read to the end; a stream left before that destroys its connection.
 - `isRetryableError()` returns `false` inside a transaction: replaying one statement on a new connection would apply it outside the transaction.
 - It also returns `false` for a write that was sent and got no answer. An error the server answered with is not one of these, so an override decides about it.
@@ -69,6 +69,28 @@ sequenceDiagram
 
 The `mysql2` error is `inner` on every one of them. `UniqueViolation`, `ConstraintViolation` and `DataException` come from `@spinajs/orm`, so code that catches them runs unchanged on every driver. None of them is retried.
 
+### Login without TLS
+
+MySQL 8 accounts log in with `caching_sha2_password` unless they were created otherwise. On a connection without TLS, `mysql2` encrypts the password with the RSA public key of the server. Since 3.26.0 it does not ask the server for that key on its own: anyone on the network path can answer with a key of their own and recover the password. `connect()` then rejects with `Server requested authentication using caching_sha2_password, which needs the server's RSA public key ...`.
+
+The server remembers a login that worked and accepts the next ones without the key, until a restart or `FLUSH PRIVILEGES`. So the error can first appear after a restart of the server, with nothing changed in the application.
+
+Choose one of these in `Options` of the connection:
+
+| `Options` | Use it for | What it protects |
+| --- | --- | --- |
+| `ssl: { ca: '<PEM>', verifyIdentity: true }` | every server reached over a network | The password and all data. Without `verifyIdentity`, `mysql2` accepts any certificate of the same authority, whatever host it names. The certificate MySQL makes for itself names no host, so only a certificate of your own passes that check |
+| `serverPublicKey: '<PEM>'` | a server without TLS | The password only: statements and rows travel in plain text. Read the key on the server itself with `mysql -N -r -e "SHOW STATUS LIKE 'Caching_sha2_password_rsa_public_key'"`, not over the connection you want to protect |
+| `allowPublicKeyRetrieval: true` | a development database on the same machine | Nothing against an attacker on the network path |
+
+**Warning:** `allowPublicKeyRetrieval` on a connection that crosses a network gives the password to whoever can answer in the server's place. The driver never turns it on by itself. In configuration shared by all environments, bind it to the host:
+
+```ts
+{ Name: 'shop', Driver: 'orm-driver-mysql', Host: process.env.DB_HOST, Options: { allowPublicKeyRetrieval: process.env.DB_HOST === '127.0.0.1' } }
+```
+
+A `mysql2` older than 3.26.0 fetches the key without asking and ignores `serverPublicKey` and `allowPublicKeyRetrieval` with an `Ignoring invalid configuration option` message.
+
 ### Dates and time zone
 
 The connection's `TimeZone` option sets one zone for every layer that reads or writes a datetime. `mySqlSessionZone(option, connectionName)` (exported) reads it into `driver.SessionZone`, an `IMySqlSessionZone`: `Session` is what `SET time_zone` sends (`null` for `SYSTEM`), `Driver` the `mysql2` `timezone`, `Wall` the luxon zone of the stored wall clock.
@@ -84,7 +106,7 @@ The connection's `TimeZone` option sets one zone for every layer that reads or w
 - In a UTC session, SQL that computes dates works in UTC: a month that starts at local midnight starts the day before, and a legacy schema that stores local wall-clock datetimes reads them shifted by the zone offset. Such a schema sets `TimeZone: 'SYSTEM'`.
 - A named zone such as `Europe/Warsaw` is refused with `OrmException` when the driver resolves: `mysql2` reads datetimes only in the process zone, in UTC or at a fixed offset. A fixed offset does not follow daylight saving time.
 - `pinSessionZone()` runs the `SET time_zone` on every new pooled connection and `openDedicatedConnection()` on each dedicated one. `acquire()` hands out a pooled connection only after that `SET` succeeded.
-- `MySqlDatetimeValueConverter` extends `SqlDatetimeValueConverter` (from `@spinajs/orm-sql`): it writes an instant as the session wall clock with milliseconds, `yyyy-MM-dd HH:mm:ss.SSS`, which `DATETIME(3)` and `TIMESTAMP(3)` columns keep exactly, and reads text without an offset in the same zone. A `Date` from `mysql2` keeps its instant. For a numeric column (`int`, `bigint`, `decimal`, ...) it writes Unix seconds, or milliseconds under `@DateTime({ unit: 'milliseconds' })`. Text that is not a datetime, such as the `DECIMAL` value `mysql2` returns as a string, is read as a number in the same unit. See [Value converters and defaults](../orm-sql/05-value-converters-and-defaults.md).
+- `MySqlDatetimeValueConverter` extends `SqlDatetimeValueConverter` (from `@spinajs/orm-sql`): it writes an instant as the session wall clock with milliseconds, `yyyy-MM-dd HH:mm:ss.SSS`, which `DATETIME(3)` and `TIMESTAMP(3)` columns keep exactly, and reads text without an offset in the same zone. A `Date` from `mysql2` keeps its instant. For a `DATE` column it writes the calendar day: of the value in its own zone in a UTC connection, and in the connection's zone with any other `TimeZone`, because `mysql2` reads a `DATE` back as midnight there. For a numeric column (`int`, `bigint`, `decimal`, ...) it writes Unix seconds, or milliseconds under `@DateTime({ unit: 'milliseconds' })`. Text that is not a datetime, such as the `DECIMAL` value `mysql2` returns as a string, is read as a number in the same unit. See [Value converters and defaults](../orm-sql/05-value-converters-and-defaults.md).
 - `driver.clock().now()` returns the session clock, the clock datetimes are written in, so a `where('At', '<=', driver.clock().now())` compares like with like in every mode. `driver.clock().ago(amount, unit)` counts back from the same clock: `(UTC_TIMESTAMP(3) - INTERVAL …)` in UTC (the default), or `(NOW(3) - INTERVAL …)` with `SYSTEM` or an offset (`MySqlClockQueryCompiler` / `MySqlSessionClockQueryCompiler`). `driver.clock().epochMillis()` reads `UTC_TIMESTAMP` in every mode: an epoch is an instant, not a wall clock.
 
 ### Value types
@@ -127,7 +149,7 @@ Connection keys are listed in [Connections](../orm/01-connections.md#configurati
 | `db.Connections[].Resilience.*` | `IConnectionResilienceOptions` | `30000`, `5`, `200`, `5000` | | Health probe interval and retry policy. |
 | `db.Connections[].Encoding` | `string` | unset: on a utf8mb4 database every new connection takes the database's default collation (`collation_database`, eg. `utf8mb4_0900_ai_ci` on a default MySQL 8); on any other database the session stays `mysql2`'s `utf8mb4_unicode_ci` | a `mysql2` charset or collation name, eg. `utf8mb4`, `UTF8MB4_GENERAL_CI` | `charset` of the pool; with it (or a `charset` in `Options`) the session collation is left as the charset sets it. An unknown name (eg. `utf-8`) makes `connect()` reject with `Unknown charset`. A session collation other than the columns' makes a compare of `CAST(… AS CHAR)` or `Wrapper.Text()` with a column fail with `Illegal mix of collations`. The session follows the database named in `Database`, not a later `USE`, and columns with their own `COLLATE` can still clash. |
 | `db.Connections[].TimeZone` | `string` | `UTC` | `UTC` (`Z`, `+00:00`), `SYSTEM`, an offset `±HH:MM` | Session zone, `mysql2` `timezone`, datetime text and `driver.clock().now()`. See [Dates and time zone](#dates-and-time-zone). Anything else fails the resolve with `OrmException`. |
-| `db.Connections[].Options` | `object` | | `mysql2` pool options | Passed to `mysql2` as is: `ssl`, `connectTimeout`, `decimalNumbers` and so on. The keys above that have their own setting win over the same key here, and `timezone` always comes from `TimeZone`. `mysql2` logs `Ignoring invalid configuration option` for a key it does not know. |
+| `db.Connections[].Options` | `object` | | `mysql2` pool options | Passed to `mysql2` as is: `ssl`, `serverPublicKey`, `allowPublicKeyRetrieval` ([Login without TLS](#login-without-tls)), `connectTimeout`, `decimalNumbers` and so on. The keys above that have their own setting win over the same key here, and `timezone` always comes from `TimeZone`. `mysql2` logs `Ignoring invalid configuration option` for a key it does not know. |
 | `db.Connections[].AliasSeparator` | `string` | `$` | | Wraps generated table aliases. |
 | `db.Connections[].Migration.*` | | | | See [Migrations](../orm/10-migrations.md) and [DDL is not transactional](06-schema-views-and-events.md#ddl-is-not-transactional). |
 
@@ -176,7 +198,7 @@ export class ShopConfiguration extends FrameworkConfiguration {
 | Session zone | `pinSessionZone(pool)`, `acquire(done, pool?)` (protected) | `SET time_zone` per new connection unless `TimeZone` is `SYSTEM`; `acquire()` waits for it and destroys a connection on which it failed | | `openPool()` calls both. A pool built without `pinSessionZone()` hands out connections in the server's zone, whatever `TimeZone` says. |
 | Auto-increment step | `trackAutoIncrementStep(pool)` (protected) | one `SET` per new connection that turns on the session tracker for `auto_increment_increment`; a failure leaves the step unknown and the connection usable | | `openPool()` calls it. A pool built without it reports no keys for multi-row inserts. See [The step of a connection](04-inserts-and-generated-keys.md#the-step-of-a-connection). |
 | Error mapping | `mapMySqlError(err, driver, query, bindings)` (exported function) | the table in [Errors](#errors) | | Not a DI service. Catch the ORM errors instead; override `executeOnDb()` only to map more `errno` values. |
-| Retry policy | `isRetryableError(err)` (public engine hook) | shared codes, `fatal` errors, never inside a transaction or for a write that was sent and got no answer | | Override, call `super.isRetryableError(err)` first so the transaction guard stays. Set `Resilience.MaxRetries: 0` to turn retries off. |
+| Retry policy | `isTransportError(err)` (protected engine hook), asked by `isRetryableError(err)` | shared codes, `fatal` errors, never inside a transaction or for a write that was sent and got no answer | | Override, and call `super.isTransportError(err)` to keep the shipped codes. Set `Resilience.MaxRetries: 0` to turn retries off. |
 | Pool gauges | `poolMetrics()` (public) | reads `mysql2`'s internal `_allConnections`, `_freeConnections`, `_connectionQueue`; zeros when they are absent | | Override when you swap the pool implementation. Must never throw. |
 | Health probe | `ping()` (public) | `SELECT 1` once, no retry | | Override to probe something stronger, eg. a replica's lag. Must return `false`, not throw. |
 | Response schema types | `ResponseSchemaTypes` (public, readonly) | `decimal`, `newdecimal`, `numeric` as `{ type: 'string' }` | | Redeclare in a subclass. See [Table reflection](05-table-reflection.md). |
@@ -215,10 +237,11 @@ Use it from a connection entry:
 
 ### Retry policy: custom implementation
 
-Override `isRetryableError()` to retry more error codes. Return `true` only when the server did not apply the statement; a retried write that did apply runs twice.
+Override `isTransportError()` to retry more error codes. `isRetryableError()` asks it only outside a transaction, and never for a write that was sent and got no answer. Return `true` only when the server did not apply the statement; a retried write that did apply runs twice.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
+import { someCause } from '@spinajs/exceptions';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 /** After a writer failover the old writer turns read-only and rejects writes with code ER_OPTION_PREVENTS_STATEMENT. */
@@ -227,25 +250,8 @@ const FAILOVER_CODES = new Set(['ER_OPTION_PREVENTS_STATEMENT', 'ER_SERVER_SHUTD
 @Injectable('orm-driver-mysql')
 @NewInstance()
 export class FailoverAwareMySqlDriver extends MySqlOrmDriver {
-  public isRetryableError(err: unknown): boolean {
-    if (super.isRetryableError(err)) {
-      return true;
-    }
-
-    // super() already said no inside a transaction; keep that answer
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    let current: any = err;
-    for (let depth = 0; current && depth < 5; depth++) {
-      if (FAILOVER_CODES.has(current.code)) {
-        return true;
-      }
-      current = current.inner ?? current.cause;
-    }
-
-    return false;
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => FAILOVER_CODES.has(String(e.code)));
   }
 }
 ```
@@ -256,7 +262,7 @@ Registered under `'orm-driver-mysql'`, it replaces the stock driver for every co
 
 The driver registers `MySqlMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)). `mySqlLockName(key)` (exported) returns the `GET_LOCK` name it takes for a lock key.
 
-1. It takes `GET_LOCK('spinajs_mig_<sha1 of the lock key>', 0)`, polled, on a connection of its own from `openDedicatedConnection()`, outside the pool, with the connection attribute `program_name` set to `spinajs-migration-lock:<Name>` and `wait_timeout` raised to 2147483 s (about 24 days, the largest value every platform accepts), so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`. GET_LOCK names are server-wide and limited to 64 characters, so the key, which names the database, is hashed. `MySqlSSHOrmDriver` opens that connection through its own SSH channel (`dedicatedConnectionOptions()`).
+1. It takes `GET_LOCK('spinajs_mig_<sha1 of the lock key>', 0)`, polled, on a connection of its own from `openDedicatedConnection()`, outside the pool, with the connection attribute `program_name` set to `spinajs-migration-lock:<Name>` and `wait_timeout` raised to 2147483 s (about 24 days, the largest value every platform accepts), so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`. GET_LOCK names are server-wide and limited to 64 characters, so the key, which names the database, is hashed. `MySqlSSHOrmDriver` opens that connection through an SSH tunnel of its own (`dedicatedConnectionOptions()`), which a reconnect of the pool leaves open.
 2. After `GET_LOCK` it also takes the lock-table row, so a process that takes only the row is kept out.
 3. Before each migration it checks `IS_USED_LOCK(name) = CONNECTION_ID()` on that connection. If the connection was killed, the run stops with `MigrationLockLostException`.
 4. `release()` runs `RELEASE_LOCK(name)` and ends the connection.

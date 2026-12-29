@@ -6,7 +6,10 @@ import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
+import { OrmException } from '../src/exceptions.js';
+import { SchemaQueryBuilder } from '../src/builders.js';
 import type { AlterTableQueryBuilder, Builder } from '../src/builders.js';
+import type { LiveIndex } from '../src/introspection.js';
 import type { ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
 import { TableKeyOperations } from '../src/table-key-operations.js';
 import { Transactions } from '../src/transactions.js';
@@ -66,6 +69,14 @@ class RecordingTableKeyOperations extends TableKeyOperations {
   }
 }
 
+class FindingTableKeyOperations extends TableKeyOperations {
+  public async dropUnique(): Promise<void> {}
+
+  public async namesOver(columns: readonly string[], partial?: ReadonlySet<string>): Promise<string[]> {
+    return (await this.uniqueKeysOver('teams', columns, partial)).map((k) => k.name);
+  }
+}
+
 class RecordingTransactions extends Transactions {
   public static calls: unknown[][] = [];
 
@@ -74,6 +85,40 @@ class RecordingTransactions extends Transactions {
     return await run();
   }
 }
+
+describe('TableKeyOperations.uniqueKeysOver()', () => {
+  const index = (name: string, columns: string[], more: Partial<LiveIndex> = {}): LiveIndex => ({ name, columns, unique: true, primary: false, ...more });
+  let keys: FindingTableKeyOperations;
+
+  beforeEach(() => {
+    const driver = new KeyDriver();
+    driver.Container = DI.child();
+    sinon.stub(SchemaQueryBuilder.prototype, 'tableIndexes').resolves([
+      index('pk', ['tenant_id', 'slug'], { primary: true }),
+      index('first', ['tenant_id', 'slug']),
+      index('second', ['tenant_id', 'slug']),
+      index('reversed', ['slug', 'tenant_id']),
+      index('longer', ['tenant_id', 'slug', 'code']),
+      index('plain', ['tenant_id', 'slug'], { unique: false }),
+      index('prefix', ['tenant_id', 'slug'], { inexact: true }),
+    ]);
+    keys = new FindingTableKeyOperations(driver);
+  });
+
+  afterEach(() => sinon.restore());
+
+  it('finds every unique key over exactly the columns, in their order', async () => {
+    expect(await keys.namesOver(['tenant_id', 'slug'])).to.deep.equal(['first', 'second']);
+  });
+
+  it('leaves out the partial indexes the driver names', async () => {
+    expect(await keys.namesOver(['tenant_id', 'slug'], new Set(['first']))).to.deep.equal(['second']);
+  });
+
+  it('refuses when no key is left', async () => {
+    await expect(keys.namesOver(['tenant_id', 'slug'], new Set(['first', 'second']))).to.be.rejectedWith(OrmException, 'table teams has no unique key over (tenant_id, slug)');
+  });
+});
 
 describe('alterTable() dropUnique / Transactions.schemaChange', () => {
   let driver: KeyDriver;

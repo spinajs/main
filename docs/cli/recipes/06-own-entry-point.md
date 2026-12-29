@@ -25,7 +25,7 @@ You do not need one to replace `Cli` or a shipped command. Register the replacem
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Cli, CommanderError } from '@spinajs/cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 const PL: Record<string, string> = {
   'Sends invitations to new users': 'Wysyła zaproszenia do nowych użytkowników',
@@ -72,11 +72,14 @@ async function main(): Promise<void> {
     DI.register(AcmeCli).as(Cli);
     await DI.resolve(Cli);
 
+    // process.exit() drops what a log target still buffers
+    await Log.flushAll();
     process.exit(process.exitCode ?? 0);
   } catch (err) {
     if (!(err instanceof CommanderError)) {
       console.error((err as Error).message);
     }
+    await Log.flushAll();
     // 2: the command line was wrong, 1: the command failed
     process.exit(err instanceof CommanderError ? 2 : 1);
   }

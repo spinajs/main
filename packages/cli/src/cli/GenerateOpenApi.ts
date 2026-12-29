@@ -1,7 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
 import { Config } from '@spinajs/configuration';
+import { readManifest } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
+import { optionalPeer } from '../optional-peer.js';
+import { writeOutput } from '../write-output.js';
 
 interface GenerateOpenApiOptions {
   manifest: string;
@@ -31,11 +32,7 @@ export class GenerateOpenApi extends CliCommand {
 
   public async execute(options: GenerateOpenApiOptions): Promise<void> {
     // Loaded lazily: @spinajs/openapi is an optional peer, command discovery must not need it.
-    const { readManifest } = await import('@spinajs/manifest');
-    const { manifestToOpenApi } = await import('@spinajs/openapi').catch((err: NodeJS.ErrnoException) => {
-      if (err.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/openapi to use generate:openapi', { cause: err });
-      throw err;
-    });
+    const { manifestToOpenApi } = await optionalPeer('@spinajs/openapi', 'to use generate:openapi', () => import('@spinajs/openapi'));
 
     const manifest = await readManifest(options.manifest);
     const doc = manifestToOpenApi(manifest, {
@@ -47,9 +44,6 @@ export class GenerateOpenApi extends CliCommand {
       etag: this.Etag !== false,
     });
 
-    const out = resolve(options.out);
-    await mkdir(dirname(out), { recursive: true });
-    await writeFile(out, JSON.stringify(doc, null, 2));
-    console.log(`OpenAPI document written to ${out}`);
+    console.log(`OpenAPI document written to ${await writeOutput(options.out, JSON.stringify(doc, null, 2))}`);
   }
 }
