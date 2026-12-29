@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { restore, stub } from 'sinon';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,20 @@ describe('generate:config-types', () => {
     this.timeout(20000);
     await new GenerateConfigTypes().execute({ manifest, out: join(dir, 'out.d.ts'), modules: 'app,nope' });
     expect(logged.some((l) => l.includes(`'nope'`))).to.equal(true);
+  });
+
+  it('refuses a manifest of another version and writes nothing', async () => {
+    const old = join(dir, 'old.manifest.json');
+    const out = join(dir, 'out.d.ts');
+    writeFileSync(old, JSON.stringify({ ...(JSON.parse(readFileSync(manifest, 'utf8')) as object), manifestVersion: 0 }));
+
+    const error = await new GenerateConfigTypes().execute({ manifest: old, out }).then(
+      () => undefined,
+      (e: Error) => e,
+    );
+
+    expect(error?.message).to.include('unsupported manifestVersion 0');
+    expect(existsSync(out)).to.equal(false);
   });
 
   async function failure(nodeMessage: string): Promise<string> {

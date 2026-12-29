@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { Autoinject } from '@spinajs/di';
 import { errorMessage } from '@spinajs/exceptions';
 import { Configuration } from '@spinajs/configuration-common';
-import type { Diagnostic } from '@spinajs/manifest';
+import { appRootOf, readManifest, type Diagnostic } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
 import { optionalPeer } from '../optional-peer.js';
 
@@ -26,7 +26,6 @@ export class DoctorCommand extends CliCommand {
 
   public async execute(options: DoctorOptions): Promise<void> {
     // Loaded lazily: @spinajs/compiler is an optional peer, command discovery must not need it.
-    const { readManifest, appRootOf } = await import('@spinajs/manifest');
     const { runDoctor, createDoctorContext, doctorRulesFor, formatDiagnostics, ownFinding, summarize } = await optionalPeer('@spinajs/compiler', 'to use doctor', () => import('@spinajs/compiler'));
 
     const path = resolve(process.cwd(), options.manifest);
