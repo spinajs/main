@@ -44,6 +44,20 @@ export const StrToLogLevel = {
   security: LogLevel.Security,
 };
 
+/** The `console` method of each level. A new map on every call, so a `console` replaced later is seen by later loggers. */
+export function consoleByLevel() {
+  return {
+    [LogLevel.Error]: console.error,
+    [LogLevel.Fatal]: console.error,
+    [LogLevel.Security]: console.error,
+    [LogLevel.Info]: console.log,
+    [LogLevel.Success]: console.log,
+    [LogLevel.Trace]: console.debug,
+    [LogLevel.Debug]: console.debug,
+    [LogLevel.Warn]: console.warn,
+  };
+}
+
 /**
  * Sentinel level sitting one ABOVE {@link LogLevel.Security} ( SpinaJS's highest
  * real level ). Used by `Log.disableAll()` as the runtime override so even a
