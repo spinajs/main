@@ -274,6 +274,19 @@ describe('sqlite dialect', function () {
       expect((await rows('SELECT Body FROM notes'))[0].Body).to.eq("it's");
     });
 
+    it('creates and adds columns whose name holds a backtick', async () => {
+      await connection.schema().createTable('quoted_columns', (table) => {
+        table.int('id').primaryKey();
+        table.boolean('a`b').notNull();
+      });
+      await connection.schema().alterTable('quoted_columns', (table) => {
+        table.boolean('c`d');
+      });
+
+      const columns = await connection.schema().tableInfo('quoted_columns');
+      expect(columns.map((c) => c.Name)).to.deep.equal(['id', 'a`b', 'c`d']);
+    });
+
     it('runs every statement of a multi-statement raw schema query', async () => {
       await connection.executeOnDb(`CREATE TABLE raw_a (x); CREATE TABLE raw_b (x)`, [], QueryContext.Schema);
 
