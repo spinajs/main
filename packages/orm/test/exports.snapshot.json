@@ -364,7 +364,6 @@
   "bumpVersionRow",
   "captureBatch",
   "captureReadScope",
-  "captureSourceFile",
   "columnCall",
   "columnDrift",
   "columnKind",

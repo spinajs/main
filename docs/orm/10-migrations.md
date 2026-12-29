@@ -191,7 +191,7 @@ In every mode, a migration with `transaction = false` runs without a transaction
 | --- | --- | --- | --- |
 | `@Migration(connection, options?)` | class extending `OrmMigration` | `connection: string`: connection name from `db.Connections`. `options` (`IMigrationOptions`): `Env?: string`, the environment the migration belongs to; `PerPlacement?: boolean`, run it once per [placement](#migrations-per-placement) and never on the connection itself. | Records an `IMigrationDescriptor` (`Connection`, `Env`, `PerPlacement`, `SourceFile`) and registers the class in DI under `__migrations__`. |
 
-- `SourceFile` is the file `@Migration()` was applied in, captured from the stack with `captureSourceFile()`. A bundler that mangles paths leaves it `undefined`.
+- `SourceFile` is the file `@Migration()` was applied in, captured from the stack with [`captureSourceFile()`](../util/06-process-helpers.md#package-lib-folders) of `@spinajs/util`. A bundler that mangles paths leaves it `undefined`.
 - Read the descriptor with `extractMigrationDescriptor()` (walks the prototype chain) or `extractOwnMigrationDescriptor()` (own class only).
 - Decorating a subclass creates its own descriptor and leaves the parent's untouched.
 
