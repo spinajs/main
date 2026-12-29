@@ -13,8 +13,9 @@ npm install --save-dev @spinajs/codemods
 | Feature | What it does |
 | --- | --- |
 | [Run the upgrade](01-run-the-upgrade.md) | Rewrite a package with `spinajs upgrade` or from a script, after a dry run |
-| [The 4.0 transforms](02-v4-transforms.md) | What each of the four transforms changes and what it leaves for you |
+| [The 4.0 transforms](02-v4-transforms.md) | What each of the five transforms changes and what it leaves for you |
 | [Write a transform](03-write-a-transform.md) | Write a codemod of your own that runs in the same pass |
+| [Removed names](04-removed-names.md) | What to write instead of a name that 4.0 removed |
 
 ## Quick start
 
