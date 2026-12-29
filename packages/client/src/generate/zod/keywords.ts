@@ -9,16 +9,12 @@ export interface KeywordHost {
   variant: 'request' | 'reply' | 'coerced';
   /** Inside a `not` or the `if` of a conditional, where Ajv stops at the first failure. */
   short: boolean;
-  /** The node is validated once per item or key by its parent. */
-  loop: 'lax' | 'strict' | 'none';
-  /** Whether a `contains` can run inside `schema` on the same variable as its parent loop (see `emptyFirst`). */
-  reachesContains(schema: unknown): boolean;
   /** Runs `build`, and tells whether a replay or a node it built was cut (ZOD005): a test that was cut cannot be read. */
   cutIn<T>(build: () => T): { value: T; cut: boolean };
   /** Says (ZOD005) that the keyword at `at` is left unchecked because what it reads accepts more than the server does. */
   leftUnchecked(at: Location): void;
-  /** The schema a check reads: a reference, a hoisted const, or the schema inline inside a getter. */
-  subject(schema: unknown, at: Location, options?: { rooted?: boolean; short?: boolean; loop?: 'lax' | 'strict' | 'none' }): ZodNode;
+  /** The schema a check reads: a reference, a hoisted const, or the schema inline inside a getter. `loop`: Ajv runs it once per key. */
+  subject(schema: unknown, at: Location, options?: { rooted?: boolean; short?: boolean; loop?: boolean }): ZodNode;
   /** A `@spinajs/client/formats` export, imported on use. */
   format(name: string): string;
   /** What Ajv's coercions leave of the value after the `if` of `schema` ran, as a function, and the schemas it reads; absent where none runs. */
@@ -34,12 +30,12 @@ const accepts = (i: number): string => `(v) => ${use(i)}.safeParse(v).success`;
 
 /** `not`, `if`/`then`/`else` and the object keywords. Each passes a value of a type it does not apply to, as in Ajv. */
 export function inputChecks(schema: Json, host: KeywordHost): Check[] {
-  return [...negation(schema, host), ...conditional(schema, host), ...counts(schema, host), ...names(schema, host), ...dependencies(schema, host), ...patterns(schema, host), ...emptyFirstKeys(schema, host)];
+  return [...negation(schema, host), ...conditional(schema, host), ...counts(schema, host), ...names(schema, host), ...dependencies(schema, host), ...patterns(schema, host)];
 }
 
 function negation(schema: Json, host: KeywordHost): Check[] {
   if (!('not' in schema)) return [];
-  const inner = host.cutIn(() => host.subject(schema.not, child(host.at, 'not'), { short: true, loop: host.loop === 'lax' ? 'strict' : host.loop === 'strict' ? 'lax' : undefined }));
+  const inner = host.cutIn(() => host.subject(schema.not, child(host.at, 'not'), { short: true }));
   if (inner.cut) {
     host.leftUnchecked(child(host.at, 'not'));
     return [];
@@ -81,7 +77,7 @@ function counts(schema: Json, host: KeywordHost): Check[] {
 
 function names(schema: Json, host: KeywordHost): Check[] {
   if (!('propertyNames' in schema)) return [];
-  const uses = [host.subject(schema.propertyNames, child(host.at, 'propertyNames'), { rooted: true, loop: 'none' })];
+  const uses = [host.subject(schema.propertyNames, child(host.at, 'propertyNames'), { rooted: true })];
   return [{ kind: 'refine', fn: `${host.format('propertyNames')}(${accepts(0)})`, uses, message: 'property name must be valid' }];
 }
 
@@ -90,7 +86,7 @@ function dependencies(schema: Json, host: KeywordHost): Check[] {
   const uses: ZodNode[] = [];
   const entries = Object.entries(schema.dependencies).map(([key, dependency]) => {
     if (Array.isArray(dependency)) return `${objectKey(key)}: ${JSON.stringify(dependency)}`;
-    uses.push(host.subject(dependency, child(host.at, 'dependencies', key), { loop: 'none' }));
+    uses.push(host.subject(dependency, child(host.at, 'dependencies', key)));
     return `${objectKey(key)}: ${accepts(uses.length - 1)}`;
   });
   if (entries.length === 0) return [];
@@ -120,7 +116,7 @@ function patterns(schema: Json, host: KeywordHost): Check[] {
     return [];
   }
   const sources = Object.keys(schema.patternProperties);
-  const uses = Object.entries(schema.patternProperties).map(([source, value]) => host.subject(value, child(host.at, 'patternProperties', source), { rooted: false, loop: 'lax' }));
+  const uses = Object.entries(schema.patternProperties).map(([source, value]) => host.subject(value, child(host.at, 'patternProperties', source), { rooted: false, loop: true }));
   const list = sources.map((source, i) => `[${pattern(source)}, ${accepts(i)}]`).join(', ');
   const checks: Check[] = [{ kind: 'refine', fn: `${host.format('patternProperties')}([${list}])`, uses, message: 'must match the schema of each matching pattern property' }];
   const additional = schema.additionalProperties;
@@ -128,28 +124,9 @@ function patterns(schema: Json, host: KeywordHost): Check[] {
   if ((additional !== false && !isJson(additional)) || host.variant === 'reply') return checks.map((c) => readAfter(c, after));
   const declared = JSON.stringify(Object.keys(isJson(schema.properties) ? schema.properties : {}));
   const regexes = `[${sources.map(pattern).join(', ')}]`;
-  const extra = additional === false ? [] : [host.subject(additional, child(host.at, 'additionalProperties'), { rooted: false, loop: 'lax' })];
+  const extra = additional === false ? [] : [host.subject(additional, child(host.at, 'additionalProperties'), { rooted: false, loop: true })];
   const fn = `${host.format('additionalProperties')}(${declared}, ${regexes}${extra.length ? `, ${accepts(0)}` : ''})`;
   return [...checks, { kind: 'refine', fn, uses: extra, message: 'must NOT have additional properties', closes: additional === false } as Check].map((c) => readAfter(c, after));
-}
-
-// Ajv gives a `contains` the verdict of the iteration before, so a looped node that reaches one accepts an empty array unless
-// it comes first (the nodes are built to pass it: see `arrayChecks`). The first value of the loop is judged by the same node
-// built the way Ajv sees it on the first iteration. Ajv loops over the keys `additionalProperties` applies to, and over
-// those each pattern matches, in order.
-function emptyFirst(value: unknown, at: Location, host: KeywordHost, pick: string): Check[] {
-  if (!host.reachesContains(value)) return [];
-  const strict = host.subject(value, at, { rooted: false, loop: 'none' });
-  const fn = `((first) => (o) => typeof o !== 'object' || o === null || Array.isArray(o) || ((k) => k === undefined || first(Reflect.get(o, k)))(Object.keys(o).find((k) => ${pick})))(${accepts(0)})`;
-  return [{ kind: 'refine', fn, uses: [strict], message: 'must match the schema of additional properties', onInput: true }];
-}
-
-function emptyFirstKeys(schema: Json, host: KeywordHost): Check[] {
-  const patterns = isJson(schema.patternProperties) ? Object.entries(schema.patternProperties) : [];
-  const checks = patterns.flatMap(([source, value]) => emptyFirst(value, child(host.at, 'patternProperties', source), host, `${pattern(source)}.test(k)`));
-  const declared = JSON.stringify(Object.keys(isJson(schema.properties) ? schema.properties : {}));
-  const additional = emptyFirst(schema.additionalProperties, child(host.at, 'additionalProperties'), host, `!${declared}.includes(k) && ![${patterns.map(([source]) => pattern(source)).join(', ')}].some((r) => r.test(k))`);
-  return [...checks, ...additional];
 }
 
 const SCALAR_TYPES = ['number', 'integer', 'string', 'boolean', 'null'];
@@ -160,28 +137,20 @@ export function arrayChecks(schema: Json, host: KeywordHost): Check[] {
 }
 
 function containsChecks(schema: Json, host: KeywordHost): Check[] {
-  const checks: Check[] = [];
-  const rest = Array.isArray(schema.items) ? schema.additionalItems : schema.items;
-  if (host.reachesContains(rest)) {
-    const from = Array.isArray(schema.items) ? schema.items.length : 0;
-    const strict = host.subject(rest, child(host.at, Array.isArray(schema.items) ? 'additionalItems' : 'items'), { rooted: false, loop: 'none' });
-    checks.push({ kind: 'refine', fn: `((first) => (a) => !Array.isArray(a) || a.length <= ${from} || first(a[${from}]))(${accepts(0)})`, uses: [strict], message: 'must match the schema of each item', onInput: true });
-  }
-  if (!('contains' in schema)) return checks;
+  if (!('contains' in schema)) return [];
   const after = host.afterItems(schema);
   if (after?.cut) {
     host.leftUnchecked(child(host.at, 'contains'));
-    return checks;
+    return [];
   }
-  const uses = [host.subject(schema.contains, child(host.at, 'contains'), { rooted: false, loop: 'none' })];
-  // Ajv lets an empty array pass `contains` when the node validated an item before it as valid: in a not or an if next to
-  // a tuple `items`, and as the item or the value of a key, which keep the verdict of the one before.
+  const uses = [host.subject(schema.contains, child(host.at, 'contains'), { rooted: false })];
+  // Ajv lets an empty array pass `contains` in a not or an if next to a tuple `items`.
   const held = `${host.format('contains')}(${accepts(0)})`;
-  const lax = host.loop === 'lax' || (host.short && Array.isArray(schema.items) && schema.items.length > 0);
+  const lax = host.short && Array.isArray(schema.items) && schema.items.length > 0;
   const fn = lax ? `((held) => (a) => a.length === 0 || held(a))(${held})` : held;
   // Read as sent, the value is not known to be an array.
   const guarded = after ? `((contains) => (a) => !Array.isArray(a) || contains(a))(${fn})` : fn;
-  return [{ ...readAfter({ kind: 'refine', fn: guarded, uses, message: 'must contain at least 1 valid item(s)' }, after), ...(after ? { onInput: true } : {}) }, ...checks];
+  return [{ ...readAfter({ kind: 'refine', fn: guarded, uses, message: 'must contain at least 1 valid item(s)' }, after), ...(after ? { onInput: true } : {}) }];
 }
 
 function uniqueItemPropertiesChecks(schema: Json, host: KeywordHost): Check[] {
