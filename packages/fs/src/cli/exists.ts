@@ -15,12 +15,7 @@ export class FsExistsCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    try {
-      const exists = await _exists(path, fsName)();
-      this.Log.info(`${path} ${exists ? 'exists' : 'does not exist'} ( fs: ${fsName} )`);
-    } catch (err) {
-      this.Log.error({ error: err, path, fsName }, 'Cannot check ${path} on ${fsName}');
-      process.exitCode = 1;
-    }
+    const exists = await _exists(path, fsName)();
+    this.Log.info(`${path} ${exists ? 'exists' : 'does not exist'} ( fs: ${fsName} )`);
   }
 }

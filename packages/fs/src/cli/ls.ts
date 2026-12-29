@@ -15,13 +15,8 @@ export class FsLsCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path?: string): Promise<void> {
-    try {
-      const entries = await _list(path ?? '/', fsName);
-      this.Log.info(`${entries.length} entries in ${path ?? '/'} ( fs: ${fsName} ):`);
-      entries.forEach((e) => this.Log.info(`  ${e}`));
-    } catch (err) {
-      this.Log.error({ error: err, path: path ?? '/', fsName }, 'Cannot list ${path} on ${fsName}');
-      process.exitCode = 1;
-    }
+    const entries = await _list(path ?? '/', fsName);
+    this.Log.info(`${entries.length} entries in ${path ?? '/'} ( fs: ${fsName} ):`);
+    entries.forEach((e) => this.Log.info(`  ${e}`));
   }
 }

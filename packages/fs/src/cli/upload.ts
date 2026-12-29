@@ -12,12 +12,7 @@ export class FsUploadCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, src: string, dst?: string): Promise<void> {
-    try {
-      await _upload(src, dst, fsName);
-      this.Log.success({ src, dst: dst ?? '( basename )', fsName }, 'Uploaded ${src} -> ${dst} ( fs: ${fsName} )');
-    } catch (err) {
-      this.Log.error({ error: err, src, fsName }, 'Cannot upload ${src} to ${fsName}');
-      process.exitCode = 1;
-    }
+    await _upload(src, dst, fsName);
+    this.Log.success({ src, dst: dst ?? '( basename )', fsName }, 'Uploaded ${src} -> ${dst} ( fs: ${fsName} )');
   }
 }

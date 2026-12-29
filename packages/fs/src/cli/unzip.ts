@@ -18,20 +18,15 @@ export class FsUnzipCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, src: string, dst: string | undefined, options: UnzipOptions): Promise<void> {
-    try {
-      const provider = _fs(fsName)();
+    const provider = _fs(fsName)();
 
-      if (!provider) {
-        throw new IOFail(`Filesystem ${fsName} not found`);
-      }
-
-      const dstFs = options.dstFs ? _fs(options.dstFs)() : undefined;
-      const out = await provider.unzip(src, dst, dstFs);
-
-      this.Log.success({ src, out, dstFs: options.dstFs ?? fsName }, 'Extracted ${src} -> ${out} ( fs: ${dstFs} )');
-    } catch (err) {
-      this.Log.error({ error: err, src, fsName }, 'Cannot unzip ${src} on ${fsName}');
-      process.exitCode = 1;
+    if (!provider) {
+      throw new IOFail(`Filesystem ${fsName} not found`);
     }
+
+    const dstFs = options.dstFs ? _fs(options.dstFs)() : undefined;
+    const out = await provider.unzip(src, dst, dstFs);
+
+    this.Log.success({ src, out, dstFs: options.dstFs ?? fsName }, 'Extracted ${src} -> ${out} ( fs: ${dstFs} )');
   }
 }

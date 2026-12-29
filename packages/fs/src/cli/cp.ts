@@ -21,15 +21,10 @@ export class FsCpCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, src: string, dst: string, options: CpOptions): Promise<void> {
-    try {
-      await _copy(src, dst, fsName, options.dstFs);
-      this.Log.success(
-        { src, fsName, dst, dstFs: options.dstFs ?? fsName },
-        'Copied ${src} ( ${fsName} ) -> ${dst} ( ${dstFs} )',
-      );
-    } catch (err) {
-      this.Log.error({ error: err, src }, 'Cannot copy ${src}');
-      process.exitCode = 1;
-    }
+    await _copy(src, dst, fsName, options.dstFs);
+    this.Log.success(
+      { src, fsName, dst, dstFs: options.dstFs ?? fsName },
+      'Copied ${src} ( ${fsName} ) -> ${dst} ( ${dstFs} )',
+    );
   }
 }

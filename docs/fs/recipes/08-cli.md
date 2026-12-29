@@ -53,7 +53,7 @@ spinajs fs-unzip archive-disk backup.zip restored --dst-fs documents
 1. `spinajs` runs every `Bootstrapper` (including `FsBootstrapper`) and loads the configuration.
 2. Each command names `fsService` in its `dependencies`, so the providers exist before the command runs.
 3. It calls the matching provider method or helper: `fs-cp` copies, `fs-zip` zips, and so on.
-4. Results go to the `fs` logger. A failure is logged, not thrown, and sets `process.exitCode` to `1`, so scripts can test the exit code.
+4. Results go to the `fs` logger. A failure is thrown: `spinajs` prints the message to stderr, logs the whole error to the `CLI` logger and exits with code `255`, so scripts can test the exit code.
 
 Because the commands call the providers, path normalisation and every registered [middleware](../07-middlewares.md) apply: `fsReadOnly` refuses writes here too, and `AuthzFsMiddleware` checks access.
 
@@ -70,7 +70,7 @@ See [CLI commands](../11-cli-commands.md) for every command and option.
 
 - **Running from another directory.** The commands are found through `system.dirs.cli`. Set `WORKSPACE_ROOT_PATH` to the application root.
 - **`fs-zip` without `--dst-fs`** writes the archive to `fs-temp` for `fsNative` sources. Configure `fs-temp`, or name the destination.
-- **Expecting an exception on failure.** Commands log the error and return; check the exit code.
+- **Testing for exit code `1`.** A failed command ends with `255`. Test for "not `0`".
 - **Writing through the backend name.** `fs-write archive-disk ...` bypasses a read-only wrapper named `archive`. Use the name the rule is attached to.
 
 ## See also

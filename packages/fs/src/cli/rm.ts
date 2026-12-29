@@ -15,12 +15,7 @@ export class FsRmCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    try {
-      await _rm(path, fsName);
-      this.Log.success({ path, fsName }, 'Removed ${path} from filesystem ${fsName}');
-    } catch (err) {
-      this.Log.error({ error: err, path, fsName }, 'Cannot remove ${path} from ${fsName}');
-      process.exitCode = 1;
-    }
+    await _rm(path, fsName);
+    this.Log.success({ path, fsName }, 'Removed ${path} from filesystem ${fsName}');
   }
 }

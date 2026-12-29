@@ -21,15 +21,10 @@ export class FsMvCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, src: string, dst: string, options: MvOptions): Promise<void> {
-    try {
-      await _move(src, dst, fsName, options.dstFs);
-      this.Log.success(
-        { src, fsName, dst, dstFs: options.dstFs ?? fsName },
-        'Moved ${src} ( ${fsName} ) -> ${dst} ( ${dstFs} )',
-      );
-    } catch (err) {
-      this.Log.error({ error: err, src }, 'Cannot move ${src}');
-      process.exitCode = 1;
-    }
+    await _move(src, dst, fsName, options.dstFs);
+    this.Log.success(
+      { src, fsName, dst, dstFs: options.dstFs ?? fsName },
+      'Moved ${src} ( ${fsName} ) -> ${dst} ( ${dstFs} )',
+    );
   }
 }

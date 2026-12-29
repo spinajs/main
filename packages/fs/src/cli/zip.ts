@@ -23,28 +23,23 @@ export class FsZipCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, paths: string, options: ZipOptions): Promise<void> {
-    try {
-      const provider = _fs(fsName)();
+    const provider = _fs(fsName)();
 
-      if (!provider) {
-        throw new IOFail(`Filesystem ${fsName} not found`);
-      }
-
-      const list = paths
-        .split(',')
-        .map((p) => p.trim())
-        .filter((p) => p.length > 0);
-
-      const dstFs = options.dstFs ? _fs(options.dstFs)() : undefined;
-      const result = await provider.zip(list, dstFs, options.out);
-
-      this.Log.success(
-        { count: list.length, file: result.asFilePath(), fsName: result.fs.Name },
-        'Zipped ${count} path(s) -> ${file} ( fs: ${fsName} )',
-      );
-    } catch (err) {
-      this.Log.error({ error: err, fsName }, 'Cannot zip on ${fsName}');
-      process.exitCode = 1;
+    if (!provider) {
+      throw new IOFail(`Filesystem ${fsName} not found`);
     }
+
+    const list = paths
+      .split(',')
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0);
+
+    const dstFs = options.dstFs ? _fs(options.dstFs)() : undefined;
+    const result = await provider.zip(list, dstFs, options.out);
+
+    this.Log.success(
+      { count: list.length, file: result.asFilePath(), fsName: result.fs.Name },
+      'Zipped ${count} path(s) -> ${file} ( fs: ${fsName} )',
+    );
   }
 }
