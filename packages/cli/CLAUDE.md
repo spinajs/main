@@ -20,7 +20,7 @@ From `packages/cli`, one file:
 
 - **Every file in `src/cli/` is imported on every `spinajs` run**, whatever the command. An optional package
   (`compiler`, `openapi`, `asyncapi`, `client`, `codemods`, `authz-ir`, `authz-verify`) is loaded with `import()` inside
-  `execute()`, and `ERR_MODULE_NOT_FOUND` becomes an "install" message. At the top of the file only `import type`.
+  `execute()`, through `optionalPeer()`, which says "install" when that package itself is missing. At the top of the file only `import type`.
 - **A file in `src/cli/` exports command classes only.** `Cli.Commands` skips an export without
   `@Command`, but an undecorated `CliCommand` base class there logs a warning on every run. Helpers live in `src/`, like
   `verify-module.ts`.
@@ -48,8 +48,7 @@ From `packages/cli`, one file:
   this way; do not hard-code one here.
 - **No static import of `@spinajs/log`:** log depends on fs, and fs on this package. Use `@spinajs/log-common` and
   `resolveCliLog()`. `authz-ir` and `authz-verify` depend on this package as well, so not even their types are imported:
-  see `AuthzIrModule` in `src/cli/AuthzExport.ts`.
+  see `AuthzIrModule` in `src/authz-ir.ts`.
 - **`Build` passes booted configuration to the compiler as data.** The compiler evaluates none. A configuration value
   that analysis needs is read in `src/cli/Build.ts` and becomes an option of `buildAppManifest`.
-- **A new command or option** also goes in [08-command-reference.md](../../docs/cli/08-command-reference.md), and a new
-  command in the table of this package's `README.md`.
+- **A new command or option** also goes in [08-command-reference.md](../../docs/cli/08-command-reference.md).

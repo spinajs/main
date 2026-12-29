@@ -7,6 +7,7 @@ import { backoffDelay, ConnectionState, isRetryableErrorCode } from '../src/resi
 import { OrmDriver } from '../src/driver.js';
 import { ISupportedFeature, ITransactionContext, ITransactionOptions } from '../src/interfaces.js';
 import { Builder } from '../src/builders.js';
+import { WriteOutcomeUnknown } from '../src/exceptions.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -140,6 +141,22 @@ describe('connection resilience', () => {
     await expect(d.run()).to.be.rejectedWith('transport down');
     expect(d.attempts).to.equal(1);
     expect(d.connectCalls).to.equal(0);
+  });
+
+  it('does not retry inside a transaction, where the statement would be applied outside of it', async () => {
+    const d = driver();
+    d.failTimes = 1;
+
+    await expect(d.transaction(() => d.run())).to.be.rejectedWith('transport down');
+    expect(d.attempts).to.equal(1);
+    expect(d.connectCalls).to.equal(0);
+  });
+
+  it('does not retry a write whose answer was lost, although a transport error ended it', () => {
+    const lost = Object.assign(new Error('reset'), { code: 'ECONNRESET' });
+
+    expect(driver().isRetryableError(lost)).to.equal(true);
+    expect(driver().isRetryableError(new WriteOutcomeUnknown({}, 'INSERT', [], lost))).to.equal(false);
   });
 
   it('gives up after MaxRetries and rethrows the last error', async () => {

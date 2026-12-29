@@ -1,4 +1,4 @@
-import { ts } from '@spinajs/compiler-api';
+import { decoratorOrigin, ts } from '@spinajs/compiler-api';
 import { decoratorsOf, type DecoratorInfo } from './decorators.js';
 import { extendsFrameworkClass, isDeclaredIn, isSymbolKeyed } from './schema/framework-members.js';
 import { baseChain } from './symbols.js';
@@ -69,6 +69,13 @@ function isPublicData(property: ts.Symbol, declaration: ts.Declaration): boolean
 const decoratorsOfSymbol = (property: ts.Symbol): DecoratorInfo[] =>
   (property.declarations ?? []).flatMap((declaration) => (ts.canHaveDecorators(declaration) ? decoratorsOf(declaration) : []));
 
+// An own `Hidden` may wrap the framework's: publishing its column would be silent, so the name alone counts too.
+function isHidden(checker: ts.TypeChecker, decorator: DecoratorInfo): boolean {
+  if (decorator.name === 'Hidden') return true;
+  const origin = decoratorOrigin(decorator, { checker });
+  return origin?.name === 'Hidden' && origin.package === ORM;
+}
+
 function classify(checker: ts.TypeChecker, type: ts.Type, decorators: DecoratorInfo[]): ModelMember['kind'] {
   if (decorators.some((d) => RELATION_DECORATORS.has(d.name)) || isRelationType(checker, checker.getNonNullableType(type))) return 'relation';
   return decorators.some((d) => COMPUTED_DECORATORS.has(d.name)) ? 'computed' : 'column';
@@ -94,7 +101,7 @@ export function modelMembers(checker: ts.TypeChecker, model: ts.Type): ModelMemb
       type,
       kind: classify(checker, type, decorators),
       decorators,
-      hidden: decorators.some((d) => d.name === 'Hidden'),
+      hidden: decorators.some((d) => isHidden(checker, d)),
       optional: !!(property.flags & ts.SymbolFlags.Optional),
     });
   }
