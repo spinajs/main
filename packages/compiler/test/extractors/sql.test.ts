@@ -39,6 +39,12 @@ describe('extractSqlQueries', () => {
     ]);
   });
 
+  it('records a template written through a namespace import, but not an own function named sql', () => {
+    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const queries = extractSqlQueries(createContext(unit, 'unit', 'test/fixtures/unit'), unit.sourceFiles.find((f) => f.fileName.endsWith('sql-namespace.ts'))!);
+    expect(queries.map((q) => q.text)).to.deep.equal(['SELECT Id FROM users']);
+  });
+
   it('analyzePackage puts them in the fragment; a package without templates has no section', async () => {
     const withSql = await analyzePackage({ tsconfig: 'test/fixtures/pkg-sql/tsconfig.json', packageRoot: 'test/fixtures/pkg-sql' });
     expect(withSql.sqlQueries).to.have.length(7);

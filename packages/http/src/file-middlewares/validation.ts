@@ -4,6 +4,9 @@ import { Log, Logger } from "@spinajs/log-common";
 import { FileInfoService } from "@spinajs/fs";
 import { ValidationFailed } from "@spinajs/validation";
 
+function refuse(instancePath: string, schemaPath: string, keyword: string, params: Record<string, unknown>, message: string): never {
+    throw new ValidationFailed('validation error', [{ instancePath, schemaPath, keyword, params, message }]);
+}
 
 /**
  * Middleware that validates file before upload eg. check file type, withth, height, size, etc.
@@ -64,23 +67,11 @@ export class FileValidationMiddleware extends FileUploadMiddleware {
         const { min, max } = this.Rules.size;
 
         if (min !== undefined && file.Size < min) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file/size',
-                schemaPath: '#/properties/file/size',
-                keyword: 'size',
-                params: { min, actual: file.Size },
-                message: `File size must be at least ${min} bytes. Got: ${file.Size} bytes`
-            }]);
+            refuse('/file/size', '#/properties/file/size', 'size', { min, actual: file.Size }, `File size must be at least ${min} bytes. Got: ${file.Size} bytes`);
         }
 
         if (max !== undefined && file.Size > max) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file/size',
-                schemaPath: '#/properties/file/size',
-                keyword: 'size',
-                params: { max, actual: file.Size },
-                message: `File size must be at most ${max} bytes. Got: ${file.Size} bytes`
-            }]);
+            refuse('/file/size', '#/properties/file/size', 'size', { max, actual: file.Size }, `File size must be at most ${max} bytes. Got: ${file.Size} bytes`);
         }
     }
 
@@ -92,13 +83,7 @@ export class FileValidationMiddleware extends FileUploadMiddleware {
  
 
         if (!file.Info || !file.Info!.MimeType) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file/type',
-                schemaPath: '#/properties/file/type',
-                keyword: 'type',
-                params: {},
-                message: 'Unable to determine file type'
-            }]);
+            refuse('/file/type', '#/properties/file/type', 'type', {}, 'Unable to determine file type');
         }
 
         const isValid = this.Rules.types.some(allowedType => {
@@ -115,16 +100,7 @@ export class FileValidationMiddleware extends FileUploadMiddleware {
         });
 
         if (!isValid) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file/type',
-                schemaPath: '#/properties/file/type',
-                keyword: 'type',
-                params: {
-                    allowedTypes: this.Rules.types,
-                    actual: file.Info!.MimeType
-                },
-                message: `File type must be one of: ${this.Rules.types.join(', ')}. Got: ${file.Info!.MimeType}`
-            }]);
+            refuse('/file/type', '#/properties/file/type', 'type', { allowedTypes: this.Rules.types, actual: file.Info!.MimeType }, `File type must be one of: ${this.Rules.types.join(', ')}. Got: ${file.Info!.MimeType}`);
         }
 
     }
@@ -132,17 +108,11 @@ export class FileValidationMiddleware extends FileUploadMiddleware {
     protected validateProportions(file: IUploadedFile<any>) {
 
         if (!this.Rules.proportions || this.Rules.proportions.length === 0) {
-            return file;
+            return;
         }
 
         if (!file.Info! || !file.Info!.Width || !file.Info!.Height) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file',
-                schemaPath: '#/properties/file/proportions',
-                keyword: 'proportions',
-                params: {},
-                message: 'Unable to read image dimensions from file metadata'
-            }]);
+            refuse('/file', '#/properties/file/proportions', 'proportions', {}, 'Unable to read image dimensions from file metadata');
         }
 
         const actualRatio = file.Info!.Width! / file.Info!.Height!;
@@ -155,13 +125,7 @@ export class FileValidationMiddleware extends FileUploadMiddleware {
 
             const [expectedWidth, expectedHeight] = prop.split(':').map(Number);
             if (!expectedWidth || !expectedHeight) {
-                throw new ValidationFailed('validation error', [{
-                    instancePath: '/file/proportions',
-                    schemaPath: '#/properties/file/proportions',
-                    keyword: 'proportions',
-                    params: { proportions: prop },
-                    message: `Invalid proportion format: ${prop}`
-                }]);
+                refuse('/file/proportions', '#/properties/file/proportions', 'proportions', { proportions: prop }, `Invalid proportion format: ${prop}`);
             }
 
             const expectedRatio = expectedWidth / expectedHeight;
@@ -169,17 +133,7 @@ export class FileValidationMiddleware extends FileUploadMiddleware {
         });
 
         if (!matches) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file/proportions',
-                schemaPath: '#/properties/file/proportions',
-                keyword: 'proportions',
-                params: {
-                    expected: this.Rules.proportions,
-                    actual: `${file.Info!.Width}x${file.Info!.Height}`,
-                    ratio: actualRatio.toFixed(2)
-                },
-                message: `Image proportions must be one of ${this.Rules.proportions}. Got: ${file.Info!.Width}x${file.Info!.Height} (${actualRatio.toFixed(2)})`
-            }]);
+            refuse('/file/proportions', '#/properties/file/proportions', 'proportions', { expected: this.Rules.proportions, actual: `${file.Info!.Width}x${file.Info!.Height}`, ratio: actualRatio.toFixed(2) }, `Image proportions must be one of ${this.Rules.proportions}. Got: ${file.Info!.Width}x${file.Info!.Height} (${actualRatio.toFixed(2)})`);
         }
     }
 
@@ -190,54 +144,22 @@ export class FileValidationMiddleware extends FileUploadMiddleware {
         }
 
         if (!file.Info || !file.Info!.Width || !file.Info!.Height) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file',
-                schemaPath: '#/properties/file/resolution',
-                keyword: 'resolution',
-                params: {},
-                message: 'Unable to read image dimensions from file metadata'
-            }]);
+            refuse('/file', '#/properties/file/resolution', 'resolution', {}, 'Unable to read image dimensions from file metadata');
         }
 
+        const { Width, Height } = file.Info;
+        const { minWidth, minHeight, maxHeight, maxWidth } = this.Rules.resolution;
+        const limits = [
+            { side: 'width', limit: minWidth, actual: Width, word: 'greater' },
+            { side: 'height', limit: minHeight, actual: Height, word: 'greater' },
+            { side: 'height', limit: maxHeight, actual: Height, word: 'lower' },
+            { side: 'width', limit: maxWidth, actual: Width, word: 'lower' },
+        ];
 
-        if (file.Info!.Width < this.Rules.resolution?.minWidth!) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file/width',
-                schemaPath: '#/properties/file/resolution/width',
-                keyword: 'resolution',
-                params: { expected: this.Rules.resolution?.minWidth, actual: file.Info!.Width },
-                message: `Image width must be greater than ${this.Rules.resolution?.minWidth}px. Got: ${file.Info!.Width}px`
-            }]);
-        }
-
-        if (file.Info!.Height < this.Rules.resolution?.minHeight!) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file/height',
-                schemaPath: '#/properties/file/resolution/height',
-                keyword: 'resolution',
-                params: { expected: this.Rules.resolution?.minHeight, actual: file.Info!.Height },
-                message: `Image height must be greater than ${this.Rules.resolution?.minHeight}px. Got: ${file.Info!.Height}px`
-            }]);
-        }
-
-        if (file.Info!.Height > this.Rules.resolution?.maxHeight!) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file/height',
-                schemaPath: '#/properties/file/resolution/height',
-                keyword: 'resolution',
-                params: { expected: this.Rules.resolution?.maxHeight, actual: file.Info!.Height },
-                message: `Image height must be lower than ${this.Rules.resolution?.maxHeight}px. Got: ${file.Info!.Height}px`
-            }]);
-        }
-
-        if (file.Info!.Width > this.Rules.resolution?.maxWidth!) {
-            throw new ValidationFailed('validation error', [{
-                instancePath: '/file/width',
-                schemaPath: '#/properties/file/resolution/width',
-                keyword: 'resolution',
-                params: { expected: this.Rules.resolution?.maxWidth, actual: file.Info!.Width },
-                message: `Image width must be lower than ${this.Rules.resolution?.maxWidth}px. Got: ${file.Info!.Width}px`
-            }]);
+        for (const { side, limit, actual, word } of limits) {
+            if (limit !== undefined && (word === 'greater' ? actual < limit : actual > limit)) {
+                refuse(`/file/${side}`, `#/properties/file/resolution/${side}`, 'resolution', { expected: limit, actual }, `Image ${side} must be ${word} than ${limit}px. Got: ${actual}px`);
+            }
         }
     }
 }

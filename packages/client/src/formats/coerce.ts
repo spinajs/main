@@ -40,8 +40,7 @@ export function ajvCoerce(value: unknown, types: readonly JsonType[]): unknown {
  * The variable Ajv's compiled code reads the data from once the type check has run, and whether it assigned that to the
  * parent. A one-item array is unwrapped into the variable before anything is tried, and stays unwrapped when no
  * coercion follows: the next keyword of the node reads the item.
- * A coercion to a non-finite number is returned as Ajv makes it: the server refuses it afterwards, and the replay has to
- * see it to refuse it too.
+ * A coercion to a non-finite number is returned as Ajv makes it, for `ajvFinite`: the server refuses it afterwards.
  */
 export function ajvCoerceInPlace(value: unknown, types: readonly JsonType[]): { local: unknown; set: boolean } {
   const coerceTo = types.filter((type): type is Exclude<JsonType, 'object'> => type !== 'object');
@@ -64,18 +63,20 @@ export function ajvCoerceInPlace(value: unknown, types: readonly JsonType[]): { 
   return { local: data, set: false };
 }
 
-/** The value Ajv's variable holds after the type check of `types`, for types fixed in advance. */
-export function coerceLocal(types: readonly JsonType[]): (value: unknown) => unknown {
-  return (value) => ajvCoerceInPlace(value, types).local;
+/** What Ajv leaves of a value, and with `item` of the items of a list, for the next schema that reads the same variable. */
+export function coerceLocal(types: readonly JsonType[], item?: (value: unknown) => unknown): (value: unknown) => unknown {
+  return (value) => eachItem(ajvCoerceInPlace(value, types).local, item);
 }
 
-/** `ajvCoerceInPlace` for types fixed in advance: what a replay plan holds. */
-export function coerceIn(types: readonly JsonType[]): CoerceIn {
-  return Object.assign((value: unknown) => ajvCoerceInPlace(value, types), { numeric: types.includes('number') || types.includes('integer') });
+/** `coerceLocal` for what stays in an item or a property: its variable also keeps an item it only unwrapped. */
+export function coerceSlot(types: readonly JsonType[], item?: (value: unknown) => unknown): (value: unknown) => unknown {
+  return (value) => {
+    const result = ajvCoerceInPlace(value, types);
+    return eachItem(result.set ? result.local : value, item);
+  };
 }
 
-/** What `coerceIn` makes; `numeric` when the node's `type` holds a number, whose finite check fails on an infinity. */
-export type CoerceIn = ((value: unknown) => { local: unknown; set: boolean }) & { numeric?: boolean };
+const eachItem = (value: unknown, item?: (value: unknown) => unknown): unknown => (item && Array.isArray(value) ? value.map((i) => item(i)) : value);
 
 export const coerceString = (value: unknown): unknown => ajvCoerce(value, ['string']);
 export const coerceNumber = (value: unknown): unknown => ajvCoerce(value, ['number']);

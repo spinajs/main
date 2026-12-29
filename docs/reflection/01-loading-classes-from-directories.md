@@ -8,8 +8,8 @@
 2. **First read.** The getter starts the scan and caches the returned `Promise`. Every later read returns the same `Promise`, unless the scan failed: then the next read scans again.
 3. **Manifest.** When the app boots from a manifest and `configPath` has a section in it, the classes come from there and steps 4 to 8 do not run; see [Listing from a manifest](07-listing-from-a-manifest.md).
 4. **Directories.** The scan reads `DI.get(Configuration)` and `config.get(configPath)`. When `Configuration` was never resolved, it rejects with `ReflectionException`. A missing or empty value ends the scan with `[]`. A single string becomes a one-item array. Duplicates are dropped.
-5. **Missing directories.** Each directory is checked with `fs.existsSync()`. A missing one is logged (`Directory ${directory} not exists`) and skipped: at `debug` when its path has a `node_modules` segment, else at `warn`. A package's config lists each place its build may be installed (the app's `node_modules` and the one above it), so one of them is missing on most runs; a directory outside `node_modules` is one the application configured. The test is on the path only: when the application itself runs from inside a `node_modules` folder (deployed as a package, a pnpm store path, a checkout linked through `node_modules`), or lists a directory inside a dependency, its own missing directories are logged at `debug` too.
-6. **Files.** `glob.sync(path.join(dir, filter))` lists the files, backslashes turned into `/`. Each file is logged at `trace` (`Loading file ${file}`).
+5. **Missing directories.** Each directory is checked with `fs.existsSync()`. A path that is a file is skipped without a message. A missing one is logged (`Directory ${directory} not exists`) and skipped: at `debug` when its path has a `node_modules` segment, else at `warn`. A package's config lists each place its build may be installed (the app's `node_modules` and the one above it), so one of them is missing on most runs; a directory outside `node_modules` is one the application configured. The test is on the path only: when the application itself runs from inside a `node_modules` folder (deployed as a package, a pnpm store path, a checkout linked through `node_modules`), or lists a directory inside a dependency, its own missing directories are logged at `debug` too.
+6. **Files.** `glob.sync(filter, { cwd: dir, absolute: true })` lists the files. Only the filter is a pattern: a directory such as `app[x]` is taken as it is named. Backslashes in the filter are turned into `/`. Each file is logged at `trace` (`Loading file ${file}`).
 7. **Import.** `DI.__spinajs_require__(file)` imports each file; see [module loading](../di/13-module-loading.md). A file that fails to import (a syntax error, a missing dependency, a module body that throws) rejects the whole scan with a `ReflectionException` that names the file. A file with no exports is logged at `warn` (`File ${file} does not contain any exported type !`) and skipped.
 8. **One entry per exported class.** For every key of the module's exports the scan takes that key, or the name the `typeMatcher` returns for it, and builds a `ClassInfo` when the value is a class or a plain `function`. Constants, arrow functions and a class already listed under another name are skipped; see [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md).
 9. **Resolve.** `@ListFromFiles` stops here with `instance: undefined`. `@ResolveFromFiles` calls `DI.resolve(type)`, and awaits it when the class extends `AsyncService`.
@@ -24,7 +24,7 @@ sequenceDiagram
   participant DI as DI container
   App->>Prop: read (first time)
   Prop->>Cfg: DI.get(Configuration).get(configPath)
-  Prop->>FS: existsSync(dir), glob.sync(dir + filter)
+  Prop->>FS: existsSync(dir), glob.sync(filter) in dir
   loop every file
     Prop->>DI: __spinajs_require__(file)
     alt ResolveFromFiles
@@ -45,7 +45,7 @@ sequenceDiagram
 
 | Field | Value |
 | --- | --- |
-| `file` | The path `glob` returned, with `/` separators |
+| `file` | The absolute path of the file, with `/` separators |
 | `name` | The export name used: the export key, or the `typeMatcher` result |
 | `type` | The exported class under `name`. A constant, an arrow function, or a matcher result naming a missing export yields no entry |
 | `instance` | `@ResolveFromFiles`: the resolved instance. `@ListFromFiles`: `undefined` |

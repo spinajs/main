@@ -19,6 +19,11 @@ describe('usage store', () => {
     expect(await new UsageStore(join(tmp, 'none')).read()).to.deep.equal({});
   });
 
+  it('reads a path below a regular file as empty, since no usage.json can be there', async () => {
+    await writeFile(join(tmp, 'blocker'), 'a file, not a directory');
+    expect(await new UsageStore(join(tmp, 'blocker', 'state')).read()).to.deep.equal({});
+  });
+
   it('writes and reads back, creating the directory', async () => {
     const store = new UsageStore(join(tmp, 'a', 'b'));
     const state = { machineId: 'm-1', noticeShown: true, lastSent: { p: '2026-12-03T10:00:00.000Z' } };

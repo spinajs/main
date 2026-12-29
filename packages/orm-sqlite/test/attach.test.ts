@@ -54,6 +54,19 @@ describe('ModelBase.attach', function () {
     expect(item.changeSet()).to.deep.equal([{ Column: 'order_id', OldValue: 5, NewValue: 7 }]);
   });
 
+  it('gives a new key to the hasMany members and leaves the belongsTo relation alone', () => {
+    const order = new UowOrder({ Total: 1 });
+    const item = new UowOrderItem({ Sku: 'A', Qty: 1, order_id: 5 });
+    order.attach(item);
+
+    order.PrimaryKeyValue = 7;
+    expect(item.order_id).to.equal(7);
+
+    item.PrimaryKeyValue = 9;
+    expect(item.order_id).to.equal(7);
+    expect(item.Order).to.not.have.property('order_id');
+  });
+
   it('matches relations by constructor identity, not class name', () => {
     const order = new UowOrder({ Total: 1 });
 

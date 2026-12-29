@@ -1,10 +1,9 @@
 import { Container, NewInstance } from '@spinajs/di';
-import { QueryMethod } from '../../enums.js';
 import { QueryContext, CreateDatabaseCompiler, DropDatabaseCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
-import { QueryBuilder } from '../base.js';
+import { DropStatement, SchemaStatement } from './statement.js';
 
 /**
  * Creates a whole database ( schema in some engines ), eg.
@@ -15,11 +14,7 @@ import { QueryBuilder } from '../base.js';
  * and its driver rejects the statement instead of emitting SQL it cannot run.
  */
 @NewInstance()
-export class CreateDatabaseQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class CreateDatabaseQueryBuilder extends SchemaStatement {
   /**
    * Name of the database to create. Kept apart from `Database` of the base builder,
    * which qualifies a table with the database it lives in - here the database IS the subject.
@@ -77,30 +72,15 @@ export class CreateDatabaseQueryBuilder extends QueryBuilder {
 }
 
 @NewInstance()
-export class DropDatabaseQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class DropDatabaseQueryBuilder extends DropStatement {
   public Name: string;
-
-  public Exists: boolean;
 
   constructor(container: Container, driver: OrmDriver, name: string) {
     super(container, driver, undefined);
 
     this.Name = name;
-    this.Exists = false;
 
     this.QueryContext = QueryContext.Schema;
-  }
-
-  /**
-   * Adds IF EXISTS clause, so dropping a missing database is not an error.
-   */
-  public ifExists() {
-    this.Exists = true;
-    return this;
   }
 
   protected schemaTouches(): SchemaTouch {

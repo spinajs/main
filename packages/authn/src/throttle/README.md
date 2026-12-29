@@ -2,8 +2,9 @@
 
 Backoff for failed authentication, behind the `AuthnThrottle` contract. It never locks an account (H31): a key
 only waits longer. The mechanics (`Throttle`, `ThrottleStore`, `KeyedBackoff`, writing a store) are in
-`@spinajs/util`: `packages/util/documentation/resilience.md`. This package supplies the authn parts: key kinds,
-the flow rules, configuration and DI.
+`@spinajs/util`: `docs/util/09-keyed-backoff.md`, `docs/util/10-throttle.md` and
+`docs/util/11-custom-throttle-stores.md`. This package supplies the authn parts: key kinds, the flow rules,
+configuration and DI.
 
 - `MemoryAuthnThrottle` (this package) serves one process, on `MemoryThrottleStore`.
 - `DbAuthnThrottle` (`@spinajs/authn-orm`) serves several, on `DbThrottleStore`.

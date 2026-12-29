@@ -3,7 +3,7 @@ import type { ColumnFamily, ColumnSqlSpec, ModelIndex, ModelRelation } from '@sp
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import type { ModelMember } from '../model-members.js';
-import { omitUndefined } from '@spinajs/util';
+import { isPlainObject, omitUndefined } from '@spinajs/util';
 
 const DECORATOR_FAMILIES = new Map<string, ColumnFamily>([
   ['Json', 'json'],
@@ -44,9 +44,8 @@ function stringValue(expr: ts.Expression | undefined, ctx: ExtractorContext): st
 
 function explicitSpec(decorator: DecoratorInfo, ctx: ExtractorContext): Partial<ColumnSqlSpec> {
   const value = decorator.args[0] ? literalValue(decorator.args[0], ctx) : undefined;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const raw = value as Record<string, unknown>;
-  return Object.fromEntries(SPEC_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, raw[k]]));
+  if (!isPlainObject(value)) return {};
+  return Object.fromEntries(SPEC_KEYS.filter((k) => value[k] !== undefined).map((k) => [k, value[k]]));
 }
 
 function keyGeneration(member: ModelMember, ctx: ExtractorContext): string | undefined {

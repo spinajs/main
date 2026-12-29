@@ -137,7 +137,7 @@ Details: [Models](../02-models.md), [Model API](../03-model-api.md), [Query buil
 ## Pitfalls
 
 - Model statics throw `OrmException` (`<Model>.<method>(): the Orm has not installed the model methods of <Model>; ...`) until `DI.resolve(Orm)` has finished. Resolve the `Orm` in your bootstrap and `await` it first.
-- `@CreatedAt()`, `@UpdatedAt()` and `@SoftDelete()` need the property typed as Luxon's `DateTime`. `DateTime | null` reflects as `Object` and throws when the class loads.
+- `@CreatedAt()`, `@UpdatedAt()` and `@SoftDelete()` need the property typed as Luxon's `DateTime`. `DateTime | null` reflects as `Object` and throws when the class loads, except with `@SoftDelete({ nullable: true })`.
 - Without `@Primary()` the model has no key, even when the table has one: `get()`, `getOrFail()` and `destroy(id)` throw.
 - `@Ignore()` does not hide a value from responses. Use `@Hidden()` for that.
 - With the default `db.StrictTableCheck: true`, a model whose table does not exist fails the boot. Apply the migration first.

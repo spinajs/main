@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractCommands } from '../../src/extractors/commands.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('extractCommands', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+  const loaded = fixtureProgram('pkg-basic');
   const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('command.ts'))!;
 
@@ -28,5 +28,14 @@ describe('extractCommands', () => {
         source: { file: 'src/command.ts', line: 8, col: 1, package: 'pkg-basic' },
       },
     ]);
+  });
+
+  it('notes an option or argument it cannot read once', () => {
+    const unit = fixtureProgram('unit');
+    const unitCtx = createContext(unit, 'unit', 'test/fixtures/unit');
+    const [command] = extractCommands(unitCtx, unit.sourceFiles.find((f) => f.fileName.endsWith('command-options.ts'))!);
+    expect(command.options).to.deep.equal([{ flags: '' }]);
+    expect(command.arguments).to.deep.equal([{ name: '' }, { name: 'folder', description: 'Where to look' }]);
+    expect(unitCtx.diagnostics.map((d) => [d.code, d.source?.line])).to.deep.equal([['CMP001', 6], ['CMP001', 7]]);
   });
 });
