@@ -48,7 +48,7 @@ The same commands are plain DI classes, so a deploy script can run them without 
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { MigrateStatusCommand, MigrateUpCommand } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** Applies pending migrations, then fails the deploy step if anything is still not applied. */
 async function migrateAndCheck(): Promise<void> {
@@ -61,6 +61,7 @@ async function migrateAndCheck(): Promise<void> {
 
   await (await DI.resolve(MigrateStatusCommand)).execute();
 
+  await Log.flushAll();
   process.exit(process.exitCode ?? 0);
 }
 

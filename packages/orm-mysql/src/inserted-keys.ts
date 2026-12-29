@@ -1,4 +1,4 @@
-import { extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
+import { extractModelDescriptor, generatedKeyColumn } from '@spinajs/orm';
 import type { DbServerResponse, InsertQueryBuilder } from '@spinajs/orm';
 import { isObjectLike } from '@spinajs/util';
 
@@ -37,9 +37,7 @@ function autoIncrementStepOf(response: unknown): number | undefined {
 
 function identityColumn(insert: InsertQueryBuilder): string | undefined {
   const descriptor = insert.Model === undefined ? null : extractModelDescriptor(insert.Model);
-  const pk = descriptor ? pkColumns(descriptor) : [];
-  if (!descriptor || pk.length !== 1 || pkGeneration(descriptor, pk[0]) !== 'auto') return undefined;
-  return descriptor.Columns.find((c) => c.Name === pk[0])?.AutoIncrement === true ? pk[0] : undefined;
+  return descriptor ? generatedKeyColumn(descriptor)?.Name : undefined;
 }
 
 // Measured on MySQL 8.4: INSERT and INSERT IGNORE count 1 for the inserted row and 0 for a skipped one; REPLACE 1 plus

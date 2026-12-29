@@ -51,7 +51,7 @@ Write your own `FormFileUploader` when you need the job id in the response, extr
 
 ```ts sample
 import { DI, Injectable, NewInstance } from '@spinajs/di';
-import { getFs } from '@spinajs/fs';
+import { fsService, getFs } from '@spinajs/fs';
 import { BaseController, BasePath, File, FormFileUploader, IUploadedFile, Ok, Post } from '@spinajs/http';
 import { Job, JobProgressCallback, QueueJob, QueueService } from '@spinajs/queue';
 
@@ -114,6 +114,7 @@ export class MediaController extends BaseController {
 
 // in the worker process
 export async function startMediaWorker() {
+  await DI.resolve(fsService);
   const queue = await DI.resolve(QueueService);
   await queue.consume(MediaImportJob);
 }

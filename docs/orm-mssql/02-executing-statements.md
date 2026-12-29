@@ -46,7 +46,7 @@ The `mssql` error is `inner` on every mapped error. `UniqueViolation` extends `R
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Statement transport | `MsSqlOrmDriver.executeOnDb(stmt, params, context)` (public) | a new `mssql` request per statement, from the pool or from the transaction | | Override in a driver subclass. Call `super.executeOnDb()` to keep the behaviour, or re-implement it with `toNamedParameters()` and `IMsSqlTransactionContext`. |
-| Retry policy | `isRetryableError(err)` (public engine hook of the driver) | `isRetryableErrorCode()`: network codes such as `ECONNRESET`; none of the `mssql` codes | | Override to add `ESOCKET` / `ECONNCLOSED`, and wrap `executeOnDb()` in `this.Lifecycle.withReconnect(...)`. |
+| Retry policy | `isTransportError(err)` (protected engine hook of the driver) | `isRetryableErrorCode()`: network codes such as `ECONNRESET`; none of the `mssql` codes | | Override to add `ESOCKET` / `ECONNCLOSED`, and wrap `executeOnDb()` in `this.Lifecycle.withReconnect(...)`. |
 | Placeholder rewriting | `toNamedParameters(stmt, count)`, exported function | | | Call it from your own `executeOnDb()`. |
 | Error mapping | `mapMsSqlError(err, driver, query, bindings)`, exported function | | | Call it from your own `executeOnDb()` to throw the same error classes. |
 
@@ -172,11 +172,10 @@ export async function revenueByMonth(year: number): Promise<Array<{ Month: numbe
 
 Retry reads only. The answer of a write can be lost after the server ran it, and a second run writes twice. Never retry inside a transaction: the retried statement would run outside it.
 
-The stock `connect()` opens a new pool without closing the previous one, so this subclass closes it once the new pool is open.
-
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { OrmDriver, QueryContext } from '@spinajs/orm';
+import { someCause } from '@spinajs/exceptions';
+import { QueryContext } from '@spinajs/orm';
 import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
 
 const LOST_CONNECTION = new Set(['ESOCKET', 'ECONNCLOSED', 'ENOTOPEN']);
@@ -184,25 +183,14 @@ const LOST_CONNECTION = new Set(['ESOCKET', 'ECONNCLOSED', 'ENOTOPEN']);
 @Injectable('orm-driver-mssql-resilient')
 @NewInstance()
 export class ResilientMsSqlDriver extends MsSqlOrmDriver {
-  public async connect(): Promise<OrmDriver> {
-    const previous = this._connectionPool;
-    await super.connect();
-    // not awaited: it waits for the statements still running on the old pool
-    void previous?.close().catch(() => undefined);
-
-    return this;
-  }
-
   public async executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
     const run = () => super.executeOnDb(stmt, params, context);
 
     return context === QueryContext.Select && !this.Transactions.Ambient ? this.Lifecycle.withReconnect(run) : run();
   }
 
-  public isRetryableError(err: unknown): boolean {
-    const code = (err as { inner?: { code?: string } })?.inner?.code;
-
-    return (code !== undefined && LOST_CONNECTION.has(code)) || super.isRetryableError(err);
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => LOST_CONNECTION.has(String(e.code)));
   }
 }
 ```

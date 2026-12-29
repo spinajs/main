@@ -67,6 +67,14 @@ describe('Swagger strict path parameter resolution', function () {
     };
   }
 
+  it('documents the path the router answers at, without a trailing slash', () => {
+    const documented = (basePath: string, path: string | undefined) => Object.keys(buildRoute({ basePath, path, method: 'index', params: [] })().paths);
+
+    expect(documented('/', '/')).to.deep.equal(['/']);
+    expect(documented('invoices', 'list/')).to.deep.equal(['/invoices/list']);
+    expect(documented('invoices', undefined)).to.deep.equal(['/invoices/index']);
+  });
+
   const pathParams = (spec: any, path: string) => (spec.paths[path].get.parameters ?? []).filter((x: any) => x.in === 'path');
 
   describe('illegal shapes', () => {
