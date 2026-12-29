@@ -67,4 +67,4 @@ await _concurrent((id: number) => api.load(id), 4)(ids);
 
 - [Process many items without overloading a dependency](recipes/03-bounded-concurrency.md)
 - [Resilience pipeline](07-resilience-pipeline.md): retry, timeout, circuit breaker and fallback for one operation.
-- [Process helpers](06-process-helpers.md): `sleep`, `withTimeout`, `nextTick`.
+- [Process helpers](06-process-helpers.md): `sleep`, `withTimeout`.

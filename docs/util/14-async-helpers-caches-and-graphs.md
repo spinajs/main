@@ -84,10 +84,7 @@ A map holding at most `max` entries (an integer `>= 1`). A new key set when full
 
 ## Graphs
 
-Both functions take a function that lists a node's out-edges and an optional `targetOf(edge)`; without it, edges are the nodes they lead to.
-
-- `findCycle(nodes, edgesOf, targetOf?)` returns the first cycle a depth-first search from each of `nodes` meets, as a `GraphCycle` `{ nodes, edges }`: `nodes` ends where it starts and `edges[i]` leads from `nodes[i]` to `nodes[i + 1]`. It answers `undefined` for an acyclic graph. The search is iterative, so a deep graph cannot overflow the stack.
-- `reachable(start, edgesOf, targetOf?)` returns `start` and every node reachable from it, in breadth-first order.
+`findCycle(nodes, edgesOf, targetOf?)` takes a function that lists a node's out-edges and an optional `targetOf(edge)`; without it, edges are the nodes they lead to. It returns the first cycle a depth-first search from each of `nodes` meets, as a `GraphCycle` `{ nodes, edges }`: `nodes` ends where it starts and `edges[i]` leads from `nodes[i]` to `nodes[i + 1]`. It answers `undefined` for an acyclic graph. The search is iterative, so a deep graph cannot overflow the stack.
 
 ```ts
 const cycle = findCycle(roles.keys(), (r) => edges.get(r)!, (e) => e.to);
