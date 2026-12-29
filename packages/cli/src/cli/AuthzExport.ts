@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { CliCommand, Command, Option } from '../index.js';
-import { optionalPeer } from '../optional-peer.js';
+import { loadIr } from '../authz-ir.js';
 import { writeOutput } from '../write-output.js';
 
 interface AuthzExportOptions {
@@ -27,22 +27,4 @@ export class AuthzExport extends CliCommand {
     if (options.out === undefined) return this.write(dsl);
     console.log(`OpenFGA model written to ${await writeOutput(options.out, dsl)}`);
   }
-}
-
-/** The part of `@spinajs/authz-ir` the commands call; typed here because authz-ir depends on cli through authz, so cli cannot reference it. */
-export interface AuthzIrModule {
-  writeOpenFga(ir: unknown, options: { strict: boolean }): { dsl: string; warnings: string[] };
-  readOpenFga(dsl: string): unknown;
-  irToRebacConfig(ir: unknown): { namespaces: unknown; permissions: unknown; caveats: Record<string, unknown>; problems: string[] };
-  canonicalize(ir: unknown): string;
-  policyHash(ir: unknown): string;
-  validateIR(ir: unknown): Array<{ code: string }>;
-  parsePolicyIR(text: string): unknown;
-}
-
-const AUTHZ_IR = '@spinajs/authz-ir';
-
-/** Loaded lazily: `@spinajs/authz-ir` is an optional peer, command discovery must not need it. */
-export function loadIr(): Promise<AuthzIrModule> {
-  return optionalPeer(AUTHZ_IR, 'to use the authz commands', () => import(AUTHZ_IR) as Promise<AuthzIrModule>);
 }

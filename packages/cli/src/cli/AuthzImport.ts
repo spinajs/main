@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { CliCommand, Command, Option } from '../index.js';
+import { loadIr } from '../authz-ir.js';
 import { writeOutput } from '../write-output.js';
-import { loadIr } from './AuthzExport.js';
 
 interface AuthzImportOptions {
   format: 'openfga';
