@@ -16,7 +16,7 @@ Every PostgreSQL compiler this package ships is exported, so you can subclass th
 | --- | --- | --- | --- | --- |
 | Column DDL | `ColumnQueryCompiler`, `@NewInstance()`, resolved with `[columnBuilder]` | `PostgresColumnQueryCompiler` | `SqlColumnQueryCompiler` | Override `typeExpression()`, `_defaultCompiler()` or `compile()`. Must stay a `PostgresColumnQueryCompiler` subclass: `modify()` calls `typeExpression()` and `defaultExpression()` on it. |
 | Alter column | `AlterColumnQueryCompiler`, `@NewInstance()`, `@Inject(Container)`, resolved with `[columnBuilder]` | `PostgresAlterColumnQueryCompiler` | `SqlAlterColumnQueryCompiler` | Override `_add(definition)`, `_modify(definition)`, `_rename()`, `_columnDefinition()`; set `IsStandaloneStatement` to emit a statement without the `ALTER TABLE` prefix. |
-| Insert | `InsertQueryCompiler`, `@NewInstance()`, `@Inject(Container)`, resolved with `[builder]` | `PostgresInsertQueryCompiler` | `SqlInsertQueryCompiler` | Override `into()`, `ignore()`, `returning()`, `autoIncrementPlaceholder()`, `values()`, `columns()`, `upsort()` or `compile()`. |
+| Insert | `InsertQueryCompiler`, `@NewInstance()`, `@Inject(Container)`, resolved with `[builder]` | `PostgresInsertQueryCompiler` | `SqlInsertQueryCompiler` | Override `into()`, `ignore()`, `returning()`, `autoIncrementPlaceholder()`, `omittedValue()`, `values()`, `columns()`, `upsort()` or `compile()`. |
 | Upsert | `OnDuplicateQueryCompiler`, `@NewInstance()`, resolved with `[duplicateBuilder]` | `PostgresOnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` | Override `compile()`; `this._builder` gives `getColumn()`, `getColumnsToUpdate()`, `getReturning()`, `getParent()`. |
 | Limit | `LimitQueryCompiler`, `@NewInstance()`, resolved with `[builder]` | `PostgresLimitQueryCompiler` | `SqlLimitQueryCompiler` | Override `offsetWithoutLimit()` or `compile()`; `this._builder.getLimits()` gives `{ limit, offset }`. |
 | Table reference | `TableAliasCompiler`, `@NewInstance()`, resolved with no arguments; `compile(builder, tbl?)` is called per table | `PostgresTableAliasCompiler` | `SqlTableAliasCompiler` | Implement `compile(builder, tbl?)`. |
@@ -46,7 +46,8 @@ Every PostgreSQL compiler this package ships is exported, so you can subclass th
 | `autoIncrementPlaceholder()` | SQL for an unsupplied identity key | `DEFAULT` |
 | `ignore()` | conflict-skip clause | ` ON CONFLICT DO NOTHING` when `orIgnore()` and no upsert |
 | `upsort()` | `{ expression, bindings }` of the upsert | `OnDuplicateQueryCompiler` output |
-| `returning()` | ` RETURNING ...` | only without an upsert |
+| `omittedValue(column)` | SQL for a column a row has no value for | inherited: `DEFAULT` |
+| `returning()` | ` RETURNING ...` | inherited; only without an upsert |
 
 ### `PostgresColumnQueryCompiler`
 

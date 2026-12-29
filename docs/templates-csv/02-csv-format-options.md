@@ -81,7 +81,7 @@ Excel runs a text cell that starts with `=`, `+`, `-` or `@` as a formula. With 
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `Csv.Options` | `@Config('templates.csv')` getter on `Csv`, read per render | json2csv defaults | none | Set `templates.csv`; or subclass `Csv` and redeclare `Options` with another `@Config` path or `defaultValue` ([example](03-csv-renderer-service.md#add-a-tsv-renderer)) |
+| `Csv.Options` | `@Config('templates.csv')` getter on `Csv`, read per render | json2csv defaults | none | Set `templates.csv`; or subclass `Csv` and redeclare `Options` with another `@Config` path ([example](03-csv-renderer-service.md#add-a-tsv-renderer)) |
 | Cell formatting | `templates.csv.formatters` | json2csv formatters | your functions | One function per value type |
 | Row shaping | `templates.csv.transforms` | none | your functions | Functions run in array order |
 

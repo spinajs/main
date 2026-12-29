@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { _is_number, _non_NaN, _between } from './args.js';
+import { _is_number, _non_NaN } from './args.js';
 
 export interface TimeLike {
   days?: number;
@@ -199,55 +199,7 @@ export class TimeSpan {
   public isTimeInRange(startDate: Date, endDate: Date): boolean;
   public isTimeInRange(startDateTime: DateTime, endDateTime: DateTime): boolean;
   public isTimeInRange(start: Date | DateTime, end: Date | DateTime): boolean {
-    let startTime: number;
-    let endTime: number;
-
-    if (start instanceof Date) {
-      // Extract time-of-day in milliseconds since midnight
-      const startHours = start.getHours();
-      const startMinutes = start.getMinutes();
-      const startSeconds = start.getSeconds();
-      const startMs = start.getMilliseconds();
-      startTime = startHours * TimeSpan.MILLIS_PER_HOUR + 
-                  startMinutes * TimeSpan.MILLIS_PER_MINUTE + 
-                  startSeconds * TimeSpan.MILLIS_PER_SECOND + 
-                  startMs;
-    } else {
-      // Luxon DateTime
-      startTime = start.hour * TimeSpan.MILLIS_PER_HOUR + 
-                  start.minute * TimeSpan.MILLIS_PER_MINUTE + 
-                  start.second * TimeSpan.MILLIS_PER_SECOND + 
-                  start.millisecond;
-    }
-
-    if (end instanceof Date) {
-      const endHours = end.getHours();
-      const endMinutes = end.getMinutes();
-      const endSeconds = end.getSeconds();
-      const endMs = end.getMilliseconds();
-      endTime = endHours * TimeSpan.MILLIS_PER_HOUR + 
-                endMinutes * TimeSpan.MILLIS_PER_MINUTE + 
-                endSeconds * TimeSpan.MILLIS_PER_SECOND + 
-                endMs;
-    } else {
-      endTime = end.hour * TimeSpan.MILLIS_PER_HOUR + 
-                end.minute * TimeSpan.MILLIS_PER_MINUTE + 
-                end.second * TimeSpan.MILLIS_PER_SECOND + 
-                end.millisecond;
-    }
-
-    // Normalize this TimeSpan to a time-of-day (remove days component)
-    const thisTimeOfDay = this._millis % TimeSpan.MILLIS_PER_DAY;
-    const normalizedTime = thisTimeOfDay >= 0 ? thisTimeOfDay : thisTimeOfDay + TimeSpan.MILLIS_PER_DAY;
-
-    // Check if the time falls within the range
-    if (startTime <= endTime) {
-      // Normal case: range doesn't cross midnight
-      return normalizedTime >= startTime && normalizedTime <= endTime;
-    } else {
-      // Range crosses midnight (e.g., 22:00 to 02:00)
-      return normalizedTime >= startTime || normalizedTime <= endTime;
-    }
+    return this.isBetween(TimeSpan.timeOfDay(start), TimeSpan.timeOfDay(end));
   }
 
   /**
@@ -432,22 +384,7 @@ export class TimeSpan {
   public static between(date1: Date, date2: Date): TimeSpan;
   public static between(date1: DateTime, date2: DateTime): TimeSpan;
   public static between(date1: Date | DateTime, date2: Date | DateTime): TimeSpan {
-    let millis1: number;
-    let millis2: number;
-
-    if (date1 instanceof Date) {
-      millis1 = date1.getTime();
-    } else {
-      millis1 = date1.toMillis();
-    }
-
-    if (date2 instanceof Date) {
-      millis2 = date2.getTime();
-    } else {
-      millis2 = date2.toMillis();
-    }
-
-    return new TimeSpan(millis1 - millis2);
+    return new TimeSpan(date1.valueOf() - date2.valueOf());
   }
 
   public static fromTime(
@@ -477,30 +414,20 @@ export class TimeSpan {
         seconds!,
         milliseconds,
       );
-    } else {
-      return this.fromTimeStartingFromHours(
-        daysOrHours,
-        hoursOrMinutes,
-        minutesOrSeconds,
-        0,
-      );
     }
+
+    return this.fromTimeStartingFromDays(0, daysOrHours, hoursOrMinutes, minutesOrSeconds, 0);
   }
 
-  private static fromTimeStartingFromHours(
-    hours: number,
-    minutes: number,
-    seconds: number,
-    milliseconds: number,
-  ): TimeSpan {
-    hours = _is_number(_non_NaN())(hours, 'hours');
-    minutes = _is_number(_non_NaN())(minutes, 'minutes');
-    seconds = _is_number(_non_NaN())(seconds, 'seconds');
-    milliseconds = _is_number(_non_NaN())(milliseconds, 'milliseconds');
-    
-    const millis =
-      TimeSpan.timeToMilliseconds(hours, minutes, seconds) + milliseconds;
-    return new TimeSpan(millis);
+  /** The time of day of `date`, in its own zone. */
+  private static timeOfDay(date: Date | DateTime): TimeSpan {
+    const [hours, minutes, seconds, millis] =
+      date instanceof Date
+        ? [date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds()]
+        : [date.hour, date.minute, date.second, date.millisecond];
+    return new TimeSpan(
+      hours * TimeSpan.MILLIS_PER_HOUR + minutes * TimeSpan.MILLIS_PER_MINUTE + seconds * TimeSpan.MILLIS_PER_SECOND + millis,
+    );
   }
 
   private static fromTimeStartingFromDays(
@@ -602,12 +529,7 @@ export class TimeSpan {
     }
 
     // Format: "hh:mm[:ss[.fff]]"
-    return TimeSpan.fromTimeStartingFromHours(
-      +tokens[0],
-      +tokens[1],
-      seconds,
-      milliseconds,
-    );
+    return TimeSpan.fromTimeStartingFromDays(0, +tokens[0], +tokens[1], seconds, milliseconds);
   }
 
   private static interval(value: number, scale: number): TimeSpan {
@@ -633,22 +555,6 @@ export class TimeSpan {
     }
 
     return 0;
-  }
-
-  private static timeToMilliseconds(
-    hour: number,
-    minute: number,
-    second: number,
-  ): number {
-    const totalSeconds = hour * 3600 + minute * 60 + second;
-    if (
-      totalSeconds > TimeSpan.MAX_VALUE.totalSeconds ||
-      totalSeconds < TimeSpan.MIN_VALUE.totalSeconds
-    ) {
-      throw new Error('TimeSpanTooLong');
-    }
-
-    return totalSeconds * TimeSpan.MILLIS_PER_SECOND;
   }
 }
 

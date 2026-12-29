@@ -62,7 +62,8 @@ describe('MySQL over an SSH tunnel that drops', function () {
     });
     database = mysqlServer._server;
 
-    const keys = sshUtils.generateKeyPairSync('ed25519');
+    // ssh2 cannot parse about 1 in 250 of the ed25519 keys it generates
+    const keys = sshUtils.generateKeyPairSync('ecdsa', { bits: 256 });
     writeFileSync(keyFile, keys.private);
     const sshd = new SSHServer({ hostKeys: [keys.private] }, (client) => {
       client.on('error', () => undefined);
@@ -98,7 +99,8 @@ describe('MySQL over an SSH tunnel that drops', function () {
   });
 
   afterEach(async () => {
-    await driver.disconnect();
+    // a pool that failed to close rejects every later close too
+    await driver.disconnect().catch(() => undefined);
     tunnels.forEach((socket) => socket.destroy());
     bastion.close();
     database.close();
@@ -144,6 +146,21 @@ describe('MySQL over an SSH tunnel that drops', function () {
     await read(HELD);
 
     expect(received.filter((sql) => sql === HELD)).to.have.length(2);
+  });
+
+  it('ends the tunnel when the pool fails to close', async () => {
+    const closed = new Promise((resolve) => tunnels[0].once('close', resolve));
+    const held = new Promise<ServerConnection>((resolve) => (onHeld = resolve));
+    const write = driver.executeOnDb(HELD_WRITE, [], QueryContext.Update).catch(() => undefined);
+    const connection = await held;
+
+    // the pool waits for the running write, and then finds its connection gone
+    const disconnected = driver.disconnect().then(() => 'closed', () => 'rejected');
+    connection.stream.destroy();
+
+    expect(await disconnected).to.equal('rejected');
+    await write;
+    await closed;
   });
 
   it('leaves a dedicated connection open when a reconnect replaces the tunnel of the pool', async () => {
