@@ -11,9 +11,9 @@ function backoff(defaults?: BackoffParams) {
     description: 'After `free` counted attempts on a key, attempt n + 1 waits min(baseDelayMs × 2^(n − free), maxDelayMs) after attempt n. Never a lock (H31).',
     propertyNames: { enum: ['free', 'baseDelayMs', 'maxDelayMs'] },
     properties: {
-      free: { type: 'integer', minimum: 0 },
-      baseDelayMs: { type: 'integer', minimum: 1 },
-      maxDelayMs: { type: 'integer', minimum: 1 },
+      free: key('free', 0),
+      baseDelayMs: key('baseDelayMs', 1),
+      maxDelayMs: key('maxDelayMs', 1),
     },
     required: ['free', 'baseDelayMs', 'maxDelayMs'],
     ...(defaults ? { default: {} } : {}),
@@ -109,7 +109,7 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
       default: {},
       propertyNames: { enum: ['service', 'login', 'mfa', 'reset', 'reauth', 'register', 'resetAfterSeconds', 'global', 'maxRows', 'memory', 'ipv6Prefix'] },
       properties: {
-        service: { type: 'string', minLength: 1 },
+        service: { type: 'string', minLength: 1, description: 'Unset: the only registered throttle, or the only one besides MemoryAuthnThrottle.' },
         login: flow({ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }, { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }),
         mfa: flow({ free: 3, baseDelayMs: 1000, maxDelayMs: 300000 }, { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }),
         reset: flow({ free: 1, baseDelayMs: 60000, maxDelayMs: 3600000 }, { free: 5, baseDelayMs: 10000, maxDelayMs: 900000 }),
