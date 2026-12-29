@@ -5,7 +5,7 @@ Wrapper targets decorate other targets declared inline under `options`: fan out 
 ## How it works
 
 1. A rule routes to the wrapper's `name`, like any target.
-2. In `resolve()`, the wrapper resolves each inline definition by its `type` (`DI.resolve(def.type, [def])`), exactly as `FrameworkLogger` resolves top-level targets.
+2. In `resolve()`, the wrapper resolves each inline definition by its `type` (`DI.resolve(def.type, [def])`), exactly as `FrameworkLogger` resolves top-level targets. An unregistered `type` throws `InvalidOption`, so the logger that uses the wrapper is not created.
 3. On `write(entry)`, it calls the inner targets' `write()`:
 
 | Wrapper | `write()` | `forceFlush()` | `dispose()` |

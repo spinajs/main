@@ -274,7 +274,7 @@ void target.write(createLogMessageObject('Charge for card 4111 1111 1111 1111 de
 
 - `Options` is the **whole** target definition merged over the defaults, not only `options`. Read `name`, `layout` and `enabled` from `this.Options`, target settings from `this.Options.options`.
 - The merge is a deep `_.merge`, so a subclass constructor that sets defaults after `super(options)` must merge, not replace, as `JsonTarget` does with `Object.assign({ stream: 'stdout' }, this.Options)`.
-- A synchronous throw from `write()` propagates out of the caller's `log.info()` in `FrameworkLogger`. Catch inside `write()`, or make `write()` async so the error becomes a rejection.
+- A synchronous throw from `write()` counts as a rejection in `FrameworkLogger`: the caller's `log.info()` returns and the other targets get the entry. Nothing reports it, so set `HasError` and `Error` in the target.
 - A definition whose `type` is not registered fails the resolve of the first logger routed to it (or `addTarget()`) with `InvalidOption`. Import the module that registers the target before the first logger resolves.
 - `write()` is not awaited by the code that logs. Rejections end up only in the `PromiseSettledResult` array of `Log.write()`.
 - Several rules routing to one target produce one `write()` per entry: the logger keeps one descriptor per target, with the union of the rule windows.
