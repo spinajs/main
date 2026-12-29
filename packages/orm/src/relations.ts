@@ -377,7 +377,7 @@ export class VirtualRelation extends OrmRelation {
       return;
     }
 
-    this._query.attachMiddleware(new VirtualRelationMiddleware(this._relationCallback!, this._description.Callback!, this._description.Mapper!, this._description));
+    this._query.attachMiddleware(new VirtualRelationMiddleware(this._relationCallback!, this._description));
 
     this._compiled = true;
   }
@@ -410,7 +410,7 @@ export class OneToManyRelation extends NativeOrmRelation {
     this._relationQuery.Relations.forEach((r) => r.compile());
 
     this._relationQuery.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
-    this._query.attachMiddleware(new HasManyRelationMiddleware(this._relationQuery, this._description, ''));
+    this._query.attachMiddleware(new HasManyRelationMiddleware(this._relationQuery, this._description));
 
     this._compiled = true;
   }
