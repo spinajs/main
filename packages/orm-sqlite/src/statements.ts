@@ -1,6 +1,6 @@
 /* eslint-disable prettier/prettier */
 import { Autoinject, NewInstance } from '@spinajs/di';
-import { IdentifierQuoter, InSetStatement, StartsWithStatement, IQueryStatement, IQueryStatementResult, SET_DELIMITER } from '@spinajs/orm';
+import { IdentifierQuoter, InSetStatement, StartsWithStatement, IQueryStatementResult, SET_DELIMITER } from '@spinajs/orm';
 import { SqlInStatement, SqlJoinStatement, _columnWrap } from '@spinajs/orm-sql';
 
 /**
@@ -63,15 +63,6 @@ export class SqliteInSetStatement extends InSetStatement {
       Statements: [this.combine(expressions)],
     };
   }
-
-  public clone(): IQueryStatement {
-    const clone = new SqliteInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
-    // a hand-constructed clone never goes through the container, so the injected
-    // quoter has to be carried over explicitly
-    clone.Quoter = this.Quoter;
-
-    return clone;
-  }
 }
 
 /** A long list travels as one JSON array, so it never meets SQLITE_MAX_VARIABLE_NUMBER. */
@@ -93,12 +84,5 @@ export class SqliteStartsWithStatement extends StartsWithStatement {
       Bindings: [`${this.prefix().replace(/[*?[]/g, (c) => `[${c}]`)}*`],
       Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} GLOB ?`],
     };
-  }
-
-  public clone(): IQueryStatement {
-    const clone = new SqliteStartsWithStatement(this._column, this._prefix, this._tableAlias!, this._model);
-    clone.Quoter = this.Quoter;
-
-    return clone;
   }
 }

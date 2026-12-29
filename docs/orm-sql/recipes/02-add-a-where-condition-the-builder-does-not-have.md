@@ -18,9 +18,8 @@ If the condition can be written with the existing builder methods, a [query scop
 
 1. Declare an abstract statement token. Builder code resolves the token; each connection's container decides which class answers it.
 2. Implement it once for all SQL dialects: quote the column with `_columnWrap()` and the injected `IdentifierQuoter`, escape the value with `escapeLikeValue()`, and bind it as `?`.
-3. Give the class a `clone()` that copies the quoter. The ORM clones queries for relation loads, counts and stream pages, and a clone is built with `new`, so property injection does not run on it.
-4. Register the class for the token in the root container. Driver containers fall back to it, and the injected quoter comes from the connection that resolves it.
-5. Add the builder method with a `SelectQueryExtension`, and declare it on `ISelectQueryBuilder` so model statics type-check.
+3. Register the class for the token in the root container. Driver containers fall back to it, and the injected quoter comes from the connection that resolves it.
+4. Add the builder method with a `SelectQueryExtension`, and declare it on `ISelectQueryBuilder` so model statics type-check.
 
 ```ts sample
 import { Autoinject, DI, Injectable, NewInstance } from '@spinajs/di';
@@ -28,7 +27,6 @@ import {
   Connection,
   escapeLikeValue,
   IdentifierQuoter,
-  IQueryStatement,
   IQueryStatementResult,
   LIKE_ESCAPE_CHARACTER,
   Model,
@@ -70,12 +68,6 @@ export class SqlEndsWithStatement extends EndsWithStatement {
       Bindings: [`%${escapeLikeValue(this._suffix)}`],
     };
   }
-
-  public clone(): IQueryStatement {
-    const copy = new SqlEndsWithStatement(this._column, this._suffix, this._tableAlias);
-    copy.Quoter = this.Quoter;
-    return copy;
-  }
 }
 
 DI.register(SqlEndsWithStatement).as(EndsWithStatement);
@@ -116,6 +108,7 @@ Load the module at startup, before the `Orm` resolves, so the registration and t
 - `whereEndsWith()` resolves `EndsWithStatement` from the builder's container, which is the connection's driver container. It has no registration of its own for the token, so the root one answers, and the new statement's `IdentifierQuoter` is the connection's: backticks on MySQL and SQLite, double quotes on PostgreSQL, brackets on MSSQL.
 - The statement goes into the builder's `Statements` with the `AND` connector, the default of every `QueryStatement`. At compile time the `WHERE` compiler calls `build()` and joins the result with the other conditions.
 - The table alias is passed in when the statement is created and re-stamped by `setAlias()`, the way the shipped `SqlStartsWithStatement` works, so the column is prefixed when the query has an alias (a join, a relation load).
+- The ORM clones queries for relation loads, counts and stream pages. `QueryStatement.clone()` copies every field of the statement, the injected quoter included, so the class needs no `clone()`.
 - `escapeLikeValue()` escapes `~`, `%` and `_` with the `~` escape character, so `acme_eu.com` matches only that text.
 
 Details: [Statements](../03-statements.md), [Scopes and builder extensions](../../orm/16-scopes-and-builder-extensions.md).
@@ -128,7 +121,7 @@ Details: [Statements](../03-statements.md), [Scopes and builder extensions](../.
 
 ## Pitfalls
 
-- **No `clone()`, or a `clone()` without the quoter.** The cloned query throws on its first compile, which happens on relation loads and pagination counts rather than in a simple test.
+- **A builder kept in the statement.** This one takes the alias as a value. A statement that keeps the builder overrides `clone(parent)` and points the copy at `parent`, or a cloned query names the alias of the query it was cloned from. See [Statements](../03-statements.md#patterns-and-antipatterns).
 - **Select builders only.** The extension adds the method to `SelectQueryBuilder`. It is missing inside nested `where(function () { ... })` groups, which are plain `WhereBuilder`s, and on update and delete builders unless you also register an `UpdateQueryExtension` or `DeleteQueryExtension`.
 - **No column check.** The core `where()` refuses a column the model does not have; this statement writes whatever name it gets. Pass column names from code, never from request input.
 - **Case sensitivity is the database's.** `LIKE` ignores case under MySQL's default collations and for ASCII on SQLite, and respects it on PostgreSQL.

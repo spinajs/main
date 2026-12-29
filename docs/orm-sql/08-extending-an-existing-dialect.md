@@ -71,7 +71,7 @@ What to extend for a replacement:
 - A driver subclass is not registered under its parent's string: `@Injectable('orm-driver-sqlite')` decorates `SqliteOrmDriver` only. Give the subclass its own `@Injectable(...)` or register it with `DI.register(...).as(...)`.
 - Registrations go to the subclass's own child container, so they affect only connections that use the subclass.
 - Registering in the root container (`DI.register(MyCompiler).as(OrderByQueryCompiler)`) does not work for a token the dialect registers: the driver's child container answers first.
-- A statement subclass must override `clone()`; otherwise a cloned query turns it back into the parent class. Subclasses of `SqlWhereStatement`, `SqlJoinStatement`, `SqlInStatement`, `SqlStartsWithStatement` and `SqlExactlyStatement` that keep the parent's constructor are the exception: those `clone()` methods build `this.constructor`, so a cloned SQLite join stays a `SqlLiteJoinStatement`.
+- A cloned query keeps the class and every field of its statements, so a statement subclass needs no `clone()`, unless it adds a builder reference of its own.
 - A compiler or statement you register replaces the class for every query on the connection, the ORM's own included (relation loads, keyset pages, counts).
 
 ## Best practices
@@ -167,8 +167,6 @@ export class NoCaseInStatement extends SqlInStatement {
       Bindings: values,
     };
   }
-
-  // no clone() override: SqlInStatement.clone() builds this.constructor, so a clone stays a NoCaseInStatement
 }
 
 @Injectable('orm-driver-sqlite-nocase')
