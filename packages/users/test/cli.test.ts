@@ -9,13 +9,17 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService } from '@spinajs/queue';
 import { join, normalize, resolve } from 'path';
 
-import { User, USER_COMMON_METADATA, getUser } from '../src/index.js';
+import { User, USER_COMMON_METADATA, UserIdentityStore, UserPasswordStore, getUser } from '../src/index.js';
 import { ActivateUser } from '../src/cli/ActivateUser.js';
 import { DeleteUser } from '../src/cli/DeleteUser.js';
 import { FindUser } from '../src/cli/FindUser.js';
 import { BanUser } from '../src/cli/BanUser.js';
 import { CreateUser } from '../src/cli/CreateUser.js';
 import { SYSTEM } from '@spinajs/authz';
+import { PasswordService } from '@spinajs/authn/contracts';
+import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
+import type { PasswordMail } from '@spinajs/authn-local';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { globalRolesOf, registerAuthzHost, rootAuthz } from './support/authz-host.js';
 import { TestConfiguration } from './common.test.js';
 import { migrateUpFirst, removeDatabaseFiles, useDatabaseFiles } from './support/users-db.js';
@@ -26,6 +30,13 @@ const expect = chai.expect;
 
 function dir(path: string) {
   return resolve(normalize(join(process.cwd(), 'test', path)));
+}
+
+class RecordingMailer extends PasswordMailer {
+  public readonly mails: PasswordMail[] = [];
+  public async send(mail: PasswordMail): Promise<void> {
+    this.mails.push(mail);
+  }
 }
 
 /**
@@ -101,6 +112,33 @@ describe('rbac cli commands', function () {
       await expect(cmd.execute({ email: 'cli-bad@spinajs.pl', login: 'cli-bad', roles: 'not-a-role', password: 'passw0rd123' })).to.be.rejectedWith(/not-a-role/);
 
       expect(await User.query().whereLogin('cli-bad').first()).to.not.exist;
+    });
+
+    it('rbac:user-create ends after an inline invite is sent, because the bin exits next', async () => {
+      const mailer = new RecordingMailer();
+      const service = new LocalPasswordService({
+        identities: new UserIdentityStore(),
+        passwords: new UserPasswordStore(),
+        sessions: new MemorySessionIssuer(),
+        throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+        tokens: null,
+        secrets: new MemorySecretStore(),
+        mailer,
+        listeners: [],
+        hasher: new Argon2PasswordHasher({}),
+        policy: new LocalPasswordPolicy({}),
+      });
+      const passwords = () => service;
+      DI.register(passwords).as(PasswordService);
+      DI.uncache(PasswordService);
+      try {
+        await (await DI.resolve(CreateUser)).execute({ email: 'invited@spinajs.pl', login: 'invited', roles: 'user' });
+
+        expect(mailer.mails.map((m) => m.to.email)).to.deep.eq(['invited@spinajs.pl']);
+      } finally {
+        DI.unregister(PasswordService, passwords);
+        DI.uncache(PasswordService);
+      }
     });
 
     it('rbac:user-ban takes the duration in minutes', async () => {
