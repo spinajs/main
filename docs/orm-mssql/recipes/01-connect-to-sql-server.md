@@ -9,7 +9,7 @@ Point a `db.Connections` entry at `orm-driver-mssql` and every model, query and 
 
 ## What you need
 
-- Packages: `@spinajs/orm`, `@spinajs/orm-mssql`, `@spinajs/configuration`, `@spinajs/di`
+- Packages: `@spinajs/orm`, `@spinajs/orm-mssql`, `@spinajs/log`, `@spinajs/configuration`, `@spinajs/di`
 - A database and a SQL login that may create tables in it (migrations run as this login).
 - Optional: the CA certificate that signed the server's certificate, when it is not a public CA.
 
@@ -18,7 +18,7 @@ Point a `db.Connections` entry at `orm-driver-mssql` and every model, query and 
 1. Install the driver next to the ORM:
 
 ```sh
-npm install @spinajs/orm @spinajs/orm-mssql
+npm install @spinajs/orm @spinajs/orm-mssql @spinajs/log
 ```
 
 2. Add the connection in your configuration class. Read the host, the login and the CA file path from environment variables; never put them in the file.
@@ -65,13 +65,14 @@ export class ShopDatabaseConfiguration extends FrameworkConfiguration {
 }
 ```
 
-3. Import `@spinajs/orm-mssql` once, before the ORM resolves. The import registers `MsSqlOrmDriver` in the container under `orm-driver-mssql`.
+3. Import `@spinajs/orm-mssql` once, before the ORM resolves. The import registers `MsSqlOrmDriver` in the container under `orm-driver-mssql`. Import `@spinajs/log` as well: `Orm` needs a registered logger to boot.
 4. Apply the migrations with `npx spinajs migrate-up`. `Orm` refuses to start while migrations are pending.
 5. Resolve `Orm` and check the connection. `ping()` runs `SELECT 1` and answers `false` instead of throwing.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { ConnectionState, Orm } from '@spinajs/orm';
+import '@spinajs/log';
 import '@spinajs/orm-mssql';
 
 export async function shopDatabaseStatus() {
@@ -89,12 +90,12 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 
 ## How it works
 
-`connect()` opens one `mssql.ConnectionPool` per connection entry from `connectionConfig()`, connects it, and runs `USE [shop]`. A failure closes the pool and fails the boot with `OrmException('Failed to connect to database for connection shop ...')`.
+`connect()` opens one `mssql.ConnectionPool` per connection entry from `connectionConfig()`, and connects it, which logs in to the database `shop`. A failure closes the pool and fails the boot with `OrmException('Failed to connect to database for connection shop ...')`.
 
 | Connection key | `mssql` option |
 | --- | --- |
 | `Host`, `Port`, `User`, `Password`, `Database` | `server`, `port`, `user`, `password`, `database` |
-| `Options.TrustServerCertificate` (default `true`) | `options.trustServerCertificate` |
+| `Options.TrustServerCertificate` (default `false`) | `options.trustServerCertificate` |
 | `Options.CryptoCredentialsDetails` (default `{}`) | `options.cryptoCredentialsDetails` |
 | `Options.Encrypt` (unset: the `mssql` default, `true`) | `options.encrypt` |
 | `Options.InstanceName` | `options.instanceName`; the port is then looked up through SQL Server Browser |
@@ -115,15 +116,14 @@ The full key list is in [Connection](../01-configuration.md#configuration); the 
 - **Two databases on one server.** Add a second entry with its own `Name` and `Database`; each entry opens its own pool. See [Connect to two databases](../01-configuration.md#connect-to-two-databases-on-a-custom-port).
 - **An `mssql` option the driver does not pass**, such as Windows (NTLM) authentication or an application name. Subclass `MsSqlOrmDriver`, override `connectionConfig()`, spread `super.connectionConfig()`, and register the subclass under its own driver string. See [Connection setup: custom implementation](../01-configuration.md#connection-setup-custom-implementation).
 - **Retries after a dropped connection.** The driver does not retry statements. Wrap `executeOnDb()` in `this.Lifecycle.withReconnect()` in a subclass, as in [Retry statements after a dropped connection](../02-executing-statements.md#retry-statements-after-a-dropped-connection).
-- **Local development against a container.** Keep the default `TrustServerCertificate: true` there; the container's certificate is self-signed.
+- **Local development against a container.** Set `TrustServerCertificate: true` there; the container's certificate is self-signed.
 
 ## Pitfalls
 
-- **`TrustServerCertificate` defaults to `true`.** The connection is encrypted, but any certificate is accepted. Set it to `false` outside local development.
+- **A self-signed certificate is refused.** `TrustServerCertificate` defaults to `false`, so the boot fails on a certificate Node does not trust. Pass the CA in `CryptoCredentialsDetails`; `true` accepts any certificate and belongs only in local development.
 - **Option keys are PascalCase.** `Options.TrustServerCertificate` is read; `Options.trustServerCertificate` is ignored without an error. Any other `mssql` option under `Options` is ignored too.
 - **No statement retries.** A dropped connection fails the statement that was running on it.
 - **`poolMetrics()` reports an empty pool.** The driver does not override it, so `Size`, `InUse` and `Waiting` are `0` and the `orm_pool_*` metrics of this connection stay flat. A saturated pool shows up as statements that wait up to `Pool.AcquireTimeout` and then fail.
-- **`connect()` twice leaks a pool.** A second `connect()` without `disconnect()` opens a new pool and leaves the old one open. A failed health probe calls `connect()` again.
 - **Too many connections.** Every process and every connection entry opens its own pool. Keep `Pool.Max` times the number of processes below what the server allows.
 
 ## See also

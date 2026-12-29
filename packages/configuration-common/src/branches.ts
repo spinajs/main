@@ -12,7 +12,8 @@ export const isBranchName = (value: unknown): value is string => typeof value ==
 
 /**
  * Names the configuration branch the current unit of work reads (`region:eu`), for example from an AsyncLocalStorage
- * scope; undefined outside one. Called on every read of a branched root: keep it cheap.
+ * scope; undefined outside one. Any other name that is no branch name makes the read throw. Called on every read of a
+ * branched root: keep it cheap.
  */
 export abstract class ConfigurationBranchResolver {
   /** Where two active branches set the same path, the higher priority wins. */

@@ -708,9 +708,6 @@
     }
   },
   "packages/authn/test/boot/config-defaults.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    },
     "@typescript-eslint/no-unsafe-call": {
       "count": 6
     },
@@ -1461,7 +1458,7 @@
       "count": 1
     },
     "promise/catch-or-return": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authz-queue/src/hook/initiator.ts": {
@@ -2509,11 +2506,6 @@
       "count": 3
     }
   },
-  "packages/authz/src/host/bus.ts": {
-    "promise/catch-or-return": {
-      "count": 1
-    }
-  },
   "packages/authz/src/host/config/defaults.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -2895,11 +2887,6 @@
       "count": 2
     }
   },
-  "packages/configuration-aws-secretmanager-protocol/src/awsParameterStoreProtocol.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/configuration-aws-secretmanager-protocol/src/index.ts": {
     "complexity": {
       "count": 1
@@ -2907,9 +2894,6 @@
   },
   "packages/configuration-aws-secretmanager-protocol/src/utils.ts": {
     "prefer-const": {
-      "count": 1
-    },
-    "preserve-caught-error": {
       "count": 1
     }
   },
@@ -2947,11 +2931,8 @@
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "no-useless-escape": {
-      "count": 20
+      "count": 2
     }
   },
   "packages/configuration-db-source/src/bootstrap.ts": {
@@ -3092,19 +3073,13 @@
     }
   },
   "packages/configuration/src/configuration.browser.ts": {
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 4
+      "count": 1
     }
   },
   "packages/configuration/src/configuration.ts": {
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 5
+      "count": 3
     },
     "no-useless-escape": {
       "count": 1
@@ -3196,7 +3171,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 9
+      "count": 8
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 2
@@ -3213,7 +3188,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 7
+      "count": 6
     },
     "@typescript-eslint/prefer-promise-reject-errors": {
       "count": 1
@@ -3289,9 +3264,6 @@
     }
   },
   "packages/email-smtp-transport/src/index.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    },
     "complexity": {
       "count": 1
     }
@@ -3387,14 +3359,6 @@
   "packages/exceptions/src/index.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 3
-    }
-  },
-  "packages/fs-ftp/src/index.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "packages/fs-ftp/test/fsFTP.actions.test.ts": {
@@ -3811,11 +3775,6 @@
       "count": 1
     }
   },
-  "packages/http-socket/test/config-schema.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "packages/http-socket/test/durable-e2e.test.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1
@@ -3877,19 +3836,16 @@
   },
   "packages/http-swagger/src/openapi-builder.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 14
+      "count": 13
     },
     "@typescript-eslint/no-unsafe-enum-comparison": {
       "count": 7
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 10
+      "count": 6
     },
     "complexity": {
       "count": 7
-    },
-    "no-useless-assignment": {
-      "count": 1
     }
   },
   "packages/http-swagger/src/swagger-cache.ts": {
@@ -4070,10 +4026,7 @@
   },
   "packages/http/src/cache.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 2
+      "count": 7
     },
     "complexity": {
       "count": 1
@@ -4119,31 +4072,19 @@
   "packages/http/src/file-middlewares/unzip.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 4
-    },
-    "no-useless-catch": {
-      "count": 1
     }
   },
   "packages/http/src/file-middlewares/validation.ts": {
-    "@typescript-eslint/no-non-null-asserted-optional-chain": {
-      "count": 4
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 27
+      "count": 15
     },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    },
-    "complexity": {
       "count": 1
     }
   },
   "packages/http/src/file-middlewares/zip.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 4
-    },
-    "no-useless-catch": {
-      "count": 1
     }
   },
   "packages/http/src/interfaces.ts": {
@@ -4177,7 +4118,7 @@
       "count": 4
     },
     "promise/always-return": {
-      "count": 5
+      "count": 4
     }
   },
   "packages/http/src/route-args/FromBody.ts": {
@@ -4213,9 +4154,6 @@
   "packages/http/src/route-args/FromParams.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
-    },
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 1
     }
   },
   "packages/http/src/route-args/FromQuery.ts": {
@@ -4228,13 +4166,13 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
+      "count": 7
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 10
+      "count": 7
     },
     "complexity": {
       "count": 1
@@ -4261,17 +4199,8 @@
     }
   },
   "packages/http/src/server.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    },
-    "@typescript-eslint/prefer-promise-reject-errors": {
       "count": 1
-    },
-    "promise/param-names": {
-      "count": 2
     }
   },
   "packages/http/src/uploaders/ImmediateFileUploader.ts": {
@@ -4502,7 +4431,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 31
+      "count": 21
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
@@ -4602,7 +4531,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
+      "count": 1
     },
     "complexity": {
       "count": 1
@@ -4677,16 +4606,6 @@
       "count": 1
     }
   },
-  "packages/log/src/context.browser.ts": {
-    "no-control-regex": {
-      "count": 1
-    }
-  },
-  "packages/log/src/context.ts": {
-    "no-control-regex": {
-      "count": 1
-    }
-  },
   "packages/log/src/filters/RateLimitFilter.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
@@ -4700,9 +4619,6 @@
       "count": 8
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/restrict-template-expressions": {
       "count": 1
     },
     "complexity": {
@@ -4737,53 +4653,20 @@
   "packages/log/src/targets/wrappers/AutoFlushTarget.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-enum-comparison": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
     }
   },
   "packages/log/src/targets/wrappers/FallbackGroupTarget.ts": {
     "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
   "packages/log/src/targets/wrappers/RetryingTarget.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
     }
   },
   "packages/log/src/targets/wrappers/SplitGroupTarget.ts": {
     "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
@@ -5002,7 +4885,7 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 8
+      "count": 7
     }
   },
   "packages/orm-http/src/extension.ts": {
@@ -5180,7 +5063,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 8
+      "count": 7
     }
   },
   "packages/orm-mssql/test/exists.test.ts": {
@@ -5223,7 +5106,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 10
+      "count": 7
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -5285,7 +5168,7 @@
   },
   "packages/orm-mysql/test/pool.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 10
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
@@ -5326,7 +5209,7 @@
   },
   "packages/orm-postgres/src/index.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
+      "count": 5
     }
   },
   "packages/orm-postgres/test/compile.test.ts": {
@@ -5359,10 +5242,10 @@
   },
   "packages/orm-sql/src/compilers.ts": {
     "@typescript-eslint/no-empty-object-type": {
-      "count": 7
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-declaration-merging": {
-      "count": 16
+      "count": 6
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
@@ -6020,11 +5903,6 @@
       "count": 1
     }
   },
-  "packages/orm/src/builders/base.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "packages/orm/src/builders/delete.ts": {
     "@typescript-eslint/ban-ts-comment": {
       "count": 1
@@ -6095,11 +5973,6 @@
       "count": 1
     }
   },
-  "packages/orm/src/builders/schema/table.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "packages/orm/src/builders/select.ts": {
     "@typescript-eslint/no-empty-object-type": {
       "count": 1
@@ -6152,7 +6025,7 @@
   },
   "packages/orm/src/decorators.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 31
+      "count": 15
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 25
@@ -6193,9 +6066,6 @@
   },
   "packages/orm/src/driver.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    },
-    "prettier/prettier": {
       "count": 1
     }
   },
@@ -6255,17 +6125,8 @@
     }
   },
   "packages/orm/src/interfaces.ts": {
-    "@typescript-eslint/ban-ts-comment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    },
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 3
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     },
     "prettier/prettier": {
       "count": 1
@@ -6307,9 +6168,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 3
-    },
-    "complexity": {
-      "count": 3
     }
   },
   "packages/orm/src/migration-sources.ts": {
@@ -6328,13 +6186,13 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 31
+      "count": 27
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 13
+      "count": 12
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
@@ -6349,9 +6207,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 3
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
     },
     "no-useless-assignment": {
       "count": 1
@@ -6390,7 +6245,7 @@
       "count": 13
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 3
+      "count": 1
     },
     "prettier/prettier": {
       "count": 1
@@ -6402,11 +6257,6 @@
     },
     "prettier/prettier": {
       "count": 1
-    }
-  },
-  "packages/orm/src/resilience.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
     }
   },
   "packages/orm/src/schema-providers.ts": {
@@ -7127,16 +6977,8 @@
       "count": 2
     }
   },
-  "packages/queue-templates-pdf/src/RenderPdfJob.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/queue-templates-pdf/src/render-worker.ts": {
     "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
   },
@@ -7461,9 +7303,6 @@
   "packages/telemetry-common/src/metrics.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
     }
   },
   "packages/telemetry-common/test/metrics.test.ts": {
@@ -7480,11 +7319,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 2
-    }
-  },
-  "packages/telemetry/src/health.ts": {
-    "promise/param-names": {
-      "count": 1
     }
   },
   "packages/telemetry/src/requestStats.ts": {
@@ -7603,23 +7437,9 @@
       "count": 3
     }
   },
-  "packages/templates-csv/src/index.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "packages/templates-handlebars/src/helpers/date.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
+      "count": 1
     }
   },
   "packages/templates-handlebars/src/helpers/text.ts": {
@@ -7698,11 +7518,6 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/threading/src/index.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
       "count": 1
     }
   },
@@ -8177,10 +7992,7 @@
   },
   "packages/util/src/args.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 16
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 2
+      "count": 14
     }
   },
   "packages/util/src/async.ts": {
@@ -8193,7 +8005,7 @@
   },
   "packages/util/src/brand.ts": {
     "@typescript-eslint/unbound-method": {
-      "count": 5
+      "count": 2
     }
   },
   "packages/util/src/date.ts": {
@@ -8206,20 +8018,9 @@
       "count": 1
     }
   },
-  "packages/util/src/fp.ts": {
-    "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 2
-    }
-  },
   "packages/util/src/maybe.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/util/src/process.ts": {
@@ -8253,14 +8054,6 @@
   },
   "packages/util/src/resilience/strategies/hedging.ts": {
     "@typescript-eslint/only-throw-error": {
-      "count": 1
-    }
-  },
-  "packages/util/src/resilience/strategies/timeout.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
-    "promise/catch-or-return": {
       "count": 1
     }
   },
@@ -8301,7 +8094,7 @@
       "count": 10
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 15
+      "count": 14
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

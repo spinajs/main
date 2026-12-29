@@ -1,9 +1,17 @@
 import 'mocha';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect } from 'chai';
 import chai from 'chai';
 import chaiHttp from 'chai-http';
 import express from 'express';
+import '@spinajs/log';
+import { FrameworkConfiguration } from '@spinajs/configuration';
+import { Intl } from '@spinajs/intl';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { DataValidator } from '@spinajs/validation';
 
 // The built config: ts-node's type check rejects the default helmet import that the build accepts.
 import shipped from '../lib/config/http.js';
@@ -30,6 +38,45 @@ describe('shipped http config', () => {
     expect(res.header['x-content-type-options']).to.eq('nosniff');
     expect(res.header['content-security-policy']).to.be.a('string');
     expect(res.header['strict-transport-security']).to.be.a('string');
+  });
+});
+
+describe('shipped http config beside the shipped config of validation', () => {
+  afterEach(disposeTestApps);
+
+  it('adds its strict prefix to the shipped ones: an authn. schema is still validated without coercion', async function () {
+    // Loads the config files of every installed package.
+    this.timeout(60000);
+    const { container } = await createTestApp({ scope: 'child', bootstrap: false, configuration: FrameworkConfiguration });
+    const validator = await container.resolve(DataValidator);
+    const accepts = ($id: string) => validator.tryValidate({ $id, type: 'object', properties: { ttl: { type: 'number' } } }, { ttl: '5' })[0];
+
+    expect(accepts('authn.test.prefix')).to.eq(false);
+    expect(accepts('http.rateLimit.test.prefix')).to.eq(false);
+    expect(accepts('app.test.prefix'), 'a schema outside the prefixes').to.eq(true);
+  });
+});
+
+describe('shipped http phrases', () => {
+  it('are in the built package, where system.dirs.locales looks for them', () => {
+    const files = (path: string) => readdirSync(new URL(path, import.meta.url));
+
+    expect(files('../lib/locales')).to.deep.eq(files('../src/locales'));
+  });
+
+  it('leave a phrase of the application in its default language, for a language only this package has a table for', async () => {
+    const locales = mkdtempSync(join(tmpdir(), 'http-phrases-'));
+    writeFileSync(join(locales, 'de.json'), JSON.stringify({ 'invoice.title': 'Rechnung' }));
+    try {
+      const app = await createTestApp({ config: { system: { dirs: { locales: [fileURLToPath(new URL('../lib/locales', import.meta.url)), locales] } }, intl: { defaultLocale: 'de' } } });
+      const intl = await app.resolve(Intl);
+
+      expect(intl.__({ phrase: 'Not found', locale: 'en' })).to.eq('Resource not found');
+      expect(intl.__({ phrase: 'invoice.title', locale: 'en' })).to.eq('Rechnung');
+    } finally {
+      await disposeTestApps();
+      rmSync(locales, { recursive: true, force: true });
+    }
   });
 });
 

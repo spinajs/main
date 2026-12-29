@@ -96,11 +96,6 @@ export class MemoryQueueClient extends QueueClient {
 
   private broker: MemoryBroker;
 
-  /** Alias of {@link MemoryQueueClient.published}. */
-  get Emitted(): IQueueMessage[] {
-    return this.published;
-  }
-
   protected get MemoryOptions(): IMemoryQueueClientOptions {
     return (this.Options.options as IMemoryQueueClientOptions | undefined) ?? {};
   }

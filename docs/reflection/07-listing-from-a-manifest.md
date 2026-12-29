@@ -29,7 +29,7 @@ A scan of your own key still needs `glob` in `require` mode. A section does not.
 | Which files are imported | Every file under the directories | The files of the section's entries, and the files the build recorded as `scanFiles` because they only register something |
 | What is listed | Every exported class | The classes the section names. A helper class next to them is not listed. |
 | A package that is not installed | Its directory is missing: logged and skipped | Its entries are skipped with a debug line. In `require`, a missing direct dependency of the app throws `ManifestMissing`. |
-| A file that fails to import | The property rejects with that error | The same |
+| A file that fails to import | The property rejects with a `ReflectionException` that names the file | The property rejects with the error the file threw |
 | A listed class the file does not export | does not occur | `ManifestMissing`: the manifest is older than the code |
 | Order | Directory by directory, sorted by path | The order of the manifest; see [`inScanOrder`](#use-it-in-your-own-package) |
 
@@ -40,7 +40,7 @@ An entry marked `mountedBy` is skipped: discovery would not load that class eith
 | Export | What it does |
 | --- | --- |
 | `listFromManifest(container, section, include?)` | Imports the files of a section and returns `ClassInfo`s without instances. `undefined` means "scan instead" (mode `off`, or `prefer` without a manifest); an empty array is an empty section. `include(entry)` drops an entry before its file is imported. Throws `ManifestMissing` in `require` without a manifest. |
-| `resolveListed(listed, onError)` | Resolves each class in the root container, one after the other, and returns copies with `instance` set. A class that fails goes to `onError(error, classInfo)` and is left out. |
+| `resolveListed(listed, onError)` | Resolves the classes in the root container, all at the same time, and returns copies with `instance` set, in the order of `listed`. `@ResolveFromFiles` uses it in both modes. A class that fails goes to `onError(error, classInfo)` and is left out. |
 | `inScanOrder(listed, group?)` | Sorts by file path as a scan does. `group` returns a number that sorts first, for example to keep a package's files together. |
 | `ManifestEntryRef` | What `include` receives: `className`, `source` (`package`, `file`, `line`), `mountedBy`, `exported`. A scan file has an empty `className`. |
 | `SCAN_GLOB`, `ManifestSection` | The filter `'/**/!(*.d).{ts,js}'` and the type of a section name, both from `@spinajs/manifest` |

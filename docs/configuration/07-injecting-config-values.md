@@ -1,6 +1,6 @@
 # Injecting config values
 
-`@Config(path, options)` turns a class property into a live view of one config value. `cfg(path)` reads a value from anywhere, and `_cfg(path)` returns a function that reads it later. In an app with child containers, `@Config` reads the configuration of the container that built the instance.
+`@Config(path, options)` turns a class property into a live view of one config value. `cfg(path)` reads a value from anywhere. In an app with child containers, `@Config` reads the configuration of the container that built the instance.
 
 ## How it works
 
@@ -23,8 +23,6 @@ When that configuration is not resolved yet, the read throws `InvalidOperation('
 1. takes the resolved `Configuration` of the root container, or throws `ResolveException` when none is resolved;
 2. throws `InvalidArgument` for an empty `path`;
 3. returns `get(path, defaultValue)`, and throws `InvalidArgument` when that is `null` or `undefined`. `0`, `''`, `false`, `[]` and `{}` are valid values.
-
-`_cfg(path, defaultValue?)` returns `() => cfg(path, defaultValue)`.
 
 ## Decorators
 
@@ -121,7 +119,7 @@ void main();
 - A class with `@Config` resolves synchronously, even before the configuration boots; only reading the property needs the configuration.
 - In a child container with its own `Configuration`, a per-child service (`@PerChildInstance`) reads the child's values; a root singleton reads the root's values, also when resolved through the child. A child without its own `Configuration` reads the nearest ancestor's.
 - A configuration registered as a factory is read by calling the factory: it must return an already-resolved instance, or the read throws.
-- `cfg()` and `_cfg()` always read the **root** container's configuration, never a child's.
+- `cfg()` always reads the **root** container's configuration, never a child's.
 - The getter is non-configurable. Initializing the field (`= 5`) either throws on assignment or shadows the getter, depending on `useDefineForClassFields`. Use `defaultValue`.
 - Reading a path inside a module a late schema refused throws `InvalidConfiguration`.
 

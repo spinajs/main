@@ -28,10 +28,10 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json --noEmit --composite false --incremental false",
+    "typecheck": "node ../../node_modules/typescript-7/lib/tsc.js -p tsconfig.json --noEmit --composite false --incremental false",
     "coverage": "c8 npm run test"
   },
   "files": [

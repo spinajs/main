@@ -37,20 +37,20 @@ import { reportUsage, type UsageOptions } from '@spinajs/usage';
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
 import { findNonFinite } from './non-finite.js';
 import { parseArgv, sameSchema, schemaNameOf } from './util.js';
-import { mapObject, mergeConfig, mergeInto, pickObjects, pickString } from './util-common.js';
+import { mergeConfig, mergeInto, wrapLazyTree } from './util-common.js';
 import config from './config/configuration.js';
-import { buildEnvironmentFlags } from './environment-flags.js';
+import { environmentFlags } from './environment-flags.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { defaultLazyVars, isUnresolved } from './lazy-defaults.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
-import { branchedValue, flattenBranch, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
+import { branchedValue, flattenBranch, layInto, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
 import { createValidator } from './validator.js';
 import { nonFiniteError, segmentsOf, toViolations } from './violations.js';
 
 const PROTOCOL_REGEXP = /^([a-zA-Z0-9\-]+:\/\/)+(.+)$/gm;
-const COMMON_WEB_PROTOCOLS = ['http://', 'https://', 'ws://', 'wss://', 'ftp://', 'ftps://', 'file://', 'data://', 'blob://', 'mailto:'];
+const COMMON_WEB_PROTOCOLS = new Set(['http://', 'https://', 'ws://', 'wss://', 'ftp://', 'ftps://', 'file://', 'data://', 'blob://']);
 
 // A Configuration whose check ran but which DI has not cached yet (the microtasks after resolve() returns), by container.
 const CHECKED = new WeakMap<IContainer, FrameworkConfiguration>();
@@ -68,7 +68,7 @@ function assertSafePath(path: string[] | string) {
 }
 
 // True when one path is a prefix of the other: a module at, under or above a path.
-function overlaps(a: string[], b: string[]) {
+function overlaps(a: readonly string[], b: readonly string[]) {
   return isPathPrefix(a, b) || isPathPrefix(b, a);
 }
 
@@ -124,32 +124,9 @@ function copyOnPath(node: unknown): object {
   return target === undefined ? _.clone(node) : withLazyVars(_.clone(target));
 }
 
-// Not _.set: copyForCheck keeps the class instances of the shared tree by reference, and _.set would write the value,
-// and then the schemas' coercion, into them. `laid` is marked before the walk reads through a copied class instance.
-function layIntoCopy(root: object, paths: readonly string[], valueOf: (path: string) => unknown, laid: { copiedInstance: boolean }): void {
-  const fresh = new Set<object>();
-  for (const path of paths) {
-    const at = path.split('.');
-    let node = root;
-    for (const key of at.slice(0, -1)) {
-      const existing: unknown = Reflect.get(node, key);
-      const reuse = typeof existing === 'object' && existing !== null && fresh.has(existing);
-      if (!reuse && isClassInstance(existing)) laid.copiedInstance = true;
-      const child = reuse ? existing : copyOnPath(existing);
-      fresh.add(child);
-      Reflect.set(node, key, child);
-      node = child;
-    }
-    Reflect.set(node, at[at.length - 1], valueOf(path));
-  }
-}
-
 const MAX_PARSED_PATHS = 10_000;
 
 const MAX_STACKED = 10_000;
-
-// The file sources no longer tag root sections with their files, but a tree built by hand may still carry the tag; it is never a section.
-const FILE_TAG = '__file__';
 
 // A branch is never part of the shared tree: it is taken out before the tree is checked or wrapped.
 function takeBranchesOf(tree: Record<string, unknown>): Map<string, unknown> {
@@ -161,7 +138,6 @@ function takeBranchesOf(tree: Record<string, unknown>): Map<string, unknown> {
     throw new InvalidConfiguration(`${BRANCHES_KEY} holds configuration branches by name (<kind>:<id>), and a source gave a value that is no object`);
   }
   for (const [name, values] of Object.entries(raw as Record<string, unknown>)) {
-    if (name === FILE_TAG) continue;
     if (!isBranchName(name)) {
       throw new InvalidConfiguration(`Configuration branch ${JSON.stringify(name)} is not named <kind>:<id> in lower case (${BRANCH_NAME_PATTERN})`);
     }
@@ -175,13 +151,12 @@ const rootOf = (path: string): string => path.split('.')[0];
 /** `path` is at, under or above `module`. The root goes first: most modules share none with a branch value. */
 function touches(path: string, module: readonly string[]): boolean {
   if (module.length !== 0 && rootOf(path) !== module[0]) return false;
-  const segments = path.split('.');
-  return isPathPrefix(segments, module) || isPathPrefix(module, segments);
+  return overlaps(path.split('.'), module);
 }
 
 // The roots a branch tree sets, also when it cannot be flattened (a dotted root key names its first segment).
 const rootsOfTree = (tree: unknown): Set<string> =>
-  new Set(_.isPlainObject(tree) ? Object.keys(tree as Record<string, unknown>).filter((key) => key !== FILE_TAG).map(rootOf) : []);
+  new Set(_.isPlainObject(tree) ? Object.keys(tree as Record<string, unknown>).map(rootOf) : []);
 
 /** A configuration branch that was refused when it was checked. Exported: it types a protected member. */
 export interface RefusedBranch {
@@ -310,7 +285,9 @@ export class FrameworkConfiguration extends Configuration {
     const names: string[] = [];
     for (const resolver of this.BranchResolvers) {
       const name = resolver.current();
-      if (isBranchName(name) && !names.includes(name)) names.push(name);
+      if (name === undefined) continue;
+      if (!isBranchName(name)) throw new InvalidArgument(`${resolver.constructor.name} names the branch ${JSON.stringify(name)}, which is not a valid branch name`);
+      if (!names.includes(name)) names.push(name);
     }
     return names;
   }
@@ -562,7 +539,7 @@ export class FrameworkConfiguration extends Configuration {
     // An empty path names no module (and reads nothing): it must not match every refused one.
     if (segments.length === 0) return;
     for (const { module, error } of this.RefusedModules.values()) {
-      if (isPathPrefix(module, segments) || isPathPrefix(segments, module)) {
+      if (overlaps(module, segments)) {
         throw new InvalidConfiguration(error.message, error.validationExceptions, error.violations);
       }
     }
@@ -639,11 +616,17 @@ export class FrameworkConfiguration extends Configuration {
   // A copied class instance lacks its #private fields, so a getter over one throws a TypeError on the copy, whether the
   // walk to a path or the schemas read it.
   private checkLaidIn(schemas: IConfigurationSchema[], root: string, paths: readonly string[], copies: ReadonlyMap<string, unknown>): Record<string, unknown> | undefined {
-    const laid = { copiedInstance: false };
+    let copiedInstance = false;
+    // copyForCheck keeps the class instances of the shared tree by reference: without a copy, the value and the coercion
+    // of the schemas would be written into them.
+    const copy = (node: unknown) => {
+      if (isClassInstance(node)) copiedInstance = true;
+      return copyOnPath(node);
+    };
     try {
-      return this.checkChange(schemas, [root], (r) => layIntoCopy(r, paths, (p) => copies.get(p), laid));
+      return this.checkChange(schemas, [root], (r) => layInto(r, paths.map((p) => ({ path: p.split('.'), value: copies.get(p) })), 0, copy));
     } catch (e) {
-      if (!(e instanceof TypeError) || !laid.copiedInstance) throw e;
+      if (!(e instanceof TypeError) || !copiedInstance) throw e;
       throw new InvalidConfiguration(`${paths.join(', ')}: a class instance above the value could not be copied for the check (${e.message})`);
     }
   }
@@ -734,15 +717,13 @@ export class FrameworkConfiguration extends Configuration {
     const source = this.Container.resolve(sType);
     // A copy: a source may answer the same object on every Load(), and the next load() must find its $branches there.
     const sCfg = { ...(await source.Load(this)) };
-    const branches = sCfg ? takeBranchesOf(sCfg) : new Map<string, unknown>();
-    const schemas = sCfg ? _.uniq(Object.keys(sCfg).flatMap((k) => this.schemasAt([k]))) : [];
+    const branches = takeBranchesOf(sCfg);
+    const schemas = _.uniq(Object.keys(sCfg).flatMap((k) => this.schemasAt([k])));
     this.checkChange(schemas, [], (root) => mergeConfig(root, copyForCheck(sCfg), 'replace'));
 
     this.Sources.push(source);
 
-    if (sCfg) {
-      mergeConfig(this.Config, sCfg, 'replace');
-    }
+    mergeConfig(this.Config, sCfg, 'replace');
     this.applySchemas(schemas);
     if (branches.size !== 0) this.addBranches(branches);
     this.forgetChecked();
@@ -781,11 +762,11 @@ export class FrameworkConfiguration extends Configuration {
 
   private async loadTree(): Promise<Map<string, unknown>> {
     this.Config = {};
-    this.NamedEnv = this.Env ?? this.Container.get<NodeJS.ProcessEnv>('process.env')?.APP_ENV ?? process.env.NODE_ENV;
 
     // add env variables to config
     const env = this.Container.get<NodeJS.ProcessEnv>('process.env');
-    const appEnv = this.Env ?? env?.APP_ENV ?? process.env.NODE_ENV ?? 'development';
+    this.NamedEnv = this.Env ?? env?.APP_ENV ?? process.env.NODE_ENV;
+    const appEnv = this.NamedEnv ?? 'development';
     this.set('process.env', {
       ...process.env,
       ...env,
@@ -794,7 +775,7 @@ export class FrameworkConfiguration extends Configuration {
 
     // Defaults of this module, which sources may override. The flags follow the APP_ENV that selects the config files.
     mergeConfig(this.Config, _.cloneDeep(config), 'concat');
-    mergeConfig(this.Config, { configuration: buildEnvironmentFlags({ APP_ENV: appEnv }) }, 'concat');
+    mergeConfig(this.Config, { configuration: environmentFlags(appEnv) }, 'concat');
 
     InternalLogger.info({ appEnv: this.merged<string>('process.env.APP_ENV') }, 'APP_ENV set to ${appEnv}', 'Configuration');
 
@@ -822,34 +803,7 @@ export class FrameworkConfiguration extends Configuration {
     await this.loadProtocolVars();
     const branches = takeBranchesOf(this.Config);
 
-    /**
-     * Each object in config replace with proxy to
-     * handle protocols etc.
-     */
-    const proxyFunc = (obj: any) => {
-      const haveProtoVals = Object.values(obj).some((v) => {
-        if (v instanceof ConfigVar) {
-          return true;
-        }
-        return false;
-      });
-
-      if (!haveProtoVals) {
-        return obj;
-      }
-
-      return withLazyVars(obj);
-    };
-
-    // omit system config prop couse dir dynamic loading.
-    // NOTE: the root object must be wrapped by proxyFunc AFTER merging - spreading
-    // a proxied object would enumerate through the proxy get trap and eagerly
-    // dereference ( and inline ) every root-level ConfigVar, breaking their laziness.
-    // mapObject returns a plain object, so spreading it copies raw ConfigVar refs.
-    this.Config = proxyFunc({
-      system: { ...(this.Config.system as {}) },
-      ...mapObject(_.omit(this.Config, ['system']), proxyFunc),
-    });
+    this.Config = wrapLazyTree(this.Config, withLazyVars);
     return branches;
   }
 
@@ -908,39 +862,23 @@ export class FrameworkConfiguration extends Configuration {
       return;
     }
 
-    // Build protocol map for O(1) lookup
     const protocolMap = new Map<string, ConfigVarProtocol>();
     configProtocols.forEach((p) => {
       InternalLogger.info({ protocol: p.Protocol }, 'Registered configuration protocol: ${protocol}', 'Configuration');
       protocolMap.set(p.Protocol, p);
     });
 
-    // Build common web protocol prefix set for fast checking
-    const webProtocolSet = new Set(COMMON_WEB_PROTOCOLS.map(p => p.toLowerCase()));
-
     const resolveString = async (obj: { [key: string]: unknown }, key: string, val: string, currentPath: string[]) => {
-      // Quick check: does it contain ://?
-      const protocolIndex = val.indexOf('://');
-      if (protocolIndex === -1) {
+      if (COMMON_WEB_PROTOCOLS.has(val.substring(0, val.indexOf('://') + 3).toLowerCase())) {
         return;
       }
 
-      // Extract potential protocol (everything before ://)
-      const potentialProtocol = val.substring(0, protocolIndex + 3).toLowerCase();
-
-      // Skip common web protocols using Set lookup (O(1))
-      if (webProtocolSet.has(potentialProtocol)) {
-        return;
-      }
-
-      // Use regex only if we passed initial checks
       PROTOCOL_REGEXP.lastIndex = 0;
       const match = PROTOCOL_REGEXP.exec(val);
       if (!match) {
         return;
       }
 
-      // O(1) protocol lookup using Map
       const protocol = protocolMap.get(match[1]);
 
       if (!protocol) {
@@ -968,14 +906,10 @@ export class FrameworkConfiguration extends Configuration {
         return;
       }
 
-      const stringEntries = pickString(obj);
-      const objectEntries = pickObjects(obj);
-
-      // Process strings in parallel
-      await Promise.all(stringEntries.map(([key, val]) => resolveString(obj, key, val, currentPath)));
-
-      // Process nested objects in parallel
-      await Promise.all(objectEntries.map(([key, val]) => iterate(val, [...currentPath, key])));
+      // Taken before the first call: what a protocol answers is a value and is not searched for protocols itself.
+      const entries = Object.entries(obj);
+      await Promise.all(entries.map(([key, val]) => (typeof val === 'string' ? resolveString(obj, key, val, currentPath) : undefined)));
+      await Promise.all(entries.map(([key, val]) => (typeof val === 'object' ? iterate(val as Record<string, unknown>, [...currentPath, key]) : undefined)));
     };
 
     await iterate(this.Config);
@@ -1009,9 +943,7 @@ export class FrameworkConfiguration extends Configuration {
     ]);
 
     // A copy: the resolved list is the container's shared collection, and mergeSource() pushes into Sources.
-    this.Sources = [...sources].sort((a, b) => {
-      return a.Order < b.Order ? -1 : a.Order > b.Order ? 1 : 0;
-    });
+    this.Sources = _.sortBy(sources, 'Order');
   }
 
   protected validate() {
@@ -1047,10 +979,7 @@ export class FrameworkConfiguration extends Configuration {
   private schemasAt(path: string[] | string): IConfigurationSchema[] {
     if (this.ValidationSchemas === undefined || this.Loading) return [];
     const target = _.toPath(path);
-    return this.schemasOfLineage().filter((s) => {
-      const module = _.toPath(s.$configurationModule);
-      return isPathPrefix(module, target) || isPathPrefix(target, module);
-    });
+    return this.schemasOfLineage().filter((s) => overlaps(_.toPath(s.$configurationModule), target));
   }
 
   /**
@@ -1172,7 +1101,7 @@ export class FrameworkConfiguration extends Configuration {
       const segments = [...module, ...relative];
       const path = segments.join('.');
       const seen = JSON.stringify([schema, path]);
-      if ((segments.length === 2 && segments[1] === FILE_TAG) || this.ReportedDrops.has(seen)) continue;
+      if (this.ReportedDrops.has(seen)) continue;
       this.ReportedDrops.add(seen);
       const parent = relative.slice(0, -1);
       const suggestion = nearestKey(relative[relative.length - 1], [...declaredKeysAt(s, parent), ...keysAt(validated, parent, unwrapLazy)]);

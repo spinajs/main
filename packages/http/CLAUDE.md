@@ -14,7 +14,8 @@ From `packages/http`, one file or one test:
 - A full run loads every file into one process and one root container. When a test fails only there, run its file alone
   before you look for the cause in your change.
 - Boot with `httpApp()` from `test/common.ts`, `dispose()` it in `after`. `DI.clearRegistry()` drops the error map too.
-- `boot-module-graph` and `no-typescript-at-runtime` test the built `lib/`: build this package first.
+- `boot-module-graph` and `no-typescript-at-runtime` test the built `lib/`: build this package first. `shipped-config`
+  also reads the copied `lib/locales`: run `npm run copy` in the package after a compile.
 
 ## Invariants
 
@@ -55,6 +56,7 @@ From `packages/http`, one file or one test:
 - New decorator that mounts a middleware: `FACTORY_MIDDLEWARES` in `packages/compiler/src/extractors/policies.ts`, and
   `documentation()` on the middleware for the API documents.
 - Path rules live in `packages/manifest/src/route-path.ts`, shared by the server, `compiler` and `openapi`.
-- New `http.*` key: type and default in `src/schemas/http.configuration.ts`, kept equal to `src/config/http.ts`.
+- New `http.*` key: type and default in `src/schemas/http.configuration.ts`, on each key of an object;
+  `src/config/http.ts` holds the same value.
 - `src/index.ts` exports most modules with `export *`. A helper that drives request state stays out of the root:
   `test/public-exports.test.ts` lists the names.

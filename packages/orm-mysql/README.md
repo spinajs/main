@@ -7,7 +7,7 @@ which tunnels the connection over SSH.
 ## Install
 
 ```bash
-npm install @spinajs/orm @spinajs/orm-mysql
+npm install @spinajs/orm @spinajs/orm-mysql @spinajs/log
 ```
 
 ## Usage
@@ -16,6 +16,7 @@ npm install @spinajs/orm @spinajs/orm-mysql
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
+import '@spinajs/log'; // Orm needs a registered logger to boot
 
 DI.register(MySqlOrmDriver).as('orm-driver-mysql');
 // fails on pending migrations: run `npx spinajs migrate-up` first
@@ -73,12 +74,12 @@ DI.register(MySqlSSHOrmDriver).as('orm-driver-mysql-ssh');
   Driver: 'orm-driver-mysql-ssh',
   Host: '10.0.0.5', Port: 3306,
   User: 'app', Password: 'secret', Database: 'app',
-  SSH: { Host: 'bastion.example.com', Port: 22, User: 'deploy', PrivateKey: '/home/deploy/.ssh/id_rsa' },
+  SSH: { Host: 'bastion.example.com', Port: 22, User: 'deploy', PrivateKey: '/home/deploy/.ssh/id_rsa', HostFingerprint: 'SHA256:...' },
 }
 ```
 
-No local port is opened. The private key must be unencrypted, and the driver does **not** check the host key of
-the bastion; [SSH tunnel](../../docs/orm-mysql/02-ssh-tunnel.md) shows a subclass that does.
+No local port is opened. The private key must be unencrypted. Without `HostFingerprint` the driver accepts every host key
+of the bastion and logs a warning; see [SSH tunnel](../../docs/orm-mysql/02-ssh-tunnel.md).
 
 ## Documentation
 

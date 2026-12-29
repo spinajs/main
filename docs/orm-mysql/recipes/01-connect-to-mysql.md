@@ -9,7 +9,7 @@ Point a `db.Connections` entry at `orm-driver-mysql` and every model, query and 
 
 ## What you need
 
-- Packages: `@spinajs/orm`, `@spinajs/orm-mysql`, `@spinajs/configuration`, `@spinajs/di`
+- Packages: `@spinajs/orm`, `@spinajs/orm-mysql`, `@spinajs/log`, `@spinajs/configuration`, `@spinajs/di`
 - A database and a user that may create tables in it (migrations run as this user).
 - Optional: the CA certificate of the server, when it requires TLS.
 
@@ -18,7 +18,7 @@ Point a `db.Connections` entry at `orm-driver-mysql` and every model, query and 
 1. Install the driver next to the ORM:
 
 ```sh
-npm install @spinajs/orm @spinajs/orm-mysql
+npm install @spinajs/orm @spinajs/orm-mysql @spinajs/log
 ```
 
 2. Add the connection in your configuration class. Read credentials and the CA file path from environment variables; never put them in the file.
@@ -62,13 +62,14 @@ export class ShopDatabaseConfiguration extends FrameworkConfiguration {
 }
 ```
 
-3. Import `@spinajs/orm-mysql` once, before the ORM resolves. The import registers `orm-driver-mysql` (and `orm-driver-mysql-ssh`) in the container.
+3. Import `@spinajs/orm-mysql` once, before the ORM resolves. The import registers `orm-driver-mysql` (and `orm-driver-mysql-ssh`) in the container. Import `@spinajs/log` as well: `Orm` needs a registered logger to boot.
 4. Apply the migrations with `npx spinajs migrate-up`. `Orm` refuses to start while migrations are pending.
 5. Resolve `Orm` and check the connection. `ping()` runs `SELECT 1`; `poolMetrics()` reads the pool counters.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { ConnectionState, Orm } from '@spinajs/orm';
+import '@spinajs/log';
 import '@spinajs/orm-mysql';
 
 export async function shopDatabaseStatus() {
@@ -104,7 +105,7 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 
 - The keys with their own setting win over the same key in `Options`; `timezone` always comes from `TimeZone`.
 - With `TimeZone: 'UTC'` every new pooled connection runs `SET time_zone = '+00:00'` before it serves a statement, and `driver.clock().now()` compiles to `UTC_TIMESTAMP(3)`. A connection whose `SET` fails is destroyed and the statement that took it fails.
-- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`, a `fatal` `mysql2` error, ...), never inside a transaction, and never on a deadlock or lock wait timeout. A write whose answer was lost [can be applied twice](../01-mysql-driver.md#retries).
+- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`, a `fatal` `mysql2` error, ...), never inside a transaction, and never on a deadlock or lock wait timeout. A write whose answer was lost [is not sent again](../01-mysql-driver.md#retries): the error reaches the caller.
 
 The full key list is in [Connection: Configuration](../01-mysql-driver.md#configuration); the probe and retry loop in [Observability and resilience](../../orm/13-observability-and-resilience.md).
 
@@ -118,6 +119,7 @@ The full key list is in [Connection: Configuration](../01-mysql-driver.md#config
 
 ## Pitfalls
 
+- **`Server requested authentication using caching_sha2_password ...` at connect.** The connection has no TLS and `mysql2` does not fetch the key of the server unasked. Set `DB_CA_FILE` to use TLS; the other two ways, and when they are safe, are in [Login without TLS](../01-mysql-driver.md#login-without-tls).
 - **`BIGINT` above 2^53 - 1 is rounded.** `mysql2` returns it as a number. Set `Options: { supportBigNumbers: true }` when ids can grow that large; see [Value types](../01-mysql-driver.md#value-types).
 - **`Encoding: 'utf-8'`.** It is not a MySQL charset name; `connect()` rejects with `Unknown charset`. Use `utf8mb4` or a collation name such as `UTF8MB4_GENERAL_CI`.
 - **A named zone.** `TimeZone: 'Europe/Warsaw'` fails the resolve with `OrmException`: only `UTC`, `SYSTEM` and offsets like `+02:00` are accepted.

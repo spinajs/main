@@ -16,7 +16,7 @@ The policy IR follows the Zanzibar model that OpenFGA uses, so a compiled policy
 
 ## Steps
 
-1. Export from the terminal. Every part OpenFGA cannot hold exactly is logged as `authz:export: <what>`; `--strict` fails on the first one instead.
+1. Export from the terminal. Every part OpenFGA cannot hold exactly is printed on stderr as `authz:export: <what>`; `--strict` fails on the first one instead.
 
 ```sh
 npx spinajs authz:compile
@@ -60,7 +60,7 @@ type project
 
 with one warning: `invoice#approve: caveat under_limit on a rewrite (OpenFGA conditions sit on type restrictions)`.
 
-3. Import an OpenFGA model as an `authz.rebac` config fragment. What ReBAC cannot hold is logged as `authz:import: <problem>` and left out.
+3. Import an OpenFGA model as an `authz.rebac` config fragment. What ReBAC cannot hold is printed on stderr as `authz:import: <problem>` and left out.
 
 ```sh
 npx spinajs authz:import model.fga -o authz.rebac.json

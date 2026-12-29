@@ -8,7 +8,7 @@
 2. `OtlpLogTarget` calls `this.OnDropped?.(entry)` once per entry it gives up on:
    - **Buffer overflow.** The queue exceeds `maxBufferSize` and removes the oldest records; each removed record's `entry` is passed to the hook.
    - **Permanent export error.** The receiver answers with a non-retryable status (for example `400` or `401`); every entry of the batch is passed to the hook, then the batch is dropped.
-   - **Failed export after `dispose()`.** Any failure, retryable or not, once the queue is stopped; the batch cannot be requeued, so each entry goes to the hook. In a `FallbackGroupTarget` the next child is disposed at the same time, and a disposed `JsonFileTarget` writes nothing: what is still in memory when the app shuts down during an outage is lost, unless a hook of your own keeps it.
+   - **Failed export after `dispose()`.** Any failure, retryable or not, once the queue is stopped; the batch cannot be requeued, so each entry goes to the hook. A `FallbackGroupTarget` disposes the next child only after this one, so what is still in memory when the container is disposed during an outage reaches the fallback.
 3. Entries reach the hook unwrapped: the original `ILogEntry`, without the `timeUnixNano` the target recorded.
 4. `FallbackGroupTarget` (from `@spinajs/log`) resolves its child targets in order and, in its `resolve()`, sets `child[i].OnDropped` to call `child[i + 1].write(entry)`. The last child keeps `OnDropped = null`.
 
@@ -58,7 +58,7 @@ Entries are **not** passed to the hook when:
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `OtlpLogTarget.OnDropped` | Public property on each target instance | `null`: dropped entries are discarded | Set by `FallbackGroupTarget` to the next child's `write()` | Assign your own function after the target is resolved, or list the OTLP target first in a `FallbackGroupTarget` |
-| `FallbackGroupTarget` | `"FallbackGroupTarget"`, `@Singleton()`, in `@spinajs/log` | `FallbackGroupTarget` | none | See [`@spinajs/log`](../log/README.md) |
+| `FallbackGroupTarget` | `"FallbackGroupTarget"`, one instance per target `name`, in `@spinajs/log` | `FallbackGroupTarget` | none | See [`@spinajs/log`](../log/README.md) |
 
 ### `OnDropped`: custom handler
 

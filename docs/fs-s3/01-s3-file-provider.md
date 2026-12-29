@@ -72,21 +72,21 @@ fs: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `fsS3` | `'fs'` and `fsS3`; `PerInstanceCheck`, one instance per provider `name`, created by `fsService` at boot | `fsS3` | other `fs` providers: `fsNative`, `fsTemp`, `@spinajs/fs-ftp`, `@spinajs/fs-onedrive` | Subclass it with `@Injectable('fs')` and `@PerInstanceCheck()` and set `service` to the subclass name. See [Extending the S3 provider](05-custom-s3-provider.md). |
-| `FsMiddleware` (from `@spinajs/fs`) | `Array.ofType(FsMiddleware)`, resolved on every top-level action | none | `AuthzFsMiddleware` (`@spinajs/authz-fs`), auditing middlewares | Applies to `fsS3` like to any provider; `getFs()` returns the `fsS3` instance itself. See [Middlewares](../fs/07-middlewares.md). |
+| `FsMiddleware` (from `@spinajs/fs`) | `Array.ofType(FsMiddleware)`, resolved on every top-level action | `ReadOnlyFsGuard` of `@spinajs/fs`, which acts only on a `ReadOnly` provider | `AuthzFsMiddleware` (`@spinajs/authz-fs`), auditing middlewares | Applies to `fsS3` like to any provider; `getFs()` returns the `fsS3` instance itself. See [Middlewares](../fs/07-middlewares.md). |
 
 ## Operations
 
 | Method | S3 call | Behaviour |
 | --- | --- | --- |
-| `write(path, data, encoding?)` | `Upload` (multipart) | Stores `hash` (SHA-256) and `md5` metadata. A string `data` is stored as bytes in `encoding` (default `utf8`). |
+| `write(path, data, encoding?)` | `Upload` (multipart) | Stores `hash` (SHA-256) metadata. A string `data` is stored as bytes in `encoding` (default `utf8`). |
 | `writeStream(path, options?)`, `writeStream(path, source, options?)` | `Upload` with a `PassThrough` body: one `PutObject` up to 5 MiB, a multipart upload above | Returns the `PassThrough`. `options.contentType` becomes `ContentType`, `options.metadata` becomes `Metadata` (stored as given; S3 lower-cases the keys; the 2 KB metadata limit applies), `options.exclusive` sends `IfNoneMatch: '*'`. The stream emits `close` once the object is stored, and `error` when the upload fails (`ResourceDuplicated` for a refused exclusive write, else `IOFail`), also after `finish`. A source that fails or closes before its end fails the stream; a destroyed stream stores nothing. Computes no `hash` metadata. See [Write stream options](../fs/02-file-operations.md#write-stream-options). |
-| `upload(srcPath, destPath?)` | `Upload` | `srcPath` must be an **absolute** local path. `destPath` defaults to `basename(srcPath)`. Sets `ContentType` to the detected `MimeType`. Stores file info and hashes; see [Object metadata](03-object-metadata.md). |
-| `read(path, encoding?)` | `GetObject` | Downloads to `fs-temp-s3`, reads, deletes the local copy. |
-| `readStream(path, encoding?)` | `GetObject` | Returns the response body. With `encoding`, returns it decoded by `iconv-lite`. A body that breaks off is an `error` event of the returned stream; destroying the returned stream closes the body. |
+| `upload(srcPath, destPath?)` | `Upload` | `srcPath` must be an **absolute** local path. `destPath` defaults to `basename(srcPath)`. Sets `ContentType` to the detected `MimeType`. Stores file info and the hash; see [Object metadata](03-object-metadata.md). |
+| `read(path, encoding?)` | `GetObject` | Holds the whole object in memory; use `readStream()` for a large one. |
+| `readStream(path, encoding?)` | `GetObject` | Returns the response body. With `encoding`, it emits text; a byte order mark at the start of the object stays in it, as on the other providers. A body that breaks off is an `error` event of the returned stream; destroying the returned stream closes the body. |
 | `download(path)` | `GetObject` | Writes to a `fs-temp-s3` temp path with the same extension and returns that local path. The caller deletes it. |
 | `append(path, data, encoding?)` | `GetObject` + `Upload` | Downloads, appends locally, uploads the whole file again. |
 | `exists(path)` | `HeadObject` | Looks for that exact key: `false` on a `NotFound` error, also for a prefix that only has keys under it (ask `hasEntries()`); any other error is rethrown. |
-| `stat(path)` | `HeadObject` | `IsFile: true`, `IsDirectory: false`, `Size` from `ContentLength`, `ModifiedTime` from `LastModified`, `Version` from `ETag`. |
+| `stat(path)` | `HeadObject` | `IsFile: true`, `IsDirectory: false`, `Size` from `ContentLength`, `ModifiedTime` from `LastModified`, `Version` from `ETag`. A missing key throws `IOFail`, the SDK error in `inner`. |
 | `copy(path, dest, dstFs?)` | `CopyObject`, or download + `dstFs.upload()` | One key; a prefix is not copied and rejects with `NoSuchKey`. Without `dstFs`, a server-side copy in the same bucket; the key in `CopySource` is URL-encoded per segment. With `dstFs`, a download and an upload. A destination that is the source object is refused with `IOFail` before anything is sent: the same key without `dstFs`, the same bucket and key on another `fsS3`, or the same object behind a wrapper. |
 | `move(old, new, dstFs?)`, `rename(old, new)` | `HeadObject`, `copy()`, then `DeleteObject` of the source key with `If-Match` on the ETag read first; with `conditionalDelete: false`, `copy()` and an unconditional `DeleteObject` | Two steps, not atomic. Keys under the source key stay. A destination that is the source object is refused as for `copy`, so the only copy is never deleted. A source written during the copy is not deleted, see Important behaviour. A missing source rejects with the error of the copy, the SDK's `NoSuchKey`. |
 | `rm(path)` | `DeleteObject`, then `ListObjectsV2` and `DeleteObjects` | Deletes the key and every key under `path/`, in batches of 1000, as `fsNative` removes a directory with its content. A missing path succeeds. `rm('')` throws `InvalidArgument`: the bucket root is never removed. Any S3 error from the delete or list calls is wrapped in `IOFail` with the original error kept; a batch with failed keys throws `IOFail` naming them. |
@@ -111,19 +111,19 @@ fs: {
 - **`rm` removes a prefix.** `rm('reports')` deletes `reports` and every key under `reports/`. There is no public single-key delete, so do not keep a key and keys under it (`a` next to `a/b`) when you mean to remove only one of them.
 - **A move onto itself is refused.** Two provider names can point to one bucket, and `fs.move(uri, uri)` passes the source provider as `dstFs`. A `copy` or `move` whose destination is the source object rejects with `IOFail` and changes nothing. Behind a wrapper (`fsTenant`, `fsReadOnly`, `fsTemp`) the object at the destination is compared by ETag, size and modification time, so a different object with all three equal is refused too.
 - **A move keeps a source that changed during the copy.** Without it, a version another writer puts at the source while `move` copies it is deleted with the source, and only the older version survives at the destination. So `move` reads the source ETag with `HeadObject` before the copy, one extra request per move, and deletes the source only if it still has that ETag (`DeleteObject` with `If-Match`, which AWS S3 supports on general purpose buckets). When the source changed meanwhile, S3 answers `412` (or `409` for a write that raced the delete), and `move` rejects with `IOFail`, the S3 error in `inner`: the newer version stays at the source and the destination holds the version that was read. A source someone else removed after the copy counts as moved. A store that refuses the `If-Match` header on `DeleteObject` fails every move with `IOFail` after the destination is written, the source kept and the store's error in `inner`: set `conditionalDelete: false` for it, and `move` deletes the source unconditionally, without the extra request and without this protection.
-- **Calls inside an action are unchecked.** `read()` calls `download()`, `copy()` calls `dstFs.upload()` and the `fs-temp-s3` calls run inside the action frame, so middlewares see only the outer call.
+- **Calls inside an action are unchecked.** `append()` calls `download()`, `copy()` calls `dstFs.upload()` and the `fs-temp-s3` calls run inside the action frame, so middlewares see only the outer call.
 - **`list()` is shallow.** Keys under deeper prefixes and the sub-prefixes themselves are not returned.
 - **`stat()` has no creation or access time.** `CreationTime` and `AccessTime` are `undefined`.
 - **`stat().Version` is the ETag.** For multipart uploads it is not the content MD5; compare it only for equality.
 - **Exclusive writes are conditional writes.** `upload(src, dest, { exclusive: true })` and `writeStream(path, { exclusive: true })` send `IfNoneMatch: '*'` after every middleware's check. The 412 that S3 returns for an existing key, or the 409 for a concurrent conditional write that won, becomes `ResourceDuplicated`, and a refused multipart upload is aborted. The guarantee is only as strong as the backend: AWS S3 enforces it, a store without conditional writes overwrites, and LocalStack 3.8.1 lets two concurrent exclusive multipart writes of one key both succeed.
-- **AWS requests are logged through the `fs` logger.** Every request writes an `info` entry with the AWS command in its fields, and every failed one an `error` entry, also the `HeadObject` behind an `exists()` that answers `false`. In production route the `fs` logger with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all to a target whose layout prints only the message, not to one that stores entry fields.
-- **Errors are AWS SDK errors.** A missing key on `read`, `stat` or `getMetadata` rejects with the SDK's `NotFound` or `NoSuchKey` error, not with an `@spinajs/exceptions` type. `write`, `upload`, `list` and `copy` pass SDK errors through too. A download that breaks off after S3 answered rejects with `IOFail`, the original error in `inner`.
+- **AWS requests are logged through the `fs` logger.** Every request writes an `info` entry with the AWS command and its input in its fields, and every failed one an `error` entry, also the `HeadObject` behind an `exists()` that answers `false`. The content of a file is left out; its key and user metadata are not. To keep them out of the production log, route the `fs` logger with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all.
+- **Errors are AWS SDK errors.** The exception is a missing key in `stat`, `metadata`, `getMetadata` and `hash` for SHA-256: `IOFail` with the path and the bucket, the SDK error in `inner`. Everywhere else the error is the SDK's own: `read`, and `hash` with another algorithm, reject with `NoSuchKey`. A download that breaks off after S3 answered rejects with `IOFail`, the original error in `inner`.
 
 ## Best practices
 
 - Keep `fs.s3.config.credentials` out of committed config; load them from the environment, or omit `credentials` to use the AWS default provider chain (instance role, `AWS_PROFILE`).
 - Use `forcePathStyle: true` and `endpoint` for LocalStack or MinIO in tests.
-- Prefer `readStream()` over `read()` for large objects: `read()` writes the whole object to local disk first.
+- Prefer `readStream()` over `read()` for large objects: `read()` holds the whole object in memory.
 - Prefer `writeStream()` with a source stream for large uploads: it streams a multipart upload without a local copy.
 - Wait for `close` or `error` of the stream returned by `writeStream()` before reading the object back, not for `finish`; `stream/promises` `pipeline()` resolves on `finish`.
 - Call `dispose()` on S3 providers in test teardown, or Mocha keeps running on the open sockets.
@@ -157,6 +157,7 @@ await media.upload(local.resolvePath('uploads/photo.jpg'), 'photos/photo.jpg');
 import { Injectable } from '@spinajs/di';
 import { FileSystem, fs } from '@spinajs/fs';
 import '@spinajs/fs-s3';
+import { once } from 'node:events';
 import { createReadStream } from 'fs';
 
 @Injectable()
@@ -168,10 +169,7 @@ export class RecordingUploader {
     const key = `cameras/${cameraId}/${startedAt}.mp4`;
     const out = await this.Recordings.writeStream(key, createReadStream(localFile));
 
-    await new Promise<void>((resolve, reject) => {
-      out.on('close', () => resolve());
-      out.on('error', reject);
-    });
+    await once(out, 'close'); // rejects on 'error'
 
     return key;
   }

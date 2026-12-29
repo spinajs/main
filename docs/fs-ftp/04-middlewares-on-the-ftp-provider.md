@@ -14,7 +14,7 @@ An `FsMiddleware` runs around every public file method of every provider, `fsFTP
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `FsMiddleware` | `FsMiddleware`, every registration, resolved as `Array.ofType(FsMiddleware)` on every top-level action; singleton unless decorated otherwise | none | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)`. Every registration runs; there is no replacing. |
+| `FsMiddleware` | `FsMiddleware`, every registration, resolved as `Array.ofType(FsMiddleware)` on every top-level action; singleton unless decorated otherwise | `ReadOnlyFsGuard` of `@spinajs/fs`, which acts only on a `ReadOnly` provider | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)`. Every registration runs; there is no replacing. |
 
 ### `FsMiddleware`: custom implementation
 
@@ -59,9 +59,8 @@ export async function pullContract(contractId: string): Promise<string> {
 - Middlewares see **every** provider. Filter in `isEnabled(fs)` with `fs instanceof fsFTP` or by `fs.Name`.
 - `fsFTP` reads `fs-temp` for every download, and those calls run inside the action frame. A middleware on `fs-temp` does not see them, so refusing writes on `fs-temp` does not block FTP downloads.
 - Methods of `fsFTP` call each other (`read()` calls `download()`, `exists()` calls `stat()`). Only the outer call runs the middlewares.
-- `upload(..., { exclusive: true })`: every `before` runs first, then the provider checks `exists()`. See [Middlewares](../fs/07-middlewares.md#important-behaviour).
+- `upload(..., { exclusive: true })`: every `before` runs first, then the provider looks for the file. See [Middlewares](../fs/07-middlewares.md#important-behaviour).
 - `order` against `AuthzFsMiddleware` (`100`): both see every call. A lower `order` runs its `before` first, a higher one after the authorization check.
-- A middleware cannot hold the FTP connection or queue commands. To serialise calls, subclass: [Serialize concurrent calls](03-extending-the-ftp-provider.md#serialize-concurrent-calls).
 
 ## Best practices
 

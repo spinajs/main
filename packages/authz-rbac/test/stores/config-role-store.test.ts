@@ -10,7 +10,7 @@ import 'mocha';
 
 import { AUTHZ_TOKEN_CONFIGURATION_SCHEMA, DEFAULT_ASSIGNMENTS_TTL_SECONDS, DEFAULT_GROUP_PRINCIPAL, DEFAULT_MAX_CACHED_SUBJECTS, DEFAULT_MAX_SET_DEPTH, DEFAULT_ROLES_CHECK_SECONDS, MAX_SET_DEPTH_LIMIT, RoleStore, compileGrants, compileImplies, compileLadders, compileRoles, ladderEdges } from '../../src/index.js';
 import type { RoleDef } from '../../src/index.js';
-import { AUTHZ_RBAC_CONFIGURATION_SCHEMA, AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA, ConfigRoleStore, RBAC_STORE_DEFAULTS, RbacConfigBootstrapper, rbacStoreNames } from '../../src/stores/index.js';
+import { AUTHZ_RBAC_CONFIGURATION_SCHEMA, AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA, ConfigRoleStore, RBAC_STORE_DEFAULTS, rbacStoreNames } from '../../src/stores/index.js';
 
 // The configuration package merges fragments with this customizer: arrays concatenate.
 const mergeArrays = (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined);
@@ -532,25 +532,8 @@ describe('authz-rbac stores: authz.rbac schema', function () {
 
 describe('authz-rbac stores: schema registration', function () {
   this.timeout(30000);
-  it('the bootstrapper registers the rbac, guard and token schemas again after DI.clearCache dropped them', () => {
-    const KEY = '__configurationSchema__';
-    const had = DI.RootContainer.Cache.has(KEY);
-    const schemas = [AUTHZ_RBAC_CONFIGURATION_SCHEMA, AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA, AUTHZ_TOKEN_CONFIGURATION_SCHEMA];
-    const list = () => (DI.RootContainer.Cache.get(KEY) ?? []) as unknown[];
-    const drop = () => {
-      for (const schema of schemas) if (list().includes(schema)) list().splice(list().indexOf(schema), 1);
-    };
-    // The import-time registrations stand in for what DI.clearCache() removes.
-    const imported = schemas.filter((schema) => list().includes(schema));
-    drop();
-    new RbacConfigBootstrapper().bootstrap();
-    try {
-      expect(list()).to.include.members(schemas);
-    } finally {
-      drop();
-      list().push(...imported);
-      if (!had && list().length === 0) DI.uncache(KEY);
-    }
+  it('registers the rbac, guard and token schemas at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include.members([AUTHZ_RBAC_CONFIGURATION_SCHEMA, AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA, AUTHZ_TOKEN_CONFIGURATION_SCHEMA]);
   });
 
   describe('with the core schema in a real FrameworkConfiguration', () => {

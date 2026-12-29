@@ -1,17 +1,17 @@
-import { DEFAULT_COMPILER_PLUGINS, createMarkerReader, packageList, readFragment, ts, type PackageList, type PluginContext, type PluginOutput, type SchemaHooks } from '@spinajs/compiler-api';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { DEFAULT_COMPILER_PLUGINS, createMarkerReader, packageList, ts, type PackageList, type PluginContext, type PluginOutput, type SchemaHooks } from '@spinajs/compiler-api';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Diagnostic, ManifestFragment, SourceRef, TypeRef } from '@spinajs/manifest';
 import type { DecoratorInfo } from './decorators.js';
 import { isAbstractClass } from './extractors/abstract.js';
-import { closurePackageJson } from './fragments.js';
+import { fragmentOf } from './dependency-bases.js';
+import { installedPackageJson } from './fragments.js';
 import type { LoadedProgram } from './program.js';
 import { runtimeRefOf, type RuntimeTypeFields } from './runtime-ref.js';
 import { deriveSchema, type DeriveOptions, type JsonSchema } from './schema/derive.js';
-import { baseClassOf, classNamedInChain, declaringPackage, extendsFrameworkClass, isQueueFrameworkMember } from './schema/framework-members.js';
+import { baseClassOf, classNamedInChain, declaringPackage, extendsFrameworkClass, isQueueFrameworkMember, owningPackage } from './schema/framework-members.js';
 import { sanitizeName } from './schema/naming.js';
 import { unwrapTransparent, wrapperName } from './schema/wrappers.js';
-import { compareStrings } from '@spinajs/util';
+import { asPlainObject, compareStrings } from '@spinajs/util';
 
 /** The engine's context: what a plugin gets, and what the extractors that still live in the engine also use. */
 export interface ExtractorContext extends PluginContext {
@@ -39,14 +39,18 @@ export type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
 
 export const isNamedClass = (node: ts.Node): node is NamedClass => ts.isClassDeclaration(node) && node.name !== undefined;
 
+/** Calls `each` for `root` and every node below it, a parent before its children, in source order. */
+export function walk(root: ts.Node, each: (node: ts.Node) => void): void {
+  each(root);
+  ts.forEachChild(root, (child) => walk(child, each));
+}
+
 /** Every named class of `file` that `wanted` accepts, nested ones included, in source order. */
-export function classesIn(file: ts.SourceFile, wanted: (node: NamedClass) => boolean): NamedClass[] {
+export function classesIn(file: ts.SourceFile, wanted: (node: NamedClass) => boolean = () => true): NamedClass[] {
   const out: NamedClass[] = [];
-  const visit = (node: ts.Node): void => {
+  walk(file, (node) => {
     if (isNamedClass(node) && wanted(node)) out.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return out;
 }
 
@@ -75,13 +79,10 @@ export interface ContextOptions {
 }
 
 function closureFragment(root: string, name: string): ManifestFragment | undefined {
-  const packageJson = closurePackageJson(root, name);
-  if (packageJson === undefined || !existsSync(packageJson)) return undefined;
-  const manifest = (JSON.parse(readFileSync(packageJson, 'utf8')) as { spinajs?: { manifest?: string } }).spinajs?.manifest;
-  return manifest ? readFragment(join(dirname(packageJson), manifest)) : undefined;
+  const packageJson = installedPackageJson(root, name);
+  const owner = packageJson === undefined ? undefined : owningPackage(packageJson);
+  return owner && fragmentOf(owner).fragment;
 }
-
-const isSchema = (value: unknown): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The context of one plugin or engine step: the shared one with its own `sections` and its own memo. */
 export function pluginContext(base: Omit<ExtractorContext, 'sections' | 'once'>, sections: Readonly<PluginOutput>): ExtractorContext {
@@ -203,10 +204,7 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
     return fragments.get(name);
   };
 
-  const schema = (id: string): JsonSchema | undefined => {
-    const published = schemas[id];
-    return schemaRegistry.get(id) ?? (isSchema(published) ? published : undefined);
-  };
+  const schema = (id: string): JsonSchema | undefined => schemaRegistry.get(id) ?? asPlainObject(schemas[id]);
 
   return pluginContext(
     {

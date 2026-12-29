@@ -5,7 +5,7 @@ import type { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
-import { AUTHZ_ABAC_CONFIGURATION_SCHEMA, AbacConfigBootstrapper, storesFromConfig } from '../../src/index.js';
+import { AUTHZ_ABAC_CONFIGURATION_SCHEMA, storesFromConfig } from '../../src/index.js';
 
 describe('authz.abac configuration schema', () => {
   const children: IContainer[] = [];
@@ -51,16 +51,7 @@ describe('authz.abac configuration schema', () => {
     expect(await refused({ cache: { policiesCheckSeconds: null } })).to.include('authz.abac.cache.policiesCheckSeconds');
   });
 
-  it('the bootstrapper registers the schema', () => {
-    const KEY = '__configurationSchema__';
-    const had = DI.RootContainer.Cache.has(KEY);
-    new AbacConfigBootstrapper().bootstrap();
-    try {
-      expect(DI.RootContainer.Cache.get(KEY)).to.include(AUTHZ_ABAC_CONFIGURATION_SCHEMA);
-    } finally {
-      const list = DI.RootContainer.Cache.get(KEY) as unknown[];
-      list.splice(list.indexOf(AUTHZ_ABAC_CONFIGURATION_SCHEMA), 1);
-      if (!had && list.length === 0) DI.uncache(KEY);
-    }
+  it('registers the schema at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHZ_ABAC_CONFIGURATION_SCHEMA);
   });
 });

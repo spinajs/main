@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType, TableCloneQueryCompiler, CloneTableQueryBuilder, SelectQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder } from '@spinajs/orm';
+import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryCompiler, ColumnAlterationType, TableCloneQueryCompiler, CloneTableQueryBuilder, SelectQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
@@ -389,8 +389,11 @@ export class MsSqlColumnQueryCompiler extends SqlColumnQueryCompiler {
     // no unsigned integers and no inline column comments; the empty string is dropped from the definition
     this._statementsMappings.unsigned = () => '';
     this._statementsMappings.comment = () => '';
-    // A binary collation on VARCHAR limits it to code page 1252; NVARCHAR keeps every character.
-    this._statementsMappings.string = (column: ColumnQueryBuilder) => `${column.Exact ? 'N' : ''}VARCHAR(${column.Args[0] ? column.Args[0] : 255})`;
+    // VARCHAR turns every character outside the code page of its collation into `?`. NVARCHAR(n) ends at 4000.
+    this._statementsMappings.string = (column: ColumnQueryBuilder) => {
+      const length = Number(column.Args[0] || 255);
+      return `NVARCHAR(${length > 4000 ? 'MAX' : length})`;
+    };
     // T-SQL takes a collation name, not a string literal.
     this._statementsMappings.collation = (name: string) => `COLLATE ${assertCharsetName(name, 'collation')}`;
     // TEXT is deprecated and cannot be compared with `=`.
@@ -596,7 +599,7 @@ export class MsSqlAlterTableQueryCompiler extends SqlAlterTableQueryCompiler {
     const alter = this._table();
     const outputs: ICompilerOutput[] = this.builder.DroppedColumns.map((c) => ({ bindings: [], expression: `${alter} DROP COLUMN ${this.Quoter.quote(c)}` }));
 
-    for (const column of this.builder.Columns as AlterColumnQueryBuilder[]) {
+    for (const column of this.builder.Columns) {
       if (column.AlterType === ColumnAlterationType.Rename) {
         outputs.push(this._rename(`${this._objectName()}.${this.Quoter.quote(column.OldName)}`, column.Name, 'COLUMN'));
         continue;

@@ -18,16 +18,18 @@ export function puppeteerRendererSchema(section: string, properties: Record<stri
         type: 'object',
         default: {},
         properties: {
-          // The last two items are the range; an empty list lets the OS pick the port.
-          portRange: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 65535 }, default: [3000, 4000] },
+          // The last two items are the range; an empty list lets the OS pick the port, never one Chromium refuses (eg. 3659).
+          portRange: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 65535 }, default: [] },
         },
       },
       // puppeteer LaunchOptions, passed to puppeteer.launch() as is
-      args: { type: 'object', default: { headless: true } },
+      args: { type: 'object', default: {}, properties: { headless: { default: true } } },
       executablePath: { type: 'string' },
       renderDurationWarning: { ...TIMEOUT_MS, default: 5000 },
       navigationTimeout: { ...TIMEOUT_MS, default: 30000 },
       renderTimeout: { ...TIMEOUT_MS, default: 30000 },
+      // refuses names and address ranges at boot; the render refuses an entry that only looks like an address
+      blockedAddresses: { type: 'array', items: { type: 'string', pattern: '^[0-9A-Fa-f]*[.:][0-9A-Fa-f.:]*(/\\d{1,3})?$' }, default: [] },
       debug: {
         type: 'object',
         default: {},
