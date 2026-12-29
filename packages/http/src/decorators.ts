@@ -6,6 +6,7 @@ import { ROUTE_ARG_SCHEMA } from './schemas/RouteArgsSchemas.js';
 import type { Options as CsvParseOptions } from 'csv-parse';
 import { filePathOfUrl, toArray } from '@spinajs/util';
 
+import type { ICsvOptions } from './route-args/FromForm.js';
 import { RequestTypeRouteArgs } from './route-args/RequestFields.js';
 import { ExpectedResponseUnacceptable, InvalidArgument } from '@spinajs/exceptions';
 import type { ErrorClass, OnErrorHandler, OnErrorOptions } from './errors/on-error.js';
@@ -662,18 +663,18 @@ export function FromXml(options?: any) {
 /**
  * Data taken from csv file that is uploaded. Actions receives parsed data
  *
- * @param cvsParseOptions - csv parser options
+ * @param options - csv parser options, the schema of one row and whether to delete the file afterwards
  */
-export function CsvFile(cvsParseOptions?: CsvParseOptions) {
-  return Route(Parameter(ParameterType.FromCSV, null, cvsParseOptions));
+export function CsvFile(options?: CsvParseOptions & Pick<ICsvOptions, 'Schema' | 'DeleteFile'>) {
+  return Route(Parameter(ParameterType.FromCSV, null, options));
 }
 
 /**
  * Data taken from json file that is uploaded. Actions receives parsed data
  *
- * @param options - upload options
+ * @param options - upload options; `fs` is left out, because the file must stay local to be read
  */
-export function JsonFile(options?: IUploadOptions) {
+export function JsonFile(options?: Omit<IUploadOptions, 'fs'> & { DeleteFile?: boolean }) {
   return Route(Parameter(ParameterType.FromJSONFile, null, options));
 }
 
