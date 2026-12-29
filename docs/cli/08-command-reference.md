@@ -167,7 +167,7 @@ spinajs generate:client [-m, --manifest <path>] [-o, --out <path>] [--module <na
 | `--import-extension <js\|ts\|none>` | `js` | How the generated files import each other: `./client.js` as Node's ESM resolution needs, `./client.ts` for `allowImportingTsExtensions`, `./client` for a bundler such as Turbopack |
 | `--check` | off | Write nothing. Exit with code 1 and list each generated file that is missing or differs from disk |
 
-All generated files come from one read of the manifest, so they never disagree. A flag whose generator is not part of the installed `@spinajs/client` fails before anything is written, with `<flag> is not available in this version`. Update `@spinajs/client` when you see it.
+All generated files come from one read of the manifest, so they never disagree. Keep `@spinajs/client` on the version of `@spinajs/cli`: an older client ignores a flag it does not know.
 
 Diagnostics of the generators (`ZOD001`...`ZOD005`, `MOCK001`, `MSW001`) are printed to stderr, one per line: `client.zod.ts: warning ZOD002 app/UserDto#/properties/email: <message>`. A warning never changes the exit code. With `--zod-unsupported error` the zod diagnostics are errors: nothing is written, `--check` compares nothing, the line `<n> generator diagnostic(s) are errors (--zod-unsupported error); no file was written or checked` follows the diagnostics on stderr, and the exit code is 1, as for a stale file under `--check`. The mock and MSW diagnostics are always warnings.
 
