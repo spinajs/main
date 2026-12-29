@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import ts from 'typescript';
 import { createMarkerReader, readPluginList } from '@spinajs/compiler-api';
-import { createProgramFromTsconfig } from '../src/program.js';
+import { fixtureProgram } from './helpers/fixture-programs.js';
 
 describe('framework packages mark their declarations', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');
+  const loaded = fixtureProgram('authz-flow');
   const { checker } = loaded;
   const markers = createMarkerReader(loaded.checker, readPluginList('test/fixtures/authz-flow'));
   const vocabulary = loaded.sourceFiles.find((f) => f.fileName.endsWith('/src/vocabulary.ts'))!;

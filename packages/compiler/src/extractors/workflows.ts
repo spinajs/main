@@ -4,6 +4,7 @@ import { decoratedClasses, type Extractor, type ExtractorContext } from '../cont
 import { findDecorator, literalValue } from '../decorators.js';
 import { decoratorOrigin } from './decorator-origin.js';
 import { ownMethodOf } from '../symbols.js';
+import { asPlainObject } from '@spinajs/util';
 
 /** The signal name recorded for a `waitForEvent` whose name is not a literal. */
 const DYNAMIC_SIGNAL = '*';
@@ -31,8 +32,7 @@ function wallClock(node: ts.Node): string | undefined {
 const evaluate = (expr: ts.Expression | undefined, ctx: ExtractorContext): unknown => literalValue(expr, { checker: ctx.checker, info: () => undefined });
 
 function permissionOf(arg: ts.Expression | undefined, ctx: ExtractorContext): string | undefined {
-  const options = evaluate(arg, ctx);
-  const permission = options && typeof options === 'object' ? (options as { permission?: unknown }).permission : undefined;
+  const permission = asPlainObject(evaluate(arg, ctx))?.permission;
   return typeof permission === 'string' ? permission : undefined;
 }
 

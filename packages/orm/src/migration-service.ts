@@ -12,8 +12,6 @@ import { MIGRATION_LOCK_STALE_AFTER, MIGRATION_LOCK_TIMEOUT, MigrationLock, Migr
 import type { IMigrationLockHandle, IMigrationLockRequest } from './migration-lock.js';
 import { runMigrationUp } from './schema-touches.js';
 
-export { MIGRATION_LOCK_MAX_STEALS, MIGRATION_LOCK_POLL_INTERVAL, MIGRATION_LOCK_STALE_AFTER, MIGRATION_LOCK_TIMEOUT } from './migration-lock.js';
-
 export const MIGRATION_TABLE_NAME = 'spinajs_migration';
 
 export type MigrationResolveAction = 'applied' | 'rolled-back';
@@ -139,6 +137,12 @@ export abstract class OrmMigrationService {
    */
   public acquireRunLock?(): Promise<IMigrationLockHandle>;
 }
+
+const isApplied = (r: IMigrationRecord): boolean => !!r.FinishedAt && !r.RolledBackAt;
+
+const isFailed = (r: IMigrationRecord): boolean => !r.FinishedAt && !!r.Logs;
+
+const latestBatch = (records: IMigrationRecord[]): number => Math.max(0, ...records.filter(isApplied).map((r) => r.Batch ?? 0));
 
 export class DefaultMigrationService extends OrmMigrationService {
   @Logger('ORM')
@@ -336,7 +340,7 @@ export class DefaultMigrationService extends OrmMigrationService {
    * pile more schema changes on top of it.
    */
   protected assertNoFailed(records: IMigrationRecord[]): void {
-    const failed = records.find((r) => !r.FinishedAt && r.Logs);
+    const failed = records.find(isFailed);
 
     if (failed) {
       throw new OrmException(
@@ -507,6 +511,50 @@ export class DefaultMigrationService extends OrmMigrationService {
     }
   }
 
+  /**
+   * Runs `units` in order, in the transactions `mode` asks for: under `PerRun` one for every stretch
+   * of consecutive units. An opted-out unit runs outside of any and ends the stretch before it.
+   * `fail` is called after the transaction has unwound and returns the error to throw.
+   */
+  protected async runUnits(
+    units: IMigrationUnit[],
+    mode: MigrationTransactionMode,
+    optedOut: (u: IMigrationUnit) => boolean,
+    run: (u: IMigrationUnit) => Promise<void>,
+    fail: (u: IMigrationUnit, err: unknown) => Promise<Error>,
+  ): Promise<void> {
+    const perRun = mode === MigrationTransactionMode.PerRun;
+    const stretches: Array<{ units: IMigrationUnit[]; wrap: boolean }> = [];
+
+    for (const u of units) {
+      const wrap = (perRun || mode === MigrationTransactionMode.PerMigration) && !optedOut(u);
+      const last = stretches.at(-1);
+
+      if (perRun && wrap && last?.wrap) {
+        last.units.push(u);
+      } else {
+        stretches.push({ units: [u], wrap });
+      }
+    }
+
+    for (const stretch of stretches) {
+      let current = stretch.units[0];
+      const body = async () => {
+        for (const u of stretch.units) {
+          current = u;
+          await run(u);
+        }
+      };
+
+      try {
+        await (stretch.wrap ? this.driver.transaction(body) : body());
+      } catch (err) {
+        // a lost lock stops the run before this migration started, so there is no failure to record
+        throw err instanceof MigrationLockLostException ? err : await fail(current, err);
+      }
+    }
+  }
+
   public async up(units: IMigrationUnit[], options?: IMigrationRunOptions): Promise<OrmMigration[]> {
     await this.ensureStorage();
 
@@ -514,8 +562,8 @@ export class DefaultMigrationService extends OrmMigrationService {
       const records = await this.records();
       this.assertNoFailed(records);
 
-      const isApplied = (n: string) => records.some((r) => r.Migration === n && r.FinishedAt && !r.RolledBackAt);
-      const pending = units.filter((u) => !isApplied(u.name));
+      const appliedRows = records.filter(isApplied);
+      const pending = units.filter((u) => !appliedRows.some((r) => r.Migration === u.name));
 
       if (pending.length === 0) {
         return [];
@@ -537,7 +585,7 @@ export class DefaultMigrationService extends OrmMigrationService {
       const instanceOf = (u: IMigrationUnit) => instances.get(u.name) as OrmMigration;
       const optedOut = (u: IMigrationUnit) => this.optedOutOfTransaction(u, instances.get(u.name));
 
-      const latest = Math.max(0, ...records.filter((r) => r.FinishedAt && !r.RolledBackAt).map((r) => r.Batch ?? 0));
+      const latest = latestBatch(records);
       const batch = options?.continueBatch && latest > 0 ? latest : latest + 1;
       const executed: OrmMigration[] = [];
 
@@ -613,73 +661,10 @@ export class DefaultMigrationService extends OrmMigrationService {
 
       const failure = (name: string, err: unknown) => new OrmException(`Migration ${name} failed on connection ${this.driver.Options.Name}: ${(err as Error).message}`, undefined, undefined, undefined, err);
 
-      const execute = async (u: IMigrationUnit, wrap: boolean) => {
-        try {
-          if (wrap) {
-            await this.driver.transaction(async () => {
-              await startAndRun(u);
-            });
-          } else {
-            await startAndRun(u);
-          }
-        } catch (err) {
-          // a lost lock stops the run before this migration started, so there is no failure to record
-          if (err instanceof MigrationLockLostException) {
-            throw err;
-          }
-
-          await recordFailure(u.name, err);
-          throw failure(u.name, err);
-        }
-      };
-
-      const mode = this.transactionMode();
-
-      if (mode === MigrationTransactionMode.PerRun) {
-        // One transaction per run of consecutive non-opted-out migrations. An opted-out one
-        // splits the run rather than being silently dragged into the shared transaction.
-        const queue = [...pending];
-
-        while (queue.length > 0) {
-          const head = queue.shift() as IMigrationUnit;
-
-          if (optedOut(head)) {
-            await execute(head, false);
-            continue;
-          }
-
-          const segment = [head];
-          while (queue.length > 0 && !optedOut(queue[0])) {
-            segment.push(queue.shift() as IMigrationUnit);
-          }
-
-          let current = head;
-
-          try {
-            await this.driver.transaction(async () => {
-              for (const u of segment) {
-                current = u;
-                await startAndRun(u);
-              }
-            });
-          } catch (err) {
-            if (err instanceof MigrationLockLostException) {
-              throw err;
-            }
-
-            await recordFailure(current.name, err);
-            throw failure(current.name, err);
-          }
-        }
-      } else if (mode === MigrationTransactionMode.PerMigration) {
-        for (const u of pending) {
-          await execute(u, !optedOut(u));
-        }
-      } else {
-        for (const u of pending) {
-          await execute(u, false);
-        }
-      }
+      await this.runUnits(pending, this.transactionMode(), optedOut, startAndRun, async (u, err) => {
+        await recordFailure(u.name, err);
+        return failure(u.name, err);
+      });
 
       return executed;
     }, options);
@@ -690,12 +675,12 @@ export class DefaultMigrationService extends OrmMigrationService {
 
     return await this.withLock(async (lock) => {
       const records = await this.records();
-      const appliedRows = records.filter((r) => r.FinishedAt && !r.RolledBackAt);
+      const appliedRows = records.filter(isApplied);
 
       // a failed row is not applied, so it is simply absent from the set below. Deliberate -
       // down() is a recovery path and blocking it would leave operators with only resolve() -
       // but silently stepping around it hides that the connection stays blocked afterwards
-      const failedRows = records.filter((r) => !r.FinishedAt && r.Logs);
+      const failedRows = records.filter(isFailed);
 
       if (failedRows.length > 0) {
         // every one of them has to be cleared: assertNoFailed blocks on the first failed row it
@@ -790,68 +775,9 @@ export class DefaultMigrationService extends OrmMigrationService {
        */
       const failure = (name: string, err: unknown) => new OrmException(`Migration ${name} failed to roll back on connection ${this.driver.Options.Name}: ${(err as Error).message}`, undefined, undefined, undefined, err);
 
-      const execute = async (u: IMigrationUnit, wrap: boolean) => {
-        try {
-          if (wrap) {
-            await this.driver.transaction(async () => {
-              await runOne(u);
-            });
-          } else {
-            await runOne(u);
-          }
-        } catch (err) {
-          throw err instanceof MigrationLockLostException ? err : failure(u.name, err);
-        }
-      };
-
-      const mode = this.transactionMode();
-
-      if (options?.fake) {
-        // nothing is executed, so there is no schema change worth wrapping
-        for (const u of toRun) {
-          await execute(u, false);
-        }
-      } else if (mode === MigrationTransactionMode.PerRun) {
-        // one transaction per stretch of consecutive non-opted-out migrations, exactly as `up()`
-        // segments. Refusing the whole rollback instead would leave a PerRun connection holding
-        // one `transaction = false` migration able to up() but never able to down() as a whole
-        const queue = [...toRun];
-
-        while (queue.length > 0) {
-          const head = queue.shift() as IMigrationUnit;
-
-          if (optedOut(head)) {
-            await execute(head, false);
-            continue;
-          }
-
-          const segment = [head];
-          while (queue.length > 0 && !optedOut(queue[0])) {
-            segment.push(queue.shift() as IMigrationUnit);
-          }
-
-          let current = head;
-
-          try {
-            await this.driver.transaction(async () => {
-              for (const u of segment) {
-                current = u;
-                await runOne(u);
-              }
-            });
-          } catch (err) {
-            throw err instanceof MigrationLockLostException ? err : failure(current.name, err);
-          }
-        }
-      } else if (mode === MigrationTransactionMode.PerMigration) {
-        for (const u of toRun) {
-          await execute(u, !optedOut(u));
-        }
-      } else {
-        for (const u of toRun) {
-          await execute(u, false);
-        }
-      }
+      // a faked rollback changes no schema, so there is nothing worth wrapping
+      const mode = options?.fake ? MigrationTransactionMode.None : this.transactionMode();
+      await this.runUnits(toRun, mode, optedOut, runOne, async (u, err) => failure(u.name, err));
 
       return executed;
     }, options);
@@ -887,8 +813,8 @@ export class DefaultMigrationService extends OrmMigrationService {
 
   protected statusEntry(u: IMigrationUnit, records: IMigrationRecord[], running: boolean): IMigrationStatusEntry {
     const rec = records.find((r) => r.Migration === u.name);
-    const applied = !!(rec?.FinishedAt && !rec.RolledBackAt);
-    const failed = !!(rec && !rec.FinishedAt && rec.Logs);
+    const applied = !!rec && isApplied(rec);
+    const failed = !!rec && isFailed(rec);
 
     return {
       name: u.name,
@@ -919,7 +845,7 @@ export class DefaultMigrationService extends OrmMigrationService {
     // ( FinishedAt NULL, Logs set ) and INTERRUPTED ( StartedAt set, neither FinishedAt nor Logs -
     // a run killed before it could write either ). Anything else is healthy, rolled back or
     // absent, and rewriting it would destroy state nobody asked to lose.
-    if (!rec || (!(!rec.FinishedAt && rec.Logs) && !this.isInterrupted(rec))) {
+    if (!rec || (!isFailed(rec) && !this.isInterrupted(rec))) {
       throw new OrmException(`Migration ${name} is not in failed state on connection ${this.driver.Options.Name}, and was not interrupted either - nothing to resolve`);
     }
 
@@ -930,7 +856,7 @@ export class DefaultMigrationService extends OrmMigrationService {
       // rows, so a batch-0 row is silently excluded from every default rollback the moment any
       // other row carries a real batch - reachable only via `{ all: true }`. Same rule as `up()`:
       // one past the highest applied batch, which also puts it in the next default rollback.
-      const batch = Math.max(0, ...records.filter((r) => r.FinishedAt && !r.RolledBackAt).map((r) => r.Batch ?? 0)) + 1;
+      const batch = latestBatch(records) + 1;
       const patch: Partial<IMigrationRecord> = { FinishedAt: new Date(), Batch: batch };
 
       // The checksum can only come from the migration class, which this call does not have

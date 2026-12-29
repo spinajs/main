@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractValues } from '../../src/extractors/values.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('the status of a reply class that handles an exception', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const valuesOf = (suffix: string) => extractValues(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith(`/${suffix}`))!).map((v) => [v.mapKey, v.value]);
 

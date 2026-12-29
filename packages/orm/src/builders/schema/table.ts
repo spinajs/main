@@ -11,13 +11,10 @@ import { foldSelect } from '../internal.js';
 import { SelectQueryBuilder } from '../select.js';
 import { ForeignKeyBuilder } from './foreign-key.js';
 import { ColumnQueryBuilder, AlterColumnQueryBuilder } from './column.js';
+import { DropRelationStatement, SchemaStatement } from './statement.js';
 
 @NewInstance()
-export class TableExistsQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class TableExistsQueryBuilder extends SchemaStatement {
   constructor(container: Container, driver: OrmDriver, name: string) {
     super(container, driver, undefined);
 
@@ -31,54 +28,15 @@ export class TableExistsQueryBuilder extends QueryBuilder {
 }
 
 @NewInstance()
-export class DropTableQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
-  public Exists: boolean;
-
-  constructor(container: Container, driver: OrmDriver, name: string, database?: string) {
-    super(container, driver, undefined);
-
-    this.setTable(name);
-
-    if (database) {
-      this.database(database);
-    }
-
-    this.Exists = false;
-    this.QueryContext = QueryContext.Schema;
-  }
-
-  public ifExists() {
-    this.Exists = true;
-    return this;
-  }
-
-  protected schemaTouches(): SchemaTouch {
-    return [this.Table];
-  }
-
+export class DropTableQueryBuilder extends DropRelationStatement {
   public toDB(): ICompilerOutput {
     return this._container.resolve<DropTableCompiler>(DropTableCompiler, [this]).compile();
   }
 }
 
-@NewInstance()
-export class AlterTableQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
-  protected _columns: ColumnQueryBuilder[];
-
-  public NewTableName: string;
-
-  public DroppedColumns: string[];
-
-  /** The column lists of the unique keys `dropUnique()` drops, in call order. */
-  public DroppedUniques: string[][];
+/** What CREATE TABLE and ALTER TABLE share: one method per `ColumnType`, put on the prototype at the end of this file. */
+abstract class ColumnsStatement<C extends ColumnQueryBuilder> extends SchemaStatement {
+  protected _columns: C[] = [];
 
   public get Columns() {
     return this._columns;
@@ -90,42 +48,63 @@ export class AlterTableQueryBuilder extends QueryBuilder {
     this.setTable(name);
 
     this.QueryContext = QueryContext.Schema;
-    this._columns = [];
-    this.DroppedColumns = [];
-    this.DroppedUniques = [];
   }
 
-  public int: (name: string) => AlterColumnQueryBuilder;
-  public bigint: (name: string) => AlterColumnQueryBuilder;
-  public tinyint: (name: string) => AlterColumnQueryBuilder;
-  public smallint: (name: string) => AlterColumnQueryBuilder;
-  public mediumint: (name: string) => AlterColumnQueryBuilder;
+  protected abstract newColumn(name: string, type: ColumnType, args: unknown[]): C;
 
-  public text: (name: string) => AlterColumnQueryBuilder;
-  public tinytext: (name: string) => AlterColumnQueryBuilder;
-  public mediumtext: (name: string) => AlterColumnQueryBuilder;
-  public smalltext: (name: string) => AlterColumnQueryBuilder;
-  public longtext: (name: string) => AlterColumnQueryBuilder;
-  public string: (name: string, length?: number) => AlterColumnQueryBuilder;
+  public int: (name: string) => C;
+  public bigint: (name: string) => C;
+  public tinyint: (name: string) => C;
+  public smallint: (name: string) => C;
+  public mediumint: (name: string) => C;
 
-  public float: (name: string, precision?: number, scale?: number) => AlterColumnQueryBuilder;
-  public double: (name: string, precision?: number, scale?: number) => AlterColumnQueryBuilder;
-  public decimal: (name: string, precision?: number, scale?: number) => AlterColumnQueryBuilder;
-  public boolean: (name: string) => AlterColumnQueryBuilder;
-  public bit: (name: string) => AlterColumnQueryBuilder;
+  public text: (name: string) => C;
+  public tinytext: (name: string) => C;
+  public mediumtext: (name: string) => C;
+  public longtext: (name: string) => C;
+  public string: (name: string, length?: number) => C;
 
-  public date: (name: string) => AlterColumnQueryBuilder;
-  public dateTime: (name: string) => AlterColumnQueryBuilder;
-  public time: (name: string) => AlterColumnQueryBuilder;
-  public timestamp: (name: string) => AlterColumnQueryBuilder;
-  public enum: (name: string, values: any[]) => AlterColumnQueryBuilder;
-  public json: (name: string) => AlterColumnQueryBuilder;
+  /**
+   * Alias for binary(name, 16 ) - uuids are stored as 16-byte BINARY to match
+   * the UuidConverter ( which writes a dashed uuid as a 16-byte buffer ).
+   */
+  public uuid(name: string) {
+    return this.binary(name, 16);
+  }
 
-  public binary: (name: string, size: number) => AlterColumnQueryBuilder;
+  public float: (name: string, precision?: number, scale?: number) => C;
+  public double: (name: string, precision?: number, scale?: number) => C;
+  public decimal: (name: string, precision?: number, scale?: number) => C;
+  public boolean: (name: string) => C;
+  public bit: (name: string) => C;
 
-  public tinyblob: (name: string) => AlterColumnQueryBuilder;
-  public mediumblob: (name: string) => AlterColumnQueryBuilder;
-  public longblob: (name: string) => AlterColumnQueryBuilder;
+  public date: (name: string) => C;
+  public dateTime: (name: string) => C;
+  public time: (name: string) => C;
+  public timestamp: (name: string) => C;
+  public enum: (name: string, values: any[]) => C;
+  public set: (name: string, allowed: string[]) => C;
+  public json: (name: string) => C;
+
+  public binary: (name: string, size: number) => C;
+
+  public tinyblob: (name: string) => C;
+  public mediumblob: (name: string) => C;
+  public longblob: (name: string) => C;
+}
+
+@NewInstance()
+export class AlterTableQueryBuilder extends ColumnsStatement<AlterColumnQueryBuilder> {
+  public NewTableName: string;
+
+  public DroppedColumns: string[] = [];
+
+  /** The column lists of the unique keys `dropUnique()` drops, in call order. */
+  public DroppedUniques: string[][] = [];
+
+  protected newColumn(name: string, type: ColumnType, args: unknown[]): AlterColumnQueryBuilder {
+    return new AlterColumnQueryBuilder(this.Container, name, type, ...args);
+  }
 
   /**
    * Renames table
@@ -186,51 +165,7 @@ export class AlterTableQueryBuilder extends QueryBuilder {
 }
 
 @NewInstance()
-export class TableQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
-  public int: (name: string) => ColumnQueryBuilder;
-  public bigint: (name: string) => ColumnQueryBuilder;
-  public tinyint: (name: string) => ColumnQueryBuilder;
-  public smallint: (name: string) => ColumnQueryBuilder;
-  public mediumint: (name: string) => ColumnQueryBuilder;
-
-  public text: (name: string) => ColumnQueryBuilder;
-  public tinytext: (name: string) => ColumnQueryBuilder;
-  public mediumtext: (name: string) => ColumnQueryBuilder;
-  public smalltext: (name: string) => ColumnQueryBuilder;
-  public longtext: (name: string) => ColumnQueryBuilder;
-  public string: (name: string, length?: number) => ColumnQueryBuilder;
-
-  /**
-   * Alias for binary(name, 16 ) - uuids are stored as 16-byte BINARY to match
-   * the UuidConverter ( which writes a dashed uuid as a 16-byte buffer ).
-   */
-  public uuid(name: string) {
-    return this.binary(name, 16);
-  }
-
-  public float: (name: string, precision?: number, scale?: number) => ColumnQueryBuilder;
-  public double: (name: string, precision?: number, scale?: number) => ColumnQueryBuilder;
-  public decimal: (name: string, precision?: number, scale?: number) => ColumnQueryBuilder;
-  public boolean: (name: string) => ColumnQueryBuilder;
-  public bit: (name: string) => ColumnQueryBuilder;
-
-  public date: (name: string) => ColumnQueryBuilder;
-  public dateTime: (name: string) => ColumnQueryBuilder;
-  public time: (name: string) => ColumnQueryBuilder;
-  public timestamp: (name: string) => ColumnQueryBuilder;
-  public enum: (name: string, values: any[]) => ColumnQueryBuilder;
-  public json: (name: string) => ColumnQueryBuilder;
-
-  public binary: (name: string, size: number) => ColumnQueryBuilder;
-
-  public tinyblob: (name: string) => ColumnQueryBuilder;
-  public mediumblob: (name: string) => ColumnQueryBuilder;
-  public longblob: (name: string) => ColumnQueryBuilder;
-
+export class TableQueryBuilder extends ColumnsStatement<ColumnQueryBuilder> {
   public ifExists(): TableQueryBuilder {
     this._checkExists = true;
     return this;
@@ -244,23 +179,15 @@ export class TableQueryBuilder extends QueryBuilder {
     return this;
   }
 
-  public set: (name: string, allowed: string[]) => ColumnQueryBuilder;
-
-  public get Columns() {
-    return this._columns;
-  }
-
   public get ForeignKeys() {
     return this._foreignKeys;
   }
 
-  protected _columns: ColumnQueryBuilder[];
-
-  protected _foreignKeys: ForeignKeyBuilder[];
+  protected _foreignKeys: ForeignKeyBuilder[] = [];
 
   protected _checkExists!: boolean;
 
-  protected _temporary: boolean;
+  protected _temporary = false;
 
   public get CheckExists() {
     return this._checkExists;
@@ -270,16 +197,8 @@ export class TableQueryBuilder extends QueryBuilder {
     return this._temporary;
   }
 
-  constructor(container: Container, driver: OrmDriver, name: string) {
-    super(container, driver, undefined);
-
-    this._columns = [];
-    this._foreignKeys = [];
-    this._temporary = false;
-
-    this.setTable(name);
-
-    this.QueryContext = QueryContext.Schema;
+  protected newColumn(name: string, type: ColumnType, args: unknown[]): ColumnQueryBuilder {
+    return new ColumnQueryBuilder(this.Container, name, type, ...args);
   }
 
   public increments(name: string) {
@@ -321,11 +240,7 @@ export class TruncateTableQueryBuilder extends QueryBuilder {
 
 @NewInstance()
 @Inject(Container)
-export class CloneTableQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class CloneTableQueryBuilder extends SchemaStatement {
   protected _cloneSrc: string;
 
   protected _temporary: boolean;
@@ -405,18 +320,10 @@ export class CloneTableQueryBuilder extends QueryBuilder {
   }
 }
 
-Object.values(ColumnType).forEach((type) => {
-  (TableQueryBuilder.prototype as any)[type] = function (this: TableQueryBuilder, name: string, ...args: any[]) {
-    const _builder = new ColumnQueryBuilder(this.Container, name, type, ...args);
-    this._columns.push(_builder);
-    return _builder;
-  };
-});
-
-Object.values(ColumnType).forEach((type) => {
-  (AlterTableQueryBuilder.prototype as any)[type] = function (this: AlterTableQueryBuilder, name: string, ...args: any[]) {
-    const _builder = new AlterColumnQueryBuilder(this.Container, name, type, ...args);
-    this._columns.push(_builder);
-    return _builder;
-  };
-});
+for (const type of Object.values(ColumnType)) {
+  Reflect.set(ColumnsStatement.prototype, type, function (this: ColumnsStatement<ColumnQueryBuilder>, name: string, ...args: unknown[]) {
+    const column = this.newColumn(name, type, args);
+    this._columns.push(column);
+    return column;
+  });
+}

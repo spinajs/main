@@ -22,8 +22,8 @@ other files use fakes.
   of a directory, not with its entry.
 - **`copy` and `move` with `dstFs` call `refuseSameFile` first.** Two entries for one server and one user name the same
   file, and the move would delete it.
-- **`fs-temp` is local.** `basic-ftp` uploads from its paths. Remove every temp file in `finally`, the one of
-  `doReadStream` when its stream closes.
+- **`fs-temp` is local.** `basic-ftp` uploads from its paths. A hook that needs a temp copy uses
+  `withLocalCopies()` of `@spinajs/fs`, which removes it; `doReadStream` removes its own when the stream closes.
 - **`exclusive` is a check before `STOR`.** FTP has no create-if-absent, so another client can win the race.
   `doWriteStream` throws; do not add one that ignores `exclusive`.
 - **`doWriteStream` is not implemented, so `zip()` and `unzip()` onto FTP fail**: both write through it.

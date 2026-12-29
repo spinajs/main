@@ -12,7 +12,7 @@ import type { AggregateValue, ColumnName, ColumnRef, DeclaredColumn, LiteralColu
 import type { OrmDriver } from '../driver.js';
 import type { ModelBase } from '../model.js';
 import type { IOrmRelation } from '../relations.js';
-import { relationOf } from '../relation-registry.js';
+import { findRelation, relationOf } from '../relation-registry.js';
 import { isNullOrWhitespace } from '@spinajs/util';
 import { extractModelDescriptor } from '../descriptor.js';
 import { DataException, InvalidCursor, OrmException, StreamNotSupported } from '../exceptions.js';
@@ -20,6 +20,7 @@ import { applyKeysetPredicate, assertKeysetNotNull, decodeCursor, keysetColumns,
 import type { KeysetColumn } from '../keyset.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { hasPk } from '../primary-keys.js';
+import { whereVisible } from '../visibility.js';
 import { executeRecorded, inMigrationRun } from '../schema-touches.js';
 import { ReplicaRouter, wroteInScope } from '../replica-router.js';
 import { QueryResultCache } from '../result-cache.js';
@@ -489,54 +490,23 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     return joined;
   }
 
-  protected _getRelationInstance(relation: string) {
-
-    // TODO: do not use toLocaleLowerCase for comparison, relations should be case sensitive
-    // leave it now for backward compatibility
-    let relInstance: IOrmRelation | undefined = this._relations.find((r) => r.Name.toLocaleLowerCase() === relation.toLocaleLowerCase());
-
-    if (!relInstance) {
-      const descriptor = extractModelDescriptor(this._model);
-      let rDescriptor = null;
-      for (const [key, value] of descriptor!.Relations) {
-
-        // TODO: do not use toLocaleLowerCase for comparison, relations should be case sensitive
-        // leave it now for backward compatibility
-        if (key.toLowerCase() === relation.toLowerCase().trim()) {
-          rDescriptor = value;
-          break;
-        }
-      }
-
-      if (!rDescriptor) {
-        throw new InvalidArgument(`Relation ${relation} not exists in model ${this._model?.constructor.name}`);
-      }
-
-      if (rDescriptor.Recursive) {
-        relInstance = this._container.resolve<IOrmRelation>(relationOf('recursive'), [this, rDescriptor, this._owner]);
-      } else {
-        switch (rDescriptor.Type) {
-          case RelationType.One:
-            // if parent relation is one to many we dont set parent relation
-            // couse its new query to not mess with column aliases and hydrator
-            relInstance = this._container.resolve<IOrmRelation>(relationOf(RelationType.One), [this, rDescriptor, this._owner instanceof relationOf(RelationType.Many) ? null : this._owner]);
-            break;
-          case RelationType.Query:
-          case RelationType.Virtual:
-          case RelationType.Many:
-            relInstance = this._container.resolve<IOrmRelation>(relationOf(rDescriptor.Type), [this, rDescriptor, this._owner]);
-            break;
-          case RelationType.ManyToMany:
-            relInstance = this._container.resolve<IOrmRelation>(relationOf(RelationType.ManyToMany), [this, rDescriptor, null]);
-            break;
-        }
-      }
-      if (relInstance) {
-        this._relations.push(relInstance);
-      }
+  protected _getRelationInstance(relation: string): IOrmRelation {
+    const descriptor = findRelation(extractModelDescriptor(this._model), relation);
+    if (!descriptor) {
+      throw new InvalidArgument(`Relation ${relation} not exists in model ${this._model?.name}`);
     }
 
-    return relInstance;
+    const populated = this._relations.find((r) => r.Name === descriptor.Name);
+    if (populated) {
+      return populated;
+    }
+
+    // Under a to-many relation a to-one starts on its own, as a many-to-many always does: the owner would mix column
+    // aliases and hydrators of two queries.
+    const alone = descriptor.Type === RelationType.ManyToMany || (descriptor.Type === RelationType.One && !descriptor.Recursive && this._owner instanceof relationOf(RelationType.Many));
+    const instance = this._container.resolve<IOrmRelation>(relationOf(descriptor.Recursive ? 'recursive' : descriptor.Type), [this, descriptor, alone ? null : this._owner]);
+    this._relations.push(instance);
+    return instance;
   }
 
   // A nullish relation is a no-op, so routes with an optional `include` param
@@ -1131,12 +1101,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     if (this._database) {
       probe.database(this._database);
     }
-    // createQuery's visibility filters, which this module cannot import
     const descriptor = extractModelDescriptor(this._model);
-    for (const hidden of [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt]) {
-      if (hidden && descriptor?.Columns?.some((c) => c.Name === hidden)) {
-        probe.whereNull(hidden);
-      }
+    if (descriptor) {
+      whereVisible(probe, descriptor);
     }
     // not `*`: a column computed at read time can refuse its own row data, which says nothing about the cursor
     probe.select(columns[0].column);

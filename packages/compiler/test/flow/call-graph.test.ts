@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import ts from 'typescript';
 import { CallGraph } from '../../src/flow/call-graph.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('flow: CallGraph', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');
+  const loaded = fixtureProgram('authz-flow');
   const graph = new CallGraph(loaded.program, loaded.sourceFiles);
 
   /** Every call inside `Class.method` (or a top-level function), outermost first. */
@@ -134,5 +134,27 @@ describe('flow: CallGraph', () => {
 
   it('follows this.method() in a static method to the static override of a subclass', () => {
     expect(followed('Maker.run')).to.deep.equal([['this.make', ['Maker.make:direct', 'SubMaker.make:implementation'], false]]);
+  });
+});
+
+describe('flow: CallGraph order', () => {
+  it('orders the targets of a union callee by file name, the same for every locale', () => {
+    const sources = new Map([
+      ['a.ts', 'export class Lower { public run(): void {} }'],
+      ['Z.ts', 'export class Upper { public run(): string { return ""; } }'],
+      ['main.ts', 'import { Lower } from "./a.js"; import { Upper } from "./Z.js"; export const go = (job: Lower | Upper): unknown => job.run();'],
+    ]);
+    const options: ts.CompilerOptions = { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, target: ts.ScriptTarget.ES2022, noLib: true };
+    const host: ts.CompilerHost = {
+      ...ts.createCompilerHost(options),
+      getCurrentDirectory: () => '/',
+      fileExists: (file) => sources.has(file.slice(1)),
+      readFile: (file) => sources.get(file.slice(1)),
+      getSourceFile: (file, version) => (sources.has(file.slice(1)) ? ts.createSourceFile(file, sources.get(file.slice(1))!, version, true) : undefined),
+    };
+    const program = ts.createProgram(['/main.ts'], options, host);
+    const graph = new CallGraph(program, program.getSourceFiles());
+    const go = (program.getSourceFile('/main.ts')!.statements[2] as ts.VariableStatement).declarationList.declarations[0].initializer as ts.ArrowFunction;
+    expect(graph.resolve(go.body as ts.CallExpression).targets.map((t) => graph.nameOf(t.fn))).to.deep.equal(['Upper.run', 'Lower.run']);
   });
 });

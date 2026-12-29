@@ -30,7 +30,7 @@ export { SqliteClockQueryCompiler } from './clock.js';
 // orm-foundation; ConnectionState / IPoolMetrics are the connection-resilience additions from
 // orm-infra. QueryBuilder / TransactionCallback / ITransaction went with the old
 // `{ commit, rollback }` shape.
-import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
+import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
 import { SqliteTransactions } from './transactions.js';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
@@ -233,15 +233,6 @@ export class SqliteOrmDriver extends SqlDriver {
     }
   }
 
-  public isRetryableError(err: unknown): boolean {
-    // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    return super.isRetryableError(err);
-  }
-
   /** `sqlite3` binds a bigint as NULL. As text it takes the column's affinity, like the value of an `@Int64()` column. */
   protected toDriverParams(params: unknown[] | undefined): unknown[] {
     return super.toDriverParams(params).map((p) => (typeof p === 'bigint' ? p.toString() : p));
@@ -387,7 +378,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   public supportedFeatures(): ISupportedFeature {
     // a second BEGIN on the one writer handle fails, so the core queues outermost transactions
-    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true };
+    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, upsertConflict: 'target', tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true };
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -430,6 +421,9 @@ export class SqliteOrmDriver extends SqlDriver {
         resolve(db);
       });
     });
+
+    // By default sqlite3 runs a handle's statements on several threads, so two sent together could run in either order.
+    writer.serialize();
 
     // Published only once set up: a statement must never reach a writer without its pragma.
     if (this.Options.ForeignKeys) {
@@ -593,8 +587,8 @@ export class SqliteOrmDriver extends SqlDriver {
     this._writerGate = new Promise<void>((resolve) => (this._openWriterGate = resolve));
 
     try {
-      // sqlite3 runs the statements of one handle in parallel, so an outside statement submitted
-      // before the gate closed could still run after BEGIN and join the transaction
+      // an outside statement submitted before the gate closed may still be waiting to retry after SQLITE_BUSY:
+      // sent again after BEGIN, it would join the transaction
       await Promise.all(this._outsideStatements);
       const suspend = this.foreignKeysSuspension.getStore();
       if (suspend !== undefined && !suspend.begun) {
@@ -685,7 +679,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * the rest of the table, its rows, indexes and triggers are kept.
    */
   public execute(builder: Builder<any>) {
-    if (builder instanceof AlterTableQueryBuilder && builder.Columns.some((c) => (c as AlterColumnQueryBuilder).AlterType === ColumnAlterationType.Modify)) {
+    if (builder instanceof AlterTableQueryBuilder && builder.Columns.some((c) => c.AlterType === ColumnAlterationType.Modify)) {
       return this.modifyByRebuild(builder);
     }
     if (builder instanceof TableExistsQueryBuilder) {
@@ -700,7 +694,7 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   protected async modifyByRebuild(builder: AlterTableQueryBuilder): Promise<void> {
-    const columns = builder.Columns as AlterColumnQueryBuilder[];
+    const columns = builder.Columns;
     if (builder.DroppedColumns.length > 0 || builder.NewTableName || columns.some((c) => c.AlterType !== ColumnAlterationType.Modify)) {
       throw new NotSupported(`sqlite modifies columns of ${builder.Table} by rebuilding it: alter them in an alterTable() of their own`);
     }
