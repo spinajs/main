@@ -1,16 +1,18 @@
 import { useTestApp } from '@spinajs/testing';
 import { Class } from '@spinajs/di';
 import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import { DateTime } from 'luxon';
 import 'mocha';
 import { createHash } from 'node:crypto';
 import * as sinon from 'sinon';
 import { FakeSqliteDriver, TEST_TABLE_INFO, makeDriver, stubDb, logText, ormApp, registerMigrationFakes } from './misc.js';
-import { DefaultMigrationService, MIGRATION_TABLE_NAME, MIGRATION_LOCK_MAX_STEALS, migrationChecksum, OrmMigration, MigrationTransactionMode, IMigrationRecord, IMigrationUnit, OrmException } from '../src/index.js';
+import { DefaultMigrationService, MIGRATION_TABLE_NAME, MIGRATION_LOCK_MAX_STEALS, migrationChecksum, OrmMigration, MigrationTransactionMode, IMigrationRecord, IMigrationUnit, MigrationLockLostException, OrmException, TableMigrationLock } from '../src/index.js';
 import { TableQueryBuilder, AlterTableQueryBuilder, RawSchemaQueryBuilder, SelectQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder, DeleteQueryBuilder, TableExistsQueryBuilder } from '../src/builders.js';
 import { OrmDriver } from '../src/driver.js';
 import '../src/bootstrap.js';
 
+chai.use(chaiAsPromised);
 const expect = chai.expect;
 
 const LOCK_TABLE = `${MIGRATION_TABLE_NAME}_lock`;
@@ -200,6 +202,52 @@ class MigB_2021_01_02_00_00_00 extends OrmMigration {
   public async down(_c: OrmDriver) {}
 }
 
+class NoTxMiddle_2021_01_01_12_00_00 extends OrmMigration {
+  public transaction = false;
+  public async up(_c: OrmDriver) {}
+  public async down(_c: OrmDriver) {}
+}
+
+/** Names every migration whose `Logs` were written. */
+class FailureRecordingService extends DefaultMigrationService {
+  public failures: string[] = [];
+
+  protected async markFailed(name: string, err: Error): Promise<void> {
+    this.failures.push(name);
+    await super.markFailed(name, err);
+  }
+}
+
+const perRunDriver = async () => {
+  const driver = await makeDriver();
+  driver.Options.Migration = { ...driver.Options.Migration, Transaction: { Mode: MigrationTransactionMode.PerRun } };
+  return driver;
+};
+
+/** Whether each migration, in the order they ran, saw an open transaction. */
+const trackTransactions = (direction: 'up' | 'down') => {
+  const seen: boolean[] = [];
+  for (const type of [MigA_2021_01_01_00_00_00, NoTxMiddle_2021_01_01_12_00_00, MigB_2021_01_02_00_00_00]) {
+    sinon.stub(type.prototype, direction).callsFake(async (c: OrmDriver) => {
+      seen.push(c.Transactions.Current !== undefined);
+    });
+  }
+  return seen;
+};
+
+const loseLockAfter = (migrations: number) => {
+  let asserts = 0;
+  sinon.stub(TableMigrationLock.prototype, 'acquire').resolves({
+    holder: 'test',
+    release: async () => undefined,
+    assertHeld: async () => {
+      if (++asserts > migrations) {
+        throw new MigrationLockLostException('lock lost');
+      }
+    },
+  });
+};
+
 const now = new Date();
 
 const row = (over: Partial<IMigrationRecord>): IMigrationRecord => ({
@@ -386,6 +434,39 @@ describe('DefaultMigrationService up', () => {
     expect(failureWrite!.inTransaction, 'failure row must be written outside the rolled-back transaction').to.be.false;
   });
 
+  it('PerRun splits the run around an opted-out migration in the middle', async () => {
+    const driver = await perRunDriver();
+    stubDb([]);
+    const inTransaction = trackTransactions('up');
+    const tr = sinon.spy(FakeSqliteDriver.prototype, 'transaction');
+
+    const executed = await new DefaultMigrationService(driver).up([unit(MigA_2021_01_01_00_00_00), unit(NoTxMiddle_2021_01_01_12_00_00), unit(MigB_2021_01_02_00_00_00)]);
+
+    expect(tr.callCount).to.eq(2);
+    expect(inTransaction).to.eql([true, false, true]);
+    expect(executed.map((e) => e.constructor.name)).to.eql(['MigA_2021_01_01_00_00_00', 'NoTxMiddle_2021_01_01_12_00_00', 'MigB_2021_01_02_00_00_00']);
+  });
+
+  it('PerRun names the migration that failed, not the first one of its transaction', async () => {
+    const svc = new FailureRecordingService(await perRunDriver());
+    stubDb([]);
+    sinon.stub(MigB_2021_01_02_00_00_00.prototype, 'up').rejects(new Error('ddl exploded'));
+
+    await expect(svc.up([unit(MigA_2021_01_01_00_00_00), unit(MigB_2021_01_02_00_00_00)])).to.be.rejectedWith(OrmException, 'Migration MigB_2021_01_02_00_00_00 failed on connection sqlite: ddl exploded');
+    expect(svc.failures).to.eql(['MigB_2021_01_02_00_00_00']);
+  });
+
+  it('a lock lost inside a PerRun transaction comes out as it is and marks nothing as failed', async () => {
+    const svc = new FailureRecordingService(await perRunDriver());
+    stubDb([]);
+    loseLockAfter(1);
+    const upB = sinon.spy(MigB_2021_01_02_00_00_00.prototype, 'up');
+
+    await expect(svc.up([unit(MigA_2021_01_01_00_00_00), unit(MigB_2021_01_02_00_00_00)])).to.be.rejectedWith(MigrationLockLostException, 'lock lost');
+    expect(upB.called).to.be.false;
+    expect(svc.failures).to.eql([]);
+  });
+
   it('PerMigration wraps each migration in its own transaction, transaction=false runs outside', async () => {
     const driver = await makeDriver();
     driver.Options.Migration = { ...driver.Options.Migration, Transaction: { Mode: MigrationTransactionMode.PerMigration } };
@@ -570,6 +651,39 @@ describe('DefaultMigrationService down/resolve/status', () => {
     expect(tr.callCount).to.eq(1); // MigB+MigA in one tx; NoTx outside
     expect(inTransaction).to.eql({ NoTx: false, MigB: true, MigA: true });
     expect(executed.map((e) => e.constructor.name)).to.eql(['NoTxDownRun_2021_01_03_00_00_00', 'MigB_2021_01_02_00_00_00', 'MigA_2021_01_01_00_00_00']);
+  });
+
+  it('down() under PerRun splits the rollback around an opted-out migration in the middle', async () => {
+    const driver = await perRunDriver();
+    stubDb([row({ Migration: 'MigA_2021_01_01_00_00_00' }), row({ Migration: 'NoTxMiddle_2021_01_01_12_00_00' }), row({ Migration: 'MigB_2021_01_02_00_00_00' })]);
+    const inTransaction = trackTransactions('down');
+    const tr = sinon.spy(FakeSqliteDriver.prototype, 'transaction');
+
+    await new DefaultMigrationService(driver).down([unit(MigA_2021_01_01_00_00_00), unit(NoTxMiddle_2021_01_01_12_00_00), unit(MigB_2021_01_02_00_00_00)]);
+
+    expect(tr.callCount).to.eq(2);
+    expect(inTransaction).to.eql([true, false, true]);
+  });
+
+  it('a failing down() under PerRun names the migration that failed and writes no Logs', async () => {
+    const svc = new FailureRecordingService(await perRunDriver());
+    stubDb([row({ Migration: 'MigA_2021_01_01_00_00_00' }), row({ Migration: 'MigB_2021_01_02_00_00_00' })]);
+    // the second of the transaction: a rollback runs newest first
+    sinon.stub(MigA_2021_01_01_00_00_00.prototype, 'down').rejects(new Error('drop exploded'));
+
+    await expect(svc.down([unit(MigA_2021_01_01_00_00_00), unit(MigB_2021_01_02_00_00_00)])).to.be.rejectedWith(OrmException, 'Migration MigA_2021_01_01_00_00_00 failed to roll back on connection sqlite: drop exploded');
+    expect(svc.failures).to.eql([]);
+  });
+
+  it('down() lets a lock lost inside a PerRun transaction out as it is', async () => {
+    const svc = new FailureRecordingService(await perRunDriver());
+    stubDb([row({ Migration: 'MigA_2021_01_01_00_00_00' }), row({ Migration: 'MigB_2021_01_02_00_00_00' })]);
+    loseLockAfter(1);
+    const downA = sinon.spy(MigA_2021_01_01_00_00_00.prototype, 'down');
+
+    await expect(svc.down([unit(MigA_2021_01_01_00_00_00), unit(MigB_2021_01_02_00_00_00)])).to.be.rejectedWith(MigrationLockLostException, 'lock lost');
+    expect(downA.called).to.be.false;
+    expect(svc.failures).to.eql([]);
   });
 
   it('down() under PerMigration wraps each rollback in its own transaction, transaction=false runs outside', async () => {
