@@ -1,6 +1,6 @@
 # Extending the renderer
 
-`Csv` is an ordinary `TemplateRenderer` in DI. Subclass it to add another delimited format or to pre-process rows, or unregister it and register your own `TemplateRenderer` for `.csv`. `Templates` finds every renderer through DI, so callers keep using `render('x.csv', ...)` or `compile(x, 'csv', ...)` unchanged.
+`Csv` is an ordinary `TemplateRenderer` in DI. Subclass it to add another delimited format or to pre-process rows, or put your own `TemplateRenderer` in its place. `Templates` finds every renderer through DI, so callers keep using `render('x.csv', ...)` or `compile(x, 'csv', ...)` unchanged.
 
 ## How it works
 
@@ -14,7 +14,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| CSV renderer | `TemplateRenderer` (list element) and `Csv`; singleton; registered by `@Injectable(TemplateRenderer)` at import | `Csv` (`Type` `csv`, `Extension` `.csv`) | none shipped | Replace: `DI.unregister(Csv)`, then register your `TemplateRenderer` with `Extension` `.csv`, before `Templates` is first resolved; or `DI.register(MyCsv).as(Csv)`, which puts your class in the place of `Csv`. Extend: subclass `Csv` |
+| CSV renderer | `TemplateRenderer` (list element) and `Csv`; singleton; registered by `@Injectable(TemplateRenderer)` at import | `Csv` (`Type` `csv`, `Extension` `.csv`) | none shipped | Replace: `DI.register(MyCsv).as(Csv)` before `Templates` is first resolved; it puts your `TemplateRenderer` in the place of `Csv`. Extend: subclass `Csv` |
 | Another delimited format | `TemplateRenderer`, your class, singleton | none | TSV, Excel CSV, pipe-separated | `@Injectable(TemplateRenderer)` on a `Csv` subclass with its own `Type`, `Extension` and `@Config` path |
 | Format options | `Csv.Options`, `@Config('templates.csv')` getter | `templates.csv` | another config path | Redeclare `Options` in a subclass with your own `@Config(path, { defaultValue })` |
 
@@ -120,8 +120,8 @@ void payrollForAccounting([{ employee: 'Anna Nowak', gross: 8450.5 }]);
 Override `render()` to shape the rows, then call `super.render()`. Replace `Csv` with the subclass so every `.csv` render goes through it.
 
 ```ts sample
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { Csv, IJsonToCsvOptions } from '@spinajs/templates-csv';
 
 const PERSONAL_FIELDS = ['email', 'phone', 'pesel'];
@@ -130,7 +130,6 @@ function mask(value: unknown): unknown {
   return typeof value === 'string' && value.length > 2 ? `${value.slice(0, 2)}***` : value;
 }
 
-@Injectable(TemplateRenderer)
 export class MaskingCsv extends Csv {
   public async render(template: string, model: IJsonToCsvOptions, language?: string): Promise<string> {
     if (!Array.isArray(model?.data)) {
@@ -151,8 +150,8 @@ export class MaskingCsv extends Csv {
   }
 }
 
-// Csv and MaskingCsv both answer '.csv'; remove Csv so the lookup cannot pick it.
-DI.unregister(Csv);
+// Takes the place of Csv for '.csv'.
+DI.register(MaskingCsv).as(Csv);
 
 async function customersExport(): Promise<string> {
   const templates = await DI.resolve(Templates);
@@ -169,12 +168,12 @@ void customersExport().then((csv) => console.log(csv));
 
 ### Replace the CSV renderer
 
-Write your own `TemplateRenderer` when json2csv does not fit, eg. to stream a large export to disk row by row instead of building one string. Implement `Type`, `Extension`, `render()` and `renderToFile()`, unregister `Csv`, and register yours before `Templates` is first resolved. This one takes field names only; it rejects the `{ label, value }` field objects that `Csv` passes to json2csv.
+Write your own `TemplateRenderer` when json2csv does not fit, eg. to stream a large export to disk row by row instead of building one string. Implement `Type`, `Extension`, `render()` and `renderToFile()`, and register your class `.as(Csv)` before `Templates` is first resolved. This one takes field names only; it rejects the `{ label, value }` field objects that `Csv` passes to json2csv.
 
 ```ts sample
 import { createWriteStream } from 'fs';
 import { once } from 'events';
-import { DI, Injectable } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { TemplateRenderer, Templates, ensureParentDir } from '@spinajs/templates';
 import { Csv, IJsonToCsvOptions } from '@spinajs/templates-csv';
@@ -202,7 +201,6 @@ function* lines(model: IJsonToCsvOptions): Generator<string> {
   }
 }
 
-@Injectable(TemplateRenderer)
 export class StreamingCsv extends TemplateRenderer {
   public get Type() {
     return 'csv';
@@ -232,7 +230,7 @@ export class StreamingCsv extends TemplateRenderer {
 }
 
 // Before the first DI.resolve(Templates): Templates captures the renderer list when it is built.
-DI.unregister(Csv);
+DI.register(StreamingCsv).as(Csv);
 
 async function nightlyLedger(entries: { date: string; account: string; amount: number }[]): Promise<void> {
   const templates = await DI.resolve(Templates);
@@ -244,19 +242,18 @@ void nightlyLedger([{ date: '2026-10-16', account: '700-01', amount: -120 }]);
 
 ## Important behaviour
 
-- With two renderers for one extension or type, `Templates` takes the first registered, which is `Csv`. Unregister the one you replace.
-- `DI.unregister(Csv)` removes `Csv` from every key it is registered under, `TemplateRenderer` and `Csv`. It does not drop an instance already built, nor the list `Templates` already holds: do it before `Templates` is first resolved.
+- With two renderers for one extension or type, `Templates` takes the first registered, which is `Csv`. Register a replacement `.as(Csv)`, and it takes that place.
+- A registration does not change the list `Templates` already holds: register before `Templates` is first resolved.
 - Give a replacement class another name. Registering a different class named `Csv` while the original is registered throws `BindException`.
 - A subclass inherits the `@Config` and `@Logger` getters of `Csv`. Redeclaring `Options` with a new `@Config` path gives the subclass its own section; `Csv` keeps `templates.csv`.
 - `Extension` doubles as `ServiceName` (`IMappableService`); keep it unique among renderers.
-- A subclass decorated with `@Injectable(TemplateRenderer)` adds a renderer; it does not replace `Csv`. Only `DI.unregister(Csv)` removes the original.
 
 ## Best practices
 
 - Prefer a `Csv` subclass with its own `Type` over changing `templates.csv` when the app needs two CSV dialects.
 - Validate the model the way `Csv.render()` does and throw `InvalidArgument`, so callers get the same error for a bad model whichever renderer runs.
 - Keep a replacement's `Type` as `csv` so `compile(x, 'csv', ...)` call sites keep working.
-- Register and unregister renderers in the module that bootstraps templates, next to the import of `@spinajs/templates-csv`.
+- Register renderers in the module that bootstraps templates, next to the import of `@spinajs/templates-csv`.
 
 ## Patterns and antipatterns
 
@@ -265,19 +262,17 @@ void nightlyLedger([{ date: '2026-10-16', account: '700-01', amount: -120 }]);
 @Injectable(TemplateRenderer)
 class MyCsv extends Csv {}
 
-// Do: remove the original when you mean to replace it
-@Injectable(TemplateRenderer)
+// Do: put it in the place of Csv
 class MyCsv extends Csv {}
-DI.unregister(Csv);
+DI.register(MyCsv).as(Csv);
 ```
 
 ```ts
-// Don't: same class name as the original; the decorator throws BindException while Csv is registered
+// Don't: same class name as the original; the decorator throws BindException
 @Injectable(TemplateRenderer)
 class Csv extends TemplateRenderer { /* ... */ }
 
 // Do: a distinct name
-@Injectable(TemplateRenderer)
 class StreamingCsv extends TemplateRenderer { /* ... */ }
 ```
 
@@ -287,4 +282,4 @@ class StreamingCsv extends TemplateRenderer { /* ... */ }
 - [CSV format options](02-csv-format-options.md): the options a subclass inherits or redeclares.
 - [`@spinajs/templates`](../templates/README.md): `TemplateRenderer`, `Templates` lookup, caching helpers for file-based renderers.
 - [`@spinajs/di` multiple implementations](../di/06-multiple-implementations.md): list injection behind `Templates.Renderers`.
-- [`@spinajs/di` registering services](../di/01-registering-services.md): `@Injectable(Base)` and `DI.unregister()`.
+- [`@spinajs/di` registering services](../di/01-registering-services.md): `@Injectable(Base)` and `DI.register().as()`.
