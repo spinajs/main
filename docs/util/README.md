@@ -16,7 +16,6 @@ npm install @spinajs/util
 | --- | --- |
 | [Argument validation](01-argument-validation.md) | Check and convert one value with a list of checks: options, environment, request input |
 | [Custom argument checks](02-custom-argument-checks.md) | Write your own check that validates, converts or narrows a value |
-| [Assertions](03-assertions.md) | Throw when a value is missing or of the wrong type; the compiler then knows its type |
 
 ### Async and resilience
 

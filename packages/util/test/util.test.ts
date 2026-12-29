@@ -2,7 +2,7 @@ import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
 
-import { _check_arg, _default, _is_array, _is_array_of, _is_object, _is_string, _max, _max_length, _min, _min_length, _non_nil, _non_null, _non_undefined, _is_number, _trim, _or, _between, _contains_key, _is_map, _is_boolean, _gt, _lt, _reg_match, _is_email, _is_uuid, _custom } from '../src/index.js';
+import { _check_arg, _default, _is_array, _is_array_of, _is_object, _is_string, _max_length, _min_length, _non_nil, _non_null, _non_undefined, _is_number, _trim, _or, _between, _is_boolean, _gt, _gte, _lt, _lte, _reg_match, _is_email, _is_uuid, _custom } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 
@@ -43,14 +43,14 @@ describe('util', () => {
         expect(val).to.be.eq(1234);
 
         expect(() => _check_arg(_is_number())('test', 'test')).to.throw();
-        val = _check_arg(_is_number(_min(10)))(11, 'test');
+        val = _check_arg(_is_number(_gte(10)))(11, 'test');
         expect(val).to.be.eq(11);
 
-        expect(() => _check_arg(_is_number(_min(10)))(9, 'test')).to.throw();
-        expect(() => _check_arg(_is_number(_max(10)))(11, 'test')).to.throw();
-        val = _check_arg(_is_number(_max(10)))(9, 'test');
+        expect(() => _check_arg(_is_number(_gte(10)))(9, 'test')).to.throw();
+        expect(() => _check_arg(_is_number(_lte(10)))(11, 'test')).to.throw();
+        val = _check_arg(_is_number(_lte(10)))(9, 'test');
         expect(val).to.be.eq(9);
-        expect(() => _check_arg(_is_number(_max(10), _min(5)))(11, 'test')).to.throw();
+        expect(() => _check_arg(_is_number(_lte(10), _gte(5)))(11, 'test')).to.throw();
 
         val = _check_arg(_gt(10))(11, 'test');
         expect(val).to.be.eq(11);
@@ -222,25 +222,6 @@ describe('util', () => {
         expect(() => _check_arg(_is_object())(123, 'test')).to.throw();
         expect(() => _check_arg(_is_object())([], 'test')).to.throw();
         expect(() => _check_arg(_is_object())(true, 'test')).to.throw();
-
-        expect(() => _check_arg(_contains_key('a'))({}, 'test')).to.throw();
-        val = _check_arg(_contains_key('a'))({ a: 1 }, 'test');
-        expect(val).to.be.an('object');
-        expect(val).to.have.property('a');
-        expect(val.a).to.be.eq(1);
-      });
-
-      it('validate map', async () => {
-        let val: Map<string, any> = new Map();
-
-        val = _check_arg(_is_map())(new Map(), 'test');
-        expect(val).to.be.an.instanceOf(Map);
-
-        expect(() => _check_arg(_is_map())({}, 'test')).to.throw();
-
-        val = _check_arg(_is_map(_contains_key('a')))(new Map([['a', 1]]), 'test');
-        expect(val).to.be.an.instanceOf(Map);
-        expect(val.get('a')).to.be.eq(1);
       });
 
       it('validate boolean', async () => {
