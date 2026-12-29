@@ -4,12 +4,14 @@ import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { Orm, PendingMigrationsException } from '@spinajs/orm';
+import { Orm, OrmNotFoundException, PendingMigrationsException } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService } from '@spinajs/queue';
 import { join, normalize, resolve } from 'path';
 
 import { User, USER_COMMON_METADATA, getUser } from '../src/index.js';
+import { ActivateUser } from '../src/cli/ActivateUser.js';
+import { DeleteUser } from '../src/cli/DeleteUser.js';
 import { FindUser } from '../src/cli/FindUser.js';
 import { BanUser } from '../src/cli/BanUser.js';
 import { CreateUser } from '../src/cli/CreateUser.js';
@@ -35,8 +37,6 @@ function dir(path: string) {
 describe('rbac cli commands', function () {
   this.timeout(15000);
 
-  let savedExitCode: typeof process.exitCode;
-
   before(() => {
     DI.register(TestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
@@ -44,8 +44,6 @@ describe('rbac cli commands', function () {
   });
 
   beforeEach(async () => {
-    savedExitCode = process.exitCode;
-    process.exitCode = undefined;
     sinon.stub(DefaultQueueService.prototype, 'emit').returns(Promise.resolve(undefined));
 
     for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
@@ -56,7 +54,6 @@ describe('rbac cli commands', function () {
   });
 
   afterEach(async () => {
-    process.exitCode = savedExitCode;
     sinon.restore();
     await DI.get(Orm)?.dispose();
     DI.clearCache();
@@ -98,13 +95,11 @@ describe('rbac cli commands', function () {
       expect(await globalRolesOf(user.Uuid)).to.have.members(['user', 'editor']);
     });
 
-    it('rbac:user-create reports a refused role and creates nothing', async () => {
+    it('rbac:user-create rejects for a refused role and creates nothing', async () => {
       const cmd = await DI.resolve(CreateUser);
-      const error = sinon.spy((cmd as unknown as { Log: { error: (m: string) => void } }).Log, 'error');
 
-      await cmd.execute({ email: 'cli-bad@spinajs.pl', login: 'cli-bad', roles: 'not-a-role', password: 'passw0rd123' });
+      await expect(cmd.execute({ email: 'cli-bad@spinajs.pl', login: 'cli-bad', roles: 'not-a-role', password: 'passw0rd123' })).to.be.rejectedWith(/not-a-role/);
 
-      expect(error.calledOnce).to.eq(true);
       expect(await User.query().whereLogin('cli-bad').first()).to.not.exist;
     });
 
@@ -117,12 +112,18 @@ describe('rbac cli commands', function () {
       expect(user.Metadata[USER_COMMON_METADATA.USER_BAN_DURATION]).to.eq(3600);
     });
 
-    it('a failed command sets a non-zero exit code', async () => {
-      const cmd = await DI.resolve(FindUser);
+    const unknown = 'nobody@spinajs.pl';
+    const failing: [string, () => Promise<void>][] = [
+      ['rbac:user-find', async () => (await DI.resolve(FindUser)).execute({ identifier: unknown })],
+      ['rbac:user-activate', async () => (await DI.resolve(ActivateUser)).execute(unknown, true)],
+      ['rbac:user-ban', async () => (await DI.resolve(BanUser)).execute(unknown, true, 60, 'reason')],
+      ['rbac:user-delete', async () => (await DI.resolve(DeleteUser)).execute(unknown)],
+    ];
 
-      await cmd.execute({ identifier: 'nobody@spinajs.pl' });
-
-      expect(process.exitCode).to.eq(1);
-    });
+    for (const [name, run] of failing) {
+      it(`${name} rejects for an unknown user`, async () => {
+        await expect(run()).to.be.rejectedWith(OrmNotFoundException);
+      });
+    }
   });
 });
