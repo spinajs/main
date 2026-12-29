@@ -44,7 +44,7 @@ Wrappers read their settings under `options`. Each has an option type for a type
 | --- | --- | --- | --- | --- |
 | `options.targets` (`SplitGroupTarget`) | `ITargetsOption[]` | required | target definitions | Targets every entry goes to. |
 | `options.target` (`AutoFlushTarget`) | `ITargetsOption` | required | a target definition | The wrapped target. |
-| `options.flushLevel` (`AutoFlushTarget`) | `string` | `'error'` | level name | Lowest level that triggers `forceFlush()` after the write. |
+| `options.flushLevel` (`AutoFlushTarget`) | `string` | `'error'` | level name | Lowest level that triggers `forceFlush()` after the write. An unknown name throws `InvalidOption` when the logger resolves. |
 | `options.target` (`RetryingTarget`) | `ITargetsOption` | required | a target definition | The wrapped target. |
 | `options.maxAttempts` (`RetryingTarget`) | `number` | `3` | `>= 1` | Total attempts, the first included. |
 | `options.delayMs` (`RetryingTarget`) | `number` | `100` | ms | Base delay; exponential backoff with jitter on top. |

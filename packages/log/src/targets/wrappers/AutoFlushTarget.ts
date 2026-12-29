@@ -1,5 +1,6 @@
-import { ICommonTargetOptions, ILogEntry, ITargetsOption, LogTarget, StrToLogLevel } from "@spinajs/log-common";
+import { ICommonTargetOptions, ILogEntry, ITargetsOption, LogLevel, LogTarget } from "@spinajs/log-common";
 import { Injectable, Singleton } from "@spinajs/di";
+import { levelOf } from "../../levelOf.js";
 import { resolveTarget } from "../resolveTarget.js";
 
 /**
@@ -36,11 +37,11 @@ export class AutoFlushTarget extends LogTarget<IAutoFlushTargetOptions> {
   protected Inner: LogTarget<ICommonTargetOptions>;
 
   /** Resolved numeric severity threshold at/above which we force-flush. */
-  protected Threshold: number;
+  protected Threshold: LogLevel;
 
   public resolve(): void {
     this.Inner = resolveTarget(this.Options.options.target);
-    this.Threshold = StrToLogLevel[(this.Options.options.flushLevel ?? "error") as keyof typeof StrToLogLevel];
+    this.Threshold = levelOf("AutoFlushTarget", this.Options.options.flushLevel, LogLevel.Error, "flushLevel");
 
     super.resolve();
   }
