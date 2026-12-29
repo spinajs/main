@@ -1304,7 +1304,7 @@
         },
         {
           "name": "MainTag",
-          "kind": "forwardBelongsTo",
+          "kind": "belongsTo",
           "target": "Tag",
           "foreignKey": "maintag_id"
         },

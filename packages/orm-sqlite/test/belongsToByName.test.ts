@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Connection, ForwardBelongsTo, forwardRef, Model, ModelBase, Orm, Primary, QueryContext, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, Model, ModelBase, Orm, Primary, QueryContext, SingleRelation } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
@@ -15,10 +15,7 @@ class FbtLine extends ModelBase<FbtLine> {
   public Id: number;
 
   // no declared key: the default comes from the target, which this class body cannot read yet
-  @ForwardBelongsTo(
-    forwardRef(() => FbtOrder),
-    'order_id',
-  )
+  @BelongsTo('FbtOrder', 'order_id')
   public Order: SingleRelation<ModelBase>;
 }
 
@@ -31,7 +28,7 @@ class FbtOrder extends ModelBase<FbtOrder> {
   public Total: number;
 }
 
-describe('sqlite @ForwardBelongsTo', function () {
+describe('sqlite @BelongsTo with the name of a class declared later', function () {
   this.timeout(25000);
 
   before(async () => {

@@ -28,7 +28,7 @@ describe('extractModels', () => {
     ]);
     expect(post.relations).to.deep.equal([
       { name: 'Owner', kind: 'belongsTo', target: 'User', foreignKey: 'owner_id' },
-      { name: 'MainTag', kind: 'forwardBelongsTo', target: 'Tag', foreignKey: 'maintag_id' },
+      { name: 'MainTag', kind: 'belongsTo', target: 'Tag', foreignKey: 'maintag_id' },
       { name: 'Tags', kind: 'hasMany', target: 'Tag', foreignKey: 'post_id' },
       { name: 'AllTags', kind: 'hasManyToMany', target: 'Tag', junction: { model: 'PostTag', sourceKey: 'post_id', targetKey: 'tag_id' } },
     ]);
