@@ -24,7 +24,7 @@ The subset exists because S3 limits user metadata to 2 KB, and `IFileInfo` carri
 
 `write(path, data, encoding?)` stores only `hash` and `md5`, computed from `data` in memory. `writeStream()` stores the `options.metadata` you pass, as given, and computes nothing: pass `{ hash: <hex SHA-256> }` yourself when `hash()` should answer from metadata.
 
-**What `hash` means.** The `hash` entry is the hex SHA-256 of the content. `hash(path)` answers a SHA-256 request from it with one `HeadObject` and trusts it as stored: an object whose `hash` does not match its content gets the stored value back. `write()`, `upload()` and `append()` compute it; with `writeStream()` and `setMetadata()` it is whatever the caller wrote.
+**What `hash` means.** The `hash` entry is the hex SHA-256 of the content. `hash(path, 'sha256')`, or `hash(path)` while SHA-256 is the configured default, answers from it with one `HeadObject` and trusts it as stored: an object whose `hash` does not match its content gets the stored value back. `write()`, `upload()` and `append()` compute it; with `writeStream()` and `setMetadata()` it is whatever the caller wrote.
 
 Reading it back:
 
@@ -32,7 +32,7 @@ Reading it back:
 | --- | --- |
 | `getMetadata(path)` | `Record<string, string> \| undefined`: the user metadata as S3 returns it, with **lowercased** keys (`height`, `mimetype`, `hash`). |
 | `metadata(path)` | the same object as `IFileInfo`: the fields `upload()` stores are restored under their `IFileInfo` names, as numbers and `DateTime` values; other keys stay lowercased strings. |
-| `hash(path, algo?)` | the hex digest. For `sha256` (the default), the stored `hash` entry, trusted as stored; without one, or for any other algorithm Node's `crypto` supports, the object is streamed through `DigestStream` (a full `GetObject`). An unsupported algorithm throws `InvalidArgument`. |
+| `hash(path, algo?)` | the hex digest. `algo` defaults to `fs.hasher.defaultAlgorithm` (`sha256` unless set). For `sha256`, the stored `hash` entry, trusted as stored; without one, or for any other algorithm Node's `crypto` supports, the object is streamed through `DigestStream` (a full `GetObject`). An unsupported algorithm throws `InvalidArgument`. |
 | `setMetadata(path, metadata)` | replaces all user metadata; see below. |
 
 `getMetadata` and `setMetadata` are file actions that go through `runAction`: `getMetadata` is checked as `stat` and `setMetadata` as `write`, so `AuthzFsMiddleware` checks them on an `enforce` or `audit` filesystem ([Middlewares](../fs/07-middlewares.md)).
@@ -168,7 +168,7 @@ export async function syncFile(localPath: string, key: string) {
   const backups = getFs('backups');
 
   if (await backups.exists(key)) {
-    const remote = await backups.hash(key);
+    const remote = await backups.hash(key, 'sha256');
     const local = await DI.resolve<FileHasher>(FileHasher, ['sha256']).hash(localPath);
     if (remote === local) {
       return false;
