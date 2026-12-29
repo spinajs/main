@@ -2,7 +2,7 @@ import { ts } from '@spinajs/compiler-api';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ConfigModuleEntry, ConfigUsageEntry } from '@spinajs/manifest';
-import type { Extractor } from '../context.js';
+import { walk, type Extractor } from '../context.js';
 import { decoratorsOf } from '../decorators.js';
 import { resolveLiteral, withoutUnresolved } from '../schema/explicit.js';
 import { defaultSchemas, parameterPath, registeredSchema, schemasPassedBy, unfollowedForwarderAt } from './schema-forwarders.js';
@@ -49,15 +49,13 @@ export const extractConfigModules: Extractor<ConfigModuleEntry> = (ctx, file) =>
       source: ctx.sourceRef(node),
     });
   };
-  const visit = (node: ts.Node): void => {
+  walk(file, (node) => {
     const site = registeredSchema(node, ctx);
     if (site) record(site.schema, node);
     for (const schema of schemasPassedBy(node, ctx)) record(schema, node);
     const unfollowed = unfollowedForwarderAt(node, ctx);
     if (unfollowed) ctx.info('CMP001', `schema forwarding through ${unfollowed} is not followed here: the functions call each other in a circle`, node);
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return out;
 };
 
@@ -69,7 +67,7 @@ export const extractConfigUsages: Extractor<ConfigUsageEntry> = (ctx, file) => {
   const add = (expr: ts.Expression | undefined, node: ts.Node): void => {
     if (expr && ts.isStringLiteralLike(expr)) out.push({ path: expr.text, source: ctx.sourceRef(node) });
   };
-  const visit = (node: ts.Node): void => {
+  walk(file, (node) => {
     if (ts.isPropertyDeclaration(node)) {
       for (const d of decoratorsOf(node)) {
         if (PATH_DECORATORS.has(d.name)) add(d.args[0], node);
@@ -78,8 +76,6 @@ export const extractConfigUsages: Extractor<ConfigUsageEntry> = (ctx, file) => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'get') {
       if (isConfigurationReceiver(ctx.checker.getTypeAtLocation(node.expression.expression), ctx)) add(node.arguments[0], node);
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return out;
 };
