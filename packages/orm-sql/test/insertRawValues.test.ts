@@ -12,6 +12,23 @@ function connection(): FakeSqliteDriver {
   return DI.get(Orm)!.Connections.get('sqlite') as FakeSqliteDriver;
 }
 
+describe('insert and update of a plain boolean', () => {
+  beforeEach(async () => {
+    DI.register(ConnectionConf).as(Configuration);
+    DI.register(FakeSqliteDriver).as('sqlite');
+    await DI.resolve(Orm);
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('converts false like true', () => {
+    expect(connection().insert().into('t').values([{ a: true }, { a: false }]).toDB()).to.deep.include({ bindings: [1, 0] });
+    expect(connection().update().in('t').update({ a: false }).where('a', true).toDB()).to.deep.include({ bindings: [0, 1] });
+  });
+});
+
 describe('insert with a RawQuery value', () => {
   beforeEach(async () => {
     DI.register(ConnectionConf).as(Configuration);
