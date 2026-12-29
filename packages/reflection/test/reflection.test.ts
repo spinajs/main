@@ -7,7 +7,6 @@ import { DI } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import chaiSubset from 'chai-subset';
-import _ from 'lodash';
 import 'mocha';
 import { join, normalize, resolve } from 'path';
 import { FooService } from './test-services/singletons/FooService.js';

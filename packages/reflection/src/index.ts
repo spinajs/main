@@ -1,6 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import _ from 'lodash';
 import { Configuration } from '@spinajs/configuration-common';
 import { Class, ClassInfo, DI, IContainer } from '@spinajs/di';
 import { Exception } from '@spinajs/exceptions';
@@ -133,10 +132,8 @@ function _listOrResolveFromFiles(
 
       const glob = await loadGlob(configPath);
 
-      // eslint-disable -next-line @typescript-eslint/await-thenable
-      const fPromises = _.uniq(directories)
+      const fPromises = [...new Set(directories)]
         .filter((d: string) => {
-          /* eslint-disable */
           const exists = fs.existsSync(path.normalize(d));
           if (!exists) {
             if (isInstalledPackageDir(d)) {
@@ -155,9 +152,10 @@ function _listOrResolveFromFiles(
             throw new ReflectionException(`Cannot load file ${f}: ${err instanceof Error ? err.message : String(err)}`, err);
           });
 
-          return load.then((loaded: any) => {
+          return load.then((module) => {
+            const loaded = module as Record<string, unknown> | (Class<unknown> & { name: string });
             // __spinajs_require__ unwraps a default export to the class itself
-            const fTypes = typeof loaded === 'function' ? { [loaded.name]: loaded } : loaded;
+            const fTypes: Record<string, unknown> = typeof loaded === 'function' ? { [loaded.name]: loaded } : loaded;
             const _k = Object.keys(fTypes);
             if (_k.length === 0) {
               logger.warn({ file: f }, 'File ${file} does not contain any exported type !');
