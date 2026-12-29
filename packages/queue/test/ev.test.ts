@@ -5,15 +5,14 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/orm-sqlite';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { QueueService, QueueClient, QueueJob, IQueueMessage, QueueMessage, Job } from '../src/index.js';
-import { _ev } from '../src/fp.js';
+import { QueueService, QueueClient, QueueJob, IQueueMessage, QueueMessage, Job, ev } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
 
 /**
  * Capturing client - stashes emitted wire messages instead of shipping to a broker,
- * so `_ev` behavior can be asserted without infrastructure.
+ * so `ev` behavior can be asserted without infrastructure.
  */
 @PerInstanceCheck()
 @Injectable(QueueClient)
@@ -89,7 +88,7 @@ async function client() {
   return queue.get('fp-test-queue') as unknown as FpCapturingQueueClient;
 }
 
-describe('queue fp', function () {
+describe('ev', function () {
   this.timeout(15000);
 
   beforeEach(async () => {
@@ -100,27 +99,14 @@ describe('queue fp', function () {
     await DI.resolve(QueueService);
   });
 
-  it('_ev emits the message through the queue service', async () => {
+  it('emits the message through the queue service', async () => {
     const job = new FpTestJob();
     job.Foo = 'bar';
 
-    await _ev(job)();
+    await ev(job);
 
     const c = await client();
     expect(c.Emitted.length).to.eq(1);
-    expect((c.Emitted[0] as any).Foo).to.eq('bar');
-  });
-
-  it('_ev is lazy - nothing is emitted until the thunk is called', async () => {
-    const job = new FpTestJob();
-    job.Foo = 'lazy';
-
-    const thunk = _ev(job);
-
-    const c = await client();
-    expect(c.Emitted.length).to.eq(0);
-
-    await thunk();
-    expect(c.Emitted.length).to.eq(1);
+    expect(c.Emitted[0]).to.have.property('Foo', 'bar');
   });
 });

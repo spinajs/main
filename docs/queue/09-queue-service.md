@@ -140,7 +140,7 @@ export async function useRecordingQueue() {
 
 ## Important behaviour
 
-- **Every sender goes through `QueueService`.** The static `emit()`, `ev()` and `_ev()` all resolve it, so a replacement also sees messages emitted by other packages (`@spinajs/email`, `@spinajs/users`, `@spinajs/scheduler`).
+- **Every sender goes through `QueueService`.** The static `emit()` and `ev()` both resolve it, so a replacement also sees messages emitted by other packages (`@spinajs/email`, `@spinajs/users`, `@spinajs/scheduler`).
 - **Building the service needs the `Configuration` resolved**, because `@AutoinjectService` reads it synchronously. Resolve `Configuration` first, as the framework bootstrap does.
 - **`dispose()` does not wait for running handlers.** Whether a transport does is up to it: SQS waits, STOMP and AMQP do not, and an unfinished delivery comes back later.
 - **`dispose()` waits for the connections.** It disposes them in parallel, logs each failure, and clears the `Map` once all have settled.
