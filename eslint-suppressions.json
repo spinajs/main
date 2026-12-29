@@ -8023,7 +8023,7 @@
   },
   "packages/util/src/brand.ts": {
     "@typescript-eslint/unbound-method": {
-      "count": 5
+      "count": 2
     }
   },
   "packages/util/src/date.ts": {
