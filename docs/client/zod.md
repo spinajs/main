@@ -36,7 +36,7 @@ Form fields, files and raw or XML bodies have no entry in `routeSchemas`. For th
 | `type: 'integer'` | `z.number().refine(Number.isInteger)` | `z.int()` stops at safe integers, Ajv does not |
 | `type: [A, 'null']`, `anyOf: [X, { type: 'null' }]` | `X.nullable()` | |
 | `type: [A, B]` | `z.union([...])`, each keyword on its own type | |
-| `const`, `enum` | `z.literal(...)`, `z.enum([...])`; objects and arrays through `ajvEqual` | Ajv's deep equality |
+| `const`, `enum` | `z.literal(...)`, `z.enum([...])`; objects and arrays through `jsonEqual` | Ajv's deep equality |
 | `minLength` / `maxLength` | code-point refines | Ajv counts code points; zod's `.min()` counts UTF-16 units, so an emoji would count twice |
 | `pattern` | `.regex(new RegExp(p, 'u'))` | Ajv compiles with the `u` flag |
 | `format` | the predicate `ajv-formats` uses, from `@spinajs/client/formats` | zod's own `email`, `datetime` and `url` differ from Ajv's |
