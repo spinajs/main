@@ -1,10 +1,9 @@
 import * as chai from 'chai';
 import 'mocha';
-import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
 
-import { AUDIT_HTTP_CONFIGURATION_SCHEMA, DEFAULT_ABORT_WAIT_MS, DEFAULT_AUDIT_REDACT, DEFAULT_MAX_BODY_BYTES, AuditHttpConfigBootstrapper } from '../src/index.js';
+import { DEFAULT_ABORT_WAIT_MS, DEFAULT_AUDIT_REDACT, DEFAULT_MAX_BODY_BYTES } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -38,23 +37,5 @@ describe('audit-http configuration defaults', function () {
 
   it('are the exported ones', () => {
     expect(DEFAULTS).to.deep.include({ redact: DEFAULT_AUDIT_REDACT, maxBodyBytes: DEFAULT_MAX_BODY_BYTES, abortWaitMs: DEFAULT_ABORT_WAIT_MS });
-  });
-});
-
-describe('AuditHttpConfigBootstrapper', () => {
-  const SCHEMAS = '__configurationSchema__';
-  const schemas = (): object[] => DI.get(Array.ofType<object>(SCHEMAS)) ?? [];
-
-  it('registers the schema again after the import-time registration is gone', () => {
-    const saved = [...schemas()];
-    DI.uncache(SCHEMAS);
-    try {
-      expect(schemas()).to.not.include(AUDIT_HTTP_CONFIGURATION_SCHEMA);
-      new AuditHttpConfigBootstrapper().bootstrap();
-      expect(schemas()).to.include(AUDIT_HTTP_CONFIGURATION_SCHEMA);
-    } finally {
-      DI.uncache(SCHEMAS);
-      for (const other of saved) DI.register(other).asValue(SCHEMAS);
-    }
   });
 });

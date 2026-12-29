@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike } from '@spinajs/configuration';
 import { INTL_HTTP_CONFIGURATION_SCHEMA } from '../src/schema.js';
-import shipped from '../src/config/intl-http.js';
 
 class NoSource extends ConfigurationSource {
   public get Order() {
@@ -15,7 +14,7 @@ class NoSource extends ConfigurationSource {
   }
 }
 
-describe('intl-http shipped config', () => {
+describe('intl-http configuration schema', () => {
   const children: IContainer[] = [];
 
   afterEach(async () => {
@@ -43,9 +42,8 @@ describe('intl-http shipped config', () => {
     return child.resolve(Configuration);
   }
 
-  it('ships intl.http equal to the schema defaults', async () => {
+  it('fills intl.http', async () => {
     const configuration = await boot({});
     expect(configuration.get('intl.http')).to.deep.equal({ vary: true });
-    expect(shipped.intl.http).to.deep.equal(configuration.get('intl.http'));
   });
 });

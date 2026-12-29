@@ -281,8 +281,8 @@ are **configuration**, not code — do not subclass just to change them:
 
 Use `Metrics.defineMetrics(prefix, defs)` to declare your own metrics on the same
 isolated registry — they show up in the same `/metrics` scrape. It is
-**idempotent** (a duplicate name is removed and recreated), so re-defining on a
-test re-init won't throw.
+**idempotent**: calling it again with the same definitions returns the existing
+metrics with their values. A name taken by another definition throws.
 
 ```ts
 import { DI } from '@spinajs/di';
@@ -544,10 +544,8 @@ on every request:
 - both write to the same singleton `TelemetryStore`, so `/telemetry/stats`,
   `/telemetry/timeline` and `/telemetry/routes` report **double** the real
   counts;
-- both call `ensureMetrics()` with the same prefix, and `defineMetrics()`
-  removes-and-recreates a duplicate name, so one of the two instances ends up
-  holding **deregistered** metric objects — whose `routeLabel()` reaches the live
-  histogram then depends on middleware ordering.
+- both call `ensureMetrics()` with the same prefix and get the same metrics, so
+  the `http_*` series count every request twice, once under each `routeLabel()`.
 
 Remove the base registration with `DI.unregister()`:
 

@@ -7,6 +7,7 @@ import {
   S3ClientConfig,
   S3ServiceException,
   HeadObjectCommand,
+  HeadObjectCommandOutput,
   CopyObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
@@ -24,10 +25,9 @@ import { InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, Resour
 import { createReadStream, existsSync } from 'fs';
 import crypto from 'crypto';
 import { DateTime } from 'luxon';
-import { finished, PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
+import { finished, PassThrough, Readable, Writable } from 'stream';
 import { buffer } from 'stream/consumers';
 import { pipeline } from 'stream/promises';
-import iconv from 'iconv-lite';
 import { S3UrlSigner, IS3Config, IS3UrlSigner } from './interfaces.js';
 
 export * from './interfaces.js';
@@ -48,9 +48,7 @@ const STORED_HASH_ALGORITHM = 'sha256';
 /** The DeleteObjects key limit on AWS and MinIO (localstack accepts more, so only the unit test pins it). */
 const DELETE_BATCH = 1000;
 
-/**
- * IFileInfo fields upload() stores as s3 metadata
- */
+/** IFileInfo fields upload() stores as s3 metadata, and how metadata() reads each back. */
 const FILE_INFO_FIELDS: [string, (v: string) => unknown][] = [
   ['FileSize', toNumber],
   ['MimeType', toText],
@@ -99,6 +97,9 @@ export class fsS3 extends fs {
 
   @Config('fs.s3.config')
   protected AwsConfig: S3ClientConfig;
+
+  @Config('fs.hasher.defaultAlgorithm')
+  protected DefaultAlgorithm: string;
 
   /**
    * File system for temporary files
@@ -281,42 +282,24 @@ export class fsS3 extends fs {
 
     const result = await this.S3.send(command);
     const rStream = result.Body as Readable;
-    if (encoding) {
-      // the callback form returns the decoder, destroys it when the body fails, and the body when the reader stops
-      return pipelineWithCallback(rStream, iconv.decodeStream(encoding), () => undefined);
-    }
-
-    return rStream;
+    return encoding ? rStream.setEncoding(encoding) : rStream;
   }
 
   /**
    * Write to file string or buffer
    */
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    // store the same hash metadata as upload() does - otherwise hash() throws
-    // for files created via write()
-    const shaHash = crypto.createHash('sha256');
-    const md5Hash = crypto.createHash('md5');
-
-    if (typeof data === 'string') {
-      shaHash.update(data, encoding ?? 'utf8');
-      md5Hash.update(data, encoding ?? 'utf8');
-    } else {
-      shaHash.update(data);
-      md5Hash.update(data);
-    }
+    // the SDK would send a string as utf8 regardless of `encoding`
+    const body = typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data;
 
     const upload = new Upload({
       client: this.S3,
       params: {
         Bucket: this.Options.bucket,
         Key: path,
-        // the SDK would send a string as utf8 regardless of `encoding`, so the stored bytes would not match the hashes
-        Body: typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data,
-        Metadata: {
-          hash: shaHash.digest('hex'),
-          md5: md5Hash.digest('hex'),
-        },
+        Body: body,
+        // without it hash() would download the object
+        Metadata: { hash: crypto.createHash(STORED_HASH_ALGORITHM).update(body).digest('hex') },
       },
     });
 
@@ -339,12 +322,7 @@ export class fsS3 extends fs {
   }
 
   protected async doMetadata(path: string): Promise<IFileInfo> {
-    const command = new HeadObjectCommand({
-      Bucket: this.Options.bucket,
-      Key: path,
-    });
-    const result = await this.S3.send(command);
-    const info: Record<string, unknown> = { ...result.Metadata };
+    const info: Record<string, unknown> = { ...(await this.head(path)).Metadata };
 
     // s3 returns metadata keys lowercased and values as strings - restore the IFileInfo fields upload() stores
     for (const [key, parse] of FILE_INFO_FIELDS) {
@@ -362,17 +340,16 @@ export class fsS3 extends fs {
    * Returns the hex digest of the object. The `hash` metadata that write() and upload() store answers a sha256
    * request with one HeadObject and is trusted as stored; anything else streams the object through DigestStream.
    *
-   * @param algo any algorithm node's crypto supports, default sha256
+   * @param algo any algorithm node's crypto supports, default `fs.hasher.defaultAlgorithm`
    */
   protected async doHash(path: string, algo?: string): Promise<string> {
-    const algorithm = (algo ?? STORED_HASH_ALGORITHM).toLowerCase();
+    const algorithm = (algo ?? this.DefaultAlgorithm).toLowerCase();
     if (!crypto.getHashes().some((h) => h.toLowerCase() === algorithm)) {
-      throw new InvalidArgument(`Hash algorithm ${algo} is not supported`);
+      throw new InvalidArgument(`Hash algorithm ${algorithm} is not supported`);
     }
 
     if (algorithm === STORED_HASH_ALGORITHM) {
-      const head = await this.S3.send(new HeadObjectCommand({ Bucket: this.Options.bucket, Key: path }));
-      const stored = head.Metadata?.['hash'];
+      const stored = (await this.head(path)).Metadata?.['hash'];
       if (stored) {
         return stored;
       }
@@ -389,8 +366,7 @@ export class fsS3 extends fs {
     }
 
     // srcPath is a local file; the public hash() would read it as a key of this bucket.
-    const hash = await super.doHash(srcPath, 'md5');
-    const shaHash = await super.doHash(srcPath, 'sha256');
+    const hash = await super.doHash(srcPath, STORED_HASH_ALGORITHM);
 
     let fInfo: Partial<IFileInfo> = {};
 
@@ -416,31 +392,15 @@ export class fsS3 extends fs {
 
         // IFileInfo now carries every raw exiftool tag; storing all of them would
         // exceed s3's 2KB user-metadata limit, so persist only a bounded, stable
-        // subset ( plus the content hashes ). Undefined fields are skipped.
-        Metadata: Object.fromEntries(
-          Object.entries({
-            FileSize: fInfo.FileSize,
-            MimeType: fInfo.MimeType,
-            Encoding: fInfo.Encoding,
-            Width: fInfo.Width,
-            Height: fInfo.Height,
-            Duration: fInfo.Duration,
-            FrameCount: fInfo.FrameCount,
-            FrameRate: fInfo.FrameRate,
-            AudioChannels: fInfo.AudioChannels,
-            Bitrate: fInfo.Bitrate,
-            Codec: fInfo.Codec,
-            WordCount: fInfo.WordCount,
-            LineCount: fInfo.LineCount,
-            AccessDate: fInfo.AccessDate,
-            CreationDate: fInfo.CreationDate,
-            ModificationDate: fInfo.ModificationDate,
-            hash: shaHash,
-            md5: hash,
-          })
-            .filter(([, value]) => value !== undefined && value !== null)
-            .map(([key, value]) => [key, String(value)]),
-        ),
+        // subset ( plus the content hash ). Undefined fields are skipped.
+        Metadata: {
+          ...Object.fromEntries(
+            FILE_INFO_FIELDS.map(([key]) => [key, fInfo[key]])
+              .filter(([, value]) => value !== undefined && value !== null)
+              .map(([key, value]) => [key, String(value)]),
+          ),
+          hash,
+        },
       },
     });
 
@@ -455,10 +415,7 @@ export class fsS3 extends fs {
    * @returns
    */
   public async getMetadata(path: string): Promise<Record<string, string> | undefined> {
-    return this.runAction('getMetadata', [{ path, kind: 'file', access: ['stat'] }], [], async ([target]) => {
-      const result = await this.S3.send(new HeadObjectCommand({ Bucket: this.Options.bucket, Key: target.path }));
-      return result.Metadata;
-    });
+    return this.runAction('getMetadata', [{ path, kind: 'file', access: ['stat'] }], [], async ([target]) => (await this.head(target.path)).Metadata);
   }
 
   /**
@@ -657,7 +614,7 @@ export class fsS3 extends fs {
     try {
       return (await this.doStat(key)).Version;
     } catch (err) {
-      if (err instanceof Error && err.name === 'NotFound') {
+      if (err instanceof IOFail) {
         return undefined;
       }
       throw err;
@@ -678,7 +635,7 @@ export class fsS3 extends fs {
       source = await this.doStat(path);
     } catch (err) {
       // A missing source is not the destination; the download then rejects with the error a copy of it always had
-      if (err instanceof Error && err.name === 'NotFound') {
+      if (err instanceof IOFail) {
         return false;
       }
       throw err;
@@ -751,15 +708,20 @@ export class fsS3 extends fs {
   }
 
   /**
+   * The answer to HeadObject. S3 sends no message with a missing key, so its error is replaced.
+   * @throws {IOFail} only for a missing key; any other S3 error is passed on
+   */
+  private async head(path: string): Promise<HeadObjectCommandOutput> {
+    return this.S3.send(new HeadObjectCommand({ Bucket: this.Options.bucket, Key: path })).catch((err: Error) => {
+      throw err.name === 'NotFound' ? new IOFail(`File ${path} does not exist in bucket ${this.Options.bucket}`, err) : err;
+    });
+  }
+
+  /**
    * Returns file statistics, not all fields may be accesible
    */
   protected async doStat(path: string): Promise<IStat> {
-    const command = new HeadObjectCommand({
-      Bucket: this.Options.bucket,
-      Key: path,
-    });
-
-    const result = await this.S3.send(command);
+    const result = await this.head(path);
 
     return {
       // no directories in s3

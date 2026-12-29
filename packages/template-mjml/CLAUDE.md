@@ -18,4 +18,3 @@ From `packages/template-mjml` (the tests build paths from the working directory)
 - **Do not cache the final HTML** with `withCache()`: its key is the template path, and the HTML holds model data.
 - **`filePath` is set for local templates only** (`mjmlOptions()`), and a configured `templates.mjml.filePath` wins.
   MJML resolves `mj-include` from it.
-- **The timer name has a counter and `timeEnd()` runs in `finally`.** Renders of one template overlap.

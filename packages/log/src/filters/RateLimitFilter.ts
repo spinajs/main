@@ -2,6 +2,7 @@ import { ILogEntry, ILogFilterOptions, LogFilter, LogLevel, StrToLogLevel } from
 import { Injectable, NewInstance } from "@spinajs/di";
 import { InvalidOption } from "@spinajs/exceptions";
 import GlobToRegExp from "glob-to-regexp";
+import { levelOf } from "../levelOf.js";
 
 type LevelName = keyof typeof StrToLogLevel;
 
@@ -46,17 +47,6 @@ interface IWindowRecord {
 
 const GLOBAL_KEY = "__global__";
 
-function levelOf(name: LevelName | undefined, fallback: LogLevel, option: string): LogLevel {
-  if (name === undefined) {
-    return fallback;
-  }
-  const level = StrToLogLevel[name];
-  if (level === undefined) {
-    throw new InvalidOption(`RateLimitFilter: invalid ${option} '${name}'`);
-  }
-  return level;
-}
-
 /**
  * Fixed-window rate limiter. Of the entries it applies to, keeps at most `limit` per `intervalSeconds` window and
  * bucket and drops the rest. A window opens with the first entry of its bucket. Clock is injectable for tests.
@@ -95,8 +85,8 @@ export class RateLimitFilter extends LogFilter {
     this.keyFields = options?.key === undefined ? [] : ([] as string[]).concat(options.key);
     this.loggers = options?.logger === undefined ? [] : ([] as string[]).concat(options.logger).map((g) => GlobToRegExp(g));
     this.where = Object.entries(options?.where ?? {});
-    this.minLevel = levelOf(options?.level, LogLevel.Trace, "level");
-    this.maxLevel = levelOf(options?.maxLevel, LogLevel.Security, "maxLevel");
+    this.minLevel = levelOf("RateLimitFilter", options?.level, LogLevel.Trace, "level");
+    this.maxLevel = levelOf("RateLimitFilter", options?.maxLevel, LogLevel.Security, "maxLevel");
     this.maxKeys = maxKeys;
     this.reportSuppressed = options?.reportSuppressed ?? true;
   }

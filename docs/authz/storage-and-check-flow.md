@@ -180,7 +180,7 @@ Team membership has no table of its own. It is RBAC data:
   closure is `authz_subject_membership`.
 - Roles, the ladder `team.member < team.admin < team.owner`, the deny policies for archived teams
   and the admin permission mapping are config in
-  [teams/src/config/teams.ts](../../packages/teams/src/config/teams.ts#L16-L84).
+  [teams/src/config/teams.ts](../../packages/teams/src/config/teams.ts#L11-L83).
 - `principalTeams` (`teams/src/membership.ts`) combines `MembershipStore.setsOf` with
   `AssignmentStore.forSubjects`.
 

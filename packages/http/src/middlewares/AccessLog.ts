@@ -3,10 +3,8 @@ import { Config } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
 
 import { ServerMiddleware } from '../interfaces.js';
-import type { IFinishContext, IMiddlewareContext } from '../interfaces.js';
+import type { IFinishContext } from '../interfaces.js';
 import { loggableUrl } from '../reply-pipeline.js';
-
-const STARTED = Symbol('accessLogStarted');
 
 /**
  * Emits one structured log line per HTTP request, once the response finished.
@@ -41,23 +39,18 @@ export class AccessLog extends ServerMiddleware {
     return true;
   }
 
-  public onBefore({ res }: IMiddlewareContext): void {
-    (res.locals as Record<symbol, number>)[STARTED] = Date.now();
-  }
-
   public onFinish(ctx: IFinishContext): void {
     if (!this.shouldLog(ctx)) {
       return;
     }
 
     const { req, res, storage, aborted } = ctx;
-    const started = (res.locals as Record<symbol, number | undefined>)[STARTED] ?? Date.now();
     const fields = {
       method: req.method,
       path: loggableUrl(req),
-      ms: Date.now() - started,
-      ip: storage?.realIp,
-      requestId: storage?.requestId,
+      ms: Date.now() - storage.responseStart.getTime(),
+      ip: storage.realIp,
+      requestId: storage.requestId,
       userAgent: req.headers['user-agent'],
     };
 

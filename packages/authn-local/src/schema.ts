@@ -21,6 +21,7 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
       },
     },
     pepper: {
+      propertyNames: { enum: ['secret', 'version', 'previous'] },
       ...secretRefSchema('HMAC-SHA256 pepper applied before argon2.', {
         // An empty pepper would add nothing while looking set.
         secret: { type: ['string', 'null'], minLength: 1, default: null },
@@ -32,6 +33,7 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
           uniqueItemProperties: ['version'],
           items: {
             type: 'object',
+            propertyNames: { enum: ['secret', 'version'] },
             properties: {
               secret: { type: 'string', minLength: 1 },
               // 3/version: up from the item's version (1), the item (2) and the previous list (3) to the pepper's own version.
@@ -86,7 +88,7 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
         ttlSeconds: { type: 'integer', minimum: 1, default: 3600 },
         url: { type: 'string', default: '' },
         // Not `type: 'boolean'`: coerceTypes would turn a null into false and keep every API token after a reset.
-        revokeTokens: { enum: [true, false], default: true },
+        revokeTokens: { enum: [true, false], default: true, description: 'A reset, an admin reset and set also revoke every API and agent token; a voluntary change never does (H32).' },
       },
     },
     invite: {

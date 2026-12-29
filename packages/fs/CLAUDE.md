@@ -45,7 +45,7 @@ Without `--no-config` the `spec` glob in `.mocharc.json` is added and the whole 
   - a default implementation, as `doHasEntries`, or an optional hook, as `doSignedUrl`: an abstract one breaks `fs-s3`,
     `fs-ftp`, `fs-onedrive` and every provider in an application;
   - `fsWrapper` and, when it writes, `fsReadOnly` and the `WRITES` table in `test/fs.read-only.test.ts`;
-  - where it fits, the copies of the API in `helpers.ts`, `fp.ts` and the static `fs.*` methods;
+  - where it fits, the copies of the API in `helpers.ts` and the static `fs.*` methods;
   - the tables in `docs/fs/07-middlewares.md` and `13-wrapping-providers.md`.
 - **A new `FsAccess` kind** is a new `fs:<kind>` permission in `authz-fs`, and must be added to `KINDS` in
   `packages/audit-fs/src/rules.ts` and the enum in its `schema.ts`; otherwise audit skips it.

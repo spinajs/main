@@ -189,12 +189,12 @@ describe('URL signing – integration tests (fsS3)', function () {
   // ─── Negative: no signer configured ─────────────────────────────────
 
   describe('fsS3 without signer', function () {
-    it('should throw InvalidOperation when calling getSignedUrl', async () => {
+    it('should throw InvalidOperation when calling signedUrl', async () => {
       const p = await provider('aws-no-signer');
       await p.write('signer-test.txt', 'hello');
 
       try {
-        await p.getSignedUrl('signer-test.txt');
+        await p.signedUrl('signer-test.txt');
         expect.fail('Expected an error to be thrown');
       } catch (err) {
         expect((err as Error).message).to.include('no signer service configured');
@@ -211,7 +211,7 @@ describe('URL signing – integration tests (fsS3)', function () {
       const p = await provider('aws-s3-signer');
       await p.write('signed-file.txt', 'signed content');
 
-      const url = await p.getSignedUrl('signed-file.txt');
+      const url = await p.signedUrl('signed-file.txt');
 
       expect(url).to.be.a('string');
       expect(url).to.include('signed-file.txt');
@@ -224,7 +224,7 @@ describe('URL signing – integration tests (fsS3)', function () {
       const p = await provider('aws-s3-signer');
 
       try {
-        await p.getSignedUrl('does-not-exist-xyz.txt');
+        await p.signedUrl('does-not-exist-xyz.txt');
         expect.fail('Expected an error to be thrown');
       } catch (err) {
         expect((err as Error).message).to.include('does not exists');
@@ -239,7 +239,7 @@ describe('URL signing – integration tests (fsS3)', function () {
       const p = await provider('aws-cf-signer');
       await p.write('cf-signed-file.txt', 'cf content');
 
-      const url = await p.getSignedUrl('cf-signed-file.txt');
+      const url = await p.signedUrl('cf-signed-file.txt');
 
       expect(url).to.be.a('string');
       expect(url).to.include('https://d111111abcdef8.cloudfront.net/cf-signed-file.txt');
@@ -253,7 +253,7 @@ describe('URL signing – integration tests (fsS3)', function () {
       const p = await provider('aws-cf-signer');
 
       try {
-        await p.getSignedUrl('cf-does-not-exist-xyz.txt');
+        await p.signedUrl('cf-does-not-exist-xyz.txt');
         expect.fail('Expected an error to be thrown');
       } catch (err) {
         expect((err as Error).message).to.include('does not exists');

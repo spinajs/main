@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import type { IContainer } from '@spinajs/di';
 import { bootConfiguration } from '@spinajs/authz-testing';
 
-import shipped from '../src/config/authz-http.js';
 import { AUTHZ_HTTP_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,7 +23,7 @@ DI.register(NoFiles).as(Configuration);
 console.log(JSON.stringify((await DI.resolve(Configuration)).get('authz.http.access.domain') ?? null));
 `;
 
-describe('authz-http shipped config', () => {
+describe('authz-http configuration defaults', () => {
   const children: IContainer[] = [];
 
   afterEach(async () => {
@@ -37,8 +36,19 @@ describe('authz-http shipped config', () => {
     return configuration.get('authz.http');
   }
 
-  it('holds the schema defaults of authz.http: validated, it equals an unconfigured authz.http', async () => {
-    expect(await validated(shipped.authz.http)).to.deep.equal(await validated(undefined));
+  it('come from the schema', async () => {
+    const { rateLimit: _rateLimit, ...http } = (await validated(undefined)) as Record<string, unknown>;
+    expect(http).to.deep.equal({
+      services: [],
+      explainRoute: { enabled: false, permission: 'authz:explain' },
+      decisionsRoute: { enabled: false, permission: 'authz:replay' },
+      links: { query: 'link', header: 'X-Authz-Link', cookie: null },
+      access: { domain: 'root' },
+      admin: { domain: 'root', basePath: 'authz' },
+      events: { maxStreamsPerPrincipal: 5 },
+      unguardedRoutes: 'warn',
+      webhooks: [],
+    });
   });
 
   it('gives authz.http.access.domain its default when only the route argument file is loaded', function () {

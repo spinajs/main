@@ -15,6 +15,7 @@ import {
   forcedCountOf,
   isNonRetryableFailure,
   isQueueRedelivery,
+  parseQueueMessage,
   PermanentJobFailure,
   QueueEvent,
   QueueHeaders,
@@ -89,6 +90,30 @@ async function clientWith(value: Record<string, unknown>, options: Partial<IQueu
 const job = (extra: Partial<IQueueMessage> = {}): IQueueMessage => ({ Name: 'SendInvoice', Type: QueueMessageType.Job, CreatedAt: DateTime.fromMillis(0), Persistent: true, Priority: 0, MessageId: 'm-1', ...extra });
 const event = (extra: Partial<IQueueMessage> = {}): IQueueMessage => job({ Name: 'InvoiceSent', Type: QueueMessageType.Event, ...extra });
 const policy = (extra: Partial<DeliveryPolicy> = {}): DeliveryPolicy => ({ maxRetries: 2, backoff: { kind: 'exponential', delayMs: 1000 }, deadLetterChannel: '/queue/dlq', onEventFailure: 'drop', ...extra });
+
+describe('parseQueueMessage', () => {
+  const headers = { [QueueHeaders.MessageId]: 'from-header', [QueueHeaders.RetryCount]: 2, 'x-death': [{ count: 1 }] };
+  const idOf = (body: object, brokerId?: string) => parseQueueMessage(JSON.stringify(body), headers, brokerId).MessageId;
+
+  it('takes the MessageId from the body, then from the broker, then from the header', () => {
+    expect(idOf({ MessageId: 'from-body' }, 'from-broker')).to.equal('from-body');
+    expect(idOf({}, 'from-broker')).to.equal('from-broker');
+    expect(idOf({})).to.equal('from-header');
+  });
+
+  it("merges the broker's standard headers over the body's and leaves the others out", () => {
+    const { Headers } = parseQueueMessage(JSON.stringify({ Headers: { 'x-app': 'a', [QueueHeaders.RetryCount]: '9' } }), headers);
+    expect(Headers).to.deep.equal({ 'x-app': 'a', [QueueHeaders.MessageId]: 'from-header', [QueueHeaders.RetryCount]: '2' });
+  });
+
+  it('adds no MessageId, Headers or CreatedAt the message does not have', () => {
+    expect(parseQueueMessage('{"Name":"SendInvoice"}', undefined)).to.deep.equal({ Name: 'SendInvoice' });
+  });
+
+  it('throws UnparseableMessageError for a body that is not a JSON object', () => {
+    for (const body of ['', '{not json', 'null', '5', '"text"', '[]']) expect(() => parseQueueMessage(body, undefined), body).to.throw(UnparseableMessageError, /^unparseable message body: /);
+  });
+});
 
 describe('decideDelivery', () => {
   it('retries a job with growing x-retry-count and exponential delay', () => {

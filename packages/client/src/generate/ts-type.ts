@@ -1,4 +1,5 @@
 import type { Manifest, TypeRef } from '@spinajs/manifest';
+import { isJson, list } from './json.js';
 
 type Schema = Record<string, unknown>;
 
@@ -34,13 +35,8 @@ export function propertyKey(name: string): string {
   return IDENTIFIER.test(name) ? name : literal(name);
 }
 
-function isSchema(value: unknown): value is Schema {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? (value as unknown[]) : [];
-}
+/** A key of an object literal; `__proto__` there would set the prototype instead. */
+export const objectKey = (key: string): string => (key === '__proto__' ? `['__proto__']` : propertyKey(key));
 
 function unique(values: string[]): string[] {
   return [...new Set(values)];
@@ -84,7 +80,7 @@ export class TypeContext {
 
   public schemaOf(id: string): Schema | undefined {
     const schema = this.manifest.schemas[id];
-    return isSchema(schema) ? schema : undefined;
+    return isJson(schema) ? schema : undefined;
   }
 
   public get used(): ReadonlySet<string> {
@@ -134,7 +130,7 @@ export class TypeContext {
   }
 
   public expression(schema: unknown): string {
-    if (!isSchema(schema)) return 'unknown';
+    if (!isJson(schema)) return 'unknown';
     if (this.verbatim && typeof schema.tsType === 'string') return schema.tsType;
     if (typeof schema.$ref === 'string') return this.reference(schema.$ref);
     if ('const' in schema) return literal(schema.const);
@@ -154,7 +150,7 @@ export class TypeContext {
   }
 
   private byType(schema: Schema): string {
-    const type = typeof schema.type === 'string' ? schema.type : isSchema(schema.properties) ? 'object' : undefined;
+    const type = typeof schema.type === 'string' ? schema.type : isJson(schema.properties) ? 'object' : undefined;
     if (type && type in PRIMITIVES) return PRIMITIVES[type];
     if (type === 'array') return this.arrayType(schema);
     if (type === 'object') return this.objectType(schema);
@@ -164,17 +160,17 @@ export class TypeContext {
   private arrayType(schema: Schema): string {
     const tuple = list(schema.prefixItems ?? (Array.isArray(schema.items) ? schema.items : undefined));
     if (tuple.length > 0) return `[${tuple.map((m) => this.expression(m)).join(', ')}]`;
-    if (!isSchema(schema.items)) return 'unknown[]';
+    if (!isJson(schema.items)) return 'unknown[]';
     const item = this.expression(schema.items);
     return /[|&]/.test(item) ? `(${item})[]` : `${item}[]`;
   }
 
   private objectType(schema: Schema): string {
     const required = new Set(list(schema.required));
-    const members = isSchema(schema.properties)
+    const members = isJson(schema.properties)
       ? Object.entries(schema.properties).map(([name, value]) => `${propertyKey(name)}${required.has(name) ? '' : '?'}: ${this.expression(value)}`)
       : [];
-    if (isSchema(schema.additionalProperties)) members.push(`[key: string]: ${this.expression(schema.additionalProperties)}`);
+    if (isJson(schema.additionalProperties)) members.push(`[key: string]: ${this.expression(schema.additionalProperties)}`);
     if (members.length > 0) return `{ ${members.join('; ')} }`;
     return schema.additionalProperties === false ? 'Record<string, never>' : 'Record<string, unknown>';
   }

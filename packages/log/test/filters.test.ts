@@ -1,10 +1,12 @@
 import "mocha";
 import { expect } from "chai";
-import { ILogEntry, LogLevel } from "../src/index.js";
+import { DI } from "@spinajs/di";
+import { AutoFlushTarget, ILogEntry, LogLevel } from "../src/index.js";
 import { LevelFilter } from "../src/filters/LevelFilter.js";
 import { MatchFilter } from "../src/filters/MatchFilter.js";
 import { RateLimitFilter } from "../src/filters/RateLimitFilter.js";
 import { InvalidOption } from "@spinajs/exceptions";
+import { levelOf } from "../src/levelOf.js";
 
 function entry(level: LogLevel, message: string, extra: Record<string, unknown> = {}): ILogEntry {
   return {
@@ -51,6 +53,22 @@ describe("LevelFilter", () => {
     const w = entry(LogLevel.Warn, "w");
     expect(f.apply(w)).to.eq(w);
     expect(f.apply(entry(LogLevel.Error, "e"))).to.eq(null);
+  });
+});
+
+describe("a misspelled level name", () => {
+  it("is refused by LevelFilter", () => {
+    expect(() => new LevelFilter({ type: "LevelFilter", min: "wran" as any })).to.throw(InvalidOption, "LevelFilter: invalid min 'wran'");
+    expect(() => new LevelFilter({ type: "LevelFilter", max: "eror" as any })).to.throw(InvalidOption, "LevelFilter: invalid max 'eror'");
+  });
+
+  it("is refused by AutoFlushTarget", () => {
+    const def = { name: "Auto", type: "AutoFlushTarget", options: { flushLevel: "eror", target: { name: "Hole", type: "BlackHoleTarget" } } };
+    expect(() => DI.resolve(AutoFlushTarget, [def])).to.throw(InvalidOption, "AutoFlushTarget: invalid flushLevel 'eror'");
+  });
+
+  it("is not a level set to null, which means the default", () => {
+    expect(levelOf("AutoFlushTarget", null, LogLevel.Error, "flushLevel")).to.equal(LogLevel.Error);
   });
 });
 

@@ -43,18 +43,18 @@ export async function uploadRecording(localFile: string, cameraId: string, start
 }
 ```
 
-5. Check the object later with `hash(key)`. With a `hash` entry stored, it costs one `HeadObject`, not a download.
+5. Check the object later with `hash(key, 'sha256')`. With a `hash` entry stored, it costs one `HeadObject`, not a download.
 
 ```ts sample
 import '@spinajs/fs-s3';
 import { getFs } from '@spinajs/fs';
 
 export async function recordingIsIntact(key: string, expectedSha256: string): Promise<boolean> {
-  return (await getFs('recordings').hash(key)) === expectedSha256;
+  return (await getFs('recordings').hash(key, 'sha256')) === expectedSha256;
 }
 ```
 
-6. Read a large object as a stream. With an encoding, `readStream()` decodes the bytes through `iconv-lite`, so a `latin1` export from an old system arrives as proper text.
+6. Read a large object as a stream. With an encoding, `readStream()` decodes the bytes, so a `latin1` export from an old system arrives as proper text.
 
 ```ts sample
 import '@spinajs/fs-s3';
@@ -112,11 +112,12 @@ See [S3 file provider](../01-s3-file-provider.md#operations), [Object metadata](
 ## Pitfalls
 
 - **Waiting for `pipeline()` alone.** The object may not be stored yet, and a refused or failed upload is reported only as `'error'` on the write stream.
-- **`setMetadata()` without the old entries.** It deletes every key you do not pass, `hash` and `md5` included.
+- **`setMetadata()` without the old entries.** It deletes every key you do not pass, `hash` included.
 - **Objects over 5 GB.** `setMetadata()` and `copy()` within the bucket use one `CopyObject`, which S3 limits to 5 GB. Keep the checksum of larger objects in your database instead.
 - **`read()` on a large object.** It holds the whole object in memory. Use `readStream()`.
 - **A stored `hash` is trusted.** `hash()` returns it without reading the content; anyone who may call `setMetadata()` can change it.
 - **`stat().Version` is not a checksum.** It is the ETag, and for multipart uploads it is not the content MD5. Compare it only for equality.
+- **A byte order mark.** An export that starts with one keeps it as `\uFEFF` in front of the first column, on every provider. Strip it from the first line: `line.replace(/^\uFEFF/, '')`.
 
 ## See also
 

@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { DI } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log';
 import { HTTP_CONFIGURATION_SCHEMA } from '@spinajs/http';
@@ -7,8 +8,6 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA, PUBLIC_DEFAULT_COOKIE_SECRET } from '@spinajs/authn-session';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, AuthnRealIp, ClientIp, CsrfOriginGuard, AuthnMiddleware, ApiKeyHeaderExtractor, AuthorizationBearerExtractor, proxyTrustOf } from '../../src/index.js';
-import { registeredSchemasAfter } from '../support/registered-schemas.js';
-import { AuthnHttpConfigBootstrapper } from '../../src/bootstrap.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 import { mounted } from '../support/server-hooks.js';
@@ -51,9 +50,9 @@ describe('authn http middlewares through @Config and the schemas', () => {
       expect([apiKey.HeaderName, apiKey.Prefix, bearer.Prefix]).to.deep.equal(['x-api-key', 'spt_', 'spt_']);
     });
 
-    it('AuthnHttpConfigBootstrapper registers the authn.http fragment', () => {
+    it('registers the authn.http fragment at import', () => {
       expect(AUTHN_HTTP_CONFIGURATION_SCHEMA.$configurationModule).to.eq('authn.http');
-      expect(registeredSchemasAfter(() => new AuthnHttpConfigBootstrapper().bootstrap())).to.include(AUTHN_HTTP_CONFIGURATION_SCHEMA);
+      expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_HTTP_CONFIGURATION_SCHEMA);
     });
 
     it('with no user config, the effective authn.http equals the defaults of the former single authn schema', async () => {

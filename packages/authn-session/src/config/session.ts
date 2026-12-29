@@ -1,10 +1,8 @@
-// ttl, pendingTtlSeconds, touchThresholdSeconds and cookie come from the authn-session schema defaults, maxLifetime from the authn schema.
+// The two services have no schema default; every other key has one.
 const sessionConfig = {
   authn: {
     session: {
       service: 'MemorySessionStore',
-      allowMemoryStore: false,
-
       /** Strategy by service name: AbsoluteExpiration | SlidingExpiration | SlidingCappedExpiration. */
       expiration: {
         service: 'SlidingCappedExpiration',

@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 // parseDuration's grammar (src/duration.ts), units case-insensitive; the lookahead refuses a zero amount.
 const DURATION = { type: 'string', pattern: '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
@@ -48,11 +47,3 @@ export const CACHE_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(CACHE_CONFIGURATION_SCHEMA);
-
-// Registered again at boot: uncaching '__configurationSchema__' drops the registration made at import.
-@Injectable(Bootstrapper)
-export class CacheConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(CACHE_CONFIGURATION_SCHEMA);
-  }
-}

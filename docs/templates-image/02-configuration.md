@@ -23,24 +23,6 @@
 | `templates.image.debug.close` | `boolean` | `true` | `true`, `false` | `false` keeps each page open after the render and disarms timeouts and the watchdog. Combine with `args.headless: false` to inspect the page. |
 | `system.dirs.cli` | `string[]` | this package's `lib/cli` under `WORKSPACE_ROOT_PATH ?? cwd`, and the same path one directory up | Absolute paths | Appended so `@spinajs/cli` finds the `render-image` command. |
 
-The package config file:
-
-```js
-export default {
-  templates: {
-    image: {
-      static: { portRange: [] },
-      args: { headless: true },
-      renderDurationWarning: 5000,
-      navigationTimeout: 30000,
-      renderTimeout: 30000,
-      blockedAddresses: [],
-      debug: { close: true },
-    },
-  },
-};
-```
-
 Your app's `config/templates.js`, for a container image with a system Chromium:
 
 ```js
@@ -61,7 +43,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Renderer options | Config section `templates.image`, read through the `@Config` getter `ImageRenderer.Options` (type `IPuppeteerRendererOptions` from `@spinajs/templates-puppeteer`) | The package config file | `templates.pdf` for `PdfRenderer` | Override keys in your config files; redeclare `Options` with another `@Config` path in a subclass to give it its own section ([Extending the renderer](04-custom-image-renderers.md#give-a-renderer-its-own-config-section)) |
+| Renderer options | Config section `templates.image`, read through the `@Config` getter `ImageRenderer.Options` (type `IPuppeteerRendererOptions` from `@spinajs/templates-puppeteer`) | The schema defaults | `templates.pdf` for `PdfRenderer` | Override keys in your config files; redeclare `Options` with another `@Config` path in a subclass to give it its own section ([Extending the renderer](04-custom-image-renderers.md#give-a-renderer-its-own-config-section)) |
 
 ## Important behaviour
 
