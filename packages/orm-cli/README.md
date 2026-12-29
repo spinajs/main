@@ -142,11 +142,8 @@ A rollback drops the tracking row rather than stamping it "rolled back": the tab
 hold only migrations that are actually present in the database, and both a missing row and a
 rolled-back one read as pending to the next `migrate-up`.
 
-`--name` has a known sharp edge in the migration service: it is handed a one-element unit list,
-so every *other* applied row in the target batch looks unmatched and gets warned about as
-"no registered migration matches them (file deleted or renamed)". Those rows are healthy, and
-the remedy that warning suggests — removing the row by hand — is destructive here. This command
-prints a line saying exactly that before the run, so the warnings can be ignored.
+`--name` finds the migration in whatever batch it was applied and touches no other one. It does
+not check whether a later migration needs what it created.
 
 ### `migrate-status`
 
