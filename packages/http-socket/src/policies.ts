@@ -133,7 +133,6 @@ export class SocketPolicyGate {
         Method: handler.descriptor.Method,
         Path: handler.fullName,
         Type: 'socket',
-        InternalType: 'socket',
         Policies: handler.descriptor.Policies,
         Middlewares: [],
         Parameters: new Map(),

@@ -1,6 +1,6 @@
 import { Constructor, DI, getInheritedDescriptor, NewInstance } from '@spinajs/di';
 import { HTTP_ERROR_MAP } from './tokens.js';
-import { RouteType, IRouteParameter, ParameterType, IControllerDescriptor, MountCondition, BasePolicy, RouteMiddleware, IRoute, IOnErrorDescriptor, IUploadOptions, UuidVersion, IFormOptions, HttpAcceptHeaders, IMiddlewareContext } from './interfaces.js';
+import { RouteType, IRouteParameter, ParameterType, IControllerDescriptor, MountCondition, BasePolicy, RouteMiddleware, IRoute, IOnErrorDescriptor, IUploadOptions, IFormOptions, HttpAcceptHeaders, IMiddlewareContext } from './interfaces.js';
 import { ArgHydrator } from './route-args/ArgHydrator.js';
 import { ROUTE_ARG_SCHEMA } from './schemas/RouteArgsSchemas.js';
 import type { Options as CsvParseOptions } from 'csv-parse';
@@ -107,7 +107,6 @@ export function Route(callback: (controller: IControllerDescriptor, route: IRout
         route = metadata.Routes.get(propertyKey)!;
       } else {
         route = {
-          InternalType: RouteType.UNKNOWN,
           Method: propertyKey,
           Middlewares: [],
           Parameters: new Map<number, IRouteParameter>(),
@@ -667,16 +666,8 @@ export function PKey(type?: ParameterType) {
  * Shortcut for parameter as uuid primary key ( string with 36 length )
  *
  */
-export function Uuid(type?: ParameterType, version?: UuidVersion) {
-  return Route(
-    Parameter(
-      type ? type : ParameterType.FromParams,
-      { type: 'string', minLength: 36, maxLength: 36, pattern: '^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$' },
-      {
-        version: version ?? UuidVersion.v4,
-      },
-    ),
-  );
+export function Uuid(type?: ParameterType) {
+  return Route(Parameter(type ? type : ParameterType.FromParams, { type: 'string', minLength: 36, maxLength: 36, pattern: '^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$' }));
 }
 
 /**
@@ -710,7 +701,6 @@ export function Cookie(secure = false) {
 function httpRoute(type: RouteType, path?: string, schema?: unknown) {
   return Route((_, route: IRoute) => {
     route.Type = type;
-    route.InternalType = type;
     route.Path = path;
     route.Schema = schema;
   });

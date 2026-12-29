@@ -21,7 +21,6 @@ describe('Swagger implied 400 of an operation that reads arguments', function ()
         r.method,
         {
           Path: r.method,
-          InternalType: r.type ?? RouteType.POST,
           Type: r.type ?? RouteType.POST,
           Method: r.method,
           Parameters: new Map(r.params.map((p) => [p.Index, p])),
