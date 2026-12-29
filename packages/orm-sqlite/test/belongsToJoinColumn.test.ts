@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, Model, ModelBase, Primary, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, Json, Model, ModelBase, OrmException, Primary, SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
@@ -31,6 +31,17 @@ class UowSharedColumnOwner extends ModelBase {
 
   @BelongsTo(UowTargetById, 'target_code')
   public ById: SingleRelation<UowTargetById>;
+}
+
+/** A JSON column without a belongs-to: a model in it is a document, not a reference. */
+@Connection('sqlite')
+@Model('uow_alt_owner')
+class UowDocumentOwner extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  @Json()
+  public target_code: unknown;
 }
 
 // UowAltOwner joins uow_alt_target on Code, not on its primary key.
@@ -72,6 +83,46 @@ describe('sqlite: a @BelongsTo that names its own join column stores that column
       await UowAltOwner.update(holding('Target', await target('BETA'))).where({ Id: 1 });
 
       expect(await stored()).to.deep.eq(['BETA']);
+    });
+
+    it('insert() of an object with a model under the foreign key', async () => {
+      await UowAltOwner.insert(holding('target_code', await target('BETA')));
+
+      expect(await stored()).to.deep.eq(['BETA']);
+    });
+
+    it('update() of an object with a model under the foreign key', async () => {
+      await UowAltOwner.insert({ target_code: 'ALPHA' });
+
+      await UowAltOwner.update(holding('target_code', await target('BETA'))).where({ Id: 1 });
+
+      expect(await stored()).to.deep.eq(['BETA']);
+    });
+
+    it('update() refuses an object with a model without a key under the foreign key', async () => {
+      await UowAltOwner.insert({ target_code: 'ALPHA' });
+      const write = async () => {
+        await UowAltOwner.update(holding('target_code', new UowAltTarget({ Label: 'unsaved' }))).where({ Id: 1 });
+      };
+
+      await expect(write()).to.be.rejectedWith(OrmException, 'Field target_code of UowAltOwner holds a UowAltTarget without a key value');
+      expect(await stored()).to.deep.eq(['ALPHA']);
+    });
+
+    it('insert() keeps the JSON of a model in a @Json() column', async () => {
+      await UowDocumentOwner.insert({ target_code: await target('ALPHA') });
+
+      expect(JSON.parse((await stored())[0])).to.include({ Code: 'ALPHA', Label: 'first' });
+    });
+
+    it('insert() of an object with a model that has a binary uuid key', async () => {
+      const bin = new UowBinTarget({ Id: '00000000-0000-4000-8000-000000000007', Name: 'bin' });
+      await bin.insert();
+      const values: object = { target_id: bin };
+
+      await UowBinOwner.insert(values);
+
+      expect((await UowBinOwner.where({ Id: 1 }).firstOrFail()).target_id).to.eq(bin.Id);
     });
 
     it('insert() of a model built with a model under the foreign key', async () => {

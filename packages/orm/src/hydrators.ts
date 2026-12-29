@@ -7,6 +7,7 @@ import { extractModelDescriptor } from './descriptor.js';
 import { Injectable, isConstructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { isPlainObject } from '@spinajs/util';
+import { keyOfTarget } from './relation-keys.js';
 import { OneToManyRelationList, SingleRelation } from './relation-objects.js';
 
 export abstract class ModelHydrator {
@@ -77,11 +78,8 @@ function assignColumns(target: ModelBase, values: any, descriptor: IModelDescrip
 
       // A relation FK column may receive either a raw scalar id or an
       // already-resolved model instance (eg. from a DTO @Relation field).
-      // When a model instance arrives, translate it to the value the relation joins on
-      // so the FK column stores the key, not the object.
       if (isModel(incoming)) {
-        const relation = [...descriptor.Relations.values()].find((r) => r.Type === RelationType.One && r.ForeignKey === k && incoming instanceof r.TargetModel);
-        (target as any)[k] = relation ? Reflect.get(incoming, relation.PrimaryKey) : incoming.PrimaryKeyValue;
+        (target as any)[k] = keyOfTarget(descriptor, k, incoming);
       } else {
         (target as any)[k] = column?.Converter ? column.Converter.fromDB(incoming, values, descriptor.Converters.get(column.Name)?.Options) : incoming;
       }
