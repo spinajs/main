@@ -80,14 +80,25 @@ Keep `MjmlRenderer` for mail and add a renderer for documents that are also prin
 import '@spinajs/templates-handlebars';
 import '@spinajs/templates-mjml';
 import { MjmlRenderer } from '@spinajs/templates-mjml';
-import { Config } from '@spinajs/configuration';
+import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { TemplateRenderer, Templates } from '@spinajs/templates';
 import type { MJMLParsingOptions } from 'mjml-core';
 
+const MJML_PRINT_SCHEMA = {
+  $id: 'app/templates.mjmlPrint.configuration.schema.json',
+  $configurationModule: 'templates.mjmlPrint',
+  type: 'object',
+  properties: {
+    printerSupport: { type: 'boolean', default: true },
+    validationLevel: { enum: ['strict', 'soft', 'skip'], default: 'strict' },
+  },
+};
+registerConfigurationSchemaAtImport(MJML_PRINT_SCHEMA);
+
 @Injectable(TemplateRenderer)
 class PrintMjmlRenderer extends MjmlRenderer {
-  @Config('templates.mjmlPrint', { defaultValue: { printerSupport: true, validationLevel: 'strict' } })
+  @Config('templates.mjmlPrint')
   protected Options: MJMLParsingOptions;
 
   public get Type() {
