@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { CliCommand, Command, Option } from '../index.js';
+import { optionalPeer } from '../optional-peer.js';
 import { diagnosticErrors, diagnosticLines, outputPaths, parseList, toFilesOptions, unavailableFlag, type GenerateClientFlags } from '../generateClientFlags.js';
 
 @Command('generate:client', 'Writes a typed client from app.manifest.json')
@@ -26,10 +27,7 @@ export class GenerateClient extends CliCommand {
   public async execute(options: GenerateClientFlags): Promise<void> {
     // Loaded lazily: @spinajs/client is an optional peer, command discovery must not need it.
     const { readManifest } = await import('@spinajs/manifest');
-    const { generateClientFiles, GENERATOR_TARGETS } = await import('@spinajs/client').catch((err: NodeJS.ErrnoException) => {
-      if (err.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/client to use generate:client', { cause: err });
-      throw err;
-    });
+    const { generateClientFiles, GENERATOR_TARGETS } = await optionalPeer('@spinajs/client', 'to use generate:client', () => import('@spinajs/client'));
 
     const filesOptions = toFilesOptions(options);
     const refused = unavailableFlag(options, GENERATOR_TARGETS);

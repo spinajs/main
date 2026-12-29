@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { CliCommand, Command, Option } from '../index.js';
+import { optionalPeer } from '../optional-peer.js';
 
 interface AuthzExportOptions {
   ir: string;
@@ -45,9 +46,6 @@ export interface AuthzIrModule {
 const AUTHZ_IR = '@spinajs/authz-ir';
 
 /** Loaded lazily: `@spinajs/authz-ir` is an optional peer, command discovery must not need it. */
-export async function loadIr(): Promise<AuthzIrModule> {
-  return (import(AUTHZ_IR) as Promise<AuthzIrModule>).catch((err: NodeJS.ErrnoException) => {
-    if (err.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/authz-ir to use the authz commands', { cause: err });
-    throw err;
-  });
+export function loadIr(): Promise<AuthzIrModule> {
+  return optionalPeer(AUTHZ_IR, 'to use the authz commands', () => import(AUTHZ_IR) as Promise<AuthzIrModule>);
 }

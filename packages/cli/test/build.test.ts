@@ -295,8 +295,10 @@ describe('build', function () {
       expect(await problem(new WithIr(fakeIr()))).to.match(/JSON/);
       writeFileSync(file(), JSON.stringify(policyIr));
       expect(await problem(new WithIr(fakeIr(['IR001', 'IR005'])))).to.equal('invalid IR: IR001, IR005');
-      const notInstalled = new Error('install @spinajs/authz-ir to use the authz commands', { cause: Object.assign(new Error('Cannot find package'), { code: 'ERR_MODULE_NOT_FOUND' }) });
-      expect(await problem(new WithIr(notInstalled))).to.equal('install @spinajs/authz-ir so that spinajs build can record the policy IR');
+      const notFound = (message: string) => Object.assign(new Error(message), { code: 'ERR_MODULE_NOT_FOUND' });
+      expect(await problem(new WithIr(notFound("Cannot find package '@spinajs/authz-ir' imported from cli")))).to.equal('install @spinajs/authz-ir so that spinajs build can record the policy IR');
+      const inner = "Cannot find package 'dep' imported from /app/node_modules/@spinajs/authz-ir/lib/index.js";
+      expect(await problem(new WithIr(notFound(inner)))).to.equal(inner);
       expect(await problem(new WithIr(new Error('broken install')))).to.equal('broken install');
     });
 
