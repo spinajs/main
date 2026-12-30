@@ -70,7 +70,9 @@ describe('GET jobs/v1/:jobId/status', () => {
 
   it('answers the owner of each job', async () => {
     expect((await get('j1', alice)).status).to.equal(200);
-    expect((await get('j2', bob)).status).to.equal(200);
+    const running = await get('j2', bob);
+    expect(running.status).to.equal(200);
+    expect(running.body).to.include({ jobId: 'j2', status: 'executing', finishedAt: null });
   });
 
   it('lets an unconditional holder read any job and gets 404 for an unknown one', async () => {
