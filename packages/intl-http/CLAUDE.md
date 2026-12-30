@@ -17,7 +17,8 @@ Without `--no-config` the whole suite runs. The tests start a real `HttpServer` 
   another value gives no header. A throw there replaces the finished answer with an error.
 - **`varyHeaders()` names every request header `detectLanguage()` reads.** Change them together. It is called once, so
   it cannot depend on the request.
-- **An answer's own `Vary` is joined, not replaced**, and `*` stays alone.
+- **`Vary` goes through `appendVary()` of `@spinajs/http`**: it joins the answer's own `Vary` and the `Origin` of CORS,
+  and leaves `*` alone.
 - **`'LangArgument'` in `Lang()` is the class name, the DI key of the route argument.** Renaming the class breaks it.
 - **`detectLanguage`, `varyHeaders`, `LangQueryParameter`, `defaultLocale` and `Vary` are the API of subclasses**
   (`docs/intl-http/03-custom-language-resolution.md`).
@@ -31,5 +32,4 @@ Without `--no-config` the whole suite runs. The tests start a real `HttpServer` 
 ## Old patterns
 
 Do not copy or extend them: `LangArgument` detects the language again instead of reading `req.storage.language`, so
-change `extractLanguageFromRequest()` and `_validate()` for both classes; `onAfter` joins `Vary` by hand, where
-`appendVary()` of `@spinajs/http` does it.
+change `extractLanguageFromRequest()` and `_validate()` for both classes.

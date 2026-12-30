@@ -155,8 +155,8 @@ describe('http & controller tests', function () {
       expect(headerOf(response, 'content-language')).to.eq('de');
     });
 
-    it('adds to a Vary set before it', async () => {
-      const response = await req().get('responses/testVaryOrigin').set('Accept', 'application/json').send();
+    it('adds to the Vary of CORS', async () => {
+      const response = await req().get('responses/testLangFromParam').set('Accept', 'application/json').send();
       expect(varyOf(response).slice(0, 3)).to.deep.eq(['Origin', 'Cookie', 'X-Lang']);
     });
 
@@ -190,14 +190,14 @@ describe('http & controller tests', function () {
     it("leaves the answer's own Vary: * alone", async () => {
       const mw = await DI.resolve(IntlHttpMiddleware);
       const response = new Ok({}, { Headers: [{ Name: 'Vary', Value: '*' }] });
-      const res = { hasHeader: () => false, setHeader: () => undefined, vary: () => expect.fail('added to Vary: *') };
+      const res = { hasHeader: () => false, getHeader: () => undefined, setHeader: () => undefined };
       mw.onAfter({ req: {} as never, res: res as never, storage: { language: 'en' } as never, response });
       expect(response.headers.find((h) => h.Name === 'Vary')?.Value).to.eq('*');
     });
 
-    it("joins the answer's own Vary", async () => {
-      const response = await req().get('responses/testOwnVary').set('Accept', 'application/json').send();
-      expect(varyOf(response).slice(0, 3)).to.deep.eq(['Accept', 'cookie', 'X-Lang']);
+    it("joins the answer's own Vary and the one of CORS", async () => {
+      const response = await req().get('responses/testOwnVary').set('Accept', 'application/json').set('Origin', 'http://partner.example').send();
+      expect(varyOf(response).slice(0, 4)).to.deep.eq(['Origin', 'Accept', 'cookie', 'X-Lang']);
     });
 
     it('answers 400 through the server for a bad language on any path', async () => {

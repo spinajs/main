@@ -2,7 +2,7 @@ import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { _check_arg, _is_string, _between } from '@spinajs/util';
-import { ServerMiddleware, Request as sRequest, Route, Parameter, RouteArgs, IRouteCall, IRouteParameter } from '@spinajs/http';
+import { appendVary, ServerMiddleware, Request as sRequest, Route, Parameter, RouteArgs, IRouteCall, IRouteParameter } from '@spinajs/http';
 import type { IMiddlewareContext, IReplyContext } from '@spinajs/http';
 
 export * from './schema.js';
@@ -104,21 +104,8 @@ export class IntlHttpMiddleware extends ServerMiddleware {
     if (contentLanguage && !res.hasHeader('Content-Language') && !response.headers.some((h) => h.Name.toLowerCase() === 'content-language')) {
       res.setHeader('Content-Language', contentLanguage);
     }
-    if (!this.Vary) {
-      return;
-    }
-    const fields = (this.varyFields ??= this.varyHeaders());
-    // a hook's header replaces the answer's own one of the same name, so a Vary the answer set is joined here
-    const own = response.headers.find((h) => h.Name.toLowerCase() === 'vary');
-    if (own) {
-      const listed = String(own.Value).split(',').map((f) => f.trim()).filter(Boolean);
-      if (listed.includes('*')) {
-        return;
-      }
-      const missing = fields.filter((f) => !listed.some((l) => l.toLowerCase() === f.toLowerCase()));
-      response.setHeader('Vary', [...listed, ...missing].join(', '));
-    } else {
-      res.vary(fields.join(', '));
+    if (this.Vary) {
+      appendVary(res, response, (this.varyFields ??= this.varyHeaders()));
     }
   }
 
