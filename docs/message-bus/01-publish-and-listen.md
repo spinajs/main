@@ -1,0 +1,89 @@
+# Publish and listen
+
+`MessageBus` is a singleton. Inject it, publish tags after a change, and subscribe where a process keeps something that a change makes old.
+
+## How it works
+
+1. `publish(tags)` calls the listeners of this process at once.
+2. It sends the tags to the other processes through the [transport](02-transports.md). It does not wait for the listeners first, so a slow one does not hold the message back.
+3. It resolves when both are done: the transport took the message and the listeners of this process settled.
+4. In every other process the bus calls the listeners with the same tags. A process never hears its own message a second time from the transport.
+
+| Call | What it does |
+| --- | --- |
+| `publish(tags, options?)` | Sends the tags. Rejects when the transport refuses, and after the bus is disposed |
+| `subscribe(listener, onGap)` | Returns the function that ends the subscription |
+| `transport()` | The `MessageTransport` in use |
+| `Disposed` | `true` once the container was disposed |
+
+| Option of `publish` | Meaning |
+| --- | --- |
+| `from` | An object that names the publisher. Listeners of this process get it as `message.from`; it never leaves the process |
+
+## Gaps
+
+`onGap` tells one listener that it may have missed messages. Drop everything that a message could have changed. It runs:
+
+- once, as soon as the listener is sure to hear the other processes. This is right after `subscribe` when the bus listens already;
+- each time the transport reports a break, for example after a reconnect.
+
+When the transport cannot listen, the bus logs the error and tries again every 5 seconds until the container is disposed.
+
+## Transactions
+
+A database transport stores the message in the transaction in scope, so the other processes hear it after the commit, and not at all after a rollback. The listeners of this process then hear it **twice**: at once, and again after the commit. The second time removes what was read in between and is old after the commit.
+
+A listener must accept the same message twice. One that must not, because it sends an e-mail or a webhook, belongs in the service that publishes: tell your own listeners there, and skip the copy by `from`.
+
+```ts sample
+import { Autoinject, Injectable, Singleton, SyncService } from '@spinajs/di';
+import { MessageBus } from '@spinajs/message-bus';
+import { ListenerSet } from '@spinajs/util';
+
+const PREFIX = 'shop:price:';
+
+@Singleton()
+@Injectable()
+export class PriceChanges extends SyncService {
+  @Autoinject(MessageBus)
+  protected Bus: MessageBus;
+
+  private readonly listeners = new ListenerSet<string>();
+
+  public override resolve(): void {
+    this.Bus.subscribe(
+      ({ tags, from }) => {
+        // Told already, in changed().
+        if (from === this) return;
+        for (const tag of tags) if (tag.startsWith(PREFIX)) this.listeners.emit(tag.slice(PREFIX.length));
+      },
+      () => this.listeners.emit('*'),
+    );
+    super.resolve();
+  }
+
+  /** `listener` gets a product id, or `*` for all products. */
+  public onChange(listener: (product: string) => void): () => void {
+    return this.listeners.add(listener);
+  }
+
+  public async changed(product: string): Promise<void> {
+    this.listeners.emit(product);
+    await this.Bus.publish([PREFIX + product], { from: this });
+  }
+}
+```
+
+## Important behaviour
+
+- **All tags go to all listeners.** Start your tags with a prefix of your own and ignore the others.
+- **`publish` waits for the listeners of this process,** so what they keep is up to date when it resolves. A listener that never settles keeps `publish` waiting. Inside a transaction it also keeps the transaction open.
+- **A listener that fails is logged** and does not stop the others.
+- **A refused message is not sent again.** `publish` rejects, and the metric `messageBus.publishFailed` counts it. The caller decides: a price change can go on, because the old price ends with its time to live.
+- **Publish after the change is committed,** or inside its transaction on the connection of the transport. With an open transaction on another connection, a process can read the old value again before the commit.
+- **Each container has its own bus.** Two applications in one process hear each other through the transport.
+
+## Related
+
+- [Transports](02-transports.md): what carries the messages.
+- [Metrics](../log/15-performance-measurement.md): where `messageBus.publishFailed` goes.
