@@ -5,6 +5,7 @@ import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
 import { IOFail } from '@spinajs/exceptions';
+import { noop } from '@spinajs/util';
 import { existsSync } from 'fs';
 import { FileInfoService, IFileInfo } from './interfaces.js';
 import { DateTime } from 'luxon';
@@ -270,6 +271,8 @@ export class DefaultFileInfo extends FileInfoService {
             reject(new IOFail('Error reading input stream for exiftool', err));
           }),
         );
+        // exiftool may stop reading before the stream ends; its exit code or the timeout reports a failure
+        child.stdin.on('error', noop);
         input.pipe(child.stdin);
       }
     });

@@ -237,6 +237,20 @@ describe('fs fileinfo tests ( mocked exiftool )', function () {
         expect(svc.lastArgs).to.include('-');
     });
 
+    it('getInfoFromStream returns the metadata when exiftool stops reading before the stream ends', async () => {
+        const svc = new StubbedFileInfo();
+        svc.autoClose = false;
+        svc.child.stdin = new PassThrough({ transform: (_chunk, _encoding, done) => done(new Error('write EPIPE')) });
+        svc.child.stdin.once('close', () => {
+            svc.child.stdout.emit('data', Buffer.from('MIME Type : image/png\nImage Width : 10\n', 'utf-8'));
+            svc.child.emit('close', 0);
+        });
+
+        const info = await svc.getInfoFromStream(Readable.from([Buffer.from('fake-content')]));
+        expect(info.MimeType).to.eq('image/png');
+        expect(info.Width).to.eq(10);
+    });
+
     it('promotes every tag, not just a hardcoded subset', async () => {
         const svc = new StubbedFileInfo();
         // "Color Type" is not in the alias table - it must still be extracted generically
