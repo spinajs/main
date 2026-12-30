@@ -425,6 +425,9 @@
       "path": "packages/cache/tsconfig.build.json"
     },
     {
+      "path": "packages/redis/tsconfig.build.json"
+    },
+    {
       "path": "packages/cache-redis/tsconfig.build.json"
     },
     {
