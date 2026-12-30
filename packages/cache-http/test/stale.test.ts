@@ -122,6 +122,15 @@ class Slow extends BaseController {
     return new Ok({ run: n });
   }
 
+  @Get('second')
+  @ResponseCache(shared({ ttl: '1m' }))
+  public async second() {
+    const n = run('second');
+    await gate.wait;
+    // nothing is stored of the first run, so only the second can answer the requests after it
+    return new Ok({ run: n }, n === 1 ? { Headers: [{ Name: 'Cache-Control', Value: 'no-store' }] } : undefined);
+  }
+
   @Get('report')
   @ResponseCache(shared({ ttl: '1m' }))
   public async report() {
@@ -255,6 +264,22 @@ describe('@ResponseCache with concurrent and stale requests', function () {
     expect((await get('/slow/hang')).body).to.not.deep.eq({ run: 1 });
     gate.release();
     expect((await first).body).to.deep.eq({ run: 1 });
+  });
+
+  it('lets a request wait for the run of a waiter that gave up, also after the run that waiter left has ended', async () => {
+    const held = gate;
+    const first = get('/slow/second');
+    await until(() => runs.get('second') === 1);
+    gate = new Gate();
+    const second = get('/slow/second');
+    await until(() => runs.get('second') === 2);
+    held.release();
+    await first;
+    const looked = scopeReads;
+    const third = get('/slow/second');
+    await until(() => scopeReads > looked);
+    gate.release();
+    expect([(await second).body, (await third).body, runs.get('second')]).to.deep.eq([{ run: 2 }, { run: 2 }, 2]);
   });
 
   it('runs a route slower than cache.http.timeout once for 20 concurrent misses of its key', async () => {

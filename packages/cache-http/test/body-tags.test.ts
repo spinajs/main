@@ -56,6 +56,12 @@ class Bodies extends BaseController {
     return reply('invoices');
   }
 
+  @Get('etag-only')
+  @ResponseCache({ ttl: '1m', store: 'validator', tags: ['settings'] })
+  public etagOnly() {
+    return reply('etag-only');
+  }
+
   @Get('filtered')
   @ResponseCache({ ttl: '1m' })
   @Middleware(OwnFilter)
@@ -254,5 +260,13 @@ describe('ResponseCacheMiddleware behind a server middleware that shapes the rep
     Envelope.narrowed = true;
     const narrowed = await get('/bodies/invoices', { 'x-user': 'gus', 'if-none-match': etag });
     expect([narrowed.status, narrowed.body, runs.get('invoices')]).to.deep.eq([200, { id: 1 }, 1]);
+  });
+
+  it('runs the action of a route that keeps only the ETag: its 304 would leave the caller with the body from before the rewrite', async () => {
+    const etag = String((await get('/bodies/etag-only', { 'x-user': 'gus' })).headers.etag);
+    await sleep(200);
+    Envelope.narrowed = true;
+    const narrowed = await get('/bodies/etag-only', { 'x-user': 'gus', 'if-none-match': etag });
+    expect([narrowed.status, narrowed.body, runs.get('etag-only')]).to.deep.eq([200, { id: 1 }, 2]);
   });
 });

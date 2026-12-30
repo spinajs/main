@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { ResponseCache } from '../src/index.js';
 import type { ResponseCacheOptions } from '../src/index.js';
 import { resolveResponseCacheOptions } from '../src/options.js';
 
@@ -69,6 +70,11 @@ describe('@ResponseCache options', () => {
   it('refuses a bigint as any other wrong value', () => {
     expect(refused({ ttl: 5n })).to.be.instanceOf(InvalidArgument);
     expect(refused({ ttl: '1m', tags: [5n] })).to.be.instanceOf(InvalidArgument);
+  });
+
+  it('refuses to be written on a controller', () => {
+    class Prices {}
+    expect(() => void Reflect.apply(ResponseCache({ ttl: '1m' }), undefined, [Prices])).to.throw(InvalidArgument, '@ResponseCache goes on a route method, not on a controller');
   });
 
   it('refuses options that are not an object', () => {

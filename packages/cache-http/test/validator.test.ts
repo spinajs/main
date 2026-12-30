@@ -10,6 +10,7 @@ import { sleep } from '@spinajs/util';
 import { ResponseCache, ResponseValidatorMiddleware } from '../src/index.js';
 import { collected, until } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
+import './support/stores.js';
 
 /** The body of most routes below; a test changes it, then invalidates the tag a write through the ORM would bump. */
 let status = 'open';
@@ -110,6 +111,12 @@ class Tagged extends BaseController {
   public async scoped() {
     await collected({ tags: ['row:invoice:1'], principalScoped: true });
     return reply('scoped');
+  }
+
+  @Get('unversioned')
+  @ResponseCache({ ...VALIDATOR, cache: 'untold' })
+  public unversioned() {
+    return reply('unversioned');
   }
 
   @Get('clock')
@@ -311,6 +318,31 @@ describe('ResponseValidatorMiddleware', function () {
     } finally {
       count.restore();
     }
+  });
+
+  it('counts its lookups as misses and hits of the layer http', async () => {
+    const etag = await etagOf('/tagged/invoices', 'pia');
+    await sleep(100);
+    const count = sinon.spy(Perf, 'count');
+    try {
+      expect(await spared('/tagged/invoices', 'pia', etag)).to.eq(true);
+      await get('/tagged/invoices?page=9', { 'x-user': 'pia', 'if-none-match': etag });
+      const looked = count.getCalls().filter((call) => call.args[0] === 'cache.hit' || call.args[0] === 'cache.miss');
+      expect(looked.slice(0, 2).map((call) => [call.args[0], call.args[2]])).to.deep.eq([
+        ['cache.hit', { cache: 'default', layer: 'http' }],
+        ['cache.miss', { cache: 'default', layer: 'http' }],
+      ]);
+    } finally {
+      count.restore();
+    }
+  });
+
+  it('runs the action after cache.http.timeout when the store does not tell the versions of the named tags, and keeps nothing', async function () {
+    // a run that waits for the store never ends
+    this.timeout(5000);
+    const etag = await etagOf('/tagged/unversioned', 'ola');
+
+    expect([await spared('/tagged/unversioned', 'ola', etag), runs.get('unversioned')]).to.deep.eq([false, 2]);
   });
 
   it('keeps the ETag under the tags the action reports, and drops it when one of them is invalidated', async () => {

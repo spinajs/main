@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
-import { CacheConfigError } from '@spinajs/cache';
+import { CacheConfigError, CacheScope } from '@spinajs/cache';
+import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { BaseController, BasePath, CacheControl, Get, IdempotencyScopePart, Middleware, Ok, ParameterType, RouteMiddleware, RouteType } from '@spinajs/http';
 import type { IController, IMiddlewareDescriptor, IRoute, IRouteParameter } from '@spinajs/http';
@@ -21,6 +22,13 @@ class PerCallerFilter extends RouteMiddleware {
 class TenantPart extends IdempotencyScopePart {
   public partOf(): string | undefined {
     return undefined;
+  }
+}
+
+/** What tenancy-cache's scope is: a tenant that only the keys of the cache itself hold. */
+class TenantSegments extends CacheScope {
+  public segments(): readonly string[] {
+    return [];
   }
 }
 
@@ -154,21 +162,35 @@ describe('ResponseCacheMiddleware registration', () => {
       expect(err, what).to.be.instanceOf(InvalidArgument);
       expect((err as Error).message).to.eq(`GET /items/list: @ResponseCache scope 'shared' would give one caller's reply to others, but the route reads ${what}: cache it with scope 'principal', ${hint}`);
     }
+    // http reads the referer from either spelling
+    const half = await rejection(reading({ ...SHARED, vary: ['Referer'] }, arg(ParameterType.Referer, '')));
+    expect(half).to.be.instanceOf(InvalidArgument);
+    expect((half as Error).message).to.contain('the route reads the header referrer, which is not in the key');
     // per principal the key holds the caller: the same arguments mount
     for (const [param] of refused) await reading({ ttl: '1m' }, param);
   });
 
   it('shares a route whose arguments come from the URL, the container, Accept or a header in vary', async () => {
-    await reading({ ...SHARED, vary: ['X-Region', 'user-agent', 'Cookie'] }, ...[ParameterType.FromQuery, ParameterType.QueryField, ParameterType.FromParams, ParameterType.ParamField, ParameterType.FromDi, ParameterType.RequestType, ParameterType.UserAgent, ParameterType.FromCookie].map((type, Index) => ({ ...arg(type, `a${Index}`), Index })), { ...arg(ParameterType.FromHeader, 'xRegion', { key: 'x-region' }), Index: 8 }, { ...arg(ParameterType.FromHeader, '', { key: 'Accept' }), Index: 9 }, { ...arg(ParameterType.FromHeader, 'transform', { key: 'X-Data-Transform' }), Index: 10 });
+    await reading({ ...SHARED, vary: ['X-Region', 'user-agent', 'Cookie', 'referer', 'referrer'] }, ...[ParameterType.FromQuery, ParameterType.QueryField, ParameterType.FromParams, ParameterType.ParamField, ParameterType.FromDi, ParameterType.RequestType, ParameterType.UserAgent, ParameterType.FromCookie].map((type, Index) => ({ ...arg(type, `a${Index}`), Index })), { ...arg(ParameterType.FromHeader, 'xRegion', { key: 'x-region' }), Index: 8 }, { ...arg(ParameterType.FromHeader, '', { key: 'Accept' }), Index: 9 }, { ...arg(ParameterType.FromHeader, 'transform', { key: 'X-Data-Transform' }), Index: 10 }, { ...arg(ParameterType.Referer, ''), Index: 11 });
   });
+
+  /** Throws what the registration of a `'tenant'` route in `container` would throw. */
+  const checkTenantRoute = async (container: IContainer): Promise<void> => {
+    const rules = await container.resolve(ResponseCacheRules);
+    rules.checkRoute(new PerCallerFilter(), route(RouteType.GET, []), 'GET /items/list', new Plain(), resolveResponseCacheOptions({ ...SHARED, scope: 'tenant' }));
+  };
 
   it("takes a tenant part only the child container of the route has, also after the root's rules exist", async () => {
     await app.container.resolve(ResponseCacheRules);
     const child = app.container.child();
     child.register(TenantPart).as(IdempotencyScopePart);
-    const rules = await child.resolve(ResponseCacheRules);
-    const options = resolveResponseCacheOptions({ ...SHARED, scope: 'tenant' });
-    expect(() => rules.checkRoute(new PerCallerFilter(), route(RouteType.GET, []), 'GET /items/list', new Plain(), options)).to.not.throw();
+    await checkTenantRoute(child);
+  });
+
+  it('takes a CacheScope alone as the tenant of a tenant route', async () => {
+    const child = app.container.child();
+    child.register(TenantSegments).as(CacheScope);
+    await checkTenantRoute(child);
   });
 
   it('refuses a tenant scope while nothing puts a tenant into the key', async () => {
@@ -179,6 +201,47 @@ describe('ResponseCacheMiddleware registration', () => {
     app.container.register(TenantPart).as(IdempotencyScopePart);
     await mount({ ...SHARED, scope: 'tenant' }, RouteType.GET);
     expect(((await rejection(reading({ ...SHARED, scope: 'tenant' }, arg(ParameterType.FromCookie, 'sid')))) as Error).message).to.contain("scope 'tenant' would give one caller's reply to others, but the route reads the header cookie");
+  });
+
+  it('mounts a second @ResponseCache in place of the first, on an inherited route only for the subclass', () => {
+    class Prices extends BaseController {
+      @Get('prices')
+      @ResponseCache({ ttl: '1m', tags: ['any:price'] })
+      public prices() {
+        return new Ok({});
+      }
+    }
+    class LivePrices extends Prices {
+      @ResponseCache({ ttl: '1s', store: 'validator' })
+      public override prices() {
+        return super.prices();
+      }
+    }
+    const mounted = (controller: BaseController): unknown[] => (controller.Descriptor.Routes.get('prices')?.Middlewares ?? []).map(({ Type, Options }) => [Type, Options]);
+
+    expect(mounted(new LivePrices())).to.deep.eq([[ResponseValidatorMiddleware, [resolveResponseCacheOptions({ ttl: '1s', store: 'validator' })]]]);
+    expect(mounted(new Prices())).to.deep.eq([[ResponseCacheMiddleware, [resolveResponseCacheOptions({ ttl: '1m', tags: ['any:price'] })]]]);
+  });
+
+  it('describes its ETag and its 304 for an API document, whichever store the route uses', async () => {
+    for (const type of [ResponseCacheMiddleware, ResponseValidatorMiddleware]) {
+      const middleware = await app.container.resolve<ResponseCacheMiddleware | ResponseValidatorMiddleware>(type, [{ ttl: '1m' }]);
+      const { headers, responses } = middleware.documentation();
+      expect([Object.keys(headers ?? {}), Object.keys(responses ?? {})], type.name).to.deep.eq([['ETag'], ['304']]);
+    }
+  });
+
+  it('keeps an ETag under another key than a stored reply of the same request', async () => {
+    const keyOf = async (type: typeof ResponseCacheMiddleware | typeof ResponseValidatorMiddleware): Promise<string> => {
+      const middleware = await app.container.resolve<ResponseCacheMiddleware | ResponseValidatorMiddleware>(type, [{ ttl: '1m', store: type === ResponseValidatorMiddleware ? 'validator' : 'body' }]);
+      await middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain());
+      const Principal = { type: 'user', id: 'ann', authenticated: true, source: 'test', attributes: {} };
+      return String(await Reflect.apply(Reflect.get(middleware, 'keyOf'), middleware, [{ originalUrl: '/items/list', headers: {} }, { Principal }]));
+    };
+    const reply = await keyOf(ResponseCacheMiddleware);
+
+    expect(reply).to.eq(await keyOf(ResponseCacheMiddleware)).and.to.match(/^[\w-]{43}$/);
+    expect(await keyOf(ResponseValidatorMiddleware)).to.match(/^[\w-]{43}$/).and.not.eq(reply);
   });
 
   it('names the route in an option it refuses at import', () => {

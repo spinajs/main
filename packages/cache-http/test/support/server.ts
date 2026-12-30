@@ -86,7 +86,7 @@ function configOf({ routeMiddlewares = [], cacheHttp = {} }: ServerConfig): Reco
     },
     http: { port: 0, shutdownTimeout: 1000, middlewares: [], AcceptHeaders: 1 | 2, routes: { middlewares: [...routeMiddlewares] } },
     cache: {
-      caches: { default: {}, hung: { store: 'HangingStore' }, burst: { store: 'BurstStore' } },
+      caches: { default: {}, hung: { store: 'HangingStore' }, burst: { store: 'BurstStore' }, untold: { store: 'HangingVersionsStore' } },
       http: { timeout: 200, ...cacheHttp },
     },
     intl: { queryParameter: 'lang', defaultLocale: 'en' },
