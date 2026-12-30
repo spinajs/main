@@ -85,20 +85,8 @@ function withoutStoredText(err: unknown, message: string): unknown {
 }
 
 /**
- * Redis-backed session store (ioredis).
- *
- * Keys (under the connection `keyPrefix`):
- *  - `session:<SessionId>`: the row as JSON, with Subject / Impersonator as
- *    principal keys and State; PEXPIREAT at its Expiration
- *  - `session:subject:<principalKey>`, `session:impersonator:<principalKey>`:
- *    sets of SessionIds (SR-06); dead members are pruned when met
- *  - `session:external:<ExternalKey>`: the same for the rows of one IdP
- *    session, read by deleteByExternalKey (back-channel logout)
- *  - `session:tenant:<Tenant>`: the same for the rows bound to one tenant,
- *    read by deleteByTenant
- *
- * Liveness is always judged with `isExpired` in Node; the Redis TTL only frees
- * memory.
+ * Session store on Redis: one JSON row per session, and sets of session ids per subject, impersonator, external key
+ * and tenant. Liveness is always judged with `isExpired` in Node; the Redis TTL only frees memory.
  */
 @Injectable(SessionProvider)
 export class RedisSessionStore extends SessionProvider {
