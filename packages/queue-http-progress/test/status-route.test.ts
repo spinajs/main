@@ -1,9 +1,11 @@
 import 'mocha';
 
 import { expect } from 'chai';
+import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { JobsController } from '../src/controllers/JobsControllers.js';
+import type { IJobStatusResponse } from '../src/models/JobEntry.js';
 import { JobModel } from '@spinajs/queue';
 import { AuthzDomains, SYSTEM } from '@spinajs/authz';
 import type { AuthzService, Principal } from '@spinajs/authz';
@@ -68,8 +70,10 @@ describe('GET jobs/v1/:jobId/status', () => {
     expect(shape(unknown, 'nope')).to.deep.equal(shape(denied, 'j2'));
   });
 
-  it('answers the owner of each job', async () => {
+  it('answers the owner of each job, from a row loaded as SYSTEM', async () => {
+    const runAs = sinon.spy(session.authz as unknown as AuthzService, 'runAs');
     expect((await get('j1', alice)).status).to.equal(200);
+    expect(runAs.calledWith(SYSTEM, 'job-status:load')).to.equal(true);
     const running = await get('j2', bob);
     expect(running.status).to.equal(200);
     expect(running.body).to.include({ jobId: 'j2', status: 'executing', finishedAt: null });
@@ -78,6 +82,20 @@ describe('GET jobs/v1/:jobId/status', () => {
   it('lets an unconditional holder read any job and gets 404 for an unknown one', async () => {
     expect((await get('j2', carol)).status).to.equal(200);
     expect((await get('nope', carol)).status).to.equal(404);
+  });
+
+  it('sends the last error only for a job that failed or waits for its retry', async () => {
+    const authz = session.authz as unknown as AuthzService;
+    const sent: Record<string, string | undefined> = {};
+    for (const Status of ['created', 'executing', 'retrying', 'success', 'error', 'dead'] as const) {
+      await authz.runAs(SYSTEM, 'test', async () => {
+        await JobModel.update({ Status, Progress: 75, LastError: 'no space left' }).where('JobId', 'j1');
+      });
+      const body = (await get('j1', alice)).body as IJobStatusResponse;
+      expect(body).to.include({ status: Status, progress: 75 });
+      sent[Status] = body.error;
+    }
+    expect(sent).to.deep.equal({ created: undefined, executing: undefined, retrying: 'no space left', success: undefined, error: 'no space left', dead: 'no space left' });
   });
 
   it('refuses a request without a principal', async () => {

@@ -140,6 +140,7 @@ The route reads `JobModel` of `@spinajs/queue` (connection `queue`). It writes n
 - `progress` can lag up to `queue.progress.minDelta` percent or `queue.progress.minInterval` ms behind the job, because writes are throttled. A change of `phase` or `message`, and 100%, are always written.
 - `createdAt` and `finishedAt` are luxon `DateTime` on the server and ISO 8601 strings in the JSON body.
 - `result` returns whatever `execute()` returned, to every principal that may read the job. Keep secrets out of job results.
+- `error` is the message of the exception the job threw, for the same principals. Keep secrets out of those messages too.
 
 ## Best practices
 

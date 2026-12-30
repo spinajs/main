@@ -26,7 +26,6 @@ export class JobsController extends BaseController {
       throw new ResourceNotFound(`Job ${jobId} not found`);
     }
 
-    const failed = row.Status === "dead" || row.Status === "error";
     const response: IJobStatusResponse = {
       jobId: row.JobId,
       result: row.Result ?? undefined,
@@ -34,10 +33,7 @@ export class JobsController extends BaseController {
       status: row.Status,
       phase: row.Phase ?? undefined,
       message: row.Message ?? undefined,
-      error:
-        failed || row.Status === "retrying"
-          ? row.LastError ?? undefined
-          : undefined,
+      error: ["dead", "error", "retrying"].includes(row.Status) ? row.LastError ?? undefined : undefined,
       attempt: row.Attempt,
       maxAttempts: row.MaxAttempts,
       createdAt: row.CreatedAt,
