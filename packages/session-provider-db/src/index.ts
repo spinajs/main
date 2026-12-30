@@ -1,11 +1,11 @@
 import { SessionProvider, UserSession, belongsTo, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { Injectable } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
-import { InsertBehaviour, rowsAffected } from '@spinajs/orm';
+import { InsertBehaviour, Orm, rowsAffected } from '@spinajs/orm';
 import { sameInstant } from '@spinajs/util';
 import type { WhereFunction } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
@@ -59,6 +59,10 @@ export class DbSessionStore extends SessionProvider {
   @Logger('db-session-store')
   protected Log: Log;
 
+  /** Never read: injecting it installs the model methods, and makes the container close this store before the connections. */
+  @Autoinject(Orm)
+  protected Orm: Orm;
+
   @Config('authn.session.db.cleanupInterval')
   protected CleanupInterval: number;
 
@@ -68,6 +72,8 @@ export class DbSessionStore extends SessionProvider {
   protected CleanupTimer: ReturnType<typeof setInterval> | undefined;
 
   public async resolve() {
+    await super.resolve();
+
     this.CleanupTimer = setInterval(async () => {
       // An unhandled rejection here would end the process; the next tick retries.
       try {
