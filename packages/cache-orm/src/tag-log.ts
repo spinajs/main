@@ -1,3 +1,4 @@
+import { CacheConfigError } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Container, Injectable, Singleton } from '@spinajs/di';
@@ -75,9 +76,16 @@ export class CacheTagLog {
 
   private readiness = new WeakMap<OrmDriver, Readiness>();
 
-  /** The connection of cache.orm.tagLog.connection, where an invalidation outside a write is logged. */
+  /** The connection of cache.orm.tagLog.connection, where an invalidation outside a write is logged; undefined without an Orm. */
   public connection(): OrmDriver | undefined {
-    return this.Container.get(Orm)?.Connections.get(this.ConnectionName);
+    const orm = this.Container.get(Orm);
+    if (!orm) return undefined;
+    const driver = orm.Connections.get(this.ConnectionName);
+    if (driver === undefined) {
+      const known = [...orm.Connections.keys()].join(', ') || 'none';
+      throw new CacheConfigError(`cache.orm.tagLog.connection names '${this.ConnectionName}', which is no connection of the Orm (known: ${known}). Name one that holds cache_tag_log; 'default' exists when db.DefaultConnection is set`);
+    }
+    return driver;
   }
 
   /**
