@@ -175,7 +175,7 @@ A catalogue endpoint lists products with their category, and each visitor reads 
 
 ## How it works
 
-- `translate(lang)` marks the builder as translated and adds an `IntlModelRelation` to it. After the products are hydrated, its middleware reads `intl_resources` once for all their keys, the model name and `lang`, assigns the values and calls `setLanguage(lang)` on each model. Populated relations get the same treatment on their own queries.
+- `translate(lang)` marks the builder as translated and adds an `IntlModelRelation` to it. After the products are hydrated, its middleware reads `intl_resources` once for all their keys, the model name and `lang`, calls `setLanguage(lang)` on each model and assigns the values. Populated relations get the same treatment on their own queries.
 - `IntlQueryMiddleware` runs before every select of a model that has a `@Translate()` column or a relation. It skips when the store sets `noTranslate`, the builder sets `AllowTranslate = false` or `translated`, or the language equals `intl.defaultLocale`.
 - A model without `@Translate()` columns still gets its populated relations translated: an `OrderLine` that populates `Product` returns translated product names.
 
@@ -194,7 +194,7 @@ Details: [Query translation](../02-query-translation.md), [Automatic translation
 - **Language codes that do not match.** `translate('en')` finds nothing when the rows say `en_GB`. Keep `intl.locales`, the request values and the stored `Lang` on the same codes.
 - **Filtering or sorting on a translated column.** `where('Name', ...)` and `orderBy('Name')` compare the default-language value in the base table, whatever language you translate to. See [Search and sort by a translated column](03-search-and-sort-by-a-translated-column.md).
 - **Raw builders.** `driver.select().from('products')` has no model, so `translate()` returns it untranslated. Query through the model.
-- **Saving a model read in a request.** It carries the request language, so `update()` saves into that language, not the base table. Call `setLanguage()` when the editor works in another language.
+- **Saving a model read in a request.** It carries the request language, so `update()` saves into that language, not the base table. Call `setLanguage()` when the editor works in another language: the record then shows its default-language text again, and the texts of the request language are not saved in the new one.
 - **Standalone code without a resolved store.** `guessLanguage()` reads `DI.get(AsyncLocalStorage)`, which returns only an instance already resolved. Call `DI.resolve(AsyncLocalStorage)` before `store.run()`, as above.
 
 ## See also

@@ -150,7 +150,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * The diff baseline for this instance, or `null` when it has never been hydrated from
    * the database. Read-only from the outside: mutate it only through `takeSnapshot()`,
-   * `snapshotRelation()` and `clearSnapshot()`.
+   * `snapshotColumn()`, `snapshotRelation()` and `clearSnapshot()`.
    */
   public get Snapshot(): IModelSnapshot | null {
     return this.__snapshot__;
@@ -202,6 +202,17 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     this.__snapshot__ = snapshot;
+  }
+
+  /**
+   * Records `value` as the baseline of column `name` and keeps the changes of the others. The property is not
+   * touched. A no-op when the model has no snapshot.
+   */
+  public snapshotColumn(name: string, value: unknown): void {
+    const column = this.snapshotColumns().find((c) => c.Name === name);
+    if (column) {
+      this.__snapshot__?.Columns.set(name, snapshotValue(value, column.Converter));
+    }
   }
 
   /**
@@ -833,8 +844,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       const written: unknown = Reflect.get(query.Value, deletedAt);
       Reflect.set(this, deletedAt, written);
       // The row holds it now, so it is no change a later update() would write.
-      const column = this.snapshotColumns().find((c) => c.Name === deletedAt);
-      this.__snapshot__?.Columns.set(deletedAt, snapshotValue(written, column?.Converter));
+      this.snapshotColumn(deletedAt, written);
     }
 
     return result;
