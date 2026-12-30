@@ -9,9 +9,10 @@ alive after a logout or a ban, or signs everybody out.
 From `packages/session-provider-redis`, one file or one test (none needs a live Redis):
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
-- `bootStore()` in `test/support.ts` registers a `RedisSessionConnection` over `ioredis-mock`. All mock clients share one
-  keyspace: call `truncate()` first. For what real `ioredis` throws, point a `RedisSessionConnection` at `FakeRedis` of
-  `@spinajs/redis/testing`, as `test/ioredis-errors.test.ts` does.
+- `bootStore()` in `test/support.ts` starts an app with a `RedisSessionConnection` over `ioredis-mock`. All mock clients
+  share one keyspace: call `truncate()` first. `recorded()` gives the lines the store logs.
+- For what real `ioredis` throws, point a `RedisSessionConnection` at `FakeRedis` of `@spinajs/redis/testing`, as
+  `test/ioredis-errors.test.ts` does.
 
 ## Invariants
 

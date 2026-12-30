@@ -1,17 +1,14 @@
 import { randomBytes } from 'crypto';
 import { once } from 'events';
-import { inspect } from 'util';
 import * as chai from 'chai';
 import { Redis, ReplyError } from 'ioredis';
 import { DateTime } from 'luxon';
-import { DI } from '@spinajs/di';
-import { Log } from '@spinajs/log';
 import { UserSession as Session, encodeSessionData } from '@spinajs/authn-session';
 import { FakeRedis, array, bulk, error, nil, ok } from '@spinajs/redis/testing';
 import type { Reply, Rule } from '@spinajs/redis/testing';
-import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { RedisSessionConnection, RedisSessionStore } from '../src/index.js';
+import { bootApp, leaks, printed, recorded } from './support.js';
 
 const expect = chai.expect;
 
@@ -27,14 +24,7 @@ class IoredisConnection extends RedisSessionConnection {
   }
 }
 
-const boot = () =>
-  createTestApp({
-    config: {
-      authn: { session: { service: 'RedisSessionStore', expiration: { service: 'SlidingExpiration', ttl: 60 }, redis: {} } },
-      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-    },
-    register: (container) => container.register(IoredisConnection).as(RedisSessionConnection),
-  });
+const boot = () => bootApp(IoredisConnection);
 
 const KEY = randomBytes(32).toString('hex');
 const OTHER = randomBytes(32).toString('hex');
@@ -96,30 +86,6 @@ function replies(over: Override): Rule {
     }
     return given ?? defaults[name]?.(args);
   };
-}
-
-const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
-const leaks = (text: string) => SECRETS.flatMap(runsOf).filter((run) => text.includes(run));
-const printed = (value: unknown) => [inspect(value, { depth: null, showHidden: true }), JSON.stringify(value) ?? ''].join(' ');
-
-const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'security', 'success'] as const;
-
-/** Runs `op`, printing every call of the store's logger when it is made: a later strip must not hide what was logged. */
-async function logged(op: () => Promise<unknown>): Promise<[unknown, string[]]> {
-  const log = DI.resolve(Log, ['redis-session-store']);
-  const lines: string[] = [];
-  for (const level of LEVELS) {
-    log[level] = (...args: unknown[]) => {
-      lines.push(printed(args));
-    };
-  }
-  try {
-    return [await op().then(() => undefined, (err: unknown) => err), lines];
-  } finally {
-    for (const level of LEVELS) {
-      Reflect.deleteProperty(log, level);
-    }
-  }
 }
 
 interface ICell {
@@ -223,7 +189,7 @@ describe('errors that leave the redis session store carry none of the command ar
         .exec()
         .then(() => undefined, (err: unknown) => err);
       expect(exec).to.have.nested.property('previousErrors[0].command.name', 'set');
-      expect(leaks(printed(exec))).to.not.be.empty;
+      expect(leaks(printed(exec), SECRETS)).to.not.be.empty;
     } finally {
       client.disconnect();
     }
@@ -235,7 +201,7 @@ describe('errors that leave the redis session store carry none of the command ar
       connection.password = cell.password ? PASSWORD : undefined;
       await connection.resolve();
 
-      const [err, lines] = await logged(() => cell.run(store));
+      const [err, lines] = await recorded(() => cell.run(store).then(() => undefined, (error: unknown) => error));
 
       expect(err, 'the operation fails').to.be.instanceOf(Error);
       const failure = err as Error;
@@ -255,8 +221,9 @@ describe('errors that leave the redis session store carry none of the command ar
         }
       }
       expect(failure.cause, 'no cause').to.equal(undefined);
-      expect(leaks(printed(failure)), 'runs of the storage key, the stored Data, the ExternalKey or the password').to.deep.equal([]);
-      expect(lines.flatMap(leaks), 'in a log line').to.deep.equal([]);
+      expect(leaks(printed(failure), SECRETS), 'runs of the storage key, the stored Data, the ExternalKey or the password').to.deep.equal([]);
+      if (cell.password) expect(lines, 'the refused connection is logged').to.have.length(1);
+      expect(lines.flatMap((line) => leaks(line, SECRETS)), 'in a log line').to.deep.equal([]);
     });
   }
 });

@@ -1,34 +1,19 @@
 import 'mocha';
 import { expect } from 'chai';
-import { CONFIGURATION_SCHEMA, Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
+import { CONFIGURATION_SCHEMA } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { SESSION_REDIS_CONFIGURATION_SCHEMA } from '../src/index.js';
 
-/** The configuration of `values` alone, validated by the authn.session.redis schema. */
-async function configured(values: Record<string, unknown>): Promise<Configuration> {
-  const json = JSON.stringify(values);
-  class OnlyValues extends FrameworkConfiguration {
-    protected loadSources(): void {
-      this.Sources = [];
-    }
+const schemas = [SESSION_REDIS_CONFIGURATION_SCHEMA];
 
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  }
-  const child = DI.RootContainer.child();
-  child.register(SESSION_REDIS_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-  child.register(OnlyValues).as(Configuration);
-  try {
-    return await child.resolve(Configuration);
-  } finally {
-    await child.dispose();
-  }
-}
+/** The configuration of `config` alone, validated by the authn.session.redis schema. */
+const configured = async (config: Record<string, unknown>) => (await createTestApp({ scope: 'child', bootstrap: false, schemas, config })).config;
 
 describe('authn.session.redis schema', function () {
   this.timeout(30000);
+  afterEach(disposeTestApps);
 
   it('is registered at import', () => {
     expect(DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false)).to.include(SESSION_REDIS_CONFIGURATION_SCHEMA);
@@ -49,12 +34,18 @@ describe('authn.session.redis schema', function () {
   });
 
   it('refuses a port outside 1..65535, a negative db, an empty host, a url that is not redis:// or rediss://, and a Sentinel group with no node, port 0 or an empty name', async () => {
-    for (const redis of [{ port: 0 }, { port: 65536 }, { db: -1 }, { host: '' }, { url: 'aws-secret://prod/redis' }, { sentinels: [] }, { sentinels: [{ host: 'a', port: 0 }] }, { name: '' }]) {
-      const err = await configured({ authn: { session: { redis } } }).then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-      expect(err, JSON.stringify(redis)).to.be.instanceOf(InvalidConfiguration);
+    const refused: [Record<string, unknown>, string][] = [
+      [{ port: 0 }, 'port'],
+      [{ port: 65536 }, 'port'],
+      [{ db: -1 }, 'db'],
+      [{ host: '' }, 'host'],
+      [{ url: 'aws-secret://prod/redis' }, 'url'],
+      [{ sentinels: [] }, 'sentinels'],
+      [{ sentinels: [{ host: 'a', port: 0 }] }, 'sentinels.0.port'],
+      [{ name: '' }, 'name'],
+    ];
+    for (const [redis, key] of refused) {
+      expect(await configurationViolations({ schemas, config: { authn: { session: { redis } } } }), JSON.stringify(redis)).to.deep.eq([`authn.session.redis.${key}`]);
     }
   });
 });
