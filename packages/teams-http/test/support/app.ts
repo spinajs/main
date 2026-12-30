@@ -13,8 +13,8 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { FILE_PROVIDER_INSTANCES, fsService } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
-import { BaseController, Controllers, HttpServer } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
+import { BaseController, Controllers, HttpServer, RouteMiddleware } from '@spinajs/http';
+import type { IMiddlewareContext, IRouteOutcome, Request } from '@spinajs/http';
 import { AuthorizationModel, ScopeAttributeStore, WritableScopeAttributeStore } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { AbacModel, ConfigPolicyStore } from '@spinajs/authz-abac';
@@ -59,6 +59,18 @@ class HeaderPrincipalSource extends PrincipalSource {
   }
 }
 
+/** On every route, as an audit trail or an idempotent route is: keeps the outcome of the last request, and throws `refuseWith` before the action. */
+export class RouteProbe extends RouteMiddleware {
+  public static outcome: IRouteOutcome | undefined;
+  public static refuseWith: Error | undefined;
+
+  public override async onAround(_ctx: IMiddlewareContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
+    RouteProbe.outcome = undefined;
+    if (RouteProbe.refuseWith) throw RouteProbe.refuseWith;
+    RouteProbe.outcome = await proceed();
+  }
+}
+
 /** Keeps invitation mail off the wire; the cases read the mails, tokens included. */
 export class RecordingInvitationMailer extends InvitationMailer {
   public static readonly sent: InvitationMail[] = [];
@@ -89,6 +101,7 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
     // Set after the defaults merged: they list the controller dirs of every installed package.
     this.set(['system', 'dirs', 'controllers'], []);
     this.set(['http', 'port'], 0);
+    this.set(['http', 'routes', 'middlewares'], [...(this.get<unknown[]>(['http', 'routes', 'middlewares']) ?? []), 'RouteProbe']);
     const providers = (this.get<{ name?: string }[]>(['fs', 'providers']) ?? []).filter((p) => p.name !== '__fs_controller_cache__');
     this.set(['fs', 'providers'], [...providers, { service: 'fsNative', name: '__fs_controller_cache__', basePath: join(tmpdir(), 'spinajs-teams-http-test-cache') }]);
     // The env authz-orm's runtime guard reads: 'test' makes an unscoped multi-row select throw.
@@ -200,6 +213,7 @@ export async function startTeamsApp(options: { readonly tenancy?: boolean } = {}
   DI.register(HeaderPrincipalSource).as(PrincipalSource);
   DI.register(RecordingInvitationMailer).as(InvitationMailer);
   DI.register(AttributesEmailSource).as(VerifiedEmailSource);
+  DI.register(RouteProbe).as(RouteMiddleware);
 
   for (const b of (await DI.resolve(Array.ofType(Bootstrapper))) as Bootstrapper[]) {
     await b.bootstrap();

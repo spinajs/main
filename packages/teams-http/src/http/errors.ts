@@ -43,13 +43,11 @@ export function teamsFailureAnswer(e: unknown): { readonly status: number; reado
   return undefined;
 }
 
-/** Runs a route; a service error with a known answer becomes `{ error: { code, message, field? } }` with its status. */
-export async function guarded(fn: () => Promise<Response>): Promise<Response> {
-  try {
-    return await fn();
-  } catch (e) {
-    const known = teamsFailureAnswer(e);
-    if (!known) throw e;
-    return respond(known.status, { error: known.error });
-  }
+/**
+ * The `@OnError` handler of the team routes: a service error with a known answer becomes `{ error: { code, message, field? } }`
+ * with its status. For the stage `action` only: an InvalidArgument of an earlier stage keeps http's own answer.
+ */
+export function teamsErrorResponse(err: Error): Response | undefined {
+  const known = teamsFailureAnswer(err);
+  return known && respond(known.status, { error: known.error });
 }

@@ -1,13 +1,13 @@
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Param, Post, Query } from '@spinajs/http';
 import { InvitationService } from '@spinajs/teams';
 import '../schemas/provider.js';
 import { TeamsRateLimit } from '../rate-limits.js';
 
 import { NO_STORE, done } from '../http/answers.js';
-import { guarded } from '../http/errors.js';
+import { teamsErrorResponse } from '../http/errors.js';
 import { TEAM } from '../http/refs.js';
 import { definedOnly, pageOf, pageQuery, sizeQuery } from '../http/request.js';
 import { CreateInvitationBody } from '../schemas/bodies.js';
@@ -18,6 +18,7 @@ import { CreateInvitationBody } from '../schemas/bodies.js';
  * @tags Team invitations
  */
 @BasePath('teams')
+@OnError(Error, teamsErrorResponse, { stages: ['action'] })
 export class TeamInvitationsController extends BaseController {
   @Autoinject(InvitationService)
   protected Invitations: InvitationService;
@@ -37,7 +38,7 @@ export class TeamInvitationsController extends BaseController {
   @Get(':team/invitations')
   @Access('team:invitations.manage', { resource: TEAM })
   public async list(@CurrentPrincipal() caller: Principal, @Param() team: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
-    return guarded(async () => new Ok(await this.Invitations.list(caller, team, pageOf(page, size))));
+    return new Ok(await this.Invitations.list(caller, team, pageOf(page, size)));
   }
 
   /**
@@ -54,10 +55,8 @@ export class TeamInvitationsController extends BaseController {
   @TeamsRateLimit('invite')
   @Access('team:invitations.manage', { resource: TEAM })
   public async create(@CurrentPrincipal() caller: Principal, @Param() team: string, @Body() body: CreateInvitationBody) {
-    return guarded(async () => {
-      const { invitation, token } = await this.Invitations.create(caller, definedOnly({ teamId: team, groupId: body.groupId, role: body.role, email: body.email, maxUses: body.maxUses, expiresInHours: body.expiresInHours }));
-      return new Ok({ invitation, token }, { Headers: [NO_STORE] });
-    });
+    const { invitation, token } = await this.Invitations.create(caller, definedOnly({ teamId: team, groupId: body.groupId, role: body.role, email: body.email, maxUses: body.maxUses, expiresInHours: body.expiresInHours }));
+    return new Ok({ invitation, token }, { Headers: [NO_STORE] });
   }
 
   /**
@@ -73,10 +72,8 @@ export class TeamInvitationsController extends BaseController {
   @Del(':team/invitations/:invitation')
   @Access('team:invitations.manage', { resource: TEAM })
   public async revoke(@CurrentPrincipal() caller: Principal, @Param() team: string, @Param() invitation: string) {
-    return guarded(async () => {
-      await this.Invitations.revoke(caller, team, invitation);
-      return done();
-    });
+    await this.Invitations.revoke(caller, team, invitation);
+    return done();
   }
 
   /**
@@ -95,8 +92,6 @@ export class TeamInvitationsController extends BaseController {
   @TeamsRateLimit('resend')
   @Access('team:invitations.manage', { resource: TEAM })
   public async resend(@CurrentPrincipal() caller: Principal, @Param() team: string, @Param() invitation: string) {
-    return guarded(async () => {
-      return new Ok(await this.Invitations.resend(caller, team, invitation));
-    });
+    return new Ok(await this.Invitations.resend(caller, team, invitation));
   }
 }
