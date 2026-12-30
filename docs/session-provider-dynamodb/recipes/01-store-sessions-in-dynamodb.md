@@ -101,7 +101,7 @@ The item layout and every store operation are in [DynamoDB session store](../01-
 - **Client settings from a file.** `authn.session.aws.configPath` names a JSON file with a client config, read once on boot, for example a mounted secret. It is merged over `authn.session.aws.config`, and the file wins on a clash.
 - **Capacity of a table the store creates.** `authn.session.aws.readCapacityUnits` and `writeCapacityUnits` (default `10` each) apply only at creation; the store never changes an existing table.
 - **An on-demand table, retries or slow-call logging.** Subclass the store and override `createSessionTable` or `createClient`; see [Table hooks](../02-client-and-table-provisioning.md#table-hooks-custom-implementation) and [Client factory](../02-client-and-table-provisioning.md#client-factory-custom-implementation).
-- **A large table.** `listBySubject` and `deleteBySubject` scan the whole table. Override `matching()` to query a secondary index instead; see [Subject lookup](../03-subject-lookup.md).
+- **A large table.** `listBySubject`, `deleteBySubject`, `deleteByExternalKey` and `deleteByTenant` scan the whole table. Override `matching()`, and `deleteMatching()` for the last two, to query a secondary index instead; see [Subject lookup](../03-subject-lookup.md).
 - **No table creation from the app.** Create the table with infrastructure code and give the role only the actions it uses: [Provision the session table with least-privilege IAM](02-provision-the-table-with-least-privilege-iam.md).
 
 ## Pitfalls

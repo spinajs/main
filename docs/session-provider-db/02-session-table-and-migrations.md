@@ -1,6 +1,6 @@
 # Session table and migrations
 
-The store keeps every session in one table, `user_sessions`, mapped by the `DbSession` model on the connection named `session-provider-connection`. One migration creates the table through the schema builder.
+The store keeps every session in one table, `user_sessions`, mapped by the `DbSession` model on the connection named `session-provider-connection`. Four migrations build the table through the schema builder.
 
 ## How it works
 
@@ -8,20 +8,19 @@ The store keeps every session in one table, `user_sessions`, mapped by the `DbSe
 
 1. `DbSession` carries `@Connection('session-provider-connection')` and `@Model('user_sessions')`.
 2. When `Orm` resolves, it binds the model to the driver stored under `session-provider-connection`: a connection with that `Name`, or a `db.Aliases` entry that points the name at another connection.
-3. The migration carries `@Migration('session-provider-connection')`. Importing the package registers it in DI, and the ORM's `DiRegistryMigrationSource` finds it; no directory scan is needed.
-4. [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) applies it when it is pending, in timestamp order with the other migrations of the same driver; `Orm.resolve()` (`DI.resolve(Orm)`) fails while it is pending.
+3. Each migration carries `@Migration('session-provider-connection')`. Importing the package registers them in DI, and the ORM's `DiRegistryMigrationSource` finds them; no directory scan is needed.
+4. [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) applies the pending ones, in timestamp order with the other migrations of the same driver; `Orm.resolve()` (`DI.resolve(Orm)`) fails while one is pending.
 
-When no connection or alias has the name, `Orm` logs `Cannot find connection session-provider-connection` for the model and skips the migration with a warning. <!-- TODO(docs-hook): verify which error a DbSessionStore call raises when DbSession has no driver -->
+When no connection or alias has the name, `Orm` logs `Cannot find connection session-provider-connection` for the model and skips the migrations with a warning. Every call of the store then throws `OrmConnectionMissing`, which names the model and the connection.
 
-### The migration
+### The migrations
 
-`UserSessionDBSqlMigration_2022_06_28_01_20_00` is the package's only migration. `up()`:
-
-1. Creates `user_sessions` with the columns listed under [Schema](#user_sessions).
-2. Creates the unique index `session_id_user_session_idx` on `SessionId`, and the indexes `user_sessions_subject_idx` on `Subject` and `user_sessions_impersonator_idx` on `ImpersonatorId`.
-3. `UserSessionExpirationIndex_2026_10_21_00_00_00` adds the index `user_sessions_expiration_idx` on `Expiration`, which the expired-session sweep reads.
-
-`down()` drops the table.
+| Migration | `up()` | `down()` |
+| --- | --- | --- |
+| `UserSessionDBSqlMigration_2022_06_28_01_20_00` | Creates `user_sessions`, the unique index `session_id_user_session_idx` on `SessionId`, `user_sessions_subject_idx` on `Subject` and `user_sessions_impersonator_idx` on `ImpersonatorId` | Drops the table |
+| `UserSessionExpirationIndex_2026_10_21_00_00_00` | Adds the index `user_sessions_expiration_idx` on `Expiration`, which the expired-session sweep reads | Drops the index |
+| `UserSessionExternalKey_2026_10_21_00_01_00` | Adds the `ExternalKey` column and `user_sessions_external_key_idx` | Drops both |
+| `UserSessionTenant_2026_12_04_00_00_00` | Adds the `Tenant` column and `user_sessions_tenant_idx` | Drops both |
 
 ## Decorators
 
@@ -32,7 +31,7 @@ When no connection or alias has the name, `Orm` logs `Cannot find connection ses
 | `@Primary()` | `DbSession.SessionId` | | Primary key; `destroy()` deletes by it. |
 | `@CreatedAt()` | `DbSession.CreatedAt` | | Creation timestamp column. |
 | `@DateTime()` | `DbSession.Expiration` | | Converts the column to a luxon `DateTime`. |
-| `@Migration('session-provider-connection')` | `UserSessionDBSqlMigration_2022_06_28_01_20_00` | connection name | Registers the migration for that connection. |
+| `@Migration('session-provider-connection')` | the four migrations | connection name | Registers the migration for that connection. |
 
 `DbSession.Data` has **no** `@Json()` decorator: the store writes the string from `encodeSessionData()`, and `@Json()` would encode it a second time.
 
@@ -90,13 +89,13 @@ this.Config = _.merge(this.Config, {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Session connection | ORM connection name `session-provider-connection` | none; you configure it | any connection, through `db.Aliases` | Alias it, or add a connection with that `Name`. See [Extending the session store](03-extending-the-session-store.md#connection-binding). |
-| Session migration | `@Migration('session-provider-connection')`, registered in DI at import | `UserSessionDBSqlMigration_2022_06_28_01_20_00` | your own migrations on the same name | Add a migration with a later timestamp. See [Extending the session store](03-extending-the-session-store.md#extra-migrations). |
+| Session migrations | `@Migration('session-provider-connection')`, registered in DI at import | the four [shipped migrations](#the-migrations) | your own migrations on the same name | Add a migration with a later timestamp. See [Extending the session store](03-extending-the-session-store.md#extra-migrations). |
 
 ## Important behaviour
 
 - `user_sessions` has no foreign key: a session names its owner by principal key in `Subject`, so the table does not depend on `users` and can live in another database. Deleting a user does not delete the user's sessions; call `SessionIssuer.revokeAll()` first.
 - `State` has no default: a default of `active` would activate a row that never passed MFA.
-- The migration creates the table and alters none: run it against a database without `user_sessions`.
+- The first migration creates the table: run it against a database without `user_sessions`. The others alter that table.
 
 ## Best practices
 
@@ -116,12 +115,14 @@ public Data: string;
 
 ## Examples
 
-### Check that the session migration is applied before a deploy
+### Check that the session migrations are applied before a deploy
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
-import { UserSessionDBSqlMigration_2022_06_28_01_20_00 } from '@spinajs/session-provider-db';
+import { UserSessionDBSqlMigration_2022_06_28_01_20_00, UserSessionExpirationIndex_2026_10_21_00_00_00, UserSessionExternalKey_2026_10_21_00_01_00, UserSessionTenant_2026_12_04_00_00_00 } from '@spinajs/session-provider-db';
+
+const SHIPPED = [UserSessionDBSqlMigration_2022_06_28_01_20_00, UserSessionExpirationIndex_2026_10_21_00_00_00, UserSessionExternalKey_2026_10_21_00_01_00, UserSessionTenant_2026_12_04_00_00_00];
 
 export async function sessionSchemaIsCurrent(): Promise<boolean> {
   const orm = await DI.resolve(Orm);
@@ -131,7 +132,7 @@ export async function sessionSchemaIsCurrent(): Promise<boolean> {
   }
 
   const applied = (await connection.select().from('spinajs_migration')) as Array<{ Migration: string }>;
-  return applied.some((row) => row.Migration === UserSessionDBSqlMigration_2022_06_28_01_20_00.name);
+  return SHIPPED.every((migration) => applied.some((row) => row.Migration === migration.name));
 }
 ```
 

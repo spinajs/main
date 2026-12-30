@@ -112,8 +112,8 @@ On boot `resolve()` sends `DescribeTable` (through your `checkSessionTable`), th
 | `dynamodb:GetItem` | `restore`, `touch` |
 | `dynamodb:PutItem` | `save` (issue, rotate, elevate) |
 | `dynamodb:UpdateItem` | `touch` (a restore that renews, `SessionIssuer.set`) |
-| `dynamodb:DeleteItem` | `delete`, `deleteBySubject`, `deleteByExternalKey`, `truncate` |
-| `dynamodb:Scan` | `listBySubject`, `deleteBySubject`, `deleteByExternalKey`, `truncate` |
+| `dynamodb:DeleteItem` | `delete`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` |
+| `dynamodb:Scan` | `listBySubject`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` |
 | `dynamodb:DescribeTable` | boot: the table check |
 | `dynamodb:DescribeTimeToLive` | boot: the TTL check |
 
