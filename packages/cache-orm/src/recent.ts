@@ -1,4 +1,3 @@
-import { CacheService } from '@spinajs/cache';
 import { Autoinject, DI, Injectable, Singleton, SyncService } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { MessageBus } from '@spinajs/message-bus';
@@ -9,26 +8,20 @@ const LIMIT = 50_000;
 @Singleton()
 @Injectable()
 export class RecentBumps extends SyncService {
-  @Autoinject(CacheService)
-  protected Cache: CacheService;
-
   @Autoinject(MessageBus)
   protected Bus: MessageBus;
 
   private readonly at = new Map<string, number>();
 
-  private leave: (() => void)[] = [];
+  private leave: () => void;
 
   public resolve(): void {
     super.resolve();
-    this.leave = [
-      this.Cache.bus.subscribe((bumps) => this.record(bumps.map((bump) => bump.tag))),
-      this.Bus.subscribe(({ tags }) => this.record(tags), () => undefined),
-    ];
+    this.leave = this.Bus.subscribe(({ tags }) => this.record(tags), () => undefined);
   }
 
   public async dispose(): Promise<void> {
-    this.leave.forEach((off) => off());
+    this.leave();
     await super.dispose();
   }
 

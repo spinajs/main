@@ -1,7 +1,7 @@
 # @spinajs/cache-redis
 
 For editing this package. Behaviour and API: [docs/cache-redis/README.md](../../docs/cache-redis/README.md); the
-contracts it implements are `CacheStore` and `TagBus` in `packages/cache/src`, `MessageTransport` in
+contracts it implements are `CacheStore` in `packages/cache/src` and `MessageTransport` in
 `packages/message-bus/src`. A mistake here serves an invalidated value to every process that shares the Redis, for up to
 `cache.maxTtl`.
 
@@ -32,19 +32,13 @@ From `packages/cache-redis`, one file or one test:
   invalidation.
 - **`RedisMessageTransport` reports a gap only after Redis confirmed a later `SUBSCRIBE`.** An earlier gap would lose what is
   sent in between; the first one comes from the bus.
-- **Its channel is not the one of `RedisTagBus`.** Both run at the same time, and neither reads the format of the other.
-- **No `preferTagBus` call.** `RedisTagBus` is the bus only where `cache.bus` names it.
 
 ## Where a change reaches further
 
 - Connecting, closing, the outage line and the cleaning of errors are in `@spinajs/redis`: change them there.
-- **Old and new processes share entries and bump messages during a deployment.** Each deletes entries it cannot read,
-  so a new entry format takes a new key letter instead of `e:`. An old process ignores a bump it cannot read, and its
+- **Old and new processes share entries and messages during a deployment.** Each deletes entries it cannot read,
+  so a new entry format takes a new key letter instead of `e:`. An old process drops a message it cannot read, and its
   memory caches stay stale.
-- `RedisCacheStore` and `RedisTagBus` are configuration values (`store`, `lower`, `cache.bus`): a rename breaks
-  applications.
+- `RedisCacheStore` and `RedisMessageTransport` are configuration values (`store`, `lower`, `messageBus.transport`): a
+  rename breaks applications.
 - `createClient(url, options)` is overridden in the test recipe of `docs/cache-redis/recipes/01-*.md`.
-
-## Old pattern
-
-It breaks the rules of `using-di`. Do not copy or extend it: the connection that `bus.ts` looks up by hand.

@@ -12,4 +12,4 @@ await pruneTagLog();
 await this.TagLog.prune();
 ```
 
-`prune()` takes no arguments: the retention is `cache.orm.tagLog.retentionHours`. `DbTagBus` gets its fields by injection, so resolve it from a container instead of `new DbTagBus()`; its method `logCreated()` is now `CacheTagLog.created()`.
+`prune()` takes no arguments: the retention is `cache.orm.tagLog.retentionHours`.

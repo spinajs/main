@@ -21,9 +21,6 @@ With `@spinajs/cache-orm` installed the tags of a write travel through the table
   counted (`messageBus.publishFailed`) and a warning lists the known names. Reads work, and so do writes, which log
   their tags on their own connection. An application without an ORM needs no name.
 
-`@spinajs/authn-cache`, `@spinajs/authz-cache` and `@spinajs/tenancy-cache` still publish on the older `TagBus`. This package
-makes `DbTagBus` that bus, unless `cache.bus` names another one. It uses the same table and connection settings.
-
 ## Connections added at run time
 
 The tail and the clean-up leave out a connection added with `Orm.addConnection()`, such as the one `@spinajs/tenancy-orm`
@@ -126,8 +123,6 @@ transport package installed, name one in [`messageBus.transport`](../message-bus
 - The transport never reports a gap. A message whose transaction stays open longer than `lagWindowMs` is missed, as
   under [Late commits](#late-commits).
 
-`DbTagBus` and the transport share the table, and each reads its own rows only: the `stamp` of a message is empty.
-
 ## Settings
 
 | `cache.orm.tagLog.` | Default | Meaning |
@@ -147,13 +142,7 @@ writes to other tables insert nothing. An application that runs in one process c
 { "messageBus": { "transport": "InProcessTransport" } }
 ```
 
-`cache.bus` does not change how writes travel. With `InProcessTagBus` there, the packages that still use the older `TagBus`
-insert nothing either.
-
 The tail costs every process, per poll and per connection it reads that has the log, one select of the rows past its cursor
 (more while full batches come back) and one select of its open gaps, in chunks of 500; a tail that started on an empty
 log has up to 10000 of them for `lagWindowMs`, so up to 20 more selects per poll. A missing log is remembered for one
 `pollMs`, so a connection it reads without one costs a table lookup on every poll.
-
-`DbTagBus` polls the same connections a second time, at the same cost, also while nothing publishes on it. Both count the gaps they give up in
-`cache.orm.tagLog.gapExpired`.

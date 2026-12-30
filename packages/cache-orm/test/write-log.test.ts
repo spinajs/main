@@ -2,12 +2,13 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CACHE_METRICS, CacheService, InProcessTagBus, stampBumps } from '@spinajs/cache';
+import { CACHE_METRICS } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
+import { ProcessBus } from '@spinajs/message-bus/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbMessageTransport, DbTagBus } from '../src/index.js';
+import { CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbMessageTransport } from '../src/index.js';
 import { CACHE_TAG_LOG_TABLE } from '../src/tag-log.js';
-import { bootCacheApp, heard, mainDriver, otherProcess, seed, statements } from './support/app.js';
+import { bootCacheApp, heard, mainDriver, otherTransport, seed, statements } from './support/app.js';
 import { logRows } from './support/log.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
@@ -20,12 +21,6 @@ describe("the log in the writer's transaction", function () {
   let app: TestApp;
   let seen: string[][];
 
-  const busOf = async (): Promise<DbTagBus> => {
-    const bus = (await app.resolve(CacheService)).bus;
-    if (!(bus instanceof DbTagBus)) throw new Error('the bus is not DbTagBus');
-    return bus;
-  };
-
   beforeEach(async () => {
     app = await bootCacheApp();
     await seed();
@@ -35,14 +30,6 @@ describe("the log in the writer's transaction", function () {
   afterEach(async () => {
     sinon.restore();
     await app.dispose();
-  });
-
-  it('is the bus whenever the package is installed, and cache.bus still names another', async () => {
-    expect((await app.resolve(CacheService)).bus).to.be.instanceOf(DbTagBus);
-    await app.dispose();
-    app = await bootCacheApp({ cache: { bus: 'InProcessTagBus' } });
-
-    expect((await app.resolve(CacheService)).bus).to.be.instanceOf(InProcessTagBus);
   });
 
   it('appends inside the transaction: a rollback leaves no row and delivers nothing', async () => {
@@ -119,41 +106,29 @@ describe("the log in the writer's transaction", function () {
 
   it('degrades to this process when the log table is missing from the start, and the transaction commits', async () => {
     await mainDriver().schema().dropTable(CACHE_TAG_LOG_TABLE);
-    const fresh = otherProcess();
+    const fresh = new ProcessBus(await otherTransport());
     const got: string[] = [];
-    const stopFresh = fresh.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
+    fresh.subscribe(({ tags }) => got.push(...tags), () => undefined);
     try {
-      await mainDriver().transaction(() => fresh.publishIn(mainDriver(), stampBumps(['any:customer'])));
+      await mainDriver().transaction(() => fresh.publish(['any:customer']));
 
-      expect(got).to.deep.eq(['any:customer']);
+      expect(got).to.deep.eq(['any:customer', 'any:customer']);
     } finally {
-      stopFresh();
+      await fresh.dispose();
     }
   });
 
   it('reports an unlisted cacheable class at a poll instead of rejecting', async () => {
-    const bus = await busOf();
+    const transport = await app.resolve(DbMessageTransport);
     const count = sinon.spy(Perf, 'count');
     const all = sinon
       .stub(CacheableModels.prototype, 'all')
       .throws(new CacheUnlistedModel('UnlistedCustomer is declared cacheable, but the Orm does not list it'));
     try {
-      expect(await bus.poll()).to.eq(0);
+      expect(await transport.poll()).to.eq(0);
       expect(count.calledWithMatch(CACHE_METRICS.error, 1, { op: 'poll' })).to.eq(true);
     } finally {
       all.restore();
     }
-  });
-
-  it('stops its tail when the application is disposed, also after a cached read', async () => {
-    await app.dispose();
-    app = await bootCacheApp();
-    await Invoice.where('customer_id', 1).cache({ ttl: '1m' });
-    const bus = await busOf();
-    expect(bus.Polling).to.eq(true);
-    await app.dispose();
-
-    expect(bus.Polling).to.eq(false);
-    app = await bootCacheApp();
   });
 });

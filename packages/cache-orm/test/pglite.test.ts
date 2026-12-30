@@ -1,11 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/orm-pglite';
-import { stampBumps } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
 import { createTestDatabase } from '@spinajs/testing-orm';
 import type { TestDatabase } from '@spinajs/testing-orm';
-import { addRuntimeConnection, bootCacheApp, driverNamed, otherProcess, otherTransport } from './support/app.js';
+import { addRuntimeConnection, bootCacheApp, driverNamed, otherTransport } from './support/app.js';
 import { Customer } from './support/models.js';
 
 describe('the tag log on PGlite', function () {
@@ -43,13 +42,13 @@ describe('the tag log on PGlite', function () {
 
   it('hears once what another process wrote on a connection added at run time, through the connection that shares its log', async () => {
     const tenant = addRuntimeConnection('main@acme');
-    const other = otherProcess();
+    const [writer, other] = [await otherTransport(), await otherTransport()];
     const got: string[] = [];
-    const stop = other.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
+    const stop = await other.listen(({ tags }) => got.push(...tags));
     try {
       await other.poll();
       got.length = 0;
-      await tenant.transaction(() => otherProcess().publishIn(tenant, stampBumps(['any:invoice'])));
+      await tenant.transaction(() => writer.on(tenant).send({ origin: 'writer', tags: ['any:invoice'] }));
       await other.poll();
 
       expect(got).to.deep.eq(['any:invoice']);

@@ -13,7 +13,6 @@ export class CacheTagLog_2026_11_17_00_00_00 extends OrmMigration {
       table.bigint('seq').primaryKey().autoIncrement();
       // text: a tag cut to a column width would never match the entry that holds it
       table.text('tag').notNull();
-      table.string('stamp', 64).notNull();
       table.string('origin', 32).notNull();
       table.bigint('created_at').notNull();
     });

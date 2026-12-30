@@ -10,7 +10,7 @@ import type { Redis } from 'ioredis';
 /** cache.redis as the schema fills it: ioredis options, a URL, and the prefix this package puts on every key itself. */
 export type RedisCacheOptions = RedisConnectionOptions & { readonly keyPrefix: string };
 
-/** The Redis connections of every cache store and bus of a container: their own, not shared with other Redis packages. */
+/** The Redis connections of every cache store and message transport of a container: their own, not shared with other Redis packages. */
 @Singleton()
 @Injectable()
 export class RedisCacheConnection extends RedisConnection {

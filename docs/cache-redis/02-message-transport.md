@@ -26,9 +26,16 @@ With a second transport package installed, such as `@spinajs/cache-orm`, name th
 - **When Redis refuses `SUBSCRIBE`, the transport logs it once** and asks again after 1 second, then more slowly, up to every 30 seconds. With ACLs the Redis user needs the channel, for example `&cache:messages`.
 - **A message it cannot read is dropped,** for example one of another version during a deployment. There is no gap for it, so this process keeps its old value until it expires. The log has one warning without the text, and the metric `messageBus.unreadable` counts every one.
 - **All databases of one Redis server share the channels.** Give each application and environment its own `keyPrefix`; another `db` does not separate them.
-- **`RedisTagBus` works beside it.** It has a channel of its own, `<keyPrefix>bumps`.
+
+## What a lost message leaves behind
+
+| Cache | After a message was lost |
+| --- | --- |
+| store `RedisCacheStore` | nothing: every process reads the tag versions in Redis |
+| `TieredCacheStore` with `consistency: "strict"` | nothing: every read is a read of Redis |
+| `TieredCacheStore` with `consistency: "eventual"`, or a memory cache | the old entry, until its TTL ends or until this process gets a gap |
 
 ## Related
 
 - [Transports](../message-bus/02-transports.md): how the bus chooses one.
-- [Tag bus over Redis pub/sub](01-tag-bus.md): the older bus of `@spinajs/cache`, which some packages still use.
+- [Message bus and tiered stores](../cache/01-bus-and-tiers.md): what the caches do with a message.

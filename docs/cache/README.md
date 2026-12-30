@@ -174,7 +174,6 @@ See [Recipes](recipes/README.md) for task-first guides.
 | --- | --- | --- |
 | `maxTtl` | `'1h'` | cap of `ttl + swr`, counted from the reading of the tag versions |
 | `ttlJitter` | `0.1` | every `ttl` is shortened by a random fraction of itself up to this, 0 to 0.5 |
-| `bus` | the registered bus of the highest rank | class name of the [tag bus](01-bus-and-tiers.md#the-tag-bus) |
 | `breaker.failures` | `5` | store failures in a row after which the store is not called for `breaker.resetAfter` |
 | `breaker.resetAfter` | `'10s'` | how long that lasts before one call is tried |
 | `caches.<name>.store` | `MemoryCacheStore` | class name of the `CacheStore` |

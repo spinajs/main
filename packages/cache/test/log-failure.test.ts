@@ -6,8 +6,8 @@ import { Log } from '@spinajs/log-common';
 import { InProcessTransport, MessageTransport } from '@spinajs/message-bus';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheService, CacheStore, InProcessTagBus, MemoryCacheStore } from '../src/index.js';
-import type { CacheStoreRead, TagBump } from '../src/index.js';
+import { CacheService, CacheStore, MemoryCacheStore } from '../src/index.js';
+import type { CacheStoreRead } from '../src/index.js';
 
 /** Every call fails, so every call has something to log. */
 class DownStore extends MemoryCacheStore {
@@ -123,19 +123,6 @@ for (const [moment, failingLog] of Object.entries(FAILING_LOGS)) {
       await service.cache('down').get('k');
 
       await service.clearLocal();
-    });
-
-    it('does not keep a bump from the subscribers after a failing one', async () => {
-      const bus = new InProcessTagBus();
-      const heard: TagBump[] = [];
-      bus.subscribe(() => {
-        throw new Error('subscriber failed');
-      });
-      bus.subscribe((bumps) => heard.push(...bumps));
-
-      await bus.publish([{ tag: 't', version: 'v' }]);
-
-      expect(heard).to.have.length(1);
     });
   });
 }

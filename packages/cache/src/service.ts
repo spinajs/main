@@ -6,7 +6,6 @@ import { Log, Logger } from '@spinajs/log-common';
 import { BusMember, MessageBus } from '@spinajs/message-bus';
 import { parseDuration } from '@spinajs/util';
 import { stampBumps } from './bumps.js';
-import { TagBus, preferredTagBus } from './bus.js';
 import { Cache, CacheStore, DEFAULT_CACHE } from './contracts.js';
 import type { CacheConsistency, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
@@ -50,43 +49,20 @@ export class CacheService extends BusMember implements CacheHost {
   /** cache.maxTtl when this service resolved. A later value does not count: open stores forget versions after this one. */
   public maxTtlMs: number;
 
-  /** Heard beside the message bus: some packages still publish on it. */
-  public bus: TagBus;
-
   // Read once: an invalidation outside a configuration branch must also reach a cache that only the branch lists.
   private entries: Readonly<Record<string, CacheEntryConfig>>;
 
   private readonly caches = new Map<string, NamedCache>();
 
-  private unsubscribe: (() => void) | undefined;
-
-  private stopGaps: (() => void) | undefined;
-
   public async resolve(): Promise<void> {
     this.maxTtlMs = parseDuration(this.MaxTtl, 'cache.maxTtl');
     this.entries = this.Configured;
-    this.bus = await resolveNamedService(this.Container, 'cache.bus', TagBus, { default: preferredTagBus });
-    this.unsubscribe = this.bus.subscribe((bumps) => {
-      // A bus that delivers to a snapshot of its subscribers may still call a service disposed during the delivery.
-      if (this.unsubscribe !== undefined) void this.apply(bumps);
-    });
-    this.stopGaps = this.bus.onGap(() => {
-      void this.clearLocal();
-    });
     // Never left: a request that is finished during the shutdown must still drop its tags in a shared store.
     this.Messages.subscribe(
       ({ tags }) => this.apply(stampBumps(tags)),
       () => void this.clearLocal(),
     );
     await super.resolve();
-  }
-
-  public async dispose(): Promise<void> {
-    this.unsubscribe?.();
-    this.unsubscribe = undefined;
-    this.stopGaps?.();
-    this.stopGaps = undefined;
-    await super.dispose();
   }
 
   public cache(name = DEFAULT_CACHE): Cache {
@@ -149,7 +125,7 @@ export class CacheService extends BusMember implements CacheHost {
     await Promise.all(Object.keys(this.entries).map((name) => this.named(name).applyBumps(bumps)));
   }
 
-  /** Drops what every cache holds in this process's memory: the bus may have lost bumps (TagBus.onGap). */
+  /** Drops what every cache holds in this process's memory: messages of the bus may have been lost. */
   public async clearLocal(): Promise<void> {
     await Promise.all([...this.caches.values()].map((named) => named.clearLocal()));
   }

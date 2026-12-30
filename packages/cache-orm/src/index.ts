@@ -17,8 +17,6 @@ import './middleware.js';
 import './capture-bulk.js';
 export { CachedModelInvalidator } from './invalidate.js';
 export { WriteTagPublisher } from './publish.js';
-export { TransactionalTagBus } from './transactional-tag-bus.js';
-export { DbTagBus } from './db-tag-bus.js';
 export { DbMessageTransport } from './db-message-transport.js';
 export { CacheTagLog } from './tag-log.js';
 export type { TagLogConnection, TagLogRow } from './tag-log.js';

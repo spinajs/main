@@ -3,95 +3,14 @@ import 'mocha';
 import sinon from 'sinon';
 import { AsyncService, Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
 import { MessageBus, MessageTransport } from '@spinajs/message-bus';
-import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheScope, CacheService, InProcessTagBus, TagBus, cache, preferTagBus, preferredTagBus, stampBumps } from '../src/index.js';
-import type { TagBump } from '../src/index.js';
+import { CacheScope, cache } from '../src/index.js';
 import { SharedTier, WireTransport, drain, startProcess, wire } from './support/processes.js';
-
-class FailingBus extends TagBus {
-  public async publish(): Promise<void> { throw new Error('bus down'); }
-  public subscribe(): () => void { return () => undefined; }
-}
-
-class PreferredBus extends FailingBus {}
-
-class GappyBus extends InProcessTagBus {
-  public static gap: (() => void) | undefined;
-
-  public onGap(fn: () => void): () => void {
-    GappyBus.gap = fn;
-    return () => {
-      GappyBus.gap = undefined;
-    };
-  }
-}
-
-class LateBus extends FailingBus {}
 
 class SecretScope extends CacheScope { public segments(): readonly string[] { return ['tenant-secret']; } }
 
-const CONFIG = { cache: { ttlJitter: 0, caches: { default: {} } } };
 const TAGGED = { ttl: '1m', tags: ['any:t'] };
-const busOf = async (app: TestApp): Promise<TagBus> => (await app.resolve(CacheService)).bus;
-
-async function withApp(options: Parameters<typeof createTestApp>[0], fn: (app: TestApp) => Promise<unknown>): Promise<void> {
-  const app = await createTestApp(options);
-  try {
-    await fn(app);
-  } finally {
-    await app.dispose();
-  }
-}
-
-describe('TagBus', () => {
-  it('InProcessTagBus delivers to every subscriber until it unsubscribes, past a throwing one', async () => {
-    const bus = new InProcessTagBus();
-    bus.subscribe(() => { throw new Error('bad subscriber'); });
-    const delivered: TagBump[] = [];
-    const stop = bus.subscribe((bumps) => delivered.push(...bumps));
-    const published = stampBumps(['a']);
-    await bus.publish(published);
-    stop();
-    await bus.publish(stampBumps(['b']));
-    // The contract every TagBus keeps: a bump arrives with the stamp it was published with (echo suppression of other packages relies on it).
-    expect(delivered).to.deep.eq(published);
-  });
-
-  it('rejects every cache call while cache.bus names no registered bus, and resolves once the bus is registered', async () => {
-    await withApp({ config: { cache: { ...CONFIG.cache, bus: LateBus.name } } }, async (app) => {
-      expect(await cache().get('k').then(() => undefined, (error: unknown) => error)).to.be.instanceOf(InvalidOption);
-      app.container.register(LateBus).as(TagBus);
-      expect(await cache().get('k')).to.eq(undefined);
-      expect(await busOf(app)).to.be.instanceOf(LateBus);
-    });
-  });
-
-  it('picks the registered bus with the highest rank, and never an unranked one', () => {
-    preferTagBus('RankedForTest', 5);
-    const picked = [['InProcessTagBus', 'Unranked'], ['InProcessTagBus', 'RankedForTest'], ['Unranked']].map((names) => preferredTagBus(names));
-    expect(picked).to.deep.eq(['InProcessTagBus', 'RankedForTest', undefined]);
-  });
-
-  it('defaults to InProcessTagBus, yields to a preferred bus, and takes cache.bus over both', async () => {
-    const register = (container: IContainer) => container.register(PreferredBus).as(TagBus);
-    await withApp({ config: CONFIG }, async (app) => expect(await busOf(app)).to.be.instanceOf(InProcessTagBus));
-    preferTagBus(PreferredBus.name, 10);
-    await withApp({ config: CONFIG, register }, async (app) => expect(await busOf(app)).to.be.instanceOf(PreferredBus));
-    await withApp({ config: { cache: { ...CONFIG.cache, bus: 'InProcessTagBus' } }, register }, async (app) => expect(await busOf(app)).to.be.instanceOf(InProcessTagBus));
-  });
-
-  it('applies the bumps the bus delivers', async () => {
-    await withApp({ config: CONFIG }, async (app) => {
-      await cache().set('k', 1, TAGGED);
-      await (await busOf(app)).publish(stampBumps(['any:t']));
-      await drain();
-      expect(await cache().get('k')).to.eq(undefined);
-    });
-  });
-});
 
 describe('an invalidation between two processes', () => {
   const SHARED = { default: {}, shared: { store: 'TieredCacheStore', lower: 'SharedTier' } };
@@ -197,13 +116,11 @@ describe('an invalidation between two processes', () => {
     });
   }
 
-  it('leaves no subscription behind when it cannot start without the name of a transport', async () => {
+  it('refuses every call while it cannot start without the name of a transport', async () => {
     class SecondTransport extends WireTransport {}
     const { container } = await startProcess(SHARED, (own) => own.register(SecondTransport).as(MessageTransport), false);
-    const subscribe = sinon.spy(InProcessTagBus.prototype, 'subscribe');
     const refused = [1, 2].map(() => cache('default', container).get('k').then(() => 'ok', String));
     expect(await Promise.all(refused)).to.satisfy((answers: string[]) => answers.every((answer) => answer.includes('messageBus.transport is not set')));
-    expect(subscribe.callCount).to.eq(0);
     await container.dispose();
   });
 
@@ -223,22 +140,5 @@ describe('an invalidation between two processes', () => {
     wire.gap();
     await drain();
     expect(await cache('default', a).get('k')).to.eq(undefined);
-  });
-
-  it('drops what its caches hold in memory when the bus reports a gap, and stops listening on dispose', async () => {
-    const register = (container: IContainer) => container.register(GappyBus).as(TagBus);
-    await withApp({ config: { cache: { ...CONFIG.cache, bus: GappyBus.name } }, register }, async () => {
-      await cache().set('k', 1, { ttl: '1m' });
-      let inProcessGaps = 0;
-      const inProcess = new InProcessTagBus();
-      expect(inProcess.onGap(() => (inProcessGaps += 1))).to.be.a('function');
-      await inProcess.publish(stampBumps(['any:t']));
-      await drain();
-      expect(inProcessGaps).to.eq(0);
-      GappyBus.gap?.();
-      await drain();
-      expect(await cache().get('k')).to.eq(undefined);
-    });
-    expect(GappyBus.gap).to.eq(undefined);
   });
 });

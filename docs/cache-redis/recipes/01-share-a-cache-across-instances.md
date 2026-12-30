@@ -1,6 +1,6 @@
 # Share one cache across instances
 
-Three replicas behind a load balancer each keep their own memory cache: each computes the same value once, and an invalidation in one replica does not reach the other two. Point the cache at `RedisCacheStore`: every replica reads and writes the same entries, and an invalidation in any of them is seen by all at once, with no tag bus.
+Three replicas behind a load balancer each keep their own memory cache: each computes the same value once, and an invalidation in one replica does not reach the other two. Point the cache at `RedisCacheStore`: every replica reads and writes the same entries, and an invalidation in any of them is seen by all at once, with no message transport.
 
 ## When to use
 
@@ -16,7 +16,7 @@ Three replicas behind a load balancer each keep their own memory cache: each com
 
 ## Steps
 
-1. Install the package and import it once in the entry file of every process that uses the cache. The import registers `RedisCacheStore`, `RedisMessageTransport`, `RedisTagBus` and the `cache.redis` schema.
+1. Install the package and import it once in the entry file of every process that uses the cache. The import registers `RedisCacheStore`, `RedisMessageTransport` and the `cache.redis` schema.
 
 ```sh
 npm install @spinajs/cache-redis

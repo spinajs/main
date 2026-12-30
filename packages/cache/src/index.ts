@@ -9,7 +9,6 @@ export type { MemoryCacheStoreOptions } from './memory-store.js';
 export { TieredCacheStore } from './tiered-store.js';
 export { CACHE_CONFIGURATION_SCHEMA } from './schema.js';
 export { stampBumps } from './bumps.js';
-export { InProcessTagBus, TagBus, preferTagBus, preferredTagBus } from './bus.js';
 export { CACHE_METRICS } from './metrics.js';
 export { NamedCache } from './named-cache.js';
 export type { CacheHost } from './named-cache.js';

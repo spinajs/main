@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import { CacheService, rowTag, stampBumps } from '@spinajs/cache';
+import { CacheService, rowTag } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
+import { MessageBus } from '@spinajs/message-bus';
 import type { TestApp } from '@spinajs/testing';
 import { RecentBumps } from '../src/index.js';
 import { TRANSPORTS, bootCacheApp, seed } from './support/app.js';
@@ -30,10 +31,9 @@ describe('RecentBumps', function () {
     });
   }
 
-  it('knows a bump that arrived before anybody asked for it', async () => {
+  it('knows a message that arrived before anybody asked for it', async () => {
     app = await bootCacheApp();
-    const { bus } = await app.resolve(CacheService);
-    await bus.publish(stampBumps(ANN));
+    await (await app.resolve(MessageBus)).publish(ANN);
 
     expect(recent().within(ANN, 60_000)).to.eq(true);
   });

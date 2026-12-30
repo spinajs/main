@@ -307,13 +307,12 @@ describe('TieredCacheStore', () => {
   });
 
   // Fails when a numeric key accepts 0 (or null, which the schema coerces to 0) or a name accepts ''.
-  it('refuses at boot a breaker, bus or tier setting it could not run with, and names the key', async () => {
+  it('refuses at boot a breaker or tier setting it could not run with, and names the key', async () => {
     const wrong: [Record<string, unknown>, string][] = [
       [{ breaker: { failures: 0 } }, 'breaker.failures'],
       [{ breaker: { failures: null } }, 'breaker.failures'],
       [{ breaker: { resetAfter: 0 } }, 'breaker.resetAfter'],
       [{ breaker: { resetAfter: '0s' } }, 'breaker.resetAfter'],
-      [{ bus: '' }, 'cache.bus'],
       [{ caches: { s: { store: 'TieredCacheStore', lower: '' } } }, 'caches.s.lower'],
     ];
     for (const [section, key] of wrong) expect(String(await rejection(createTestApp({ config: { cache: section } })))).to.contain(key);

@@ -1,9 +1,8 @@
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import sinon from 'sinon';
-import { CacheService } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
-import type { Constructor, IContainer } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { MessageBus } from '@spinajs/message-bus';
 import { MigrationTransactionMode, Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -12,7 +11,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the query extension and the result cache before the Orm resolves
-import { CacheTagLog, DbMessageTransport, DbTagBus } from '../../src/index.js';
+import { CacheTagLog, DbMessageTransport } from '../../src/index.js';
 import './migrations.js';
 import { Customer, Invoice } from './models.js';
 
@@ -70,7 +69,6 @@ export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestA
 /** The tags of every message this process hears from now on, one list per message. */
 export async function heard(app: TestApp): Promise<string[][]> {
   const seen: string[][] = [];
-  (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
   (await app.resolve(MessageBus)).subscribe(({ tags }) => seen.push([...tags]), () => undefined);
   return seen;
 }
@@ -125,18 +123,13 @@ export function driverNamed(name: string): OrmDriver {
   return driver;
 }
 
-function processWith(type: Constructor<object>): IContainer {
+/** The transport of another process on the same databases, with its own cursors and knowledge of the log. */
+export function otherTransport(): Promise<DbMessageTransport> {
   const container = DI.child();
   container.register(CacheTagLog).asSelf();
-  container.register(type).asSelf();
-  return container;
+  container.register(DbMessageTransport).asSelf();
+  return container.resolve(DbMessageTransport);
 }
-
-/** The bus of another process on the same databases: its own origin, cursors and knowledge of the log. */
-export const otherProcess = (): DbTagBus => processWith(DbTagBus).resolve(DbTagBus);
-
-/** The transport of another process on the same databases, with cursors of its own. */
-export const otherTransport = (): Promise<DbMessageTransport> => processWith(DbMessageTransport).resolve(DbMessageTransport);
 
 /** A second connection to the database of `main`, as tenancy-orm adds one per tenant: it opens on its first statement. */
 export function addRuntimeConnection(name: string): OrmDriver {

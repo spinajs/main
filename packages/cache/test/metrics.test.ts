@@ -131,13 +131,12 @@ describe('cache metrics', () => {
     expect(counters('cache.error')).to.deep.eq([{ cache: 'down', layer: 'app', op: 'set', value: 1 }]);
   });
 
-  // Fails when a bump goes through the breaker: an open breaker would leave entries valid that must not be. The
-  // in-process bus may deliver the bump back before invalidate() resolves, which applies it a second time.
+  // Fails when a bump goes through the breaker: an open breaker would leave entries valid that must not be.
   it('still bumps a store whose breaker is open', async () => {
     for (let i = 0; i < 2; i += 1) await cache('down').get('k');
     DownStore.bumps = 0;
     await cache().invalidate(['any:t']);
-    expect(DownStore.bumps).to.be.at.least(1);
+    expect(DownStore.bumps).to.eq(1);
   });
 
   // Fails when a caller's string becomes a label: a cache name the configuration does not list, or a layer outside the three.

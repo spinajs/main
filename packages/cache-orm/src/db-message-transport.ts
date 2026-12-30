@@ -5,10 +5,6 @@ import type { OrmDriver } from '@spinajs/orm';
 import { CacheTagLog } from './tag-log.js';
 import { TagLogTail } from './tag-log-tail.js';
 
-// Marks the rows of a message; those of DbTagBus carry the version of their bump. Each of the two skips the rows of the
-// other, or a listener on both would get a tag twice.
-export const MESSAGE_STAMP = '';
-
 /** Messages travel through cache_tag_log: written in the transaction in scope, read by every process once per poll. */
 @Singleton()
 @Injectable(MessageTransport)
@@ -28,7 +24,7 @@ export class DbMessageTransport extends MessageTransport {
   /** Sends on the connection of a write, for MessageBus.publishThrough(). */
   public on(driver: OrmDriver): BusChannel {
     return {
-      send: ({ origin, tags }) => this.TagLog.append(driver, tags.map((tag) => ({ tag, version: MESSAGE_STAMP })), origin),
+      send: ({ origin, tags }) => this.TagLog.append(driver, tags, origin),
       afterCommit: (work) => driver.Transactions.afterCommit(work),
     };
   }
@@ -41,9 +37,7 @@ export class DbMessageTransport extends MessageTransport {
 
   public async listen(receive: (message: BusEnvelope) => void): Promise<() => void> {
     this.Tail.start((rows) => {
-      const messages = rows.filter((row) => row.stamp === MESSAGE_STAMP);
-      for (const [origin, own] of Map.groupBy(messages, (row) => row.origin)) receive({ origin, tags: own.map((row) => row.tag) });
-      return messages.length;
+      for (const [origin, own] of Map.groupBy(rows, (row) => row.origin)) receive({ origin, tags: own.map((row) => row.tag) });
     });
     return () => this.Tail.stop();
   }

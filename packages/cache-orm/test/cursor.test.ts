@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { LogCursor, MAX_GAPS } from '../src/cursor.js';
 import type { TagLogRow } from '../src/index.js';
 
-const row = (seq: number): TagLogRow => ({ seq, tag: `t${seq}`, stamp: `s${seq}`, origin: 'o', createdAt: 0 });
+const row = (seq: number): TagLogRow => ({ seq, tag: `t${seq}`, origin: 'o', createdAt: 0 });
 
 describe('LogCursor', () => {
   it('takes the rows past it in sequence order and opens a gap for every sequence skipped', () => {

@@ -10,5 +10,5 @@ export async function logRows(driver: OrmDriver = mainDriver()): Promise<TagLogR
 
 /** A row as another process appends it, with a sequence the test chooses. */
 export async function appendForeign(seq: number, tag: string, createdAt: number = Date.now(), driver: OrmDriver = mainDriver()): Promise<void> {
-  await driver.insert().into(CACHE_TAG_LOG_TABLE).values({ seq, tag, stamp: `s${seq}`, origin: 'elsewhere', created_at: createdAt });
+  await driver.insert().into(CACHE_TAG_LOG_TABLE).values({ seq, tag, origin: 'elsewhere', created_at: createdAt });
 }

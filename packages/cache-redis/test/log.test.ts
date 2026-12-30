@@ -6,11 +6,10 @@ import { cache } from '@spinajs/cache';
 import { DI, Injectable, NewInstance } from '@spinajs/di';
 import { Log, LogTarget } from '@spinajs/log';
 import type { ICommonTargetOptions, ILogEntry } from '@spinajs/log';
-import { FakeRedis, array, bulk, error, int } from '@spinajs/redis/testing';
+import { FakeRedis, error } from '@spinajs/redis/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { RedisTagBus } from '../src/index.js';
-import { until } from './support.js';
+import '../src/index.js';
 
 const PASSWORD = `pw-${randomBytes(16).toString('hex')}`;
 const SECRET = `secret-${randomBytes(16).toString('hex')}`;
@@ -69,13 +68,5 @@ describe('what a failing Redis leaves in the log', () => {
     await cache('shared').invalidate([SECRET]);
     expect(lines.filter((line) => line.includes('unknown command'))).to.have.length.greaterThan(3);
     expect(lines.filter((line) => line.includes(SECRET))).to.deep.equal([]);
-  });
-
-  it('a message on the bump channel that is not a list of bumps is logged with its text, cut to 200 characters', async () => {
-    fake.rule = (command, [channel]) =>
-      command === 'subscribe' ? array([bulk('subscribe'), bulk(channel), int(1)]) + array([bulk('message'), bulk(channel), bulk('x'.repeat(250))]) : undefined;
-    await boot({ store: 'RedisCacheStore' });
-    (await app.resolve(RedisTagBus)).subscribe(() => undefined);
-    await until(() => lines.some((line) => line.includes(`'${'x'.repeat(199)}…'`)));
   });
 });

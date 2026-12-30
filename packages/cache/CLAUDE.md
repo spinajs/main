@@ -37,18 +37,14 @@ From `packages/cache`, one file or one test; none needs a live service:
   drop the tags in a shared store too, when no other process is there to do it.
 - **`CacheService` keeps hearing the message bus after its `dispose()`**, until the bus ends: a request finished during the
   shutdown must drop its tags in a shared store.
-- **`CacheService` hears the message bus and the `TagBus`, and nothing may travel on both**: it would drop a tag twice,
-  the second time after the value was cached again.
-- **A bump's stamp is unique in the process, and no `TagBus` changes it**: a publisher outside this
-  repository may recognise its own bumps by it.
 - **No key, tag, tenant or unlisted cache name becomes a metric label**: each would be a new time series.
 
 ## Where a change reaches further
 
 - **`CacheKeys`, and `stableEncode` and `sha256` of `@spinajs/util` behind it**: every stored key changes and
   shared stores miss once. `hash-key.test.ts` locks the format; `docs/tenancy-cache/README.md` prints a key.
-- **A member of `CacheStore`, `CacheEntry` or `TagBus`**: `cache-redis` (`entry.ts` is a stored format), `DbTagBus` of
-  `cache-orm`, and stores and buses of applications. Give a new member a default.
+- **A member of `CacheStore` or `CacheEntry`**: `cache-redis` (`entry.ts` is a stored format), and stores of applications.
+  Give a new member a default.
 - **Methods of `NamedCache` and `CacheService`**: `cache-orm/test/faults` and `test/races` override them by name. The
   container makes a `NamedCache` (`resolve(NamedCache, [name, host])`); one made with `new` has no configuration.
 - **A metric, label or `op`**: `docs/cache/02-metrics-and-traces.md`, and `cache-orm`, which counts under these names.
@@ -56,4 +52,4 @@ From `packages/cache`, one file or one test; none needs a live service:
 ## Old patterns
 
 They break the rules of `using-log`, `using-configuration` and `using-di`. Do not copy or extend them:
-the counter in `bumps.ts`, the rank list in `bus.ts`.
+the counter in `bumps.ts`.
