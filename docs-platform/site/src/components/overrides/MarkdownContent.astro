@@ -59,9 +59,11 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
 </Default>
 
 <script>
+  import { initChecklist } from '../../scripts/checklist.ts';
   import { initCodeTabs } from '../../scripts/code-tabs.ts';
   import { initScrollBoxes } from '../../scripts/scroll-boxes.ts';
 
+  initChecklist(document);
   initCodeTabs(document);
   initScrollBoxes(document);
 </script>

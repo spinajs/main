@@ -204,6 +204,7 @@ The label of the box is the marker's word.
 
 - The title is a relative path: `/` separators, no `..`, no leading `/` or drive letter. Double or single quotes.
 - On a ` ```ts sample ` the title also names a `.ts` file, has no spaces and no `./` segment, and is unique on the page.
+- Commands that belong to one place can name it: ` ```sh title="ci" `.
 - GitHub hides it; the site shows it in a bar above the code. The bar of a block without a title names its language, or `terminal` for ` ```sh ` and ` ```bash `.
 - ` ```sh ` holds commands only: the site draws a `$` in front of each one, so do not write it. Environment files are ` ```dotenv `, output and crontab lines ` ```text `.
 - The sample checker writes titled samples of one page into one project folder, so they import each other (`../models/invoice.js`).
@@ -248,6 +249,17 @@ A heading whose text is exactly `Steps`, followed by a numbered list, renders as
 - Code and paragraphs between items belong to the step above. Continue the numbering after a code block (`2.`).
 - A block after the last item stays below the list, for example the complete sample of a recipe. Indent it to make it part of the last step.
 - A `Steps` section that does not start with a numbered list stays a plain section.
+
+### Checklists
+
+A task list below a heading whose items all have this shape becomes rows that a reader can tick. The site adds the progress above the first list, the number of checks per heading and the path of the linked page. The ticks stay in the browser of the reader.
+
+```markdown
+- [ ] **Probes are wired.** The liveness probe calls `/telemetry/health`. [Why](deploying.md#health-and-readiness)
+```
+
+- The bold title comes first and is unique on the page: the browser finds the tick by it. The link comes last.
+- Write `[ ]`, never `[x]`. A list with one item in another shape stays a plain task list.
 
 ### File trees
 

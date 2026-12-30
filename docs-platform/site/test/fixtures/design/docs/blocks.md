@@ -63,6 +63,11 @@ A paragraph with `inline code`, **strong**, *emphasis*, ~~removed~~ text, a [pag
 - [ ] An open check.
 - [x] A done check.
 
+## Checklist
+
+- [ ] **Boot in `require` mode.** Set `SPINAJS_MANIFEST_MODE=require`, so that a missing manifest fails the boot and does not go unnoticed. [Why](getting-started.md)
+- [ ] **Every open route is open on purpose.** Doctor reports a route without a guard. [Why](http/13-policies.md)
+
 ## Tables
 
 | Template | Starts with |
