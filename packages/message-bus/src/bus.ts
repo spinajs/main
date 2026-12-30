@@ -1,6 +1,7 @@
+import { AsyncResource } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { resolveNamedService } from '@spinajs/configuration';
-import { Autoinject, Container, Injectable, Singleton, SyncService } from '@spinajs/di';
+import { AsyncService, Autoinject, Container, Injectable, Singleton, SyncService } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
@@ -16,6 +17,12 @@ export interface BusMessage {
 export interface PublishOptions {
   readonly from?: object;
 }
+
+/** A service that must hear the first message, also in a process that never uses it otherwise. Register it with `@Injectable(BusMember)`. */
+export abstract class BusMember extends AsyncService {}
+
+// Made at module load, outside every request and transaction: what the first publish starts must not keep its context.
+const DETACHED = new AsyncResource('message-bus');
 
 /** Tells every process of one application that something changed. A change is a list of tags, such as `authn:token:42`. */
 @Singleton()
@@ -34,15 +41,18 @@ export class MessageBus extends SyncService {
    * Resolved here and not injected, or the bus itself would resolve to a promise.
    */
   public readonly transport: () => Promise<MessageTransport> = onceAsync(() =>
-    resolveNamedService(this.Container, 'messageBus.transport', MessageTransport, {
-      default: (registered) => {
-        const remote = registered.filter((name) => name !== InProcessTransport.name);
-        return remote.length > 1 ? undefined : (remote[0] ?? InProcessTransport.name);
-      },
-    }),
+    DETACHED.runInAsyncScope(() =>
+      resolveNamedService(this.Container, 'messageBus.transport', MessageTransport, {
+        default: (registered) => {
+          const remote = registered.filter((name) => name !== InProcessTransport.name);
+          return remote.length > 1 ? undefined : (remote[0] ?? InProcessTransport.name);
+        },
+      }),
+    ),
   );
 
   private readonly id = randomBytes(8).toString('hex');
+  private readonly members = onceAsync(async () => DETACHED.runInAsyncScope(() => this.Container.resolve(Array.chainOf(BusMember))));
   private readonly listeners = new ListenerSet<BusMessage>((error) => this.Log.error({ error }, 'message bus: a listener failed'));
   private readonly gapFailed = (error: unknown): void => this.Log.error({ error }, 'message bus: a gap listener failed');
   private readonly gaps = new ListenerSet<void>(this.gapFailed);
@@ -64,10 +74,10 @@ export class MessageBus extends SyncService {
     if (this.disposed) throw new InvalidOperation('the message bus is disposed');
     const message: BusMessage = { tags, from: options.from };
     // Not awaited before the send: a listener that hangs must not keep the message from the other processes.
-    const delivered = this.listeners.emitAndWait(message);
+    const delivered = this.deliver(message);
     try {
       const transport = await this.transport();
-      await transport.afterCommit(() => this.listeners.emitAndWait(message));
+      await transport.afterCommit(() => this.deliver(message));
       await transport.send({ origin: this.id, tags });
     } catch (error) {
       Perf.count('messageBus.publishFailed', 1);
@@ -94,15 +104,18 @@ export class MessageBus extends SyncService {
   }
 
   private connect(): void {
-    this.connection ??= this.listen().catch((error: unknown) => {
-      if (this.disposed) return;
-      this.Log.error({ error }, 'message bus: cannot listen to the other processes, trying again');
-      this.timer = setTimeout(() => {
-        this.connection = undefined;
-        this.connect();
-      }, this.retryMs);
-      this.timer.unref();
-    });
+    // The catch is inside, or the retry would run in the context of the first subscriber.
+    this.connection ??= DETACHED.runInAsyncScope(() =>
+      this.listen().catch((error: unknown) => {
+        if (this.disposed) return;
+        this.Log.error({ error }, 'message bus: cannot listen to the other processes, trying again');
+        this.timer = setTimeout(() => {
+          this.connection = undefined;
+          this.connect();
+        }, this.retryMs);
+        this.timer.unref();
+      }),
+    );
   }
 
   private async listen(): Promise<void> {
@@ -117,5 +130,10 @@ export class MessageBus extends SyncService {
     if (this.disposed) return leave();
     this.leave = leave;
     this.gaps.emit();
+  }
+
+  private async deliver(message: BusMessage): Promise<void> {
+    await this.members().catch((error: unknown) => this.Log.error({ error }, 'message bus: a member did not start and does not hear this message'));
+    await this.listeners.emitAndWait(message);
   }
 }

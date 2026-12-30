@@ -74,6 +74,7 @@ Import the file in every thread before the bus is used.
 - **The message may come back to its sender.** The bus drops it by `origin`.
 - **Ignore fields you do not know, and pass the message on as it is.** During a deployment an older and a newer version talk to each other.
 - **`send` and `listen` can be called without each other.** A process that only publishes never listens.
+- **The transport starts outside the async context of its first user,** so a timer or a socket does not keep a transaction or a request.
 
 ## Related
 

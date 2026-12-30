@@ -74,6 +74,40 @@ export class PriceChanges extends SyncService {
 }
 ```
 
+## Services that must hear the first message
+
+A process may publish without using the service that has to hear it, such as a command-line tool that changes a price and never reads one. Extend `BusMember` and register it under that key: the bus starts every member before it delivers the first message that this process publishes.
+
+```ts sample
+import { Autoinject, Injectable, Singleton } from '@spinajs/di';
+import { BusMember, MessageBus } from '@spinajs/message-bus';
+
+export abstract class SharedPriceStore {
+  public abstract remove(tags: readonly string[]): Promise<void>;
+}
+
+@Singleton()
+@Injectable(BusMember)
+export class SharedPrices extends BusMember {
+  @Autoinject(MessageBus)
+  protected Bus: MessageBus;
+
+  @Autoinject(SharedPriceStore)
+  protected Store: SharedPriceStore;
+
+  public override async resolve(): Promise<void> {
+    // The store is shared by all processes, so a gap leaves nothing old in it.
+    this.Bus.subscribe(({ tags }) => this.Store.remove(tags), () => undefined);
+    await super.resolve();
+  }
+}
+```
+
+- A member that does not start is logged, and tried again with the next message.
+- The members start together. While one fails or hangs, the others may miss the messages published meanwhile.
+- A member must not publish while it starts: `publish` waits for the members.
+- A member starts outside the transaction of the publisher. Do not query the database while it starts: on SQLite the query waits for that transaction, which waits for `publish`.
+
 ## Important behaviour
 
 - **All tags go to all listeners.** Start your tags with a prefix of your own and ignore the others.
