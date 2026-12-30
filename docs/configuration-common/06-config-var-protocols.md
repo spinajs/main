@@ -140,13 +140,13 @@ export class TokenFileProtocol extends ConfigVarProtocol {
 - **Allowed prefix characters are letters, digits and `-`.** `my_vault://x` does not match the pattern and stays a plain string.
 - **Strings inside arrays are resolved too.** A `ConfigVar` that becomes an array element is not dereferenced: `hosts: ['fs-path://a']` holds the `ConfigVar`, while `hosts: [{ dir: 'fs-path://a' }]` reads as the value.
 - **All values resolve in parallel.** Do not expect another protocol value to be resolved when your `getVar()` runs; the second argument holds the raw strings.
-- **A failing protocol does not fail the boot.** The error is logged and the raw `vault://...` string remains, which schema validation may then reject.
+- **A failing protocol fails the load.** When `getVar()` rejects, the error is logged and `load()` throws `InvalidConfiguration` naming the key and the protocol. A reload keeps the values it had.
 - **`ConfigVar`s inside the `system` section are not dereferenced.** `system` is copied without the proxy, so a `ConfigVar` at any depth there is returned as the holder; call `.get()` on it.
 - **Values are resolved again on every `load()`.** A protocol that calls a remote API is called on each reload.
 
 ## Best practices
 
-- Throw a descriptive error from `getVar()` on failure; it ends up in the boot log with the key and protocol.
+- Throw a descriptive error from `getVar()` on failure; it ends up in the boot log with the key and protocol. Put no secret into it.
 - Return a `ConfigVar` when the value depends on services resolved after `Configuration` (filesystems, ORM connections).
 - Keep `getVar()` idempotent; it runs on every reload.
 - Give each protocol a distinctive prefix that cannot collide with a URL scheme a user may write in config.

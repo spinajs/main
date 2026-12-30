@@ -75,7 +75,7 @@ The first test writes the entry before it resolves `EmailVerification`: `ListVer
 
 ## How it works
 
-- `createClient()` is the one place the connection builds its client, and it gets the options of `emailVerification.redis`. Everything else in the connection and the store runs unchanged against the mock.
+- `createClient()` is the one place the connection builds its client, and it gets the options of `emailVerification.redis`, where the schema has filled `keyPrefix` with `ev:` if you set none. Everything else in the connection and the store runs unchanged against the mock.
 - The registration in `register` is newer than the one of the package, so the store gets `MockConnection` injected.
 - `useTestApp` boots a fresh app before each test and disposes it after, which closes the mock client. The mock's data outlives the app, so `flushall()` keeps tests apart.
 

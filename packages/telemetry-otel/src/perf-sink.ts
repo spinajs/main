@@ -14,9 +14,10 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
+import { exportEndpoint } from './export-endpoint.js';
+
 export const PERF_METER_NAME = '@spinajs/perf';
 
-const DEFAULT_ENDPOINT = 'https://otel.highlight.io:4318/v1/metrics';
 const DEFAULT_EXPORT_INTERVAL_MS = 60_000;
 
 // Perf labels are low-cardinality by contract (log-common IPerfMetric.labels); these bounds hold when a caller breaks it.
@@ -36,7 +37,7 @@ export const METRICS_CONFIGURATION_SCHEMA = {
   properties: {
     enabled: { type: 'boolean', default: false, description: 'Export every Perf measurement as an OpenTelemetry metric' },
     // The exporter sends every scheme but http: as HTTPS to the URL's host and port.
-    endpoint: { type: 'string', pattern: '^https?://', default: DEFAULT_ENDPOINT, description: 'Full OTLP/HTTP metrics URL (http: or https:), path included' },
+    endpoint: { type: 'string', pattern: '^https?://', description: 'Full OTLP/HTTP metrics URL (http: or https:), path included; not set: the OTEL_EXPORTER_OTLP_* variables, then localhost' },
     exportIntervalMs: { type: 'integer', minimum: 1000, default: DEFAULT_EXPORT_INTERVAL_MS, description: 'Milliseconds between two exports' },
   },
 };
@@ -63,7 +64,7 @@ export class OtelPerfSink extends PerfSink {
   protected enabled!: boolean;
 
   @Config('otel.metrics.endpoint')
-  protected endpoint!: string;
+  protected endpoint?: string;
 
   @Config('otel.metrics.exportIntervalMs')
   protected exportIntervalMs!: number;
@@ -156,7 +157,11 @@ export class OtelPerfSink extends PerfSink {
     });
     this.meter = this.provider.getMeter(PERF_METER_NAME);
     this.dropped = this.meter.createCounter(DROPPED_METRIC, { description: 'Perf measurements OtelPerfSink did not export' });
-    if (!reader) this.log.info({ endpoint: loggableEndpoint(this.endpoint) }, 'otel metrics export started (endpoint=${endpoint})');
+    if (!reader) this.log.info({ endpoint: loggableEndpoint(this.exportEndpoint) }, 'otel metrics export started (endpoint=${endpoint})');
+  }
+
+  private get exportEndpoint(): string {
+    return exportEndpoint(this.endpoint, 'METRICS');
   }
 
   private otlpReader(): MetricReader | undefined {
@@ -165,7 +170,7 @@ export class OtelPerfSink extends PerfSink {
       return new PeriodicExportingMetricReader({
         exporter: new FailureLoggingExporter(new OTLPMetricExporter({ url: this.endpoint, timeoutMillis: EXPORT_TIMEOUT_MS }), (error) =>
           this.log.warn(
-            { endpoint: loggableEndpoint(this.endpoint), reason: error === undefined ? undefined : loggableReason(error, this.endpoint) },
+            { endpoint: loggableEndpoint(this.exportEndpoint), reason: error === undefined ? undefined : loggableReason(error, this.exportEndpoint) },
             'otel metrics export to ${endpoint} failed (${reason}); further failures are not logged until an export succeeds',
           ),
         ),
@@ -175,7 +180,7 @@ export class OtelPerfSink extends PerfSink {
     } catch (err) {
       this.exporterFailed = true;
       // Not the error object: its message can repeat the endpoint as configured.
-      this.log.error({ endpoint: loggableEndpoint(this.endpoint), reason: loggableReason(err, this.endpoint) }, 'otel metrics export not started: no OTLP exporter for ${endpoint} (${reason})');
+      this.log.error({ endpoint: loggableEndpoint(this.exportEndpoint), reason: loggableReason(err, this.exportEndpoint) }, 'otel metrics export not started: no OTLP exporter for ${endpoint} (${reason})');
       return undefined;
     }
   }
