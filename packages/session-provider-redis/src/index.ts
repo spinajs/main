@@ -54,6 +54,9 @@ interface IFound {
 /** Sessions per MGET and MULTI: a queued session costs about 10 KB of heap, so one MULTI over a large set exhausts it. */
 const BATCH = 1000;
 
+/** Members of each index set that a save checks: it adds one and removes up to this many, so a set shrinks to little more than its live sessions. */
+const SAMPLE = 10;
+
 /** Compare-and-set: writes only when the key still holds the value touch read, so a deleted row stays deleted. */
 const TOUCH_SCRIPT = `
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
@@ -185,6 +188,7 @@ export class RedisSessionStore extends SessionProvider {
       };
 
       const sets = this.indexSetsOf(session).map((s) => s.key);
+      const dead = await this.sampleDead(sets, session.SessionId);
       const multi = this.Client.multi().set(key, JSON.stringify(stored));
       this.expireAt(multi, key, session.Expiration);
       for (const set of sets) {
@@ -195,6 +199,7 @@ export class RedisSessionStore extends SessionProvider {
           multi.srem(old.key, session.SessionId);
         }
       }
+      this.prune(multi, dead);
       await this.exec(multi);
     });
   }
@@ -408,6 +413,18 @@ export class RedisSessionStore extends SessionProvider {
     this.prune(multi, [...doomed.flatMap((row) => this.indexSetsOf(row).map((set): [string, string] => [set.key, row.SessionId])), ...stale]);
     const replies = await this.exec(multi);
     return rows.filter((row, i) => Number(replies[i]) === 1 && !this.isExpired(row)).length;
+  }
+
+  /** Set and SessionId of sampled members whose row is gone: Redis drops an expired row, never its memberships. */
+  private async sampleDead(sets: string[], except: string): Promise<[string, string][]> {
+    const samples = await Promise.all(sets.map((set) => this.Client.srandmember(set, SAMPLE)));
+    // ioredis-mock, which applications use in their tests, answers null for a missing set.
+    const sampled = samples.flatMap((ids, i) => (ids ?? []).filter((id) => id !== except).map((id): [string, string] => [sets[i], id]));
+    if (sampled.length === 0) {
+      return [];
+    }
+    const values = await this.Client.mget(sampled.map(([, id]) => this.sessionKey(id)));
+    return sampled.filter((_, i) => values[i] === null);
   }
 
   protected prune(multi: ChainableCommander, stale: [string, string][]): void {
