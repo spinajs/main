@@ -1,6 +1,6 @@
 # `@spinajs/telemetry-otel`
 
-OpenTelemetry trace export for SpinaJS. `OtelTracing` attaches an OTLP/HTTP span processor (JSON body, highlight.io endpoint by default) to the shared tracer provider of `@spinajs/tracing`, so every framework span (HTTP, policy, authz, ORM, queue) is exported along with your own. `LongSpanRegistry` keeps keyed spans open for minutes across handlers, eg. one span per payment transaction.
+OpenTelemetry trace export for SpinaJS. `OtelTracing` attaches an OTLP/HTTP span processor (JSON body) to the shared tracer provider of `@spinajs/tracing`, so every framework span (HTTP, policy, authz, ORM, queue) is exported along with your own. `LongSpanRegistry` keeps keyed spans open for minutes across handlers, eg. one span per payment transaction.
 
 It does **not** own a provider: the service name, resource attributes and sampler come from `tracing.*` of `@spinajs/tracing`. It does **not** export under an external OpenTelemetry SDK, or with `tracing.enabled: false`: `start()` warns and stays inactive. It does **not** start before DI resolves `OtelTracing`, which must happen after the configuration resolves. It does **not** export logs: they go through [`@spinajs/log-otlp`](../log-otlp/README.md). [`OtelPerfSink`](06-perf-metrics.md) exports the framework's `Perf` metrics when `otel.metrics.enabled` is set.
 
@@ -44,10 +44,12 @@ Name the service under `tracing`, turn the export on under `otel`, then resolve 
 export default {
   tracing: {
     serviceName: 'billing-api',
-    resourceAttributes: { 'highlight.project_id': 'your-project-id' },
+    resourceAttributes: { 'deployment.environment.name': 'production' },
   },
   otel: {
     enabled: true,
+    // without it: the OTEL_EXPORTER_OTLP_* variables, then http://localhost:4318/v1/traces
+    endpoint: 'http://otel-collector:4318/v1/traces',
   },
 };
 ```
