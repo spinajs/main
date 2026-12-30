@@ -110,7 +110,7 @@ What is not exported:
 - Spans the `tracing.sampler` does not sample.
 - Logs, metrics and authz decision records: those go through `@spinajs/log-otlp`, `@spinajs/telemetry` and `OtelDecisionLog`.
 
-`withSpan()` of this service records the thrown error's message as the status message and as an `exception` event. Do not let an error that may quote user data reach it, or catch and rethrow a sanitised error.
+`withSpan()` of this service exports the class of a thrown error, never its message. The attributes you pass to it are exported as given: do not put user data in them.
 
 ## When the collector is down or slow
 
@@ -128,20 +128,21 @@ What is not exported:
 
 ### `OtelTracing`: custom implementation
 
-Subclass it when the config keys are not enough: start on resolve, send auth headers, make `withSpan()` spans active. The protected fields `enabled`, `endpoint`, `cfg` and `log` are readable from a subclass.
+Subclass it when the config keys are not enough: send auth headers, make `withSpan()` spans active. The protected fields `enabled`, `endpoint`, `cfg` and `log` are readable from a subclass.
 
 ```ts sample
+import { context, trace } from '@opentelemetry/api';
+import type { Attributes, Span } from '@opentelemetry/api';
 import { DI, Injectable, Singleton } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { OtelTracing } from '@spinajs/telemetry-otel';
 
-// Starts tracing as soon as DI resolves the service, so no call site can forget it.
+// The span is active while fn runs, so the spans started inside fn are its children.
 @Singleton()
 @Injectable(OtelTracing)
-export class AutoStartOtelTracing extends OtelTracing {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.start();
+export class ActiveSpanOtelTracing extends OtelTracing {
+  public withSpan<T>(name: string, attrs: Attributes, fn: (span: Span) => Promise<T>): Promise<T> {
+    return super.withSpan(name, attrs, (span) => context.with(trace.setSpan(context.active(), span), () => fn(span)));
   }
 }
 
@@ -150,7 +151,7 @@ export async function boot(): Promise<void> {
   await DI.resolve(Configuration);
 
   const tracing = await DI.resolve(OtelTracing);
-  console.log(tracing instanceof AutoStartOtelTracing, tracing.active);
+  console.log(tracing instanceof ActiveSpanOtelTracing, tracing.active);
 }
 ```
 
@@ -231,7 +232,6 @@ async function exportCustomers(): Promise<ExportedFile> {
 export async function nightlyExport(): Promise<void> {
   await DI.resolve(Configuration);
   const tracing = await DI.resolve(OtelTracing);
-  tracing.start();
 
   try {
     const file = await tracing.withSpan('export.customers', { 'export.kind': 'nightly' }, async (span) => {
