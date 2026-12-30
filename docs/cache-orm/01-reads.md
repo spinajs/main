@@ -120,6 +120,14 @@ costs nothing):
 A value without a text never makes a `row` or `part` read, and a cache can only treat a write of it as a write of the
 whole table.
 
+On a column with a converter the text is that of the model's value, not of the stored one: with a status stored as `1`
+and read as `'open'`, `where('Status', 'open')` and an insert of `'open'` both name `Status=open`, and a `@Uuid()`
+column is named by its uuid text. Write the value in a `where()` as the model holds it: an insert does not drop a list
+that the model reads by the stored spelling (`where('Status', 1)`), it lives until its TTL. A list that a select without
+a model, or a model of the same table with another converter, reads by such a column is tagged `any:<table>`, because
+that select compares stored values. Models of one table declare the same converter for the key. A stored value the
+converter cannot read counts as one without a text.
+
 The fold is there because databases compare strings more loosely than byte for byte. MySQL and SQL Server ignore case
 under their default collations; SQL Server, MySQL's `PAD SPACE` collations and Postgres `CHAR(n)` columns ignore
 trailing spaces; a Postgres `citext` column ignores case and a `uuid` column takes any spelling of a uuid. With the fold
@@ -143,7 +151,8 @@ after a write that spells the value differently:
 - text that is equal only after Unicode normalization or width folding (`é` written as `e` plus a combining accent, the
   fullwidth `Ａ`);
 - a `citext` column on a database whose locale lower-cases differently from `toLowerCase()`;
-- a binary key (`BINARY(16)`, `bytea`): it has no text, so its reads are never `row` reads and its writes are blind;
+- a binary key (`BINARY(16)`, `bytea`) without a converter: it has no text, so its reads are never `row` reads and its
+  writes are blind;
 - a string the database converts to the column's type: MySQL compares `'abc'` with a numeric column as `0` and `'5abc'`
   as `5`; MySQL compares `'2024-01-01'` with a `DATETIME` holding `'2024-01-01 00:00:00'` as equal, and the row's value
   names another tag when a driver returns dates as text;
@@ -171,7 +180,7 @@ adds the author's own tags.
 |---|---|
 | reads a table no model declares cacheable, also only joined | `CacheUntrackedTable` |
 | holds a raw fragment, a sub-select, a CTE or a relation callback, and names no `tags` | `CacheOpaqueStatement`; with `cache.orm.onOpaque: 'skip'` it runs uncached and `cache.skip` is counted |
-| is scoped to the principal (`query.Context.principalScopes` is set: authz's `.accessible()`, `.withAccess()`, `.withFields()`, `.within()`, any other package that adds its name there, or a sub-query that is scoped) | `CacheOpaqueStatement` naming the sources, also with `tags`, until `v4-cz-03-accessible-cacheable` |
+| is scoped to the principal (`query.Context.principalScopes` is set: authz's `.accessible()`, `.withAccess()`, `.withFields()`, `.within()`, any other package that adds its name there, or a sub-query that is scoped) | `CacheOpaqueStatement` naming the sources, also with `tags`: a statement filtered for the current user cannot be cached |
 | is written in the populate callback of a belongsTo or many-to-many relation, or in a join callback | `InvalidOperation` when the statement is built: that query is merged into another statement and never runs on its own. Call `.cache()` on the statement it is merged into |
 
 Each message names the line that called `.cache()`. A populate select that only inherited `.cache()` never throws: it
@@ -190,7 +199,8 @@ read the database never sees and may be newer or older than the transaction's sn
 what may come from the cache.
 
 A statement that may not be cached throws inside a transaction as it does outside. The ORM skips the cache there by
-itself; the count and the refusals come from a query middleware that `.cache()` attaches to its statement, so:
+itself; the count and the refusals come from a query middleware that looks at every statement with `.cache()`. They also
+hold for a statement issued while the transaction commits.
 
 - a populate select that only inherited `.cache()` and a lookup by key of a model with a `ttl` are not counted;
 - a principal scope that a statement takes over from a scoped sub-query is set after the query middlewares ran, so
@@ -227,5 +237,5 @@ cached; `cache.error` is counted with `layer: 'orm'`. A configuration error of t
 example a `cache` option naming a cache that `cache.caches` does not configure) and the refusals above are thrown.
 
 The ORM finds this package's result cache in its container once, at boot. A class registered as `QueryResultCache`
-after the Orm booted hides it, and then every select runs uncached: `.cache()` counts `cache.error` with `op: 'port'`,
-and one warning names the class. Register one result cache, before the boot.
+after the Orm booted hides it, and then every select runs uncached: each statement with `.cache()` counts, when it
+runs, `cache.error` with `op: 'port'`, and one warning names the class. Register one result cache, before the boot.

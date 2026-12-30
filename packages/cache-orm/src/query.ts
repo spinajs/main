@@ -2,8 +2,6 @@ import { parseDuration } from '@spinajs/util';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { QueryBuilder } from '@spinajs/orm';
 import { unique } from '@spinajs/util';
-import { portCheck } from './port.js';
-import { cacheTransactionRule } from './transaction-rule.js';
 
 export interface CacheQueryOptions {
   /** Milliseconds or a duration such as '5m'; capped by cache.maxTtl. */
@@ -101,8 +99,6 @@ function checked(options: unknown): CacheQueryOptions {
 /** @internal */
 export function cacheMethod(this: QueryBuilder, options: CacheQueryOptions): QueryBuilder {
   this.Context.cache = { ...checked(options), site: callSite() };
-  portCheck.check(this.Container);
-  this.attachMiddleware(cacheTransactionRule);
   return this;
 }
 

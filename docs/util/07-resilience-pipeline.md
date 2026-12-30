@@ -104,11 +104,12 @@ Strategies are configured by the options object of each `add*` call. Every durat
 
 ### Circuit breaker
 
-`addCircuitBreaker(options?)` stops calling a failing dependency. States: `Closed` → `Open` when the failure ratio trips → `HalfOpen` after `BreakDuration` → `Closed` when the trial call succeeds, or `Open` again. `Isolated` is set by manual control.
+`addCircuitBreaker(options?)` stops calling a failing dependency. States: `Closed` → `Open` when the failure ratio trips, or after `ConsecutiveFailures` → `HalfOpen` after `BreakDuration` → `Closed` when the trial call succeeds, or `Open` again. `Isolated` is set by manual control.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `ShouldHandle` | `ShouldHandle<T>` | any error | | Outcomes that count as failures |
+| `ConsecutiveFailures` | `number` | none | `>= 1` | Opens after this many failures in a row. The breaker then keeps no samples and does not use the next three keys |
 | `FailureRatio` | `number` | `0.1` | `0` to `1` | Opens when failures / samples `>=` this |
 | `MinimumThroughput` | `number` | `100` | `>= 1` | Samples needed in the window before the ratio is checked |
 | `SamplingDuration` | `TimeSpanLike` | 30 s | | Rolling window of samples |
@@ -117,6 +118,20 @@ Strategies are configured by the options object of each `add*` call. Every durat
 | `OnOpened` | `({ Outcome?, BreakDuration }) => void` (or a promise) | none | | Awaited on each transition to `Open` |
 | `OnClosed` | `() => void` (or a promise) | none | | Awaited when a non-closed circuit closes |
 | `OnHalfOpened` | `() => void` (or a promise) | none | | Awaited when the first call after `BreakDuration` arrives |
+
+To guard calls that return different types, or a call made outside a pipeline, use the class `CircuitBreaker` with the same options:
+
+```ts
+const breaker = new CircuitBreaker({ ConsecutiveFailures: 5, BreakDuration: TimeSpan.fromSeconds(10) });
+
+const user = await breaker.execute(() => store.get(key)); // BrokenCircuitException while the circuit is open
+await breaker.execute(() => store.delete(key));           // counted by the same breaker
+```
+
+| Member | Does |
+| --- | --- |
+| `execute(call)` | Runs `call` and counts its outcome, or throws `BrokenCircuitException` / `IsolatedCircuitException` without calling it |
+| `state` | `Closed`, `Open`, `HalfOpen` or `Isolated`. `Open` turns into `HalfOpen` on the first call after the break, not on a timer |
 
 ### Hedging
 
@@ -226,7 +241,7 @@ getInvoice('2026-0042').then((r) => console.log(r.status), console.error);
 - Hedging returns the last handled **result** when every attempt was handled and the last one did not throw. In practice `HedgingException` is not reached.
 - An error the hedging `ShouldHandle` does not match rejects the call at once and aborts the other attempts.
 - An error thrown by a circuit breaker's `ShouldHandle` rejects the call, and the breaker does not count it. When it was the trial call, the next call is the trial.
-- The circuit breaker records samples only while `Closed`. A call that finishes after the state changed (another call opened the circuit, or `ManualControl` isolated or reset it) does not change the state. `OnHalfOpened` fires on the first call after `BreakDuration`, not on a timer. While the trial call runs, other calls get `BrokenCircuitException`.
+- The circuit breaker counts outcomes only while `Closed`. A call that finishes after the state changed (another call opened the circuit, or `ManualControl` isolated or reset it) does not change the state. `OnHalfOpened` fires on the first call after `BreakDuration`, not on a timer. While the trial call runs, other calls get `BrokenCircuitException`, for one `BreakDuration` at most: then the next call is a trial too, so one that never settles does not block the circuit.
 - Hooks are awaited inline: a slow `OnRetry` or `OnOpened` delays the call that triggered it.
 - An error thrown by `FallbackAction` or a hook propagates to the caller, except from `OnClosed` when `ManualControl.reset()` triggers it, which runs outside a call: catch every error inside it. An error of `OnTimeout` replaces the `TimeoutRejectedException`, unless the callback observes `ctx.Signal` and rejects first.
 

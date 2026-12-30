@@ -1,4 +1,4 @@
-import { normalizePkTuple, pkColumns } from '@spinajs/orm';
+import { RawQuery, hydratedValue, normalizePkTuple, pkColumns } from '@spinajs/orm';
 import type { IModelDescriptor } from '@spinajs/orm';
 
 // Every spelling Postgres accepts for a uuid: braces, upper case, a hyphen after any group of four digits or none.
@@ -36,6 +36,15 @@ export function tagValue(value: unknown): string | undefined {
 
   const hex = folded.replace(/[{}-]/g, '');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * A value in its database form (an insert payload, a reported key, a captured row) as a reader of the model names it.
+ * `undefined` when the column's converter cannot read it, so it never counts as a known NULL.
+ */
+export function modelValue(descriptor: IModelDescriptor, column: string, stored: unknown): unknown {
+  if (stored === null || stored === undefined || stored instanceof RawQuery) return stored;
+  return hydratedValue(descriptor, column, { [column]: stored }) ?? undefined;
 }
 
 /** The tag text of a primary key value (a scalar, or a tuple or object for a composite key); `undefined` when a part has none. */

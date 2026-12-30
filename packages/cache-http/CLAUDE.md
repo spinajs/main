@@ -20,6 +20,8 @@ From `packages/cache-http`, one file or one test:
 
 - **What a reply can depend on is in the key, or the route is refused.** `KEYED_ARGUMENTS` lists the argument types a
   `'tenant'` or `'shared'` route may take; an unknown type is refused. Never turn it into a list of forbidden types.
+- **A request with a body gets no key.** `keyOf()` checks the request, not the arguments of the route: do not add a list of
+  body arguments.
 - **`key-vectors.test.ts` pins the digests.** A changed digest makes every stored reply a miss.
 - **Every cache call runs inside `Storage.run(storage, …)`**, through `inStore()`. `onAround` runs outside the request's
   `AsyncLocalStorage`; without it a `CacheScope` sees no tenant, and tenants can share entries.
@@ -40,11 +42,5 @@ From `packages/cache-http`, one file or one test:
 - **A new request input in the key**: the key lists in `docs/cache-http/README.md` and recipes 01 and 04.
 - **A new security field of `Principal`**: `responsePrincipal()` here and `idempotencyPrincipal()` in
   `packages/idempotency/src/principal-scope.ts`.
-- **A new body argument in `@spinajs/http`**: `BODY_ARGUMENTS` in `middleware.ts`, or a per-principal route accepts it.
 - **A renamed `ResponseCache` or its middleware**: `packages/compiler/src/extractors/policies.ts`.
 - **`static PerPrincipalReply`**: `packages/authz-http/src/fields.ts` and `docs/http/14-route-middlewares.md`.
-
-## Old patterns
-
-They break the rules of `using-di`. Do not copy or extend them: the service look-ups
-with `DI.get()` and `DI.resolve()` in `orm/collector.ts`.

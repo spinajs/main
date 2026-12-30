@@ -2,7 +2,7 @@ import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import type { Constructor, IContainer } from '@spinajs/di';
 import { MigrationTransactionMode, Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -10,7 +10,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the query extension and the result cache before the Orm resolves
-import '../../src/index.js';
+import { CacheTagLog, DbMessageTransport, DbTagBus } from '../../src/index.js';
 import './migrations.js';
 import { Customer, Invoice } from './models.js';
 
@@ -35,6 +35,8 @@ export interface CacheAppOptions {
   readonly db?: Record<string, unknown>;
   readonly cache?: Record<string, unknown>;
   readonly register?: (container: IContainer) => unknown;
+  /** 'child': an application in a container with its own singletons, its Orm and its cache among them. */
+  readonly scope?: 'child';
 }
 
 export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestApp> {
@@ -48,6 +50,7 @@ export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestA
       cache: { ttlJitter: 0, ...own, orm: { tagLog: { pollMs: 3_600_000 }, ...(typeof orm === 'object' && orm !== null ? orm : {}) } },
     },
     register: options.register,
+    scope: options.scope,
   });
   // An application boot only checks migrations; this applies them and resolves the Orm, which takes the result cache at the end of its boot.
   try {
@@ -107,4 +110,23 @@ export function driverNamed(name: string): OrmDriver {
   const driver = DI.get(Orm)?.Connections.get(name);
   if (driver === undefined) throw new Error(`connection ${name} is not open`);
   return driver;
+}
+
+function processWith(type: Constructor<object>): IContainer {
+  const container = DI.child();
+  container.register(CacheTagLog).asSelf();
+  container.register(type).asSelf();
+  return container;
+}
+
+/** The bus of another process on the same databases: its own origin, cursors and knowledge of the log. */
+export const otherProcess = (): DbTagBus => processWith(DbTagBus).resolve(DbTagBus);
+
+/** The transport of another process on the same databases, with cursors of its own. */
+export const otherTransport = (): Promise<DbMessageTransport> => processWith(DbMessageTransport).resolve(DbMessageTransport);
+
+/** A second connection to the database of `main`, as tenancy-orm adds one per tenant: it opens on its first statement. */
+export function addRuntimeConnection(name: string): OrmDriver {
+  DI.get(Orm)?.addConnection(name, { ...driverNamed('main').Options, Migration: undefined });
+  return driverNamed(name);
 }

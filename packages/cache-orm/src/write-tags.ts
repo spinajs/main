@@ -1,23 +1,12 @@
 import { anyTag, partTag, rowTag } from '@spinajs/cache';
-import { DeleteQueryBuilder, InStatement, InsertQueryBuilder, QueryBuilder, QueryContext, SelectQueryBuilder, ServerResponseMapper, SqlOperator, TruncateTableQueryBuilder, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
+import { DeleteQueryBuilder, InStatement, InsertQueryBuilder, QueryBuilder, QueryContext, ServerResponseMapper, SqlOperator, TruncateTableQueryBuilder, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
 import type { IQueryStatement, WriteHint } from '@spinajs/orm';
 import { unique } from '@spinajs/util';
-import { rowTagKey, tagValue } from './tag-value.js';
-import { CacheableModels } from './cacheable-models.js';
+import { modelValue, rowTagKey, tagValue } from './tag-value.js';
 import type { CacheableEntry } from './cacheable-models.js';
 import { blindTags } from './tags.js';
 
 const isText = (value: string | undefined): value is string => value !== undefined;
-
-/**
- * The cacheable table a statement writes, when it is a write the ORM can describe.
- * @internal
- */
-export function writtenEntry(query: unknown): CacheableEntry | undefined {
-  if (!(query instanceof QueryBuilder) || query instanceof SelectQueryBuilder) return undefined;
-  const table: unknown = query.Table;
-  return typeof table === 'string' && table !== '' ? query.Container.resolve(CacheableModels).ofTable(table) : undefined;
-}
 
 /** @internal */
 export function rowsAffected(result: unknown): number | undefined {
@@ -81,11 +70,12 @@ function keyValues(term: IQueryStatement, key: string): readonly unknown[] | und
 }
 
 /** Rows named by a WHERE on the key; precise only without partitions, since a key does not tell a row's old partition. */
-function keyTags(entry: CacheableEntry, statements: readonly IQueryStatement[]): string[] | undefined {
+function keyTags(entry: CacheableEntry, query: UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>): string[] | undefined {
   if (entry.partitionBy.length > 0 || entry.primaryKey.length !== 1) return undefined;
   const key = entry.primaryKey[0];
-  for (const term of andTerms(statements)) {
-    const texts = keyValues(term, key)?.map(tagValue);
+  for (const term of andTerms(query.Statements)) {
+    // Without a model the statement binds its values as they are, in the database form.
+    const texts = keyValues(term, key)?.map((value) => tagValue(query.Model === undefined ? modelValue(entry.descriptor, key, value) : value));
     if (texts !== undefined && texts.length > 0 && texts.every(isText)) return [...unique(texts).map((text) => rowTag(entry.table, text)), anyTag(entry.table)];
   }
   return undefined;
@@ -106,7 +96,7 @@ function insertKeyTexts(entry: CacheableEntry, query: InsertQueryBuilder, result
   let ids: unknown[] = [];
   if (given.length === rows) ids = given;
   else if (given.length === 0) ids = reportedKeys(query, result, column);
-  const texts = ids.map(tagValue);
+  const texts = ids.map((id) => tagValue(modelValue(entry.descriptor, column, id)));
   return texts.length === rows && texts.every(isText) ? texts : undefined;
 }
 
@@ -120,16 +110,14 @@ function insertTags(entry: CacheableEntry, query: InsertQueryBuilder, result: un
     const values = query.getColumnValues(column);
     if (values.length === 0) return blindTags(entry);
     for (const value of values) {
-      if (!pushPart(tags, entry, column, value)) return blindTags(entry);
+      if (!pushPart(tags, entry, column, modelValue(entry.descriptor, column, value))) return blindTags(entry);
     }
   }
   return unique([...tags, anyTag(entry.table)]);
 }
 
-/** The tags an executed write bumps; undefined when it changed nothing tracked. */
-export function writeTags(query: unknown, result: unknown): string[] | undefined {
-  const entry = writtenEntry(query);
-  if (entry === undefined || !(query instanceof QueryBuilder)) return undefined;
+/** The tags an executed write to the table of `entry` bumps; undefined when it changed nothing. */
+export function writeTags(entry: CacheableEntry, query: QueryBuilder, result: unknown): string[] | undefined {
   if (query instanceof TruncateTableQueryBuilder || query.QueryContext === QueryContext.Schema) return blindTags(entry);
   if (query instanceof InsertQueryBuilder) return insertTags(entry, query, result);
   if (rowsAffected(result) === 0) return undefined;
@@ -137,12 +125,11 @@ export function writeTags(query: unknown, result: unknown): string[] | undefined
 }
 
 /** The tags of a write whose rows its hints or its WHERE on the key name; undefined when only a read would tell. */
-export function knownRowTags(entry: CacheableEntry, query: unknown): string[] | undefined {
-  if (!(query instanceof QueryBuilder)) return undefined;
+export function knownRowTags(entry: CacheableEntry, query: QueryBuilder): string[] | undefined {
   const hints = query.Context.writeHints;
   if (hints !== undefined) return hintTags(entry, hints);
   // An update that writes the key moves a row to a key its WHERE does not name.
   if (query instanceof UpdateQueryBuilder && entry.primaryKey.some((column) => Object.hasOwn(query.Value, column))) return undefined;
-  if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) return keyTags(entry, query.Statements);
+  if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) return keyTags(entry, query);
   return undefined;
 }
