@@ -1,6 +1,6 @@
 # Main process IPC bridge
 
-Importing `@spinajs/electron` in the main process registers three `ipcMain` channels. Each one takes a service name (or an ORM connection name) and a method name, looks the target up in the root DI container and calls the method with the renderer's arguments. Use it to reach any main-process service from a renderer without writing IPC handlers by hand.
+Importing `@spinajs/electron` in the main process registers four `ipcMain` channels. Each one takes a service name (or an ORM connection name) and a method name, looks the target up in the root DI container and calls the method with the renderer's arguments. Use it to reach any main-process service from a renderer without writing IPC handlers by hand.
 
 ## How it works
 
@@ -76,7 +76,7 @@ The bridge reads no configuration keys. Its behaviour depends on keys of other p
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.audit.runAs` | `boolean` | see [`@spinajs/authz`](../authz/04-host-boot-and-configuration.md#configuration) | | When on, every `call` and `callOnOrmConnection` (except calls to `Log`) writes one `runAs` audit entry with reason `electron-ipc`. |
+| `authz.audit.runAs` | `boolean` | see [`@spinajs/authz`](../authz/04-host-boot-and-configuration.md#configuration) | | When on, every `call`, `callOnOrmConnection` and `callOnOrmSchema` (except calls to `Log`) writes one `runAs` audit entry with reason `electron-ipc`. |
 
 ## Services and extension points
 
@@ -158,12 +158,12 @@ Giving the renderer proxy the same class name as the main service keeps the call
 ## Important behaviour
 
 - **No access control.** Any renderer with the bridge can call any method of any service in the main root container, and any method of any ORM connection, including `executeOnDb()` with raw SQL. Load only trusted content in such windows, or expose a restricted bridge from your preload.
-- **Calls run as `SYSTEM`.** `call` and `callOnOrmConnection` run inside `authz().runAs(SYSTEM, 'electron-ipc', ...)`, so authz checks and scoped queries in them pass. An app that never booted authz gets `AuthzConfigError` from `authz()`, and the call then runs without `runAs`.
+- **Calls run as `SYSTEM`.** `call`, `callOnOrmConnection` and `callOnOrmSchema` run inside `authz().runAs(SYSTEM, 'electron-ipc', ...)`, so authz checks and scoped queries in them pass. An app that never booted authz gets `AuthzConfigError` from `authz()`, and the call then runs without `runAs`.
 - **`Log` calls skip `runAs`.** Renderer log lines would otherwise write one audit entry each.
 - **`callSync` runs unattended.** Authz checks and scoped ORM queries inside it are denied.
 - **`callSync` never creates services.** It uses `DI.get()`. A service nobody resolved yet gives `no service named: <service> exists in DI container`.
 - **`callSync` needs a cloneable return value.** A method that returns a promise cannot answer a sync call. <!-- TODO(docs-hook): verify what the renderer receives when event.returnValue is set to a Promise -->
-- **Error shapes differ per channel.** Every failure on `call` and `callOnOrmConnection` rejects. On `callSync` main answers with an `Error` value, which the preload throws.
+- **Error shapes differ per channel.** Every failure on `call`, `callOnOrmConnection` and `callOnOrmSchema` rejects. On `callSync` main answers with an `Error` value, which the preload throws.
 - **Root container only.** Services are resolved with `DI.resolve()` / `DI.get()` on the root container, never a child container.
 - **Import order.** The bridge resolves the `ipc` logger at import. Import `@spinajs/log` before `@spinajs/electron`, so `Log` has its factory registered.
 - **Main process only.** The main entry imports `ipcMain` and `app`. Importing it anywhere else fails.

@@ -197,7 +197,7 @@ describe('.cache(): reads', function () {
   it('refuses a statement it cannot describe, naming the call site, and caches it under the tags the author names', async () => {
     const raw = () => Invoice.where(RawQuery.create('Total >= ?', [0]));
 
-    await expect(raw().cache({ ttl: '1m' })).to.be.rejectedWith(CacheOpaqueStatement, /reads\.test\.ts[\s\S]*cannot be described/);
+    await expect(raw().cache({ ttl: '1m' })).to.be.rejectedWith(CacheOpaqueStatement, /^\.cache\(\) at [^\n]*reads\.test\.ts:\d+:\d+\)?: [\s\S]*cannot be described/);
     await raw().cache({ ttl: '1m', tags: ['invoice:raw'] });
     await raw().cache({ ttl: '1m', tags: ['invoice:raw'] });
 
@@ -209,7 +209,7 @@ describe('.cache(): reads', function () {
 
     expect(() => Invoice.query().cache({ ttl: 0 })).to.throw(InvalidArgument, '.cache(): ttl must be above 0, got 0');
     expect(() => Invoice.query().cache({ ttl: '1m', ...extra })).to.throw(InvalidArgument, ".cache(): unknown option 'size'");
-    expect(() => Invoice.query().cache({ ttl: '1m', tags: [''] })).to.throw(InvalidArgument, '.cache(): tags must be a list of non-empty strings');
+    expect(() => Invoice.query().cache({ ttl: '1m', tags: [''] })).to.throw(InvalidArgument, '.cache(): tags must be a list of non-empty strings, got [""]');
     const swr: object = { swr: true };
     const consistency: object = { consistency: 'eventually' };
     const query = Invoice.query();
@@ -218,7 +218,7 @@ describe('.cache(): reads', function () {
       InvalidArgument,
       ".cache(): swr must be milliseconds or a duration such as '5m', got true",
     );
-    expect(() => Invoice.query().cache({ ttl: '1m', cache: '' })).to.throw(InvalidArgument, '.cache(): cache must be a cache name');
+    expect(() => Invoice.query().cache({ ttl: '1m', cache: '' })).to.throw(InvalidArgument, '.cache(): cache must be a cache name, got ""');
     expect(() => Invoice.query().cache({ ttl: '1m', ...consistency })).to.throw(InvalidArgument, ".cache(): consistency must be 'eventual' or 'strict'");
     expect(() => {
       Reflect.apply(query.cache.bind(query), undefined, ['1m']);

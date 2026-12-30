@@ -67,7 +67,7 @@ interface IQueueCredentialsProvider {
 
 ### Credential provider: custom implementation
 
-A token provider for a broker that accepts short-lived tokens as the passcode. As a singleton it keeps the token between reconnects and fetches a new one shortly before it expires. When the token service is down it falls back to the last token, because a provider that throws stops the reconnect loop (see Important behaviour).
+A token provider for a broker that accepts short-lived tokens as the passcode. As a singleton it keeps the token between reconnects and fetches a new one shortly before it expires. When the token service is down it falls back to the last token, because a provider that throws makes the reconnect use the previous, possibly expired, credentials (see Important behaviour).
 
 ```ts sample
 import { Injectable, Singleton } from '@spinajs/di';
@@ -144,7 +144,7 @@ export const config = {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: let a failed lookup escape. One failed fetch during a reconnect is an unhandled rejection and ends reconnecting.
+// Don't: let a failed lookup escape. One failed fetch at boot rejects resolve() and stops the app.
 public async getCredentials(options: IQueueConnectionOptions) {
   const { token } = await (await fetch(TOKEN_URL)).json();
   return { login: options.login, passcode: token };

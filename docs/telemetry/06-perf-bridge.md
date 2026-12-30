@@ -5,12 +5,12 @@ Every measurement the `@spinajs/log` `Perf` facade emits reaches two sinks this 
 ## How it works
 
 1. `PromMetricSink` and `InMemoryPerfSink` register with `@Singleton()` and `@Injectable(PerfSink)` when the package is imported.
-2. `TelemetryBootstrapper` resolves `DI.resolve(Array.ofType(PerfSink))`, publishes each sink under its own class name, and calls `Perf.refreshSinks()`.
+2. `TelemetryBootstrapper` resolves `DI.resolve(Array.ofType(PerfSink))`, caches each sink under its own class name, and calls `Perf.refreshSinks()`.
 3. On each measurement, `Perf` calls `collect(metric)` on every sink, each call guarded:
    - `PromMetricSink.collect()` observes a `span` in `perf_span_duration_ms{name}`, and adds `metric.value ?? 1` to `perf_events_total{name}` for a `counter` or `value`;
    - `InMemoryPerfSink.collect()` adds the span to its row (`count`, `totalMs`, `maxMs`) or the event to its row (`count`, `total`).
 4. At the end of a request scope, `Perf` calls `onScopeEnd(rollup)`. `PromMetricSink` observes each name's `totalMs` above `0` in `perf_scope_total_ms{name}`. `InMemoryPerfSink` has no `onScopeEnd`.
-5. `GET /telemetry/perf` returns `InMemoryPerfSink.toJSON()`: `{ truncated, spans, events }`. Spans are sorted by `totalMs`, events by `total`, both descending.
+5. `GET /telemetry/perf` returns `InMemoryPerfSink.toJSON()`, an `IPerfSnapshot`: `{ truncated, spans, events }`. Spans are sorted by `totalMs`, events by `total`, both descending.
 
 ```mermaid
 sequenceDiagram

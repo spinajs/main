@@ -8,7 +8,7 @@ with the value fetched from AWS.
 
 ## Usage
 
-Import the package once, before the configuration resolves. The import registers both protocols:
+Import the package once in a config file, so that the `spinajs` commands see it too. The import registers both protocols:
 
 ```ts
 import '@spinajs/configuration-aws-secretmanager-protocol';

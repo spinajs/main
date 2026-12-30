@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { ConnectionRouter } from '@spinajs/orm';
+import { ConnectionRouter, OrmConnectionMissing } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
@@ -78,6 +78,15 @@ function invalidatingUnseen(transport: string): void {
     await expect(invalidator().row(Note, 1)).to.be.rejectedWith(InvalidArgument, 'Note is not declared cacheable');
   });
 }
+
+it('refuses to invalidate a model whose connection is not configured', async () => {
+  const app = await bootCacheApp({ db: { DefaultConnection: 'other', Connections: [sqlite('other')] } });
+  try {
+    await expect(invalidator().model(Customer)).to.be.rejectedWith(OrmConnectionMissing, 'Customer: no ORM connection answers to "main"');
+  } finally {
+    await app.dispose();
+  }
+}).timeout(30_000);
 
 class CustomerElsewhere extends ConnectionRouter {
   public route(model: Class<ModelBase> | undefined, base: string): string {
