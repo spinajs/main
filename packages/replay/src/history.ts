@@ -1,3 +1,5 @@
+import { holdsLossyNumber } from '@spinajs/util';
+
 import type { ReplayChange, RowImage } from './change.js';
 
 export type KeyState<I = RowImage> =
@@ -83,8 +85,6 @@ function beforeImage<I>(c: ReplayChange<I>, earlier: ReplayChange<I> | undefined
 }
 
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-// A string, or a number outside strings in group 1.
-const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
 
 /**
  * Equality of two JSON images. Instants (Dates, ISO strings) are equal when they differ by less than `precisionMs`, the
@@ -142,37 +142,9 @@ function jsonText(text: string): object | undefined {
   if (!/^\s*[[{]/.test(text)) return undefined;
   try {
     const value: unknown = JSON.parse(text);
-    // After the parse, as orm-history scans: on text with unclosed quotes the scan is quadratic.
+    // As orm-history: parsing merges numbers a double cannot tell apart, so such text stays compared as text.
     return typeof value === 'object' && value !== null && !holdsLossyNumber(text) ? value : undefined;
   } catch {
     return undefined;
   }
-}
-
-// orm-history's rule (`sameJsonText`): parsing merges numbers a double cannot tell apart (beyond 2^53, 1e400 and null),
-// so such text stays compared as text. A false positive only keeps the text comparison.
-function holdsLossyNumber(text: string): boolean {
-  for (const [, token] of text.matchAll(JSON_TOKEN)) {
-    if (token === undefined) continue;
-    const n = Number(token);
-    const digits = significantDigits(token);
-    if (!Number.isFinite(n) || digits > 15 || (digits > 0 && Math.abs(n) < 2 ** -1022)) return true;
-  }
-  return false;
-}
-
-const isNonZeroDigit = (code: number): boolean => code >= 49 && code <= 57;
-
-// Index scans, not a regular expression: trimming zeros with `/0+$/` is quadratic on a long run of inner zeros.
-function significantDigits(token: string): number {
-  let end = token.indexOf('e');
-  if (end === -1) end = token.indexOf('E');
-  if (end === -1) end = token.length;
-  let first = 0;
-  while (first < end && !isNonZeroDigit(token.charCodeAt(first))) first++;
-  if (first === end) return 0;
-  let last = end - 1;
-  while (!isNonZeroDigit(token.charCodeAt(last))) last--;
-  const dot = token.indexOf('.');
-  return last - first + 1 - (dot > first && dot < last ? 1 : 0);
 }

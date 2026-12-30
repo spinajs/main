@@ -1,6 +1,6 @@
 import { canonicalJson } from '@spinajs/audit';
 import type { CapturedRow, RowChange } from '@spinajs/orm';
-import { isObjectLike, isStrictPlainObject } from '@spinajs/util';
+import { holdsLossyNumber, isObjectLike, isStrictPlainObject } from '@spinajs/util';
 
 import type { HistorySpec } from './registry.js';
 import type { HistoryOp } from './types.js';
@@ -48,30 +48,8 @@ export function parsedJson(text: string): unknown {
   }
 }
 
-// A string, or a number outside strings in group 1.
-const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
-const MIN_NORMAL_DOUBLE = 2 ** -1022;
-
-// Fifteen significant digits always survive a double in its normal range. A false positive only keeps the text comparison.
-function lossyNumber(token: string): boolean {
-  const n = Number(token);
-  const digits = token
-    .replace(/[eE].*$/, '')
-    .replace(/[-.]/g, '')
-    .replace(/^0+|0+$/g, '');
-  return !Number.isFinite(n) || digits.length > 15 || (digits !== '' && Math.abs(n) < MIN_NORMAL_DOUBLE);
-}
-
-function holdsLossyNumber(text: string): boolean {
-  for (const [, number] of text.matchAll(JSON_TOKEN)) {
-    if (number !== undefined && lossyNumber(number)) return true;
-  }
-  return false;
-}
-
 // sqlite and MSSQL hand a JSON column over as its text, where PostgreSQL and MySQL parse it. Parsing merges numbers a
-// double cannot tell apart (beyond 2^53, 1e400 and null), so such text keeps the text comparison. The scan runs only on
-// text that parsed: on a string with no closing quote it rescans to the end from every later quote.
+// double cannot tell apart (beyond 2^53, 1e400 and null), so such text keeps the text comparison.
 function sameJsonText(a: string, b: string): boolean {
   const x = parsedJson(a);
   const y = parsedJson(b);

@@ -180,6 +180,12 @@ describe('sameImage', () => {
     expect(sameImage(`[${long}]`, `[ ${long}]`)).to.equal(false);
   });
 
+  it('compares the text of a JSON object by value whatever the length of its strings', function () {
+    this.timeout(30_000);
+    const text = 'x'.repeat(16_000_000);
+    expect(sameImage(`{"a":"${text}","b":1}`, `{"b":1,"a":"${text}"}`)).to.equal(true);
+  });
+
   it('never takes values nested beyond the depth it compares for the same, and does not overflow the stack on them', () => {
     const text = (depth: number): string => '['.repeat(depth) + ']'.repeat(depth);
     expect(sameImage(text(100), ` ${text(100)}`)).to.equal(true);

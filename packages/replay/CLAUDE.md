@@ -38,7 +38,8 @@ No test needs a service. `MemoryChangeReader` (`src/testing.ts`, public) writes 
   verdicts differ; the table in `docs/replay/03-replay-service.md` lists them.
 - `ChangeReader`, `StateView`, `ReplayHistory`: `packages/replay-orm`, `packages/authz-replay`, and the samples in
   `docs/replay/02-history-scan.md` and `04-replayable-domain.md`.
-- `sameImage`: the rule for numbers a double merges is the one of `sameJsonText` in `packages/orm-history`. Change both.
+- `sameImage`: two JSON texts that `sameJsonText` in `packages/orm-history` takes for the same must be the same here,
+  because history records no change between them.
 - An export of the index: the list in `test/exports.test.ts`.
 
 ## Old patterns

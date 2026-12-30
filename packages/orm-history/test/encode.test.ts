@@ -116,6 +116,20 @@ describe('history encoding', () => {
     expect(historyEntryOf(spec({ json: new Set(['body']) }), { id: '1', before: { id: 1, body: whole }, after: { id: 1, body: cut } })?.data.changed).to.deep.eq(['body']);
   });
 
+  it('reads the text of a JSON column by value whatever the length of its strings', function () {
+    this.timeout(30_000);
+    const s = spec({ json: new Set(['body']) });
+    const text = 'x'.repeat(16_000_000);
+    expect(historyEntryOf(s, { id: '1', before: { id: 1, body: `{"a":"${text}","b":1}` }, after: { id: 1, body: `{"b":1,"a":"${text}"}` } })).to.eq(undefined);
+  });
+
+  it('judges a long number in a JSON column in linear time', function () {
+    this.timeout(5_000);
+    const s = spec({ json: new Set(['body']) });
+    const long = `1.${'0'.repeat(200_000)}1`;
+    expect(historyEntryOf(s, { id: '1', before: { id: 1, body: `[${long}]` }, after: { id: 1, body: `[ ${long}]` } })?.data.changed).to.deep.eq(['body']);
+  });
+
   it('counts -0 against 0 and a duplicate key as no change in a JSON column', () => {
     const s = spec({ json: new Set(['body']) });
     expect(historyEntryOf(s, { id: '1', before: { id: 1, body: '{"a":-0}' }, after: { id: 1, body: '{"a":0}' } })).to.eq(undefined);
