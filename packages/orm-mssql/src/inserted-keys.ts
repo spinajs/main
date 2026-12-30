@@ -30,7 +30,7 @@ export function outputKeys(insert: InsertQueryBuilder): OutputKeys | undefined {
 
 const INTEGER_TEXT = /^-?\d+$/;
 
-/** An output key value as the model holds it; undefined when it cannot be exact. */
+/** An output key value before its column's converter; undefined when the model cannot hold it exactly. */
 export function keyValue(raw: unknown, column: IColumnDescriptor, descriptor: IModelDescriptor, row: unknown): unknown {
   if (raw === null || raw === undefined) return undefined;
   // decimal and numeric arrive as doubles, rounded past 2^53
@@ -38,7 +38,8 @@ export function keyValue(raw: unknown, column: IColumnDescriptor, descriptor: IM
 
   if (column.Converter) {
     try {
-      return column.Converter.fromDB(raw, row, descriptor.Converters.get(column.Name)?.Options) ?? undefined;
+      const held: unknown = column.Converter.fromDB(raw, row, descriptor.Converters.get(column.Name)?.Options);
+      return held === null || held === undefined ? undefined : raw;
     } catch {
       // @Int64('number') refuses a value past 2^53
       return undefined;

@@ -698,7 +698,7 @@ export default {
 
 ### Keys of inserted rows without RETURNING
 
-The core takes no key from `LastInsertId`: what the counter of your engine means after an `INSERT IGNORE`, an upsert, a trigger or a multi-row statement is the dialect's to decide. Override `insertedKeys()` and report a key only where the response proves it; return `undefined` otherwise, never a partial list. This mapper keys one inserted row of a single-column identity key:
+The core takes no key from `LastInsertId`: what the counter of your engine means after an `INSERT IGNORE`, an upsert, a trigger or a multi-row statement is the dialect's to decide. Override `insertedKeys()` and report a key only where the response proves it; return `undefined` otherwise, never a partial list. Report each value as the database returned it: the ORM runs the converter of the key column (`fromDB`) itself, and a value converted already would be converted twice. This mapper keys one inserted row of a single-column identity key:
 
 ```ts sample
 import { DbServerResponse, InsertQueryBuilder, ServerResponseMapper, extractModelDescriptor, pkColumns } from '@spinajs/orm';

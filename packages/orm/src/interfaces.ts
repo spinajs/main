@@ -207,6 +207,9 @@ export class ServerResponseMapper {
    * The primary key of every row this insert wrote, in insert order, as one object per row
    * (primary key column name -> value); undefined when this dialect cannot tell.
    *
+   * Each value is as the database returned it, before the converter of its column: the caller
+   * runs `fromDB` when it needs the value the model holds.
+   *
    * All or nothing: one entry per row of `insert.Values`, never a partial list. By default the
    * keys {@link returnedKeys} gives; a connection package whose dialect reports keys another way
    * overrides it.

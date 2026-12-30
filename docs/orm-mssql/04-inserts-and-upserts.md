@@ -67,9 +67,9 @@ SELECT @spinajs_identity as ID, @spinajs_inserted as INSERTED,
 
 What generates the key does not matter: an `IDENTITY` column, a `NEWID()` / `NEWSEQUENTIALID()` default, a `NEXT VALUE FOR` sequence default, or any other default. For an upsert the key is that of the row the `MERGE` inserted or updated.
 
-A key value is reported as the model holds it after a select:
+A key value is reported as the server returned it. The ORM runs the converter of the key column when it writes the key onto the model:
 
-- a column with a converter gets the value through its `fromDB()`: an `@Int64('string')` key gets a `bigint` past `Number.MAX_SAFE_INTEGER` as its exact text, an `@Int64('bigint')` key as a `bigint`;
+- a column with a converter gets the value unchanged, a `bigint` as its exact text: an `@Int64('string')` key past `Number.MAX_SAFE_INTEGER` stays exact on the model, an `@Int64('bigint')` key becomes a `bigint` there. A value the converter refuses or reads as nothing is not reported;
 - a `bigint` key without a converter, which tedious reads as text, is reported as a number, and only within the safe integer range;
 - a number (`int` and the other integer types, `decimal`, `numeric`) must be a safe integer: tedious reads `decimal` and `numeric` as doubles, rounded past 2^53;
 - `uniqueidentifier` and character keys are strings, as tedious reads them.

@@ -37,7 +37,8 @@ From `packages/orm`, one file or one test, no database:
 - **`hydrate()` takes database rows, `fill()` takes application data.** Only `fill()` drops unknown keys and
   `@Guarded()` columns. A request value never reaches `hydrate()`; a new hydrator extends `ModelHydrator` or
   `ModelInputHydrator` accordingly.
-- **`insertedKeys()` is all or nothing:** one key per row in insert order, or `undefined`. Never a partial list.
+- **`insertedKeys()` is all or nothing:** one key per row in insert order, or `undefined`. Never a partial list. The
+  values are as the database returned them; the caller runs the column's converter.
 - **Savepoints of one transaction take turns** (`src/transactions.ts`), so nested transactions under `Promise.all` are
   safe. A savepoint callback that awaits other work of its own outer transaction hangs.
 - **Two copies of this package can be loaded.** Recognise a where group with `WhereQueryStatement.isGroup()`, not with

@@ -46,7 +46,7 @@ it a case that throws the same error on every target agrees with itself, so a ne
 | `populate.case.ts` | has-many, belongs-to, many-to-many, nested, filtered |
 | `aggregate.case.ts` | `COUNT`, `SUM/MIN/MAX`, fractional `AVG`, `GROUP BY`, `DISTINCT` |
 | `types.case.ts` | datetimes, a date in a far-east zone, booleans, JSON, `LIKE` case and accents, collation order |
-| `write.case.ts` | generated keys, a unit-of-work graph, savepoints |
+| `write.case.ts` | generated keys, also of a column with a converter, a unit-of-work graph, savepoints |
 | `introspection.case.ts` | `schema().tableIndexes()` / `schema().tableForeignKeys()`, where the driver's flags are set |
 | `expressions.case.ts`, `ago.case.ts` | epoch milliseconds, `concat`, row locks, relative time cut-offs |
 | `stream.case.ts` | `stream()`: batches, early exit, batched `populate`, empty result, inside a transaction with a write in the loop |

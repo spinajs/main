@@ -4,9 +4,9 @@ import * as chai from 'chai';
 import '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
-import { Connection, InsertQueryBuilder, Model, ModelBase, Orm, OrmDriver, Primary, QueryContext, RawQuery, ServerResponseMapper, WriteObserver, createQuery } from '@spinajs/orm';
-import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
+import { DI, Injectable } from '@spinajs/di';
+import { Connection, InsertQueryBuilder, Int64, Model, ModelBase, Orm, OrmDriver, Primary, QueryContext, RawQuery, ServerResponseMapper, ValueConverter, WriteObserver, createQuery, extractDecoratorPropertyDescriptor } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, IModelDescriptor, WriteStatement } from '@spinajs/orm';
 
 import { MsSqlOrmDriver, MsSqlServerResponseMapper, toNamedParameters } from '../src/index.js';
 
@@ -24,6 +24,7 @@ const TABLES = new Map<string, ColumnRow[]>([
   ['ik_guid', [column('Id', 'uniqueidentifier', 0, '(newid())'), column('Seq', 'int', 1, null, 'YES'), column('Name', 'nvarchar', 0)]],
   ['ik_big', [column('Id', 'bigint', 1), column('Name', 'nvarchar', 0)]],
   ['ik_pair', [column('Tenant', 'int', 0, '((7))'), column('Id', 'int', 1), column('Name', 'nvarchar', 0)]],
+  ['ik_ticket', [column('Id', 'int', 1), column('Name', 'nvarchar', 0)]],
   ['ik_node', [column('Id', 'hierarchyid', 0), column('Name', 'nvarchar', 0)]],
 ]);
 
@@ -73,7 +74,43 @@ class KeysConf extends FrameworkConfiguration {
   }
 }
 
+/** 7 in the database, 't-7' on the model; run twice it gives 't-t-7'. */
+@Injectable()
+class TicketNumberConverter extends ValueConverter {
+  public toDB(value: unknown): unknown {
+    return typeof value === 'string' ? Number(value.slice(2)) : value;
+  }
+
+  public fromDB(value: unknown): unknown {
+    return `t-${String(value)}`;
+  }
+}
+
+const ticketNumber: PropertyDecorator = extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: unknown, property: string) => {
+  model.Converters.set(property, { Class: TicketNumberConverter });
+});
+
 function defineModels() {
+  @Connection(CONNECTION)
+  @Model('ik_ticket')
+  class TicketRow extends ModelBase<TicketRow> {
+    @Primary()
+    @ticketNumber
+    public Id: string;
+
+    public Name: string;
+  }
+
+  @Connection(CONNECTION)
+  @Model('ik_big')
+  class SafeBigRow extends ModelBase<SafeBigRow> {
+    @Primary()
+    @Int64('number')
+    public Id: number;
+
+    public Name: string;
+  }
+
   @Connection(CONNECTION)
   @Model('ik_identity')
   class IdentityRow extends ModelBase<IdentityRow> {
@@ -135,7 +172,7 @@ function defineModels() {
     }
   }
 
-  return { IdentityRow, GuidRow, BigRow, PairRow, NodeRow, Recorder };
+  return { IdentityRow, GuidRow, BigRow, SafeBigRow, PairRow, NodeRow, TicketRow, Recorder };
 }
 
 const insertResult = (RowsAffected: number, LastInsertId: unknown, InsertedKeys?: unknown[]) => ({ RowsAffected, LastInsertId, Returning: [], ...(InsertedKeys ? { InsertedKeys } : {}) });
@@ -158,6 +195,8 @@ describe('mssql inserted keys', function () {
     DI.unregister(models.BigRow);
     DI.unregister(models.PairRow);
     DI.unregister(models.NodeRow);
+    DI.unregister(models.SafeBigRow);
+    DI.unregister(models.TicketRow);
     DI.unregister(KeysConf);
     DI.clearCache();
   });
@@ -209,6 +248,17 @@ describe('mssql inserted keys', function () {
       const insert = insertOf(models.BigRow, [{ Name: 'a' }]);
 
       expect(keysOf(insert, insertResult(1, 0, [{ Id: '42' }]))).to.deep.eq([{ Id: 42 }]);
+      expect(keysOf(insert, insertResult(1, 0, [{ Id: '9007199254740993' }]))).to.eq(undefined);
+    });
+
+    it('reports the key of a column with a converter as the database returned it', () => {
+      expect(keysOf(insertOf(models.TicketRow, [{ Name: 'a' }]), insertResult(1, 7, [{ Id: 7 }]))).to.deep.eq([{ Id: 7 }]);
+    });
+
+    it('reports nothing for a key the converter of its column cannot read', () => {
+      const insert = insertOf(models.SafeBigRow, [{ Name: 'a' }]);
+
+      expect(keysOf(insert, insertResult(1, 0, [{ Id: '42' }]))).to.deep.eq([{ Id: '42' }]);
       expect(keysOf(insert, insertResult(1, 0, [{ Id: '9007199254740993' }]))).to.eq(undefined);
     });
 
@@ -334,6 +384,14 @@ describe('mssql inserted keys', function () {
       await row.insert();
 
       expect(row.Id).to.eq('A1B2');
+    });
+
+    it('ModelBase.insert backfills a key through the converter of its column once', async () => {
+      RESULT = insertResult(1, 7, [{ Id: 7 }]);
+      const row = new models.TicketRow({ Name: 'a' });
+      await row.insert();
+
+      expect(row.Id).to.eq('t-7');
     });
 
     it('the static insert leaves the keys of several rows empty', async () => {
