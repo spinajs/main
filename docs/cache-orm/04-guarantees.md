@@ -45,6 +45,9 @@ them fails the pull request that makes it.
 - An entry written after nothing of `cache.maxTtl` is left is tested on a miss's fill and on `wrap()`, not on the
   refresh of a stale entry: a refresh that correctly stores nothing leaves the test nothing to wait for. All three
   ways end in the cache's one write, which makes the cut.
+- A commit that the database made but whose answer was lost (the connection broke during `COMMIT`) is not injected. The
+  write fails for its caller, `DbTagBus` tells every other process, and the writer keeps its own old entries until their
+  TTL.
 - A shared tier restored to an earlier state (a failover to a lagging replica, an older snapshot) is not injected:
   no store of these suites can be restored. Its bound is `cache.maxTtl` after the write.
 - Raw SQL followed by `invalidateModel` / `invalidateRow` (forgetting the call leaves entries stale until their
