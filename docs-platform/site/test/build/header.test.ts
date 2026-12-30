@@ -78,6 +78,9 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
       .evaluateAll((elements) => elements.map((element) => ({ text: element.textContent.trim(), height: element.getBoundingClientRect().height })));
     expect(sizes.length).toBeGreaterThan(8);
     expect(sizes.filter(({ height }) => height < 44)).toEqual([]);
+    const tops = await page.locator('.page > .sidebar .tools > *').evaluateAll((tools) => tools.map((tool) => tool.getBoundingClientRect().top));
+    expect(tops).toHaveLength(3);
+    expect(new Set(tops).size).toBe(1);
     await page.close();
   });
 
