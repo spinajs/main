@@ -1,4 +1,4 @@
-import { Autoinject, DI, Injectable, Singleton, type Constructor } from '@spinajs/di';
+import { Autoinject, Injectable, LazyInject, Singleton, type Constructor } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
@@ -9,7 +9,7 @@ import { WorkflowIdConflict, WorkflowNotFound, WorkflowNotRetryable, WorkflowSta
 import { missingVersions } from './health.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
 import { tryStringify } from '@spinajs/util';
-import { instanceSnapshot, tellWorkflowListeners, type WorkflowLifecycleEvent } from './lifecycle.js';
+import { instanceSnapshot, WorkflowLifecycle, type WorkflowLifecycleEvent } from './lifecycle.js';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
@@ -120,14 +120,26 @@ export class DefaultWorkflowService extends WorkflowService {
   @Autoinject(DbClock)
   protected Clock: DbClock;
 
+  @Autoinject(WorkflowLifecycle)
+  protected Lifecycle: WorkflowLifecycle;
+
+  @LazyInject(WorkflowTenancy)
+  protected Tenancy: WorkflowTenancy;
+
+  @LazyInject(SignalAuthorizer)
+  protected Authorizer: SignalAuthorizer | Promise<SignalAuthorizer>;
+
+  @LazyInject(WorkflowRegistry)
+  protected Registry: Promise<WorkflowRegistry>;
+
   @Logger('WORKFLOW')
   protected Log: Log;
 
   protected synced?: Promise<number>;
 
   public async start<TInput>(workflow: string | Constructor<WorkflowDefinition<TInput>>, input: TInput, opts: StartOptions = {}): Promise<{ id: string; created: boolean }> {
-    const def = (await this.registry()).resolveForStart(workflow, opts.version);
-    const tenancy = this.tenancy();
+    const def = (await this.Registry).resolveForStart(workflow, opts.version);
+    const tenancy = this.Tenancy;
     const tenant = tenancy.tenantForStart();
     const id = opts.id ?? uuidv4();
     const problem = identifierProblem(id, MAX_ID);
@@ -214,7 +226,7 @@ export class DefaultWorkflowService extends WorkflowService {
     return driver.transaction(async (): Promise<SignalResult> => {
       const row = await this.lockedInstance(instanceId);
       if (!row) throw new WorkflowNotFound(instanceId);
-      this.tenancy().assertWritable(instanceRef(row), 'signal');
+      this.Tenancy.assertWritable(instanceRef(row), 'signal');
       if (isTerminal(row.Status)) return { accepted: false, reason: 'ended' };
       try {
         // a savepoint: on Postgres a failed INSERT would abort the whole transaction
@@ -247,7 +259,7 @@ export class DefaultWorkflowService extends WorkflowService {
   public async cancel(instanceId: string, reason = 'cancelled'): Promise<void> {
     const row = await WorkflowInstanceModel.where('Id', instanceId).onPrimary().first();
     if (!row) throw new WorkflowNotFound(instanceId);
-    this.tenancy().assertWritable(instanceRef(row), 'cancel');
+    this.Tenancy.assertWritable(instanceRef(row), 'cancel');
     const now = await this.now();
     // varchar(64) counts code points; cutting UTF-16 units could leave a lone surrogate, which has no UTF-8 encoding
     const stored = Array.from(reason).slice(0, MAX_REASON).join('');
@@ -260,7 +272,7 @@ export class DefaultWorkflowService extends WorkflowService {
   public async retry(instanceId: string): Promise<void> {
     const row = await WorkflowInstanceModel.where('Id', instanceId).onPrimary().first();
     if (!row) throw new WorkflowNotFound(instanceId);
-    this.tenancy().assertWritable(instanceRef(row), 'retry');
+    this.Tenancy.assertWritable(instanceRef(row), 'retry');
     if (row.Status !== 'failed') throw new WorkflowNotRetryable(`workflow instance '${instanceId}' is ${row.Status}; only a failed instance can be retried`);
     if (row.Reason === 'timeout') throw new WorkflowNotRetryable(`workflow instance '${instanceId}' passed its deadline; a retry would fail it again at once`);
     const now = await this.now();
@@ -289,7 +301,7 @@ export class DefaultWorkflowService extends WorkflowService {
 
   public async list(filter: ListFilter): Promise<WorkflowInstanceView[]> {
     const query = WorkflowInstanceModel.query();
-    const seen = this.tenancy().visibility();
+    const seen = this.Tenancy.visibility();
     if (seen.kind === 'tenant') query.where('Tenant', seen.id);
     else if (seen.kind === 'none') query.whereNull('Tenant');
     if (filter.workflow !== undefined) query.where('Workflow', filter.workflow);
@@ -301,7 +313,7 @@ export class DefaultWorkflowService extends WorkflowService {
   }
 
   public async health(): Promise<{ missingVersions: MissingVersion[] }> {
-    return { missingVersions: await missingVersions(await this.registry()) };
+    return { missingVersions: await missingVersions(await this.Registry) };
   }
 
   /** `'*'` parks wait for several names; only a pending wait of this name may wake one (keys `wait:<name>#n`). */
@@ -320,16 +332,16 @@ export class DefaultWorkflowService extends WorkflowService {
     if (waits.length === 0 || waits.some((m) => m.permission === undefined)) return false;
     const row = await WorkflowInstanceModel.where('Id', instanceId).onPrimary().first();
     if (!row || isTerminal(row.Status)) return false;
-    this.tenancy().assertWritable(instanceRef(row), 'signal');
+    this.Tenancy.assertWritable(instanceRef(row), 'signal');
     const ask = async (): Promise<boolean> => {
-      const authorizer = await DI.resolve(SignalAuthorizer);
+      const authorizer = await this.Authorizer;
       for (const { permission, resource } of waits) {
         if (permission !== undefined && (await authorizer.authorize(principal ?? undefined, permission, resource, { instanceId, workflow: row.Workflow, event: name })) === true) return false;
       }
       return true;
     };
     // in the instance's tenant, as the wait asks
-    const asInActivation = (): Promise<boolean> => this.tenancy().aroundActivation(instanceRef(row), ask);
+    const asInActivation = (): Promise<boolean> => this.Tenancy.aroundActivation(instanceRef(row), ask);
     try {
       // a savepoint in the caller's transaction: on Postgres a failed query of the authorizer would abort all of it
       return await (driver.Transactions.Current === undefined ? asInActivation() : driver.transaction(asInActivation));
@@ -356,23 +368,13 @@ export class DefaultWorkflowService extends WorkflowService {
 
   /** In the caller's async context, once the caller's own transaction (if any) commits; a rollback drops the event. */
   protected tellAfterCommit(driver: OrmDriver, event: WorkflowLifecycleEvent): Promise<void> {
-    return driver.Transactions.afterCommit(() => tellWorkflowListeners(event, this.Log));
-  }
-
-  /** Resolved per call: a port registered after this singleton was built (`@spinajs/tenancy/workflow`) still applies. */
-  protected tenancy(): WorkflowTenancy {
-    return DI.resolve(WorkflowTenancy);
+    return driver.Transactions.afterCommit(() => this.Lifecycle.tell(event));
   }
 
   protected readable(row: WorkflowInstanceModel): boolean {
-    const seen = this.tenancy().visibility();
+    const seen = this.Tenancy.visibility();
     if (seen.kind === 'all') return true;
     return (row.Tenant ?? null) === (seen.kind === 'tenant' ? seen.id : null);
-  }
-
-  /** Resolved per call: an async registry injected into this sync service could arrive as a promise (doctor DI003). */
-  protected registry(): Promise<WorkflowRegistry> {
-    return Promise.resolve(DI.resolve(WorkflowRegistry));
   }
 
   /** Database time; the engine's tick re-syncs the same singleton clock. */

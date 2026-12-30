@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Autoinject, DI, Injectable, NewInstance, SyncService } from '@spinajs/di';
+import { Autoinject, Injectable, LazyInject, NewInstance, SyncService } from '@spinajs/di';
 import { Clock, computeBackoff, DbClock, FaultInjector, isRetryable, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
 import { tryStringify } from '@spinajs/util';
 import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
@@ -13,7 +13,7 @@ import { LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, W
 import { nextMacrotask, ReplayGate } from './gate.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
 import { COMPENSATION_SEQ_BASE, type Journal, type StepRow } from './journal.js';
-import { instanceSnapshot, tellWorkflowListeners, type WorkflowLifecycleEvent } from './lifecycle.js';
+import { instanceSnapshot, WorkflowLifecycle, type WorkflowLifecycleEvent } from './lifecycle.js';
 import { Lineage } from './lineage.js';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { normalizeRetry, unitHash } from './policy.js';
@@ -150,6 +150,16 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   @Autoinject(FaultInjector)
   protected Faults: FaultInjector;
 
+  @Autoinject(WorkflowLifecycle)
+  protected Lifecycle: WorkflowLifecycle;
+
+  /** Lazy: a workflow that never calls `emit()` needs no queue. */
+  @LazyInject(QueueService)
+  protected Queue: Promise<QueueService>;
+
+  @LazyInject(SignalAuthorizer)
+  protected Authorizer: SignalAuthorizer | Promise<SignalAuthorizer>;
+
   public readonly instanceId: string;
   public readonly workflow: string;
   public readonly version: number;
@@ -273,7 +283,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
         op,
         async () => {
           if (!this.init.outboxReady) throw new WorkflowOutboxNotConfigured();
-          await (await DI.resolve(QueueService)).emit(outgoing);
+          await (await this.Queue).emit(outgoing);
         },
         { transactional: true, persistResult: false },
         this.retryPolicy(undefined),
@@ -740,7 +750,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   /** An authorizer that fails decides nothing: the event stays pending and a later activation asks again. Only `true` allows. */
   protected async authorized(e: WorkflowEventModel, permission: string, resource: Record<string, unknown> | undefined): Promise<boolean> {
     try {
-      const authorizer = await DI.resolve(SignalAuthorizer);
+      const authorizer = await this.Authorizer;
       return (await authorizer.authorize(e.Principal ?? undefined, permission, resource, { instanceId: this.instanceId, workflow: this.workflow, event: e.Name })) === true;
     } catch (err) {
       throw this.journalWriteFailed(err, "the signal authorizer failed for event '${signal}'", { signal: e.Name });
@@ -944,6 +954,6 @@ export class ActivationContext extends SyncService implements WorkflowContext {
             durationMs: this.Clock.now() - s.startedAt,
             error: s.error ? Object.freeze({ ...s.error }) : null,
           };
-    await tellWorkflowListeners(event, this.Log);
+    await this.Lifecycle.tell(event);
   }
 }

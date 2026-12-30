@@ -65,13 +65,13 @@ that no mutant spans; the cuts below were chosen that way and balance the mutant
 
 | Target | Config `mutate` (under `src/`) | Mutants | Projected CI minutes |
 |---|---|---|---|
-| `workflow-context-1` | `context.ts:1-381` | 241 | ~79 |
-| `workflow-context-2` | `context.ts:382-564` | 266 | ~86 |
-| `workflow-context-3` | `context.ts:565-768` | 259 | ~83 |
-| `workflow-context-4` | `context.ts:769-950` | 240 | ~78 |
-| `workflow-engine-1` | `engine.ts:1-300` | 243 | ~78 |
-| `workflow-engine-2` | `engine.ts:301-478` | 247 | ~80 |
-| `workflow-engine-3` | `engine.ts:479-641` | 253 | ~82 |
+| `workflow-context-1` | `context.ts:1-391` | 241 | ~79 |
+| `workflow-context-2` | `context.ts:392-574` | 266 | ~86 |
+| `workflow-context-3` | `context.ts:575-778` | 259 | ~83 |
+| `workflow-context-4` | `context.ts:779-960` | 240 | ~78 |
+| `workflow-engine-1` | `engine.ts:1-306` | 243 | ~78 |
+| `workflow-engine-2` | `engine.ts:307-484` | 247 | ~80 |
+| `workflow-engine-3` | `engine.ts:485-647` | 253 | ~82 |
 | `workflow-gate` | `gate.ts`, `policy.ts` | 208 | ~67 |
 | `workflow-lineage` | `lineage.ts`, `journal.ts` | 222 | ~71 |
 

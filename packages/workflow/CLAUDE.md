@@ -39,7 +39,7 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 - **A replay waits on no global timer** (`nextMacrotask`, `Lineage.currentTurn`): fake timers in an application's tests
   would stall it.
 - **`WorkflowTenancy`, `SignalAuthorizer` and listeners are read at every call**: an application may register its own
-  after the service was built. In new code use `@LazyInject`, which resolves at each read; `@Autoinject` keeps the
+  after the service was built. They are `@LazyInject` properties, which resolve at each read; `@Autoinject` keeps the
   first one.
 - **`Model.create()` gets `jsonColumn(value)` for a `@Json()` column**, because it reads a string as JSON text. The
   static `update()` gets the plain value.
@@ -60,6 +60,5 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 
 ## Old patterns
 
-They break the rules of `using-di`. Do not copy or extend them: `DI.resolve()` in `context.ts`, `engine.ts`,
-`service.ts` and `worker.ts`; the functions that need the container in `sql.ts`, `health.ts`, `lifecycle.ts` and
-`tenant-rows.ts`; the module state in `registry.ts`.
+They break the rules of `using-di`. Do not copy or extend them: `DI.resolve(Orm)` in `engine.ts`; the functions
+that need the container in `sql.ts`, `health.ts` and `tenant-rows.ts`; the module state in `registry.ts`.

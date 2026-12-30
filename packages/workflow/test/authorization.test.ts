@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { DenyAllSignalAuthorizer, SignalAuthorizer, Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext, type WorkflowEngine } from '../src/index.js';
+import { DenyAllSignalAuthorizer, NoWorkflowTenancy, SignalAuthorizer, Workflow, WorkflowDefinition, WorkflowEngine, WorkflowLifecycleListener, WorkflowService, WorkflowTenancy, type WorkflowContext, type WorkflowInstanceRef } from '../src/index.js';
 import { scopedWorkflowDriver } from '../src/sql.js';
 import { activation } from './support/activation.js';
 import { TestSignalAuthorizer } from './support/authorizer.js';
@@ -71,6 +71,50 @@ describe('permissioned signals (D7)', () => {
     await r1.tick();
     expect((await instance(id)).Result).to.deep.equal({ by: 'boss', note: 'ship it' });
     expect(TestSignalAuthorizer.calls).to.deep.equal([['boss', 'orders:approve', { order: 7 }, { instanceId: id, workflow: 'au-approval', event: 'approved' }]]);
+  });
+
+  it('an engine registered in a child container asks the authorizer and the tenancy of that container and tells the listeners of the root', async () => {
+    const entered: string[] = [];
+    const told: string[] = [];
+    class ChildListener extends WorkflowLifecycleListener {
+      public on(): Promise<void> {
+        told.push('child');
+        return Promise.resolve();
+      }
+    }
+    class RootListener extends WorkflowLifecycleListener {
+      public on(event: { type: string }): Promise<void> {
+        told.push(event.type);
+        return Promise.resolve();
+      }
+    }
+    DI.register(RootListener).as(WorkflowLifecycleListener);
+    class ChildAuthorizer extends SignalAuthorizer {
+      public authorize(): Promise<boolean> {
+        return Promise.resolve(true);
+      }
+    }
+    class ChildTenancy extends NoWorkflowTenancy {
+      public aroundActivation<T>(i: WorkflowInstanceRef, next: () => Promise<T>): Promise<T> {
+        entered.push(i.id);
+        return next();
+      }
+    }
+    const child = DI.child();
+    child.register(WorkflowEngine).asSelf();
+    child.register(ChildAuthorizer).as(SignalAuthorizer);
+    child.register(ChildTenancy).as(WorkflowTenancy);
+    child.register(ChildListener).as(WorkflowLifecycleListener);
+    try {
+      const { id } = await service.start('au-approval', 7);
+      await service.signal(id, 'approved', 'go', { principal: 'alice' });
+      await (await child.resolve(WorkflowEngine, [{ replicaId: 'child' }])).tick();
+      expect([(await instance(id)).Status, entered, TestSignalAuthorizer.calls]).to.deep.equal(['completed', [id], []]);
+      expect(told).to.deep.equal(['instance.started', 'instance.signalled', 'step.finished', 'instance.finished']);
+    } finally {
+      DI.unregister(WorkflowLifecycleListener, RootListener);
+      await child.dispose();
+    }
   });
 
   it("a denied principal's event is rejected and the next allowed one completes the wait", async () => {

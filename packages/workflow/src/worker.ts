@@ -1,5 +1,5 @@
 import { Config } from '@spinajs/configuration';
-import { AsyncService, Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
+import { AsyncService, Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { Clock, inRootContext, type TimerHandle } from '@spinajs/durable';
 import { Log, Logger } from '@spinajs/log-common';
 import { WorkflowEngine } from './engine.js';
@@ -19,7 +19,9 @@ export class WorkflowWorker extends AsyncService {
   @Config('workflow')
   protected Config: WorkflowConfig;
 
+  @Autoinject(WorkflowEngine)
   public Engine: WorkflowEngine;
+
   protected handle?: TimerHandle;
   protected ticking?: Promise<void>;
   protected grace = 0;
@@ -27,7 +29,6 @@ export class WorkflowWorker extends AsyncService {
   public async resolve(): Promise<void> {
     const { enabled, tick, shutdownGrace } = this.Config;
     this.grace = shutdownGrace;
-    this.Engine = await DI.resolve(WorkflowEngine);
     if (enabled) this.handle = this.Timers.setInterval(() => inRootContext(() => this.beat()), tick);
     await super.resolve();
   }
@@ -36,7 +37,7 @@ export class WorkflowWorker extends AsyncService {
   public async dispose(): Promise<void> {
     this.stopLoop();
     const ac = new AbortController();
-    await Promise.race([Promise.allSettled([this.Engine?.stop(), this.ticking]), this.Timers.sleep(this.grace, ac.signal)]);
+    await Promise.race([Promise.allSettled([this.Engine.stop(), this.ticking]), this.Timers.sleep(this.grace, ac.signal)]);
     ac.abort();
   }
 

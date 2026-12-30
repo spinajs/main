@@ -1,6 +1,6 @@
 import { SpanStatusCode } from '@opentelemetry/api';
 import { Config } from '@spinajs/configuration';
-import { AsyncService, Autoinject, Container, DI, Injectable, PerInstanceCheck, type IContainer, type IInstanceCheck } from '@spinajs/di';
+import { AsyncService, Autoinject, Container, DI, Injectable, LazyInject, PerInstanceCheck, type IContainer, type IInstanceCheck } from '@spinajs/di';
 import { Clock, DbClock, FaultInjector, Heartbeat, PROCESS_REPLICA_ID } from '@spinajs/durable';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
@@ -12,7 +12,7 @@ import { LeaseLostError, NonDeterminismError, serializeError, WorkflowOutboxNotC
 import { missingVersions } from './health.js';
 import { identifierProblem } from './identifier.js';
 import { Journal } from './journal.js';
-import { instanceSnapshot, tellWorkflowListeners } from './lifecycle.js';
+import { instanceSnapshot, WorkflowLifecycle } from './lifecycle.js';
 import { tryStringify } from '@spinajs/util';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
@@ -100,6 +100,12 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   @Autoinject(FaultInjector)
   protected Faults: FaultInjector;
+
+  @Autoinject(WorkflowLifecycle)
+  protected Lifecycle: WorkflowLifecycle;
+
+  @LazyInject(WorkflowTenancy)
+  protected Tenancy: WorkflowTenancy;
 
   @Config('workflow')
   protected Section: WorkflowConfig;
@@ -275,7 +281,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   /** False in a process without `@spinajs/tenancy/workflow`: an instance of a tenant waits for a replica that can enter it. */
   protected entersTenants(): boolean {
-    return DI.resolve(WorkflowTenancy).entersActivations();
+    return this.Tenancy.entersActivations();
   }
 
   /** Rejects only with a crash; any other error of the engine's own is logged. */
@@ -312,7 +318,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       await this.store.release(instanceId, epoch);
       return;
     }
-    return DI.resolve(WorkflowTenancy).aroundActivation(instanceRef(row), () => this.activateRow(instanceId, row, definition, epoch, claimedAt, signals, abort));
+    return this.Tenancy.aroundActivation(instanceRef(row), () => this.activateRow(instanceId, row, definition, epoch, claimedAt, signals, abort));
   }
 
   /** One activation of a loaded instance, inside its tenant: the span, the run pass and every compensation. */
@@ -492,7 +498,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   }
 
   protected async execute(ctx: ActivationContext, definition: RegisteredWorkflow, signal: AbortSignal): Promise<Outcome> {
-    const workflow = await Promise.resolve(DI.resolve(definition.target));
+    const workflow = await Promise.resolve(this.Container.resolve(definition.target));
     // a synchronous throw from run() is a rejected run like any other
     const work = new Promise<unknown>((resolve) => resolve(ctx.enter(() => workflow.run(ctx))));
     ctx.observe(work);
@@ -575,7 +581,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       if (!(err instanceof LeaseLostError)) throw err;
       this.Log.warn({ instanceId: row.Id, error: err }, 'workflow instance ${instanceId}: the lease was lost before the activation was recorded');
     }
-    if (ended) await tellWorkflowListeners({ type: 'instance.finished', instance: instanceSnapshot(row), ...ended }, this.Log);
+    if (ended) await this.Lifecycle.tell({ type: 'instance.finished', instance: instanceSnapshot(row), ...ended });
   }
 
   /** A cancel() that landed while this activation parked set WakeAt, which the park just overwrote. */
