@@ -27,6 +27,8 @@ mechanism comes with such a test, and one that no test needs is deleted.
   so a wrong `messageBus.transport` fails the start. It must not start the transport: that opens a connection in an
   application that never publishes, and the Orm is not there yet. Ending the bus on `di.dispose` instead would leave it
   running in tests: `container.restore()` does not emit that event.
+- **Log through `logError()` only.** `@Logger` can throw, for example for a target that does not exist. In `ListenerSet` that
+  would keep the message from the next listener, and after an async listener it would end the process.
 - **After `dispose()` nothing starts:** no transport, no timer, no subscription; what answers late is left again.
   `publish()` rejects then. `publishThrough()` does not: the message belongs to a transaction that may still commit, and
   refusing it would let the write commit without telling anybody.

@@ -170,7 +170,7 @@ describe('MessageBus', () => {
     const bus = start(1);
     const error = sinon.stub(Reflect.get(bus, 'Log') as Log, 'error').throws(new Error('no log target'));
     const live = bus.live();
-    expect(await outcome(Reflect.get(bus, 'connection') as Promise<void>)).to.contain('no log target');
+    expect(await outcome(Reflect.get(bus, 'connection') as Promise<void>)).to.eq('ok');
     await live;
     expect(error.callCount).to.eq(1);
   });
@@ -219,6 +219,57 @@ describe('MessageBus', () => {
     await bus.live();
     await bus.publish(['t:1']);
     expect(lines).to.deep.eq(['message bus: a gap listener failed: broken', 'message bus: a listener failed: broken']);
+  });
+
+  describe('with a logger that throws', () => {
+    const unwritable = (): ProcessBus => {
+      const bus = start();
+      sinon.stub(Reflect.get(bus, 'Log') as Log, 'error').throws(new Error('no log target'));
+      return bus;
+    };
+
+    it('does not keep a message from the listeners after a failing one', async () => {
+      const bus = unwritable();
+      const fail = (): never => {
+        throw new Error('broken');
+      };
+      bus.subscribe(fail, () => undefined);
+      const { heard } = new Seen(bus);
+      await bus.live();
+
+      wire.receivers.emit({ origin: 'elsewhere', tags: ['t:1'] });
+      expect(await outcome(bus.publish(['t:2']))).to.eq('ok');
+
+      expect(heard.map(({ tags }) => tags)).to.deep.eq([['t:1'], ['t:2']]);
+    });
+
+    it('does not stop listening after a gap listener that fails', async () => {
+      const bus = unwritable();
+      bus.subscribe(
+        () => undefined,
+        () => {
+          throw new Error('broken');
+        },
+      );
+      expect(await outcome(Reflect.get(bus, 'connection') as Promise<void>)).to.eq('ok');
+    });
+
+    it('leaves no unhandled rejection of an async listener that fails', async () => {
+      const bus = unwritable();
+      const calls = sinon.stub().rejects(new Error('broken'));
+      bus.subscribe(calls, () => undefined);
+      await bus.live();
+      const unhandled = sinon.spy();
+      process.on('unhandledRejection', unhandled);
+
+      wire.receivers.emit({ origin: 'elsewhere', tags: ['t:1'] });
+      await settle();
+      await settle();
+      process.off('unhandledRejection', unhandled);
+
+      expect(calls.callCount).to.eq(1);
+      expect(unhandled.callCount).to.eq(0);
+    });
   });
 
   describe('dispose', () => {
