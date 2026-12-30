@@ -1,6 +1,7 @@
 import * as chai from 'chai';
 import 'mocha';
 import { randomUUID } from 'node:crypto';
+import sinon from 'sinon';
 
 import { AccessDenied, AuthzAdminFailure, AuthzConfigError } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
@@ -8,7 +9,7 @@ import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceNotFound } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
 
-import { DefaultInvitationService, GroupService, InvitationRefused, InvitationService, TeamInvitation, TeamService } from '../../src/index.js';
+import { DefaultInvitationService, Group, GroupService, InvitationRefused, InvitationService, TeamInvitation, TeamService } from '../../src/index.js';
 import type { TeamView } from '../../src/index.js';
 import { INVITATION_SECRET, teamsStack } from '../support/stack.js';
 import type { TeamsStack } from '../support/stack.js';
@@ -147,6 +148,22 @@ describe('InvitationService: create, list, revoke, resend', function () {
     await teams.deleteTeam(owner, team.id);
     await teams.purgeTeam(owner, team.id);
     expect(await stack.rows('team_invitations', { id: intoTeam.invitation.id })).to.deep.equal([]);
+  });
+
+  it('a group that could not be deleted keeps its invitations and their uses', async () => {
+    const { owner, team } = await ownedTeam();
+    const group = await groups.createGroup(owner, team.id, { slug: slug('g'), name: 'G' });
+    const { invitation, token } = await invitations.create(owner, { teamId: team.id, groupId: group.id, role: 'group.member' });
+    await invitations.accept(person('u'), token);
+    const destroy = sinon.stub(Group.prototype, 'destroy').rejects(new Error('test: the delete failed'));
+    try {
+      expect((await failure(groups.deleteGroup(owner, group.id))).message).to.equal('test: the delete failed');
+    } finally {
+      destroy.restore();
+    }
+    expect(await stack.rows('team_invitations', { id: invitation.id })).to.have.length(1);
+    expect(await stack.rows('team_invitation_uses', { invitation_id: invitation.id })).to.have.length(1);
+    expect((await groups.getGroup(owner, group.id)).id).to.equal(group.id);
   });
 
   it('a failed mail leaves no invitation; no secret, no invitation', async () => {
