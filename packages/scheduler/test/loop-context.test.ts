@@ -196,4 +196,23 @@ describe('the scheduler loop and the context that woke it', () => {
     // one body per run: a claim made in the waker's transaction is rolled back with it and the run executes twice
     expect(inTransaction).to.deep.eq([false, false]);
   });
+
+  it('runs a tick outside the request and the transaction the loop was resolved in', async () => {
+    const driver = DI.get(Orm)?.Connections.get('sqlite');
+    if (!driver) throw new Error('no sqlite connection');
+    const request = new AsyncLocalStorage<string>();
+    const bodies: { request?: string; transaction: boolean }[] = [];
+    sinon.stub(Observe.prototype, 'execute').callsFake(() => {
+      bodies.push({ request: request.getStore(), transaction: driver.Transactions.Ambient !== undefined });
+      return Promise.resolve(null);
+    });
+    const s = await request.run('r1', () =>
+      driver.transaction(() => DI.resolve(Scheduler, [{ replicaId: 'r1', autoStart: false }])),
+    );
+    await queuedRun('ctx-observe', clock.now());
+    await s.tickOnce();
+    await s.idle();
+
+    expect(bodies).to.deep.eq([{ request: undefined, transaction: false }]);
+  });
 });

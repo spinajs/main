@@ -41,6 +41,11 @@ describe('teams configuration schema', () => {
     expect(paths).to.include('teams.membership.subTeamsInParent');
   });
 
+  it('refuses a secret whose protocol is not registered', async () => {
+    const paths = await violationPaths(bootConfiguration({ teams: { invitations: { secret: 'aws-secrets://prod/teams/invitation-secret' } } }, [TEAMS_CONFIGURATION_SCHEMA]));
+    expect(paths).to.deep.equal(['teams.invitations.secret']);
+  });
+
   it('refuses a default invitation lifetime past a year, and a teams.tenancy that is not a boolean', async () => {
     const paths = await violationPaths(bootConfiguration({ teams: { invitations: { defaultTtlHours: 24 * 365 + 1 }, tenancy: 'yes' } }, [TEAMS_CONFIGURATION_SCHEMA]));
     expect(paths).to.include('teams.invitations.defaultTtlHours');
