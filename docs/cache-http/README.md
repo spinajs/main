@@ -148,6 +148,8 @@ response sets no cookie (whoever set it, a session middleware included), has nei
 `@spinajs/intl-http` adds `Vary: Cookie, X-Lang` and CORS `Vary: Origin` to every reply, and the language intl-http
 detects (from `?lang`, the `lang` cookie or `X-Lang`) is in the key; intl-http joins its names into a `Vary` the route sets, so such a route is not stored on a wider
 scope. Streams, files, text, XML and HTML replies are never stored, nor the reply of a HEAD request on a GET route.
+When the action ran and Express answers 304, because the client already holds the reply, the 200 behind that 304 is
+stored; a 201 or 202 behind one, or a 304 the action answers itself, is not.
 
 The reply is stored after it was sent. It keeps its `Content-Type`, `Location`, `ETag` and, of the headers the route
 set, only those that describe the body (`Content-Language`, `Content-Disposition`, `Last-Modified`, `Link`,

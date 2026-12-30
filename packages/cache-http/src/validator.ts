@@ -1,7 +1,7 @@
 import { CACHE_METRICS, hashKey } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { BaseController, NotModified, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
-import type { CapturedJsonReply, IActionLocalStoregeContext, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome, RouteMiddleware } from '@spinajs/http';
+import type { IActionLocalStoregeContext, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome, RouteMiddleware } from '@spinajs/http';
 import { Perf } from '@spinajs/log-common';
 import { ResponseCacheMiddleware } from './middleware.js';
 import { repliesPerPrincipal, runRoute } from './route-support.js';
@@ -74,14 +74,6 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
   protected override keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): string | undefined {
     const key = super.keyOf(req, storage);
     return key === undefined ? undefined : hashKey(['http-validator', key]);
-  }
-
-  /** Express answers 304 itself when the request already names the reply's ETag; the reply behind it is the 200 (CH3-D8). */
-  protected override storableReply(outcome: IRouteOutcome, res: HttpResponse): CapturedJsonReply | undefined {
-    const reply = outcome.reply;
-    if (reply === null || reply.status !== 304) return super.storableReply(outcome, res);
-    // Express drops Content-Type from the 304 it answers (res.send); the reply behind it is the JSON 200 the capture rebuilt
-    return super.storableReply({ reply: { ...reply, status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...reply.headers } }, error: outcome.error }, res);
   }
 
   /**
