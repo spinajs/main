@@ -57,7 +57,7 @@ An entry with a condition is kept, never dropped. The `when` option of `@Injecta
 
 A route records its method, path, arguments, return type, guards and middlewares. [Route wire format](03-route-wire-format.md) explains `fullPath`, `kind` and `wire`.
 
-- **Guards.** `@Policy`, `@Access`, `@AllowAnonymous` and `@Public(reason)` on the class and on the route.
+- **Guards.** `@Policy`, `@Access`, `@AllowAnonymous`, `@Public(reason)` and `@TelemetryAccess` of `@spinajs/telemetry` on the class and on the route.
 - **Middlewares.** `@Middleware(Type, …options)`, and the decorators that mount one, recorded as that middleware's class with their literal arguments as `decoratorArgs`:
 
   | Package | Decorators |
