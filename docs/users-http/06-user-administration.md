@@ -40,6 +40,13 @@ Each of `pagination`, `order` and `filter` is one JSON-encoded query argument: `
 | `Role` | `eq`, `in-set` (holds any), `neq`, `nin-set` (holds none) | Live GLOBAL assignments of the named roles in `authz_assignment`. `Value` is one role name or a list of them; a missing value, an empty list, or a value or member that is not a non-empty string (`null`, `''`, a number) answers `400` (`Operator '<op>' for column 'Role' takes one or more role names`). An unknown role name is no error: no one holds it |
 | `user:niceName` | `eq`, `neq`, `like`, `b-like`, `e-like` | The `user:niceName` metadata value; `like` contains, `b-like` ends with, `e-like` begins with the value, matched literally as for a model column |
 
+A caller whose `users:read` grant reads only some fields may filter only by those, and sort only by those and by the default `CreatedAt`. Anything else, nested filter groups included, answers `400` (`Column 'Email' is not answered by this list, so it cannot be filtered on`, or `sorted by`). Two filter columns are not columns of the user:
+
+- `Role` needs the field `Role` in the grant. The answer never holds the roles, so name it only for callers who may learn them.
+- `user:niceName` needs `Metadata.Value` (`Metadata` covers it), the field that shows the value with `include=Metadata`.
+
+The list sorts by `CreatedAt` by default, for every caller, so any caller may also ask for that sort.
+
 ## How it works
 
 ### Create: `POST /users`
