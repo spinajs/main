@@ -70,7 +70,8 @@ module.exports = {
         name: 'App',
         type: 'FileTarget',
         layout: '${utcdatetime} ${level} ${message} (${logger})',
-        options: { fs: 'app-logs', path: 'app_${date:yyyy_MM_dd}.log', archivePath: 'archive', maxArchiveFiles: 14 },
+        // one archive per day, the last 14 kept
+        options: { fs: 'app-logs', path: 'app.log', archivePath: 'archive', archiveStrategy: 'CronLogArchiveStrategy', rotate: '0 0 0 * * *', maxArchiveFiles: 14 },
       },
       { name: 'Events', type: 'JsonFileTarget', options: { fs: 'app-logs', path: 'events/events.ndjson' } },
     ],
@@ -99,7 +100,7 @@ Overridable members of `FileTarget`: `formatEntry(entry)` (one line per entry), 
 - **One writer per target `name`.** Every logger routed to a definition shares one instance: one buffer, one flush timer, one archive service. A second definition with a `name` already in use returns the first instance and its options, so give each file target its own `name`.
 - **Init is retried while the fs provider is missing.** When the provider does not resolve at init (eg. `fsService` has not booted), every flush runs `init()` again; lines stay queued, up to `maxQueueSize`, until it succeeds. The `spinajs` bin does not boot `fsService`: see [Running the CLI](../cli/01-running-the-cli.md#important-behaviour). Other init failures (a failed `mkdir`, a bad rotation setting) are not retried: lines are still appended, but the file is never rotated.
 - The target logs its own errors to the `LogFileTarget` logger, so that logger may route back to the same target.
-- A date-based `path` switches files on the next append, and the archive context's `activePath` follows it.
+- A date-based `path` switches files on the next append, and the archive context's `activePath` follows it. The file of an earlier date is not archived and never deleted. For one file per day with retention, use a fixed `path` and [rotate it every night](06-file-rotation-and-retention.md#configuration).
 - `write()` resolves even when appends fail (self-healing): `RetryingTarget` and `FallbackGroupTarget` do not see file failures as rejections.
 - Lines dropped on overflow are strings, so they never reach `OnDropped`.
 - The flush timer is `unref()`'d: it never keeps the process alive. Buffered lines are lost on a hard exit unless you flush; see [Bootstrap, flushing and shutdown](14-bootstrap-flushing-and-shutdown.md).

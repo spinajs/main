@@ -98,7 +98,7 @@ At midnight the active `app.log` is renamed to `archived_app_<n>.log`, moved to 
 
 - `FileTarget` formats each entry and puts the line into a queue. The queue is appended to the file when `maxBufferSize` lines (default `100`) are waiting or every `flushInterval` ms (default `1000`). A failed append puts the lines back and is retried on the next flush.
 - Every file target owns a `LogArchiveService`. It starts the rotation strategy named in `archiveStrategy`; the strategy calls back when a rotation is due. Rotation runs under the same write lock as appends, so a rename never races a write.
-- Retention strategies see only files starting with `archived_` in the archive directory, so other files there are safe.
+- Retention strategies see only the archives of their own log file in the archive directory, so other files there, also the archives of another file target, are safe. Paths with placeholders have [a limit](../06-file-rotation-and-retention.md#important-behaviour).
 - The flush and rotation timers are `unref()`'d: they never keep the process alive. `LogBotstrapper` adds a `beforeExit` hook that runs `Log.flushAll()` on a clean exit.
 - Defaults for every file target come from `logger.file`; a target's `options` override them.
 
@@ -107,7 +107,7 @@ See [File target](../05-file-target.md) and [File rotation and retention](../06-
 ## Variations
 
 - **Rotate by size.** Leave out `archiveStrategy`: the default `SizeLogArchiveStrategy` checks every `archiveInterval` seconds (default `60`) and rotates past `maxSize` bytes (default `1048576`).
-- **One file per day.** Put a date into the path: `path: 'app_${date:yyyy_MM_dd}.log'`. The path is recomputed on every append, so the file switches at midnight on its own.
+- **One file per day.** The configuration above gives one archive per day: a fixed `path` with `rotate: '0 0 0 * * *'`. A date in the path (`app_${date:yyyy_MM_dd}.log`) also switches files at midnight, but the files of earlier days are never archived or deleted.
 - **Defaults for all file targets.** Set them once under `logger.file`, eg. `file: { maxBufferSize: 500, compress: true }`.
 - **NDJSON for a collector.** `type: 'JsonFileTarget'` writes `{ time, severityNumber, ...fields }` per line and ignores `layout`.
 - **Your own rotation rule.** Subclass `LogArchiveStrategy` (eg. rotate at midnight or past a size, whichever comes first) and name the class in `archiveStrategy`. See [Custom rotation strategy](../06-file-rotation-and-retention.md#custom-rotation-strategy-rotate-at-midnight-or-when-too-big).
