@@ -1,8 +1,12 @@
 import 'mocha';
+import * as chai from 'chai';
 import { expect } from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, type ContainerSnapshot } from '@spinajs/di';
 import '../src/index.js';
+
+chai.use(chaiAsPromised);
 
 const shipped = {
   queue: {
@@ -72,5 +76,12 @@ describe('queue configuration defaults', () => {
   it('pass the schemas unchanged', async () => {
     const booted = await queueAfterBoot(JSON.parse(JSON.stringify(shipped)) as Json);
     expect(booted).to.deep.equal({ ...shipped.queue, routing: {}, outbox: { ...shipped.queue.outbox, connections: ['default'] } });
+  });
+
+  it('refuse a retention interval that a timer cannot hold or that is not a number', async () => {
+    const boot = (interval: unknown) => queueAfterBoot({ queue: { retention: { interval } } });
+    expect((await boot(2 ** 31 - 1)).retention).to.include({ interval: 2 ** 31 - 1 });
+    await expect(boot('30d')).to.be.rejectedWith('queue.retention.interval must be integer');
+    await expect(boot(30 * 24 * 60 * 60 * 1000)).to.be.rejectedWith('queue.retention.interval must be <= 2147483647');
   });
 });

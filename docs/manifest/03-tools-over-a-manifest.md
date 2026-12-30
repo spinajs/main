@@ -76,6 +76,8 @@ It reads the declaration only. A guard that lets anonymous callers reach its che
 
 `contractOfController(manifest, controller)` finds the contract of a controller. It returns `undefined` when the controller names none, or names one that the manifest does not list.
 
+`socketFullName(prefix, name)` gives the name a command or client event has on the wire: `socketFullName('chat', 'send')` is `chat.send`. A `SocketControllerEntry` holds the short names and the `prefix`; the names in a `SocketContractEntry` are full already.
+
 `authoritativeSchema(manifest, ref)` returns the schema id of a `TypeRef` when you may enforce it. It returns `undefined` when there is no schema, or when the schema is marked `x-explicit: 'partial'`, which means that the build could not read all of it. The contract check skips such types.
 
 ## Tenancy of entry points

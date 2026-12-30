@@ -15,6 +15,8 @@
    | `contentType` | `application/json` |
    | `correlationId` | `message.JobId`, when set |
    | `priority` | `message.Priority`, when not `0` |
+   | `messageId` | `message.MessageId`, when set |
+   | `headers` | `message.Headers` without the headers the transport writes itself (`x-retry-count`, `x-error`, …), plus `x-spinajs-message-id` |
 
 5. For each channel, in order, `EmitPipeline.execute()` runs `publishToChannel()`. It declares the exchange or queue once (see [Channel topology](02-channel-topology.md)) and calls `publishWithConfirm()`.
 6. `publishWithConfirm()` publishes on the confirm channel and resolves on the broker ack. A broker nack rejects with the amqplib error, or with `UnexpectedServerError('Broker nacked message on <destination>')`.
@@ -185,7 +187,7 @@ With `service: 'DelayedAmqpQueueClient'` on the connection, `SendReminder.emit({
 ## Important behaviour
 
 - `emit()` resolves after the broker acks, so a persistent job that `emit()` returned for is on the broker.
-- A retry after a timeout can publish the same message twice: the first attempt may still be acked. `QueueService` skips a job whose tracking row is already finished (`queue.deduplicate`), so jobs stay idempotent, except a repeating job (`ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat`), which runs twice. Events have no such check.
+- A retry after a timeout can publish the same message twice: the first attempt may still be acked. `QueueService` skips a job whose tracking row is already finished (`queue.deduplicate`), so jobs stay idempotent, except a repeating job (`ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat`), which runs twice. Events have such a check only with [`queue.deduplicateEvents`](../queue/12-event-deduplication.md).
 - A message routed to several channels is published channel by channel. When a later channel fails, the earlier ones already have the message.
 - `PendingEmits` has no size limit and no timeout. An `emit()` during a long outage waits until the reconnect. `dispose()` rejects the emits still waiting with `UnexpectedServerError`, and an `emit()` after `dispose()` rejects at once.
 - `Persistent` decides whether the broker writes the message to disk. `QueueJob.emit()` and the `QueueJob` constructor set it to `true`, and you can set it to `false`; `QueueEvent.emit()` leaves it unset, which publishes events as non-persistent.

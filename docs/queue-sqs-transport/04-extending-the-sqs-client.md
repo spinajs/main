@@ -327,8 +327,7 @@ DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a subclass without @Injectable(QueueClient) is invisible to `service` lookup,
-// and with only @Autoinject it silently becomes a Singleton shared by every connection.
+// Don't: a subclass without @Injectable(QueueClient) is invisible to `service` lookup.
 export class AuditedSqsQueueClient extends SqsQueueClient {
   @Autoinject(AuditLog) protected Audit: AuditLog;
 }

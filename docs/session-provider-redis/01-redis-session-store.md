@@ -101,7 +101,7 @@ Both work as `deleteBySubject` over one set, `session:external:<key>` or `sessio
 | `authn.session.redis.port` | `integer` | `6379` (ioredis) | `1`-`65535` | Redis port |
 | `authn.session.redis.path` | `string` | none | not empty | Unix socket; replaces `host` and `port` |
 | `authn.session.redis.username` | `string` | none | | ACL user name for `AUTH` |
-| `authn.session.redis.password` | `string` | none | | `AUTH` password |
+| `authn.session.redis.password` | `string` | none | not beginning like `name://` | `AUTH` password. A reference whose [protocol](../configuration/05-config-var-protocols.md) nobody registered is refused at boot |
 | `authn.session.redis.db` | `integer` | `0` (ioredis) | `>= 0`; `0`-`15` on a default server | Database index |
 | `authn.session.redis.keyPrefix` | `string` | `''` | | Prefix of every key the store writes, scans and truncates |
 | `authn.session.redis.tls` | `object` | none | Node `tls.connect` options | Turns on TLS |
