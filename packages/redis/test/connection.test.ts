@@ -4,6 +4,7 @@ import { expect } from 'chai';
 import type { TestApp } from '@spinajs/testing';
 import { ReplyError } from 'ioredis';
 import type { Redis } from 'ioredis';
+import sinon from 'sinon';
 import { FakeRedis, array, bulk, error, int, ok } from '../src/testing/index.js';
 import { SampleRedisConnection, printed, sampleApp } from './support.js';
 
@@ -239,6 +240,23 @@ describe('RedisConnection', function () {
       expect(await waiting).to.have.property('message', 'Connection is closed.');
       expect(await failureOf(connection.run((client) => client.get(KEY)))).to.have.property('message', 'Connection is closed.');
       expect(lines).to.have.length(1);
+    });
+
+    // ioredis starts a timer of `disconnectTimeout` for it, which keeps the process alive.
+    it('does not end a duplicate again that its user ended before', async () => {
+      const connection = await connect();
+      const subscriber = connection.duplicate({}, 'down');
+      await Promise.all([reached(connection.client, 'ready'), reached(subscriber, 'ready')]);
+      const ended = reached(subscriber, 'end');
+      subscriber.disconnect();
+      await ended;
+      const timers = sinon.spy(globalThis, 'setTimeout');
+      try {
+        await connection.dispose();
+        expect(timers.args.map(([, delay]) => delay)).to.not.include(subscriber.options.disconnectTimeout);
+      } finally {
+        timers.restore();
+      }
     });
 
     it('can be called again', async () => {
