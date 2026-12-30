@@ -156,7 +156,13 @@ export class DefaultInvitationService extends InvitationService {
     }
     await this.assertInviterMay(invitation);
 
-    await this.recordUse(invitation.id, who);
+    try {
+      await this.recordUse(invitation.id, who);
+    } catch (e) {
+      // The same user's other accept was counted first; what recordUse wrote is rolled back by now.
+      if (await this.usedBy(invitation.id, who)) return result;
+      throw e;
+    }
     const member: PrincipalRef = { type: principal.type, id: principal.id };
     await undoOnFailure(
       () => this.join(member, invitation),
@@ -175,26 +181,30 @@ export class DefaultInvitationService extends InvitationService {
     return (await TeamInvitationUse.query().columns(['invitation_id']).where({ invitation_id: invitationId, principal: who })).length > 0;
   }
 
-  /** The use row and the counter in one transaction; the compare-and-set keeps two accepts from both taking the last use. */
+  /** The counter and the use row in one transaction; the condition on the counter keeps two accepts from both taking the last use. */
   protected async recordUse(invitationId: string, who: string): Promise<void> {
     await TeamInvitation.transaction(async () => {
+      // The counter first: the insert share-locks the invitation on MySQL (foreign key), and two holders of that lock deadlock on the update.
+      const { RowsAffected } = await TeamInvitation.update({})
+        .increment('uses')
+        .where('id', invitationId)
+        .whereAny(
+          function () {
+            this.whereNull('max_uses');
+          },
+          function () {
+            this.whereColumn('uses', '<', 'max_uses');
+          },
+        );
+      if (RowsAffected === 0) throw new InvitationRefused('used_up');
       await TeamInvitationUse.insert({ invitation_id: invitationId, principal: who, used_at: DateTime.utc() });
-      // spinajs-orm-ignore ORM102: compare-and-set retry, at most 5 attempts
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const [row] = await TeamInvitation.query().columns(['uses', 'max_uses']).where('id', invitationId);
-        const uses = Number(row.uses);
-        if (row.max_uses !== null && row.max_uses !== undefined && uses >= Number(row.max_uses)) throw new InvitationRefused('used_up');
-        if ((await TeamInvitation.update({ uses: uses + 1 }).where({ id: invitationId, uses })).RowsAffected > 0) return;
-      }
-      throw new InvalidOperation(`invitation ${invitationId} is accepted by many users at once; try again`);
     });
   }
 
   protected async forgetUse(invitationId: string, who: string): Promise<void> {
     await TeamInvitation.transaction(async () => {
+      await TeamInvitation.update({}).increment('uses', -1).where('id', invitationId);
       await TeamInvitationUse.destroy().where({ invitation_id: invitationId, principal: who });
-      const [row] = await TeamInvitation.query().columns(['uses']).where('id', invitationId);
-      await TeamInvitation.update({ uses: Math.max(0, Number(row.uses) - 1) }).where('id', invitationId);
     });
   }
 

@@ -25,9 +25,9 @@ An invitation lets a team admin bring people into a team or one of its groups wi
 5. A revoked invitation is refused with `revoked`, an expired one with `expired`. A deleted team or group gives `unknown`.
 6. For an email invitation, `VerifiedEmailSource.verifiedEmail(principal)`, trimmed and lowercased, must equal the stored address, else `email_mismatch`.
 7. The inviter (`created_by`) is judged again: `team:invitations.manage` at the team and the dry run of the accept command, with the inviter's assignments at this moment. A demoted or removed inviter gives `inviter_lost_authority`.
-8. `recordUse` opens `TeamInvitation.transaction()`, inserts a `TeamInvitationUse` row, and raises `uses` with a compare-and-set. An invitation at `max_uses` is refused with `used_up`.
+8. `recordUse` opens `TeamInvitation.transaction()`, raises `uses` with one conditional update (`uses < max_uses`, or no limit) and inserts a `TeamInvitationUse` row. An invitation at `max_uses` is refused with `used_up`. When another accept of the same user was counted first, `accept` returns the result as in step 4.
 9. `join` grants the role as `SYSTEM` with reason `invitation:<id>`: `set.addMember` for `group.member` at a group, `assignment.grant` otherwise. A role the user already holds at that scope is not granted again.
-10. If the grant fails, `forgetUse` deletes the use row and lowers `uses` in one transaction, then the error is thrown.
+10. If the grant fails, `forgetUse` lowers `uses` by one and deletes the use row in one transaction, then the error is thrown.
 
 ```mermaid
 sequenceDiagram
@@ -40,7 +40,7 @@ sequenceDiagram
   S->>DB: find by token_hash, check use row
   S->>E: verifiedEmail(user) (email invitations)
   S->>A: dry run as inviter
-  S->>DB: transaction: insert use, compare-and-set uses
+  S->>DB: transaction: raise uses below max_uses, insert use
   S->>A: execute as SYSTEM, reason invitation:<id>
   S-->>App: { invitationId, teamId, groupId, role }
 ```
@@ -166,8 +166,8 @@ DI.register(WebhookInvitationMailer).as(InvitationMailer);
 
 ## Important behaviour
 
-- **One use per user.** A second `accept` by the same user returns the same result and counts nothing; `uses` counts users, not calls.
-- **Last use under concurrency.** The use row and the counter change in one `TeamInvitation.transaction()`. The compare-and-set on `uses` keeps two accepts from both taking the last use; after 5 lost races `accept` throws `InvalidOperation` and the caller retries.
+- **One use per user.** A second `accept` by the same user, also one sent at the same moment, returns the same result and counts nothing; `uses` counts users, not calls.
+- **Last use under concurrency.** The counter and the use row change in one `TeamInvitation.transaction()`. The database counts: `uses` is raised, and lowered after a failed grant, by one in a single statement, so accepts at the same moment lose no use and only one of them takes the last one; the others get `used_up`.
 - **No escalation.** `create` and `accept` both dry-run the accept command as the inviter. An invitation never grants a role the inviter could not grant at that moment.
 - **Grants run as `SYSTEM`** after the service's own checks, with reason `invitation:<id>` in the audit.
 - **Defaults.** `maxUses` defaults to `1` for an email invitation and unlimited for a link; `null` is unlimited until expiry.
