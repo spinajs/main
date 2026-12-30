@@ -109,7 +109,7 @@ sequenceDiagram
 | `Comment` | `string` | Column comment. |
 | `DefaultValue` | `any` | Database default. The `ModelBase` constructor copies it onto the instance. A default the server computes is a `RawQuery` here and is not copied. |
 | `Unsigned` | `boolean` | Numeric sign. |
-| `Nullable` | `boolean` | `false` on a non-key column makes `toSql()` and `dehydrate()` throw `Field <name> cannot be null` on an empty value. |
+| `Nullable` | `boolean` | `false` on a non-key column makes `toSql()` and `dehydrate()` throw `Field <name> cannot be null` on an empty value. An `undefined` column whose `DefaultValue` is a `RawQuery` is left out instead. |
 | `PrimaryKey` | `boolean` | Reflected key flag. It does **not** feed `descriptor.PrimaryKey`. |
 | `AutoIncrement` | `boolean` | Reflected identity flag. |
 | `Unique` | `boolean` | Unique constraint. `fresh()` falls back to unique columns when the model has no key; `getOrCreate()` and `getOrNew()` match on them. |
