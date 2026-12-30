@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/session-provider-redis",
   "version": "3.0.23",
-  "description": "Redis session store for SpinaJS RBAC",
+  "description": "Redis session store for @spinajs/authn-session",
   "main": "./lib/index.js",
   "exports": {
     ".": {
@@ -35,7 +35,8 @@
   },
   "keywords": [
     "spinajs",
-    "http"
+    "session",
+    "redis"
   ],
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/main)",
   "license": "MIT",
@@ -46,9 +47,8 @@
   "devDependencies": {
     "@types/luxon": "^3.6.1",
     "@types/node": "^22.14.1",
-    "@types/nodemailer": "^6.4.7",
-    "@types/pug": "^2.0.6",
     "@spinajs/authn-testing": "3.0.23",
+    "@spinajs/testing": "3.0.23",
     "ioredis-mock": "^8.13.1"
   },
   "dependencies": {
@@ -57,6 +57,7 @@
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/log": "3.0.23",
+    "@spinajs/redis": "3.0.23",
     "@spinajs/util": "3.0.23",
     "ioredis": "^5.11.1",
     "luxon": "^3.6.1"

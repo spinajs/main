@@ -1,34 +1,37 @@
 import { randomBytes } from 'crypto';
-import { inspect } from 'util';
+import { once } from 'events';
 import * as chai from 'chai';
 import { Redis, ReplyError } from 'ioredis';
 import { DateTime } from 'luxon';
-import { DI } from '@spinajs/di';
-import { Log } from '@spinajs/log';
 import { UserSession as Session, encodeSessionData } from '@spinajs/authn-session';
-import { RedisSessionStore } from '../src/index.js';
-import { FakeRedis, array, bulk, error, nil, ok } from './fake-redis.js';
-import type { Reply, Rule } from './fake-redis.js';
-import { bootStore, disposeStore } from './support.js';
+import { FakeRedis, array, bulk, error, nil, ok } from '@spinajs/redis/testing';
+import type { Reply, Rule } from '@spinajs/redis/testing';
+import type { TestApp } from '@spinajs/testing';
+import { RedisSessionConnection, RedisSessionStore } from '../src/index.js';
+import { bootApp, leaks, printed, recorded } from './support.js';
 
 const expect = chai.expect;
 
 const fake = new FakeRedis();
 
-/** The store over real ioredis, pointed at the fake server. */
-class IoredisStore extends RedisSessionStore {
+/** Real ioredis, pointed at the fake server. */
+class IoredisConnection extends RedisSessionConnection {
   public password: string | undefined;
+  public prefix = 'app:';
 
   protected createClient(): Redis {
-    return new Redis({ host: '127.0.0.1', port: fake.port, keyPrefix: 'app:', password: this.password, lazyConnect: true, retryStrategy: () => null });
+    return new Redis({ host: '127.0.0.1', port: fake.port, keyPrefix: this.prefix, password: this.password, lazyConnect: true, retryStrategy: () => null });
   }
 }
 
+const boot = () => bootApp(IoredisConnection);
+
 const KEY = randomBytes(32).toString('hex');
+const OTHER = randomBytes(32).toString('hex');
 const TOKEN = `tok-${randomBytes(16).toString('hex')}`;
 const EXTERNAL_KEY = `ek-${randomBytes(16).toString('hex')}`;
 const PASSWORD = `pw-${randomBytes(16).toString('hex')}`;
-const SECRETS = [KEY, TOKEN, EXTERNAL_KEY, PASSWORD];
+const SECRETS = [KEY, OTHER, TOKEN, EXTERNAL_KEY, PASSWORD];
 
 const user = { type: 'user', id: 'u-42' };
 const STORED = JSON.stringify({
@@ -48,6 +51,7 @@ const EXECABORT = 'EXECABORT Transaction discarded because of previous errors.';
 const MASTERDOWN = "MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to 'no'.";
 const LOADING = 'LOADING Redis is loading the dataset in memory';
 const WRONGPASS = 'WRONGPASS invalid username-password pair or user is disabled.';
+const UNKNOWN_AUTH = "ERR unknown command 'AUTH', with args beginning with: ";
 const ABORTED = 'Command aborted due to connection close';
 
 type Override = Record<string, Reply | ((args: string[]) => Reply | undefined)>;
@@ -57,6 +61,7 @@ function replies(over: Override): Rule {
   const defaults: Record<string, (args: string[]) => Reply> = {
     get: () => bulk(STORED),
     smembers: ([set]) => (set.includes(':impersonator:') ? '*0\r\n' : array([bulk(KEY)])),
+    srandmember: () => array([bulk(OTHER)]),
     mget: (keys) => array(keys.map(() => bulk(STORED))),
     eval: () => ':1\r\n',
     scan: () => array([bulk('0'), array([bulk(`app:session:${KEY}`)])]),
@@ -81,30 +86,6 @@ function replies(over: Override): Rule {
     }
     return given ?? defaults[name]?.(args);
   };
-}
-
-const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
-const leaks = (text: string) => SECRETS.flatMap(runsOf).filter((run) => text.includes(run));
-const printed = (value: unknown) => [inspect(value, { depth: null, showHidden: true }), JSON.stringify(value) ?? ''].join(' ');
-
-const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'security', 'success'] as const;
-
-/** Runs `op`, printing every call of the store's logger when it is made: a later strip must not hide what was logged. */
-async function logged(op: () => Promise<unknown>): Promise<[unknown, string[]]> {
-  const log = DI.resolve(Log, ['redis-session-store']);
-  const lines: string[] = [];
-  for (const level of LEVELS) {
-    log[level] = (...args: unknown[]) => {
-      lines.push(printed(args));
-    };
-  }
-  try {
-    return [await op().then(() => undefined, (err: unknown) => err), lines];
-  } finally {
-    for (const level of LEVELS) {
-      Reflect.deleteProperty(log, level);
-    }
-  }
 }
 
 interface ICell {
@@ -141,6 +122,8 @@ const CELLS: ICell[] = [
   { op: 'restore', fails: 'GET: WRONGTYPE', over: { get: error(WRONGTYPE) }, run: op('restore'), type: 'ReplyError', message: WRONGTYPE },
   { op: 'restore', fails: 'GET: connection closed', over: { get: { close: '' } }, run: op('restore'), type: 'Error', message: 'Connection is closed.' },
   { op: 'save', fails: 'GET: WRONGTYPE', over: { get: error(WRONGTYPE) }, run: op('save'), type: 'ReplyError', message: WRONGTYPE },
+  { op: 'save', fails: 'SRANDMEMBER: WRONGTYPE', over: { srandmember: error(WRONGTYPE) }, run: op('save'), type: 'ReplyError', message: WRONGTYPE },
+  { op: 'save', fails: 'MGET: MASTERDOWN', over: { mget: error(MASTERDOWN) }, run: op('save'), type: 'ReplyError', message: MASTERDOWN },
   { op: 'save', fails: 'MULTI: SET READONLY, EXECABORT', over: refusedTransaction, run: op('save'), type: 'ReplyError', message: EXECABORT, previous: READONLY },
   { op: 'save', fails: 'MULTI: connection closed after MULTI', over: cutTransaction, run: op('save'), type: 'AbortError', message: ABORTED, previous: ABORTED },
   { op: 'save', fails: 'EXEC: a reply in the result is WRONGTYPE', over: { exec: array([error(WRONGTYPE), ':1\r\n', ':1\r\n', ':1\r\n']) }, run: op('save'), type: 'ReplyError', message: WRONGTYPE },
@@ -164,29 +147,31 @@ const CELLS: ICell[] = [
   { op: 'truncate', fails: 'SCAN: LOADING', over: { scan: error(LOADING) }, run: op('truncate'), type: 'ReplyError', message: LOADING },
   { op: 'truncate', fails: 'DEL: READONLY', over: { del: error(READONLY) }, run: op('truncate'), type: 'ReplyError', message: READONLY },
   ...OPS.map(([name, run]): ICell => ({ op: name, fails: 'AUTH: WRONGPASS', over: { auth: error(WRONGPASS) }, run, type: 'ReplyError', message: WRONGPASS, password: true })),
+  { op: 'restore', fails: 'AUTH: unknown command', over: { auth: ([password]) => error(`${UNKNOWN_AUTH}'${password}' `) }, run: op('restore'), type: 'ReplyError', message: `${UNKNOWN_AUTH}<redacted>`, password: true },
 ];
 
 describe('errors that leave the redis session store carry none of the command arguments ioredis attaches', function () {
   this.timeout(30000);
 
-  let store: IoredisStore;
+  let app: TestApp;
+  let store: RedisSessionStore;
+  let connection: IoredisConnection;
 
   before(async () => {
     await fake.open();
-    await bootStore();
-    store = await DI.resolve(IoredisStore);
+    app = await boot();
+    store = await app.resolve(RedisSessionStore);
+    connection = (await app.resolve(RedisSessionConnection)) as IoredisConnection;
   });
 
   after(async () => {
-    await store.dispose();
-    DI.uncache(IoredisStore);
-    await disposeStore();
+    await app.dispose();
     await fake.close();
   });
 
   afterEach(async () => {
-    await store.dispose();
-    store.password = undefined;
+    await connection.dispose();
+    connection.password = undefined;
     fake.rule = () => undefined;
   });
 
@@ -204,7 +189,7 @@ describe('errors that leave the redis session store carry none of the command ar
         .exec()
         .then(() => undefined, (err: unknown) => err);
       expect(exec).to.have.nested.property('previousErrors[0].command.name', 'set');
-      expect(leaks(printed(exec))).to.not.be.empty;
+      expect(leaks(printed(exec), SECRETS)).to.not.be.empty;
     } finally {
       client.disconnect();
     }
@@ -213,10 +198,10 @@ describe('errors that leave the redis session store carry none of the command ar
   for (const cell of CELLS) {
     it(`${cell.op}, ${cell.fails}: ${cell.type} "${cell.message}" without command`, async () => {
       fake.rule = replies(cell.over);
-      store.password = cell.password ? PASSWORD : undefined;
-      await store.resolve();
+      connection.password = cell.password ? PASSWORD : undefined;
+      await connection.resolve();
 
-      const [err, lines] = await logged(() => cell.run(store));
+      const [err, lines] = await recorded(() => cell.run(store).then(() => undefined, (error: unknown) => error));
 
       expect(err, 'the operation fails').to.be.instanceOf(Error);
       const failure = err as Error;
@@ -236,8 +221,64 @@ describe('errors that leave the redis session store carry none of the command ar
         }
       }
       expect(failure.cause, 'no cause').to.equal(undefined);
-      expect(leaks(printed(failure)), 'runs of the storage key, the stored Data, the ExternalKey or the password').to.deep.equal([]);
-      expect(lines.flatMap(leaks), 'in a log line').to.deep.equal([]);
+      expect(leaks(printed(failure), SECRETS), 'runs of the storage key, the stored Data, the ExternalKey or the password').to.deep.equal([]);
+      if (cell.password) expect(lines, 'the refused connection is logged').to.have.length(1);
+      expect(lines.flatMap((line) => leaks(line, SECRETS)), 'in a log line').to.deep.equal([]);
     });
   }
+});
+
+describe('truncate of the redis session store', () => {
+  // ioredis-mock can do neither: it skips keys that are deleted between two pages and has no escaped glob characters.
+  it('deletes the keys of every SCAN page, and sends glob characters of the keyPrefix escaped', async () => {
+    await fake.open();
+    const app = await boot();
+    try {
+      const connection = (await app.resolve(RedisSessionConnection)) as IoredisConnection;
+      await connection.dispose();
+      connection.prefix = 'app[1]*:';
+      await connection.resolve();
+
+      const patterns = new Set<string>();
+      const deleted = new Set<string>();
+      fake.rule = replies({
+        scan: ([cursor, , pattern]) => {
+          patterns.add(pattern);
+          return array([bulk(cursor === '0' ? '7' : '0'), array([bulk(`app[1]*:session:page-${cursor}`)])]);
+        },
+        del: (keys) => {
+          keys.forEach((key) => deleted.add(key));
+          return ':1\r\n';
+        },
+      });
+      await (await app.resolve(RedisSessionStore)).truncate();
+
+      expect([...deleted]).to.deep.equal(['app[1]*:session:page-0', 'app[1]*:session:page-7']);
+      expect([...patterns][0]).to.equal('app\\[1\\]\\*:session:*');
+    } finally {
+      await app.dispose();
+      fake.rule = () => undefined;
+      await fake.close();
+    }
+  });
+});
+
+describe('the connection of the redis session store', () => {
+  it('closes with the app within a second, also when Redis no longer answers', async function () {
+    this.timeout(15000);
+    await fake.open();
+    fake.rule = replies({ quit: '' });
+    const app = await boot();
+    await (await app.resolve(RedisSessionStore)).restore(KEY);
+    const { client } = await app.resolve(RedisSessionConnection);
+    expect(client.status).to.equal('ready');
+
+    const ended = once(client, 'end');
+    const started = Date.now();
+    await app.dispose();
+    expect(Date.now() - started).to.be.lessThan(3000);
+
+    await fake.close();
+    await ended;
+  });
 });

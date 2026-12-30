@@ -76,6 +76,8 @@ Every function with an underscore is gone. Most take the same arguments without 
 | `di` | `uniqBy(list, comparator)` | `uniqueBy(list, key)` of `@spinajs/util` |
 | `email` | `_emailSend`, `_emailDeferred` | `emailSend`, `emailDeferred` |
 | `email` | `BlackHoleEmailTransport` | `BlackHoleEmailSender` |
+| `email-verification` | `LruCache` | `LruTtlCache` of `@spinajs/util`: `new LruTtlCache({ maxEntries })`, `set(key, value, { ttlMs })` |
+| `email-verification` | `withTimeout` | `withTimeout` of `@spinajs/util`, with the same arguments |
 | `http` | `UuidVersion` | Nothing; `@Uuid()` accepts every version |
 | `http` | `markStage`, `toErrorDescriptor` | Nothing; list an error handler in `http.errors.handlers` |
 | `orm-postgres` | `toPositionalParameters` | `$1`, `$2` in the statement |
@@ -92,17 +94,27 @@ Every function with an underscore is gone. Most take the same arguments without 
 
 ## Members
 
-The transform does not mark these. The compiler finds them.
+The compiler finds these, except an override in a subclass of one of these stores. It can still compile, but nothing calls it: the store connects with the plain options, or creates its table without your changes. The transform marks these overrides, and none of the other members.
+
+- `RedisSessionStore`: `createClient()`
+- `RedisEmailVerificationStore`: `createClient()`, `clientOptions()`
+- `DynamoDbSessionProvider`: `checkSessionTable()`, `createSessionTable()`
+- `DynamoDbEmailVerificationStore`: `createTable()`
 
 | Removed | Write instead |
 | --- | --- |
 | `getSignedUrl(path, until)` of a file provider | `signedUrl(path, { until })` |
 | `ValidationFailed.getExpectedSchema()` | `schema` |
+| `createClient()`, `clientOptions()`, `Client`, `run()`, `exec()` of `RedisEmailVerificationStore` | A [subclass of `RedisEmailVerificationConnection`](../email-verification-redis/recipes/01-share-verdicts-and-lists-across-instances.md#variations) for the first two; `Connection.run()`, `Connection.transaction()`. The compiler may miss an old `createClient()` or `clientOptions()`: nothing calls it any more |
 | Assigning `StrictValidator` in a subclass of `DataValidator` | Override `createAjv(options)` |
 | `InternalType` of a route, `RouteType.FILE`, the second argument of `@Uuid()` | `Type`, `RouteType.GET`, nothing |
 | `comment()`, `charset()` of a table in a migration | Delete the call; it had no effect |
 | `DefaultMigrationService.applied()` | `status(units)` |
 | `IdentityMap.has()`, `Size`, `clear()` | `get(model, pk) !== undefined`; a new map |
+| `createClient()`, `RedisConfig`, `exec()` of `RedisSessionStore` | [`createClient()` of `RedisSessionConnection`](../session-provider-redis/03-extending-the-redis-store.md#redis-connection-redissessionconnection), its `Options`, `Connection.transaction()` |
+| `checkSessionTable()`, `createSessionTable()` of `DynamoDbSessionProvider` | Create the table with infrastructure code and set [`authn.session.aws.createTable`](../session-provider-dynamodb/02-client-and-table-provisioning.md) to `false` |
+| `createTable()` of `DynamoDbEmailVerificationStore` | The same with `emailVerification.dynamodb.createTable` |
+| `scanSessionKeys()` of `RedisSessionStore` | `scanStream()` of ioredis on `Client`; override `keyPatterns()` to change what `truncate()` deletes. The compiler misses an old override |
 | `SubjectSet.IsEmpty`, `SingleRelation.Orm` | The lists of the set; inject `Orm` |
 
 ## Names in configuration files

@@ -8,23 +8,20 @@
 
 1. Importing `@spinajs/session-provider-redis` runs `@Injectable(SessionProvider)` on `RedisSessionStore`. It is registered under the `SessionProvider` token and as itself.
 2. `DefaultSessionIssuer` (from `@spinajs/authn-session`) declares `@AutoinjectService('authn.session', SessionProvider) Store`. When the issuer is built, the DI container reads `authn.session.service` and picks the registered `SessionProvider` whose class name equals that value.
-3. The container builds `RedisSessionStore` once (singleton) and awaits `RedisSessionStore.resolve()`:
-   - `createClient()` builds `new Redis(authn.session.redis)` (the schema makes an unset section `{}`);
-   - an `error` listener on the client writes connection errors to the `redis-session-store` logger.
-
-   `resolve()` sends no command, so the boot does not wait for Redis.
-4. `RedisSessionStore.dispose()` calls `Client.quit()`, so commands already sent finish first, and falls back to `disconnect()` when `quit()` fails.
+3. The container builds `RedisSessionStore` once (singleton), with its connection: `RedisSessionConnection`, a [`RedisConnection`](../redis/01-redis-connection.md) that opens ioredis from `authn.session.redis` (the schema makes an unset section `{}`) and writes one line to the `redis-session-store` logger per outage. It sends no command, so the boot does not wait for Redis.
+4. When the container is disposed, the connection sends `QUIT`, so commands already sent finish first, and closes after one second at the latest.
 
 ### Save, `save(session)`
 
 1. When `session.Expiration` is `undefined`, `SessionProvider.applyInitialExpiration()` asks the configured `SessionExpirationProvider` for the initial expiration. A `pending` session without an expiration throws `InvalidOperation`: the issuer must set it from `authn.session.pendingTtlSeconds`.
 2. `GET session:<SessionId>` reads the previous row, so the store knows which index sets it was in.
-3. One `MULTI` writes:
+3. `SRANDMEMBER` takes up to 10 random ids from each index set of the session, all sets in one round trip, and one `MGET` reads their rows. An id whose row is gone is **dead**: its session ended by expiry.
+4. One `MULTI` writes:
    - `SET session:<SessionId>` with the [stored JSON](#session-key);
    - `PEXPIREAT` at `Expiration`, or `PERSIST` for a session that never expires;
    - `SADD` to `session:subject:<principalKey>` and, for a session that has one, to the set of its `Impersonator`, `ExternalKey` and `Tenant` (see [Schema](#schema));
-   - `SREM` from the sets of the previous row that the new row is no longer in (a changed `Subject`, for example).
-4. A failed command in the `MULTI` throws its error.
+   - `SREM` from the sets of the previous row that the new row is no longer in (a changed `Subject`, for example), and `SREM` of the dead ids.
+5. A failed command in the `MULTI` throws its error.
 
 ### Restore, `restore(sessionId)`
 
@@ -69,9 +66,9 @@ sequenceDiagram
 
 ### Revocation, `deleteBySubject(subject, opts)`
 
-1. `lookup()` reads `SMEMBERS session:subject:<principalKey>`, plus `session:impersonator:<principalKey>` when `includeImpersonations` is `true`. The id `opts.except` and ids already handled are left out.
-2. One `MGET` reads the rows. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone, unreadable or names nobody in that field are **stale**. A row that names another principal in that field is **foreign**: only a write outside the store leaves one, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves under a new id).
-3. One `MULTI` deletes every matched and every foreign row with its set memberships and removes the stale members.
+1. `SMEMBERS session:subject:<principalKey>` reads the ids, plus `session:impersonator:<principalKey>` when `includeImpersonations` is `true`. The id `opts.except` and ids already handled are left out.
+2. `lookup()` reads the rows of up to 1,000 ids with one `MGET`. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone, unreadable or names nobody in that field are **stale**. A row that names another principal in that field is **foreign**: only a write outside the store leaves one, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves under a new id).
+3. One `MULTI` deletes every matched and every foreign row of these ids with its set memberships and removes the stale members. Steps 2 and 3 repeat for the next 1,000 ids.
 4. The count grows for every matched row that `DEL` removed and that was live when read. Expired and foreign rows are deleted but not counted.
 5. Steps 1 to 4 repeat until a pass finds no new id, so a session saved for the subject during the call (a rotation racing a ban) also ends.
 
@@ -81,13 +78,13 @@ Both work as `deleteBySubject` over one set, `session:external:<key>` or `sessio
 
 ### Listing, `listBySubject(subject, opts)`
 
-1. `lookup()` reads the sets and rows as in revocation.
-2. Expired rows, foreign rows and stale members are deleted in one `MULTI`.
+1. The sets and rows are read as in revocation, 1,000 ids at a time.
+2. Expired rows, foreign rows and stale members of these ids are deleted in one `MULTI`.
 3. It returns the live rows. `SessionId` is the storage key (the sha256 of the raw id), not the cookie value.
 
 ### Truncate, `truncate()`
 
-`SCAN` with `MATCH` on the session rows and on the pattern of each kind of index set (`keyPatterns()`, behind the escaped `keyPrefix`) in batches of 500, then `DEL` of each batch. It never runs `FLUSHDB`, and keys outside the store's prefix stay.
+`SCAN` with `MATCH` on the session rows and on the pattern of each kind of index set (`keyPatterns()`, behind the escaped `keyPrefix`) in batches of about 500, then `DEL` of each batch. It never runs `FLUSHDB`, and keys outside the store's prefix stay.
 
 ## Configuration
 
@@ -96,7 +93,8 @@ Both work as `deleteBySubject` over one set, `session:external:<key>` or `sessio
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.session.service` | `string` | `'MemorySessionStore'` | `'RedisSessionStore'` or the class name of a subclass | Picks this store |
-| `authn.session.redis` | `RedisOptions` (ioredis) | not set: `{}`, so `127.0.0.1:6379`, db `0` | any ioredis constructor options | Passed whole to `new Redis()` |
+| `authn.session.redis` | `RedisOptions` (ioredis) | not set: `{}`, so `127.0.0.1:6379`, db `0` | any ioredis constructor options | Passed to `new Redis()` |
+| `authn.session.redis.url` | `string` | none | `redis://` or `rediss://` | The connection as one URL; what it names wins over the options below |
 | `authn.session.redis.host` | `string` | `'localhost'` (ioredis) | | Redis host |
 | `authn.session.redis.port` | `integer` | `6379` (ioredis) | `1`-`65535` | Redis port |
 | `authn.session.redis.path` | `string` | none | not empty | Unix socket; replaces `host` and `port` |
@@ -105,7 +103,7 @@ Both work as `deleteBySubject` over one set, `session:external:<key>` or `sessio
 | `authn.session.redis.db` | `integer` | `0` (ioredis) | `>= 0`; `0`-`15` on a default server | Database index |
 | `authn.session.redis.keyPrefix` | `string` | `''` | | Prefix of every key the store writes, scans and truncates |
 | `authn.session.redis.tls` | `object` | none | Node `tls.connect` options | Turns on TLS |
-| `authn.session.redis.sentinels`, `authn.session.redis.name` | `{ host, port }[]`, `string` | none | | Connects through Redis Sentinel to the named master |
+| `authn.session.redis.sentinels`, `authn.session.redis.name` | `{ host, port }[]`, `string` | none | at least one node, a port as above; not empty | Connects through Redis Sentinel to the named master. `name` is required with `sentinels` |
 | `authn.session.expiration.service` | `string` | `'SlidingCappedExpiration'` | `'AbsoluteExpiration'`, `'SlidingExpiration'`, `'SlidingCappedExpiration'`, a custom class name | Expiration strategy the store applies on `save` and `touch` |
 | `authn.session.expiration.ttl` | `integer` | `30` | `>= 1` | Idle timeout, minutes |
 | `authn.session.expiration.maxLifetime` | `integer` | `480` | `>= 1` | Hard cap of `SlidingCappedExpiration`, minutes |
@@ -162,7 +160,7 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Session store | `SessionProvider`, singleton, chosen by class name from `authn.session.service`; also registered as `RedisSessionStore` | `MemorySessionStore` (`@spinajs/authn-session`) | `RedisSessionStore` (this package), `DbSessionStore`, `DynamoDbSessionProvider` | Set `authn.session.service`; subclass `RedisSessionStore` with `@Injectable(SessionProvider)`. See [Extending the Redis store](03-extending-the-redis-store.md#session-store-subclass-redissessionstore) |
-| Redis connection | `RedisSessionStore.createClient()`, called once in `resolve()` | `new Redis(authn.session.redis)` | none shipped | Override `createClient()`. See [Extending the Redis store](03-extending-the-redis-store.md#redis-connection-createclient) |
+| Redis connection | `RedisSessionConnection`, singleton | `new Redis(authn.session.redis)` | none shipped | Subclass it and register the subclass. See [Extending the Redis store](03-extending-the-redis-store.md#redis-connection-redissessionconnection) |
 | Expiration strategy | `SessionExpirationProvider`, resolved by name from `authn.session.expiration.service` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | Register a class with `@Injectable(SessionExpirationProvider)` and name it in config. See [Extending the Redis store](03-extending-the-redis-store.md#expiration-strategy-sessionexpirationprovider) |
 | Logger | `@Logger('redis-session-store')` | `Log` from `@spinajs/log` | | Route the `redis-session-store` category with `logger.rules` |
 
@@ -174,13 +172,14 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 - **`touch` never extends a pending row,** nor a row that turned `pending` after the caller read it: the stored `State` must equal `session.State`. A pending touch writes `Data` only and keeps the stored expiration and the key's TTL, even when the view carries no `Expiration`, a later one or an earlier one.
 - **`save` is an upsert without a compare.** It overwrites whatever the key holds. Only `touch` is guarded.
 - **Revocation catches races.** `deleteBySubject` repeats until a pass finds nothing new, so a rotation that saves a new id during a ban is ended too.
-- **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time a listing or a revocation reads that set. Nothing scans the sets in the background.
+- **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time a listing or a revocation reads that set. A `save` also removes ids whose row is gone, out of 10 random members of each set it writes to. So a set in use holds little more than its live sessions, and one that grew large under an older version shrinks with every login. Nothing scans the sets in the background: a set that gets no new session keeps its dead ids until it is read.
 - **One bad row does not break revocation.** In lookups, `save`, `delete` and `touch`, an unparseable value is skipped with a warning, and undecodable `Data` reads as an empty map with the row's own `Subject` kept and a warning that names the subject. No warning names the session id: it is the storage key of a bearer credential.
 - **`restore` is strict.** A value that is not JSON, or `Data` that does not decode, throws out of `restore`, and so out of the issuer's restore. The error keeps its class (`SyntaxError`, `TypeError`, or the decoder's `InvalidArgument`) but carries a fixed message: the parser's own would quote the stored value.
-- **A Redis outage fails requests, not the boot.** `resolve()` sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).
-- **Connection errors are logged.** `resolve()` attaches an `error` listener to the client that writes to the `redis-session-store` logger. Errors that leave the store keep ioredis's class and message, without the command arguments ioredis attaches (`err.command`), which hold session keys and stored values. The same holds for the queued errors in an `EXECABORT` error's `previousErrors`, and for the error the `error` listener logs: after a refused `AUTH`, ioredis's command arguments hold the Redis password.
+- **A Redis outage fails requests, not the boot.** The boot sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).
+- **Connection errors are logged, once per outage.** The line goes to the `redis-session-store` logger. Errors that leave the store and the logged one keep ioredis's class and message, without the command arguments ioredis attaches (`err.command`): session keys, stored values, the Redis password after a refused `AUTH`. The same holds for the queued errors in an `EXECABORT` error's `previousErrors`, and for the arguments Redis quotes in its reply to a command it does not know.
 - **No Cluster.** `MULTI` spans keys in different hash slots, and `SCAN` reads one node.
-- **A revocation costs memory for the whole set.** An index set keeps one member for every session that ended by expiry, until a listing or a revocation reads the set; only `deleteByTenant` reads `session:tenant:<Tenant>`. A revocation reads the whole set and ends all its sessions in one `MULTI`, about 10 KB of Node memory per live session. For several hundred thousand live sessions, run it in a process with a larger heap (`--max-old-space-size`).
+- **A revocation costs memory for the ids of the whole set.** It holds all ids of the set in memory, but the sessions of 1,000 ids at a time.
+- **A large revocation is not one transaction.** Each 1,000 ids end in a `MULTI` of their own. When Redis fails in between, the call throws, the sessions of the finished transactions stay ended, and the others are still in their sets: call it again.
 - **`truncate()` deletes every key matching the session-row and index-set patterns under the prefix (`session:*` by default).** With an empty `keyPrefix` it also deletes `session:*` keys another application wrote to the same database.
 
 ## Best practices
