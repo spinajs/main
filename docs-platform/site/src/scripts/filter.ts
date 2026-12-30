@@ -22,9 +22,9 @@ export function writeFilter(query: string, param: string, filter: Filter): strin
   return params.size === 0 ? '' : `?${params.toString()}`;
 }
 
-/** Every word of the filter has to be in the text, in any order. */
+/** An item can have several values, with commas between them. Every word of the filter has to be in the text, in any order. */
 export function matchesFilter(filter: Filter, item: Filter): boolean {
-  if (filter.value !== '' && filter.value !== item.value) return false;
+  if (filter.value !== '' && !item.value.split(',').includes(filter.value)) return false;
   const text = item.text.toLowerCase();
   return filter.text.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 }
@@ -111,10 +111,19 @@ export function initFilter(row: HTMLElement): void {
   input?.addEventListener('input', () => {
     change({ text: input.value });
   });
-  clear?.addEventListener('click', () => {
+  const reset = (): void => {
     if (input !== null) input.value = '';
     change({ value: '', text: '' });
+  };
+  clear?.addEventListener('click', () => {
+    reset();
     // The button that had the focus is hidden now.
     (input ?? buttons[0])?.focus();
+  });
+  // A link to a heading that the filter hides would go nowhere.
+  document.addEventListener('click', ({ target }) => {
+    const link = target instanceof Element ? target.closest<HTMLAnchorElement>('a[href^="#"]') : null;
+    const group = link && document.getElementById(link.hash.slice(1))?.closest('[data-filter-group]');
+    if (group?.querySelector('[data-filter]:not([hidden])') === null) reset();
   });
 }

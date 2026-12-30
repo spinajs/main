@@ -7,7 +7,7 @@ import { buildSite, createFixture, readDesignTree, readDist, removeFixture, type
 const ORIGIN = 'https://docs.test';
 const PLAYWRIGHT = process.env.DOCS_TEST_PLAYWRIGHT === '1';
 // One of each kind. /parts/ has every variant of the shared parts.
-const PAGES = ['/', '/packages/', '/http/', '/http/02-controllers-and-routing/', '/http/recipes/', '/blocks/', '/whats-new-4.0/', '/examples/', '/tooling/', '/integrations/', '/parts/', '/404.html'];
+const PAGES = ['/', '/packages/', '/http/', '/http/02-controllers-and-routing/', '/http/recipes/', '/blocks/', '/whats-new-4.0/', '/examples/', '/tooling/', '/compiler/diagnostics/', '/integrations/', '/parts/', '/404.html'];
 
 describe('pages of the design fixture', () => {
   let fixture: SiteFixture;
@@ -57,6 +57,29 @@ describe('pages of the design fixture', () => {
     expect(buttons).toEqual(['HTTP', 'Mail']);
     expect(examples.match(/<li class="dp-card" data-filter="(HTTP|Mail)">/g)).toHaveLength(3);
     expect(tooling).not.toContain('data-param');
+  });
+
+  it('lists the codes by prefix, also in the sidebar, and counts them per severity', async () => {
+    const [index, code] = await Promise.all([readDist(fixture, 'compiler/diagnostics/index.html'), readDist(fixture, 'compiler/diagnostics/DI001/index.html')]);
+    expect([...index.matchAll(/<button[^>]* data-value(?:="([^"]*)")?[^>]*>[^<]*<span[^>]*>&#32;(\d+)</g)].map(([, value, count]) => [value, count])).toEqual([[undefined, '3'], ['error', '2'], ['warning', '1'], ['info', '1']]);
+    expect(index).toContain('<a href="/compiler/diagnostics/#di--dependency-injection"');
+    expect(index).not.toContain('<a href="/compiler/diagnostics/DI002/" aria-current');
+    expect(code).toMatch(/<details open[^>]*>\s*<summary[^>]*>\s*<span class="group-label[^>]*>\s*<span class="large[^>]*>DI · Dependency injection</);
+  });
+
+  it.runIf(PLAYWRIGHT)('clears the filter for a link to a group that it hides', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await serve(page);
+      await page.goto(`${ORIGIN}/compiler/diagnostics/?severity=info`);
+      const rows = page.locator('.dp-codes tbody tr:visible');
+      expect(await rows.count()).toBe(1);
+      await page.locator('starlight-toc a', { hasText: 'DI · Dependency injection' }).click();
+      expect(await rows.count()).toBe(3);
+    } finally {
+      await browser.close();
+    }
   });
 
   it('keeps the tables and the samples in Markdown', async () => {

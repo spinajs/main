@@ -1,6 +1,6 @@
 ---
 /**
- * Filters every element of the page that has `data-filter="<value>"`, so a page holds one row. An element with
+ * Filters every element of the page that has `data-filter="<value>"` or `"<value>,<value>"`, so a page holds one row. An element with
  * `data-filter-group` hides when nothing in it is left. An element with `data-filter-count="<id of the group>"` shows how many
  * are left in it; in a list of links to the groups, its `<li>` hides with the group. A `<details>` around items is open while the
  * filter is in use. The slot is for a control at the end of the row.
@@ -19,13 +19,16 @@ interface Props {
   count?: number;
   /** Adds a text field with this hint. It searches the text of each element. */
   placeholder?: string;
+  /** Small, with the word "Filter" in front, for an article. */
+  small?: boolean;
 }
 
-const { param, unit, options, count, placeholder } = Astro.props;
+const { param, unit, options, count, placeholder, small = false } = Astro.props;
 ---
 
-<div class="filter not-content" data-param={param} data-unit={unit}>
+<div class:list={['filter', 'not-content', { small }]} data-param={param} data-unit={unit}>
   <div class="controls">
+    {small && <span class="label" aria-hidden="true">Filter</span>}
     {
       placeholder && (
         <label class="field">
@@ -91,8 +94,22 @@ const { param, unit, options, count, placeholder } = Astro.props;
     color: var(--docs-text-soft);
   }
 
-  .controls:has(.field) :global(button) {
-    height: 2.5rem;
+  .controls:has(.field) {
+    --dp-filter-height: 2.5rem;
+  }
+
+  .small {
+    --dp-filter-height: 1.875rem;
+    --dp-filter-font: var(--docs-type-chip);
+    --dp-filter-gap: 0.875rem;
+  }
+
+  .label {
+    margin-inline-end: 0.25rem;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
   }
 
   .field:focus-within {

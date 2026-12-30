@@ -1,17 +1,21 @@
 ---
-// Replaces Starlight 0.43's version: adds the package above the list, and has no footer for the phone menu, see MobileMenu.astro.
+// Replaces Starlight 0.43's version: adds a way back and the package above the list, and has no footer for the phone menu, see MobileMenu.astro.
 import SidebarPersister from '@astrojs/starlight/components/SidebarPersister.astro';
 import SidebarSublist from '@astrojs/starlight/components/SidebarSublist.astro';
 import { slug } from 'github-slugger';
+import { readDocMeta } from '../../content/doc-meta.ts';
 import { currentSidebar } from '../../navigation/current-sidebar.ts';
+import { backLink } from '../../navigation/sidebar.ts';
 import Icon from '../ui/Icon.astro';
 
 const { entry, sidebar } = Astro.locals.starlightRoute;
-const owner = currentSidebar(entry)?.package;
+const current = currentSidebar(entry);
+const owner = current?.package;
+const back = current && backLink(current, readDocMeta(entry.data)?.sourcePath ?? '');
 ---
 
 <SidebarPersister>
-  {owner && <a class="back" href="/packages/"><Icon name="arrow-left" /> All packages</a>}
+  {back && <a class="back" href={back.url}><Icon name="arrow-left" /> {back.label}</a>}
   {
     owner && (
       <a class="package" href={owner.area ? `/packages/#${slug(owner.area)}` : '/packages/'}>
@@ -137,6 +141,49 @@ const owner = currentSidebar(entry)?.package;
 
     :is(a, summary):focus-visible {
       outline-offset: -2px;
+    }
+
+    :is(a, .group-label):has(> .count) {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .count {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--docs-text-soft);
+      font: var(--docs-type-chip);
+    }
+
+    ul summary {
+      padding-block: 0.3125rem;
+      color: var(--docs-text);
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    ul summary .large {
+      font: var(--docs-type-small);
+    }
+
+    ul summary > .caret {
+      display: none;
+    }
+
+    ul ul {
+      margin: 0.25rem 0 0.5rem 0.75rem;
+      border-inline-start: var(--docs-border);
+    }
+
+    ul ul a {
+      padding-block: 0.25rem;
+    }
+
+    ul ul li + li {
+      margin-top: 0;
     }
 
     /* The design draws no sign on an open group. */

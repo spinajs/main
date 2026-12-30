@@ -143,6 +143,15 @@ Below `## How SpinaJS fits together` in `docs/examples/README.md` the site draws
 
 The numbers are the real order. What each step does is on [Core concepts](../../../docs/core-concepts.md), not in the map.
 
+## Diagnostic codes
+
+A new code needs its page, `docs/compiler/diagnostics/<CODE>.md`, and a row in the `README.md` there. The order of the rows is the order of the sidebar.
+
+- A table has the columns `Code`, `Severity`, `Reported by`, `What it finds`. With other columns it gets no filter.
+- `Severity` is `error`, `warning` or `info`; two with ` / ` between them, the usual one first.
+- `Reported by` is the command, `` `spinajs doctor` `` or `` `spinajs build` ``, with the option it needs, such as `--config`.
+- The heading above a table is `<PREFIX> · <subject>`, short enough for the sidebar: up to 25 characters.
+
 ## Docs index
 
 `docs/README.md` is also the home page of the docs site. The site finds each part by its heading or by the first header of its table. `check:docs` does **not** notice a renamed one: the part disappears from the page or moves.
