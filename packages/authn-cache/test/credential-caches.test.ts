@@ -4,10 +4,9 @@ import type { CredentialChange, IdentityRef, KeyRecord } from '@spinajs/authn/co
 import { CachedKeyStore, MemoryKeyStore } from '@spinajs/authn-keys';
 import { TokenValidationCache } from '@spinajs/authn-token';
 import type { ValidatedToken } from '@spinajs/authn-token';
-import { InProcessTagBus } from '@spinajs/cache';
-import type { TagBump, TagBus } from '@spinajs/cache';
-import type { TagTransport } from '../src/index.js';
-import { GapBus, Node, pair } from './support/node.js';
+import type { BusEnvelope } from '@spinajs/message-bus';
+import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
+import { Node, TransactionTransport, pair } from './support/node.js';
 
 const DAY = 24 * 3600 * 1000;
 const CACHE = { ttlSeconds: 10, maxEntries: 100 };
@@ -39,50 +38,45 @@ async function until(done: () => boolean): Promise<void> {
   expect(done(), 'condition never became true').to.eq(true);
 }
 
-/** A process whose cache starts only when the test opens it; until then every attempt to listen fails. */
-class LateNode extends Node {
+/** Every attempt to listen fails until the test opens it. */
+class ClosedTransport extends FakeTransport {
   public open = false;
 
-  protected transport(): Promise<TagTransport> {
-    return this.open ? super.transport() : Promise.reject(new Error('the cache is not started'));
+  public override listen(receive: (message: BusEnvelope) => void, gap: () => void): Promise<() => void> {
+    return this.open ? super.listen(receive, gap) : Promise.reject(new Error('not started'));
   }
 }
 
-/** A tag log as a polling tag bus tails it: a bump reaches the subscribers present at the next poll, once. */
-class PolledBus extends InProcessTagBus {
-  private readonly unread: TagBump[] = [];
+/** A log as a polling transport tails it: a message reaches the processes that listen at the next poll, once. */
+class PolledTransport extends FakeTransport {
+  private readonly unread: BusEnvelope[] = [];
 
-  public publish(bumps: readonly TagBump[]): Promise<void> {
-    this.unread.push(...bumps);
-    return Promise.resolve();
+  public override async send(message: BusEnvelope): Promise<void> {
+    this.unread.push(message);
   }
 
-  public poll(): Promise<void> {
-    return super.publish(this.unread.splice(0));
+  public async poll(): Promise<void> {
+    for (const message of this.unread.splice(0)) await super.send(message);
   }
 }
 
 /** A process whose first subscription goes live only when the test calls goLive; no attempt fails meanwhile. */
-function starting(shared: TagBus): { readonly node: Node; readonly goLive: () => void } {
-  let goLive: () => void = () => undefined;
-  const live = new Promise<void>((resolve) => {
-    goLive = resolve;
-  });
-  // Declared here: Node's constructor already connects, before a field of a subclass is set.
-  class StartingNode extends Node {
-    protected async transport(): Promise<TagTransport> {
-      await live;
-      return super.transport();
+function starting(wire: FakeWire): { readonly node: Node; readonly goLive: () => void } {
+  const live = Promise.withResolvers<void>();
+  class StartingTransport extends FakeTransport {
+    public override async listen(receive: (message: BusEnvelope) => void, gap: () => void): Promise<() => void> {
+      await live.promise;
+      return super.listen(receive, gap);
     }
   }
-  return { node: new StartingNode(shared), goLive };
+  return { node: new Node(new StartingTransport(wire)), goLive: live.resolve };
 }
 
 describe("authn's credential caches on two processes", () => {
   const nodes: Node[] = [];
 
   async function processes(): Promise<readonly [Node, Node]> {
-    const both = await pair(new InProcessTagBus());
+    const both = await pair(new FakeWire());
     nodes.push(...both);
     return both;
   }
@@ -110,6 +104,22 @@ describe("authn's credential caches on two processes", () => {
       there.dispose();
     });
   }
+
+  it('a check cached again inside the transaction of the publisher is gone after the commit', async () => {
+    const transport = new TransactionTransport(new FakeWire());
+    const node = new Node(transport);
+    nodes.push(node);
+    await node.ready();
+    const tokens = new TokenValidationCache(CACHE, node);
+
+    await node.publish({ kind: 'token', id: 't-1' });
+    fill(tokens);
+    expect(cached(tokens)).to.eq(VALIDATION);
+    await transport.commit();
+
+    expect(cached(tokens)).to.eq(undefined);
+    tokens.dispose();
+  });
 
   it('a validation in flight on one process when the change arrives from the other stores nothing', async () => {
     const [a, b] = await processes();
@@ -143,13 +153,14 @@ describe("authn's credential caches on two processes", () => {
   });
 
   for (const polled of [false, true]) {
-    it(`a check cached while the first subscription is not live is dropped when it goes live, with no failed attempt (${polled ? 'a polled tag log' : 'a pub/sub tag bus'})`, async () => {
-      const shared = polled ? new PolledBus() : new InProcessTagBus();
-      const other = new Node(shared);
+    it(`a check cached while the first subscription is not live is dropped when it goes live, with no failed attempt (${polled ? 'a polled log' : 'pub/sub'})`, async () => {
+      const wire = new FakeWire();
+      const transport = polled ? new PolledTransport(wire) : new FakeTransport(wire);
+      const other = new Node(transport);
       nodes.push(other);
       await other.ready();
-      // This process starts: its bus waits for its cache, and its credential caches serve the first requests meanwhile.
-      const { node: first, goLive } = starting(shared);
+      // This process starts: its bus does not listen yet, and its credential caches serve the first requests meanwhile.
+      const { node: first, goLive } = starting(wire);
       const tokens = new TokenValidationCache(CACHE, first);
       const inner = new MemoryKeyStore();
       await inner.insert(KEY);
@@ -161,11 +172,10 @@ describe("authn's credential caches on two processes", () => {
       await inner.revoke(KEY.owner, KEY.kid, new Date(1000));
       await other.publish({ kind: 'token', id: 't-1' });
       await other.publish({ kind: 'key', id: KEY.kid });
-      if (shared instanceof PolledBus) await shared.poll();
+      if (transport instanceof PolledTransport) await transport.poll();
       expect([first.heard, cached(tokens), (await keys.get(KEY.kid))?.revokedAt]).to.deep.eq([[], VALIDATION, undefined]);
 
       goLive();
-      // Only now: dispose() waits for a pending connection, which a closed gate would hold.
       nodes.push(first);
       await first.ready();
 
@@ -178,7 +188,8 @@ describe("authn's credential caches on two processes", () => {
   }
 
   it('a process that could not listen empties both credential caches once it can', async () => {
-    const late = new LateNode(new InProcessTagBus());
+    const transport = new ClosedTransport(new FakeWire());
+    const late = new Node(transport);
     nodes.push(late);
     const tokens = new TokenValidationCache(CACHE, late);
     const inner = new MemoryKeyStore();
@@ -190,7 +201,7 @@ describe("authn's credential caches on two processes", () => {
     await inner.revoke(KEY.owner, KEY.kid, new Date(1000));
     expect((await keys.get(KEY.kid))?.revokedAt, 'served from the cache').to.eq(undefined);
 
-    late.open = true;
+    transport.open = true;
     await until(() => late.heard.length > 0);
 
     expect(late.heard).to.deep.eq([{ kind: 'all' }]);
@@ -200,9 +211,9 @@ describe("authn's credential caches on two processes", () => {
     await keys.dispose();
   });
 
-  it('a gap of the tag bus empties both credential caches of the process', async () => {
-    const shared = new GapBus();
-    const both = await pair(shared);
+  it('a gap of the message bus empties both credential caches of the process', async () => {
+    const wire = new FakeWire();
+    const both = await pair(wire);
     nodes.push(...both);
     const [, b] = both;
     const tokens = new TokenValidationCache(CACHE, b);
@@ -213,7 +224,7 @@ describe("authn's credential caches on two processes", () => {
     await keys.get(KEY.kid);
     await inner.revoke(KEY.owner, KEY.kid, new Date(1000));
 
-    shared.gap();
+    wire.gaps.emit();
 
     expect(cached(tokens)).to.eq(undefined);
     expect((await keys.get(KEY.kid))?.revokedAt).to.deep.eq(new Date(1000));

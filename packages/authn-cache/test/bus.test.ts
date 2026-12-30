@@ -4,80 +4,48 @@ import sinon from 'sinon';
 import { InProcessCredentialChangeBus } from '@spinajs/authn/bus';
 import { CredentialChangeBus } from '@spinajs/authn/contracts';
 import type { CredentialChange } from '@spinajs/authn/contracts';
-import { CACHE_METRICS, CacheService, InProcessTagBus, TagBus, stampBumps } from '@spinajs/cache';
-import type { TagBump } from '@spinajs/cache';
-import { DI } from '@spinajs/di';
+import { CacheService, CacheStore, MemoryCacheStore } from '@spinajs/cache';
+import type { CacheEntry, CacheStoreRead, TagBump } from '@spinajs/cache';
+import { AsyncService, Autoinject, Container, DI } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
-import { createTestApp } from '@spinajs/testing';
-import { TagBusCredentialChangeBus } from '../src/index.js';
-import type { TagTransport } from '../src/index.js';
-import { GapBus, Node, pair } from './support/node.js';
+import { MessageBus, MessageTransport } from '@spinajs/message-bus';
+import type { BusEnvelope } from '@spinajs/message-bus';
+import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import type { TestApp, TestAppOptions } from '@spinajs/testing';
+import { TagBusCredentialChangeBus, credentialBusTags } from '../src/index.js';
+import { Node, TransactionTransport, pair } from './support/node.js';
 
 const TOKEN: CredentialChange = { kind: 'token', id: 't-1' };
 const KEY: CredentialChange = { kind: 'key', id: 'k-1' };
 const ALICE: CredentialChange = { kind: 'identity', identity: { type: 'user', id: 'alice' } };
 const ALL: CredentialChange = { kind: 'all' };
 
-async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
-  expect(done(), 'condition never became true').to.eq(true);
-}
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-class CountingBus extends InProcessTagBus {
-  public active = 0;
+/** The store every process of a test reaches, as Redis is in production. */
+class SharedStore extends CacheStore {
+  public static readonly entries = new MemoryCacheStore();
 
-  public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
-    this.active += 1;
-    const off = super.subscribe(fn);
-    return () => {
-      this.active -= 1;
-      off();
-    };
-  }
-}
-
-class DownBus extends TagBus {
-  public publish(): Promise<void> {
-    return Promise.reject(new Error('bus down'));
+  public get(key: string): Promise<CacheStoreRead | undefined> {
+    return SharedStore.entries.get(key);
   }
 
-  public subscribe(): () => void {
-    return () => undefined;
-  }
-}
-
-/** A tag bus that was disposed first: leaving it throws. */
-class ClosedBus extends InProcessTagBus {
-  public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
-    super.subscribe(fn);
-    return () => {
-      throw new Error('the tag bus is closed');
-    };
-  }
-}
-
-/** Built by a container, on a tag bus the test can count. */
-class ConnectedBus extends TagBusCredentialChangeBus {
-  public static readonly shared = new CountingBus();
-
-  protected transport(): Promise<TagTransport> {
-    return Promise.resolve({ bus: ConnectedBus.shared, apply: () => Promise.resolve() });
-  }
-}
-
-/** Built by a container whose cache never starts: it keeps retrying. */
-class UnreachableBus extends TagBusCredentialChangeBus {
-  public static attempts = 0;
-
-  protected retryMs = 5;
-
-  protected transport(): Promise<TagTransport> {
-    UnreachableBus.attempts += 1;
-    return Promise.reject(new Error('the cache is not started'));
+  public set(key: string, entry: CacheEntry): Promise<void> {
+    return SharedStore.entries.set(key, entry);
   }
 
-  protected report(): void {
-    // The attempts are counted; nothing is logged.
+  public delete(key: string): Promise<void> {
+    return SharedStore.entries.delete(key);
+  }
+
+  public versions(tags: readonly string[]): Promise<readonly string[]> {
+    return SharedStore.entries.versions(tags);
+  }
+
+  public bump(bumps: readonly TagBump[]): Promise<void> {
+    return SharedStore.entries.bump(bumps);
   }
 }
 
@@ -97,11 +65,10 @@ describe('TagBusCredentialChangeBus', () => {
     const types = DI.getRegisteredTypes(CredentialChangeBus);
     expect(types).to.include(InProcessCredentialChangeBus);
     expect(types.at(-1)).to.eq(TagBusCredentialChangeBus);
-    expect(DI.resolve(CredentialChangeBus)).to.be.instanceOf(TagBusCredentialChangeBus);
   });
 
   it('hands a change published on one process to the listeners of the other', async () => {
-    const [a, b] = track(await pair(new InProcessTagBus()));
+    const [a, b] = track(await pair(new FakeWire()));
 
     await a.publish(TOKEN);
     await a.publish(ALICE);
@@ -109,57 +76,65 @@ describe('TagBusCredentialChangeBus', () => {
     expect(b.heard).to.deep.eq([TOKEN, ALICE]);
   });
 
-  it('the publishing process hears its own change once, as made, and skips its echo', async () => {
-    const [a] = track(await pair(new InProcessTagBus()));
+  it('the publishing process hears its own change at once, as made, and again from the message bus', async () => {
+    const [a] = track(await pair(new FakeWire()));
 
     await a.publish(TOKEN);
 
-    expect(a.heard).to.have.length(1);
+    expect(a.heard).to.deep.eq([TOKEN, TOKEN]);
     expect(a.heard[0]).to.eq(TOKEN);
   });
 
-  it('puts authn:<credential tag> on the tag bus and applies it to its own cache stores', async () => {
-    const shared = new InProcessTagBus();
-    const seen: string[] = [];
-    shared.subscribe((bumps) => seen.push(...bumps.map((bump) => bump.tag)));
-    const [a] = track(await pair(shared));
+  it('in a transaction the publishing process hears a change at once and again after the commit, the others once, after it', async () => {
+    const wire = new FakeWire();
+    const transport = new TransactionTransport(wire);
+    const [a, b] = track([new Node(transport), new Node(new FakeTransport(wire))] as const);
+    await Promise.all([a.ready(), b.ready()]);
+    for (const node of [a, b]) node.heard.splice(0);
+
+    await a.publish(TOKEN);
+    expect([a.heard, b.heard]).to.deep.eq([[TOKEN, TOKEN], []]);
+    await transport.commit();
+
+    expect([a.heard, b.heard]).to.deep.eq([[TOKEN, TOKEN, TOKEN], [TOKEN]]);
+    expect(a.applied, 'its cache drops the tag at once and again after the commit').to.deep.eq(['authn:token:t-1', 'authn:token:t-1']);
+  });
+
+  it('puts authn:<credential tag> on the message bus, and the caches of its own process hear it', async () => {
+    const wire = new FakeWire();
+    const [a] = track(await pair(wire));
 
     await a.publish(ALICE);
 
-    expect(seen).to.deep.eq(['authn:identity:user:alice']);
+    expect(wire.sent.map(({ tags }) => tags)).to.deep.eq([['authn:identity:user:alice']]);
     expect(a.applied).to.deep.eq(['authn:identity:user:alice']);
   });
 
-  it('turns each credential tag of one delivery into one change, once, and ignores every other tag', async () => {
-    const shared = new InProcessTagBus();
-    const [, b] = track(await pair(shared));
+  it('turns each credential tag of a delivery into one change, and ignores every other tag', async () => {
+    const wire = new FakeWire();
+    const [, b] = track(await pair(wire));
 
-    await shared.publish([
-      { tag: 'authn:token:t-1', version: 'x1' },
-      { tag: 'authz:fs:change:role:editor', version: 'x2' },
-      { tag: 'authn:key:k-1', version: 'x3' },
-      { tag: 'authn:token:t-1', version: 'x4' },
-      { tag: 'authn:session:s-1', version: 'x5' },
-      { tag: 'tenancy:registry:acme', version: 'x6' },
-    ]);
+    wire.receivers.emit({ origin: 'other', tags: ['authn:token:t-1', 'authz:fs:change:role:editor', 'authn:key:k-1', 'authn:session:s-1', 'tenancy:registry:acme'] });
 
     expect(b.heard).to.deep.eq([TOKEN, KEY]);
   });
 
-  it('a publish the tag bus refuses resolves after the local listeners heard it, and is counted and reported', async () => {
+  it('a publish the message bus refuses resolves after the local listeners heard it, and is counted once and reported', async () => {
     const count = sinon.spy(Perf, 'count');
-    const [a] = track(await pair(new DownBus()));
+    const wire = new FakeWire();
+    const [a] = track(await pair(wire));
+    wire.down = true;
 
     await a.publish(TOKEN);
 
-    expect(a.heard).to.deep.eq([TOKEN]);
+    expect(a.heard).to.deep.eq([TOKEN, TOKEN]);
     expect(a.applied).to.deep.eq(['authn:token:t-1']);
-    expect(count.calledWith(CACHE_METRICS.error, 1, { op: 'publish' })).to.eq(true);
-    expect(a.reports.some((m) => m.startsWith('Publishing a credential change on the cache tag bus failed'))).to.eq(true);
+    expect(count.args).to.deep.eq([['messageBus.publishFailed', 1]]);
+    expect(a.reports).to.deep.eq(['Publishing a token change failed; other processes evict it when their cache TTL ends: the wire is down']);
   });
 
   it('a throwing listener does not stop the others, and an unsubscribed one hears nothing more', async () => {
-    const [a, b] = track(await pair(new InProcessTagBus()));
+    const [a, b] = track(await pair(new FakeWire()));
     b.subscribe(() => {
       throw new Error('boom');
     });
@@ -176,144 +151,172 @@ describe('TagBusCredentialChangeBus', () => {
   });
 
   it('an async listener that fails is reported', async () => {
-    const [a] = track(await pair(new InProcessTagBus()));
+    const [a, b] = track(await pair(new FakeWire()));
     const failing = (): unknown => Promise.reject(new Error('boom'));
-    a.subscribe(failing);
+    b.subscribe(failing);
 
     await a.publish(TOKEN);
-    await new Promise((resolve) => setImmediate(resolve));
+    await settle();
 
-    expect(a.reports).to.deep.eq(['A credential change listener failed on a token change: boom']);
+    expect(b.reports).to.deep.eq(['A credential change listener failed on a token change: boom']);
   });
 
-  it('a process that could not reach the cache retries until it listens, then drops every credential once', async () => {
-    const shared = new InProcessTagBus();
-    const [late] = track([new Node(shared, 2)]);
-    await until(() => late.reports.filter((m) => m.startsWith('Cannot listen on the cache tag bus')).length === 2);
-    const [other] = track([new Node(shared)]);
+  it('a process that could not listen drops every credential once when it can, as one that listens at the first attempt', async () => {
+    const wire = new FakeWire();
+    const [late, other] = track([new Node(new FakeTransport(wire, 2)), new Node(new FakeTransport(wire))] as const);
     await Promise.all([late.ready(), other.ready()]);
 
     await other.publish(KEY);
 
+    expect(late.reports).to.have.length(2);
     expect(late.heard).to.deep.eq([ALL, KEY]);
-    expect(other.heard, 'a first connection with no failed attempt drops once too').to.deep.eq([ALL, KEY]);
+    expect(other.heard).to.deep.eq([ALL, KEY, KEY]);
   });
 
-  it("an 'all' change empties the caches of this process only: nothing goes on the tag bus", async () => {
-    const shared = new InProcessTagBus();
-    const [a, b] = track(await pair(shared));
-    const publish = sinon.spy(shared, 'publish');
+  it("an 'all' change empties the caches of every process", async () => {
+    const wire = new FakeWire();
+    const [a, b] = track(await pair(wire));
 
     await a.publish(ALL);
 
-    expect(a.heard).to.deep.eq([ALL]);
-    expect(b.heard).to.deep.eq([]);
-    expect([publish.callCount, a.applied, a.reports]).to.deep.eq([0, [], []]);
+    expect([a.heard, b.heard]).to.deep.eq([[ALL, ALL], [ALL]]);
+    expect(wire.sent.map(({ tags }) => tags)).to.deep.eq([['authn:all']]);
   });
 
-  it('in an application it rides the tag bus of the CacheService of its own container', async function () {
-    this.timeout(30_000);
-    const app = await createTestApp({ scope: 'child', bootstrap: false, config: { cache: { ttlJitter: 0, caches: { default: {} } } } });
-    try {
-      const bus = await app.resolve(CredentialChangeBus);
-      const tagBus = (await app.resolve(CacheService)).bus;
-      const heard: CredentialChange[] = [];
-      const sent: string[] = [];
-      bus.subscribe((change) => heard.push(change));
-      tagBus.subscribe((bumps) => sent.push(...bumps.map((bump) => bump.tag)));
+  it('a gap drops every credential of this process once and sends nothing', async () => {
+    const wire = new FakeWire();
+    const [a, b] = track(await pair(wire));
 
-      await bus.publish(TOKEN);
-      // As a revocation made on another process arrives.
-      await tagBus.publish(stampBumps(['authn:key:k-1']));
+    wire.gaps.emit();
+    await settle();
 
-      expect(bus).to.be.instanceOf(TagBusCredentialChangeBus);
-      expect(sent).to.deep.eq(['authn:token:t-1', 'authn:key:k-1']);
-      expect(heard).to.deep.eq([TOKEN, ALL, KEY]);
-    } finally {
-      await app.dispose();
-    }
-  });
-
-  it('dispose leaves the tag bus, a second dispose is harmless, and a publish after it is reported and does not connect again', async () => {
-    const shared = new CountingBus();
-    const [, b] = track(await pair(shared));
-    expect(shared.active).to.eq(2);
-
-    await b.dispose();
-    await b.dispose();
-    await b.publish(TOKEN);
-
-    expect(shared.active).to.eq(1);
-    expect(b.reports.some((m) => m.startsWith('Publishing a credential change on the cache tag bus failed'))).to.eq(true);
-  });
-
-  it('dispose does not wait for a cache that never answered, and a late answer joins no tag bus', async () => {
-    const shared = new CountingBus();
-    const gate = Promise.withResolvers<void>();
-    class LateNode extends Node {
-      protected async transport(): Promise<TagTransport> {
-        await gate.promise;
-        return super.transport();
-      }
-    }
-    const node = new LateNode(shared);
-    const connected = node.ready();
-
-    await node.dispose();
-    gate.resolve();
-    await connected;
-
-    expect(shared.active).to.eq(0);
-  });
-
-  it('a tag bus that fails when left does not fail dispose: the failure is reported', async () => {
-    const [a] = track(await pair(new ClosedBus()));
-
-    await a.dispose();
-
-    expect(a.reports.some((m) => m.startsWith('Leaving the cache tag bus failed: the tag bus is closed'))).to.eq(true);
-  });
-
-  it('a gap of the tag bus drops every credential once, and dispose stops listening for gaps', async () => {
-    const shared = new GapBus();
-    const [a, b] = track(await pair(shared));
-
-    shared.gap();
-    await b.dispose();
-
-    expect(a.heard).to.deep.eq([ALL]);
-    expect(shared.gaps.size).to.eq(1);
+    expect([a.heard, b.heard]).to.deep.eq([[ALL], [ALL]]);
+    expect([wire.sent, a.applied, b.applied]).to.deep.eq([[], [], []]);
   });
 
   it('a gap reported right after the first subscription reaches this bus', async () => {
-    // As RedisTagBus confirms the first subscription a moment after subscribe returned.
-    class ConfirmingBus extends GapBus {
-      public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
-        const off = super.subscribe(fn);
-        queueMicrotask(() => this.gap());
-        return off;
+    // As Redis confirms the first subscription a moment after listen() returned.
+    class ConfirmingTransport extends FakeTransport {
+      public override async listen(receive: (message: BusEnvelope) => void, gap: () => void): Promise<() => void> {
+        const leave = await super.listen(receive, gap);
+        setImmediate(gap);
+        return leave;
       }
     }
-    const [node] = track([new Node(new ConfirmingBus())]);
+    const [node] = track([new Node(new ConfirmingTransport(new FakeWire()))] as const);
     await node.ready();
-    await Promise.resolve();
+    await settle();
     expect(node.heard).to.deep.eq([ALL, ALL]);
   });
 
-  // Last in the file: DI.dispose() clears the root container's cache.
-  it('ends with the container that resolved it: DI.dispose() leaves the tag bus and stops the retry', async () => {
-    const app = DI.child();
-    // A process that only revokes: no credential cache ever subscribed to this bus.
-    await app.resolve(ConnectedBus).publish(KEY);
-    app.resolve(UnreachableBus).subscribe(() => undefined);
-    await until(() => UnreachableBus.attempts >= 2);
-    expect(ConnectedBus.shared.active).to.eq(1);
+  it('after the message bus ended it hears no other process, and a publish is reported and reaches its own listeners only', async () => {
+    const wire = new FakeWire();
+    const [a, b] = track(await pair(wire));
 
-    await DI.dispose();
-    const attempts = UnreachableBus.attempts;
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await b.dispose();
+    await b.dispose();
+    await a.publish(KEY);
+    await b.publish(TOKEN);
 
-    expect(ConnectedBus.shared.active).to.eq(0);
-    expect(UnreachableBus.attempts).to.eq(attempts);
+    expect([a.heard, b.heard]).to.deep.eq([[KEY, KEY], [TOKEN]]);
+    expect(b.reports).to.have.length(1);
+    expect(b.reports[0]).to.match(/^Publishing a token change failed.*the message bus is disposed$/);
+  });
+
+  describe('in an application', function () {
+    this.timeout(30_000);
+
+    class AppTransport extends FakeTransport {
+      public static network = new FakeWire();
+
+      constructor() {
+        super(AppTransport.network);
+      }
+    }
+
+    const start = (cache: Record<string, unknown>, register?: TestAppOptions['register']): Promise<TestApp> => createTestApp({ scope: 'child', config: { cache: { ttlJitter: 0, caches: { default: cache } } }, register });
+
+    const startShared = (): Promise<TestApp> =>
+      start({ store: 'SharedStore' }, (container) => {
+        container.register(SharedStore).as(CacheStore);
+        container.register(AppTransport).as(MessageTransport);
+      });
+
+    beforeEach(() => {
+      AppTransport.network = new FakeWire();
+    });
+
+    afterEach(() => disposeTestApps());
+
+    it('it rides the message bus of its own container, and hears what other code of the process invalidates', async () => {
+      const app = await start({});
+      const bus = await app.resolve(CredentialChangeBus);
+      const messages = await app.resolve(MessageBus);
+      const heard: CredentialChange[] = [];
+      const sent: string[] = [];
+      bus.subscribe((change) => heard.push(change));
+      await new Promise<void>((resolve) => void messages.subscribe(({ tags }) => sent.push(...tags), resolve));
+
+      await bus.publish(TOKEN);
+      await (await app.resolve(CacheService)).invalidate(['authn:key:k-1']);
+
+      expect(bus).to.be.instanceOf(TagBusCredentialChangeBus);
+      expect(sent).to.deep.eq(['authn:token:t-1', 'authn:key:k-1']);
+      expect(heard).to.deep.eq([ALL, TOKEN, TOKEN, KEY]);
+    });
+
+    it('a process that only publishes also drops the tagged value in a shared store', async () => {
+      const [reader, publisher] = [await startShared(), await startShared()];
+      const cache = (await reader.resolve(CacheService)).cache();
+      await settle();
+      // The messages are lost: only the publishing process itself can drop the value.
+      AppTransport.network.receivers.clear();
+      for (const change of [TOKEN, ALL]) {
+        await cache.set('profile', 'ann', { ttl: '1m', tags: [...credentialBusTags(TOKEN), ...credentialBusTags(ALL)] });
+        expect(await cache.get('profile')).to.eq('ann');
+
+        await (await publisher.resolve(CredentialChangeBus)).publish(change);
+
+        expect(await cache.get('profile'), change.kind).to.eq(undefined);
+      }
+    });
+
+    it('a change that a service publishes while it ends reaches the other process and a shared store', async () => {
+      class Server extends AsyncService {
+        @Autoinject(Container)
+        protected Container: IContainer;
+
+        public override async dispose(): Promise<void> {
+          await (await this.Container.resolve(CredentialChangeBus)).publish(TOKEN);
+          await super.dispose();
+        }
+      }
+      const [other, app] = [await startShared(), await startShared()];
+      const heard: CredentialChange[] = [];
+      (await other.resolve(CredentialChangeBus)).subscribe((change) => heard.push(change));
+      await settle();
+      await app.resolve(Server);
+      (await app.resolve(CredentialChangeBus)).subscribe(() => undefined);
+      await (await app.resolve(CacheService)).cache().set('last', 'ann', { ttl: '1m', tags: credentialBusTags(TOKEN) });
+
+      await app.container.dispose();
+
+      expect(heard).to.deep.eq([ALL, TOKEN]);
+      expect(await (await (await startShared()).resolve(CacheService)).cache().get('last')).to.eq(undefined);
+    });
+
+    it('it ends with the container that resolved it', async () => {
+      const wire = AppTransport.network;
+      const app = await startShared();
+      const heard: CredentialChange[] = [];
+      (await app.resolve(CredentialChangeBus)).subscribe((change) => heard.push(change));
+      await settle();
+      expect([wire.receivers.size, heard]).to.deep.eq([1, [ALL]]);
+
+      await app.dispose();
+      wire.gaps.emit();
+
+      expect([wire.receivers.size, heard]).to.deep.eq([0, [ALL]]);
+    });
   });
 });
