@@ -3,8 +3,8 @@ import type { IConfigLike } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import { AbsoluteExpiration, DefaultSessionIssuer, SessionExpirationProvider, SessionProvider, SlidingCappedExpiration, SlidingExpiration } from '@spinajs/authn-session';
-import { ScanCommand } from '@aws-sdk/client-dynamodb';
-import type { AttributeValue, DynamoDBClient, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
+import { paginateScan } from '@aws-sdk/client-dynamodb';
+import type { DynamoDBClient, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import _ from 'lodash';
 import { FakeDynamo } from '@spinajs/dynamodb/testing';
 import { DynamoDbSessionProvider } from '../src/index.js';
@@ -92,11 +92,8 @@ const internals = (store: DynamoDbSessionProvider) => store as unknown as { Dyna
 export async function storedKeys(store: DynamoDbSessionProvider): Promise<string[]> {
   const { DynamoDb, Table } = internals(store);
   const keys: string[] = [];
-  let start: Record<string, AttributeValue> | undefined;
-  do {
-    const page = await DynamoDb.send(new ScanCommand({ TableName: Table, ConsistentRead: true, ExclusiveStartKey: start }));
+  for await (const page of paginateScan({ client: DynamoDb }, { TableName: Table, ConsistentRead: true })) {
     keys.push(...(page.Items ?? []).map((i) => i.SessionId.S!));
-    start = page.LastEvaluatedKey;
-  } while (start);
+  }
   return keys;
 }
