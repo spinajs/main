@@ -7,9 +7,17 @@ export const CACHE_REDIS_CONFIGURATION_SCHEMA = {
   description: 'Redis connection of @spinajs/cache-redis (cache.redis.*); other keys are ioredis options',
   type: 'object',
   properties: {
-    url: { type: 'string', minLength: 1, description: 'redis://[user:password@]host:port/db; the other keys apply on top of it' },
+    // The pattern also refuses a secret that could not be read: it stays here as its `proto://` text.
+    url: { type: 'string', pattern: '^rediss?://', description: 'redis://[user:password@]host:port/db, rediss:// for TLS; what it names wins over the key of the same name' },
+    host: { type: 'string', minLength: 1 },
+    port: { type: 'integer', minimum: 1, maximum: 65535 },
+    path: { type: 'string', minLength: 1, description: 'Unix socket; replaces host and port' },
+    username: { type: 'string' },
+    password: { type: 'string' },
+    db: { type: 'integer', minimum: 0 },
+    tls: { type: 'object' },
     keyPrefix: { type: 'string', minLength: 1, default: 'cache:', description: 'Prefix of every key and of the bump channel' },
-    commandTimeout: { type: 'integer', minimum: 1, default: 500, description: 'Milliseconds a cache call waits for Redis, also while ioredis reconnects, before it reads a miss' },
+    commandTimeout: { type: 'integer', minimum: 1, default: 500, description: 'Milliseconds one Redis command waits, also while ioredis reconnects, before it fails; a cache call can send two' },
     maxRetriesPerRequest: { type: 'integer', minimum: 0, default: 1, description: 'Retries of one command while ioredis reconnects' },
   },
 };

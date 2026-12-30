@@ -208,6 +208,7 @@ graphify-out/
 !/docs/queue-sqs-transport/
 !/docs/queue-stomp-transport/
 !/docs/queue-templates-pdf/
+!/docs/redis/
 !/docs/reflection/
 !/docs/replay/
 !/docs/replay-orm/
