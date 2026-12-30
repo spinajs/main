@@ -4,7 +4,7 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import { parseDuration } from '@spinajs/util';
-import { decodeValue, encodeValue } from './codec.js';
+import { CacheCodec } from './codec.js';
 import { Cache } from './contracts.js';
 import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
@@ -65,6 +65,9 @@ export class NamedCache extends Cache {
   @Autoinject(Container)
   protected Container: IContainer;
 
+  @Autoinject()
+  protected Codec: CacheCodec;
+
   @Config('cache.ttlJitter')
   protected TtlJitter: number;
 
@@ -96,7 +99,7 @@ export class NamedCache extends Cache {
 
   public async set<T>(key: string, value: T, options: CacheOptions): Promise<void> {
     const life = this.lifetime(options);
-    const bytes = encodeValue(value);
+    const bytes = this.Codec.encode(value);
     const storeKey = await this.key(key, options);
     if (storeKey === null) return;
     const reading = await this.versionsOf(options.tags ?? [], options);
@@ -125,7 +128,7 @@ export class NamedCache extends Cache {
     const reading = await this.versionsOf(tags, options);
     // Claims nothing: the stale entry stays, and whoever calls fill() stores under the versions read here.
     const fill = async (value: T): Promise<void> => {
-      const bytes = encodeValue(value);
+      const bytes = this.Codec.encode(value);
       if (reading !== undefined) await this.save(storeKey, bytes, reading, life, options);
     };
     return found === undefined ? { hit: false, fill } : { ...found, fill };
@@ -223,7 +226,7 @@ export class NamedCache extends Cache {
     const age = Date.now() - found.entry.storedAt;
     if (age >= found.entry.ttlMs + found.entry.swrMs) return undefined;
     try {
-      return { hit: true, value: decodeValue<T>(found.entry.value), stale: age >= found.entry.ttlMs };
+      return { hit: true, value: this.Codec.decode<T>(found.entry.value), stale: age >= found.entry.ttlMs };
     } catch (error) {
       this.failed('decode', options, error);
       await this.remove(storeKey, options);
@@ -242,7 +245,7 @@ export class NamedCache extends Cache {
   /** `reading` was taken before compute(), so a bump during the computation leaves the stored entry invalid. */
   private async produce<T>(storeKey: string, options: CacheOptions, life: Lifetime, compute: () => Promise<T>, reading: Reading | undefined, newest = (): boolean => true): Promise<Produced<T>> {
     const value = await Perf.measure(CACHE_METRICS.compute, compute, { labels: this.labels(options) });
-    const bytes = encodeValue(value);
+    const bytes = this.Codec.encode(value);
     // Only the key's running computation stores: an older one most often read versions a bump has moved since, and its entry would displace a valid one.
     if (reading !== undefined && newest()) await this.save(storeKey, bytes, reading, life, options);
     return { value, bytes };
@@ -254,7 +257,7 @@ export class NamedCache extends Cache {
     // Without versions nobody can tell whether a running computation began before a bump.
     if (reading === undefined) return (await this.produce(storeKey, options, life, compute, undefined)).value;
     const running = this.flights.running(storeKey, readingKey(reading));
-    if (running !== undefined) return decodeValue<T>((await running).bytes);
+    if (running !== undefined) return this.Codec.decode<T>((await running).bytes);
     return (await this.launch(storeKey, options, life, compute, reading)).value;
   }
 
