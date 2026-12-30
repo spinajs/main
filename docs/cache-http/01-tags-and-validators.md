@@ -25,7 +25,8 @@ most the `ttl`, as a stored reply is served; when a run of the action gives anot
 one is dropped. The same body has the same `ETag` on every replica and after a restart.
 
 `If-None-Match` is compared as Express compares it: the weak and the strong form of a tag match, a list matches when one
-of its tags does, and `*` matches any kept `ETag`. A request with `Cache-Control: no-cache` always runs the action. When
+of its tags does, and `*` matches any kept `ETag`. A request with `Cache-Control: no-cache` gets no 304 before the
+action: with `store: 'validator'` the action runs, and a route that keeps bodies still answers the stored one. When
 nothing is kept for the key (after the `ttl`, a restart, on another replica) the action runs, Express answers the 304
 after it, and the `ETag` is kept for the next request. Nothing is kept, and only Express's 304 after the action remains,
 for a route that names no `tags` and reports no read (below), with `http.etag: false` and no `ETag` of the route's own,
@@ -36,7 +37,7 @@ for an `ETag` that is not a well-formed entity-tag, and for a reply the response
 
 ## Stored bodies
 
-A route without `store: 'validator'` keeps its JSON reply, and from this version the validator runs in front of it: a
+A route without `store: 'validator'` keeps its JSON reply, and the validator runs in front of it: a
 client that holds the current `ETag` gets 304 without the stored body being read, except on a route on which a
 middleware with an `onAfter` hook is mounted (a per-caller filter, `CacheControl`, audit-http's `Audit`): there the
 stored body is replayed through those hooks and Express answers the 304 from it, still without running the action. The
