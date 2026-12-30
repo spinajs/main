@@ -102,6 +102,33 @@ their TTL. Restart a process that was cut off for longer than the retention.
 Never truncate or recreate the table while processes run. Their tails wait for a sequence above the last one they read:
 when the numbering starts again at 1, they deliver nothing until it passes that number. Restart them after such a change.
 
+## Messages of the message bus
+
+`DbMessageTransport` carries the messages of [`@spinajs/message-bus`](../message-bus/README.md) through the same table,
+so an application with a database needs no Redis for them. Register it once, before the bus is used:
+
+```ts sample title="src/message-transport.ts"
+import { DbMessageTransport } from '@spinajs/cache-orm';
+import { DI } from '@spinajs/di';
+import { MessageTransport } from '@spinajs/message-bus';
+
+DI.register(DbMessageTransport).as(MessageTransport);
+```
+
+- Other processes hear a message at their next poll. `pollMs`, `lagWindowMs`, `batch` and the retention apply to it.
+- A message is written on `cache.orm.tagLog.connection`. Inside a transaction there it commits or rolls back with that
+  transaction, and the listeners of this process hear it at once and again after the commit.
+- Inside a transaction on another connection the message is written at once, and a rollback there does not undo it.
+- When a message cannot be written, `publish()` rejects, inside a transaction with `CacheTagLogWriteFailed`. Let that
+  error through when the write must not commit without its message.
+- Without the table, or without an ORM, a message stays in its process.
+- The transport never reports a gap. A message whose transaction stays open longer than `lagWindowMs` is missed, as
+  under [Late commits](#late-commits).
+
+`DbTagBus` does not need the transport. With both on one table each hears the rows of the other. Listeners of the message
+bus also get the tags of every ORM write, one poll later, in the process that wrote too: ignore tags you do not know. The
+caches also get the tags of every message.
+
 ## Settings
 
 | `cache.orm.tagLog.` | Default | Meaning |
@@ -122,3 +149,6 @@ The tail costs every process, per poll and per connection it reads that has the 
 (more while full batches come back) and one select of its open gaps, in chunks of 500; a tail that started on an empty
 log has up to 10000 of them for `lagWindowMs`, so up to 20 more selects per poll. A missing log is remembered for one
 `pollMs`, so a connection it reads without one costs a table lookup on every poll.
+
+`DbMessageTransport` polls the same connections a second time, at the same cost. Both count the gaps they give up in
+`cache.orm.tagLog.gapExpired`.
