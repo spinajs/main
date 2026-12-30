@@ -105,9 +105,15 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
     // the source reads raw rows (it deliberately avoids the ORM model), so we
     // convert each value with the same converter the model uses, keyed off the
-    // row's `Type` column.
-    dbOptions.forEach((entry) => {
-      entry.Value = this.Converter.fromDB(entry.Value as unknown as string, entry, { TypeColumn: 'Type' });
+    // row's `Type` column. A row it cannot read is dropped, so it does not stop the boot.
+    dbOptions = dbOptions.filter((entry) => {
+      try {
+        entry.Value = this.Converter.fromDB(entry.Value as unknown as string, entry, { TypeColumn: 'Type' });
+        return true;
+      } catch (err) {
+        InternalLogger.error({ error: err, slug: entry.Slug, scope: entry.Scope ?? SHARED_SCOPE, type: entry.Type }, 'configuration row ${slug} (${scope}) cannot be read as ${type}, skipped', 'configuration-db-source');
+        return false;
+      }
     });
 
     const final: IConfigLike = {} as IConfigLike;

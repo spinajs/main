@@ -320,7 +320,7 @@ describe('sqs queue transport', function () {
 
       // grab the live descriptor BEFORE dispose clears the Subscriptions map so we
       // can observe the loop's own exit flag afterwards.
-      const desc = (client as any).Subscriptions.get(subQueueUrl);
+      const desc = client['Subscriptions'].all()[0];
       expect(desc, 'subscription descriptor missing').to.not.be.undefined;
       expect(desc.exited, 'loop should still be running before dispose').to.be.false;
 
@@ -391,7 +391,7 @@ describe('sqs queue transport', function () {
 
       await client.subscribe(subQueueUrl, async () => undefined);
 
-      const desc = (client as any).Subscriptions.get(subQueueUrl);
+      const desc = client['Subscriptions'].all()[0];
       expect(desc, 'subscription descriptor missing').to.not.be.undefined;
 
       // let the loop churn against the persistent fault for a fixed window
@@ -524,7 +524,7 @@ describe('sqs queue transport ( stubbed SQS )', function () {
     }
 
     expect(error).to.be.instanceOf(InvalidArgument);
-    expect((client as any).Subscriptions.size).to.equal(0);
+    expect(client['Subscriptions'].all().length).to.equal(0);
 
     await client.dispose();
   });
