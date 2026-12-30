@@ -273,6 +273,48 @@ describe('cache().wrap', () => {
     expect([await first, slow.runs()]).to.deep.eq([1, 1]);
   });
 
+  // Fails when delete() leaves the running computation in place: it stores its value, and the late caller joins it.
+  it('neither stores nor hands to a later caller a value whose computation began before a delete of its key', async () => {
+    const old = gate<string>();
+    const slow = gated(old);
+    const first = cache().wrap('k', TAGGED, slow.compute);
+    await slow.started;
+    await cache().delete('k');
+    expect(await stateOf(cache().wrap('k', TAGGED, async () => 'new'))).to.eq('new');
+    old.open('old');
+    expect([await first, await cache().get('k')]).to.deep.eq(['old', 'new']);
+  });
+
+  it('keeps what set() stored while an older computation of the key ran', async () => {
+    const old = gate<string>();
+    const slow = gated(old);
+    const first = cache().wrap('k', TAGGED, slow.compute);
+    await slow.started;
+    await cache().set('k', 'new', TAGGED);
+    old.open('old');
+    expect([await first, await cache().get('k')]).to.deep.eq(['old', 'new']);
+  });
+
+  // Fails when set() forgets the running computations before it has read the versions.
+  it('keeps what set() stored when a computation began while set() still read the tag versions', async () => {
+    const read = gate<readonly string[]>();
+    const versions = sinon.stub(MemoryCacheStore.prototype, 'versions').callThrough();
+    versions.onFirstCall().returns(read.promise);
+    try {
+      const setting = cache().set('k', 'set', { ttl: '1m' });
+      const value = gate<string>();
+      const slow = gated(value);
+      const wrapped = cache().wrap('k', { ttl: '1m' }, slow.compute);
+      await slow.started;
+      read.open([]);
+      await setting;
+      value.open('computed');
+      expect([await wrapped, await cache().get('k')]).to.deep.eq(['computed', 'set']);
+    } finally {
+      versions.restore();
+    }
+  });
+
   // Fails when a settled computation stays in the map (it grows with every key), and when a settling older computation
   // frees its key although a newer one replaced it (the joiner below would then compute on its own).
   it('forgets every computation once it settled, resolved, rejected or replaced', async () => {
