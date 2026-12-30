@@ -1,9 +1,9 @@
 import { AsyncService, Autoinject, ClassInfo, Container, DI, getTypeName, Injectable, LazyInject, Singleton, token, type Constructor, type IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
+import { parseDuration } from '@spinajs/util';
 import { WorkflowConnection } from './connection.js';
 import type { WorkflowContext, WorkflowOptions, WorkflowStatus } from './contract.js';
-import { wholeDuration } from './duration.js';
 import { DuplicateWorkflowDefinition, WorkflowNotRegistered } from './errors.js';
 import { identifierProblem } from './identifier.js';
 import { normalizeRetry } from './policy.js';
@@ -54,7 +54,7 @@ function normalize(target: Constructor<WorkflowDefinition>, d: WorkflowDeclarati
     throw new InvalidArgument(`workflow '${d.name}': version must be an integer >= 1, got ${version}`);
   }
   if (d.options.retry) normalizeRetry(d.options.retry, `workflow '${d.name}'`);
-  const timeoutMs = d.options.timeout === undefined ? null : wholeDuration(d.options.timeout, `workflow '${d.name}' timeout`);
+  const timeoutMs = d.options.timeout === undefined ? null : Math.ceil(parseDuration(d.options.timeout, `workflow '${d.name}' timeout`));
   return { name: d.name, version, options: d.options, target, timeoutMs };
 }
 

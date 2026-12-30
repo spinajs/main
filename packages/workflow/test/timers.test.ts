@@ -64,40 +64,17 @@ export class TmThen extends WorkflowDefinition<null, string[]> {
   }
 }
 
-const broken = () => {
-  throw new Error('down');
-};
-
 /** One workflow per place that turns a fraction of a millisecond into a stored instant. */
 const fractions: Record<string, (ctx: WorkflowContext<null>) => Promise<unknown>> = {
   sleep: (ctx) => ctx.sleep(1.5),
   sleepUntil: (ctx) => ctx.sleepUntil(T0 + 1.5),
   waitForEvent: (ctx) => ctx.waitForEvent('go', { timeout: 1.5 }),
-  'a retry': (ctx) => ctx.step('s', broken, { retry: { attempts: 2, backoff: 'fixed', delay: 1.5 } }),
-  'a compensation retry': async (ctx) => {
-    await ctx.step('s', () => 1, { compensate: broken, retry: { attempts: 2, backoff: 'fixed', delay: 1.5 } });
-    ctx.fail('undo');
-  },
 };
 
 @Workflow('tm-fraction')
 export class TmFraction extends WorkflowDefinition<string, void> {
   public async run(ctx: WorkflowContext<string>): Promise<void> {
     await fractions[ctx.input](ctx as unknown as WorkflowContext<null>);
-  }
-}
-
-/** One workflow per duration whose end no BIGINT column of the ORM can hold. */
-const tooLong: Record<string, (ctx: WorkflowContext<null>) => Promise<unknown>> = {
-  'a sleep': (ctx) => ctx.sleep(Number.MAX_SAFE_INTEGER),
-  'a wait timeout': (ctx) => ctx.waitForEvent('go', { timeout: Number.MAX_SAFE_INTEGER }),
-  'a retry delay': (ctx) => ctx.step('s', broken, { retry: { attempts: 2, backoff: 'fixed', delay: Number.MAX_SAFE_INTEGER } }),
-};
-
-@Workflow('tm-too-long')
-export class TmTooLong extends WorkflowDefinition<string, void> {
-  public async run(ctx: WorkflowContext<string>): Promise<void> {
-    await tooLong[ctx.input](ctx as unknown as WorkflowContext<null>);
   }
 }
 
@@ -168,7 +145,7 @@ describe('durable timers and markers', () => {
   it('refuses a duration or an instant it cannot schedule, before anything is journaled', async () => {
     await seedInstance('bad');
     const h = await activation('bad');
-    for (const p of [h.ctx.sleep('abc'), h.ctx.sleep(-1), h.ctx.sleep(Number.MAX_SAFE_INTEGER), h.ctx.sleepUntil(new Date(NaN)), h.ctx.sleepUntil(1e300)]) expect(await rejects(p)).to.be.instanceOf(InvalidArgument);
+    for (const p of [h.ctx.sleep('abc'), h.ctx.sleep(-1), h.ctx.sleepUntil(new Date(NaN))]) expect(await rejects(p)).to.be.instanceOf(InvalidArgument);
     await h.release();
     expect(await stepsOf('bad')).to.have.length(0);
   });
@@ -182,16 +159,6 @@ describe('durable timers and markers', () => {
       clock.set(T0 + 2);
       await r1.tick();
       expect((await instance(id)).WakeAt).to.equal(null);
-    });
-  }
-
-  for (const place of Object.keys(tooLong)) {
-    it(`${place} that is too long to store fails the run instead of leaving the instance running`, async () => {
-      const { id } = await service.start('tm-too-long', place);
-      await (await engine()).tick();
-      const row = await instance(id);
-      expect(pick(row, 'Status', 'Reason', 'ClaimedBy')).to.deep.equal({ Status: 'failed', Reason: 'error', ClaimedBy: null });
-      expect(row.Error?.message).to.match(/ is too long, at most 8640000000000000 ms$/);
     });
   }
 

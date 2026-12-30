@@ -129,7 +129,6 @@ describe('WorkflowRegistry', () => {
 
   const invalid: [string, string, WorkflowOptions, string][] = [
     ['an invalid retry policy', 'reg-retry', { retry: { attempts: 0 } }, "workflow 'reg-retry': retry.attempts must be an integer >= 1"],
-    ['a timeout that is too long to store', 'reg-long', { timeout: '1000000000w' }, "workflow 'reg-long' timeout is too long, at most 8640000000000000 ms"],
     ['a version that is not a positive integer', 'reg-bad', { version: 0 }, "workflow 'reg-bad': version must be an integer >= 1, got 0"],
   ];
   for (const [what, name, options, message] of invalid) {

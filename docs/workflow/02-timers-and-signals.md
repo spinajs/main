@@ -3,9 +3,10 @@
 ## Sleeping
 
 `ctx.sleep('3d', name?)` and `ctx.sleepUntil(date, name?)` journal their wake time on the database clock. Every
-replay reads it back, so a sleep wakes once, whatever the replica clocks say. An instant is a whole number
-of milliseconds; a fraction is rounded up. A duration over 8.64e15 ms
-(100 million days) is refused with `InvalidArgument`.
+replay reads it back, so a sleep wakes once, whatever the replica clocks say.
+
+Durations are whole milliseconds. A fraction in a sleep, a wait `timeout` or a workflow `timeout` is rounded up; a
+fraction in a retry `delay` is not supported.
 
 ## Markers
 

@@ -1,14 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Autoinject, Injectable, LazyInject, NewInstance, SyncService } from '@spinajs/di';
 import { Clock, computeBackoff, DbClock, FaultInjector, isRetryable, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
-import { tryStringify } from '@spinajs/util';
+import { parseDuration, tryStringify } from '@spinajs/util';
 import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { QueueService, type QueueEvent, type QueueJob } from '@spinajs/queue';
 import { markSpanErrorType, SpinaAttr, withSpan } from '@spinajs/tracing';
 import { v5 as uuidv5 } from 'uuid';
 import type { CompensationContext, SerializedError, StepKind, StepMeta, StepStatus, WaitForEventOptions, WorkflowAllOptions, WorkflowContext, WorkflowEvent, WorkflowStepOptions } from './contract.js';
-import { wholeDuration } from './duration.js';
 import { LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowOutboxNotConfigured, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout, type AbortReason } from './errors.js';
 import { nextMacrotask, ReplayGate } from './gate.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
@@ -110,7 +109,7 @@ function waitMeta(name: string, opts: WaitForEventOptions, startedAt: number): S
   const resource = opts.resource === undefined ? undefined : tryStringify(opts.resource);
   if (opts.resource !== undefined && resource === undefined) throw new InvalidArgument(`waitForEvent('${name}') resource must be representable as JSON`);
   return {
-    timeoutAt: opts.timeout === undefined ? null : startedAt + wholeDuration(opts.timeout, `waitForEvent('${name}') timeout`),
+    timeoutAt: opts.timeout === undefined ? null : startedAt + Math.ceil(parseDuration(opts.timeout, `waitForEvent('${name}') timeout`)),
     ...(opts.permission !== undefined ? { permission: opts.permission } : {}),
     ...(resource !== undefined ? { resource: JSON.parse(resource) as Record<string, unknown> } : {}),
   };
@@ -248,14 +247,14 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   }
 
   public sleep(duration: string | number, name = 'sleep'): Promise<void> {
-    return this.begin('sleep', name, (op) => this.runSleep(op, () => this.Clock.now() + wholeDuration(duration, `sleep('${name}')`)));
+    return this.begin('sleep', name, (op) => this.runSleep(op, () => this.Clock.now() + Math.ceil(parseDuration(duration, `sleep('${name}')`))));
   }
 
   public sleepUntil(at: number | Date, name = 'sleep'): Promise<void> {
     return this.begin('sleep', name, (op) =>
       this.runSleep(op, () => {
         const ms = Math.ceil(at instanceof Date ? at.getTime() : at);
-        if (!Number.isSafeInteger(ms)) throw new InvalidArgument(`sleepUntil('${name}') needs a valid instant`);
+        if (!Number.isFinite(ms)) throw new InvalidArgument(`sleepUntil('${name}') needs a valid instant`);
         return ms;
       }),
     );
@@ -877,9 +876,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   }
 
   protected retryPolicy(own: RetryPolicyOptions | undefined): NormalizedRetry {
-    const where = `workflow '${this.workflow}'`;
-    const retry = normalizeRetry(own ?? this.init.definition.options.retry ?? this.init.config.retry, where);
-    return { ...retry, delayMs: wholeDuration(retry.delayMs, `${where} retry.delay`), maxDelayMs: wholeDuration(retry.maxDelayMs, `${where} retry.maxDelay`) };
+    return normalizeRetry(own ?? this.init.definition.options.retry ?? this.init.config.retry, `workflow '${this.workflow}'`);
   }
 
   protected stepWrite(op: Op, s: Save, now: number): StepWrite {
