@@ -11,9 +11,9 @@
 5. The driver compiles the parent builder. `IntlModelRelation.compile()` adds `new IntlModelMiddleware(lang, relationQuery, modelDescriptor, parentRelation)` to the parent builder, once: `_compiled` guards a second `toDB()`.
 6. After the parent query hydrates its models, `IntlModelMiddleware.afterHydration(models)`:
    1. collects the first primary key column of each model; with none, returns `[]`;
-   2. adds `whereIn('ResourceId', keys)`, `where('Resource', descriptor.Name)` and `where('Lang', lang)` to the relation query;
+   2. adds `whereIn('ResourceId', keys)`, `where('Resource', descriptor.Name)` and `where('Lang', lang)` to a clone of the relation query;
    3. adds an inner middleware that, for each model, copies `Value` into the property named by `Column` and calls `setLanguage(lang)` when the model is marked `@Translatable()`;
-   4. awaits the relation query.
+   4. awaits the clone.
 7. `IntlModelRelation.translate()` is empty, so the internal query is never translated itself.
 
 ## Services and extension points
@@ -98,8 +98,7 @@ export function useFallbackTranslations(): void {
 - `IntlModelRelation` lives in the parent builder's relation list. It adds no join and no column to the parent `SELECT`.
 - The lookup filters on `descriptor.Name`, the class name, which must match the `Resource` written by [`TranslationHook`](01-translatable-models.md#saving-update-save-and-archive).
 - The stock middleware compares `ResourceId === primaryKey` strictly. Integer keys only.
-- For a `BelongsTo` owner and for any other owner, the stock middleware writes the same properties; the branch on `BelongsToRelation` has no effect.
-- `afterHydration()` adds its `where` clauses to the shared relation query. The relation is `@NewInstance()`, so each `translate()` call gets a fresh query.
+- `afterHydration()` runs a clone of the relation query, so a cloned select that shares the middleware can run too.
 
 ## Best practices
 
