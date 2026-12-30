@@ -96,7 +96,7 @@ Protected state a subclass can use:
 | --- | --- | --- |
 | `Options` (public) | `QueueClient` | The connection entry; SQS settings and your custom keys in `Options.options` |
 | `Sqs` | `SqsQueueClient` | The `SQSClient`, set in `resolve()` |
-| `Subscriptions` | `SqsQueueClient` | `Map<url, desc>` of live poll loops |
+| `Subscriptions` | `SqsQueueClient` | [`QueueSubscriptions<SqsSubscription>`](../queue/04-transports.md#keeping-the-subscriptions): one entry per queue URL, with its poll loop and the callbacks on it |
 | `Disposing` | `QueueClient` | `true` once `dispose()` has started; `subscribe()` is refused from then on |
 | `Log` | `QueueClient` | The `queue` logger |
 | `Routing` | `QueueClient` | `queue.routing`, read live |
@@ -125,7 +125,7 @@ Exported types for overrides:
 
 | Type | Holds |
 | --- | --- |
-| `ISqsSubscriptionDescriptor` | `desc`: `url`, `callback`, `handlers`, `running`, `controller`, `exited` |
+| `SqsSubscription` | `desc`, a class: `channel` (the queue URL), `handlers` and `run(message)` of `QueueSubscription`, with `running`, `controller` and `exited` |
 | `SqsReceived` | what `handleMessage()` reads of an SQS `Message`: `Body`, `ReceiptHandle`, `MessageId`, `MessageAttributes`, `Attributes` |
 | `SqsSendOptions` | `sendParams()` options: `delayMs`, `notBefore` (epoch ms, wins over `delayMs`), `headers` (extra attributes), `groupId` and `dedupId` (FIFO, instead of `groupIdOf()` and the `MessageId`) |
 

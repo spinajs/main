@@ -29,6 +29,8 @@ plus `--timeout 60000`: the first test pays for ts-node.
   and `withinReceiveLimit()` (`maxReceiveCount - 2`) keep the transport one receive ahead of AWS.
 - **A FIFO dead letter gets the id `<id>:dead`.** With the id of the original, SQS drops it as a duplicate for 5
   minutes and still answers with success.
+- **Nothing is awaited between `Subscriptions.add()` and the start of the loops, or between `remove()` and `stop()`.** The
+  redrive check comes before `add()`: two overlapping `subscribe()` calls would otherwise both pass.
 - **`redrive` mode carries out no decision**, not even for a body that does not parse: the redrive policy owns the
   message.
 - **`x-spinajs-not-before` comes from the transport only**, never from message headers, and is ignored past the timer
@@ -48,5 +50,4 @@ plus `--timeout 60000`: the first test pays for ts-node.
 
 They break the main rule. Do not copy or extend them: `RetryMode` with `readRetryMode()`, a copy of a checked option
 with a default of its own; the `as CheckedSqsOptions` casts instead of a declared `Options` type; the hand-made
-backoff in `pollLoop()` and `backoffSleep()`; the handler bookkeeping in `subscribe()`,
-a copy of the AMQP and STOMP one.
+backoff in `pollLoop()` and `backoffSleep()`.

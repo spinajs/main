@@ -142,7 +142,7 @@ export class FakedSqsClient extends SqsQueueClient {
 
   /** Resolves once every subscribed queue has nothing left to deliver now. */
   public async idle(): Promise<void> {
-    while (this.Fake.openPolls < this.Subscriptions.size) await nextTurn();
+    while (this.Fake.openPolls < this.Subscriptions.all().length) await nextTurn();
   }
 
   protected now(): number {

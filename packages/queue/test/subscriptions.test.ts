@@ -35,7 +35,7 @@ describe('QueueSubscriptions', () => {
 
     it('refuses another handler of one target and stores nothing on the other channels', () => {
       subscriptions.add(OrderPlaced, ['/queue/b'], noop);
-      expect(() => subscriptions.add(OrderPlaced, ['/queue/a', '/queue/b'], async () => undefined)).to.throw(InvalidArgument, /\/queue\/b already has a handler/);
+      expect(() => subscriptions.add(OrderPlaced, ['/queue/a', '/queue/b'], async () => undefined)).to.throw(InvalidArgument, /\/queue\/b already has a handler for OrderPlaced on/);
       expect(keysOf(subscriptions.all())).to.deep.equal(['/queue/b']);
     });
   });

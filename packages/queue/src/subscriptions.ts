@@ -61,7 +61,7 @@ export class QueueSubscriptions<T extends QueueSubscription = QueueSubscription>
       const registered = this.entries.get(this.keyOf(channel, subscriptionId))?.handlers.get(target);
       if (registered && registered !== handler) {
         throw new InvalidArgument(
-          `${channel} already has a handler on this connection, and a queue channel has one subscription: its consumers share the messages, they do not each get a copy. ` +
+          `${channel} already has a handler for ${typeof target === 'string' ? target : target.name} on this connection, and a queue channel has one subscription: its consumers share the messages, they do not each get a copy. ` +
             `Call both from one handler, or use a topic with one subscriptionId per handler if the transport has topics`,
         );
       }
