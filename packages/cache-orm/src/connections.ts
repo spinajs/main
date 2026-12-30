@@ -29,11 +29,12 @@ export function declaredLogDrivers(): Set<OrmDriver> {
 }
 
 /**
- * Every open connection, the declared ones first: a ConnectionRouter may send a cacheable model's writes to any of them.
+ * The declared connections, then every other one opened at boot, since a ConnectionRouter may send writes to any of them.
+ * One added at run time is left out: a tenant's connection in schema mode writes to the log of its boot connection.
  * @internal
  */
 export function logDrivers(): OrmDriver[] {
   const orm = DI.get(Orm);
   if (!orm) return [];
-  return [...new Set([...declaredLogDrivers(), ...orm.Connections.values()])];
+  return [...new Set([...declaredLogDrivers(), ...[...orm.Connections.values()].filter((driver) => !driver.Lifecycle.Deferred)])];
 }

@@ -108,3 +108,9 @@ export function driverNamed(name: string): OrmDriver {
   if (driver === undefined) throw new Error(`connection ${name} is not open`);
   return driver;
 }
+
+/** A second connection to the database of `main`, as tenancy-orm adds one per tenant: it opens on its first statement. */
+export function addRuntimeConnection(name: string): OrmDriver {
+  DI.get(Orm)?.addConnection(name, { ...driverNamed('main').Options, Migration: undefined });
+  return driverNamed(name);
+}

@@ -9,12 +9,29 @@ With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus
   between the two, or the append fails, other processes keep their entries until the TTL. Put the write in a
   transaction when that matters.
 - The writing process applies the tags to its caches right after the commit, before the write returns.
-- Every process tails the log of every open connection, every `cache.orm.tagLog.pollMs` (default 1000), and applies
-  what other processes appended. Another replica is stale for at most one poll. The tail reads the primary. A failed
-  poll is counted (`cache.error`, `op: 'poll'`) and retried on the next poll.
+- Every process tails the log of every connection declared in the configuration, every `cache.orm.tagLog.pollMs`
+  (default 1000), and applies what other processes appended. Another replica is stale for at most one poll. The tail
+  reads the primary. A failed poll is counted (`cache.error`, `op: 'poll'`) and retried on the next poll.
 - `cache().invalidate(tags)` outside a write is logged on `cache.orm.tagLog.connection` (default `default`). Inside a
   transaction on another connection it is not part of that transaction: it is logged and applied at once, and a
   rollback does not undo it.
+
+## Connections added at run time
+
+The tail and `pruneTagLog()` leave out a connection added with `Orm.addConnection()`, such as the one `@spinajs/tenancy-orm`
+opens per tenant in schema mode. A write there is logged in its transaction like any other. The tenant's search path ends
+with the schemas of its base connection, so the row lands in the log of the base connection, and other processes read it
+there.
+
+A run-time connection to a separate database is different: nobody reads or prunes the log there, so other processes keep
+their entries until the TTL, and no warning says so.
+
+- For a few such connections with fixed names, name each one on its cacheable models (`@Connection('reports')`). A
+  connection that a cacheable model or `cache.orm.tagLog.connection` names is read and pruned. Every poll uses it, so it
+  stays open: with `idleCloseMs` longer than `pollMs` it never closes as idle.
+- An application that adds a database per tenant by itself cannot name them all. Set `cache.bus` to a bus that does not
+  depend on the connection, such as [`RedisTagBus`](../cache-redis/01-tag-bus.md): it publishes after the commit,
+  whichever connection wrote, and appends nothing to a log. [Its guarantees](04-guarantees.md) are those of a pub/sub bus.
 
 ## The migration
 
@@ -56,7 +73,7 @@ import `@spinajs/cache-orm/scheduler` to run it hourly on the leader (`cache.orm
 
 | `cache.orm.tagLog.` | Default | Meaning |
 |---|---|---|
-| `pollMs` | 1000 | how often every process reads the log of every open connection |
+| `pollMs` | 1000 | how often every process reads the log of every connection declared in the configuration |
 | `lagWindowMs` | 30000 | how long a skipped sequence is read again; a new tail starts after the rows created this long before it |
 | `batch` | 1000 | rows read per select, up to 10 selects per poll |
 | `retentionHours` | 24 | rows older than this are deleted by `pruneTagLog()` |
@@ -68,7 +85,7 @@ Every write to a cacheable model's table inserts one row per tag (two to four fo
 writes to other tables insert nothing. An application that runs in one process can set `cache.bus` to
 `InProcessTagBus` and skip the insert.
 
-The tail costs every process, per poll and per open connection with the log, one select of the rows past its cursor
+The tail costs every process, per poll and per connection it reads that has the log, one select of the rows past its cursor
 (more while full batches come back) and one select of its open gaps, in chunks of 500; a tail that started on an empty
 log has up to 10000 of them for `lagWindowMs`, so up to 20 more selects per poll. A missing log is remembered for one
-`pollMs`, so an open connection without it costs a table lookup on every poll.
+`pollMs`, so a connection it reads without one costs a table lookup on every poll.

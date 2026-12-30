@@ -31,6 +31,9 @@ test of them by name.
 - **Replace `query.Context.cache` and `cacheCapture`, never edit them**: a clone shares the object.
 - **The poll timer starts in the `DETACHED` async resource** and calls `unref()`. Started where the first subscriber
   stands, it polls inside that request's transaction.
+- **The tail and `pruneTagLog()` leave out connections added at run time** (`Lifecycle.Deferred`), unless a cacheable
+  model or `tagLog.connection` names one: a tenant's connection refuses a statement without its tenant, and its log is
+  the one of its base connection.
 - **A `TransactionalTagBus` calls `recentBumps.record()` for all it delivers.** The replica guard does not subscribe to
   such a bus, because a subscription keeps the tail running.
 - **`src/config/cache-orm.ts` repeats the schema defaults.** Change both.

@@ -2,10 +2,11 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { ConnectionState } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { pruneTagLog } from '../src/index.js';
 import { TAG_LOG_RETENTION_SCHEDULE, TagLogRetentionTask } from '../src/scheduler.js';
-import { bootCacheApp, driverNamed } from './support/app.js';
+import { addRuntimeConnection, bootCacheApp, driverNamed } from './support/app.js';
 import { appendForeign, logRows } from './support/log.js';
 
 chai.use(chaiAsPromised);
@@ -28,6 +29,15 @@ describe('tag log retention', function () {
     expect(await pruneTagLog()).to.eq(2);
     expect((await logRows()).map((row) => row.tag)).to.deep.eq(['new']);
     expect(await logRows(driverNamed('reports'))).to.deep.eq([]);
+  });
+
+  it('leaves a connection added at run time closed', async () => {
+    app = await bootCacheApp();
+    const tenant = addRuntimeConnection('main@acme');
+    await appendForeign(1, 'old', Date.now() - 25 * HOUR);
+
+    expect(await pruneTagLog()).to.eq(1);
+    expect(tenant.Lifecycle.State).to.eq(ConnectionState.Disconnected);
   });
 
   it('the scheduled task prunes with the configured retention and reports the count', async () => {
