@@ -29,7 +29,7 @@ slot. A crashed replica's instances are taken over when their lease (`workflow.l
 | `workflow.shutdownGrace` | `30000` | ms `dispose()` waits for activations |
 | `workflow.maxStepResultBytes` | `262144` | largest journaled step result, and largest result of `run()` |
 | `workflow.compensateOnCancel` | `false` | a cancel compensates |
-| `workflow.compensationTimeout` | 3 × `leaseTtl` | ms a compensation may run before it is aborted and retried |
+| `workflow.compensationTimeout` | `180000` | ms a compensation may run before it is aborted and retried |
 | `workflow.retry.attempts` | `3` | attempts of a step, the first included |
 | `workflow.retry.backoff` | `'exponential'` | or `'fixed'` |
 | `workflow.retry.delay` | `'1s'` | first backoff: ms or a duration such as `'30s'` |

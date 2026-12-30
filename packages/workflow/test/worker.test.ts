@@ -241,6 +241,19 @@ describe('WorkflowWorker, shutdown and deadlines', () => {
     await tick;
   });
 
+  it('an activation that outlives the container still ends its heartbeat', async () => {
+    await boot();
+    await service.start('wk-stubborn', null);
+    const tick = (await engine()).tick();
+    await started.promise;
+    const disposed = DI.dispose();
+    await clock.advance(2_000);
+    await disposed;
+    await clock.advance(2_000);
+    await tick;
+    expect(clock.pendingTimers).to.equal(0);
+  });
+
   it('stop() is shared by every caller: a worker dispose and an engine dispose wait the grace once', async () => {
     await boot();
     const r1 = await engine();

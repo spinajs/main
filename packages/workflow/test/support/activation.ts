@@ -5,12 +5,12 @@ import { WorkflowDefinition, WorkflowInstanceModel } from '../../src/index.js';
 import { ActivationContext, type ActivationInit } from '../../src/context.js';
 import { InstanceStore } from '../../src/store.js';
 import { Journal } from '../../src/journal.js';
-import { resolveWorkflowConfig, type WorkflowSection } from '../../src/workflow-config.js';
+import type { WorkflowConfig } from '../../src/workflow-config.js';
 import { workflowDriver } from '../../src/sql.js';
 import type { RegisteredWorkflow } from '../../src/registry.js';
 
 /** The `workflow` section of an app that configures nothing. */
-export const WORKFLOW_DEFAULTS: WorkflowSection = {
+export const WORKFLOW_DEFAULTS: WorkflowConfig = {
   enabled: true,
   tick: 1000,
   concurrency: 10,
@@ -18,6 +18,7 @@ export const WORKFLOW_DEFAULTS: WorkflowSection = {
   shutdownGrace: 30_000,
   maxStepResultBytes: 262_144,
   compensateOnCancel: false,
+  compensationTimeout: 180_000,
   retry: { attempts: 3, backoff: 'exponential', delay: '1s', maxDelay: '5m' },
   outbox: 'when-used',
 };
@@ -58,7 +59,7 @@ export async function activation(instanceId: string, over: Partial<ActivationIni
     epoch: claim.epoch,
     clock,
     faults: await DI.resolve(FaultInjector),
-    config: resolveWorkflowConfig(WORKFLOW_DEFAULTS),
+    config: WORKFLOW_DEFAULTS,
     signal: abort.signal,
     log: quietLog,
     onLeaseLost: () => abort.abort('lease-lost'),

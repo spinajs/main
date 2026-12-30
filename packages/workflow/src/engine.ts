@@ -22,7 +22,7 @@ import { workflowDriver } from './sql.js';
 import { InstanceStore } from './store.js';
 import { instanceRef, WorkflowTenancy } from './tenancy.js';
 import { withActivationSpan } from './tracing.js';
-import { resolveWorkflowConfig, type WorkflowConfig, type WorkflowSection } from './workflow-config.js';
+import type { WorkflowConfig } from './workflow-config.js';
 
 export interface WorkflowEngineOptions {
   replicaId?: string;
@@ -99,7 +99,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   protected Faults: FaultInjector;
 
   @Config('workflow')
-  protected Section: WorkflowSection;
+  protected Section: WorkflowConfig;
 
   @Config('queue.outbox')
   protected RawOutbox: IQueueOutboxConfig;
@@ -107,6 +107,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   protected outboxReady = false;
 
   public readonly replicaId: string;
+  /** A copy taken once: an activation may outlive the container, whose `@Config` then throws. */
   protected config: WorkflowConfig;
   protected store: InstanceStore;
   protected active = new Map<string, Activation>();
@@ -131,7 +132,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   public async resolve(): Promise<void> {
     const driver = await workflowDriver();
-    this.config = this.clampConcurrency(resolveWorkflowConfig(this.Section), driver);
+    this.config = this.clampConcurrency({ ...this.Section }, driver);
     this.store = new InstanceStore(new RowLease(driver), this.replicaId);
     this.outboxReady = await this.outboxCovers(driver);
     if (!this.outboxReady && this.config.outbox === 'required') throw new WorkflowOutboxNotConfigured();

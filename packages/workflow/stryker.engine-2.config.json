@@ -12,7 +12,7 @@
   "ignoreStatic": true,
   "inPlace": true,
   "mutate": [
-    "src/engine.ts:297-477"
+    "src/engine.ts:298-478"
   ],
   "reporters": [
     "json",
