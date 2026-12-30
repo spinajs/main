@@ -10,7 +10,8 @@ const ttlPair = (positive: number, negative: number) => ({
 const SOURCE_NAME = '^[a-z0-9][a-z0-9_.-]{0,62}$';
 // fetch rejects a bad header with a TypeError that quotes the value, so the schema refuses it first.
 const HEADER_NAME = "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$";
-const HEADER_VALUE = '^[^\\u0000-\\u001f\\u007f]*$';
+// A header value may be a web address, but no other proto:// string: that is a secret nobody loaded.
+const HEADER_VALUE = '^(?!(?!https?://)[a-zA-Z0-9-]+://)[^\\u0000-\\u001f\\u007f]*$';
 
 export const DEFAULT_LIST_SOURCE = {
   name: 'disposable-email-domains',
@@ -136,7 +137,7 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
       description: 'ioredis options, passed to the client as they are.',
       type: 'object',
       default: {},
-      properties: { keyPrefix: { type: 'string', default: 'ev:' } },
+      properties: { keyPrefix: { type: 'string', default: 'ev:' }, password: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } } },
     },
     dynamodb: {
       type: 'object',

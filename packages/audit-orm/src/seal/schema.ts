@@ -30,7 +30,7 @@ const properties = {
       type: 'object',
       required: ['id', 'secret'],
       propertyNames: { enum: ['id', 'secret'] },
-      properties: { id: { type: 'string', minLength: 1, maxLength: AUDIT_SEAL_KEY_ID_WIDTH }, secret: { type: 'string', minLength: MIN_SEAL_SECRET_LENGTH } },
+      properties: { id: { type: 'string', minLength: 1, maxLength: AUDIT_SEAL_KEY_ID_WIDTH }, secret: { type: 'string', minLength: MIN_SEAL_SECRET_LENGTH, not: { pattern: '^[a-zA-Z0-9-]+://' } } },
     },
   },
   // Per table, the end of the keyless seals sealed before the keys were set; with keys and no entry, none is lawful.

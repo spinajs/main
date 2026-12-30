@@ -1,6 +1,9 @@
 import 'mocha';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
+import { Clock, DurableSystemClock } from '@spinajs/durable';
+import { Orm } from '@spinajs/orm';
 import { Workflow, WorkflowDefinition, WorkflowService, WorkflowWorker, type WorkflowContext } from '../src/index.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv, waitFor } from './support/env.js';
@@ -12,6 +15,8 @@ let started = deferred();
 let gate = deferred<string>();
 let deadlineAttempts: number[] = [];
 let crashRuns = 0;
+const request = new AsyncLocalStorage<string>();
+let seen: { request?: string; transaction: boolean }[] = [];
 
 @Workflow('wk-noop')
 export class WkNoop extends WorkflowDefinition<null, string> {
@@ -72,6 +77,15 @@ export class WkCrash extends WorkflowDefinition<null, void> {
   }
 }
 
+@Workflow('wk-context')
+export class WkContext extends WorkflowDefinition<null, void> {
+  public run(ctx: WorkflowContext<null>): Promise<void> {
+    return ctx.step('look', () => {
+      seen.push({ request: request.getStore(), transaction: DI.get(Orm)?.Connections.get('sqlite')?.Transactions.Ambient !== undefined });
+    });
+  }
+}
+
 describe('WorkflowWorker, shutdown and deadlines', () => {
   let service: WorkflowService;
   let clock: FakeClock;
@@ -96,6 +110,17 @@ describe('WorkflowWorker, shutdown and deadlines', () => {
     expect(clock.pendingTimers).to.equal(1);
     await clock.advance(1000);
     await waitFor(async () => (await instance(id)).Status === 'completed');
+  });
+
+  it('runs instances outside the request and the transaction the worker was resolved in', async () => {
+    // real timers: a fake clock's timer runs in the context of the code that advances it, not of the code that set it
+    await bootTestEnv({ workflow: { enabled: true, tick: 50 }, register: () => DI.register(() => new DurableSystemClock()).as(Clock) });
+    seen = [];
+    const { id } = await (await DI.resolve(WorkflowService)).start('wk-context', null);
+    const driver = (await DI.resolve(Orm)).Connections.get('sqlite')!;
+    await request.run('r1', () => driver.transaction(async () => void (await DI.resolve(WorkflowWorker))));
+    await waitFor(async () => (await instance(id)).Status === 'completed');
+    expect(seen).to.deep.equal([{ request: undefined, transaction: false }]);
   });
 
   it('workflow.enabled false starts no loop', async () => {
