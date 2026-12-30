@@ -8,7 +8,7 @@ What an application notices:
 
 - An `emit()` that nobody awaits becomes an unhandled rejection after that time. Await it, or handle its rejection.
 - With `reconnectDelay: 0`, `emit()` and `whenReady()` reject after a drop, where they stayed pending.
-- `dispose()` ends the retries of a waiting `emit()` at once, with the error `Queue connection <name> is disposed`. An `emit()` after `dispose()` is always refused, with `Cannot emit message, queue connection <name> is disposing`.
+- `dispose()` ends the retries of a waiting `emit()` at once, with the error `Queue connection <name> is disposed`. An `emit()` after `dispose()` is always refused, with the same error.
 - Publish retries start at `options.emitRetryDelay` (new, default 200 ms). Before, they used `retryDelay` when it was set. Set `emitRetryDelay` to keep a slower retry; `retryDelay` is the delay of job retries only.
 - With the outbox, the longest `emit()` has to stay below `queue.outbox.maxPublishMs`. The defaults do not fit (about four minutes against 10 seconds); `emitRetries: 1`, `emitReconnectTimeout: 2000` and `receiptTimeout: 2000` do.
 - A message that cannot be written as JSON rejects its `emit()` at once, also while the broker is away.

@@ -1288,7 +1288,7 @@ describe('stomp queue transport - unit', function () {
       const c = await connected();
       await c.dispose();
 
-      await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /is disposing/);
+      await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /is disposed/);
     });
 
     it('rejects whenReady() calls still waiting at dispose time', async () => {

@@ -32,6 +32,7 @@ Import the package once so `StompQueueClient` registers itself, add a connection
 ```ts sample
 import '@spinajs/queue-stomp-transport';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, QueueJob, QueueService } from '@spinajs/queue';
 
 @Job()
@@ -67,6 +68,8 @@ export const config = {
 
 // worker process
 export async function startInvoiceWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(GenerateInvoice);
 }

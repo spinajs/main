@@ -7,7 +7,7 @@ You do not call `emit()` directly: `QueueService.emit()`, `QueueJob.emit()` and 
 ## How it works
 
 1. `DefaultQueueService.emit(message)` picks the connections from `queue.routing.<Name>.connection` or `queue.default`, gives a job a `JobId` when it has none, and awaits `client.emit(message)` on each.
-2. `StompQueueClient.emit(message)` throws `UnexpectedServerError('Cannot emit message, queue connection <name> is disposing')` once `dispose()` has started. Otherwise it calls `publishMessage(message)`, with a warning in the log when the connection is down.
+2. `StompQueueClient.emit(message)` calls `publishMessage(message)`, with a warning in the log when the connection is down. While `dispose()` waits for running handlers it still publishes (see [Dispose](01-stomp-connection.md#dispose)); once `dispose()` closes the connection it rejects with `UnexpectedServerError('Queue connection <name> is disposed')`.
 3. `publishMessage(message)` resolves the channels with `getChannelForMessage(message)` from `QueueClient`:
    - `queue.routing.<Name>` as a string: that channel;
    - as an object: its `channel`, else the connection default;

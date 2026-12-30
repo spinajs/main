@@ -334,6 +334,7 @@ export async function startBillingListener() {
 ```ts sample
 import '@spinajs/queue-stomp-transport';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, QueueJob, QueueService } from '@spinajs/queue';
 
 @Job()
@@ -363,6 +364,8 @@ export const config = {
 };
 
 export async function startCrmWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(SyncCustomerToCrm);
 }

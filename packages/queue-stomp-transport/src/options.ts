@@ -48,6 +48,7 @@ export const CONNECTION_OPTIONS_SCHEMA = {
     heartbeatIncoming: { ...interval, default: 4000, description: '0 turns it off' },
     heartbeatOutgoing: { ...interval, default: 4000, description: '0 turns it off' },
     connectionTimeout: { ...interval, default: 10000, description: '0 turns it off' },
+    receiptTimeout: { ...timeout, description: 'Unset: options.receiptTimeout' },
     debug: { type: 'boolean', default: false, description: 'Logs stompjs frames at debug instead of trace' },
 
     // keys of IQueueConnectionOptions this transport does not use
@@ -60,6 +61,7 @@ export const CONNECTION_OPTIONS_SCHEMA = {
       properties: {
         clientIdSuffix: { ...optionalText, description: 'Unset: the environment variable QUEUE_INSTANCE_ID' },
         maxReconnectDelay: { ...timeout, default: 60000, description: 'A value below reconnectDelay counts as reconnectDelay' },
+        receiptTimeout: { ...timeout, default: 5000 },
 
         // stompjs keys; the first four win over the entry's own, so they have no default here
         reconnectDelay: interval,
@@ -81,13 +83,10 @@ export const CONNECTION_OPTIONS_SCHEMA = {
 export const MESSAGING_OPTIONS_SCHEMA = {
   type: 'object',
   properties: {
-    receiptTimeout: { ...timeout, description: 'Unset: options.receiptTimeout' },
-
     options: {
       type: 'object',
       default: {},
       properties: {
-        receiptTimeout: { ...timeout, default: 5000 },
         emitReconnectTimeout: { ...interval, default: 60000, description: '0 waits without a limit' },
         emitRetries: { type: 'integer', minimum: 0, default: 3 },
         emitRetryDelay: { ...interval, default: 200, description: 'Milliseconds before the first publish retry, doubled for each further one up to 30000' },

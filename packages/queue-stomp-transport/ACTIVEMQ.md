@@ -104,8 +104,8 @@ message that names `QUEUE_INSTANCE_ID`.
 
 ## Delivery guarantees ( design jobs for them )
 
-- At-least-once. A job is re-run when its process dies before the ack, or when the app shuts down with jobs
-  in flight. Shutdown does not drain. The row is `executing`, which is not terminal, so the job runs again.
+- At-least-once. A job is re-run when its process dies before the ack, or when a job in flight at
+  shutdown takes longer than `shutdownTimeout` ( default 10 s ). The row is `executing`, which is not terminal, so the job runs again.
   Make jobs idempotent.
 - A job whose `queue_jobs` row is terminal ( `success`, `error`, `dead` ) is **skipped** on any later delivery
   of the same `JobId`. "Re-check in 2 minutes" must therefore emit a **new** job ( new `JobId` ) with

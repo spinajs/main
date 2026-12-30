@@ -2,7 +2,7 @@ import { InvalidArgument, UnexpectedServerError, describeError } from '@spinajs/
 import { Config, OptionsSchema } from '@spinajs/configuration';
 import { Container, IContainer, LazyInject } from '@spinajs/di';
 import { ConnectionLoop, IQueueConnectionOptions, IQueueCredentialsProvider, QueueClient } from '@spinajs/queue';
-import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
+import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint, loggableReason, redactSecrets, settleWithin } from '@spinajs/util';
 import Stomp from '@stomp/stompjs';
 
 import { CONNECTION_OPTIONS_SCHEMA, type IStompConnectionOptions, type IStompTransportOptions } from './options.js';
@@ -72,6 +72,10 @@ export abstract class StompConnection extends QueueClient {
     return this.Options.options;
   }
 
+  protected get ReceiptTimeout(): number {
+    return this.Options.receiptTimeout ?? this.TransportOptions.receiptTimeout;
+  }
+
   protected buildClientId(): string {
     const base = super.buildClientId();
     // ActiveMQ refuses a second connection with the same client-id, so replicas need a stable per-instance suffix
@@ -88,7 +92,7 @@ export abstract class StompConnection extends QueueClient {
 
   /**
    * Resolves once the client is connected, at once when it is, optionally bounded by `timeoutMs`.
-   * Rejects when nothing reconnects it, and once `dispose()` has started.
+   * Rejects when nothing reconnects it, and once `dispose()` closes the connection.
    */
   public whenReady(timeoutMs?: number): Promise<void> {
     return this.Loop.whenReady(timeoutMs);
@@ -373,14 +377,18 @@ export abstract class StompConnection extends QueueClient {
 
   /** The queue service and the container both dispose a client: a second call returns the promise of the first. */
   public dispose(): Promise<void> {
-    return (this.disposal ??= this.closeConnection());
+    if (!this.disposal) {
+      this.Log.info({ connection: this.Options.name }, 'Disposing queue connection ${connection} ...');
+      this.disposal = this.closeConnection();
+    }
+    return this.disposal;
   }
 
   protected async closeConnection(): Promise<void> {
-    this.Log.info({ connection: this.Options.name }, 'Disposing queue connection ${connection} ...');
-
     this.Disposing = true;
     this.onDisposing();
+    // read before the deactivate: stompjs lets go of it there, and its forceDisconnect() then does nothing
+    const socket = this.Client?.webSocket;
 
     // resolve() maps it to "disposed before it connected"
     this.Loop.end(new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`));
@@ -391,8 +399,13 @@ export abstract class StompConnection extends QueueClient {
       return;
     }
 
-    // deactivate() resolves once the underlying websocket is disposed
-    await this.deactivateClient();
+    // stompjs waits without a limit for the receipt of its DISCONNECT and for the socket to close
+    const { status } = await settleWithin(this.deactivateClient(), this.ReceiptTimeout);
+    if (status === 'timeout') {
+      this.Log.warn({ connection: this.Options.name, receiptTimeout: this.ReceiptTimeout }, 'The broker of ${connection} did not confirm the disconnect in ${receiptTimeout} ms, closing the socket');
+      if (socket?.terminate) socket.terminate();
+      else socket?.close();
+    }
 
     this.Log.success('STOMP client deactivated');
   }

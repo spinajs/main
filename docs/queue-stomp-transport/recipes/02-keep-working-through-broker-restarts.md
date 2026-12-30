@@ -103,7 +103,7 @@ Every log line and error prints the broker URL without userinfo, query or fragme
 - **Fail fast instead of waiting.** In a request handler that must answer quickly, call `await broker.whenReady(2000)` before `emit()` and answer `503` when it rejects. The emit itself waits `options.emitReconnectTimeout` for each of its attempts.
 - **Faster dead-connection detection.** Lower `heartbeatIncoming` and `heartbeatOutgoing` (default 4000 ms each). A missed heartbeat closes the socket, which starts step 1.
 - **No automatic reconnect.** `reconnectDelay: 0` keeps the connection down after a drop and logs `Reconnect is off`. Use it only when a supervisor restarts the process.
-- **Graceful shutdown.** `DI.dispose()` disposes the connections `QueueService` resolved: waiting emits and pending `whenReady()` calls reject with `UnexpectedServerError`, and durable subscriptions stay on the broker.
+- **Graceful shutdown.** `DI.dispose()` disposes the connections `QueueService` resolved: it waits up to `shutdownTimeout` for running handlers, waiting emits and pending `whenReady()` calls reject with `UnexpectedServerError`, and durable subscriptions stay on the broker.
 
 ## Pitfalls
 

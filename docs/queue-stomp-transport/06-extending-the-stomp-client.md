@@ -86,7 +86,8 @@ Protected hooks, in the order they run:
 | `deadLetter(message, dlq, headers)` | retries exhausted, a non-retryable error, or a poison body | publish with the decision headers and `x-original-destination`, ack | alert, store, add headers; call `super` |
 | `onConnected()` | on each connect, before `whenReady()` callers and waiting emits go on | replays every subscription | run your own step on reconnect; call `super` |
 | `reconnect()` | when a live connection drops | starts the reconnect loop through the `@spinajs/util` retry pipeline, unless one is running; with `reconnectDelay: 0` it only logs that reconnect is off | observe drops; call `super` |
-| `onDisposing()` | in `dispose()`, once `Disposing` is set | forgets subscriptions | release your own resources; call `super` |
+| `waitForRunning()` | in `dispose()`, when a handler runs and `shutdownTimeout` is not `0` | waits for `Running`, at most `shutdownTimeout` ms | wait for work of your own too; call `super` |
+| `onDisposing()` | in `dispose()`, after the wait for running handlers | forgets subscriptions | release your own resources; call `super` |
 | `deactivateClient()` | when an attempt fails, before an attempt on a client still active, and in `dispose()` | calls `Client.deactivate()` in the same turn and resolves once every deactivate of the current client has finished | call `Client.deactivate()` in the same turn, not after an `await`: after `dispose()` the transport reads `Client.active` at once |
 | `getChannelForMessage(message)`, `getDeadLetterChannelForMessage(message)` (public, from `QueueClient`) | on emit, subscribe and failure | `queue.routing`, then connection defaults | tenant prefixes, computed routes |
 
@@ -97,6 +98,7 @@ Protected state a subclass can read:
 | `Options` | `StompConnection` (public) | The checked connection entry, `IStompConnectionOptions`: defaults filled in, custom keys included. Its `options` key is typed `IStompTransportOptions` |
 | `Client` | `StompConnection` (the base of `StompQueueClient`) | The `stompjs` client, set in `resolve()` |
 | `Subscriptions` | `StompQueueClient` | The [`QueueSubscriptions`](../queue/04-transports.md#keeping-the-subscriptions) of the connection, keyed by `subscriptionKey()`, replayed on connect, cleared by `dispose()`. An entry is a `StompQueueSubscription`, the `desc` of the hooks above: `channel`, `subscriptionId`, `durable`, `handlers`, `run(message)` and `active`, the `stompjs` subscription |
+| `Running` | `StompQueueClient` | `TaskTracker` of the deliveries whose handler runs or whose copy is being published; `dispose()` waits for it |
 | `Attempt` | `StompConnection` | Settles the connect in flight: the boot, or one reconnect attempt |
 | `Loop` | `StompConnection` | The [`ConnectionLoop`](../queue/04-transports.md#keeping-a-connection) behind `whenReady()`. `dispose()` ends it; its `Signal` stops the boot, an attempt, the wait between two attempts and a waiting emit |
 | `Resolving` | `StompConnection` | The promise the last `resolve()` returned; unless the boot failed, a second `resolve()` returns it instead of building a second client |

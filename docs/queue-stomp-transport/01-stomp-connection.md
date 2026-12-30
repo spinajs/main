@@ -64,7 +64,8 @@ Each entry of `queue.connections` that uses this transport:
 | `queue.connections[].heartbeatIncoming` | `number` (ms) | `4000` | `>= 0`; `0` turns it off | Heartbeat the client expects from the broker. |
 | `queue.connections[].heartbeatOutgoing` | `number` (ms) | `4000` | `>= 0`; `0` turns it off | Heartbeat the client sends. |
 | `queue.connections[].connectionTimeout` | `number` (ms) | `10000` | `>= 0`; `0` turns it off | Close a socket whose STOMP connect has not finished in time. At boot this rejects `resolve()`. |
-| `queue.connections[].receiptTimeout` | `number` (ms) | `options.receiptTimeout`, else `5000` | `> 0` | Wait for a broker receipt per publish; see [Publishing](02-publishing-messages.md). |
+| `queue.connections[].receiptTimeout` | `number` (ms) | `options.receiptTimeout`, else `5000` | `> 0` | Wait for a broker receipt: per publish, see [Publishing](02-publishing-messages.md), and for the disconnect in `dispose()`. |
+| `queue.connections[].shutdownTimeout` | `number` (ms) | `10000` | integer `0`..`2147483647` | How long `dispose()` waits for running handlers; `0` does not wait. See [Dispose](#dispose). |
 | `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base delay of the job retry backoff; see [Consuming](03-consuming-retries-and-dead-letters.md). |
 | `queue.connections[].debug` | `boolean` | `false` | | Log `stompjs` frames at `debug` instead of `trace`. |
 | `queue.connections[].defaultQueueChannel` | `string` | `undefined` | STOMP destination | Channel for jobs with no `queue.routing` entry. |
@@ -168,13 +169,26 @@ export const config = {
 | Member | Returns | Meaning |
 | --- | --- | --- |
 | `Connected` | `boolean` | `true` while the `stompjs` client is connected. |
-| `whenReady(timeoutMs?)` | `Promise<void>` | Resolves at once when connected, else on the next connect. With `timeoutMs`, rejects with `UnexpectedServerError` after that time. Rejects with `UnexpectedServerError` once `dispose()` has started, and at once when the connection is down and nothing reconnects it. |
+| `whenReady(timeoutMs?)` | `Promise<void>` | Resolves at once when connected, else on the next connect. With `timeoutMs`, rejects with `UnexpectedServerError` after that time. Rejects with `UnexpectedServerError` once `dispose()` closes the connection, after the wait for running handlers, and at once when the connection is down and nothing reconnects it. |
 | `ClientId` | `string` | The `client-id` sent to the broker: `clientId`, else `<app.name>-<APP_ENV>-<name>`, plus `-<options.clientIdSuffix>` or `-<QUEUE_INSTANCE_ID>` when one is set. |
 | `Name`, `ServiceName` | `string` | The connection `name`. |
-| `dispose()` | `Promise<void>` | Rejects every `emit()` that waits for the connection, every pending `whenReady()` and a `resolve()` that has not connected yet with `UnexpectedServerError`, refuses new emits, forgets every tracked subscription, then deactivates the client and waits until its socket has closed. Durable subscriptions stay on the broker. A second call returns the promise of the first. |
+| `dispose()` | `Promise<void>` | Waits for running handlers, then closes the connection; see [Dispose](#dispose). A second call returns the promise of the first. |
 | `describeWebSocketError(err)` | `string` | Exported helper: a one-line reason for a WebSocket error event, safe on circular socket objects. |
 
 `describeWebSocketError()` prefers the wrapped error's message and code (`connect ECONNREFUSED 127.0.0.1:61614 ( ECONNREFUSED )`), then the event's message, then `event '<type>'`, then `'unknown error'`. For `ws`'s `closed before the connection was established` it adds a hint that the WebSocket handshake never completed, which points at the URL or the network path rather than the broker.
+
+### Dispose
+
+1. It takes no new message: one that still arrives is left to the broker, which delivers it again.
+2. When handlers are running it waits, at most `shutdownTimeout` ms, until each has ended and its message is acked, or its retry copy or dead letter is published. A running handler can still emit on the same connection; another connection that has no running handler is closed by then, and an emit to it fails. When the connection drops during the wait, the client dials once more; if that fails, an emit rejects. With `shutdownTimeout: 0` it does not wait.
+3. It rejects every `emit()` that waits for the connection, every pending `whenReady()` and a `resolve()` that has not connected yet with `UnexpectedServerError`, and forgets every subscription. Durable subscriptions stay on the broker.
+4. It sends `DISCONNECT` and waits, at most `receiptTimeout` ms, until the broker has confirmed it and the socket is closed. After that time it closes the socket itself.
+
+The broker delivers the messages of handlers that did not end in time again; a warning says how many there are. Such a handler keeps running, and its ack is not sent. A handler that awaits `dispose()` of its own connection, eg. through `DI.dispose()`, waits for itself until the limit.
+
+`DefaultQueueService.dispose()` calls it for every connection, all at the same time. The time adds to `http.shutdownTimeout`. When the broker does not confirm the disconnect, `receiptTimeout` comes on top. Keep the sum of the three below the time after which your platform kills the process (by default 10 s for `docker stop`, 30 s for Kubernetes), or lower `shutdownTimeout`.
+
+The container disposes in reverse order of resolution, and `consume()` of a job resolves the `Orm`. A worker that runs jobs resolves the `Orm` before the `QueueService`, so that the database is still there while the last jobs end.
 
 ## Important behaviour
 

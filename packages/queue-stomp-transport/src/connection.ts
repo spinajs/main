@@ -4,7 +4,7 @@ import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TaskTracker, settleWithin } from '@spinajs/util';
 import { randomUUID } from 'crypto';
 
 import { MESSAGING_OPTIONS_SCHEMA } from './options.js';
@@ -28,16 +28,15 @@ export class StompQueueSubscription extends QueueSubscription {
 export class StompQueueClient extends StompConnection {
   protected Subscriptions = new QueueSubscriptions(StompQueueSubscription, (channel, subscriptionId) => this.subscriptionKey(channel, subscriptionId));
 
+  /** Deliveries whose handler runs or whose copy is being published. */
+  protected Running = new TaskTracker((err) => this.Log.error({ error: err, connection: this.Options.name }, 'Cannot settle a message of ${connection}'));
+
   protected PrefetchSize = this.TransportOptions.prefetch;
   protected VirtualTopics = this.TransportOptions.virtualTopics;
 
   /** Publisher-side resilience: retry each receipt-confirmed publish with backoff so a transient
    * broker hiccup / receipt timeout doesn't fail the emit. Duplicates are handled by consumer dedup. */
   protected EmitPipeline: ResiliencePipeline<void> = this.buildEmitPipeline();
-
-  protected get ReceiptTimeout(): number {
-    return this.Options.receiptTimeout ?? this.TransportOptions.receiptTimeout;
-  }
 
   protected get EmitReconnectTimeout(): number {
     return this.TransportOptions.emitReconnectTimeout;
@@ -54,11 +53,26 @@ export class StompQueueClient extends StompConnection {
     this.Subscriptions.clear();
   }
 
-  public async emit(message: IQueueMessage): Promise<void> {
-    if (this.Disposing) {
-      throw new UnexpectedServerError(`Cannot emit message, queue connection ${this.Options.name} is disposing`);
-    }
+  protected override async closeConnection(): Promise<void> {
+    this.Disposing = true;
+    // not awaited without a running handler: the rest of dispose() then happens in the caller's turn
+    if (this.Options.shutdownTimeout > 0 && this.Running.size > 0) await this.waitForRunning();
+    await super.closeConnection();
+  }
 
+  /**
+   * Waits up to `shutdownTimeout` for the running handlers and their ack, retry copy or dead letter. It sends no
+   * UNSUBSCRIBE: ActiveMQ would hand the messages they work on to another consumer.
+   */
+  protected async waitForRunning(): Promise<void> {
+    const { shutdownTimeout } = this.Options;
+    const { status } = await settleWithin(this.Running.drain(), shutdownTimeout);
+    if (status === 'timeout') {
+      this.Log.warn({ connection: this.Options.name, running: this.Running.size, shutdownTimeout }, '${running} messages of ${connection} still in progress after ${shutdownTimeout} ms, closing: the broker delivers them again');
+    }
+  }
+
+  public async emit(message: IQueueMessage): Promise<void> {
     if (!this.Connected) {
       this.Log.warn({ connection: this.Options.name, messageName: message.Name }, 'Queue ${connection} not connected, message ${messageName} waits for the reconnect');
     }
@@ -196,6 +210,9 @@ export class StompQueueClient extends StompConnection {
     desc.active = this.Client.subscribe(
       queue ?? desc.channel,
       (message) => {
+        // left unsettled, so the broker delivers it again once the socket closes; a NACK would dead-letter it
+        if (this.Disposing) return;
+
         let qMessage: IQueueMessage;
 
         try {
@@ -208,11 +225,11 @@ export class StompQueueClient extends StompConnection {
         }
 
         // two-argument then: a failed settle must not be treated as a failed handler
-        // eslint-disable-next-line promise/catch-or-return -- both handlers settle the message and log their own errors, there is nothing left to catch
-        desc.run(qMessage).then(
+        const handled = desc.run(qMessage).then(
           () => this.settle(message, 'ack'),
           (err) => this.handleFailedMessage(message, qMessage, desc, err),
         );
+        this.Running.defer(() => handled);
       },
       headers,
     );
@@ -273,7 +290,7 @@ export class StompQueueClient extends StompConnection {
     }
 
     // ack the original only once the broker confirmed the rescheduled copy
-    this.sendWithReceipt(target, message.body, headers)
+    const settled = this.sendWithReceipt(target, message.body, headers)
       .then(() => {
         this.settle(message, 'ack');
         this.Log.warn({ messageName: qMessage.Name, channel: target, attempt: decision.attempt, delay: decision.delayMs, reason: decision.headers[QueueHeaders.Error] }, '${messageName} failed on ${channel}, retry ${attempt} scheduled in ${delay}ms. ${reason}');
@@ -282,6 +299,7 @@ export class StompQueueClient extends StompConnection {
         this.Log.error({ error: retryErr, messageName: qMessage.Name, channel: target }, 'Failed to reschedule ${messageName} on ${channel}, nacking instead');
         this.settle(message, 'nack');
       });
+    this.Running.defer(() => settled);
   }
 
   /** A body that is not a JSON object has no type and no route: it goes to the connection's dead-letter channel. */
@@ -306,7 +324,7 @@ export class StompQueueClient extends StompConnection {
       return;
     }
 
-    this.sendWithReceipt(dlq, message.body, { persistent: 'true', 'content-type': 'application/json', ...headers })
+    const settled = this.sendWithReceipt(dlq, message.body, { persistent: 'true', 'content-type': 'application/json', ...headers })
       .then(() => {
         this.settle(message, 'ack');
         this.Log.warn({ channel, deadLetterChannel: dlq, reason }, 'Message failed on channel ${channel}, routed to dead-letter ${deadLetterChannel}. ${reason}');
@@ -315,6 +333,7 @@ export class StompQueueClient extends StompConnection {
         this.Log.error({ error: dlqErr, deadLetterChannel: dlq }, 'Failed to route message to dead-letter ${deadLetterChannel}, nacking instead');
         this.settle(message, 'nack');
       });
+    this.Running.defer(() => settled);
   }
 
   /** Only a consumer queue can take a later delivery; a NACK goes to the broker's dead-letter queue. */
@@ -329,6 +348,8 @@ export class StompQueueClient extends StompConnection {
    */
   protected settle(message: Stomp.IMessage, how: 'ack' | 'nack') {
     try {
+      // a frame still reaches the broker between DISCONNECT and the close of the socket, and a NACK dead-letters the message
+      if (!this.Connected) throw new UnexpectedServerError(`Queue connection ${this.Options.name} is closed`);
       if (how === 'ack') {
         message.ack();
       } else {
