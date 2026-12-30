@@ -1,6 +1,7 @@
 // Boots the installed app-basic from its own directory, in whichever manifest mode the environment selects, and prints
 // what it serves plus which scan entry points ran. Plain node on the built packages: ts-node would load typescript itself.
 import * as nodeModule from 'node:module';
+import { resolve } from 'node:path';
 
 if (typeof nodeModule.registerHooks !== 'function') {
   console.log(`<<JSON\n${JSON.stringify({ unsupported: `module.registerHooks is missing in Node ${process.version}; this probe needs Node >= 22.15` })}\nJSON>>`);
@@ -42,7 +43,7 @@ const spy = (owner, name, onCall) => {
   };
 };
 spy(BaseFileSource, 'nodeModulesAncestors', () => scans.ancestorWalks++);
-spy(glob, 'sync', ([pattern]) => scans.globPatterns.push(String(pattern).split('\\').join('/')));
+spy(glob, 'sync', ([pattern, options]) => scans.globPatterns.push(resolve(options?.cwd ?? '.', String(pattern)).split('\\').join('/')));
 
 // A source's getControllers() / getMigrations() also runs when there is nothing to scan; a scan is a call that globbed directories.
 const countDirScans = (kind, type, method) => {
