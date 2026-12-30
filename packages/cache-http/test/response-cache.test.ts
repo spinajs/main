@@ -9,7 +9,8 @@ import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Ge
 import type { IActionLocalStoregeContext, IRoute, Request } from '@spinajs/http';
 import { Perf } from '@spinajs/log-common';
 import { sleep } from '@spinajs/util';
-import { ResponseCache, ResponseCacheKeyPart, ResponseCacheKeys } from '../src/index.js';
+import { ResponseCache, ResponseCacheKeyPart } from '../src/index.js';
+import { ResponseCacheKeys } from '../src/key.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 const PUBLIC = 'the test reply is the same for every caller';

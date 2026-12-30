@@ -36,6 +36,9 @@ for an `ETag` that is not a well-formed entity-tag, and for a reply the response
 `Cache-Control: no-store` unless the route sets its own, and the route logs one warning. The key is the stored reply's
 ([The key](README.md#the-key)) under a prefix of its own; a request that gets no stored reply gets no `ETag` kept either.
 
+The document of `@spinajs/http-swagger` shows the `ETag` header and the 304 of every route marked `@ResponseCache`,
+whichever `store` it uses.
+
 ## Stored bodies
 
 A route without `store: 'validator'` keeps its JSON reply together with its `ETag`. Every hit reads the stored body and
@@ -66,12 +69,20 @@ action, its callers are told 304 for a body it would now rewrite, for at most th
 `req.storage.responseReads` holds the reads of the running request (`ResponseReads`), set before the action runs. Code
 inside the action that knows what the reply read reports it with `record({ tags, untracked, opaque, principalScoped,
 uncommitted })`, and the `ETag` is kept under those tags too. A reported read filtered by who is asking
-(`principalScoped`) keeps nothing, also when the route names `tags`, and the route logs one warning; so does a read in a
-transaction the action opened (`uncommitted`). Without named `tags`, a reported read the reporter could not describe
-(`opaque`, `untracked`, or a select counted with `selectStarted()` and never recorded) keeps nothing; named `tags` are
-the author's word for those. A tag invalidated between its first report and the moment the `ETag` is kept keeps nothing.
+(`principalScoped`) keeps nothing, also when the route names `tags`, and the route logs one warning; a read in a
+transaction the action opened (`uncommitted`) keeps nothing either, without a warning. Without named `tags`, a
+reported read the reporter could not describe (`opaque`, `untracked`, or a select counted with `selectStarted()` and
+never recorded) keeps nothing; named `tags` are the author's word for those. A tag invalidated between its first
+report and the moment the `ETag` is kept keeps nothing.
 `record()` waits for the store at most `cache.http.timeout`, then returns, and nothing is kept for that request.
 The versions of the named `tags` are read before the action runs, also bounded by `cache.http.timeout`.
+
+| Method of `ResponseReads` | What it reports |
+|---|---|
+| `record(read)` | What one read covers. Await it before the rows are read: it reads the versions of the tags first |
+| `selectStarted()` | A read began. One that no `record()` follows keeps nothing, unless the route names `tags` |
+| `fail()` | A read could not be described: nothing is kept, also when the route names `tags` |
+| `scopedByPrincipal()` | A read that gets no `record()` was filtered by who is asking: nothing is kept, also when the route names `tags` |
 
 ## Tags from the ORM
 

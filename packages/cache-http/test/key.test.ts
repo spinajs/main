@@ -7,8 +7,9 @@ import { DataTransformer, IdempotencyScopePart, RouteType, routeChainName } from
 import type { IActionLocalStoregeContext } from '@spinajs/http';
 import { UNATTENDED } from '@spinajs/principal';
 import type { AuthnFacts, Principal } from '@spinajs/principal';
-import { LanguageKeyPart, ResponseCacheKeyPart, ResponseCacheKeys } from '../src/index.js';
-import type { ResponseCacheKeyAnswer, ResponseCacheRequest, ResponseCacheRoute, ResponseCacheScope } from '../src/index.js';
+import type { ResponseCacheScope } from '../src/index.js';
+import { LanguageKeyPart, ResponseCacheKeyPart, ResponseCacheKeys } from '../src/key.js';
+import type { ResponseCacheKeyAnswer, ResponseCacheRequest, ResponseCacheRoute } from '../src/key.js';
 
 const user = (id: string, more: Partial<Principal> = {}): Principal => ({ type: 'user', id, authenticated: true, source: 'test', attributes: {}, ...more });
 const store = (values: Record<string, unknown>): IActionLocalStoregeContext => ({ requestId: 'r1', responseStart: new Date(0), responseEnd: new Date(0), responseTime: 0, realIp: undefined, ...values });

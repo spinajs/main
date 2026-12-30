@@ -1,7 +1,6 @@
 export { ResponseCache } from './decorator.js';
 export type { ResponseCacheOptions, ResponseCacheScope, ResponseCacheStore } from './options.js';
-export { LanguageKeyPart, ResponseCacheKeyPart, ResponseCacheKeys } from './key.js';
-export type { ResponseCacheKeyAnswer, ResponseCacheRequest, ResponseCacheRoute } from './key.js';
+export { LanguageKeyPart, ResponseCacheKeyPart } from './key.js';
 export { CachedResponse } from './response.js';
 export type { StoredResponseHeaders } from './response.js';
 export { ResponseCacheMiddleware } from './middleware.js';

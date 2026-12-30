@@ -40,6 +40,11 @@ its reason too. `@ResponseCache` on a route that is not GET or HEAD, a `CacheCon
 does not hold (see "Arguments of a shared route"), a `'tenant'` scope with nothing that puts the tenant into the key,
 and a cache the configuration does not have fail the start of the application.
 
+A `@ResponseCache` on a route that has one already replaces it, with all its options: a subclass that overrides an
+inherited route writes its own, and the route of the parent keeps the first. The decorator mounts the route middleware
+`ResponseCacheMiddleware`, or `ResponseValidatorMiddleware` with `store: 'validator'`.
+`@Middleware(ResponseCacheMiddleware, options)` mounts it too; a wrong option then fails the start, not the import.
+
 ## The key
 
 A stored reply is found again by a SHA-256 hash of: the route, the scope, the principal (scope
