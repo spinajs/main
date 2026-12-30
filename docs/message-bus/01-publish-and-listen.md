@@ -74,6 +74,14 @@ export class PriceChanges extends SyncService {
 }
 ```
 
+## The end of the application
+
+The bus is created with the configuration, before every other service, and the container [disposes the latest resolved service first](../di/10-service-lifecycle.md#important-behaviour). A request that a server finishes during the shutdown can therefore still publish. The creation opens no connection. Not covered:
+
+- What the transport needs must also live longer than the server. Resolve the `Orm` or the Redis connection before it. Else `publish` rejects.
+- A listener that was resolved after the server is disposed before it and does not hear these messages. The other processes do.
+- In an application that does not run the bootstrappers, or in a child container of its own, the bus is created at its first use. When that is after the server, the bus ends first, and `publish` rejects.
+
 ## Services that must hear the first message
 
 A process may publish without using the service that has to hear it, such as a command-line tool that changes a price and never reads one. Extend `BusMember` and register it under that key: the bus starts every member before it delivers the first message that this process publishes.

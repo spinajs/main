@@ -22,6 +22,10 @@ mechanism comes with such a test, and one that no test needs is deleted.
 - **A listener gets its own first gap.** It may join long after the bus listens, with values from before.
 - **The bus resolves synchronously.** An async injection would turn every service that injects it into a promise, so the
   transport is resolved on first use.
+- **`MessageBusBootstrapper` creates the bus with the Configuration**, so the container disposes it after every server, and
+  so a wrong `messageBus.transport` fails the start. It must not start the transport: that opens a connection in an
+  application that never publishes, and the Orm is not there yet. Ending the bus on `di.dispose` instead would leave it
+  running in tests: `container.restore()` does not emit that event.
 - **After `dispose()` nothing starts:** no transport, no timer, no subscription; what answers late is left again.
 
 ## Where a change reaches further
