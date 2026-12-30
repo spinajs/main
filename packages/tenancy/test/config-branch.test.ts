@@ -189,6 +189,53 @@ describe('tenant configuration overrides', () => {
       expect(await running).to.deep.equal({ mail: { from: 'old@racing.test' } });
     });
 
+    it('forEachTenant keeps settings loaded after its run started, also when the page was read before', async () => {
+      const inner = await memory();
+      inner.add({ id: 'aa', settings: { mail: { from: 'a@a.test' } } });
+      inner.add({ id: 'zz', settings: { mail: { from: 'old@zz.test' } } });
+      const page = [await inner.get('aa'), await inner.get('zz')] as TenantRecord[];
+      inner.list = async function* () {
+        yield* page;
+      };
+      let seen: unknown;
+      const report = await forEachTenant(async (tenant) => {
+        if (tenant.id === 'aa') {
+          inner.set('zz', { settings: { mail: { from: 'new@zz.test' } } });
+          (await tenantRegistry()).invalidate('zz');
+          await loadTenantSettings('zz');
+        } else seen = config.get('mail.from');
+      });
+      expect(report.failed).to.deep.equal([]);
+      expect(seen).to.equal('new@zz.test');
+    });
+
+    it('an admission that read the tenant before a write and ends after the reload keeps the new settings', async () => {
+      const inner = await memory();
+      inner.add({ id: 'slow', settings: { mail: { from: 'old@slow.test' } } });
+      const get = inner.get.bind(inner);
+      let finish!: () => void;
+      const held = new Promise<void>((resolve) => (finish = resolve));
+      const read = new Promise<void>((resolve) => {
+        inner.get = async (id) => {
+          inner.get = get;
+          const record = await get(id);
+          resolve();
+          await held;
+          return record;
+        };
+      });
+
+      const admission = admitTenant('slow');
+      await read;
+      inner.set('slow', { settings: { mail: { from: 'new@slow.test' } } });
+      (await tenantRegistry()).invalidate('slow');
+      await loadTenantSettings('slow');
+      finish();
+      await admission;
+
+      expect(await runInTenant('slow', async () => config.get('mail.from'))).to.equal('new@slow.test');
+    });
+
     // plan h's lifecycle steps run inside tenants that admission refuses
     it('loadTenantSettings loads a tenant that is not active; only an unknown tenant is refused', async () => {
       (await memory()).add({ id: 'frozen', state: 'suspended', settings: { mail: { from: 'x@frozen.test' } } });
