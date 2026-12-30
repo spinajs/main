@@ -10,7 +10,6 @@ import { ModelHook } from './model-hooks.js';
 import type { ModelBulkContext, ModelBulkOperation, ModelHookEvent, ModelHookSource, ModelHookTarget, ModelRowContext, ModelRowEvent, ModelRowHook, ModelRowOperation } from './model-hooks.js';
 import { hasDeclaredHooks, hookTypesOf, methodHooksOf } from './model-hook-registry.js';
 import type { MethodHook } from './model-hook-registry.js';
-import { snapshotValue } from './snapshot.js';
 
 const EVENTS: Readonly<Record<ModelRowOperation, readonly [ModelRowEvent | undefined, ModelRowEvent]>> = {
   insert: ['beforeInsert', 'afterInsert'],
@@ -135,8 +134,7 @@ export class RowHooks {
   /** Only the held columns of `instance` count as stored: another change its statement did not write stays one. */
   public settleHeld(instance: ModelBase): void {
     for (const column of this.heldBaselines.get(instance)?.keys() ?? []) {
-      const converter = instance.ModelDescriptor?.Columns.find((c) => c.Name === column)?.Converter;
-      instance.Snapshot?.Columns.set(column, snapshotValue(Reflect.get(instance, column), converter));
+      instance.snapshotColumn(column, Reflect.get(instance, column));
     }
   }
 

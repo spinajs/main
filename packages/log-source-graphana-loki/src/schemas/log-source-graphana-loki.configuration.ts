@@ -7,7 +7,7 @@ const LOKI_TARGET_OPTIONS = {
     type: "object",
     properties: {
       username: { type: "string" },
-      password: { type: "string" },
+      password: { type: "string", not: { pattern: "^[a-zA-Z0-9-]+://" } },
     },
   },
   labels: { description: "Stream labels added to every pushed stream, eg. `app`.", type: "object", additionalProperties: { type: "string" } },
