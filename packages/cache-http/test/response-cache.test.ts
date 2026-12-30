@@ -3,12 +3,11 @@ import { expect } from 'chai';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { CacheScope, CacheStore, cache } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware, RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRoute, Request } from '@spinajs/http';
+import { sleep } from '@spinajs/util';
 import { ResponseCache, ResponseCacheKeyPart, responseCacheKey } from '../src/index.js';
-import { settle } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 const PUBLIC = 'the test reply is the same for every caller';
@@ -130,7 +129,7 @@ class Items extends BaseController {
   @ResponseCache({ ttl: '1m', cache: 'hung' })
   public async stalled() {
     const n = run('stalled');
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sleep(500);
     return new Ok({ run: n });
   }
 
@@ -226,9 +225,8 @@ class Items extends BaseController {
 describe('@ResponseCache', function () {
   this.timeout(60000);
 
-  const { server, send, get } = useServer(
-    [Items],
-    (c: IContainer) => {
+  const { server, send, get } = useServer([Items], {
+    register: (c) => {
       c.register(HeaderTenantPart).as(IdempotencyScopePart);
       c.register(FailingKeyPart).as(ResponseCacheKeyPart);
       c.register(FlagScope).as(CacheScope);
@@ -236,8 +234,8 @@ describe('@ResponseCache', function () {
       c.register(GlobalShaper).as(RouteMiddleware);
       c.register(HangingStore).as(CacheStore);
     },
-    ['GlobalShaper'],
-  );
+    routeMiddlewares: ['GlobalShaper'],
+  });
 
   it('answers a repeated GET from the store; the policy and CacheControl still run on the hit', async () => {
     const first = await get('/items/list', { 'x-user': 'ann' });
@@ -355,12 +353,12 @@ describe('@ResponseCache', function () {
   it('stores the reply again when a client that polls with its ETag got a 304 after the action', async () => {
     const as = { 'x-user': 'gil' };
     const first = await get('/items/polled', as);
-    await settle(1100);
+    await sleep(1100);
     const poll = { ...as, 'if-none-match': String(first.headers.etag) };
     const statuses: number[] = [];
     for (let i = 0; i < 3; i++) {
       statuses.push((await get('/items/polled', poll)).status);
-      await settle(50);
+      await sleep(50);
     }
     expect([statuses, runs.get('polled')]).to.deep.eq([[304, 304, 304], 2]);
 
@@ -373,7 +371,7 @@ describe('@ResponseCache', function () {
     const as = { 'x-user': 'gen' };
     const first = await get('/items/job', as);
     const poll = await get('/items/job', { ...as, 'if-none-match': String(first.headers.etag) });
-    await settle(50);
+    await sleep(50);
     expect([first.status, poll.status, (await get('/items/job', as)).status, runs.get('job')]).to.deep.eq([202, 304, 202, 3]);
   });
 

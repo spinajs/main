@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { CacheScope } from '@spinajs/cache';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Get, Ok, RouteMiddleware } from '@spinajs/http';
 import { Log } from '@spinajs/log-common';
 import { ResponseCache, ResponseCacheKeyPart } from '../src/index.js';
@@ -51,15 +50,14 @@ class Unlogged extends BaseController {
 describe('@ResponseCache when its logger cannot be made', function () {
   this.timeout(60000);
 
-  const { server, get } = useServer(
-    [Unlogged],
-    (c: IContainer) => {
+  const { server, get } = useServer([Unlogged], {
+    register: (c) => {
       c.register(FailingScope).as(CacheScope);
       c.register(FailingKeyPart).as(ResponseCacheKeyPart);
       c.register(Shaper).as(RouteMiddleware);
     },
-    ['Shaper'],
-  );
+    routeMiddlewares: ['Shaper'],
+  });
 
   before(async () => {
     const config = await server.app!.resolve(Configuration);
