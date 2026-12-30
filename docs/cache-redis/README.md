@@ -29,7 +29,8 @@ import '@spinajs/cache-redis';
 except `url` and `keyPrefix` is an [ioredis option](https://github.com/redis/ioredis) (`host`, `port`, `password`,
 `db`, `tls`, `sentinels`, ...). A `url` with another scheme, a `port` outside 1 to 65535, a negative `db` and a `tls`
 that is not an object stop the app at boot. So does a [secret](../configuration/recipes/03-keep-secrets-out-of-files.md)
-for `url` that could not be read. For a Unix socket set `path`.
+for `url` that could not be read, and a `password` that begins like `name://`, such as a reference whose
+[protocol](../configuration/05-config-var-protocols.md) nobody registered. For a Unix socket set `path`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
