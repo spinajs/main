@@ -522,3 +522,89 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
     });
   });
 }
+
+/** `touch(view, only)`: the view supplies one entry of `Data`, the stored row all others. */
+export function runSingleEntryTouchConformance(makeProvider: SessionProviderFactory): void {
+  describe('SessionProvider conformance: touch of one entry', () => {
+    async function saved(over: Partial<ISession> = {}): Promise<{ provider: SessionProvider; read: () => Promise<ISession>; id: string }> {
+      const provider = await makeProvider(SLIDING);
+      await provider.truncate();
+      const session = makeSession({ Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map<string, unknown>([['theme', 'Dark']]), ...over });
+      await provider.save(session);
+      return { provider, id: session.SessionId, read: async () => (await provider.restore(session.SessionId))! };
+    }
+
+    it('keeps a value another request stored since the caller read the session, and still renews', async () => {
+      const { provider, read } = await saved();
+      const stale = await read();
+      const other = await read();
+      // A change of case only: a comparison that folds case takes it for no change.
+      other.Data.set('theme', 'dark').set('cart', 7);
+      await provider.touch(other);
+      stale.Data.set('seen', 1);
+
+      await provider.touch(stale, 'seen');
+
+      const after = await read();
+      expect([...after.Data].sort()).to.deep.equal([
+        ['cart', 7],
+        ['seen', 1],
+        ['theme', 'dark'],
+      ]);
+      closeTo(after.Expiration, DateTime.now().plus({ minutes: 60 }));
+    });
+
+    it('renews a session whose Data is long, nested and not ASCII', async () => {
+      const profile = { b: 1.1, a: { z: [1, { deep: 'żółć 🙂' }], y: null }, padded: 'ends with spaces   ' };
+      const { provider, read } = await saved({ Data: new Map<string, unknown>([['profile', profile], ['long', 'ż🙂'.repeat(5000)]]) });
+      const view = await read();
+      view.Data.set('seen', 1);
+
+      expect(await provider.touch(view, 'seen'), 'the expiration changed').to.be.true;
+
+      const after = await read();
+      expect(after.Data.get('seen')).to.equal(1);
+      expect(after.Data.get('profile')).to.deep.equal(profile);
+      expect(after.Data.get('long')).to.equal('ż🙂'.repeat(5000));
+    });
+
+    it('writes only the entry it names, also into a pending session, whose expiration stays', async () => {
+      const fixed = DateTime.now().plus({ minutes: 5 });
+      const { provider, read } = await saved({ State: 'pending', Expiration: fixed });
+      const view = await read();
+      view.Data.set('theme', 'changed').set('ip', '203.0.113.7');
+
+      expect(await provider.touch(view, 'ip')).to.be.false;
+
+      const after = await read();
+      expect(after.Data.get('theme')).to.equal('Dark');
+      expect(after.Data.get('ip')).to.equal('203.0.113.7');
+      expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
+    });
+
+    it('SR-session revocation: never revives a deleted session and never writes one stored in another State', async () => {
+      const { provider, read, id } = await saved({ State: 'pending' });
+      const view = await read();
+      view.Data.set('seen', 1);
+      expect(await provider.touch({ ...view, State: 'active' }, 'seen'), 'an active view of a pending row').to.be.false;
+      expect((await read()).Data.has('seen')).to.be.false;
+
+      await provider.delete(id);
+      expect(await provider.touch(view, 'seen'), 'a deleted row').to.be.false;
+      expect(await provider.restore(id)).to.be.null;
+    });
+
+    it('parallel writes of different entries all stay; of parallel writes of one entry one stays', async () => {
+      const { provider, read } = await saved();
+      const views = await Promise.all(Array.from({ length: 8 }, () => read()));
+      await Promise.all(views.map((view, i) => provider.touch({ ...view, Data: new Map(view.Data).set(`k${i}`, i) }, `k${i}`)));
+      const after = await read();
+      expect(views.map((_view, i) => after.Data.get(`k${i}`))).to.deep.equal(views.map((_view, i) => i));
+
+      await Promise.all(Array.from({ length: 20 }, (_value, i) => provider.touch({ ...after, Data: new Map(after.Data).set('same', i) }, 'same')));
+      const last = await read();
+      expect(last.Data.get('same')).to.be.within(0, 19);
+      expect(last.Data.get('k7')).to.equal(7);
+    });
+  });
+}

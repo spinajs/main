@@ -99,23 +99,22 @@ export class MemorySessionStore extends SessionProvider<ISession> {
    * still exists, is live and is stored in the caller's State (SR-07), never re-creates a deleted one; the row
    * keeps its own identity fields.
    */
-  public async touch(session: ISession): Promise<boolean> {
+  public async touch(session: ISession, only?: string): Promise<boolean> {
     const stored = this.Sessions.get(session.SessionId);
-    if (!stored || this.isExpired(stored) || stored.State !== session.State) {
+    const next = this.renewalOf(stored ?? null, session, only);
+    if (!stored || !next) {
       return false;
     }
 
-    stored.Data = new Map(session.Data);
+    stored.Data = next.Data;
     // A pending row keeps the expiration the issuer gave it (A09), whatever the view carries.
     if (stored.State === 'pending') {
       return false;
     }
 
-    const renewed = new UserSession({ ...stored, Data: session.Data });
-    this.applyRenewedExpiration(renewed);
-    const changed = !sameInstant(stored.Expiration, renewed.Expiration);
-    stored.Expiration = renewed.Expiration;
-    session.Expiration = renewed.Expiration;
+    const changed = !sameInstant(stored.Expiration, next.Expiration);
+    stored.Expiration = next.Expiration;
+    session.Expiration = next.Expiration;
     return changed;
   }
 

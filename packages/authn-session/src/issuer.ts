@@ -300,7 +300,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
     const session = await this.need(h);
     session.Data.set(key, value);
     // touch is the store's update-only write, so a revocation since the read stays in force.
-    await this.Store.touch(session);
+    await this.Store.touch(session, key);
     if (!(await this.Store.restore(session.SessionId))) {
       throw new InvalidOperation('Unknown or expired session');
     }
@@ -408,10 +408,9 @@ export class DefaultSessionIssuer extends SessionIssuer {
     if (!seenMoved && !this.expiryMoves(session, threshold)) {
       return;
     }
-    if (seenMoved) {
-      session.Data.set(LAST_SEEN_KEY, now);
-    }
-    await this.Store.touch(session);
+    // Also when only the expiry moves: the changed entry tells parallel renewals that this one was written.
+    session.Data.set(LAST_SEEN_KEY, now);
+    await this.Store.touch(session, LAST_SEEN_KEY);
   }
 
   private touchThresholdMs(): number {

@@ -51,7 +51,7 @@ export class PickingController extends BaseController {
 
 ## How it works
 
-- `set` adds the entry to the row's `Data` map through the store's update-only `touch`, then checks that the row still exists. A session revoked in the meantime stays revoked, and `set` throws `InvalidOperation('Unknown or expired session')`.
+- `set` writes this one entry into the stored row through the store's update-only `touch`, then checks that the row still exists. A session revoked in the meantime stays revoked, and `set` throws `InvalidOperation('Unknown or expired session')`.
 - The next `restore` builds a `Session` whose `data` holds every entry except the issuer's own `authn:` entries. `AuthnMiddleware` puts it in `req.storage.AuthnSession`, where `@FromSession()` reads it.
 - Persistent stores serialize `Data` with the [session data codec](../06-session-data-codec.md): plain JSON values, `Map`, `Set` and luxon `DateTime` come back as they were written.
 - `rotate`, `elevate` and `reissue` copy the data to the new id, so it survives a role switch and the second factor.
@@ -61,7 +61,7 @@ See [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) an
 ## Variations
 
 - **Typed reads everywhere.** Register a `Session` subclass with getters (`session.warehouse` instead of decoding in each route). See [Custom session class](../08-custom-session-class.md).
-- **A new session id after an app-level privilege change.** Rotate the session and send the new cookie, so a cookie copied before the change does not carry the privilege:
+- **A new session id after an app-level privilege change.** Rotate the session, store the entry under the new id and send the new cookie, so a cookie copied before the change does not carry the privilege:
 
   ```ts sample
   import '@spinajs/authn-session';
@@ -82,8 +82,8 @@ See [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) an
 
     @Post('open')
     public async openDrawer(@AuthnSession() handle: SessionHandle) {
-      await this.Sessions.set(handle, DrawerOpen.name, true);
       const next = await this.Sessions.rotate(handle);
+      await this.Sessions.set(next, DrawerOpen.name, true);
       return new Ok({ drawerOpen: true }, { Coockies: [authnSessionCookie(this._cfg, next)] });
     }
   }
@@ -97,6 +97,7 @@ See [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) an
 - **The current request does not see the write.** A restored `Session` is a snapshot. Use the value you just wrote; the next request reads it from the store.
 - **A session can outlive a deployment.** An entry written by an older version of your application, or a JS `Date` stored by an older version of this package (an ISO string), can have another shape. Decode defensively.
 - **Pending sessions.** `@AuthnSession()` and `@FromSession()` also see a session that still waits for its second factor. Guard the route with `Authenticated`.
+- **`rotate` before `set`, not after.** A `set` on the old id while another request moves the session can be lost: the new id gets the data read before.
 - **`set` counts as activity.** Its `touch` renews the deadline of an active session like a request does.
 - **Account data in the session.** A value that must follow the user to every device belongs on the user, not on one session. See [Store your own data on a user](../../users/recipes/03-store-your-own-data-on-a-user.md).
 
