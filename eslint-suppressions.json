@@ -3149,9 +3149,6 @@
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 5
-    },
-    "complexity": {
-      "count": 1
     }
   },
   "packages/di/src/container.ts": {
@@ -4096,13 +4093,10 @@
   },
   "packages/http/src/response-methods/file.ts": {
     "@typescript-eslint/no-floating-promises": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     },
     "promise/catch-or-return": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/http/src/response.ts": {
@@ -4401,13 +4395,10 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 7
+      "count": 6
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
-    },
-    "prefer-const": {
-      "count": 1
     }
   },
   "packages/intl-orm/test/intl-orm.test.ts": {
@@ -6261,9 +6252,6 @@
     }
   },
   "packages/orm/src/statements.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },

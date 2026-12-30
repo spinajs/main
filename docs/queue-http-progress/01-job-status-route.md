@@ -52,14 +52,17 @@ The package ships one config file. It has no keys of its own.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `system.dirs.controllers` | `string[]` | the package adds `<WORKSPACE_ROOT_PATH or cwd>/node_modules/@spinajs/queue-http-progress/lib/controllers` | absolute directories | Where `FilesystemControllerSource` finds `JobsController`. `mjs` is picked in an ES module build, `cjs` in CommonJS. |
+| `system.dirs.controllers` | `string[]` | the package adds `node_modules/@spinajs/queue-http-progress/lib/controllers` under `WORKSPACE_ROOT_PATH` (else the working directory) and under its parent folder | absolute directories | Where `FilesystemControllerSource` finds `JobsController`. |
 
 ```ts
 // What the package's lib/config/queue-http-progress.js contributes.
 export default {
   system: {
     dirs: {
-      controllers: ['/srv/app/node_modules/@spinajs/queue-http-progress/lib/controllers'],
+      controllers: [
+        '/srv/app/node_modules/@spinajs/queue-http-progress/lib/controllers',
+        '/srv/node_modules/@spinajs/queue-http-progress/lib/controllers',
+      ],
     },
   },
 };
@@ -93,7 +96,7 @@ The route reads `JobModel` of `@spinajs/queue` (connection `queue`). It writes n
 | `LastError` | string | Message of the last failed run. |
 | `Attempt`, `MaxAttempts` | number | Failed runs so far; allowed runs (`RetryCount + 1`). |
 | `InitiatorType`, `InitiatorId` | string, nullable | The job's owner, stamped by `@spinajs/authz-queue`. |
-| `CreatedAt`, `FinishedAt` | datetime | Row creation; time of success. |
+| `CreatedAt`, `FinishedAt` | datetime | Row creation; when the job ended as `success` or `dead`. |
 
 ### Response: `IJobStatusResponse`
 
@@ -109,7 +112,7 @@ The route reads `JobModel` of `@spinajs/queue` (connection `queue`). It writes n
 | `attempt` | `number` | `Attempt` | always |
 | `maxAttempts` | `number` | `MaxAttempts` | always |
 | `createdAt` | `DateTime` | `CreatedAt` | always |
-| `finishedAt` | `DateTime` | `FinishedAt` | the job succeeded |
+| `finishedAt` | `DateTime` | `FinishedAt` | `status` is `success` or `dead` |
 
 ### Status codes
 
@@ -132,7 +135,7 @@ The route reads `JobModel` of `@spinajs/queue` (connection `queue`). It writes n
 - An unknown job and a job of another user answer alike (404), so the route does not reveal which `JobId`s exist.
 - The owner check needs the job's initiator. A job emitted outside a request (no principal in the async context) has no `InitiatorType` and `InitiatorId`; only a principal with an unconditional `job:read` can read it.
 - `error` is hidden while a retried job is `executing` again, even though `LastError` still holds the previous failure.
-- `finishedAt` is set only on success. A `dead` job has no `finishedAt`.
+- `finishedAt` is set when the job ends as `success` or `dead`. A `retrying` job has none.
 - `attempt` counts failed runs: it is `0` while the first run executes.
 - `progress` can lag up to `queue.progress.minDelta` percent or `queue.progress.minInterval` ms behind the job, because writes are throttled. A change of `phase` or `message`, and 100%, are always written.
 - `createdAt` and `finishedAt` are luxon `DateTime` on the server and ISO 8601 strings in the JSON body.
