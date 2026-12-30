@@ -136,7 +136,11 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
       description: 'ioredis options, passed to the client as they are.',
       type: 'object',
       default: {},
-      properties: { keyPrefix: { type: 'string', default: 'ev:' } },
+      properties: {
+        // The pattern also refuses a secret that could not be read: it stays here as its `proto://` text.
+        url: { type: 'string', pattern: '^rediss?://', description: 'redis:// or rediss:// for TLS; what it names wins over the option of the same name' },
+        keyPrefix: { type: 'string', default: 'ev:' },
+      },
     },
     dynamodb: {
       type: 'object',
