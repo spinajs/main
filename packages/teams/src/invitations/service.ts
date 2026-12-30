@@ -115,7 +115,8 @@ export class DefaultInvitationService extends InvitationService {
     const invitation = await this.invitation(team.id, id);
     const group = invitation.group_id ? await liveGroup(invitation.group_id) : null;
     if (!invitation.email) throw new InvalidArgument('id: a link invitation has no address to mail', 'id');
-    if (invitation.revoked_at || (dateOf(invitation.expires_at)?.getTime() ?? 0) <= Date.now()) throw new InvalidOperation(`invitation ${invitation.id} is revoked or expired`);
+    this.assertOpen(invitation);
+    if (typeof invitation.max_uses === 'number' && invitation.uses >= invitation.max_uses) throw new InvitationRefused('used_up');
     // Only the hash is stored, so the mail carries a new token and the old one stops working.
     const secret = readInvitationSecret(this.Secret);
     const token = newInvitationToken();
@@ -145,8 +146,7 @@ export class DefaultInvitationService extends InvitationService {
     const result: AcceptedInvitation = Object.freeze({ invitationId: invitation.id, teamId: invitation.team_id, groupId: invitation.group_id ?? null, role: invitation.role });
     const who = principalKey(principal);
     if (await this.usedBy(invitation.id, who)) return result;
-    if (invitation.revoked_at) throw new InvitationRefused('revoked');
-    if ((dateOf(invitation.expires_at)?.getTime() ?? 0) <= Date.now()) throw new InvitationRefused('expired');
+    this.assertOpen(invitation);
     const unknown = whenMissing(() => new InvitationRefused('unknown'));
     await liveTeam(invitation.team_id).catch(unknown);
     if (invitation.group_id) await liveGroup(invitation.group_id).catch(unknown);
@@ -163,6 +163,12 @@ export class DefaultInvitationService extends InvitationService {
       () => this.forgetUse(invitation.id, who),
     );
     return result;
+  }
+
+  /** @throws InvitationRefused `revoked` or `expired` */
+  protected assertOpen(invitation: TeamInvitation): void {
+    if (invitation.revoked_at) throw new InvitationRefused('revoked');
+    if ((dateOf(invitation.expires_at)?.getTime() ?? 0) <= Date.now()) throw new InvitationRefused('expired');
   }
 
   protected async usedBy(invitationId: string, who: string): Promise<boolean> {

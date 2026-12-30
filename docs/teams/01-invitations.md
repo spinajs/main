@@ -48,7 +48,7 @@ sequenceDiagram
 ### Revoke and resend
 
 - `revoke(actor, teamId, id)` sets `revoked_at`; a second revoke changes nothing.
-- `resend(actor, teamId, id)` stores a new token hash and mails the new token, so the old token stops working. A link invitation has no address (`InvalidArgument`); a revoked or expired one is refused with `InvalidOperation`. A failed mail restores the previous hash.
+- `resend(actor, teamId, id)` stores a new token hash and mails the new token, so the old token stops working. A link invitation has no address (`InvalidArgument`); one that nobody can accept any more is refused with `InvitationRefused` (`revoked`, `expired` or `used_up`) and no mail is sent. A failed mail restores the previous hash.
 - Both need `team:invitations.manage`. An id from another team gives `ResourceNotFound`, so an id says nothing about other teams.
 
 ## Configuration
