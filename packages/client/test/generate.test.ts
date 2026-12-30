@@ -95,9 +95,25 @@ describe('generateClient', () => {
 
   it('emits a defineContract for each socket controller', () => {
     expect(output).to.include('export const chatContract = defineContract<{');
-    expect(output).to.include('send: [{ text: string }, { id: string }]');
-    expect(output).to.include('history: [{ since: string }, AsyncIterable<ChatMessage>]');
-    expect(output).to.include('events: { message: ChatMessage };');
+    expect(output).to.include("'chat.send': [{ text: string }, { id: string }]");
+    expect(output).to.include("'chat.history': [{ since: string }, AsyncIterable<ChatMessage>]");
+    expect(output).to.include("  events: { 'chat.message': ChatMessage };");
+  });
+
+  it('puts the @OnEvent handlers of a socket controller under clientEvents, by their full names', async () => {
+    expect(output).to.include("  clientEvents: { 'chat.message': ChatMessage };");
+    const unbound = structuredClone(manifest);
+    for (const c of unbound.socketControllers) delete c.contract;
+    const out = await generateClient({ manifest: unbound });
+    expect(out).to.include("  events: {  };\n  clientEvents: { 'chat.message': ChatMessage };");
+  });
+
+  it('leaves the names of a socket controller without a prefix as they are', async () => {
+    const bare = structuredClone(manifest);
+    for (const c of bare.socketControllers) c.prefix = '';
+    const out = await generateClient({ manifest: bare });
+    expect(out).to.include('commands: { send: [');
+    expect(out).to.include('clientEvents: { message: ChatMessage };');
   });
 
   it('types a field-filtered route and command result as Redacted<T> (G16)', async () => {
@@ -106,7 +122,7 @@ describe('generateClient', () => {
     Object.assign(m.socketControllers.find((c) => c.prefix === 'chat')!.commands.find((c) => c.name === 'history')!, { access: ['chat:read'], fields: 'filter' });
     const redacted = await generateClient({ manifest: m });
     expect(redacted).to.include('get(id: number): Promise<Redacted<UserDto>>;');
-    expect(redacted).to.include('history: [{ since: string }, AsyncIterable<Redacted<ChatMessage>>]');
+    expect(redacted).to.include("'chat.history': [{ since: string }, AsyncIterable<Redacted<ChatMessage>>]");
     expect(redacted).to.include("import { createClient, type ClientDefinition, type ClientOptions, type Redacted } from '@spinajs/client/runtime';");
     expect(typecheck(redacted)).to.deep.equal([]);
     expect(output).to.not.include('Redacted');
@@ -118,8 +134,8 @@ describe('generateClient', () => {
     Object.assign(chat, { access: ['chat:read'], fields: 'filter' });
     Object.assign(chat.commands.find((c) => c.name === 'send')!, { access: ['chat:send'] });
     const redacted = await generateClient({ manifest: m });
-    expect(redacted).to.include('history: [{ since: string }, AsyncIterable<Redacted<ChatMessage>>]');
-    expect(redacted).to.include('send: [{ text: string }, { id: string }]');
+    expect(redacted).to.include("'chat.history': [{ since: string }, AsyncIterable<Redacted<ChatMessage>>]");
+    expect(redacted).to.include("'chat.send': [{ text: string }, { id: string }]");
     expect(typecheck(redacted)).to.deep.equal([]);
   });
 
