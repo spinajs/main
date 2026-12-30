@@ -39,7 +39,7 @@ async function sendMail(to: string, template: string, idempotencyKey: string): P
 }
 
 @Workflow('customer-onboarding', {
-  timeout: '30d',
+  timeout: '21d',
   retry: { attempts: 5, backoff: 'exponential', delay: '2s', maxDelay: '10m' },
 })
 export class CustomerOnboarding extends WorkflowDefinition<Signup, { crmId: string }> {

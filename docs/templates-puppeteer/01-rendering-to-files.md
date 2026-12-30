@@ -8,7 +8,7 @@ Use `renderToFile()` for templates and `renderHtmlToFile()` when you already hav
 
 ### `renderToFile(template, model, filePath, language?, options?)`
 
-1. `renderToFile()` takes the directory of `template` as the asset base path. A `template` ending in a string engine's extension (eg. `.pug`) is compiled as is. Otherwise the source path is `<dir>/<basename>.pug`, with the extension stripped when it is this renderer's `Extension` or another Puppeteer renderer's.
+1. `renderToFile()` takes the directory of `template` as the asset base path; an `fs://` template has none. A `template` ending in a string engine's extension (eg. `.pug`) is compiled as is. Otherwise the source path is `template` with `.pug` appended, after its extension is cut off when it is this renderer's `Extension` or another Puppeteer renderer's.
 2. `renderContentToFile()` creates a `RenderProgressReporter` for `options.onProgress`, emits `starting` and creates the missing folders of `filePath`.
 3. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` that serves the asset base path. See [Local asset server](05-local-asset-server.md).
 4. `BrowserPool.acquire()` returns the pooled Chromium, launching it on first use. `browser.newPage()` opens a fresh page. See [Browser pool](04-browser-pool.md).
@@ -114,7 +114,7 @@ export default {
 - `renderToFile()` maps an output path to its **`.pug`** source: `reports/invoice.pdf` compiles `reports/invoice.pug`. A path ending in a string engine's extension, eg. `invoice.pug`, is compiled as is, so `Templates.compileToFile('invoice.pug', 'pdf', ...)` works. A path with an extension no engine owns gets `.pug` appended: `invoice.v2` compiles `invoice.v2.pug`.
 - `render()` throws `NotSupported`: a Puppeteer renderer cannot render to a string. `Templates.render('invoice.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` fail; use `renderToFile()` or `compileToFile()`.
 - When the model carries a secret, pass its values in `options.redact`: a failed template compile then reports none of them, in the log lines and the `failed` message too. A later error, eg. from your own `performRender()`, is logged without the list; only the error a `Templates` call rejects with is redacted then.
-- The asset server for `renderToFile()` serves the **template's directory**. For `renderHtmlToFile()` it serves `assetBasePath`, or nothing when you omit it.
+- The asset server for `renderToFile()` serves the **template's directory**, and nothing for an `fs://` template: give its images and styles full URLs or inline them. For `renderHtmlToFile()` it serves `assetBasePath`, or nothing when you omit it.
 - `renderToFile()` does **not** add a `<base>` tag. The page has no URL of its own, so a relative `img(src='logo.png')` in a template does not load. Use `__http_template_address__` or declare the `<base>` yourself.
 - `injectBaseHref()` (raw HTML only) leaves HTML that already has a `<base ...>` tag untouched. Without a `<head>` it adds one inside `<html>`; without `<html>` it prepends the tag.
 - `page.setBypassCSP(true)` runs on every page: a Content-Security-Policy in your HTML does not block local assets.
