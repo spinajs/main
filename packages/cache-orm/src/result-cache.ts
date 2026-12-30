@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CacheConfigError, CacheService, DEFAULT_CACHE } from '@spinajs/cache';
+import { CacheConfigError, CacheKeys, CacheService, DEFAULT_CACHE } from '@spinajs/cache';
 import type { Cache, CacheMiss, CacheOptions } from '@spinajs/cache';
 import { Config } from '@spinajs/configuration';
-import { Injectable, LazyInject } from '@spinajs/di';
+import { Autoinject, Injectable, LazyInject } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryResultCache, extractModelDescriptor, populatedFrom } from '@spinajs/orm';
 import type { ICompilerOutput, ResultCacheMiss, SelectQueryBuilder } from '@spinajs/orm';
@@ -145,6 +145,9 @@ class MissedEntry implements ResultCacheMiss {
  */
 @Injectable(QueryResultCache)
 export class OrmQueryResultCache extends QueryResultCache {
+  @Autoinject(CacheKeys)
+  protected Keys: CacheKeys;
+
   @LazyInject(CacheService)
   protected Cache: CacheService | Promise<CacheService>;
 
@@ -176,7 +179,7 @@ export class OrmQueryResultCache extends QueryResultCache {
 
   protected async read(query: SelectQueryBuilder, compiled: ICompilerOutput, plan: StatementPlan): Promise<unknown[] | ResultCacheMiss | undefined> {
     const cache = (await this.Cache).cache(plan.cache);
-    const key = statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
+    const key = statementKey(this.Keys, String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
     const found = await cache.lookup<unknown[]>(key, plan.options);
     if (found.hit) {
       // A copy taken now: the refresh starts after the caller has the rows and may have changed the builder.
