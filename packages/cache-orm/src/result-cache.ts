@@ -49,7 +49,7 @@ function opaqueMessage(site: string, tables: readonly string[]): string {
 }
 
 function principalMessage(site: string, sources: readonly string[]): string {
-  return `.cache() at ${site}: the statement is scoped to the principal by ${sources.join(', ')}; what that filter reads cannot be described before v4-cz-03-accessible-cacheable, and tags cannot name it. Remove .cache() from this statement`;
+  return `.cache() at ${site}: the statement is filtered for the current user by ${sources.join(', ')}. Such a statement cannot be cached, also not with tags. Remove .cache() from it`;
 }
 
 /** What the statement's own `.cache()` asked for. */

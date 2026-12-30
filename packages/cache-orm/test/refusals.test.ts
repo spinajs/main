@@ -36,7 +36,7 @@ for (const onOpaque of ['throw', 'skip']) {
       const scoped = Invoice.where('customer_id', 1);
       scoped.Context.principalScopes = ['authz', 'row-fields'];
 
-      await expect(scoped.cache({ ttl: '1m', tags: ['invoice:list'] })).to.be.rejectedWith(CacheOpaqueStatement, /refusals\.test\.ts[\s\S]*scoped to the principal by authz, row-fields/);
+      await expect(scoped.cache({ ttl: '1m', tags: ['invoice:list'] })).to.be.rejectedWith(CacheOpaqueStatement, /refusals\.test\.ts[\s\S]*filtered for the current user by authz, row-fields\. Such a statement cannot be cached, also not with tags/);
       expect(sql.selects()).to.have.length(0);
     });
 
