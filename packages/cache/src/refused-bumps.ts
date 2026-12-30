@@ -17,6 +17,11 @@ export class RefusedBumps {
     return this.kept.size > 0 || this.droppedAt !== undefined;
   }
 
+  /** Nothing is left to send, but entries built before a dropped bump may still be there. */
+  public get waiting(): boolean {
+    return this.kept.size === 0 && this.droppedAt !== undefined && this.now() - this.droppedAt < this.maxTtlMs;
+  }
+
   public keep(bumps: readonly TagBump[]): void {
     for (const bump of bumps) {
       if (this.kept.size < REFUSED_BUMPS_CAP || this.kept.has(bump.tag)) this.kept.set(bump.tag, bump);

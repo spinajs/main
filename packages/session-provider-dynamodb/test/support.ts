@@ -6,8 +6,8 @@ import { AbsoluteExpiration, DefaultSessionIssuer, SessionExpirationProvider, Se
 import { DynamoDBClient, ScanCommand } from '@aws-sdk/client-dynamodb';
 import type { DynamoDBClientConfig, AttributeValue } from '@aws-sdk/client-dynamodb';
 import _ from 'lodash';
+import { FakeDynamo } from '@spinajs/dynamodb/testing';
 import { DynamoDbSessionProvider } from '../src/index.js';
-import { FakeDynamo } from './fake-dynamo.js';
 
 let sessionOverrides: Record<string, unknown> = {};
 
@@ -33,14 +33,14 @@ export class DynamoSessionTestConfiguration extends FrameworkConfiguration {
 }
 
 /** One table shared by every boot, as a real table outlives the process. */
-export const fake = new FakeDynamo();
+export const fake = new FakeDynamo('SessionId');
 
 type ClientFactory = (this: DynamoDbSessionProvider, cfg: DynamoDBClientConfig) => DynamoDBClient;
 const proto = DynamoDbSessionProvider.prototype as unknown as { createClient: ClientFactory };
 const realClient = proto.createClient;
 // A config with an endpoint (the opt-in integration run) gets a real client.
 proto.createClient = function (cfg: DynamoDBClientConfig) {
-  return cfg.endpoint ? realClient.call(this, cfg) : (fake as unknown as DynamoDBClient);
+  return cfg.endpoint ? realClient.call(this, cfg) : fake;
 };
 
 /** Types these tests resolve; uncached between boots instead of a blanket DI.clearCache(). */

@@ -5,12 +5,12 @@ Each `queue.connections` entry with `service: 'AmqpQueueClient'` becomes one `Am
 ## How it works
 
 1. **Selection.** `DefaultQueueService` (`@spinajs/queue`) injects `queue.connections` with `@AutoinjectService('queue.connections', QueueClient)`. For each entry DI finds the `QueueClient` registration whose class name equals `service`, here `AmqpQueueClient`, and checks the entry against the [options schema](../configuration/06-schema-validation.md#options-schemas) of that class: the client gets a copy with the defaults below filled in.
-2. **Factory.** DI resolves `AmqpQueueClient` with the entry as the option. The [client factory](06-client-factory.md) runs: it sets `clientId` to `<app.name>-<APP_ENV>-<name>` unless the entry has one, calls `new AmqpQueueClient(...)`, then `resolve()`.
+2. **Build.** DI creates `AmqpQueueClient` with the entry as the option, one instance for each connection `name`, and awaits `resolve()`, which connects.
 3. **Target.** `connect()` clears the per-connection assert caches and calls `buildConnectionTarget()`, which turns `host`, `port`, `login`, `password` and the vhost into an amqplib `Options.Connect` object, or rejects a `host` URL it cannot dial with `InvalidArgument`. See [Connect target](#connect-target).
 4. **Connect.** `createConnection(target, socketOptions)` calls `amqp.connect()`. `socketOptions` is `{ clientProperties: { connection_name: ClientId }, ...options }`. Any failure becomes `UnexpectedServerError('Cannot connect to AMQP queue server at <broker>')`, `<broker>` as in [Logged broker address](#logged-broker-address); its cause holds only the client error's `name`, `code` and redacted message.
 5. **Listeners.** The client logs connection `error` events and calls `onConnectionLost()` on `close`.
 6. **Channels.** It opens a confirm channel for publishing (`PublishChannel`) and a plain channel for consuming (`ConsumeChannel`), gives both `error` and `close` listeners (`watchChannel()`), then sets `prefetch(options.prefetch)` on the consume channel.
-7. **Ready.** `IsConnected` turns `true`. `replaySubscriptions()` restarts every known consumer and `flushPendingEmits()` publishes messages buffered while disconnected. When opening the channels or replaying a consumer fails, `IsConnected` turns `false` again and the connection is closed before the error is rethrown.
+7. **Ready.** `replaySubscriptions()` restarts every known consumer. Then `IsConnected` turns `true` and every `emit()` that waits for the connection goes on. When opening the channels or replaying a consumer fails, or the connection drops meanwhile, the connection is closed and the error is rethrown.
 8. **Store.** `DefaultQueueService` keeps the client in its `Connections` map under the entry `name`.
 
 The first connect has no retry. When it fails, `resolve()` rejects and `QueueService` does not resolve.
@@ -19,34 +19,38 @@ The first connect has no retry. When it fails, `resolve()` rejects and `QueueSer
 sequenceDiagram
   participant QS as DefaultQueueService
   participant DI
-  participant F as client factory
   participant C as AmqpQueueClient
   participant B as RabbitMQ
   QS->>DI: @AutoinjectService('queue.connections', QueueClient)
   DI->>DI: entry.service === 'AmqpQueueClient'
-  DI->>F: factory(container, entry)
-  F->>C: new AmqpQueueClient({ ...entry, clientId })
-  F->>C: resolve()
+  DI->>C: new AmqpQueueClient(entry)
+  DI->>C: resolve()
   C->>C: buildConnectionTarget()
   C->>B: createConnection(target, socketOptions)
   C->>B: createConfirmChannel(), createChannel(), prefetch(n)
-  C->>C: replaySubscriptions(), flushPendingEmits()
-  F-->>QS: client, stored under entry.name
+  C->>C: replaySubscriptions(), release waiting emits
+  DI-->>QS: client, stored under entry.name
 ```
 
 ### Reconnect
 
 1. The broker or network closes the connection; amqplib emits `close`. A channel closed by the broker takes the same path: `onChannelLost()` closes the connection and calls `onConnectionLost()`.
-2. `onConnectionLost()` sets `IsConnected` to `false` and calls `scheduleReconnect()`. It does nothing while disposing or when already disconnected.
-3. `scheduleReconnect()` arms one timer of `reconnectDelay` ms (default `5000`).
-4. The timer calls `connect()`. On failure it logs the error and arms the timer again, with the same delay, without limit.
-5. On success, consumers are recreated and buffered emits are published.
+2. `onConnectionLost()` sets `IsConnected` to `false` and starts `redial()`. It does nothing when already disconnected. While `dispose()` waits for handlers a drop starts no reconnect, and an emit of such a handler is refused.
+3. `redial()` waits about `reconnectDelay` ms (default `5000`) and calls `connect()`.
+4. While that fails, it tries again without a limit on the number of attempts. The wait doubles after each one and is varied at random between 0.5 and 1.5 times, so that many apps do not return to one broker together. It is cut at `options.maxReconnectDelay` (default `60000`) after that, so the waits at the maximum are all equal. Each wait logs a warning with the error of the last attempt and the time to the next.
+5. On success, consumers are recreated and waiting emits are published.
 
 ### Dispose
 
-`dispose()` sets the disposing flag, clears the reconnect timer, rejects emits still buffered in `PendingEmits` with `UnexpectedServerError`, closes both channels and the connection (errors are logged as warnings), sets `IsConnected` to `false` and forgets all subscriptions. `DefaultQueueService.dispose()` calls it for every connection.
+1. When the connection is down it stops the reconnect and rejects the emits that wait for it with `UnexpectedServerError`. It forgets all subscriptions. A delivery that still arrives is requeued.
+2. When handlers are running it cancels the consumers and waits, at most `shutdownTimeout` ms, until each handler has ended and its message is acked, or its retry copy or dead letter is published. A running handler can still emit on the same connection; another connection that has no running handler is closed by then, and an emit to it fails. With `shutdownTimeout: 0` it does not wait.
+3. It closes the publish channel, which lets the broker confirm what is on its way, and then rejects every emit that still waits for its next attempt. It closes the other channel and the connection (errors are logged as warnings), and `IsConnected` is `false`. The broker delivers the messages of handlers that did not end in time again; a warning says how many there are. Such a handler keeps running, and its ack is lost.
 
-A connection that is still opening when `dispose()` runs, on the first connect or on a reconnect, is closed as soon as it opens (a close error is logged as a warning), and a pending `resolve()` rejects with `UnexpectedServerError('Queue connection <name> was disposed before it connected')`. A `resolve()` called after `dispose()` rejects at once with `UnexpectedServerError('Queue connection <name> is disposed')` and opens no connection. The DI container never resolves a disposed instance again (the factory builds a new one), so this concerns code that calls `resolve()` itself.
+`DefaultQueueService.dispose()` calls it for every connection, all at the same time, and the container for every client it built. A second call returns the promise of the first. The time adds to `http.shutdownTimeout`. Keep the sum below the time after which your platform kills the process (by default 10 s for `docker stop`, 30 s for Kubernetes), or lower `shutdownTimeout`. A handler that awaits `dispose()` of its own connection, eg. through `DI.dispose()`, waits for itself until the limit.
+
+The container disposes in reverse order of resolution, and `consume()` of a job resolves the `Orm`. A worker that runs jobs resolves the `Orm` before the `QueueService`, so that the database is still there while the last jobs end.
+
+A connection that is still opening when `dispose()` runs, on the first connect or on a reconnect, is closed as soon as it opens (a close error is logged as a warning), and a pending `resolve()` rejects with `UnexpectedServerError('Queue connection <name> was disposed before it connected')`. A `resolve()` called after `dispose()` rejects at once with `UnexpectedServerError('Queue connection <name> is disposed')` and opens no connection.
 
 A second `resolve()` while the connection is open, opening, or waiting to reconnect returns the first call's outcome and opens no second connection; after a failed first connect it tries again.
 
@@ -74,7 +78,7 @@ The `Connecting to AMQP queue at ...` line (`info`, on every connect and reconne
 
 Keys of one entry in `queue.connections`. `queue`, `credentialProvider`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout` and `debug` are accepted and ignored by this transport.
 
-An entry with a missing `name`, or a value of the wrong type or out of range, is refused before anything connects: `InvalidConfiguration` names the path, the connection and the key, never the value. Text from an environment variable is converted (`port: process.env.RABBIT_PORT`), and an unset variable or `null` counts as an absent key. Any other key directly on the entry is passed on with a warning and the nearest known key as a hint; the client factory checks the entry again, so the warning appears twice. A key inside `options` gets no such warning, because every Node socket option is legal there: check the spelling of `options.prefetch` yourself.
+An entry with a missing `name`, or a value of the wrong type or out of range, is refused before anything connects: `InvalidConfiguration` names the path, the connection and the key, never the value. Text from an environment variable is converted (`port: process.env.RABBIT_PORT`), and an unset variable or `null` counts as an absent key. Any other key directly on the entry is passed on with a warning and the nearest known key as a hint. A key inside `options` gets no such warning, because every Node socket option is legal there: check the spelling of `options.prefetch` yourself.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
@@ -84,10 +88,12 @@ An entry with a missing `name`, or a value of the wrong type or out of range, is
 | `queue.connections[].port` | `number` | `5672` (`5671` for an `amqps` URL) | integer `1`..`65535` | Used when the `host` URL has no port, or `host` is not a URL. |
 | `queue.connections[].login` | `string` | none (amqplib uses `guest`) | | User name, unless the `host` URL carries credentials. |
 | `queue.connections[].password` | `string` | none (amqplib uses `guest`) | | Password, unless the `host` URL carries credentials. |
-| `queue.connections[].clientId` | `string` | `<app.name>-<APP_ENV>-<name>` | | Broker connection name. When unset, the [client factory](06-client-factory.md) builds the default; a subclass resolved without the factory falls back to `name`. |
-| `queue.connections[].reconnectDelay` | `number` (ms) | `5000` | integer `0`..`2147483647` | Fixed delay before each reconnect attempt. |
+| `queue.connections[].clientId` | `string` | `<app.name>-<APP_ENV>-<name>` | | Broker connection name. Two processes with the same `app.name`, `APP_ENV` and `name` get the same one; RabbitMQ accepts that. Override `buildClientId()` in a [subclass](05-extending-the-amqp-client.md) to build it another way. |
+| `queue.connections[].reconnectDelay` | `number` (ms) | `5000` | integer `0`..`2147483647` | Delay before the first reconnect attempt, doubled for each further one. `0` starts at 1 ms. |
+| `queue.connections[].shutdownTimeout` | `number` (ms) | `10000` | integer `0`..`2147483647` | How long `dispose()` waits for running handlers; `0` does not wait. See [Dispose](#dispose). |
 | `queue.connections[].options` | `object` | `{}` | | Spread into the amqplib socket options; also holds the transport keys below. |
 | `queue.connections[].options.vhost` | `string` | `/` | vhost name | Virtual host when `host` is not a URL. Ignored for a URL host. |
+| `queue.connections[].options.maxReconnectDelay` | `number` (ms) | `60000` | integer `1`..`2147483647` | Longest wait between two reconnect attempts. A value below `reconnectDelay` counts as `reconnectDelay`. |
 | `queue.connections[].options.heartbeat` | `number` (s) | none (heartbeats off) | integer `0`..`65535` | Heartbeat interval negotiated with the broker. A `?heartbeat=` in a URL `host` wins. `options.frameMax` and `options.locale` work the same way. |
 | `queue.connections[].options.ca`, `.cert`, `.key`, `.passphrase`, `.servername`, `.rejectUnauthorized` | Node TLS options | | | Passed to `tls.connect()` for an `amqps` URL. |
 | `queue.connections[].options.timeout` | `number` (ms) | none | integer `>= 0` | Socket connect timeout, applied by amqplib. |
@@ -131,7 +137,7 @@ export default {
 | Target from discrete fields | `protected connectOptionsFromFields(hostname): Options.Connect` | `protocol`, `hostname`, `port`, `username`, `password`, `vhost`, plus `heartbeat`, `frameMax`, `locale` from `options` | | Override to add a secret lookup |
 | Channel listeners | `protected watchChannel(channel)`, `protected onChannelLost(channel)` | log `error`; reconnect on an unexpected `close` | | Override, eg. to reopen only the lost channel |
 | Reconnect delay | `protected get ReconnectDelay(): number` | `reconnectDelay` | | Override the getter |
-| Reconnect policy | `protected onConnectionLost()`, `protected scheduleReconnect()` | fixed-delay retry forever | | Override, eg. to stop after N attempts or add backoff |
+| Reconnect policy | `protected buildReconnectPipeline(): ResiliencePipeline<void>`, `protected onConnectionLost()` | exponential backoff with jitter, without a limit on the attempts | | Override, eg. to stop after N attempts; emits are refused at once from then on |
 | Connect sequence | `protected connect()` | steps 3 to 7 above | | Override and call `super.connect()`, eg. to declare extra topology after each (re)connect |
 
 ### Socket connection: custom implementation
@@ -204,9 +210,8 @@ Import the module that declares the class before `QueueService` resolves; see [E
 - TLS needs an `amqps://` URL `host`. A plain host name always connects with `protocol: 'amqp'`, so TLS options under `options` have no effect there.
 - The whole `options` object is also passed as amqplib socket options, transport keys such as `prefetch` included. Node ignores the keys it does not know.
 - The first connect fails fast; only later drops are retried. Start the broker before the app, or catch the boot error.
-- The reconnect delay is fixed. Many apps restarting against one broker reconnect in step; override `scheduleReconnect()` to spread them.
-- A channel closed by the broker (eg. `PRECONDITION_FAILED` when a queue is re-declared with other arguments) is logged and triggers a full reconnect, which rebuilds both channels and replays the consumers. When the cause persists, every reconnect attempt fails the same way and is retried every `reconnectDelay`.
-- After `dispose()` the client does not reconnect and cannot be reused: its `resolve()` rejects. Resolve a new one.
+- A channel closed by the broker (eg. `PRECONDITION_FAILED` when a queue is re-declared with other arguments) is logged and triggers a full reconnect, which rebuilds both channels and replays the consumers. When the cause persists, every reconnect attempt fails the same way and is retried with the same growing delay.
+- After `dispose()` the client does not reconnect and cannot be reused: its `resolve()` rejects. The next resolve of the same `name` through the container builds a new client.
 
 ## Best practices
 
@@ -266,24 +271,26 @@ export const config = {
 
 ### Use a client without `QueueService`
 
-`DI.resolve(AmqpQueueClient, [entry])` runs the factory and returns a connected client. Use it for raw channels, eg. a monitoring tool. Every call creates a new connection; keep the instance.
+`DI.resolve(AmqpQueueClient, [entry])` returns a connected client. Use it for raw channels, eg. a monitoring tool. The client has no defaults of its own, so pass the entry through `checkOptions()`. A second call with the same `name` returns the same client, whatever else the entry says, and the container disposes it.
 
 ```ts sample
 import '@spinajs/queue-amqp-transport';
+import { checkOptions } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { IQueueMessage } from '@spinajs/queue';
 import { AmqpQueueClient } from '@spinajs/queue-amqp-transport';
 
 export async function watchAuditTrail() {
   const client = await DI.resolve(AmqpQueueClient, [
-    {
+    checkOptions(AmqpQueueClient, {
+      service: 'AmqpQueueClient',
       name: 'audit-watcher',
       host: 'amqp://rabbitmq.internal',
       login: 'monitor',
       password: process.env.RABBIT_PASSWORD,
       defaultTopicChannel: '/topic/default',
       defaultQueueChannel: '/queue/default',
-    },
+    }),
   ]);
 
   await client.subscribe('/topic/audit', async (message: IQueueMessage) => {
@@ -296,7 +303,6 @@ export async function watchAuditTrail() {
 
 ## Related
 
-- [Client factory](06-client-factory.md): how the broker connection name is set and why each resolve opens a new connection.
 - [Channel topology](02-channel-topology.md): what the client declares once connected.
 - [Extending the AMQP client](05-extending-the-amqp-client.md): registering and selecting a subclass.
 - [`@spinajs/queue`](../queue/README.md): `queue.connections`, `queue.default` and `QueueService`.
