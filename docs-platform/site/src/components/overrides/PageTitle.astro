@@ -3,28 +3,23 @@ import Default from '@astrojs/starlight/components/PageTitle.astro';
 import { statusLabel } from '@docs-platform/model/markdown-conventions';
 import { readDocMeta } from '../../content/doc-meta.ts';
 import { splitHeadline } from '../../content/headline.ts';
-import { searchPlace, underTab, type Crumb } from '../../navigation/breadcrumb.ts';
-import { currentTab, siteTabs } from '../../navigation/shell.ts';
-import { HIT_LABELS, TAB_LABELS } from '../../navigation/tabs.ts';
+import { placesAbove, searchHit, siteTabs } from '../../navigation/shell.ts';
 import Breadcrumb from '../Breadcrumb.astro';
 import Chip from '../ui/Chip.astro';
 
 const { entry } = Astro.locals.starlightRoute;
 const meta = readDocMeta(entry.data);
-const tabId = currentTab(entry);
-const tab: Crumb | undefined = tabId && (siteTabs.find(({ id }) => id === tabId) ?? { label: TAB_LABELS[tabId] });
+const hit = searchHit(entry);
 const isPackage = meta?.pageTemplate === 'package';
 const { headline } = splitHeadline(entry.rendered?.html ?? '');
 const SCOPE = '@spinajs/';
 // The hero of a landing page prints the H1.
 const isLanding = entry.data.template === 'splash';
 // Nothing is above the landing page of a tab and the home page, whose id is empty in Starlight.
-const hasBreadcrumb = !isLanding && entry.id !== '' && tab?.url !== `/${entry.id}/`;
-// The sidebar of a tool page does not show its package either; the chip below the lead links to it.
-const above = meta && tab ? underTab(tab, meta.breadcrumb, tabId === 'tooling' ? `/${meta.package}/` : tab.url) : [];
+const hasBreadcrumb = !isLanding && entry.id !== '' && siteTabs.every(({ url }) => url !== `/${entry.id}/`);
 ---
 
-{meta && hasBreadcrumb && <Breadcrumb above={above} current={entry.data.title} />}
+{meta && hasBreadcrumb && <Breadcrumb above={placesAbove(entry)} current={entry.data.title} />}
 {
   !isLanding && (
     <div class="dp-page-title">
@@ -44,8 +39,8 @@ const above = meta && tab ? underTab(tab, meta.breadcrumb, tabId === 'tooling' ?
 {/* Without hyphens: Pagefind splits "orm-postgres" into two words, and each package with one of them would match as well. */}
 {isPackage && <span data-pagefind-meta="package[data-package]" data-package={meta.package.replaceAll('-', '')} hidden></span>}
 {
-  tabId && (
-    <span data-pagefind-filter={`scope:${tabId}`} data-pagefind-meta="title[data-title], type[data-type], place[data-place]" data-title={entry.data.title} data-type={isPackage ? 'Pkg' : HIT_LABELS[tabId]} data-place={searchPlace(above)} hidden></span>
+  hit && (
+    <span data-pagefind-filter={`scope:${hit.scope}`} data-pagefind-meta="title[data-title], type[data-type], place[data-place]" data-title={hit.title} data-type={hit.type} data-place={hit.place} hidden></span>
   )
 }
 

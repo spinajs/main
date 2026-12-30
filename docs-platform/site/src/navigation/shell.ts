@@ -1,11 +1,13 @@
 import { readFrameworkVersion } from '@docs-platform/model/framework-version';
 import { INDEX_SOURCE, sectionPages } from '@docs-platform/model/index-groups';
+import { parseIndexPage, START_SECTION } from '@docs-platform/model/index-page';
 import type { PackageFacts } from '@docs-platform/model/package-facts';
 import { releaseLine, whatsNewPages } from '@docs-platform/model/release-line';
 import { getCollection, getEntry } from 'astro:content';
 import { readDocMeta } from '../content/doc-meta.ts';
 import { readSiteSettings } from '../env.ts';
-import { tabOf, visibleTabs, type TabId } from './tabs.ts';
+import { searchPlace, underTab, type Crumb } from './breadcrumb.ts';
+import { scopeOf, SEARCH_SCOPES, TAB_LABELS, tabOf, visibleTabs, type TabId } from './tabs.ts';
 
 // What the header, the phone menu and the footer share.
 const settings = readSiteSettings(process.env, process.cwd());
@@ -28,7 +30,8 @@ export function npmUrl(facts: PackageFacts): string | undefined {
   return onNpm && !facts.private ? `https://www.npmjs.com/package/${facts.name}` : undefined;
 }
 
-const guides = new Set(sectionPages((await getEntry('raw', INDEX_SOURCE))?.body ?? '', 'Guides'));
+const index = (await getEntry('raw', INDEX_SOURCE))?.body ?? '';
+const guides = new Set(sectionPages(index, 'Guides'));
 
 /** Landing pages made in `src/pages/`: they have no docs entry. */
 const ASTRO_LANDINGS = ['packages'];
@@ -41,3 +44,31 @@ export function currentTab(entry: { id: string; data: unknown }): TabId | undefi
   const meta = readDocMeta(entry.data);
   return meta === undefined ? siteTabs.find(({ url }) => url === `/${entry.id}/`)?.id : tabOf(meta, guides);
 }
+
+/** The breadcrumb of a page from `docs/`, without the page itself. */
+export function placesAbove(entry: { id: string; data: unknown }): Crumb[] {
+  const meta = readDocMeta(entry.data);
+  const tabId = currentTab(entry);
+  if (meta === undefined || tabId === undefined) return [];
+  const tab: Crumb = siteTabs.find(({ id }) => id === tabId) ?? { label: TAB_LABELS[tabId] };
+  // The sidebar of a tool page does not show its package either; the chip below the lead links to it.
+  return underTab(tab, meta.breadcrumb, tabId === 'tooling' ? `/${meta.package}/` : tab.url);
+}
+
+/** What the search window shows of a page. */
+export function searchHit(entry: { id: string; data: { title: string } }): { scope: string; type: string; title: string; place: string } | undefined {
+  const meta = readDocMeta(entry.data);
+  const tabId = currentTab(entry);
+  if (meta === undefined || tabId === undefined) return undefined;
+  const scope = scopeOf(meta, tabId);
+  return { scope, type: SEARCH_SCOPES[scope].hit, title: entry.data.title, place: searchPlace(placesAbove(entry)) };
+}
+
+const START_HITS = 4;
+const startPages = parseIndexPage(index).pages.filter(({ section }) => section === START_SECTION).slice(0, START_HITS);
+
+/** The first pages of "Start here" in `docs/README.md`, for a search window without a query. */
+export const startHits = (await Promise.all(startPages.map(async ({ href }) => ({ href, entry: await getEntry('docs', href.slice(1, -1)) })))).flatMap(({ href, entry }) => {
+  const hit = entry && searchHit(entry);
+  return hit === undefined ? [] : [{ ...hit, url: href }];
+});

@@ -131,6 +131,11 @@ describe('pages of the design fixture', () => {
       await check('ticked checklist');
       await page.keyboard.press('Control+k');
       const dialog = page.getByRole('dialog');
+      await dialog.getByRole('searchbox').waitFor();
+      await check('search window without a query');
+      await dialog.getByRole('searchbox').fill('qqzzyx');
+      await dialog.getByText('No results for').waitFor();
+      await check('search window without results');
       await dialog.getByRole('searchbox').fill('controller');
       await dialog.getByRole('listitem').getByRole('link').first().waitFor();
       await check('search window');

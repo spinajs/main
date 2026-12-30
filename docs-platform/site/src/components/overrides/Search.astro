@@ -1,19 +1,15 @@
 ---
 /**
- * Replaces Starlight 0.43's search window, whose Pagefind interface has no arrow keys and no scope buttons. The field, the list and the
- * count are elements of Pagefind's newer component UI, which each build writes to /pagefind/. Its own styles are not loaded.
+ * Replaces Starlight 0.43's search window, whose Pagefind interface has no arrow keys and no scope buttons. The field and the list of
+ * results are elements of Pagefind's newer component UI, which each build writes to /pagefind/. Its own styles are not loaded.
  */
-import { repoUrl, siteTabs } from '../../navigation/shell.ts';
-import { SEARCH_SCOPES, TAB_LABELS } from '../../navigation/tabs.ts';
+import { repoUrl, startHits } from '../../navigation/shell.ts';
+import { SEARCH_SCOPES } from '../../navigation/tabs.ts';
+import SearchHit from '../SearchHit.astro';
 import FilterButton from '../ui/FilterButton.astro';
 import Icon from '../ui/Icon.astro';
 
 const label = 'Search the docs';
-// `excerpt` is the one raw value: Pagefind escapes the text of the page and adds only <mark>.
-const HIT = `<li>
-  <a href="{{ url | safeUrl }}"><span class="type">{{ meta.type }}</span> <span class="title">{{ meta.title }}</span> <span class="place">{{ meta.place }}</span></a>
-  <p>{{+ excerpt +}}</p>
-</li>`;
 ---
 
 <site-search>
@@ -27,23 +23,32 @@ const HIT = `<li>
     {/* It has the focus until Pagefind's field is there; on the button a space would close the window. */}
     <div class="field" tabindex="-1" autofocus>
       <Icon name="search" />
-      <pagefind-input placeholder={label} debounce="150"></pagefind-input>
+      <pagefind-input placeholder="Search docs, packages, examples and diagnostics" debounce="150"></pagefind-input>
       <button type="button" data-close-modal><span class="key dp-chip">Esc</span><span class="word">Cancel</span></button>
     </div>
     <div class="scopes" role="group" aria-label="Search in">
       <FilterButton value="" pressed>All</FilterButton>
-      {SEARCH_SCOPES.map((id) => <FilterButton value={id}>{TAB_LABELS[id]}</FilterButton>)}
+      {Object.entries(SEARCH_SCOPES).map(([id, { label: scope }]) => <FilterButton value={id}>{scope}</FilterButton>)}
     </div>
     <div class="body">
-      <pagefind-results hide-sub-results>
-        <script is:inline type="text/pagefind-template" set:html={HIT} />
-        <script is:inline type="text/pagefind-template" data-template="placeholder"><li aria-hidden="true"></li></script>
-      </pagefind-results>
-      <p class="message" data-for="empty">Type a word, a package or a name from the code.</p>
-      <div class="message" data-for="none">
-        <p class="headline">No results</p>
-        <p>Check the spelling, or search in All. You can also start here:</p>
-        <ul role="list">{siteTabs.map(({ label: tab, url }) => <li><a href={url}>{tab}</a></li>)}</ul>
+      <template data-hit><SearchHit /></template>
+      <template data-results>
+        <pagefind-results data-for="found"><script is:inline type="text/pagefind-template" data-template="placeholder"><li aria-hidden="true"></li></script></pagefind-results>
+      </template>
+      <ul role="list" data-for="empty">
+        {startHits.length > 0 && <li class="group">Start here</li>}
+        {startHits.map(({ type, title, place, url }) => <SearchHit type={type} title={title} place={place} url={url} />)}
+      </ul>
+      <div data-for="none">
+        <div class="message">
+          <p class="headline">No results for “<span data-query></span>”</p>
+          <p>Check the spelling, try a package name, or switch the scope back to All.</p>
+        </div>
+        <ul role="list">
+          <li class="group">Try instead</li>
+          <SearchHit type="Link" title="Browse all packages" place="Packages" url="/packages/" />
+          <SearchHit type="Link" title="Ask in a GitHub issue" place={repoUrl.replace('https://', '')} url={`${repoUrl}/issues/new`} />
+        </ul>
       </div>
       <div class="message" data-for="failed">
         <p class="headline">Search is not available</p>
@@ -51,9 +56,9 @@ const HIT = `<li>
       </div>
     </div>
     <div class="foot">
-      <p class="hints" aria-hidden="true"><kbd class="dp-chip"><Icon name="up-down" /></kbd> move <kbd class="dp-chip"><Icon name="enter" /></kbd> open</p>
+      <p class="hints" aria-hidden="true"><kbd class="dp-chip"><Icon name="up-down" /></kbd> navigate <kbd class="dp-chip"><Icon name="enter" /></kbd> open <kbd class="dp-chip" data-toggle>Ctrl K</kbd> toggle</p>
       {/* Pagefind has a live region too, but at the end of the page, where an open dialog hides it from screen readers. */}
-      <pagefind-summary role="status"></pagefind-summary>
+      <p class="count" role="status"></p>
     </div>
   </dialog>
 </site-search>
@@ -64,6 +69,7 @@ const HIT = `<li>
     const opener = document.querySelector('button[data-open-modal]');
     opener.setAttribute('aria-keyshortcuts', 'Meta+K');
     opener.querySelector('kbd kbd').textContent = '⌘';
+    document.querySelector('site-search [data-toggle]').textContent = '⌘ K';
   }
 </script>
 
@@ -151,6 +157,7 @@ const HIT = `<li>
     background: none;
     color: var(--docs-text);
     font: var(--docs-type-title-sm);
+    text-overflow: ellipsis;
   }
 
   pagefind-input :global(input::placeholder) {
@@ -190,7 +197,10 @@ const HIT = `<li>
   }
 
   .scopes {
-    gap: 0.5rem;
+    --dp-filter-height: 2.25rem;
+    --dp-filter-font: var(--docs-type-chip);
+    flex-wrap: wrap;
+    gap: 0.375rem;
     padding-block: 0.75rem;
   }
 
@@ -200,112 +210,86 @@ const HIT = `<li>
     overscroll-behavior: contain;
   }
 
-  .message {
+  [data-for] {
     display: none;
-    padding: 1.5rem 1rem;
   }
 
   [data-state='empty'] [data-for='empty'],
+  [data-state='found'] :global([data-for='found']),
   [data-state='none'] [data-for='none'],
   [data-state='failed'] [data-for='failed'] {
     display: block;
   }
 
+  .message {
+    padding: 1.75rem 1rem;
+    text-align: center;
+  }
+
+  dialog :global(.dp-chip) {
+    background-color: var(--docs-bg);
+  }
+
   .headline {
     color: var(--docs-text);
     font: var(--docs-type-title);
+    overflow-wrap: anywhere;
+  }
+
+  .headline + p {
+    margin-top: 0.375rem;
   }
 
   .message a {
     color: var(--docs-link);
   }
 
-  .message ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 1.25rem;
-    padding: 0.75rem 0 0;
-    list-style: none;
-  }
-
-  pagefind-results :global(ul) {
+  .body :global(ul) {
     padding: 0;
     list-style: none;
   }
 
-  pagefind-results :global(li) {
-    position: relative;
-    min-height: 7.25rem;
-    padding: 0.75rem 1rem;
-  }
-
-  pagefind-results :global(li:hover),
-  pagefind-results :global(li:has(a:focus)) {
-    background-color: var(--docs-selected);
-  }
-
-  pagefind-results :global(li:has(a:focus)) {
-    box-shadow: inset 2px 0 var(--docs-accent-ui);
-  }
-
-  pagefind-results :global(a) {
-    display: grid;
-    grid-template-columns: auto 1fr;
+  .body :global(.group) {
+    display: flex;
     align-items: baseline;
-    column-gap: 0.625rem;
-    outline: 0;
-    text-decoration: none;
-  }
-
-  /* The whole row is the link. */
-  pagefind-results :global(a::after) {
-    content: '';
-    position: absolute;
-    inset: 0;
-  }
-
-  pagefind-results :global(.type) {
-    color: var(--docs-link);
+    justify-content: space-between;
+    padding: 0.75rem 1rem 0.375rem;
+    color: var(--docs-text-soft);
     font: var(--docs-type-label);
     letter-spacing: var(--docs-tracking-label);
     text-transform: uppercase;
   }
 
-  pagefind-results :global(.title) {
-    color: var(--docs-text);
-    font: var(--docs-type-small-link);
-    overflow-wrap: anywhere;
-  }
-
-  pagefind-results :global(.place) {
-    grid-column: 1 / -1;
-    color: var(--docs-text-soft);
-    font: var(--docs-type-chip);
-  }
-
-  pagefind-results :global(p) {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow-wrap: anywhere;
-  }
-
-  pagefind-results :global(mark) {
+  .body :global(.group button) {
+    min-height: 1.5rem;
+    margin-block: -0.25rem;
+    padding: 0;
+    border: 0;
     background: none;
-    color: var(--docs-text);
-    font-weight: 500;
+    color: var(--docs-link);
+    font: var(--docs-type-chip);
+    cursor: pointer;
+  }
+
+  .body :global(.group button:hover) {
+    text-decoration: underline;
+  }
+
+  /* A hit that Pagefind has not loaded yet. */
+  .body :global(li[aria-hidden]) {
+    min-height: 7.25rem;
   }
 
   .foot {
     justify-content: space-between;
     min-height: 2.9375rem;
     border-top: var(--docs-border);
+    background-color: var(--docs-bg);
     color: var(--docs-text-soft);
     font: var(--docs-type-chip);
   }
 
-  pagefind-summary {
+  .count {
     margin-inline-start: auto;
     overflow-wrap: anywhere;
   }
@@ -337,11 +321,24 @@ const HIT = `<li>
     }
 
     .scopes {
-      padding-block: 0.5rem;
+      --dp-filter-height: 1.75rem;
+      padding-block: 0.625rem;
     }
 
     .body {
-      padding: 0.5rem;
+      padding: 0.375rem 0.5rem 0.625rem;
+    }
+
+    .body :global(li + li) {
+      margin-top: 0.125rem;
+    }
+
+    .body :global(.group) {
+      padding-inline: 0.75rem;
+    }
+
+    .body :global(li[aria-hidden]) {
+      min-height: 4rem;
     }
 
     .hints {
@@ -354,27 +351,5 @@ const HIT = `<li>
       margin-inline-start: 0.75rem;
     }
 
-    pagefind-results :global(li) {
-      min-height: 4rem;
-      padding: 0.625rem 0.75rem;
-    }
-
-    pagefind-results :global(a) {
-      grid-template-columns: 2.5rem auto minmax(0, 1fr);
-      column-gap: 0.75rem;
-    }
-
-    pagefind-results :global(.place) {
-      grid-column: auto;
-      overflow: hidden;
-      text-align: end;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    pagefind-results :global(p) {
-      padding-inline-start: 3.25rem;
-      -webkit-line-clamp: 1;
-    }
   }
 </style>

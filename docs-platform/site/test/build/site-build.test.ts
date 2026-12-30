@@ -391,7 +391,7 @@ describe('site build after the release of 4.0.0', () => {
       const next = await readDist(released, 'whats-new-4.1/index.html');
       expect(next).toContain('new · v4.1 (next)');
       // Its numbers are not known before its release.
-      expect(next).not.toContain(' packages<');
+      expect(next).not.toMatch(/\d packages</);
     } finally {
       await removeFixture(released);
     }
