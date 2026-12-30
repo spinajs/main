@@ -9,8 +9,8 @@ alive after a logout or a ban, or lets a login skip its second factor.
 From `packages/session-provider-db`, one file or one test, in-memory SQLite, no server:
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
-- Boot with `bootStore()` from `test/support.ts`. Its sweep runs every second: a test that seeds expired rows passes
-  `{ db: { cleanupInterval: 3_600_000 } }`, or the timer can delete them first.
+- Boot with `bootStore()` from `test/support.ts`. It migrates the database and keeps the sweep timer from ticking.
+- Check log lines with `logged()` from the same file: the level and the whole entry, so a session id in a field fails too.
 - The contract suite comes from the source of `packages/authn-session/test/conformance`, the base class from its `lib/`:
   after a contract change rebuild `authn-session`. The Redis and DynamoDB stores run the same suite.
 - No suite runs on MySQL or PostgreSQL, whose drivers return `Data` as a parsed object; the `row()` fixture stands in.

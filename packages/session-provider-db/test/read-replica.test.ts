@@ -11,7 +11,6 @@ import type { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
 import { bootStore, disposeStore, sessionConnection } from './support.js';
 
-const HOUR = 3_600_000;
 const alice = { type: 'user', id: 'alice' };
 
 describe('db session provider with a read replica that is behind', function () {
@@ -32,7 +31,7 @@ describe('db session provider with a read replica that is behind', function () {
   const save = (SessionId: string, extra: Partial<ISession> = {}) => store.save(new UserSession({ SessionId, Subject: alice, State: 'active', Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map(), ...extra }));
 
   beforeEach(async () => {
-    store = await bootStore({ expiration: { service: 'SlidingExpiration', ttl: 60 }, db: { cleanupInterval: HOUR } }, { Replicas: [{ Filename: ':memory:' }] });
+    store = await bootStore({}, { Replicas: [{ Filename: ':memory:' }] });
     primary = await sessionConnection();
     replica = (await DI.resolve(Orm)).Replicas.get('session-provider-connection')![0] as SqliteOrmDriver;
 

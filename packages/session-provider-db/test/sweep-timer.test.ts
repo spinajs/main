@@ -2,9 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
 import sinon from 'sinon';
+import { LogLevel } from '@spinajs/log';
 import { UserSession } from '@spinajs/authn-session';
 import { DbSessionStore } from '../src/index.js';
-import { bootStore, disposeStore, storedKeys } from './support.js';
+import { bootStore, disposeStore, logged, storedKeys } from './support.js';
 
 const INTERVAL = 5000;
 
@@ -53,15 +54,17 @@ describe('db session provider sweep timer', function () {
   it('logs a failed sweep and tries again on the next tick', async () => {
     const store = await bootStore({ db: { cleanupInterval: INTERVAL } });
     await saveExpired(store);
-    const error = sinon.spy((store as unknown as { Log: { error(err: Error, message: string): void } }).Log, 'error');
     sweep.restore();
     const failing = sinon.stub(store, 'cleanupExpired').rejects(new Error('database is gone'));
 
-    clock.tick(INTERVAL);
-    await failing.firstCall.returnValue.catch(() => undefined);
-    await new Promise((resolve) => setImmediate(resolve));
+    const [, entries] = await logged(async () => {
+      clock.tick(INTERVAL);
+      await failing.firstCall.returnValue.catch(() => undefined);
+      await new Promise((resolve) => setImmediate(resolve));
+    });
 
-    expect(error.calledOnce).to.equal(true);
+    expect(entries.map((e) => e.level)).to.deep.equal([LogLevel.Error]);
+    expect(entries[0].text).to.contain('Expired session cleanup failed').and.to.contain('database is gone');
     failing.restore();
     sweep = sinon.spy(store, 'cleanupExpired');
     clock.tick(INTERVAL);

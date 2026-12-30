@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { DI, Injectable } from '@spinajs/di';
 import { getScheduleDeclarations } from '@spinajs/scheduler';
 import type { RunContext } from '@spinajs/scheduler';
-import { MemorySessionStore, SessionProvider, UserSession } from '@spinajs/authn-session';
+import { SessionProvider, UserSession } from '@spinajs/authn-session';
 import { DbSessionStore } from '../src/index.js';
 import { SESSION_SWEEP_SCHEDULE, SessionSweepTask } from '../src/scheduler.js';
 import { bootStore, disposeStore, storedKeys } from './support.js';
@@ -24,10 +24,6 @@ describe('SessionSweepTask', function () {
   this.timeout(30000);
 
   afterEach(async () => {
-    await DI.get(CustomSessionStore)?.dispose();
-    for (const type of [SessionSweepTask, CustomSessionStore, MemorySessionStore] as unknown[]) {
-      DI.uncache(type as never);
-    }
     await disposeStore();
   });
 
@@ -37,7 +33,7 @@ describe('SessionSweepTask', function () {
     expect(declaration?.options).to.deep.include({ every: '10m', runOn: 'leader', overlap: 'skip', misfire: 'run-once' });
   });
 
-  for (const service of ['DbSessionStore', 'CustomSessionStore']) {
+  for (const service of [DbSessionStore.name, CustomSessionStore.name]) {
     it(`removes the expired sessions through ${service} and records how many`, async () => {
       const store = await bootStore({ service, db: { cleanupInterval: 0 } });
       await save(store, 'expired', DateTime.now().minus({ hours: 1 }));

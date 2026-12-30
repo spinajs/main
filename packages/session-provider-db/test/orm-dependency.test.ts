@@ -4,12 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
 import { Orm, PendingMigrationsException } from '@spinajs/orm';
 import { UserSession } from '@spinajs/authn-session';
 import { DbSessionStore } from '../src/index.js';
-import { DbSessionTestConfiguration, bootStore, bootStoreAlone, disposeStore } from './support.js';
+import { createTestApp } from '@spinajs/testing';
+import { bootStore, bootStoreAlone, configOf, disposeStore } from './support.js';
 
 const alice = { type: 'user', id: 'alice' };
 
@@ -51,10 +50,7 @@ describe('db session provider and the Orm', function () {
   it('is disposed before the connections close', async () => {
     await bootStore({}, { Filename });
     await disposeStore();
-    const app = DI.child({ isolateSingletons: true });
-    app.register(DbSessionTestConfiguration).as(Configuration);
-    await app.resolve(Configuration);
-    await app.resolve(DbSessionStore);
+    const app = await createTestApp({ scope: 'child', config: configOf({}, { Filename }), resolve: [DbSessionStore] });
     const store = sinon.spy(DbSessionStore.prototype, 'dispose');
     const orm = sinon.spy(Orm.prototype, 'dispose');
 
