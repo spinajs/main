@@ -2,7 +2,7 @@
 
 OpenTelemetry trace export for SpinaJS. `OtelTracing` attaches an OTLP/HTTP span processor (JSON body) to the shared tracer provider of `@spinajs/tracing`, so every framework span (HTTP, policy, authz, ORM, queue) is exported along with your own. `LongSpanRegistry` keeps keyed spans open for minutes across handlers, eg. one span per payment transaction.
 
-It does **not** own a provider: the service name, resource attributes and sampler come from `tracing.*` of `@spinajs/tracing`. It does **not** export under an external OpenTelemetry SDK, or with `tracing.enabled: false`: `start()` warns and stays inactive. It does **not** start before DI resolves `OtelTracing`, which must happen after the configuration resolves. It does **not** export logs: they go through [`@spinajs/log-otlp`](../log-otlp/README.md). [`OtelPerfSink`](06-perf-metrics.md) exports the framework's `Perf` metrics when `otel.metrics.enabled` is set.
+It does **not** own a provider: the service name, resource attributes and sampler come from `tracing.*` of `@spinajs/tracing`. It does **not** export under an external OpenTelemetry SDK, or with `tracing.enabled: false`: `start()` warns and stays inactive. With `otel.enabled: true` the export starts once the configuration is resolved, in an application that runs its bootstrappers; a process that runs none resolves `OtelTracing` itself. It does **not** export logs: they go through [`@spinajs/log-otlp`](../log-otlp/README.md). [`OtelPerfSink`](06-perf-metrics.md) exports the framework's `Perf` metrics when `otel.metrics.enabled` is set.
 
 ## Install
 
@@ -37,7 +37,7 @@ Step-by-step guides for common tasks, from OTLP export of traces and metrics to 
 
 ## Quick start
 
-Name the service under `tracing`, turn the export on under `otel`, then resolve the service after the configuration; that starts the export:
+Name the service under `tracing`, turn the export on under `otel`, then resolve the service after the configuration; that starts the export. An application that runs the bootstrappers needs no such line:
 
 ```ts
 // src/config/otel.ts of your app

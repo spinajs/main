@@ -39,7 +39,7 @@ export default {
 };
 ```
 
-2. Resolve `OtelTracing` in your entry point, after `Configuration`. Its `resolve()` attaches the OTLP span processor; nothing else in the framework resolves it for you.
+2. Run the bootstrappers in your entry point, as an HTTP application does; the trace export starts once `Configuration` is resolved. A job that runs none, as the one below, resolves `OtelTracing` after `Configuration`, which attaches the OTLP span processor.
 3. Check `active`. It is `false` when `otel.enabled` is off, `tracing.enabled` is `false`, another SDK owns tracing, or the exporter could not be built from `otel.endpoint`; the `otel` logger says which.
 4. Measure with `Perf` as usual. The `OtelPerfSink` this package registers turns each measurement into a metric; it starts at the first one.
 5. Call `DI.dispose()` before a short-lived process exits. It exports the spans still buffered and the metrics of the last interval.
@@ -121,7 +121,7 @@ OTEL_EXPORTER_OTLP_METRICS_HEADERS="authorization=Bearer <your-ingest-token>"
 
 - **No endpoint at all.** Without the config keys and without the variables, both signals go to `http://localhost:4318`. The `otel export started` line of the `otel` logger names the endpoint in use.
 - **Config wins over the environment.** A variable has no effect on a signal whose endpoint is set in config.
-- **No resolve, no export.** Importing the package registers `OtelTracing` but does not start it. An app that never resolves `OtelTracing` (or `LongSpanRegistry`, which injects it) exports no span.
+- **No bootstrappers, no resolve, no export.** Importing the package does not start the trace export. A process that neither runs the bootstrappers nor resolves `OtelTracing` (or `LongSpanRegistry`, which injects it) exports no span.
 - **An external SDK.** When your own OpenTelemetry SDK registered the global provider first, `start()` logs `otel export not started` and stays inactive. Add the OTLP exporter to that SDK instead.
 - **A job that exits at once.** Spans wait up to 5 s in the batch, metrics up to `exportIntervalMs`. Without `DI.dispose()` (or `tracing.flush()`) they are lost.
 - **Ids in `Perf` labels.** Each metric keeps at most 100 label sets; the rest fold into one overflow series. Label with a source, a driver or a domain, never a user or order id.

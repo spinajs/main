@@ -6,8 +6,8 @@
 
 Starting:
 
-1. Importing `@spinajs/telemetry-otel` runs `@Singleton()` and `@Injectable()` on `OtelTracing`, which registers it in the root container under its own class name.
-2. `await DI.resolve(OtelTracing)` builds the singleton. It is an `AsyncService`, so `resolve()` returns a `Promise`. Its `resolve()` calls `start()` once the `Configuration` it injects is resolved.
+1. Importing `@spinajs/telemetry-otel` runs `@Singleton()` and `@Injectable()` on `OtelTracing`, which registers it in the root container under its own class name, and registers `OtelTracingBootstrapper`.
+2. `OtelTracingBootstrapper` waits until the application has resolved the configuration and then, when `otel.enabled` is `true`, resolves `OtelTracing`. It does not load the configuration, so a later bootstrapper can still add a configuration source. Nothing waits for this start: code that needs `active` or the tracer right after the configuration awaits `DI.resolve(OtelTracing)`, as does a process that runs no bootstrappers. That builds the singleton. It is an `AsyncService`, so `resolve()` returns a `Promise`. Its `resolve()` calls `start()` once the `Configuration` it injects is resolved.
 3. `OtelTracing.start( processorOverride? )` runs from `resolve()`; call it yourself to pass a `processorOverride`. It returns at once when `otel.enabled` is `false` or the export is already attached.
 4. The first `start()` with `otel.enabled: true` logs one warning when the configuration still sets `otel.serviceName` or `otel.resourceAttributes` (see [Configuration](#configuration)).
 5. `start()` takes the tracing state of `@spinajs/tracing`. When nothing has started tracing yet, it calls `ensureTracing(readTracingOptions(config))`, which registers the provider globally with the resource built from `tracing.serviceName` and `tracing.resourceAttributes`.
@@ -179,9 +179,9 @@ More variants are in [Customizing the tracing service](04-customizing-the-tracin
 
 ## Best practices
 
-- Resolve `OtelTracing` in your entry point, before handlers run; it starts itself. Call `start( processorOverride )` before that only to override the processor.
+- Run the bootstrappers in your entry point, before the configuration is resolved; the export starts right after it.
 - Keep `otel.enabled` off in tests and local runs; turn it on per environment in config, not with code branches.
-- Call `await tracing.flush()` at the end of short-lived CLI commands and jobs; the batch timer does not fire before the process exits.
+- Call `await tracing.flush()` at the end of short-lived CLI commands and jobs; the batch timer does not fire before the process exits, and the `spinajs` bin exits without disposing the container.
 - Use `tracing.resourceAttributes` for `deployment.environment` and `service.version`: every span then carries them without per-call attributes.
 - Name spans `<domain>.<operation>` (`invoice.render`, `payment.capture`) and keep ids in attributes, not in names, so the backend groups them.
 
