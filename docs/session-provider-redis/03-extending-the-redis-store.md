@@ -50,10 +50,10 @@ Overridable members:
 | Member | Visibility | Use it to |
 | --- | --- | --- |
 | `resolve()`, `dispose()` | public | Add boot or shutdown steps; call `super` |
-| `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling |
+| `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling. An override of `touch` passes the second argument on: `super.touch(session, only)` |
 | `sessionKey()`, `indexKey()`, `externalIndexKey()`, `tenantIndexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
 | `toSession()`, `expirationOf()`, `instant()`, `creationOf()`, `hasReadableCreation()` | protected | Read another stored shape; keep returning `null` for a value without a readable `Subject`, and an expired session for one whose `Impersonator`, `ExternalKey` or `Tenant` cannot be read |
-| `lookup()`, `prune()`, `expireAt()`, `expirationEquals()` | protected | Low-level helpers the operations share |
+| `lookup()`, `prune()`, `expireAt()` | protected | Low-level helpers the operations share |
 | `run()` | protected | Run the body of a method you add that calls `this.Client`: `return this.run(async () => { … })`. It removes ioredis's `command` (session keys, stored values, the `AUTH` password) from the error it rethrows |
 | `Log`, `Connection`, `Client`, `Expiration` | protected fields | The logger, the `RedisSessionConnection` (its `transaction()` runs a `MULTI`), its ioredis client, the expiration strategy |
 
@@ -128,7 +128,7 @@ export default { authn: { session: { redis: { keyPrefix: 'tenant-a:' } } } };
 
 ### Expiration strategy: `SessionExpirationProvider`
 
-The store calls `Expiration.initial(session)` in `save()` when a session has no `Expiration`, and `Expiration.renew(row)` in `touch()` for an active session, where `row` is the STORED row with the caller's `Data`: a strategy that reads `Creation` or `Expiration` sees the stored values, never the ones the caller's session carries. The result also sets the Redis TTL (`PEXPIREAT`); `undefined` means the session never expires and the key gets no TTL.
+The store calls `Expiration.initial(session)` in `save()` when a session has no `Expiration`, and `Expiration.renew(row)` in `touch()` for an active session, where `row` is the STORED row with the caller's `Data` (or the one entry `only` names): a strategy that reads `Creation` or `Expiration` sees the stored values, never the ones the caller's session carries. The result also sets the Redis TTL (`PEXPIREAT`); `undefined` means the session never expires and the key gets no TTL.
 
 Register a class with `@Injectable(SessionExpirationProvider)` and set `authn.session.expiration.service` to its class name. The example ends every session at the end of the shift it started in, with a 30-minute idle timeout before that:
 

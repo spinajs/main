@@ -6,7 +6,7 @@ import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { _check_arg, _is_string, chunk, sameInstant } from '@spinajs/util';
+import { _check_arg, _is_string, chunk } from '@spinajs/util';
 import { Logger, Log } from '@spinajs/log';
 import { RedisSessionConnection } from './connection.js';
 
@@ -62,8 +62,6 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[2])
 if ARGV[3] == '' then redis.call('PERSIST', KEYS[1]) else redis.call('PEXPIREAT', KEYS[1], ARGV[3]) end
 return 1`;
-
-const TOUCH_ATTEMPTS = 10;
 
 function unreadableRevocationField(stored: IStoredSession): 'Impersonator' | 'ExternalKey' | 'Tenant' | undefined {
   if (stored.Impersonator !== undefined && !refFromKey(stored.Impersonator)?.id) {
@@ -159,46 +157,26 @@ export class RedisSessionStore extends SessionProvider {
     });
   }
 
-  /**
-   * Update-only: renews the STORED row of a session that still exists, is
-   * live and is stored in the caller's State (SR-07), and writes the view's
-   * Data, through a compare-and-set on the value it read; a lost race reads
-   * again. The view's Expiration and Creation are never read.
-   */
-  public touch(session: ISession): Promise<boolean> {
-    return this.run(async () => {
-      const key = this.sessionKey(session.SessionId);
+  /** Update-only: the script writes over the value `read` got and nothing else, so a session ended meanwhile stays ended (SR-07). */
+  public touch(session: ISession, only?: string): Promise<boolean> {
+    const key = this.sessionKey(session.SessionId);
 
-      for (let attempt = 0; attempt < TOUCH_ATTEMPTS; attempt++) {
-        const raw = await this.Client.get(key);
-        const row = raw ? this.toSession(session.SessionId, raw, true) : null;
-        if (!raw || !row || row.State !== session.State || this.isExpired(row)) {
-          return false;
-        }
-        const storedRow = JSON.parse(raw) as IStoredSession;
-        if (!this.hasReadableCreation(storedRow)) {
-          return false;
-        }
-
-        // Renewed from `raw`, the value the script compares, so a concurrent write cannot slip in. The row keeps its
-        // own identity fields; a pending row also keeps its stored expiration verbatim (A09).
-        const renewed = new UserSession({ ...row, Data: session.Data });
-        this.applyRenewedExpiration(renewed);
-        const pending = row.State === 'pending';
-        const expiration = pending ? row.Expiration : renewed.Expiration;
-        const next = JSON.stringify({ ...storedRow, Expiration: pending ? storedRow.Expiration : (renewed.Expiration?.toISO() ?? undefined), Data: encodeSessionData(renewed.Data) });
-        const written = await this.Client.eval(TOUCH_SCRIPT, 1, key, raw, next, expiration ? String(expiration.toMillis()) : '');
-        if (Number(written) === 1) {
-          if (pending) {
-            return false;
-          }
-          session.Expiration = renewed.Expiration;
-          return !this.expirationEquals(row.Expiration, renewed.Expiration);
-        }
-      }
-
-      throw new Error(`Session touch lost ${TOUCH_ATTEMPTS} races in a row`);
-    });
+    return this.run(() =>
+      this.renewStored(
+        session,
+        only,
+        async () => {
+          const raw = await this.Client.get(key);
+          const row = raw ? this.renewable(session.SessionId, raw) : null;
+          return raw && row ? { raw, session: row } : null;
+        },
+        async ({ raw }, next) => {
+          const value = JSON.stringify({ ...(JSON.parse(raw) as IStoredSession), Expiration: next.Expiration?.toISO(), Data: encodeSessionData(next.Data) });
+          const written = await this.Client.eval(TOUCH_SCRIPT, 1, key, raw, value, next.Expiration ? String(next.Expiration.toMillis()) : '');
+          return Number(written) === 1;
+        },
+      ),
+    );
   }
 
   public delete(sessionId: string): Promise<boolean> {
@@ -399,7 +377,7 @@ export class RedisSessionStore extends SessionProvider {
 
   /**
    * The session of a stored value; null for a value without a readable Subject.
-   * `lenient` (lookups, touch): an unparseable value is absent, and a row whose
+   * `lenient` (lookups): an unparseable value is absent, and a row whose
    * Data does not decode keeps the owner its fields give with an empty Data, so
    * one bad row cannot make a revokeAll throw. `quiet`: an unreadable
    * Expiration is not logged.
@@ -449,6 +427,17 @@ export class RedisSessionStore extends SessionProvider {
     });
   }
 
+  /** The session touch may write over; null, with a warning, for a value that does not decode: its Data would be lost. */
+  private renewable(sessionId: string, raw: string): ISession | null {
+    try {
+      const session = this.toSession(sessionId, raw);
+      return session && this.hasReadableCreation(JSON.parse(raw) as IStoredSession) ? session : null;
+    } catch (err) {
+      this.Log.warn(err as Error, 'A session the store cannot read is not renewed');
+      return null;
+    }
+  }
+
   /**
    * Revocations find a row by its Impersonator, ExternalKey and Tenant: one present but
    * unreadable would leave the session live after its revocation, so the row
@@ -496,10 +485,6 @@ export class RedisSessionStore extends SessionProvider {
   /** Every public method that talks to Redis runs its body here: an error of ioredis holds session keys and stored values. */
   protected run<T>(fn: () => Promise<T>): Promise<T> {
     return this.Connection.run(fn);
-  }
-
-  protected expirationEquals(a: DateTime | undefined, b: DateTime | undefined): boolean {
-    return sameInstant(a, b);
   }
 
   /**
