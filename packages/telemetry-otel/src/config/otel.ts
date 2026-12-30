@@ -3,9 +3,6 @@ const config = {
     /** Master switch — when false nothing is created and tracers are no-ops. */
     enabled: false,
 
-    /** OTLP/HTTP traces endpoint (highlight.io default). */
-    endpoint: 'https://otel.highlight.io:4318/v1/traces',
-
     /** Reported as the OTel `service.name` resource attribute. */
     serviceName: 'spinajs-app',
 

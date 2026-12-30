@@ -19,7 +19,7 @@ Subclass `OtelTracing` and register the subclass under the `OtelTracing` key to 
 | `withSpan(name, attrs, fn)` | public | Change span creation, eg. make the span active |
 | `flush()`, `dispose()` | public | Flush and shut down your own provider; call `super.dispose()` |
 | `resolve()` | public, from `AsyncService` | Run setup when DI builds the service, eg. `start()` |
-| `enabled`, `endpoint`, `serviceName`, `resourceAttributes` | protected `@Config` getters | Read the `otel.*` values |
+| `enabled`, `endpoint`, `serviceName`, `resourceAttributes` | protected `@Config` getters | Read the `otel.*` values. `endpoint` is `undefined` when only an `OTEL_EXPORTER_OTLP_*` variable names it; `new OTLPTraceExporter({ url: this.endpoint })` then takes the variable |
 | `log` | protected `@Logger('otel')` | Log under the `otel` logger |
 | `provider` | **private** | Not reachable: a subclass that needs a provider object keeps its own field |
 

@@ -1,6 +1,6 @@
 # `@spinajs/telemetry-otel`
 
-OpenTelemetry tracing for SpinaJS. `OtelTracing` boots a private `NodeTracerProvider` that exports spans over OTLP/HTTP (JSON body, highlight.io endpoint by default). `LongSpanRegistry` keeps keyed spans open for minutes across handlers, eg. one span per payment transaction.
+OpenTelemetry tracing for SpinaJS. `OtelTracing` boots a private `NodeTracerProvider` that exports spans over OTLP/HTTP (JSON body, to the configured endpoint, highlight.io by default). `LongSpanRegistry` keeps keyed spans open for minutes across handlers, eg. one span per payment transaction.
 
 It does **not** register its provider as the OpenTelemetry global, so auto-instrumentation libraries and `trace.getTracer()` do not see it. It does **not** start by itself: your app calls `OtelTracing.start()` after the configuration resolves. It does **not** export logs or metrics: logs go through [`@spinajs/log-otlp`](../log-otlp/README.md), metrics through `@spinajs/telemetry`.
 

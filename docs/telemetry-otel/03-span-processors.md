@@ -77,6 +77,7 @@ export async function startWithConsoleCopy(): Promise<void> {
 
   tracing.start(
     new FanOutSpanProcessor([
+      // set otel.endpoint in your config: without it the key is undefined here
       new BatchSpanProcessor(new OTLPTraceExporter({ url: config.get<string>('otel.endpoint') })),
       new SimpleSpanProcessor(new ConsoleSpanExporter()),
     ]),
@@ -87,6 +88,7 @@ export async function startWithConsoleCopy(): Promise<void> {
 ## Important behaviour
 
 - **The override replaces the OTLP export.** Wrap a `BatchSpanProcessor(new OTLPTraceExporter(...))` in your processor when you still want spans at `otel.endpoint`.
+- **An exporter you build needs `otel.endpoint` in your config.** `config.get('otel.endpoint')` is `undefined` when nothing is configured. The exporter then takes the `OTEL_EXPORTER_OTLP_*` endpoint variables, else `http://localhost:4318/v1/traces`, and no warning is logged.
 - **Only the first effective `start()` uses the override.** A second call while a provider exists returns without looking at its argument.
 - **`otel.enabled: false` ignores the override too.** Tests that pass an in-memory processor set `otel.enabled` to `true` first.
 - **`onStart` and `onEnd` are synchronous and on the hot path.** They run inside every `startSpan()` and `end()` call; keep them cheap and never throw.
@@ -181,6 +183,7 @@ export async function startWithoutHealthChecks(): Promise<void> {
   const config = await DI.resolve(Configuration);
   const tracing = await DI.resolve(OtelTracing);
 
+  // set otel.endpoint in your config: without it the key is undefined here
   const otlp = new BatchSpanProcessor(new OTLPTraceExporter({ url: config.get<string>('otel.endpoint') }));
   tracing.start(new DropSpansProcessor(otlp, ['health.', 'metrics.scrape']));
 }

@@ -8,6 +8,8 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 
+const DEFAULT_ENDPOINT = 'https://otel.highlight.io:4318/v1/traces';
+
 /**
  * Boots a private OTel NodeTracerProvider with an OTLP/HTTP trace exporter.
  *
@@ -28,7 +30,13 @@ export class OtelTracing extends AsyncService {
   @Config('otel.enabled', { defaultValue: false })
   protected enabled!: boolean;
 
-  @Config('otel.endpoint', { defaultValue: 'https://otel.highlight.io:4318/v1/traces' })
+  // undefined when a variable names the endpoint: the exporter reads the variables itself. A getter, so that a variable set
+  // after the import counts. The type stays `string`, because subclasses read and redeclare the property.
+  @Config('otel.endpoint', {
+    get defaultValue() {
+      return process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || process.env.OTEL_EXPORTER_OTLP_ENDPOINT ? undefined : DEFAULT_ENDPOINT;
+    },
+  })
   protected endpoint!: string;
 
   @Config('otel.serviceName', { defaultValue: 'spinajs-app' })
@@ -65,13 +73,16 @@ export class OtelTracing extends AsyncService {
     if (!this.enabled || this.provider) {
       return;
     }
+    if (!processorOverride && this.endpoint === DEFAULT_ENDPOINT && this.cfg.get('otel.endpoint') === undefined) {
+      this.log.warn({ endpoint: this.endpoint }, 'otel.endpoint is not set, spans are sent to the default ${endpoint}; set it, or OTEL_EXPORTER_OTLP_ENDPOINT, to your collector');
+    }
     const resource = resourceFromAttributes({
       [ATTR_SERVICE_NAME]: this.serviceName,
       ...this.resourceAttributes,
     });
     const processor = processorOverride ?? new BatchSpanProcessor(new OTLPTraceExporter({ url: this.endpoint }));
     this.provider = new NodeTracerProvider({ resource, spanProcessors: [processor] });
-    this.log.info({ serviceName: this.serviceName, endpoint: this.endpoint }, 'otel tracing started (service=${serviceName}, endpoint=${endpoint})');
+    this.log.info({ serviceName: this.serviceName, endpoint: this.endpoint ?? 'of the OTEL_EXPORTER_OTLP_* variables' }, 'otel tracing started (service=${serviceName}, endpoint=${endpoint})');
   }
 
   public get active(): boolean {

@@ -64,13 +64,13 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `otel.enabled` | `boolean` | `false` | `true`, `false` | Master switch. `false`: `start()` creates nothing and tracers are no-ops |
-| `otel.endpoint` | `string` | `'https://otel.highlight.io:4318/v1/traces'` | Full OTLP/HTTP traces URL, path included | `url` of the `OTLPTraceExporter` |
+| `otel.endpoint` | `string` | not set: the endpoint variables, then `https://otel.highlight.io:4318/v1/traces` | Full OTLP/HTTP traces URL, path included | `url` of the `OTLPTraceExporter` |
 | `otel.serviceName` | `string` | `'spinajs-app'` | Any string | The `service.name` resource attribute |
 | `otel.resourceAttributes` | `Record<string, string>` | `{}` | String map | Extra resource attributes on every span, eg. `highlight.project_id` |
 | `otel.longSpan.maxAgeMs` | `number` | `1800000` (30 min) | Milliseconds | Used by [`LongSpanRegistry`](02-long-lived-spans.md) |
 | `otel.longSpan.sweepIntervalMs` | `number` | `60000` | Milliseconds | Used by [`LongSpanRegistry`](02-long-lived-spans.md) |
 
-The package ships these defaults in `src/config/otel.ts`. `@Config` repeats the same values as `defaultValue`, so a missing key falls back to them. The package registers no schema for `otel.*`.
+The package ships these defaults in `src/config/otel.ts`. `@Config` repeats the same values as `defaultValue`, so a missing key falls back to them. `otel.endpoint` is not in the file, so `config.get('otel.endpoint')` is `undefined` until your app sets it; its `defaultValue` depends on the endpoint variables below. The package registers no schema for `otel.*`.
 
 ```ts
 // src/config/otel.ts of your app: send traces to a local OpenTelemetry Collector
@@ -86,6 +86,15 @@ export default {
   },
 };
 ```
+
+The endpoint is the first of these that is set:
+
+1. `otel.endpoint`
+2. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, a full URL, path included
+3. `OTEL_EXPORTER_OTLP_ENDPOINT`, a base URL to which the exporter adds `/v1/traces`
+4. `https://otel.highlight.io:4318/v1/traces`; `start()` then logs a warning that names it
+
+A headers variable alone does not change the endpoint: its headers go to the one of this list. Set `otel.endpoint` to choose the default on purpose, without the warning. The log line at start does not show an endpoint that comes from a variable.
 
 `OTLPTraceExporter` also reads the standard OpenTelemetry environment variables that `otel.*` does not set, eg. `OTEL_EXPORTER_OTLP_TRACES_HEADERS` for auth headers. To set headers from config instead, see [Customizing the tracing service](04-customizing-the-tracing-service.md#send-traces-with-an-auth-header-from-config).
 
