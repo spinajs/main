@@ -14,7 +14,7 @@ The package parses request cookies with `cookie-parser`, bound to `http.cookie.s
 
 **Setting from a response.** Every response class applies `options.Coockies` before writing the body:
 
-1. Merges `http.cookie.options` with the cookie's own `Options`; the cookie's options win.
+1. Merges `http.cookie.options` with the cookie's own `Options`; the cookie's options win. A cookie whose name starts with `__Host-` gets no `Domain`, because browsers refuse it with one.
 2. With `Options.signed: true`, signs the value with `cookie-signature`'s `sign()` and `http.cookie.secret`, then sends it with `signed: false`. The value is `s:<value>.<signature>`, the format Express and `cookie-parser` use.
 3. Calls `res.cookie(name, value, options)`.
 
@@ -109,7 +109,7 @@ Responses keep signing with `http.cookie.secret`, so cookies migrate to the new 
 - `@Cookie(true)` still accepts a cookie signed without the `s:` prefix, as responses signed them before, so sessions and other signed cookies already issued keep working.
 - `FromCookie` reads the secret once, when it is first resolved; changing the configuration later does not change it. `configuredCookieParser` likewise builds its parser on the first request.
 - `@Cookie()` reads the cookie named like the parameter; there is no option for another name.
-- `http.cookie.options` apply to every response cookie, including ones set by other packages through `IResponseOptions`; `maxAge` 15 minutes is the default lifetime of all of them.
+- `http.cookie.options` apply to every response cookie, including ones set by other packages through `IResponseOptions`; `maxAge` 15 minutes is the default lifetime of all of them. The one exception is `domain`, which a `__Host-` cookie never gets.
 - Replacing `http.middlewares` without a cookie parser leaves `req.cookies` undefined and breaks `@Cookie()`.
 
 ## Best practices

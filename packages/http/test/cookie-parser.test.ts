@@ -63,3 +63,30 @@ describe("configured cookie parser", () => {
     expect(() => run()).to.not.throw();
   });
 });
+
+describe("cookies of a response", () => {
+  beforeEach(async () => {
+    DI.uncache(TestConfiguration);
+    DI.register(TestConfiguration).as(Configuration);
+    await DI.resolve(Configuration);
+  });
+
+  afterEach(() => {
+    DI.uncache(TestConfiguration);
+  });
+
+  it("gives http.cookie.options.domain to every cookie but one with the __Host- prefix", () => {
+    DI.get(Configuration)!.set("http.cookie.options", { domain: "example.com" });
+    const domains: Record<string, string | undefined> = {};
+    const res = { cookie: (name: string, _value: string, options: { domain?: string }) => (domains[name] = options.domain) };
+
+    _setCoockies(res as any, {
+      Coockies: [
+        { Name: "theme", Value: "dark", Options: {} },
+        { Name: "__Host-ssid", Value: "1", Options: { secure: true, path: "/" } },
+      ],
+    });
+
+    expect(domains).to.deep.equal({ theme: "example.com", "__Host-ssid": undefined });
+  });
+});

@@ -45,6 +45,9 @@ export function _setCoockies(res: express.Response, options?: IResponseOptions) 
       ...opt,
       ...c.Options,
 
+      // browsers refuse a __Host- cookie with a Domain
+      ...(c.Name.startsWith('__Host-') ? { domain: undefined } : {}),
+
       // signed above in express's `s:` format: res.cookie's own signing throws without req.secret (a secretless parser)
       ...{
         signed: false,
