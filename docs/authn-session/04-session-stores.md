@@ -56,6 +56,7 @@ authn: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Session store | `SessionProvider` (abstract, extends `AsyncService`); each store registers with `@Injectable(SessionProvider)`, singleton; selected by name from `authn.session.service` | `MemorySessionStore` | `DbSessionStore`, `RedisSessionStore`, `DynamoDbSessionProvider` | Name another registered store in config, subclass a store, or write one: [Writing a session store](05-writing-a-session-store.md) |
+| Reader of stored rows | `StoredSessionReader`, singleton | itself | | A persistent store injects it to turn a stored row into a session: [Damaged rows](05-writing-a-session-store.md#damaged-rows) |
 | Expiration strategy | `SessionExpirationProvider`, injected into each store | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | [Expiration strategies](03-expiration-strategies.md) |
 
 The `SessionProvider` contract:
