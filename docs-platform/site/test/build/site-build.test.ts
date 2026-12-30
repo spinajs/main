@@ -380,6 +380,7 @@ describe('site build after the release of 4.0.0', () => {
       expect(cells(gamma)[0]).toBe('Version 4.0.0');
       expect(gamma).toMatch(/<ul class="links[^>]*>\s*<li[^>]*>\s*<a href="https:\/\/www\.npmjs\.com\/package\/@spinajs\/gamma"/);
       expect(gamma).toContain('View on npm');
+      expect((await readDist(released, 'packages/index.html')).match(/<span class="version"[^>]*>4\.0\.0<\/span>/g)).toHaveLength(3);
       const beta = await readDist(released, 'beta/index.html');
       expect(cells(beta)[0]).toBe('Version 0.0.1');
       expect(beta).not.toContain('npmjs.com/package/');

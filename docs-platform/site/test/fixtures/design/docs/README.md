@@ -41,6 +41,14 @@ Short samples of each part of the framework, and a map of how the parts fit toge
 
 - [What is new in 4.0](whats-new-4.0.md): the manifest build and validation from types
 
+## Build and tooling
+
+Create an app and check it.
+
+| Package | What it covers | Kind |
+| --- | --- | --- |
+| [`@spinajs/cli`](cli/README.md) | The `spinajs` bin: build, doctor, generators | Tooling |
+
 ## Core
 
 The container, configuration, and the services other packages build on.

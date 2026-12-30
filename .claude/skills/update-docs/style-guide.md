@@ -158,6 +158,7 @@ The numbers are the real order. What each step does is on [Core concepts](../../
 | An area: `##` with a table | First header `Package`, column [`Kind`](#package-kind) | A cell with the number of packages and the first names |
 
 - Under "Start here", link only to pages outside the package folders. `[Doctor](compiler/doctor.md)` there takes `compiler` out of its area and drops its kind. Only `## Guides` and `## What's new` may link into a package folder.
+- On `/packages/` the first three areas show their first eight rows and the rest on demand, so put the packages that an app starts with first. An area whose first package is `Tooling` goes last there.
 - The band for AI agents comes from `docs/ai-agents.md`: its [headline](#headline), its lead and the code block titled `.mcp.json`. Without that block there is no band.
 
 ## Tables
