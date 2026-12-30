@@ -9,7 +9,7 @@ import { DI, Injectable } from '@spinajs/di';
 import { RedisSessionStore } from '../src/index.js';
 import type { Redis } from 'ioredis';
 import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
-import { bootStore, disposeStore, leaks, printed, rawClient, recorded } from './support.js';
+import { bootStore, disposeStore, leaks, rawClient, recorded } from './support.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -143,7 +143,7 @@ describe('redis session provider', function () {
       expect(await rawClient().keys('session:r-many*')).to.deep.equal([]);
     });
 
-    it('listBySubject returns live sessions and prunes expired ids from the subject set', async () => {
+    it('listBySubject returns live sessions, keeps expired rows and removes the ids whose row is gone', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
 
@@ -155,6 +155,10 @@ describe('redis session provider', function () {
       raw.Expiration = DateTime.now().minus({ minutes: 5 }).toISO();
       await rawClient().set('session:r-expired', JSON.stringify(raw));
 
+      expect(ids(await store.listBySubject(user('9')))).to.deep.equal(['r-live']);
+      expect(await members('session:subject:user:9')).to.deep.equal(['r-expired', 'r-live']);
+
+      await rawClient().del('session:r-expired');
       expect(ids(await store.listBySubject(user('9')))).to.deep.equal(['r-live']);
       expect(await members('session:subject:user:9')).to.deep.equal(['r-live']);
     });
@@ -244,7 +248,7 @@ describe('redis session provider', function () {
           expect(restored!.Expiration, label).to.equal(undefined);
         } else {
           expect(restored, label).to.equal(null);
-          expect(await rawClient().exists(`session:${id}`), `${label}: deleted as an expired row is`).to.equal(0);
+          expect(await rawClient().exists(`session:${id}`), `${label}: the row stays`).to.equal(1);
         }
       }
 
@@ -256,7 +260,7 @@ describe('redis session provider', function () {
       expect(ids(await store.listBySubject(user('u-42')))).to.deep.equal(['r-unreadable-absent']);
     });
 
-    it('an unreadable Expiration is logged once, naming the subject and never the session id', async () => {
+    it('an unreadable Expiration is logged once per read, naming the subject and never the session id', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
       const id = 'r-warn-bearer-key';
@@ -265,32 +269,13 @@ describe('redis session provider', function () {
       raw.Expiration = '';
       await rawClient().set(`session:${id}`, JSON.stringify(raw));
 
-      const [, lines] = await recorded(async () => {
-        expect(await store.restore(id)).to.equal(null);
-        expect(await store.restore(id)).to.equal(null);
-      });
+      const [restored, lines] = await recorded(() => store.restore(id));
 
+      expect(restored).to.equal(null);
       expect(lines).to.have.length(1);
       expect(lines[0]).to.match(/^WARN /);
       expect(lines[0]).to.contain('user:u-42');
       expect(lines[0]).to.not.contain(id);
-    });
-
-    it('an unreadable Creation never turns a capped session into one that never expires', async () => {
-      const store = await makeProvider({ service: 'SlidingCappedExpiration', ttl: 60, maxLifetime: 600 });
-      await store.truncate();
-      for (const [label, value] of [['empty text', ''], ['absent', undefined], ['zero', 0], ['no date', 'x']] as [string, unknown][]) {
-        const id = `r-creation-${label.replace(/\W+/g, '-')}`;
-        await store.save(session({ SessionId: id, Subject: user('u-42') }));
-        const raw = await stored(`session:${id}`);
-        raw.Creation = value;
-        await rawClient().set(`session:${id}`, JSON.stringify(raw));
-
-        const restored = await store.restore(id);
-        expect(restored, label).to.not.be.null;
-        expect(await store.touch(restored!), `${label}: touch`).to.be.false;
-        expect((await store.restore(id))!.Expiration!.toMillis(), `${label}: the stored end`).to.equal(restored!.Expiration!.toMillis());
-      }
     });
 
     /** An impersonated session from IdP session ek-1 in tenant acme, with one stored field rewritten (undefined drops it). */
@@ -306,10 +291,10 @@ describe('redis session provider', function () {
         'Impersonator',
         'user:admin',
         (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }),
-        [['empty text', ''], ['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42], ['text without a type', 'admin'], ['an empty type', ':admin'], ['an empty id', 'user:'], ['a type with a bare %', 'user%x:admin']],
+        [['empty text', ''], ['zero', 0], ['false', false], ['an object', {}], ['an array', []], ['a number', 42], ['text without a type', 'admin'], ['an empty type', ':admin'], ['an empty id', 'user:'], ['a type with a bare %', 'user%x:admin']],
       ],
-      ['ExternalKey', 'ek-1', (store) => store.deleteByExternalKey('ek-1'), [['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42]]],
-      ['Tenant', 'acme', (store) => store.deleteByTenant('acme'), [['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42]]],
+      ['ExternalKey', 'ek-1', (store) => store.deleteByExternalKey('ek-1'), [['zero', 0], ['false', false], ['an object', {}], ['an array', []], ['a number', 42]]],
+      ['Tenant', 'acme', (store) => store.deleteByTenant('acme'), [['zero', 0], ['false', false], ['an object', {}], ['an array', []], ['a number', 42]]],
     ];
 
     for (const [field, readable, revoke, unreadable] of REVOCATIONS) {
@@ -317,22 +302,23 @@ describe('redis session provider', function () {
         const store = await makeProvider(SLIDING);
         await store.truncate();
 
-        for (const [label, value] of [['readable', readable], ['absent', undefined], ...unreadable] as [string, unknown][]) {
+        for (const [label, value] of [['readable', readable], ['absent', undefined], ['null', null], ...unreadable] as [string, unknown][]) {
+          const none = value === undefined || value === null;
           const id = `r-${field}-${label.replace(/\W+/g, '-')}`;
           await savedWith(store, id, field, value);
 
           expect(await revoke(store), `${label}: revoked and counted`).to.equal(value === readable ? 1 : 0);
           const restored = await store.restore(id);
-          if (value === undefined) {
+          if (none) {
             expect(restored, `${label}: untouched by the revocation`).to.not.be.null;
           } else {
             expect(restored, label).to.equal(null);
-            expect(await rawClient().exists(`session:${id}`), `${label}: deleted`).to.equal(0);
+            expect(await rawClient().exists(`session:${id}`), `${label}: only a revocation that finds the row deletes it`).to.equal(value === readable ? 0 : 1);
           }
 
           const listed = `${id}-listed`;
           await savedWith(store, listed, field, value);
-          expect(ids(await store.listBySubject(user('u-42'))).includes(listed), `${label}: listed`).to.equal(value === readable || value === undefined);
+          expect(ids(await store.listBySubject(user('u-42'))).includes(listed), `${label}: listed`).to.equal(value === readable || none);
           await store.delete(listed);
         }
       });
@@ -386,17 +372,15 @@ describe('redis session provider', function () {
       expect(await members('session:impersonator:user:admin')).to.deep.equal([]);
     });
 
-    it('an unreadable Impersonator or ExternalKey is logged once, naming the subject and the field and never the session id', async () => {
+    it('an unreadable Impersonator or ExternalKey is logged once per read, naming the subject and the field and never the session id', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
       for (const field of ['Impersonator', 'ExternalKey']) {
         const id = `r-warn-${field}-bearer-key`;
         await savedWith(store, id, field, 0);
-        const [, lines] = await recorded(async () => {
-          expect(await store.restore(id)).to.equal(null);
-          expect(await store.restore(id)).to.equal(null);
-        });
+        const [restored, lines] = await recorded(() => store.restore(id));
 
+        expect(restored, field).to.equal(null);
         expect(lines, field).to.have.length(1);
         expect(lines[0]).to.match(/^WARN /);
         expect(lines[0]).to.contain('user:u-42').and.to.contain(field).and.to.not.contain(id);
@@ -961,37 +945,90 @@ describe('redis session provider', function () {
     });
   });
 
-  describe('undecodable rows', () => {
-    it('a row whose Data does not decode keeps the owner its own fields give', async () => {
+  describe('damaged rows', () => {
+    const DAMAGE: [field: string, values: [label: string, value: unknown][]][] = [
+      ['Data', [['text that is no JSON', '{not json'], ['a damaged tag', '{"dataType":"Map","value":[1]}'], ['JSON of another shape', '[]'], ['an empty object', {}], ['null', null], ['a number', 42], ['absent', undefined]]],
+      ['State', [['another word', 'closed'], ['another case', 'Active'], ['null', null], ['absent', undefined]]],
+      ['Creation', [['empty text', ''], ['text that is no date', 'x'], ['a number that reads as an ISO year', 2099], ['null', null], ['absent', undefined]]],
+    ];
+
+    /** Saves a session and rewrites one field of its row; answers the stored text. */
+    async function damaged(store: RedisSessionStore, id: string, field: string, value: unknown): Promise<string> {
+      await store.save(session({ SessionId: id, Subject: user('u-bad'), Expiration: DateTime.now().plus({ minutes: 5 }) }));
+      const text = JSON.stringify({ ...(await stored(`session:${id}`)), [field]: value });
+      await rawClient().set(`session:${id}`, text);
+      return text;
+    }
+
+    for (const [field, values] of DAMAGE) {
+      it(`a row whose ${field} cannot be read is a session that ended, for restore, a listing, touch and a revocation`, async () => {
+        for (const expiration of [SLIDING, CAPPED]) {
+          const store = await makeProvider(expiration);
+          await store.truncate();
+          for (const [label, value] of values) {
+            const text = await damaged(store, 'bad', field, value);
+            expect(await store.restore('bad'), `${label}: restore`).to.equal(null);
+            expect(await store.listBySubject(user('u-bad')), `${label}: listed`).to.deep.equal([]);
+            const view = session({ SessionId: 'bad', Subject: user('u-bad'), Data: new Map<string, unknown>([['theme', 'dark']]) });
+            for (const only of [undefined, 'theme']) {
+              expect(await store.touch(view, only), `${label}: touch`).to.equal(false);
+            }
+            expect(await rawClient().get('session:bad'), `${label}: the row stays as it is`).to.equal(text);
+            expect(await members('session:subject:user:u-bad'), `${label}: its membership stays`).to.deep.equal(['bad']);
+
+            expect(await store.deleteBySubject(user('u-bad')), `${label}: a session that ended is not counted`).to.equal(0);
+            expect(await rawClient().exists('session:bad'), `${label}: revoked`).to.equal(0);
+            expect(await members('session:subject:user:u-bad'), `${label}: with its membership`).to.deep.equal([]);
+          }
+        }
+      });
+    }
+
+    it('a row without a readable owner stays in the sets it is in, for a listing and for a revocation, which ends the other sessions', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
-      await store.save(session({ SessionId: 'bad-data', Subject: user('u-bad') }));
-      const raw = await stored('session:bad-data');
-      raw.Data = '{not json';
-      await rawClient().set('session:bad-data', JSON.stringify(raw));
+      await store.save(session({ SessionId: 'good', Subject: user('u-bad') }));
+      await damaged(store, 'bad', 'Data', '{not json');
+      await damaged(store, 'no-owner', 'Subject', 0);
+      await damaged(store, 'no-json', 'Data', '');
+      await rawClient().set('session:no-json', 'x');
 
-      const listed = await store.listBySubject(user('u-bad'));
-      expect(ids(listed)).to.deep.equal(['bad-data']);
-      expect(listed[0].Data.size).to.equal(0);
+      expect(ids(await store.listBySubject(user('u-bad')))).to.deep.equal(['good']);
+      expect(await members('session:subject:user:u-bad')).to.deep.equal(['bad', 'good', 'no-json', 'no-owner']);
+
       expect(await store.deleteBySubject(user('u-bad'))).to.equal(1);
+      expect(await rawClient().exists('session:good', 'session:bad')).to.equal(0);
+      expect(await members('session:subject:user:u-bad'), 'a process that can read them finds them here').to.deep.equal(['no-json', 'no-owner']);
     });
 
-    it('touch leaves a row alone whose Data does not decode, with one warning', async () => {
+    it('a row that becomes readable again is a live session, and a revocation by its Impersonator still finds it', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
-      await store.save(session({ SessionId: 'bad-touch' }));
-      const view = (await store.restore('bad-touch'))!;
-      view.Data.set('theme', 'dark');
-      const damaged = JSON.stringify({ ...(await stored('session:bad-touch')), Data: '{not json' });
-      await rawClient().set('session:bad-touch', damaged);
+      await store.save(session({ SessionId: 'back', Subject: user('u-bad'), Impersonator: user('admin') }));
+      const text = (await rawClient().get('session:back'))!;
+      await rawClient().set('session:back', JSON.stringify({ ...JSON.parse(text), Impersonator: 42 }));
 
-      for (const only of [undefined, 'theme']) {
-        const [renewed, lines] = await recorded(() => store.touch(view, only));
-        expect(renewed).to.be.false;
-        expect(await rawClient().get('session:bad-touch')).to.equal(damaged);
-        expect(lines).to.have.length(1);
-        expect(lines[0]).to.match(/^WARN /).and.to.contain('is not renewed').and.to.not.contain('bad-touch');
+      expect(await store.restore('back')).to.equal(null);
+      expect(await store.listBySubject(user('admin'), { includeImpersonations: true })).to.deep.equal([]);
+      expect(await store.deleteBySubject(user('admin'), { includeImpersonations: true })).to.equal(0);
+
+      await rawClient().set('session:back', text);
+      expect(await store.restore('back')).to.not.equal(null);
+      expect(await store.deleteBySubject(user('admin'), { includeImpersonations: true })).to.equal(1);
+    });
+
+    it('SR-07 touch refuses a row whose State is absent or another word, without a write', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const calls = raceTouch(store);
+      for (const state of [undefined, null, '', 'Active', 'closed']) {
+        const text = await damaged(store, 'bad', 'State', state);
+        for (const view of ['active', 'pending'] as const) {
+          expect(await store.touch(session({ SessionId: 'bad', Subject: user('u-bad'), State: view })), `${String(state)} as ${view}`).to.equal(false);
+        }
+        expect(await rawClient().get('session:bad')).to.equal(text);
       }
+      expect(calls()).to.equal(0);
     });
   });
 
@@ -1043,73 +1080,44 @@ describe('redis session provider', function () {
     }
 
     const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
-    // The Map reviver's TypeError quotes this whole value.
-    const QUOTING_DATA = `{"dataType":"Map","value":["${STORED_DATA}"]}`;
+    const DATA = JSON.stringify(STORED_DATA);
     const secretsOf = (raw: string, key: string) => [raw, key, STORED_DATA];
+    const NO_ROW = 'not a JSON object';
 
-    for (const [label, value] of [
-      ['a JSON number', '42'],
-      ['JSON null', 'null'],
-    ] as [string, string][]) {
-      it(`restore of a stored value that is ${label} still throws, and the error names neither the session id nor its storage key`, async () => {
+    for (const [label, rewrite, named] of [
+      ['a JSON number', () => '42', NO_ROW],
+      ['JSON null', () => 'null', NO_ROW],
+      ['not JSON', () => `x${STORED_DATA}`, NO_ROW],
+      ['JSON whose Data is not JSON', (value) => ({ ...value, Data: STORED_DATA }), 'Data'],
+      // JSON.parse and the Map constructor quote these in their errors.
+      ['JSON whose Data has a damaged tag', (value) => ({ ...value, Data: `{"dataType":"Map","value":[${DATA}]}` }), 'Data'],
+      ['JSON whose Data has another shape', (value) => ({ ...value, Data: `[${DATA}]` }), 'Data'],
+      ['JSON whose Creation is no date', (value) => ({ ...value, Creation: STORED_DATA }), 'Creation'],
+      ['JSON whose Tenant is no text', (value) => ({ ...value, Tenant: [STORED_DATA] }), 'Tenant'],
+    ] as [string, (value: Record<string, unknown>) => unknown, string][]) {
+      it(`a stored value that is ${label} gives no session and one warning that quotes nothing of it`, async () => {
         const store = await makeProvider(SLIDING);
         await store.truncate();
         const raw = randomBytes(24).toString('hex');
-        const key = await storedAs(store, raw, () => value);
 
-        const [error, lines] = await recorded(() => store.restore(key).then(() => undefined, (err: unknown) => err));
-        expect(error).to.be.instanceOf(Error);
-        expect((error as Error).message).to.contain('not a JSON object');
-        expect(leaks(printed(error), secretsOf(raw, key)), 'runs of the session id or its storage key').to.deep.equal([]);
-        expect(lines).to.deep.equal([]);
+        const reads: ((key: string) => Promise<unknown>)[] = [
+          (key) => store.restore(key),
+          (key) => store.touch(session({ SessionId: key, Subject: user('u-42') }), 'theme').then((renewed) => renewed || null),
+          () => store.listBySubject(user('u-42')).then((list) => list[0] ?? null),
+        ];
+        for (const read of reads) {
+          const key = await storedAs(store, raw, rewrite);
+          const [found, lines] = await recorded(() => read(key));
+
+          expect(found).to.equal(null);
+          expect(lines).to.have.length(1);
+          expect(lines[0]).to.match(/^WARN /).and.to.contain(named);
+          if (named !== NO_ROW) {
+            expect(lines[0]).to.contain('user:u-42');
+          }
+          expect(leaks(lines[0], secretsOf(raw, key)), 'runs of the session id, its storage key or the stored value').to.deep.equal([]);
+        }
       });
     }
-
-    for (const [label, rewrite, type, text] of [
-      ['not JSON', () => `x${STORED_DATA}`, 'SyntaxError', 'A stored session value is not JSON'],
-      ['JSON whose Data the decoder quotes', (value: Record<string, unknown>) => ({ ...value, Data: QUOTING_DATA }), 'InvalidArgument', 'Cannot decode session data: it is not a stored session'],
-    ] as [string, (value: Record<string, unknown>) => unknown, string, string][]) {
-      it(`restore of a stored value that is ${label} still throws ${type} and quotes none of the stored value`, async () => {
-        const store = await makeProvider(SLIDING);
-        await store.truncate();
-        const raw = randomBytes(24).toString('hex');
-        const key = await storedAs(store, raw, rewrite);
-
-        const [error, lines] = await recorded(() => store.restore(key).then(() => undefined, (err: unknown) => err));
-        expect((error as Error).constructor.name).to.equal(type);
-        expect((error as Error).message).to.equal(text);
-        expect(leaks(printed(error), secretsOf(raw, key)), 'runs of the session id, its storage key or the stored Data').to.deep.equal([]);
-        expect(lines).to.deep.equal([]);
-      });
-    }
-
-    it('a listing skips a stored value that is not a JSON object with one warning that names neither the session id nor its storage key', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      const raw = randomBytes(24).toString('hex');
-      const key = await storedAs(store, raw, () => '42');
-
-      const [listed, lines] = await recorded(() => store.listBySubject(user('u-42')));
-      expect(listed).to.deep.equal([]);
-      expect(lines).to.have.length(1);
-      expect(lines[0]).to.match(/^WARN /);
-      expect(leaks(lines[0], secretsOf(raw, key)), 'runs of the session id or its storage key').to.deep.equal([]);
-      expect(lines[0]).to.contain('not a JSON object');
-    });
-
-    it('a listing reads a stored value whose Data does not decode with an empty Data and one warning that names the subject, never the session id or its storage key', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      const raw = randomBytes(24).toString('hex');
-      const key = await storedAs(store, raw, (value) => ({ ...value, Data: QUOTING_DATA }));
-
-      const [listed, lines] = await recorded(() => store.listBySubject(user('u-42')));
-      expect(ids(listed)).to.deep.equal([key]);
-      expect(listed[0].Data.size).to.equal(0);
-      expect(lines).to.have.length(1);
-      expect(lines[0]).to.match(/^WARN /);
-      expect(leaks(lines[0], secretsOf(raw, key)), 'runs of the session id or its storage key').to.deep.equal([]);
-      expect(lines[0]).to.contain('user:u-42').and.to.contain('Data');
-    });
   });
 });

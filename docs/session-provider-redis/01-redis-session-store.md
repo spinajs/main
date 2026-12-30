@@ -26,15 +26,15 @@
 ### Restore, `restore(sessionId)`
 
 1. `GET session:<sessionId>`. No key returns `null`.
-2. `toSession()` parses the JSON. A value that is not a JSON object **throws**.
-3. `Subject`, `Impersonator` and `State` come from their fields. A value without a readable `Subject` returns `null`. `Data` is decoded with `decodeSessionData()`; `Data` that does not decode **throws**.
-4. An expired session (`Expiration <= now`) is deleted with `delete()` and returns `null`. An `Expiration` that is present but [unreadable](#session-key) counts as passed, and the store logs a warning naming the subject (never the session id). So does an [unreadable](#session-key) `Impersonator`, `ExternalKey` or `Tenant`: a revocation that looks the session up by that field could not find it, so it must not stay live. The warning then names the subject and the field.
+2. `toSession()` parses the JSON. A value that is not a JSON object returns `null` with a warning.
+3. [`StoredSessionReader`](../authn-session/05-writing-a-session-store.md#damaged-rows) of `@spinajs/authn-session` builds the session from the fields, for this store as for the others. A value without a readable `Subject` returns `null`. Any other field that cannot be [read](#session-key) makes the session count as expired, with one warning that names the subject and the fields.
+4. An expired session (`Expiration <= now`) returns `null`. The row stays: Redis removes the key at its TTL.
 
 ### Touch, `touch(session, only?)`
 
 `touch` renews the STORED row: the caller's `session` supplies only `Data`, or with `only` the one entry of `Data` it names (and the `SessionId` and `State` the row is matched on). Its `Expiration` and `Creation` are never read, so a view with a later or earlier `Expiration`, or a moved `Creation`, cannot change when the session ends. To set an expiration on purpose, `save` the session; to end it, revoke it (`SessionIssuer.revoke`).
 
-1. `GET session:<SessionId>` reads the row. The touch stops and returns `false` when the key is gone, the row or its `Data` is unreadable (with a warning), its stored `Creation` is not a valid instant, its stored `State` differs from `session.State`, or it is expired.
+1. `GET session:<SessionId>` reads the row. The touch stops and returns `false` when the key is gone, the value is not a JSON object, its stored `State` differs from `session.State`, or it is expired. A row with a field that cannot be read counts as expired.
 2. `SessionProvider.applyRenewedExpiration()` computes the new expiration from the row read in step 1, with `Data` from `session`. With `only`, `Data` is the stored one plus that entry of `session`, so an entry another request stored meanwhile stays. The issuer always passes `only`. A `pending` row keeps its stored expiration.
 3. The store builds the next value from the stored JSON, replacing only `Expiration` and `Data`. A `pending` row replaces only `Data`: it keeps the stored `Expiration` whatever `session.Expiration` holds (absent, later or earlier), so a pending session is never extended and never loses its expiry. To end a pending session early, delete it (`SessionIssuer.revoke`).
 4. A Lua script (`EVAL`) compares the key with the value read in step 1 and, only when it is unchanged, writes the next value and its `PEXPIREAT` (or `PERSIST`). For a `pending` row the `PEXPIREAT` is the stored instant read in step 1, so the key keeps its expiry.
@@ -68,7 +68,7 @@ sequenceDiagram
 ### Revocation, `deleteBySubject(subject, opts)`
 
 1. `SMEMBERS session:subject:<principalKey>` reads the ids, plus `session:impersonator:<principalKey>` when `includeImpersonations` is `true`. The id `opts.except` and ids already handled are left out.
-2. `lookup()` reads the rows of up to 1,000 ids with one `MGET`. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone, unreadable or names nobody in that field are **stale**. A row that names another principal in that field is **foreign**: only a write outside the store leaves one, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves under a new id).
+2. `lookup()` reads the rows of up to 1,000 ids with one `MGET`. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone are **stale**. A row that names another principal in that field is **foreign**: only a write outside the store leaves one, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves under a new id). A member whose row is not a JSON object, has no readable `Subject` or names nobody in that field stays in the set, and its row stays too.
 3. One `MULTI` deletes every matched and every foreign row of these ids with its set memberships and removes the stale members. Steps 2 and 3 repeat for the next 1,000 ids.
 4. The count grows for every matched row that `DEL` removed and that was live when read. Expired and foreign rows are deleted but not counted.
 5. Steps 1 to 4 repeat until a pass finds no new id, so a session saved for the subject during the call (a rotation racing a ban) also ends.
@@ -80,7 +80,7 @@ Both work as `deleteBySubject` over one set, `session:external:<key>` or `sessio
 ### Listing, `listBySubject(subject, opts)`
 
 1. The sets and rows are read as in revocation, 1,000 ids at a time.
-2. Expired rows, foreign rows and stale members of these ids are deleted in one `MULTI`.
+2. Foreign rows and stale members of these ids are deleted in one `MULTI`. An expired row stays until its TTL ends.
 3. It returns the live rows. `SessionId` is the storage key (the sha256 of the raw id), not the cookie value.
 
 ### Truncate, `truncate()`
@@ -148,13 +148,13 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `Subject` | `string` | Owner as a principal key; while impersonating, the target. A value without a readable `Subject` reads as absent |
-| `Impersonator` | `string`, optional | The impersonating principal key. Only an absent field means not impersonated. Any other value that is not a principal key with a non-empty type and id (an empty string, `null`, a number, `'admin'`, `'user:'`) makes the session count as expired |
-| `State` | `'active' \| 'pending'` | Any other stored value reads as `'pending'` |
-| `Creation` | ISO 8601 string | Issue time. A value that is not an ISO 8601 instant reads as the epoch, so the session is past any `maxLifetime` cap |
+| `Impersonator` | `string`, optional | The impersonating principal key. An absent field or `null` means not impersonated. Any other value that is not a principal key with a non-empty type and id (an empty string, a number, `'admin'`, `'user:'`) makes the session count as expired |
+| `State` | `'active' \| 'pending'` | Any other value, or none, makes the session count as expired |
+| `Creation` | ISO 8601 string | Issue time. A missing value, or one that is not an ISO 8601 instant, makes the session count as expired |
 | `Expiration` | ISO 8601 string, optional | Only an absent field means never expires. Any other value that is not an ISO 8601 instant (an empty string, `null`, a number, `false`) counts as already passed |
-| `Data` | `string` | `encodeSessionData(session.Data)`: JSON that keeps `Map`, `Set` and luxon `DateTime` values |
-| `ExternalKey` | `string`, optional | The IdP session the login came from, `sha256(provider + '\0' + sid)`. Only an absent field means none. A value that is not a string (`null`, a number, an object) makes the session count as expired |
-| `Tenant` | `string`, optional | The tenant id the session is bound to. Only an absent field means none. A value that is not a string makes the session count as expired |
+| `Data` | `string` | `encodeSessionData(session.Data)`: JSON that keeps `Map`, `Set` and luxon `DateTime` values. A value it never writes makes the session count as expired |
+| `ExternalKey` | `string`, optional | The IdP session the login came from, `sha256(provider + '\0' + sid)`. An absent field or `null` means none. Any other value that is not a string (a number, an object) makes the session count as expired |
+| `Tenant` | `string`, optional | The tenant id the session is bound to. An absent field or `null` means none. Any other value that is not a string makes the session count as expired |
 
 ## Services and extension points
 
@@ -163,7 +163,8 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 | Session store | `SessionProvider`, singleton, chosen by class name from `authn.session.service`; also registered as `RedisSessionStore` | `MemorySessionStore` (`@spinajs/authn-session`) | `RedisSessionStore` (this package), `DbSessionStore`, `DynamoDbSessionProvider` | Set `authn.session.service`; subclass `RedisSessionStore` with `@Injectable(SessionProvider)`. See [Extending the Redis store](03-extending-the-redis-store.md#session-store-subclass-redissessionstore) |
 | Redis connection | `RedisSessionConnection`, singleton | `new Redis(authn.session.redis)` | none shipped | Subclass it and register the subclass. See [Extending the Redis store](03-extending-the-redis-store.md#redis-connection-redissessionconnection) |
 | Expiration strategy | `SessionExpirationProvider`, resolved by name from `authn.session.expiration.service` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | Register a class with `@Injectable(SessionExpirationProvider)` and name it in config. See [Extending the Redis store](03-extending-the-redis-store.md#expiration-strategy-sessionexpirationprovider) |
-| Logger | `@Logger('redis-session-store')` | `Log` from `@spinajs/log` | | Route the `redis-session-store` category with `logger.rules` |
+| Row reader | `StoredSessionReader`, singleton | `StoredSessionReader` (`@spinajs/authn-session`) | none shipped | Register a subclass; it then serves every store |
+| Logger | `@Logger('redis-session-store')`; damaged rows: `session-store` | `Log` from `@spinajs/log` | | Route the two categories with `logger.rules` |
 
 ## Important behaviour
 
@@ -174,9 +175,10 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 - **`touch` never extends a pending row,** nor a row that turned `pending` after the caller read it: the stored `State` must equal `session.State`. A pending touch writes `Data` only and keeps the stored expiration and the key's TTL, even when the view carries no `Expiration`, a later one or an earlier one.
 - **`save` is an upsert without a compare.** It overwrites whatever the key holds. Only `touch` is guarded.
 - **Revocation catches races.** `deleteBySubject` repeats until a pass finds nothing new, so a rotation that saves a new id during a ban is ended too.
-- **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time a listing or a revocation reads that set. A `save` also removes ids whose row is gone, out of 10 random members of each set it writes to. So a set in use holds little more than its live sessions, and one that grew large under an older version shrinks with every login. Nothing scans the sets in the background: a set that gets no new session keeps its dead ids until it is read.
-- **One bad row does not break revocation.** In lookups, `save` and `delete`, an unparseable value is skipped with a warning, and undecodable `Data` reads as an empty map with the row's own `Subject` kept and a warning that names the subject. `touch` does not write over either of them: it returns `false` with a warning. No warning names the session id: it is the storage key of a bearer credential.
-- **`restore` is strict.** A value that is not JSON, or `Data` that does not decode, throws out of `restore`, and so out of the issuer's restore. The error keeps its class (`SyntaxError`, `TypeError`, or the decoder's `InvalidArgument`) but carries a fixed message: the parser's own would quote the stored value.
+- **Index sets heal themselves.** A member whose row is gone or owned by another subject is removed the next time a listing or a revocation reads that set. A `save` also removes ids whose row is gone, out of 10 random members of each set it writes to. So a set in use holds little more than its live sessions, and one that grew large under an older version shrinks with every login. Nothing scans the sets in the background: a set that gets no new session keeps its dead ids until it is read.
+- **A damaged row signs nobody in, and it stays.** `restore` returns `null`, so the user signs in again; a listing leaves the session out and `touch` returns `false`. None of them deletes the row or takes its id out of an index set, so the session is back once a process can read it. A revocation by its `Subject` deletes it without counting it. Each read logs one warning. No warning names the session id, the storage key of a bearer credential, or quotes a stored value.
+- **A process that cannot read a row treats the user as signed out.** During a rolling update this can happen in a process of the old version, for a session that a newer one stored. The processes that can read the row still accept the session.
+- **What a revocation does not find.** `deleteByExternalKey`, `deleteByTenant` and the search by impersonator do not delete a row whose own `ExternalKey`, `Tenant` or `Impersonator` cannot be read. No revocation deletes a value that is not a JSON object or has no readable `Subject`. This process signs nobody in with such a row, and its key goes at its TTL, if it has one.
 - **A Redis outage fails requests, not the boot.** The boot sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).
 - **Connection errors are logged, once per outage.** The line goes to the `redis-session-store` logger. Errors that leave the store and the logged one keep ioredis's class and message, without the command arguments ioredis attaches (`err.command`): session keys, stored values, the Redis password after a refused `AUTH`. The same holds for the queued errors in an `EXECABORT` error's `previousErrors`, and for the arguments Redis quotes in its reply to a command it does not know.
 - **No Cluster.** `MULTI` spans keys in different hash slots, and `SCAN` reads one node.

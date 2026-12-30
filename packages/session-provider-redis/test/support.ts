@@ -46,14 +46,15 @@ class RecordingTarget extends LogTarget<ICommonTargetOptions> {
   }
 }
 
-/** The result of `op`, and the lines the store logged while it ran, each with its level in front. */
+/** The result of `op`, and the lines the store and its row reader logged while it ran, each with its level in front. */
 export async function recorded<T>(op: () => Promise<T>): Promise<[T, string[]]> {
-  const log = DI.resolve(Log, ['redis-session-store']);
-  const recorder = log.addTarget({ name: 'Recorder', type: 'RecordingTarget' }) as RecordingTarget;
+  const logs = ['redis-session-store', 'session-store'].map((name) => DI.resolve(Log, [name]));
+  const recorders = logs.map((log) => log.addTarget({ name: 'Recorder', type: 'RecordingTarget' }) as RecordingTarget);
   try {
-    return [await op(), recorder.Lines];
+    const result = await op();
+    return [result, recorders.flatMap((recorder) => recorder.Lines)];
   } finally {
-    await log.removeTarget('Recorder');
+    await Promise.all(logs.map((log) => log.removeTarget('Recorder')));
   }
 }
 
