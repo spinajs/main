@@ -1,0 +1,62 @@
+name: session-provider-redis
+
+# Live Redis suite of @spinajs/session-provider-redis (test/redis-server.test.ts), path-filtered like cache-redis.yml.
+# The suite skips itself without SESSION_REDIS_URL; --forbid-pending turns such a run into a failure.
+
+on:
+  push:
+    branches: [master, v4]
+    paths:
+      - 'packages/authn-session/**'
+      - 'packages/session-provider-redis/**'
+      - '.github/workflows/session-provider-redis.yml'
+  pull_request:
+    paths:
+      - 'packages/authn-session/**'
+      - 'packages/session-provider-redis/**'
+      - '.github/workflows/session-provider-redis.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: session-provider-redis-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  redis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=2s
+          --health-timeout=3s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      - name: build session-provider-redis + deps
+        run: node node_modules/typescript-7/lib/tsc.js -b packages/session-provider-redis/tsconfig.build.json
+
+      # --no-config: the spec glob of .mocharc.json would add the ioredis-mock suites.
+      - name: session-provider-redis server suite
+        working-directory: packages/session-provider-redis
+        env:
+          SESSION_REDIS_URL: redis://127.0.0.1:16379/14
+        run: npx mocha --no-config --extension ts --node-option loader=ts-node/esm --exit --forbid-pending test/redis-server.test.ts
