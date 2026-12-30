@@ -66,6 +66,14 @@ describe('db session provider with a read replica that is behind', function () {
     expect((await store.listBySubject(alice)).map((s) => s.SessionId)).to.deep.equal(['new']);
   });
 
+  it('a second save clears the columns the session no longer has', async () => {
+    await save('again', { Impersonator: { type: 'user', id: 'admin' }, ExternalKey: 'idp-1', Tenant: 'acme' });
+    await save('again');
+
+    const [row] = (await primary.select().from('user_sessions')) as Record<string, unknown>[];
+    expect([row.ImpersonatorId, row.ExternalKey, row.Tenant]).to.deep.equal([null, null, null]);
+  });
+
   const REVOCATIONS: [method: string, revoke: () => Promise<number>][] = [
     ['deleteBySubject', () => store.deleteBySubject(alice)],
     ['deleteByExternalKey', () => store.deleteByExternalKey('idp-1')],

@@ -1,9 +1,3 @@
-import { principalKey } from '@spinajs/authn/contracts';
-import type { IdentityRef } from '@spinajs/authn/contracts';
-
-/** Column form of a ref: `principalKey`, e.g. `user:<uuid>`. */
-export const refKey = (ref: IdentityRef): string => principalKey(ref);
-
 /**
  * Presents whatever the driver hands back for `user_sessions.Data` in one of the
  * two shapes `decodeSessionData` understands - a JSON string, or an

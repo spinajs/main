@@ -1,5 +1,6 @@
 import { SessionProvider, UserSession, belongsTo, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
+import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -11,7 +12,7 @@ import type { WhereFunction } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { DateTime } from 'luxon';
-import { refKey, sessionDataFromColumn } from './session-row.js';
+import { sessionDataFromColumn } from './session-row.js';
 
 export * from './models/DbSession.js';
 export * from './schemas/session-db.configuration.js';
@@ -154,21 +155,20 @@ export class DbSessionStore extends SessionProvider {
       this.applyInitialExpiration(session);
     }
 
-    const s = await DbSession.getOrNew({
+    // Values go through the constructor: the upsert skips a null assigned later, as a default nobody set, and an old value would stay.
+    const row = new DbSession({
       SessionId: session.SessionId,
-    });
+      CreatedAt: session.Creation,
+      Expiration: this.persistable(session.Expiration),
+      Subject: principalKey(session.Subject),
+      ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null,
+      State: session.State,
+      Data: encodeSessionData(session.Data),
+      ExternalKey: session.ExternalKey ?? null,
+      Tenant: session.Tenant ?? null,
+    } satisfies Partial<DbSession>);
 
-    s.SessionId = session.SessionId;
-    s.CreatedAt = session.Creation;
-    s.Expiration = this.persistable(session.Expiration);
-    s.Subject = refKey(session.Subject);
-    s.ImpersonatorId = session.Impersonator ? refKey(session.Impersonator) : null;
-    s.State = session.State;
-    s.Data = encodeSessionData(session.Data);
-    s.ExternalKey = session.ExternalKey ?? null;
-    s.Tenant = session.Tenant ?? null;
-
-    await s.insert(InsertBehaviour.InsertOrUpdate);
+    await row.insert(InsertBehaviour.InsertOrUpdate);
   }
 
   /**
@@ -200,7 +200,7 @@ export class DbSessionStore extends SessionProvider {
       })
       .where(function () {
         if (session.Impersonator) {
-          this.where('ImpersonatorId', refKey(session.Impersonator));
+          this.where('ImpersonatorId', principalKey(session.Impersonator));
         } else {
           this.whereNull('ImpersonatorId');
         }
@@ -233,7 +233,7 @@ export class DbSessionStore extends SessionProvider {
       await DbSession.destroy(dead);
     }
 
-    const key = refKey(subject);
+    const key = principalKey(subject);
     const query = DbSession.destroy().where(function () {
       this.where('Subject', key);
       if (opts?.includeImpersonations === true) {
@@ -293,7 +293,7 @@ export class DbSessionStore extends SessionProvider {
 
   /** Rows of the subject, expired ones included. */
   protected async matching(subject: IdentityRef, includeImpersonations?: boolean): Promise<ISession[]> {
-    const key = refKey(subject);
+    const key = principalKey(subject);
     const rows = await this.rows().where(function () {
       this.where('Subject', key);
       if (includeImpersonations === true) {
