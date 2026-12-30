@@ -10,7 +10,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the query extension and the result cache before the Orm resolves
-import { CacheTagLog, DbTagBus } from '../../src/index.js';
+import { CacheTagLog, DbMessageTransport, DbTagBus } from '../../src/index.js';
 import './migrations.js';
 import { Customer, Invoice } from './models.js';
 
@@ -112,15 +112,18 @@ export function driverNamed(name: string): OrmDriver {
   return driver;
 }
 
-/** The bus of another process on the same databases: its own origin, cursors and knowledge of the log. */
-export function otherProcess(): DbTagBus;
-export function otherProcess<T extends DbTagBus>(type: Constructor<T>): T;
-export function otherProcess(type: Constructor<DbTagBus> = DbTagBus): DbTagBus {
+function processWith(type: Constructor<object>): IContainer {
   const container = DI.child();
   container.register(CacheTagLog).asSelf();
   container.register(type).asSelf();
-  return container.resolve(type);
+  return container;
 }
+
+/** The bus of another process on the same databases: its own origin, cursors and knowledge of the log. */
+export const otherProcess = (): DbTagBus => processWith(DbTagBus).resolve(DbTagBus);
+
+/** The transport of another process on the same databases, with cursors of its own. */
+export const otherTransport = (): Promise<DbMessageTransport> => processWith(DbMessageTransport).resolve(DbMessageTransport);
 
 /** A second connection to the database of `main`, as tenancy-orm adds one per tenant: it opens on its first statement. */
 export function addRuntimeConnection(name: string): OrmDriver {
