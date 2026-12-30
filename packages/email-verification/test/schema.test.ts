@@ -78,6 +78,10 @@ describe('emailVerification schema', () => {
     await expect(config({ http: { providers: [provider, { ...provider }] } })).to.be.rejectedWith(/emailVerification\.http\.providers/);
   });
 
+  it('refuses a redis url that is not redis:// or rediss://', async () => {
+    await expect(config({ redis: { url: 'aws-secret://prod/redis' } })).to.be.rejectedWith(/emailVerification\.redis\.url must match pattern/);
+  });
+
   it('defaults the redis key prefix and keeps the other ioredis options', async () => {
     const cfg = await config({ redis: { host: 'cache', port: 6380 } });
     expect(cfg.get('emailVerification.redis')).to.deep.eq({ host: 'cache', port: 6380, keyPrefix: 'ev:' });

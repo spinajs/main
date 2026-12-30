@@ -83,7 +83,7 @@ redis-cli pttl shop:ev:verdict:dns:example.com
 
 ## How it works
 
-- `resolve()` creates one ioredis client from `{ keyPrefix: 'ev:', ...emailVerification.redis }`. `dispose()` sends `QUIT` and disconnects after 1 second if that does not finish.
+- `RedisEmailVerificationConnection` opens one ioredis client with the options in `emailVerification.redis`. When the app stops it sends `QUIT`, and disconnects after 1 second if that does not finish.
 - A cacheable verifier's answer is cached for `verifier.ttlFor(verdict)` seconds: `dns.ttl.positive` / `dns.ttl.negative`, `rdap.ttl.*`, or a provider's `ttlSeconds`. `setVerdict()` writes it with `PX`, so Redis deletes it; no cleanup job runs. Each process also keeps it in its LRU for at most `lru.ttlSeconds`.
 - Each list source is a set, `list:<kind>:<source>`. Every list write runs in a `MULTI` transaction that also increments `internal:listVersion`. `ListVerifier` in every process compares that version every `lists.refreshSeconds` (30 by default) and reloads when it changed.
 - `replaceSource()` loads the new domains into a temporary set in batches of 1000, then renames it over the live set in one transaction, so a reader sees the old list or the new one.
@@ -105,28 +105,26 @@ The full key table and the error redaction rules are in [Redis store](../01-redi
   },
   ```
 
-- **TLS or another logical database.** Any ioredis option works, for example `tls: {}` or `db: 2`.
-- **Options built in code.** Subclass the store and override `clientOptions()`, here to add a `retryStrategy` function and name the connection in `CLIENT LIST`. Select it with `store: 'ShopRedisEmailVerificationStore'`, and import its module from the config module as well, so the CLI registers it too.
+- **TLS or another logical database.** Any ioredis option works, for example `tls: {}` or `db: 2`. `url: process.env.REDIS_URL` takes the connection as one `redis://` or `rediss://` URL.
+- **Options built in code.** Subclass `RedisEmailVerificationConnection` and override `clientOptions()`, here to add a `retryStrategy` function. Import the module from the config module as well, so the CLI registers it too. `store` stays `'RedisEmailVerificationStore'`.
 
 ```ts sample
-import { Injectable } from '@spinajs/di';
-import { EmailVerificationStore } from '@spinajs/email-verification';
-import { RedisEmailVerificationStore } from '@spinajs/email-verification-redis';
-import type { RedisOptions } from 'ioredis';
+import { DI, Injectable, Singleton } from '@spinajs/di';
+import { RedisEmailVerificationConnection } from '@spinajs/email-verification-redis';
+import type { RedisConnectionOptions } from '@spinajs/redis';
 
-@Injectable(EmailVerificationStore)
-export class ShopRedisEmailVerificationStore extends RedisEmailVerificationStore {
-  protected clientOptions(): RedisOptions {
-    return {
-      ...super.clientOptions(),
-      connectionName: 'shop-email-verification',
-      retryStrategy: (times) => Math.min(times * 200, 5000),
-    };
+@Singleton()
+@Injectable()
+export class ShopEmailVerificationConnection extends RedisEmailVerificationConnection {
+  protected clientOptions(): RedisConnectionOptions {
+    return { ...super.clientOptions(), retryStrategy: (times) => Math.min(times * 200, 5000) };
   }
 }
+
+DI.register(ShopEmailVerificationConnection).as(RedisEmailVerificationConnection);
 ```
 
-- **A client you build yourself.** Override `createClient()` instead; the [next recipe](02-test-without-a-redis-server.md) uses it for a mock.
+- **A client you build yourself.** Override `createClient(url, options)` of the connection instead; the [next recipe](02-test-without-a-redis-server.md) uses it for a mock.
 
 ## Pitfalls
 

@@ -100,6 +100,7 @@ The transform does not mark these. The compiler finds them.
 | --- | --- |
 | `getSignedUrl(path, until)` of a file provider | `signedUrl(path, { until })` |
 | `ValidationFailed.getExpectedSchema()` | `schema` |
+| `createClient()`, `clientOptions()`, `Client`, `run()`, `exec()` of `RedisEmailVerificationStore` | A [subclass of `RedisEmailVerificationConnection`](../email-verification-redis/recipes/01-share-verdicts-and-lists-across-instances.md#variations) for the first two; `Connection.run()`, `Connection.transaction()`. The compiler may miss an old `createClient()` or `clientOptions()`: nothing calls it any more |
 | Assigning `StrictValidator` in a subclass of `DataValidator` | Override `createAjv(options)` |
 | `InternalType` of a route, `RouteType.FILE`, the second argument of `@Uuid()` | `Type`, `RouteType.GET`, nothing |
 | `comment()`, `charset()` of a table in a migration | Delete the call; it had no effect |
