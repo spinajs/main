@@ -27,4 +27,9 @@ describe('teams configuration schema', () => {
     expect(paths).to.include('teams.deletion.graceDays');
     expect(paths).to.include('teams.membership.subTeamsInParent');
   });
+
+  it('refuses a secret that is still a reference', async () => {
+    const paths = await violationPaths(bootConfiguration({ teams: { invitations: { secret: 'aws-secrets://prod/teams/invitation-secret' } } }, [TEAMS_CONFIGURATION_SCHEMA]));
+    expect(paths).to.deep.equal(['teams.invitations.secret']);
+  });
 });

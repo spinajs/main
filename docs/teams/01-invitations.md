@@ -55,7 +55,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `teams.invitations.secret` | `string` | none | at least 32 characters | HMAC key for token hashes. Read on every use; unset or short throws `AuthzConfigError`. |
+| `teams.invitations.secret` | `string` | none | at least 32 characters, not beginning like `name://` | HMAC key for token hashes. Read on every use; unset or short throws `AuthzConfigError`. A reference whose [protocol](../configuration/05-config-var-protocols.md) is not registered, or that the store did not answer, fails the boot (`InvalidConfiguration`). |
 | `teams.invitations.defaultTtlHours` | `integer` | `168` | `>= 1` | Lifetime when `expiresInHours` is not given. |
 | `teams.invitations.url` | `string` | none | a URL | The page that accepts; the mail link is this URL with `?token=` added. Without it the mail carries the bare token. |
 | `teams.invitations.template` | `string` | none | an email template name | Template for the mail; without it a plain text mail is sent. |

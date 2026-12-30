@@ -18,7 +18,7 @@ export const TEAMS_CONFIGURATION_SCHEMA = {
     deletion: closed({ graceDays: { type: 'integer', minimum: 0, default: TEAMS_DEFAULTS.graceDays } }),
     invitations: closed({
       // No default: a guessable key would let invitation tokens be forged.
-      secret: { type: 'string', minLength: INVITATION_SECRET_MIN_LENGTH },
+      secret: { type: 'string', minLength: INVITATION_SECRET_MIN_LENGTH, not: { pattern: '^[a-zA-Z0-9-]+://' } },
       template: text,
       subject: { ...text, default: TEAMS_DEFAULTS.subject },
       url: text,
