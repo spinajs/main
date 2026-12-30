@@ -19,6 +19,9 @@ function split(version: string): [string, string] {
 
 const alive = (entry: CacheEntry, now: number): boolean => now - entry.storedAt < entry.ttlMs + entry.swrMs;
 
+// By age and not "the lower tier wins": it may have refused the write of the newer entry.
+const winsOver = (near: CacheStoreRead, far: CacheStoreRead | undefined): boolean => far === undefined || (far.valid && near.entry.storedAt >= far.entry.storedAt);
+
 /** A MemoryCacheStore in front of a shared store. Versions are '<upper>|<lower>'; an unread lower part keeps the entry in the upper tier alone. */
 @NewInstance()
 @Injectable(CacheStore)
@@ -47,16 +50,22 @@ export class TieredCacheStore extends CacheStore {
 
   public async get(key: string, options: CacheStoreReadOptions = {}): Promise<CacheStoreRead | undefined> {
     if (options.consistency === 'strict') return this.lower.call('get', this.labels, (lower) => lower.get(key, options));
-    const near = this.upper.read(key);
-    // An upper entry past its life is not served: the lower tier may hold a newer one.
-    if (near?.valid === true && alive(near.entry, Date.now())) return near;
-    const held = near?.valid === true ? near.entry : undefined;
+    const held = this.held(key);
+    // From its ttl on, also inside the swr window, the lower tier is asked: another process may have refreshed the entry.
+    if (held !== undefined && Date.now() - held.entry.storedAt < held.entry.ttlMs) return held;
     const epoch = this.upper.epoch;
     const far = await this.lower.call('get', this.labels, (lower) => lower.get(key, options));
+    const kept = this.held(key);
+    if (kept !== undefined && alive(kept.entry, Date.now()) && winsOver(kept, far)) return kept;
     // A bump, a delete or a set() that arrived during the read may postdate the lower tier's answer; the copy would hide it.
     // The copy keeps storedAt and the lifetime of the entry, so it ends when the entry does.
-    if (far?.valid === true && this.upper.epoch === epoch && this.upper.read(key)?.entry === held) this.upper.write(key, { ...far.entry, versions: this.upper.versionsNow(far.entry.tags) });
+    if (far?.valid === true && this.upper.epoch === epoch && kept?.entry === held?.entry) this.upper.write(key, { ...far.entry, versions: this.upper.versionsNow(far.entry.tags) });
     return far;
+  }
+
+  private held(key: string): CacheStoreRead | undefined {
+    const near = this.upper.read(key);
+    return near?.valid === true ? near : undefined;
   }
 
   public async set(key: string, entry: CacheEntry): Promise<void> {
