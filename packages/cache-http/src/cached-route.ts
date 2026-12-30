@@ -1,22 +1,21 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Config } from '@spinajs/configuration';
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger, Perf } from '@spinajs/log-common';
 import type { Log } from '@spinajs/log-common';
 import { CACHE_METRICS, CacheService } from '@spinajs/cache';
 import type { Cache } from '@spinajs/cache';
-import { BaseController, DataTransformer, IdempotencyScopePart, Response, RouteMiddleware, routeChainName } from '@spinajs/http';
+import { BaseController, Response, RouteMiddleware, routeChainName } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome } from '@spinajs/http';
 import { withTimeout } from '@spinajs/util';
-import { ResponseCacheKeyPart, principalIn, responseCacheKey } from './key.js';
+import { ResponseCacheKeys } from './key.js';
 import { resolveResponseCacheOptions } from './options.js';
 import type { ResolvedResponseCacheOptions, ResponseCacheOptions, ResponseCacheStore } from './options.js';
 import { ResponseReads } from './reads.js';
 import type { ReadRefusal } from './reads.js';
 import { CachedResponse } from './response.js';
-import { cacheDirectives, repliesPerPrincipal } from './route-support.js';
+import { cacheDirectives } from './route-support.js';
 import { ResponseCacheRules } from './rules.js';
 import './schema.js';
 
@@ -25,33 +24,16 @@ export type HttpResponse = IRouteInvocation['res'];
 
 const FAILURE_LOG_INTERVAL_MS = 60_000;
 
-/** Why responseCacheKey gave a per-principal request no key; each reason asks for another fix. */
-function withoutPrincipal(storage: IActionLocalStoregeContext): string {
-  if (!('Principal' in storage) || storage.Principal == null) {
-    return "a request without req.storage.Principal runs uncached: @spinajs/authz-http resolves it, req.storage.AuthnPrincipal of @spinajs/authn-http alone is not read; declare scope: 'shared' with its sharedBecause when the reply is the same for everyone";
-  }
-  if (principalIn(storage) === undefined) {
-    return 'a request whose req.storage.Principal is not a principal the key can read (an id that is not a string, an authenticated that is not a boolean, a malformed ceiling or sign-in) runs uncached';
-  }
-  return "a request with an unauthenticated principal (the anonymous principal every caller without credentials gets) runs uncached; a page for visitors is cached with scope: 'shared'";
-}
-
 /**
- * What the two middlewares of `@ResponseCache` share: the checks of the route, the key of a request, the calls of the
- * cache, and what of a finished route may be kept. Inner stage, so the policy gate runs on every request.
+ * What the two middlewares of `@ResponseCache` share: the checks of the route, the calls of the cache, and what of a
+ * finished route may be kept. Inner stage, so the policy gate runs on every request.
  */
 export abstract class CachedRouteMiddleware extends RouteMiddleware {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Autoinject(AsyncLocalStorage)
   protected Storage!: AsyncLocalStorage<IActionLocalStoregeContext>;
 
-  @Autoinject(Array.chainOf(IdempotencyScopePart))
-  protected ScopeParts!: IdempotencyScopePart[];
-
-  @Autoinject(Array.chainOf(ResponseCacheKeyPart))
-  protected KeyParts!: ResponseCacheKeyPart[];
+  @Autoinject(ResponseCacheKeys)
+  protected ReplyKeys!: ResponseCacheKeys;
 
   @Autoinject(CacheService)
   protected Caches!: CacheService;
@@ -125,19 +107,10 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
   }
 
   /** undefined: the request runs uncached. A key part that throws is a cache failure (R8), never a failed request. */
-  protected keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): string | undefined {
+  protected async keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): Promise<string | undefined> {
     try {
-      // checked on the request, not on the route's arguments: any argument, and an action given req, may read the body
-      if (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0) {
-        return this.uncached('a request with a body runs uncached, because the body is not in the key');
-      }
-      // on every scope: a stored reply is replayed without its transformer, so it would keep the view of its first caller
-      // (tenant, shared) or of its caller's decision at store time (principal)
-      if (this.transformedPerPrincipal(req)) {
-        return this.uncached('a request whose x-data-transform shapes the reply per principal runs uncached, because a stored reply is replayed without the transformer');
-      }
-      const key = responseCacheKey({ namespace: this.namespace, scope: this.options.scope, vary: this.options.vary }, req, storage, this.ScopeParts, this.KeyParts);
-      return key ?? this.uncached(withoutPrincipal(storage));
+      const answer = await this.ReplyKeys.keyOf({ namespace: this.namespace, scope: this.options.scope, vary: this.options.vary }, req, storage);
+      return 'key' in answer ? answer.key : this.uncached(answer.uncached);
     } catch (error) {
       this.write((log) => log.warn({ error, route: this.namespace }, 'Response cache of ${route}: the key could not be computed, the request runs uncached'));
       return undefined;
@@ -171,8 +144,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
 
   /**
    * onAround runs outside the action's AsyncLocalStorage context, and a CacheScope provider (the tenant) reads that
-   * context. Bounded by cache.http.timeout: a store that does not answer (a Redis client queueing while it reconnects)
-   * must not hold the request.
+   * context. Bounded by cache.http.timeout: a lookup is several store calls, and each may take the store's own limit.
    */
   protected async inStore<T>(storage: IActionLocalStoregeContext, what: string, op: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -205,14 +177,6 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
       // what and outcome are this class's own texts, written into the template so the logger does not quote them
       this.write((log) => log.warn({ error, route: this.namespace, what }, `Response cache of \${route}: ${what} ${outcome}`));
     }
-  }
-
-  /** http resolves the transformer of `x-data-transform` at each reply, so it is looked up here the same way. */
-  private transformedPerPrincipal(req: HttpRequest): boolean {
-    const asked = req.headers['x-data-transform'];
-    if (typeof asked !== 'string') return false;
-    const transformer = this.Container.resolve(Array.ofType(DataTransformer)).find((t) => t.Type === asked);
-    return transformer !== undefined && repliesPerPrincipal(transformer.constructor);
   }
 
   /** One warning per reason and route. */

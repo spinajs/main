@@ -31,7 +31,7 @@ export class ResponseCacheMiddleware extends CachedRouteMiddleware {
 
   public async onAround(invocation: IRouteInvocation, proceed: () => Promise<IRouteOutcome>): Promise<void> {
     const { req, res, storage } = invocation;
-    const key = this.servesFromStore(invocation) ? this.keyOf(req, storage) : undefined;
+    const key = this.servesFromStore(invocation) ? await this.keyOf(req, storage) : undefined;
     if (key === undefined) {
       await proceedUnlessGone(proceed);
       return;

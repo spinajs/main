@@ -18,8 +18,10 @@ From `packages/cache-http`, one file or one test:
 - **What a reply can depend on is in the key, or the route is refused.** `KEYED_ARGUMENTS` in `rules.ts` lists the
   argument types a `'tenant'` or `'shared'` route may take; an unknown type is refused. Never turn it into a list of
   forbidden types.
-- **A request with a body gets no key.** `keyOf()` checks the request, not the arguments of the route: do not add a list of
-  body arguments.
+- **A request with a body gets no key.** `keyOf()` of `ResponseCacheKeys` checks the request, not the arguments of
+  the route: do not add a list of body arguments.
+- **The lists of key parts and transformers are taken with `Array.chainOf()`.** `Array.ofType()` in a child container
+  that registers one of its own drops those of the parent, such as the tenant.
 - **`key-vectors.test.ts` pins the digests.** A changed digest makes every stored reply a miss.
 - **Every cache call runs inside `Storage.run(storage, …)`**, through `inStore()`. `onAround` runs outside the request's
   `AsyncLocalStorage`; without it a `CacheScope` sees no tenant, and tenants can share entries.
@@ -42,7 +44,7 @@ From `packages/cache-http`, one file or one test:
 - **A new request input in the key**: the key lists in `docs/cache-http/README.md` and recipes 01 and 04.
 - **A new restriction of `Principal`**: `principalRestrictions()` and `principalAuthority()` in
   `packages/principal/src/principal.ts`, for this package and `@spinajs/idempotency` alike. A new sign-in fact:
-  `signIn()` in `key.ts`.
+  `signIn()` of `ResponseCacheKeys`.
 - **A renamed `ResponseCache` or its middleware**: `packages/compiler/src/extractors/policies.ts`.
 - **`static PerPrincipalReply`**: `packages/authz-http/src/fields.ts` and `docs/http/14-route-middlewares.md`.
 
