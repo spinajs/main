@@ -1,18 +1,18 @@
 import { createServer } from 'node:net';
 import type { AddressInfo, Server, Socket } from 'node:net';
 
-/** A RESP reply, or one written just before the server drops the connection. */
+/** A RESP reply (an empty one leaves the command waiting), or one written just before the server drops the connection. */
 export type Reply = string | { close: string };
 
-/** Answers one command; undefined falls back to the handshake defaults. */
+/** Answers one command, its name in lower case; undefined falls back to the handshake defaults. */
 export type Rule = (name: string, args: string[]) => Reply | undefined;
 
 export const ok = '+OK\r\n';
 export const nil = '$-1\r\n';
-export const int = (n: number) => `:${n}\r\n`;
-export const error = (text: string) => `-${text}\r\n`;
-export const bulk = (text: string) => `$${Buffer.byteLength(text)}\r\n${text}\r\n`;
-export const array = (items: string[]) => `*${items.length}\r\n${items.join('')}`;
+export const int = (n: number): string => `:${n}\r\n`;
+export const error = (text: string): string => `-${text}\r\n`;
+export const bulk = (text: string): string => `$${Buffer.byteLength(text)}\r\n${text}\r\n`;
+export const array = (items: string[]): string => `*${items.length}\r\n${items.join('')}`;
 
 function lineAt(buffer: Buffer, from: number): [string, number] | undefined {
   const end = buffer.indexOf('\r\n', from);
@@ -47,15 +47,18 @@ function commandsIn(buffer: Buffer): [string[][], Buffer] {
   return [commands, buffer.subarray(at)];
 }
 
-/** INFO answers ioredis's ready check; AUTH, CLIENT SETINFO, SELECT, QUIT and the rest get +OK. */
-const handshake = (name: string) => (name === 'info' ? bulk('# Server\r\nloading:0\r\n') : ok);
+/** INFO answers the ready check of ioredis; AUTH, CLIENT SETINFO, SELECT, QUIT and the rest get +OK. */
+const handshake = (name: string): string => (name === 'info' ? bulk('# Server\r\nloading:0\r\n') : ok);
 
 /**
- * A Redis stand-in on 127.0.0.1 that stores nothing: `rule` decides each reply,
- * so real ioredis builds its errors exactly as it would against a server.
+ * A Redis stand-in on 127.0.0.1 that stores nothing: `rule` decides each reply, so real ioredis connects, waits and
+ * builds its errors as it would against a server.
  */
 export class FakeRedis {
   public rule: Rule = () => undefined;
+
+  /** Every command received, its name in lower case first. */
+  public readonly seen: string[][] = [];
 
   private server: Server | undefined;
 
@@ -89,6 +92,7 @@ export class FakeRedis {
       let out = '';
       for (const [name, ...args] of commands) {
         const lower = name.toLowerCase();
+        this.seen.push([lower, ...args]);
         const reply = this.rule(lower, args) ?? handshake(lower);
         if (typeof reply !== 'string') {
           socket.end(out + reply.close, () => socket.destroy());

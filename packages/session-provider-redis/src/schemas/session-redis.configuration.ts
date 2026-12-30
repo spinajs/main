@@ -6,6 +6,7 @@ export const SESSION_REDIS_CONFIGURATION_SCHEMA = {
   description: 'RedisSessionStore configuration (authn.session.redis): the ioredis options, passed to new Redis() as they are. Unset keys take the ioredis defaults.',
   type: 'object',
   properties: {
+    url: { type: 'string', pattern: '^rediss?://', description: 'redis:// or rediss://; what it names wins over the options below.' },
     host: { type: 'string', minLength: 1 },
     port: { type: 'integer', minimum: 1, maximum: 65535 },
     path: { type: 'string', minLength: 1, description: 'Unix socket; replaces host and port.' },
@@ -14,6 +15,13 @@ export const SESSION_REDIS_CONFIGURATION_SCHEMA = {
     db: { type: 'integer', minimum: 0 },
     keyPrefix: { type: 'string' },
     tls: { type: 'object' },
+    sentinels: {
+      type: 'array',
+      minItems: 1,
+      items: { type: 'object', properties: { host: { type: 'string', minLength: 1 }, port: { type: 'integer', minimum: 1, maximum: 65535 } } },
+      description: 'Sentinel nodes; replace host and port.',
+    },
+    name: { type: 'string', minLength: 1, description: 'Master that the sentinels watch.' },
   },
 };
 
