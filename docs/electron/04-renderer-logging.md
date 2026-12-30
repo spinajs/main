@@ -11,14 +11,14 @@ The renderer entry replaces the `Log` registration with a factory that returns `
 3. The factory returns `ElectronRendererLogger.Loggers.get('checkout')` when present, otherwise `container.resolve('__logImplementation__', ['checkout'])`.
 4. `new ElectronRendererLogger('checkout')` sets `Name` and adds itself to `Log.Loggers`, so the next resolve of `checkout` returns the same instance.
 5. `logger.info('Cart saved', ...)` calls `window.ipc.__spinaJsIpcBridge.call('info', 'Log', ['checkout'], 'Cart saved', ...)` and does not await it.
-6. In main, `callService()` resolves `DI.resolve('Log', ['checkout'])`, the main logger named `checkout`, and calls `info('Cart saved', ...)` on it, without `runAs`.
+6. In main, `ElectronIpcBridge` resolves `Log` with `['checkout']`, the main logger named `checkout`, and calls `info('Cart saved', ...)` on it, without `runAs`.
 
 ```mermaid
 sequenceDiagram
   participant C as Renderer code
   participant F as Log factory (renderer)
   participant L as ElectronRendererLogger
-  participant M as Main callService
+  participant M as Main ElectronIpcBridge
   participant ML as Main Log 'checkout'
   C->>F: DI.resolve(Log, ['checkout'])
   F-->>C: ElectronRendererLogger

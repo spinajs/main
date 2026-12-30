@@ -4,7 +4,8 @@ import { DI, Singleton } from "@spinajs/di";
 import { Log } from "@spinajs/log-common";
 import { AuthzService, AuthzDomains, DefaultAuthzDomains, SYSTEM } from "@spinajs/authz";
 import type { Principal } from "@spinajs/authz";
-import { callService, callServiceSync } from "../src/ipc-calls.js";
+import { ElectronIpcBridge } from "../src/ipc-bridge.js";
+import { exposeIpcBridge } from "../src/ipc.js";
 // Brings the window.ipc global declaration into the type-checked program.
 import type {} from "../src/renderer.js";
 import { ElectronRendererLogger } from "../src/electronRendererLogger.js";
@@ -36,6 +37,54 @@ class Greeter {
   public fail() {
     throw new Error("nope");
   }
+
+  public failWithCause() {
+    throw new Error("nope", { cause: { retry: () => 1 } });
+  }
+
+  public later() {
+    return Promise.resolve("later");
+  }
+}
+
+class GreeterOnlyBridge extends ElectronIpcBridge {
+  public override callSync(method: string, service: string, ...args: unknown[]) {
+    if (service !== "Greeter") {
+      throw new Error(`${service} is not for this window`);
+    }
+    return super.callSync(method, service, ...args);
+  }
+}
+
+class BrokenBridge extends ElectronIpcBridge {
+  constructor() {
+    super();
+    throw new Error("broken");
+  }
+}
+
+const bridge = () => DI.resolve(ElectronIpcBridge);
+
+/** The channels on a fake ipcMain, with a `returnValue` that takes only what the structured clone takes, as in Electron. */
+function channels() {
+  type Handler = (event: unknown, ...args: unknown[]) => unknown;
+  const handlers = new Map<string, Handler>();
+  const add = (channel: string, handler: Handler) => handlers.set(channel, handler);
+  exposeIpcBridge({ handle: add, on: add } as unknown as Parameters<typeof exposeIpcBridge>[0]);
+
+  return {
+    call: (...args: unknown[]) => handlers.get("__spinajsIpcBridge:call")!({}, ...args),
+    callSync: (...args: unknown[]) => {
+      let answer: unknown;
+      const event = {
+        set returnValue(value: unknown) {
+          answer = structuredClone(value);
+        },
+      };
+      handlers.get("__spinajsIpcBridge:callSync")!(event, ...args);
+      return answer;
+    },
+  };
 }
 
 async function registerAuthz() {
@@ -54,10 +103,28 @@ function unregisterAuthz() {
   DI.unregister(FakeAuthz);
 }
 
+describe("electron IPC calls without a log package", () => {
+  before(() => DI.register(Greeter).as("Greeter"));
+
+  after(() => {
+    DI.uncache("Greeter");
+    DI.unregister(Greeter);
+  });
+
+  it("answers both channels", async () => {
+    const { call, callSync } = channels();
+    expect(await call("hello", "Greeter", [], "x")).to.eq("hello x");
+    expect(callSync("hello", "Greeter", "x")).to.eq("hello x");
+    expect(callSync("missing", "Greeter")).to.be.instanceOf(Error);
+  });
+});
+
 describe("electron IPC calls", () => {
   before(() => {
     DI.register(FakeLog).as(Log);
     DI.register(Greeter).as("Greeter");
+    // callSync finds only an instance that exists.
+    DI.resolve("Greeter");
   });
 
   after(() => {
@@ -75,75 +142,124 @@ describe("electron IPC calls", () => {
     before(registerAuthz);
     after(unregisterAuthz);
 
-    it("callService runs as SYSTEM with reason electron-ipc", async () => {
-      expect(await callService("hello", "Greeter", [], "x")).to.eq("hello x");
+    it("call runs as SYSTEM with reason electron-ipc", async () => {
+      expect(await bridge().call("hello", "Greeter", [], "x")).to.eq("hello x");
       expect(runs.length).to.eq(1);
       expect(runs[0].principal).to.equal(SYSTEM);
       expect(runs[0].reason).to.eq("electron-ipc");
     });
 
-    it("callService on Log does not call runAs (one audit entry per renderer log line otherwise)", async () => {
-      await callService("info", "Log", ["renderer"], "a line");
+    it("call on Log does not call runAs (one audit entry per renderer log line otherwise)", async () => {
+      await bridge().call("info", "Log", ["renderer"], "a line");
       expect(runs.length).to.eq(0);
     });
 
-    it("callServiceSync does not call runAs", () => {
-      const event = { returnValue: undefined as unknown };
-      callServiceSync(event, "hello", "Greeter", "y");
-      expect(event.returnValue).to.eq("hello y");
+    it("callSync does not call runAs", () => {
+      expect(bridge().callSync("hello", "Greeter", "y")).to.eq("hello y");
       expect(runs.length).to.eq(0);
     });
   });
 
   describe("without an AuthzService", () => {
-    it("callService still runs", async () => {
-      expect(await callService("hello", "Greeter", [], "z")).to.eq("hello z");
+    it("call still runs", async () => {
+      expect(await bridge().call("hello", "Greeter", [], "z")).to.eq("hello z");
       expect(runs.length).to.eq(0);
     });
   });
 
   describe("error paths", () => {
-    it("callService throws for an unknown service", async () => {
+    it("call throws for an unknown service", async () => {
       let err: Error | undefined;
       try {
-        await callService("hello", "NoSuchService", []);
+        await bridge().call("hello", "NoSuchService", []);
       } catch (e) {
         err = e as Error;
       }
       expect(err?.message).to.match(/no service named: NoSuchService/);
     });
 
-    it("callService throws for an unknown method", async () => {
+    it("call throws for an unknown method", async () => {
       let err: Error | undefined;
       try {
-        await callService("missing", "Greeter", []);
+        await bridge().call("missing", "Greeter", []);
       } catch (e) {
         err = e as Error;
       }
       expect(err?.message).to.match(/not found in service named: Greeter/);
     });
 
-    it("callService throws a wrapped error when the method throws", async () => {
+    it("call throws a wrapped error when the method throws", async () => {
       let err: Error | undefined;
       try {
-        await callService("fail", "Greeter", []);
+        await bridge().call("fail", "Greeter", []);
       } catch (e) {
         err = e as Error;
       }
       expect(err?.message).to.match(/cause: nope/);
     });
 
-    it("callServiceSync reports an unknown method through returnValue", () => {
-      const event = { returnValue: undefined as unknown };
-      callServiceSync(event, "missing", "Greeter");
-      expect(event.returnValue).to.be.instanceOf(Error);
+    it("callSync throws for an unknown method", () => {
+      expect(() => bridge().callSync("missing", "Greeter")).to.throw(/not found in service named: Greeter/);
     });
 
-    it("callServiceSync reports an unknown service through returnValue", () => {
-      const event = { returnValue: undefined as unknown };
-      callServiceSync(event, "hello", "NoSuchService");
-      expect(event.returnValue).to.be.instanceOf(Error);
-      expect((event.returnValue as Error).message).to.match(/no service named: NoSuchService/);
+    it("callSync throws for an unknown service", () => {
+      expect(() => bridge().callSync("hello", "NoSuchService")).to.throw(/no service named: NoSuchService/);
+    });
+
+    it("callSync names the service and the cause when the method throws", () => {
+      expect(() => bridge().callSync("fail", "Greeter")).to.throw(/on service: Greeter, cause: nope/);
+    });
+  });
+
+  describe("channels", () => {
+    it("answers call with the result of the method", async () => {
+      expect(await channels().call("hello", "Greeter", [], "x")).to.eq("hello x");
+    });
+
+    it("answers callSync with the result of the method", () => {
+      expect(channels().callSync("hello", "Greeter", "x")).to.eq("hello x");
+    });
+
+    it("answers callSync with the error of a failed call", () => {
+      expect(channels().callSync("fail", "Greeter")).to.be.instanceOf(Error).with.property("message").that.matches(/cause: nope/);
+    });
+
+    it("answers callSync with the text of an error only, also when its cause cannot be cloned", () => {
+      const answer = channels().callSync("failWithCause", "Greeter");
+      expect(answer).to.be.instanceOf(Error).with.property("message").that.matches(/cause: nope/);
+      expect(answer).not.to.have.property("cause");
+    });
+
+    it("answers callSync with an error when the result cannot be cloned", () => {
+      expect(channels().callSync("later", "Greeter")).to.be.instanceOf(Error).with.property("message").that.matches(/could not be cloned/);
+    });
+
+    describe("with a bridge of the application", () => {
+      afterEach(() => {
+        DI.uncache(ElectronIpcBridge);
+        DI.uncache(GreeterOnlyBridge);
+        DI.uncache(BrokenBridge);
+        DI.unregister(GreeterOnlyBridge);
+        DI.unregister(BrokenBridge);
+      });
+
+      it("uses the bridge registered after the channels", async () => {
+        const { call, callSync } = channels();
+        DI.uncache(ElectronIpcBridge);
+        DI.register(GreeterOnlyBridge).as(ElectronIpcBridge);
+
+        expect(callSync("hello", "Greeter", "x")).to.eq("hello x");
+        expect(callSync("info", "Log", "x")).to.be.instanceOf(Error).with.property("message", "Log is not for this window");
+        expect(await call("hello", "Greeter", [], "x")).to.eq("hello x");
+      });
+
+      it("answers callSync with an error when the bridge cannot be built", () => {
+        const { callSync } = channels();
+        DI.uncache(ElectronIpcBridge);
+        DI.register(BrokenBridge).as(ElectronIpcBridge);
+
+        expect(callSync("hello", "Greeter", "x")).to.be.instanceOf(Error);
+      });
     });
   });
 });

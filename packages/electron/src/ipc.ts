@@ -1,17 +1,21 @@
-import { DI } from "@spinajs/di";
-import { ipcMain, IpcMainEvent, IpcMainInvokeEvent } from "electron";
-import { Log } from "@spinajs/log-common";
-import { callService, callServiceSync } from "./ipc-calls.js";
+import { DI } from '@spinajs/di';
+import type { IpcMain } from 'electron';
+import { ElectronIpcBridge } from './ipc-bridge.js';
 
-const log = () => DI.resolve(Log, ["ipc"]);
+// Electron calls the handlers from outside DI, so the bridge is looked up here, on each call: an application registers
+// its own one after this package is imported.
+const bridge = () => DI.resolve(ElectronIpcBridge);
 
-export default function exposeIpcBridge() {
-  ipcMain.handle("__spinajsIpcBridge:call", (_event: IpcMainInvokeEvent, method: string, service: string, resolveArgs: any[], ...args) => callService(method, service, resolveArgs, ...args));
+export function exposeIpcBridge(ipcMain: Pick<IpcMain, 'handle' | 'on'>): void {
+  ipcMain.handle('__spinajsIpcBridge:call', (_event, method: string, service: string, resolveArgs: unknown[], ...args: unknown[]) => bridge().call(method, service, resolveArgs, ...args));
 
-  ipcMain.on("__spinajsIpcBridge:callSync", (event: IpcMainEvent, method: string, service: string, ...args) => callServiceSync(event, method, service, ...args));
-
-  // Runs at import time: before @spinajs/log registers a Log, resolving it would build the abstract one.
-  if (DI.check(Log)) {
-    log().info(`Electron main process exposed spinajs IPC bridge !`);
-  }
+  ipcMain.on('__spinajsIpcBridge:callSync', (event, method: string, service: string, ...args: unknown[]) => {
+    // The page is blocked until returnValue is set. The assignment throws for a value that cannot be cloned.
+    try {
+      event.returnValue = bridge().callSync(method, service, ...args);
+    } catch (err) {
+      // The text only: a cause may not clone, and then this assignment would throw too.
+      event.returnValue = new Error(err instanceof Error ? err.message : String(err));
+    }
+  });
 }

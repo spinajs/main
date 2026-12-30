@@ -2,7 +2,7 @@
 
 Runs SpinaJS services in the Electron main process and calls them from the renderer over IPC. The main process keeps the real services (configuration, logging, ORM, intl, templates, email); the renderer gets thin proxies with the same DI tokens.
 
-It does **not** create windows, register a preload script for you, give the renderer an ORM, or limit which services a renderer may call. Every method of every service in the main DI container is reachable from a renderer that has the bridge.
+It does **not** create windows, register a preload script for you, give the renderer an ORM, or limit which services a renderer may call unless you [restrict the bridge](01-main-process-bridge.md#ipc-bridge-custom-implementation). By default every method of every service in the main DI container is reachable from a renderer that has the bridge.
 
 ## Install
 
@@ -18,7 +18,7 @@ The package has three pieces, each for one Electron process.
 
 | Piece | Process | How you load it | What it does on load |
 | --- | --- | --- | --- |
-| `@spinajs/electron` (condition `node`) | main | `import '@spinajs/electron'` | Registers the two IPC handlers (`exposeIpcBridge()`) and the `ElectronPathVariables` config variable. |
+| `@spinajs/electron` (condition `node`) | main | `import '@spinajs/electron'` | Registers the two IPC channels, which `ElectronIpcBridge` answers, and the `ElectronPathVariables` config variable. |
 | `lib/preload.js` | preload | `webPreferences.preload` path | Exposes `window.ipc.__spinaJsIpcBridge` through `contextBridge`. |
 | `@spinajs/electron` (condition `browser`) | renderer | `import ... from '@spinajs/electron'` in a bundled renderer | Registers renderer proxies for `Configuration`, `Intl`, `Log`, `Templates` and `EmailService`. |
 
