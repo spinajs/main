@@ -7,7 +7,6 @@ import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { _check_arg, _is_string, chunk, sameInstant } from '@spinajs/util';
-import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 import { RedisSessionConnection } from './connection.js';
 

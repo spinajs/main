@@ -1,3 +1,4 @@
+import '@spinajs/authn-session/register-schema';
 import { Config } from '@spinajs/configuration';
 import { Injectable, Singleton } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
