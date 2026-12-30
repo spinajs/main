@@ -7,7 +7,7 @@ import { ConnectionState } from '@spinajs/orm';
 import { stampBumps } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
 import { CacheTagLog_2026_11_17_00_00_00, DbTagBus } from '../src/index.js';
-import { addRuntimeConnection, bootCacheApp, driverNamed, mainDriver, sqlite } from './support/app.js';
+import { addRuntimeConnection, bootCacheApp, driverNamed, mainDriver, otherProcess, sqlite } from './support/app.js';
 import { appendForeign } from './support/log.js';
 import { until } from './support/timing.js';
 
@@ -38,7 +38,7 @@ describe('DbTagBus: the tail', function () {
 
   beforeEach(async () => {
     app = await bootCacheApp();
-    bus = new ClockedBus();
+    bus = otherProcess(ClockedBus);
     got = [];
     stop = bus.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
   });
@@ -145,7 +145,7 @@ describe('DbTagBus: the tail', function () {
     stop = () => undefined;
     await app.dispose();
     app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 20 } } } });
-    const probe = new ProbeBus();
+    const probe = otherProcess(ProbeBus);
     let stopProbe: () => void = () => undefined;
     await mainDriver().transaction(async () => {
       stopProbe = probe.subscribe(() => undefined);

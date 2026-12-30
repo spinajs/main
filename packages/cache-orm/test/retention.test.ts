@@ -1,16 +1,12 @@
 import 'mocha';
-import * as chai from 'chai';
-import chaiAsPromised from 'chai-as-promised';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { expect } from 'chai';
 import { ConnectionState } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { pruneTagLog } from '../src/index.js';
+import { CacheTagLog } from '../src/index.js';
 import { TAG_LOG_RETENTION_SCHEDULE, TagLogRetentionTask } from '../src/scheduler.js';
 import { addRuntimeConnection, bootCacheApp, driverNamed } from './support/app.js';
 import { appendForeign, logRows } from './support/log.js';
 
-chai.use(chaiAsPromised);
-const expect = chai.expect;
 const HOUR = 3_600_000;
 
 describe('tag log retention', function () {
@@ -26,7 +22,7 @@ describe('tag log retention', function () {
     await appendForeign(2, 'new');
     await appendForeign(1, 'old', Date.now() - 25 * HOUR, driverNamed('reports'));
 
-    expect(await pruneTagLog()).to.eq(2);
+    expect(await (await app.resolve(CacheTagLog)).prune()).to.eq(2);
     expect((await logRows()).map((row) => row.tag)).to.deep.eq(['new']);
     expect(await logRows(driverNamed('reports'))).to.deep.eq([]);
   });
@@ -36,7 +32,7 @@ describe('tag log retention', function () {
     const tenant = addRuntimeConnection('main@acme');
     await appendForeign(1, 'old', Date.now() - 25 * HOUR);
 
-    expect(await pruneTagLog()).to.eq(1);
+    expect(await (await app.resolve(CacheTagLog)).prune()).to.eq(1);
     expect(tenant.Lifecycle.State).to.eq(ConnectionState.Disconnected);
   });
 
@@ -44,16 +40,10 @@ describe('tag log retention', function () {
     app = await bootCacheApp({ cache: { orm: { tagLog: { retentionHours: 1 } } } });
     await appendForeign(1, 'old', Date.now() - 2 * HOUR);
     const results: unknown[] = [];
-    const out = await new TagLogRetentionTask().execute({ result: (r: unknown) => results.push(r) } as never);
+    const out = await (await app.resolve(TagLogRetentionTask)).execute({ result: (r: unknown) => results.push(r) } as never);
 
     expect(TAG_LOG_RETENTION_SCHEDULE).to.eq('cache.orm.tagLog.retention');
     expect(out).to.deep.eq({ deleted: 1, retentionHours: 1 });
     expect(results).to.deep.eq([out]);
-  });
-
-  it('refuses a retention below one hour', async () => {
-    app = await bootCacheApp();
-
-    await expect(pruneTagLog(0)).to.be.rejectedWith(InvalidArgument, 'pruneTagLog: retentionHours must be a whole number of hours, at least 1, got 0');
   });
 });

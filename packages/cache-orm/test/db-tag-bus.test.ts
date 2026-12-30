@@ -6,7 +6,7 @@ import { CACHE_METRICS, CacheService, InProcessTagBus, cache, stampBumps } from 
 import { Perf } from '@spinajs/log-common';
 import type { TestApp } from '@spinajs/testing';
 import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbTagBus } from '../src/index.js';
-import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
+import { bootCacheApp, mainDriver, otherProcess, seed, statements } from './support/app.js';
 import { logRows } from './support/log.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
@@ -131,7 +131,7 @@ describe("DbTagBus: the log in the writer's transaction", function () {
 
   it('degrades to this process when the log table is missing from the start, and the transaction commits', async () => {
     await mainDriver().schema().dropTable(CACHE_TAG_LOG_TABLE);
-    const fresh = new DbTagBus();
+    const fresh = otherProcess();
     const got: string[] = [];
     const stopFresh = fresh.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
     try {
