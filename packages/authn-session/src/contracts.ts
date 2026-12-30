@@ -119,6 +119,9 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
   public checkConfiguration?(booting: { get<T>(path: string | string[]): T }): Promise<void>;
 
   protected applyInitialExpiration(s: ISession): void {
+    if (s.Expiration !== undefined) {
+      return;
+    }
     if (s.State === 'pending') {
       throw new InvalidOperation('A pending session must carry its own expiration (authn.session.pendingTtlSeconds)');
     }

@@ -125,9 +125,7 @@ export class DbSessionStore extends SessionProvider {
   }
 
   public async save(session: ISession): Promise<void> {
-    if (session.Expiration === undefined) {
-      this.applyInitialExpiration(session);
-    }
+    this.applyInitialExpiration(session);
 
     // Values go through the constructor: the upsert skips a null assigned later, as a default nobody set, and an old value would stay.
     const row = new DbSession({

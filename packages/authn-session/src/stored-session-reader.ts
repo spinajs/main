@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import { Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
+import { asString, isDefined } from '@spinajs/util';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ISession } from './contracts.js';
 import { refFromKey } from './match.js';
@@ -40,8 +41,6 @@ export interface StoredSession {
 const PASSED = DateTime.fromMillis(0, { zone: 'utc' });
 
 // Each answers undefined for a value it cannot read.
-const textOf = (value: unknown) => (typeof value === 'string' ? value : undefined);
-
 function ownerOf(value: unknown): IdentityRef | undefined {
   const ref = refFromKey(value);
   return ref?.id ? ref : undefined;
@@ -61,8 +60,6 @@ function dataOf(value: unknown): Map<string, unknown> | undefined {
     return undefined;
   }
 }
-
-const isNone = (value: unknown) => value === undefined || value === null;
 
 /** Builds the session of a stored row, with one rule for damaged rows in every persistent store. */
 @Injectable()
@@ -91,13 +88,13 @@ export class StoredSessionReader {
     const session = new UserSession({
       SessionId: row.SessionId,
       Subject: subject,
-      Impersonator: field('Impersonator', ownerOf(row.Impersonator), isNone(row.Impersonator)),
+      Impersonator: field('Impersonator', ownerOf(row.Impersonator), !isDefined(row.Impersonator)),
       State: field('State', row.State === 'active' || row.State === 'pending' ? row.State : undefined) ?? 'pending',
       Creation: field('Creation', instantOf(row.Creation)) ?? PASSED,
       Expiration: field('Expiration', instantOf(row.Expiration), row.Expiration === undefined),
       Data: field('Data', dataOf(row.Data)) ?? new Map<string, unknown>(),
-      ExternalKey: field('ExternalKey', textOf(row.ExternalKey), isNone(row.ExternalKey)),
-      Tenant: field('Tenant', textOf(row.Tenant), isNone(row.Tenant)),
+      ExternalKey: field('ExternalKey', asString(row.ExternalKey), !isDefined(row.ExternalKey)),
+      Tenant: field('Tenant', asString(row.Tenant), !isDefined(row.Tenant)),
     });
 
     if (unreadable.length > 0) {

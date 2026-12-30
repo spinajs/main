@@ -98,9 +98,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   public async save(session: ISession): Promise<void> {
-    if (session.Expiration === undefined) {
-      this.applyInitialExpiration(session);
-    }
+    this.applyInitialExpiration(session);
 
     const item: AttributeMap = {
       SessionId: { S: session.SessionId },
