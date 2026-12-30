@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI } from '@spinajs/di';
 import { BaseController, BasePath, Get, IdempotencyScopePart, Ok } from '@spinajs/http';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 import { ResponseCache, ResponseCacheKeyPart } from '../src/index.js';
 import { run, useServer } from './support/server.js';
 
@@ -37,23 +38,25 @@ class ChildItems extends BaseController {
 describe('@ResponseCache in a child container that adds key parts of its own', function () {
   this.timeout(60000);
 
-  before(() => {
-    DI.register(RootTenantPart).as(IdempotencyScopePart);
-  });
-  after(() => {
-    DI.unregister(RootTenantPart);
+  // a root app, because the controller scan of a child app reads the configuration of the root container
+  let root: TestApp;
+  before(async () => {
+    root = await createTestApp({
+      config: { system: { dirs: { controllers: [] } } },
+      bootstrap: false,
+      register: (c) => c.register(RootTenantPart).as(IdempotencyScopePart),
+    });
   });
 
-  const { get } = useServer(
-    [ChildItems],
-    (c) => {
+  const { get } = useServer([ChildItems], {
+    register: (c) => {
       c.register(ChildScopePart).as(IdempotencyScopePart);
       c.register(ChildKeyPart).as(ResponseCacheKeyPart);
     },
-    [],
-    {},
-    'child',
-  );
+    scope: 'child',
+  });
+
+  after(() => root.dispose());
 
   it('keeps the tenant part of the root container in the key', async () => {
     expect((await get('/child/list', { 'x-tenant': 't1' })).body).to.deep.eq({ run: 1 });

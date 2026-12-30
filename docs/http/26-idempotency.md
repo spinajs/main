@@ -244,7 +244,7 @@ replica may claim the key and run the action a second time while the first one i
 | --- | --- |
 | `IdempotencyScopePart` (abstract, DI list) | Extend it and register with `@Injectable(IdempotencyScopePart)`: `partOf(store)` returns a part of the [scope](#scope), or `undefined` for none. |
 | `idempotencyScopeParts(parts, store)` | The parts of one request, sorted. For code that builds a key of its own from the same parts. |
-| `ReplayedResponse` | The class of a replayed reply. An `onAfter` hook that changes data tests `ctx.response instanceof ReplayedResponse`. |
+| `ReplayedResponse` | The class of a replayed reply. An `onAfter` hook that changes data tests `ctx.response instanceof ReplayedResponse`. A subclass that sends a stored reply for another reason overrides the protected `mark(res)`, which sets `Idempotent-Replayed`; the stored replies of `@spinajs/cache-http` do. |
 | `IdempotencyMiddleware` | The gate `@Idempotent` mounts. Replace it with `DI.register(Mine).as(IdempotencyMiddleware)` before `Controllers` resolves. It cannot be mounted with `@Middleware()`: the registration then fails. |
 | `IdempotentOptions`, `ResolvedIdempotentOptions`, `DEFAULT_IDEMPOTENT_OPTIONS`, `resolveIdempotentOptions(options?)` | The options as given and with the defaults filled in. `resolveIdempotentOptions()` throws `InvalidArgument` for an unknown option or a wrong value; `@Idempotent` calls it, so a mistake fails at import. |
 | `parseIdempotencyKey(header)` | The key of a header value, or `undefined` when it is missing, repeated or malformed. |
