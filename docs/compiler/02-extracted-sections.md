@@ -6,7 +6,7 @@ Three rules hold for every section:
 
 - **The declaring package decides for classes and functions.** `BaseController` counts when it is the one of `@spinajs/http`, also under an import alias. Your own class of the same name does not. The same holds for the access guards (`@Access`, `@Policy`, `@SocketAccess`, `@SocketPolicy`): a guard of your own with that name, also one that wraps the framework's or `const Access = FrameworkAccess`, is not read. `@AllowAnonymous`, `@Hidden` and `@Schema` count either way, by package or by the written name, so a wrapper of your own named like them works too.
 - **Do not rename other decorators on import.** Routes, arguments, columns and most other decorators are matched by the name written in the source: `import { Get as Read }` hides the route.
-- **Only what can be read is recorded.** The compiler evaluates literals, enum members, `const` values, `as`, `satisfies`, `!` and `Object.freeze`. A `let`, a call or a computed value is left out, and [CMP001](diagnostics/CMP001.md) says so.
+- **Only what can be read is recorded.** The compiler evaluates literals, enum members, `const` values, string members of an `as const` object, `as`, `satisfies`, `!` and `Object.freeze`. A `let`, a call or a computed value is left out, and [CMP001](diagnostics/CMP001.md) says so.
 
 ## Overview
 
@@ -75,7 +75,7 @@ A route records its method, path, arguments, return type, guards and middlewares
 
 `@Access(…, { fields: 'filter' })` and `'filter-rows'` are recorded as the `AuthzFieldsMiddleware` they mount, so that OpenAPI and the client know the reply can miss fields. The same is recorded when the build cannot read `fields`: a filtered reply must not be documented, or cached, as a complete one.
 
-Arguments spread from an array constant are read as if written inline, all options included. A spread the build cannot read keeps the rule with `access: []`, or with the literal permission before it, and counts as filtering. Both cases give a [CMP001](diagnostics/CMP001.md) note.
+Arguments spread from an array constant are read as if written inline, all options included. A spread the build cannot read keeps the rule with `access: []`, or with the literal permission before it, and counts as filtering. Both cases give a [CMP001](diagnostics/CMP001.md) note. A permission the build cannot read, also one of a list, gives `access: []` too.
 
 ### Inherited routes
 
