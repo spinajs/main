@@ -9,7 +9,7 @@ It does **not** create or delete entries and does **not** change `Slug`, `Group`
 ### `GET /configuration`
 
 1. `@Access('configuration:read', { fields: 'filter' })` checks the route permission: 401 without a principal, 403 without the permission.
-2. `ConfigurationController.list()` builds `DbConfig.where('Group', group)` when `?group=` is set, else `DbConfig.query()`.
+2. `ConfigurationController.list()` builds `DbConfig.where('Group', group)` when `?group=` is set, else `DbConfig.query()`. It answers 400 to `?group=` when the caller's grant does not read `Group`.
 3. `.accessible('configuration:read')` limits the rows to what the caller may read. When the authorization model has no list plan for the caller (for example a grant with a row condition), the call fails with 403.
 4. Each row goes through `present()`: `DbConfig.dehydrate()` plus `Meta` as an object.
 5. `@Access` drops the fields outside the read grant's field set. The response is `200` with an array.
@@ -56,11 +56,11 @@ sequenceDiagram
 
 | Method | Path | Permission | Success | Errors |
 | --- | --- | --- | --- | --- |
-| `GET` | `/configuration` | `configuration:read` | `200`, array of entries | `401`, `403` |
+| `GET` | `/configuration` | `configuration:read` | `200`, array of entries | `400`, `401`, `403` |
 | `GET` | `/configuration/:slug` | `configuration:read` | `200`, one entry | `401`, `403`, `404` |
 | `PATCH` | `/configuration/:slug` | `configuration:update` (route), `configuration:read` + `configuration:update` (row), `configuration:manage` (row) for `Default` / `Watch` | `200`, the updated entry | `400`, `401`, `403`, `404`, `500` |
 
-Query parameter of the list: `group` (string, optional), compared with `Group`.
+Query parameter of the list: `group` (string, optional), compared with `Group`. It needs a `configuration:read` grant that reads the field `Group`; otherwise the answer is `400`.
 
 ### Request body of `PATCH`: `UpdateConfigDto`
 
@@ -92,6 +92,7 @@ Every column of `DbConfig`, `Value` and `Default` in their canonical stored stri
 | --- | --- | --- |
 | `400` | `Value` / `Default` breaks the type, `Meta` or slug schema | `{ code: "configuration.invalid_value", message: "Value must be <= 100" }` ([message format](02-value-validation.md#error-messages)) |
 | `400` | The body breaks the `UpdateConfigDto` schema | `{ code: "configuration.invalid_body", message: "Value is required" }` |
+| `400` | `?group=` from a caller whose grant does not read `Group` | `Column 'Group' is not answered by this list, so it cannot be filtered on` |
 | `400` | Body field outside `fields.write` (reject mode) | authz-http error body |
 | `401` | No principal | authz-http error body |
 | `403` | No route permission; list refused by the list plan; `ConfigWriteRefused` | authz-http error body |

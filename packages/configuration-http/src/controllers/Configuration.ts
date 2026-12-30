@@ -1,8 +1,9 @@
 import { BaseController, BasePath, Body, Get, Ok, OnError, Param, Patch, Query, ServerError } from '@spinajs/http';
-import { Access, CurrentPrincipal } from '@spinajs/authz-http';
-import { SYSTEM, authz } from '@spinajs/authz';
+import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
+import { AuthzDomains, SYSTEM, authz, authzStorage, compileFieldGlobs } from '@spinajs/authz';
 import type { Permission, Principal } from '@spinajs/authz';
-import { ResourceNotFound } from '@spinajs/exceptions';
+import { Config } from '@spinajs/configuration';
+import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import { Autoinject } from '@spinajs/di';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 import { DbConfig } from '@spinajs/configuration-db-source';
@@ -57,18 +58,28 @@ export class ConfigurationController extends BaseController {
   @Logger('configuration-http')
   protected Log!: Log;
 
+  @Config('authz')
+  protected Authz: unknown;
+
+  @Autoinject(AuthzDomains)
+  protected Domains!: AuthzDomains;
+
   /**
    * List configuration entries
    * Returns all database stored configuration entries, optionally filtered by group.
    * @security cookieAuth
    * @param group Optional group name to filter entries by
    * @response 200 List of configuration entries
+   * @response 400 A group filter from a caller who may not read Group
    * @response 401 Unauthorized — valid session required
    * @response 403 Forbidden — configuration:read permission required
    */
   @Get('/')
   @Access('configuration:read', { fields: 'filter' })
   public async list(@Query() group?: string) {
+    if (group && !this.reads('Group')) {
+      throw new InvalidArgument("Column 'Group' is not answered by this list, so it cannot be filtered on", 'Group');
+    }
     const query = group ? DbConfig.where('Group', group) : DbConfig.query();
     const entries = await query.accessible('configuration:read');
     return new Ok(entries.map((e) => present(e)));
@@ -150,6 +161,11 @@ export class ConfigurationController extends BaseController {
     await updateEntry(entry);
 
     return new Ok(present(entry));
+  }
+
+  /** Whether `fields: 'filter'` leaves `field` in the answer of the current request. */
+  private reads(field: string): boolean {
+    return compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read).allows(field);
   }
 
   /**
