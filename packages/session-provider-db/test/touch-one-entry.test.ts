@@ -6,6 +6,7 @@ import sinon from 'sinon';
 import { LogLevel } from '@spinajs/log';
 import { UserSession } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
+import { QueryContext } from '@spinajs/orm';
 import type { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
 import { bootStore, disposeStore, interleave, logged } from './support.js';
@@ -81,4 +82,17 @@ describe('db session provider touch of one entry', function () {
       expect(await DbSession.all()).to.deep.equal(before);
     });
   }
+
+  it('SR-session revocation: a session given another impersonator between the read and the write is not written', async () => {
+    for (const only of ['theme', undefined]) {
+      const view = await viewed({ Impersonator: admin });
+      const state = await interleave([QueryContext.Select, () => write({ ImpersonatorId: 'user:root' })]);
+
+      expect(await store.touch(view, only), `touch ${only}`).to.equal(false);
+
+      expect([state.reads, state.left]).to.deep.equal([2, []]);
+      expect((await store.restore('k'))!.Data.get('theme')).to.equal('light');
+      sinon.restore();
+    }
+  });
 });

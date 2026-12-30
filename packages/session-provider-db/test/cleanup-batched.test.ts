@@ -104,6 +104,21 @@ describe('db session provider cleanup', function () {
     expect(await storedKeys()).to.have.length(3);
   });
 
+  it('stops when a DELETE removes nothing, instead of reading the same rows again', async () => {
+    const store = await bootStore({ db: { cleanupBatch: 1 } });
+    await seed(store, 2, 0);
+    const connection = (await sessionConnection()) as unknown as Executor;
+    const execute = connection.executeOnDb.bind(connection);
+    let deletes = 0;
+    // Only the first one, so a sweep that does not stop ends as well.
+    connection.executeOnDb = async (sql, bindings, context) => (context === QueryContext.Delete && deletes++ === 0 ? { RowsAffected: 0 } : execute(sql, bindings, context));
+
+    expect(await store.cleanupExpired()).to.equal(0);
+
+    expect(deletes).to.equal(1);
+    expect(await storedKeys()).to.have.length(2);
+  });
+
   it('removes pending sessions stored with NULL in cleanupBatch pages', async () => {
     const store = await bootStore({ db: { cleanupBatch: 3 } });
     await store.truncate();

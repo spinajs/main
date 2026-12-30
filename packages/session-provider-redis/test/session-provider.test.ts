@@ -183,6 +183,19 @@ describe('redis session provider', function () {
       expect((await members('session:subject:user:u-grow')).length).to.be.lessThan(20);
     });
 
+    it('a revocation with includeImpersonations removes an id whose row is gone from the subject and the impersonator set', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const sets = ['session:subject:user:u-both', 'session:impersonator:user:u-both'];
+      for (const set of sets) {
+        await rawClient().sadd(set, 'b-gone');
+      }
+
+      expect(await store.deleteBySubject(user('u-both'), { includeImpersonations: true })).to.equal(0);
+
+      expect(await Promise.all(sets.map(members))).to.deep.equal([[], []]);
+    });
+
     it('restore returns null for an expired session even if the mock kept the key', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
@@ -380,6 +393,18 @@ describe('redis session provider', function () {
       expect(await members('session:subject:user:victim')).to.deep.equal(['k-imp']);
       expect(await members('session:impersonator:user:admin')).to.deep.equal(['k-imp']);
       expect(await rawClient().pttl('session:k-imp'), 'the key expires with the session').to.be.greaterThan(0);
+    });
+
+    it('SR-session revocation: the sets never expire, so a revocation still finds a session that touch kept alive', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const saved = session({ SessionId: 'k-sets', Subject: user('victim'), Impersonator: user('admin'), ExternalKey: 'ek-1', Tenant: 'acme' });
+
+      await store.save(saved);
+      await store.touch(saved);
+
+      const sets = ['session:subject:user:victim', 'session:impersonator:user:admin', 'session:external:ek-1', 'session:tenant:acme'];
+      expect(await Promise.all(sets.map((set) => rawClient().pttl(set))), '-1 is a key without a TTL').to.deep.equal([-1, -1, -1, -1]);
     });
 
     it('set keys escape the principal type like principalKey', async () => {
