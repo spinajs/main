@@ -1,12 +1,11 @@
 import { AsyncService, Autoinject, Container, DI, Injectable, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration, resolveNamedService } from '@spinajs/configuration';
-import { Perf } from '@spinajs/log-common';
+import { Log, Logger, Perf } from '@spinajs/log-common';
 import { stampBumps } from './bumps.js';
 import { TagBus, preferredTagBus } from './bus.js';
 import { Cache } from './contracts.js';
 import type { CacheLookup, CacheOptions, CacheReadOptions, TagBump } from './contracts.js';
-import { cacheLog } from './log.js';
 import { CACHE_METRICS } from './metrics.js';
 import { NamedCache } from './named-cache.js';
 import type { CacheHost, OpenedStore } from './named-cache.js';
@@ -22,6 +21,9 @@ export class CacheService extends AsyncService implements CacheHost {
 
   @Autoinject(Configuration)
   protected Configuration: Configuration;
+
+  @Logger('cache')
+  protected Log: Log;
 
   public config: CacheConfig;
 
@@ -77,7 +79,11 @@ export class CacheService extends AsyncService implements CacheHost {
       await this.bus.publish(bumps);
     } catch (error) {
       Perf.count(CACHE_METRICS.error, 1, { op: 'publish' });
-      cacheLog.warn({ error, tags: bumps.length }, `cache: publishing ${bumps.length} tag bumps failed; other processes keep their entries until they end`);
+      try {
+        this.Log.warn({ error, tags: bumps.length }, `cache: publishing ${bumps.length} tag bumps failed; other processes keep their entries until they end`);
+      } catch {
+        // A logger that cannot write must not make this an error of the caller.
+      }
     }
   }
 

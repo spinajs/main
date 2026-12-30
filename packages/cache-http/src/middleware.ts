@@ -76,10 +76,10 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   @Autoinject(AsyncLocalStorage)
   protected Storage!: AsyncLocalStorage<IActionLocalStoregeContext>;
 
-  @Autoinject(Array.ofType(IdempotencyScopePart))
+  @Autoinject(Array.chainOf(IdempotencyScopePart))
   protected ScopeParts!: IdempotencyScopePart[];
 
-  @Autoinject(Array.ofType(ResponseCacheKeyPart))
+  @Autoinject(Array.chainOf(ResponseCacheKeyPart))
   protected KeyParts!: ResponseCacheKeyPart[];
 
   @Logger('cache')

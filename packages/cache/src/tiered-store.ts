@@ -1,11 +1,10 @@
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Perf } from '@spinajs/log-common';
+import { Log, Logger, Perf } from '@spinajs/log-common';
 import { Breaker } from './breaker.js';
 import { CacheStore } from './contracts.js';
 import type { CacheEntry, CacheSettings, CacheStoreRead, CacheStoreReadOptions, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
-import { cacheLog } from './log.js';
 import { MemoryCacheStore } from './memory-store.js';
 import { CACHE_METRICS } from './metrics.js';
 import { RefusedBumps } from './refused-bumps.js';
@@ -26,6 +25,9 @@ const alive = (entry: CacheEntry, now: number): boolean => now - entry.storedAt 
 @NewInstance()
 @Injectable(CacheStore)
 export class TieredCacheStore extends CacheStore {
+  @Logger('cache')
+  protected Log: Log;
+
   private upper: MemoryCacheStore;
   private lower: CacheStore;
   private breaker: Breaker;
@@ -97,8 +99,8 @@ export class TieredCacheStore extends CacheStore {
       try {
         await this.lower.bump(bumps);
       } catch (error) {
-        this.lowerFailed('bump', error);
         this.refused.keep(bumps);
+        this.lowerFailed('bump', error);
       }
     }
     // A read during the lower bump may have copied an entry from before it up under the first bump's versions.
@@ -142,6 +144,6 @@ export class TieredCacheStore extends CacheStore {
     Perf.count(CACHE_METRICS.error, 1, { cache: this.cacheName, tier: 'lower', op });
     const opened = this.breaker.failed();
     const outcome = op === 'bump' ? 'kept; the lower tier is not used until it is sent' : opened ? 'it keeps failing and is not called for a while' : 'read as a miss';
-    cacheLog.warn({ cache: this.cacheName, op, error }, `cache ${this.cacheName}: lower tier ${op} failed; ${outcome}`);
+    this.Log.warn({ cache: this.cacheName, op, error }, `cache ${this.cacheName}: lower tier ${op} failed; ${outcome}`);
   }
 }
