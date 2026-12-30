@@ -172,7 +172,7 @@ DI.register(WebhookInvitationMailer).as(InvitationMailer);
 - **Grants run as `SYSTEM`** after the service's own checks, with reason `invitation:<id>` in the audit.
 - **Defaults.** `maxUses` defaults to `1` for an email invitation and unlimited for a link; `null` is unlimited until expiry.
 - **Mails are never queued.** `EmailInvitationMailer` sends at once and passes the token and link as `redact`, so they stay out of queued payloads, the `EmailSent` event, logs and errors. A send failure is `IOFail` without the original error as cause.
-- **Deleting a team or group deletes its invitations.** `deleteGroup` and the team purge remove the `TeamInvitationUse` rows first, then the `TeamInvitation` rows.
+- **Deleting a team or group deletes its invitations.** `deleteGroup` and the team purge remove the `TeamInvitationUse` rows first, then the `TeamInvitation` rows, in the transaction that deletes the group or team: when the delete fails, the invitations stay.
 - **Refusal codes are a contract.** `InvitationRefused.code` is one of `INVITATION_REFUSALS`: `unknown`, `revoked`, `expired`, `used_up`, `email_mismatch`, `not_a_user`, `inviter_lost_authority`. The message is not stable.
 
 ## Best practices
