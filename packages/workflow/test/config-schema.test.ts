@@ -2,7 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI, type ContainerSnapshot } from '@spinajs/di';
-import { normalizeRetry } from '../src/policy.js';
+import { normalizeRetry } from '@spinajs/durable';
+import { WORKFLOW_RETRY_DEFAULTS } from '../src/policy.js';
 import type { WorkflowConfig } from '../src/workflow-config.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { rejects } from './support/rows.js';
@@ -30,19 +31,19 @@ describe('workflow configuration through the registered schema', function () {
   it('keeps a numeric duration a number of milliseconds', async () => {
     const raw = await configured({ attempts: 3, backoff: 'fixed', delay: 5000, maxDelay: 60_000 });
     expect(raw.retry).to.deep.include({ delay: 5000, maxDelay: 60_000 });
-    expect(normalizeRetry(raw.retry, 'workflow.retry')).to.deep.include({ delayMs: 5000, maxDelayMs: 60_000 });
+    expect(normalizeRetry(raw.retry, WORKFLOW_RETRY_DEFAULTS, 'workflow.retry')).to.deep.include({ delayMs: 5000, maxDelayMs: 60_000 });
   });
 
   it('keeps a zero delay', async () => {
     const raw = await configured({ attempts: 3, delay: 0 });
     expect(raw.retry).to.deep.include({ delay: 0 });
-    expect(normalizeRetry(raw.retry, 'workflow.retry')).to.deep.include({ delayMs: 0 });
+    expect(normalizeRetry(raw.retry, WORKFLOW_RETRY_DEFAULTS, 'workflow.retry')).to.deep.include({ delayMs: 0 });
   });
 
   it('keeps a duration with a unit as written, and reads a string of digits as milliseconds', async () => {
     const raw = await configured({ attempts: 3, delay: '5s', maxDelay: '5000' });
     expect(raw.retry).to.deep.include({ delay: '5s', maxDelay: 5000 });
-    expect(normalizeRetry(raw.retry, 'workflow.retry')).to.deep.include({ delayMs: 5000, maxDelayMs: 5000 });
+    expect(normalizeRetry(raw.retry, WORKFLOW_RETRY_DEFAULTS, 'workflow.retry')).to.deep.include({ delayMs: 5000, maxDelayMs: 5000 });
   });
 
   for (const delay of [null, true, false, '', 1.5, -5, 'soon']) {

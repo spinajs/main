@@ -59,6 +59,7 @@ Take time and timers from an injected `Clock` instead of `Date.now()` and `setTi
 | `setTimeout(fn, ms)`, `clearTimeout(handle)` | A one-time timer. The handle is a `TimerHandle`: keep it, do not look inside |
 | `setInterval(fn, ms)`, `clearInterval(handle)` | A repeating timer |
 | `sleep(ms, signal?)` | Resolves after `ms`, or at once when `signal` aborts. It never rejects, so check `signal.aborted` afterwards |
+| `settleWithin(work, ms)` | Waits until the promise `work` settles, but at most `ms`. For a shutdown that must not hang. It never rejects and does not say which came first; `work` itself goes on |
 
 `DurableSystemClock` cannot wait longer than 2^31 - 1 ms, about 24.8 days: a longer `setTimeout()` or `sleep()` ends after that time. So a schedule run with a longer `timeout` is timed out after 24.8 days. The `timeout` of a workflow may be longer: the engine counts what is left of it each time the instance wakes up, and only an instance that works for 24.8 days without a pause is timed out too early.
 
@@ -70,9 +71,14 @@ Replicas compare lease times with each other, so those times must come from one 
 | --- | --- |
 | `sync()` | Reads the database time, stores the difference and returns that time |
 | `now()` | Local time plus the stored difference. No query. Before the first `sync()` it is plain local time |
+| `fresh(onRefreshError)` | `now()` for code without a loop. The first call in a process waits for a read and rejects when it fails; the next call then reads again. Once the last read is a minute old, a call starts another one in the background and answers from the stored difference |
 | `offset` | The stored difference in milliseconds |
 
 Call `sync()` at the start of each pass over your table. `now()` is then cheap enough for every row.
+
+`now()` can be behind the database by the time the answer took to come back. A replica that cannot renew may therefore work on for that time, and up to one heartbeat interval more, after another one took its lease.
+
+A service that writes a time now and then, and has no such pass, calls `fresh()`. The background read runs outside the caller's context, because a failed read inside the caller's transaction would abort that transaction on PostgreSQL. Its error goes to `onRefreshError`, so log it there; the stored difference stays in use, and a call after another minute tries again.
 
 `SqlDbTimeSource` is the registered default. It reads the ORM connection named `default` with `driver.clock().epochMillis()`, on SQLite, PGlite, PostgreSQL, MySQL and MSSQL, so the application sets `db.DefaultConnection`. To read another database, register your own `DbTimeSource`:
 
@@ -108,11 +114,12 @@ Wrap the callback, not the call that sets the timer: a `FakeClock` runs the call
 
 ## Retry
 
-`RetryPolicyOptions` is what a caller writes: `attempts` (the first one included), `backoff`, `delay`, `maxDelay`, `retryOn`. `NormalizedRetry` is the same with the durations in milliseconds; the [retry recipe](recipes/03-retry-with-backoff.md) shows the conversion with `parseDuration()` of [`@spinajs/util`](../util/README.md).
+`RetryPolicyOptions` is what a caller writes: `attempts` (the first one included), `backoff`, `delay`, `maxDelay`, `retryOn`. `NormalizedRetry` is the same with every value filled in and the durations in milliseconds. The [retry recipe](recipes/03-retry-with-backoff.md) has a full example.
 
+- `normalizeRetry(options, defaults, where)` turns the first into the second. `defaults` is a `RetryDefaults`: `{ backoff, delayMs, maxDelayMs }`. A `delay` longer than `defaults.maxDelayMs` raises that cap; a `maxDelay` the caller wrote stays. It throws an `InvalidArgument` that starts with `where` for `attempts` below 1 or not an integer, for a `backoff` other than `'fixed'` and `'exponential'`, and for a duration it cannot read.
 - `computeBackoff(retry, attempt, random?)` returns the wait after failed attempt number `attempt` (the first is `1`). `'exponential'` doubles `delayMs` each time, adds up to 10 % jitter either way and never exceeds `maxDelayMs`. `'fixed'` always returns `delayMs`: no jitter and no cap.
 - `isRetryable(retry, error)` is `false` for a `NonRetryableError`, whatever `retryOn` says. Otherwise it asks `retryOn(error)`; without one the answer is `true`. A `retryOn` that throws counts as `false`.
-- Neither counts attempts. Compare the attempt number with `retry.attempts` yourself.
+- None of them counts attempts. Compare the attempt number with `retry.attempts` yourself.
 
 Throw `NonRetryableError(message, inner?)`, or a subclass, for a failure that will not go away: invalid input, a deleted record. Queue jobs, workflow steps and scheduled tasks stop retrying on it.
 
@@ -208,7 +215,7 @@ export async function skewedDbClock(): Promise<number> {
 
 ## The scheduler
 
-`@spinajs/scheduler` re-exports the clock, retry and heartbeat symbols, `FakeClock` and `FakeDbTimeSource` included, so a scheduler app does not need this package as a dependency. `DurableSystemClock` is named `SchedulerSystemClock` there. `RowLease`, `PROCESS_REPLICA_ID`, `buildReplayMap()`, `defaultSqlDriver()` and the fault points come only from here.
+`@spinajs/scheduler` re-exports the clock, retry and heartbeat symbols, `FakeClock` and `FakeDbTimeSource` included, so a scheduler app does not need this package as a dependency. `DurableSystemClock` is named `SchedulerSystemClock` there. `normalizeRetry()`, `RowLease`, `PROCESS_REPLICA_ID`, `buildReplayMap()`, `defaultSqlDriver()` and the fault points come only from here.
 
 ## Related packages
 

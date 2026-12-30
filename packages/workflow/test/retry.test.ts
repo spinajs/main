@@ -1,10 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { computeBackoff, NonRetryableError } from '@spinajs/durable';
+import { computeBackoff, NonRetryableError, normalizeRetry, type RetryPolicyOptions } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { branchId, Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext, type WorkflowStepFailed } from '../src/index.js';
-import { normalizeRetry, unitHash } from '../src/policy.js';
+import { unitHash, WORKFLOW_RETRY_DEFAULTS } from '../src/policy.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import type { FakeClock } from '@spinajs/durable/testing';
@@ -120,9 +120,9 @@ export class RtLateSibling extends WorkflowDefinition<null, string> {
 }
 
 @Workflow('rt-bad-policy')
-export class RtBadPolicy extends WorkflowDefinition<null, string> {
-  public run(ctx: WorkflowContext<null>): Promise<string> {
-    return ctx.step('bad', flaky('bad', 1), { retry: { attempts: 0 } });
+export class RtBadPolicy extends WorkflowDefinition<RetryPolicyOptions, string> {
+  public run(ctx: WorkflowContext<RetryPolicyOptions>): Promise<string> {
+    return ctx.step('bad', flaky('bad', 1), { retry: ctx.input });
   }
 }
 
@@ -221,7 +221,7 @@ describe('step retries', () => {
     const r1 = await engine();
     await r1.tick();
     await r1.tick();
-    const policy = normalizeRetry({ attempts: 3, backoff: 'exponential', delay: '10s' }, 'test');
+    const policy = normalizeRetry({ attempts: 3, backoff: 'exponential', delay: '10s' }, WORKFLOW_RETRY_DEFAULTS, 'test');
     for (const id of ['x1', 'x2']) {
       const delay = (await instance(id)).WakeAt! - T0;
       expect(delay).to.equal(computeBackoff(policy, 1, () => unitHash(`${id}:step:flaky#1:1`)));
@@ -281,10 +281,18 @@ describe('step retries', () => {
   });
 
   it('an invalid step policy fails the run before the body runs', async () => {
-    const { id } = await service.start('rt-bad-policy', null);
-    await (await engine()).tick();
-    const row = await instance(id);
-    expect([row.Status, row.Error?.name, (await stepsOf(id)).length, attempts.bad]).to.deep.equal(['failed', new InvalidArgument('').name, 0, undefined]);
+    const r1 = await engine();
+    const refused: [RetryPolicyOptions, string][] = [
+      [{ attempts: 0 }, 'retry.attempts must be an integer >= 1'],
+      [{ attempts: 2, backoff: 'linear' as never }, 'retry.backoff must be fixed or exponential'],
+    ];
+    for (const [policy, message] of refused) {
+      const { id } = await service.start('rt-bad-policy', policy);
+      await r1.tick();
+      const row = await instance(id);
+      expect([row.Status, row.Error?.name, row.Error?.message]).to.deep.equal(['failed', new InvalidArgument('').name, `workflow 'rt-bad-policy': ${message}`]);
+      expect([(await stepsOf(id)).length, attempts.bad]).to.deep.equal([0, undefined]);
+    }
   });
 
   it('a retried attempt that finishes during a replay is held behind the recorded results', async () => {

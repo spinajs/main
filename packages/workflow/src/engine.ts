@@ -217,9 +217,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     const running = [...this.active.values()];
     for (const a of running) a.abort('shutdown');
     if (running.length === 0) return;
-    const ac = new AbortController();
-    await Promise.race([Promise.allSettled(running.map((a) => a.done)), this.Timers.sleep(this.config?.shutdownGrace ?? 0, ac.signal)]);
-    ac.abort();
+    await this.Timers.settleWithin(Promise.allSettled(running.map((a) => a.done)), this.config?.shutdownGrace ?? 0);
   }
 
   public async dispose(): Promise<void> {
@@ -452,7 +450,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   /** Marks the instance compensating, so a crash resumes the pass, then runs it. */
   protected async compensation(row: WorkflowInstanceModel, ctx: ActivationContext, original: Patch, signals: Signals): Promise<Decision> {
     // a step the deadline or a cancel aborted may still commit: collect it, then refuse what commits later
-    if (ctx.mode === 'run' && signals.run.aborted) await this.bounded(ctx.drain(), this.config.compensationTimeout);
+    if (ctx.mode === 'run' && signals.run.aborted) await this.Timers.settleWithin(ctx.drain(), this.config.compensationTimeout);
     ctx.seal();
     if (signals.compensation.aborted) return { kind: 'release' };
     const missing = ctx.missingCompensations();
@@ -509,7 +507,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     ctx.observe(work);
     const outcome = await this.settle(work, signal, ctx.suspended, ctx.mode === 'run');
     if (outcome.kind === 'error' && isCrash(outcome.error)) ctx.crash(outcome.error);
-    if (signal.aborted) await this.bounded(ctx.drain());
+    if (signal.aborted) await this.Timers.settleWithin(ctx.drain(), this.config.shutdownGrace);
     else await ctx.drain();
     return outcome;
   }
@@ -533,12 +531,6 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     const late = await Promise.race([guarded, this.Timers.sleep(this.config.shutdownGrace, ac.signal).then(() => null)]);
     ac.abort();
     return late ?? { kind: 'aborted' };
-  }
-
-  protected async bounded(work: Promise<unknown>, ms = this.config.shutdownGrace): Promise<void> {
-    const ac = new AbortController();
-    await Promise.race([work.catch(() => undefined), this.Timers.sleep(ms, ac.signal)]);
-    ac.abort();
   }
 
   protected heartbeat(ctx: ActivationContext, claimedAt: number, abort: (reason: AbortReason) => void): Heartbeat {

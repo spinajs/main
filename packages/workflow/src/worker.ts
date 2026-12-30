@@ -36,9 +36,7 @@ export class WorkflowWorker extends AsyncService {
   /** Waits for the claims in flight too, at most the grace: none of their writes or releases may land after the ORM is gone. */
   public async dispose(): Promise<void> {
     this.stopLoop();
-    const ac = new AbortController();
-    await Promise.race([Promise.allSettled([this.Engine.stop(), this.ticking]), this.Timers.sleep(this.grace, ac.signal)]);
-    ac.abort();
+    await this.Timers.settleWithin(Promise.allSettled([this.Engine.stop(), this.ticking]), this.grace);
   }
 
   protected beat(): void {

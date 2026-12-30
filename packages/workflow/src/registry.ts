@@ -1,4 +1,5 @@
 import { AsyncService, Autoinject, ClassInfo, Container, DI, getTypeName, Injectable, LazyInject, Singleton, token, type Constructor, type IContainer } from '@spinajs/di';
+import { normalizeRetry } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
 import { parseDuration } from '@spinajs/util';
@@ -6,7 +7,7 @@ import { WorkflowConnection } from './connection.js';
 import type { WorkflowContext, WorkflowOptions, WorkflowStatus } from './contract.js';
 import { DuplicateWorkflowDefinition, WorkflowNotRegistered } from './errors.js';
 import { identifierProblem } from './identifier.js';
-import { normalizeRetry } from './policy.js';
+import { WORKFLOW_RETRY_DEFAULTS } from './policy.js';
 import type { MissingVersion } from './service.js';
 
 export abstract class WorkflowDefinition<TInput = unknown, TResult = unknown> {
@@ -53,7 +54,7 @@ function normalize(target: Constructor<WorkflowDefinition>, d: WorkflowDeclarati
   if (!Number.isInteger(version) || version < 1) {
     throw new InvalidArgument(`workflow '${d.name}': version must be an integer >= 1, got ${version}`);
   }
-  if (d.options.retry) normalizeRetry(d.options.retry, `workflow '${d.name}'`);
+  if (d.options.retry) normalizeRetry(d.options.retry, WORKFLOW_RETRY_DEFAULTS, `workflow '${d.name}'`);
   const timeoutMs = d.options.timeout === undefined ? null : Math.ceil(parseDuration(d.options.timeout, `workflow '${d.name}' timeout`));
   return { name: d.name, version, options: d.options, target, timeoutMs };
 }

@@ -129,6 +129,7 @@ describe('WorkflowRegistry', () => {
 
   const invalid: [string, string, WorkflowOptions, string][] = [
     ['an invalid retry policy', 'reg-retry', { retry: { attempts: 0 } }, "workflow 'reg-retry': retry.attempts must be an integer >= 1"],
+    ['an unknown backoff', 'reg-backoff', { retry: { attempts: 2, backoff: 'linear' as never } }, "workflow 'reg-backoff': retry.backoff must be fixed or exponential"],
     ['a version that is not a positive integer', 'reg-bad', { version: 0 }, "workflow 'reg-bad': version must be an integer >= 1, got 0"],
   ];
   for (const [what, name, options, message] of invalid) {

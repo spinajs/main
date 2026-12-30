@@ -129,16 +129,17 @@ and no registered class declares ([Versioning](04-versioning.md)).
 
 ## Errors
 
-What `WorkflowService` throws:
+What `WorkflowService` throws. Each error extends the class of `@spinajs/exceptions` that fits, so a controller that lets
+it through answers with the status in the table ([domain exceptions](../exceptions/02-domain-exceptions.md)):
 
-| Error | When |
-| --- | --- |
-| `WorkflowNotRegistered` | `start()` of a name, version or class this process has not loaded |
-| `WorkflowIdConflict` | `start()` under an id that an instance of another workflow has |
-| `WorkflowStartConflict` | `start()` in a transaction whose snapshot cannot see an instance another process has just started under the id; start again in a new transaction |
-| `WorkflowNotFound` | `signal()`, `cancel()` or `retry()` of an unknown id |
-| `WorkflowNotRetryable` | `retry()` of an instance that did not fail, or that failed on its `timeout` |
-| `InvalidArgument` | an input or a payload JSON cannot represent, or an id, signal name, `dedupKey` or `principal` out of its limits |
+| Error | HTTP | When |
+| --- | --- | --- |
+| `WorkflowNotRegistered` | 400 | `start()` of a name, version or class this process has not loaded |
+| `WorkflowIdConflict` | 409 | `start()` under an id that an instance of another workflow has |
+| `WorkflowStartConflict` | 409 | `start()` in a transaction whose snapshot cannot see an instance another process has just started under the id; start again in a new transaction |
+| `WorkflowNotFound` | 404 | `signal()`, `cancel()` or `retry()` of an unknown id |
+| `WorkflowNotRetryable` | 409 | `retry()` of an instance that did not fail, or that failed on its `timeout` |
+| `InvalidArgument` | 400 | an input or a payload JSON cannot represent, or an id, signal name, `dedupKey` or `principal` out of its limits |
 
 An instance id, a `dedupKey` and the names of workflows, steps and signals have 1 to 128 characters, no whitespace at
 either end and no control characters; a signal name also has no `#` or `*`. A `principal` has at most 200 characters.

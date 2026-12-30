@@ -100,7 +100,7 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
     const pass = this.ticking;
     if (!pass) return Promise.resolve();
     this.halting = true;
-    return (this.stopping ??= this.waitFor(pass));
+    return (this.stopping ??= this.Timers.settleWithin(pass, this.config.claimTtl));
   }
 
   /** While the loop runs: a pass at once, or one more right after the pass in flight. Otherwise the next tick() drains. */
@@ -133,12 +133,6 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
       this.stopping = undefined;
     });
     return this.ticking;
-  }
-
-  protected async waitFor(pass: Promise<void>): Promise<void> {
-    const bound = new AbortController();
-    await Promise.race([pass.catch(() => undefined), this.Timers.sleep(this.config.claimTtl, bound.signal)]);
-    bound.abort();
   }
 
   protected clearTimer(): void {

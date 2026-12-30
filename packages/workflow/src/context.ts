@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Autoinject, Injectable, LazyInject, NewInstance, SyncService } from '@spinajs/di';
-import { Clock, computeBackoff, DbClock, FaultInjector, isRetryable, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
+import { Clock, computeBackoff, DbClock, FaultInjector, isRetryable, normalizeRetry, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
 import { parseDuration, tryStringify } from '@spinajs/util';
 import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
@@ -15,7 +15,7 @@ import { COMPENSATION_SEQ_BASE, type Journal, type StepRow } from './journal.js'
 import { instanceSnapshot, WorkflowLifecycle, type WorkflowLifecycleEvent } from './lifecycle.js';
 import { Lineage } from './lineage.js';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
-import { normalizeRetry, unitHash } from './policy.js';
+import { unitHash, WORKFLOW_RETRY_DEFAULTS } from './policy.js';
 import type { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import type { RegisteredWorkflow } from './registry.js';
 import { SignalAuthorizer } from './signals.js';
@@ -876,7 +876,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   }
 
   protected retryPolicy(own: RetryPolicyOptions | undefined): NormalizedRetry {
-    return normalizeRetry(own ?? this.init.definition.options.retry ?? this.init.config.retry, `workflow '${this.workflow}'`);
+    return normalizeRetry(own ?? this.init.definition.options.retry ?? this.init.config.retry, WORKFLOW_RETRY_DEFAULTS, `workflow '${this.workflow}'`);
   }
 
   protected stepWrite(op: Op, s: Save, now: number): StepWrite {

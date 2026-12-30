@@ -140,7 +140,7 @@ curl -X POST localhost:3000/workflow/instances/ledger-sync-INV-1002/cancel \
 
 - The routes check at `$global`, or at the tenant of the request in a multi-tenant app: a role passes when it is assigned at the global scope or at that tenant. With no tenant the signal route is checked on its type.
 - Bodies and query values are validated before the action runs: an unknown property, a `status` that is not a workflow status (`running`, `sleeping`, `waiting`, `compensating`, `completed`, `failed`, `compensated`, `cancelled`) or a `limit` over 500 answers 400.
-- The package maps the workflow errors to statuses: `WorkflowNotFound` 404, `WorkflowNotRegistered` 400, `WorkflowIdConflict`, `WorkflowStartConflict` and `WorkflowNotRetryable` 409.
+- The workflow errors bring their status with them: `WorkflowNotFound` 404, `WorkflowNotRegistered` 400, `WorkflowIdConflict`, `WorkflowStartConflict` and `WorkflowNotRetryable` 409. A controller of your own that calls `WorkflowService` answers the same.
 - Retry resumes a failed instance from its failed step with a fresh attempt budget, or a `compensation-failed` instance from its failed compensation ([Operating instances](../../workflow/05-operations.md#operating-instances)).
 
 The full route list is in the [package README](../README.md).

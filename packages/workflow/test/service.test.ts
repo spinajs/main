@@ -1,13 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { NonRetryableError } from '@spinajs/durable';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { DbClock, NonRetryableError } from '@spinajs/durable';
 import { Log } from '@spinajs/log';
 import type { FakeClock } from '@spinajs/durable/testing';
-import { Workflow, WorkflowDefinition, WorkflowNotFound, WorkflowService, type WorkflowContext } from '../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowNotFound, WorkflowNotRetryable, WorkflowService, type WorkflowContext } from '../src/index.js';
 import { engine } from './support/engine.js';
-import { bootTestEnv, disposeTestEnv } from './support/env.js';
+import { bootTestEnv, disposeTestEnv, waitFor } from './support/env.js';
 import { recordLog } from './support/log.js';
 import { instance, pick, rejects, seedInstance, seedStep, stepsOf, T0 } from './support/rows.js';
 
@@ -100,6 +99,16 @@ describe('WorkflowService: cancel, retry, list, health', () => {
   });
   after(disposeTestEnv);
 
+  it('follows the database clock in a process that runs no worker', async () => {
+    await service.start('svc-a', null);
+    clock.dbSkewMs = 5000;
+    clock.set(T0 + 60_000);
+    await service.start('svc-a', null);
+    await waitFor(() => DI.resolve(DbClock).offset === 5000);
+    const { id } = await service.start('svc-a', null);
+    expect((await instance(id)).CreatedAt).to.equal(T0 + 65_000);
+  });
+
   it('cancel() wakes a parked instance at once and the next tick ends it cancelled', async () => {
     const { id } = await service.start('svc-wait', null);
     const r1 = await engine();
@@ -191,7 +200,7 @@ describe('WorkflowService: cancel, retry, list, health', () => {
   it('retry() refuses an instance that failed on its deadline', async () => {
     await seedInstance('ft', { Workflow: 'svc-a', Status: 'failed', Reason: 'timeout' });
     const err = await rejects(service.retry('ft'));
-    expect(err).to.be.instanceOf(InvalidOperation);
+    expect(err).to.be.instanceOf(WorkflowNotRetryable);
     expect(err.message).to.equal("workflow instance 'ft' passed its deadline; a retry would fail it again at once");
     expect((await instance('ft')).Status).to.equal('failed');
   });
@@ -199,7 +208,7 @@ describe('WorkflowService: cancel, retry, list, health', () => {
   it('retry() refuses an instance that has not failed', async () => {
     const { id } = await service.start('svc-a', null);
     const err = await rejects(service.retry(id));
-    expect(err).to.be.instanceOf(InvalidOperation);
+    expect(err).to.be.instanceOf(WorkflowNotRetryable);
     expect(err.message).to.equal(`workflow instance '${id}' is running; only a failed instance can be retried`);
     expect(await rejects(service.retry('nope'))).to.be.instanceOf(WorkflowNotFound);
   });
