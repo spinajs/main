@@ -35,6 +35,26 @@ describe('helpers moved from the compiler', () => {
     expect(isAwaitable(checker, checker.getTypeAtLocation(variable('made')))).to.equal(false);
   });
 
+  describe('literalValue of a constant without an initializer to read', () => {
+    const constants = sourceFiles.find((f) => f.fileName.endsWith('/src/constants.ts'));
+    const valuesOf = (name: string) => {
+      const found = constants?.statements.filter(ts.isVariableStatement).flatMap((s) => [...s.declarationList.declarations]).find((d) => d.name.getText() === name);
+      const notes: string[] = [];
+      return { values: literalValue(found?.initializer, { checker, info: (code) => notes.push(code) }), notes };
+    };
+
+    it('is the string its type names: a declared const, a member of a constant object, a static readonly field', () => {
+      expect(valuesOf('readable')).to.deep.equal({
+        values: ['doc:read', 'doc:read', 'doc:read', 'note:read', 'note:edit', 'name:read', { 'note:read': 'note:edit' }],
+        notes: [],
+      });
+    });
+
+    it('stays unread for a let and for a member that may hold another string', () => {
+      expect(valuesOf('unreadable')).to.deep.equal({ values: Array(6).fill(undefined), notes: Array(6).fill('CMP001') });
+    });
+  });
+
   it('resolves an import alias to the declared symbol and leaves any other symbol', () => {
     const made = variable('made').initializer;
     const callee = made && ts.isNewExpression(made) ? checker.getSymbolAtLocation(made.expression) : undefined;

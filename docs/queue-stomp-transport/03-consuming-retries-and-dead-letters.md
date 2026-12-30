@@ -280,8 +280,8 @@ export class AlertingStompClient extends StompQueueClient {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: two job classes on one channel. Only the first consume() subscribes;
-// ResizeImage messages reach the GenerateThumbnail handler, are ignored and acked.
+// Don't: two job classes on one channel. They share one broker subscription, so with the default
+// prefetch of 1 a slow GenerateThumbnail holds back every ResizeImage.
 routing: { GenerateThumbnail: '/queue/images', ResizeImage: '/queue/images' }
 
 // Do: one channel per consumed class
