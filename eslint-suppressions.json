@@ -3228,11 +3228,6 @@
       "count": 1
     }
   },
-  "packages/electron/src/electronRendererLogger.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 8
-    }
-  },
   "packages/electron/src/preload.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

@@ -277,4 +277,65 @@ describe("electron renderer logger", () => {
     expect(b.Name).to.eq("renderer-b");
     expect(Log.Loggers.get("renderer-a")).to.equal(a);
   });
+
+  describe("with a bridge in the window", () => {
+    const calls: unknown[][] = [];
+    const warnings: unknown[][] = [];
+    const warn = console.warn;
+    let answer: () => Promise<unknown>;
+
+    before(() => {
+      console.warn = (...args: unknown[]) => warnings.push(args);
+      (globalThis as { window?: unknown }).window = {
+        ipc: {
+          __spinaJsIpcBridge: {
+            call: (...args: unknown[]) => {
+              calls.push(args);
+              return answer();
+            },
+          },
+        },
+      };
+    });
+
+    after(() => {
+      console.warn = warn;
+      delete (globalThis as { window?: unknown }).window;
+    });
+
+    beforeEach(() => {
+      calls.length = 0;
+      warnings.length = 0;
+    });
+
+    for (const level of ["trace", "debug", "info", "warn", "error", "fatal", "security", "success"] as const) {
+      it(`sends ${level} to the logger of the same name`, () => {
+        answer = () => Promise.resolve();
+        DI.resolve(ElectronRendererLogger, ["renderer-a"])[level]({ id: 1 }, "a line");
+        expect(calls).to.deep.eq([[level, "Log", ["renderer-a"], { id: 1 }, "a line"]]);
+      });
+    }
+
+    it("reports a line that does not reach the main process in the console", async () => {
+      const lost = new Error("An object could not be cloned.");
+      answer = () => Promise.reject(lost);
+      DI.resolve(ElectronRendererLogger, ["renderer-a"]).info({ id: 1 }, "a line");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(warnings).to.deep.eq([["log line lost", lost]]);
+    });
+
+    it("does not throw into the caller when the preload refuses the call or is missing", () => {
+      const refused = new Error("IPC call Log.info() is not allowed from this window");
+      answer = () => {
+        throw refused;
+      };
+      const logger = DI.resolve(ElectronRendererLogger, ["renderer-a"]);
+      logger.info("a line");
+      expect(warnings).to.deep.eq([["log line lost", refused]]);
+
+      delete (globalThis as unknown as { window: { ipc?: unknown } }).window.ipc;
+      logger.info("a line");
+      expect(warnings).to.have.length(2);
+    });
+  });
 });

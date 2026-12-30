@@ -60,7 +60,7 @@ import { ElectronRendererLogger } from '@spinajs/electron';
 export class NamedRendererLogger extends ElectronRendererLogger {
   public trace(...args: unknown[]): void {
     if (localStorage.getItem('debug-trace') === '1') {
-      window.ipc.__spinaJsIpcBridge.call('trace', 'Log', [this.Name], ...args);
+      super.trace(...(args as [string]));
     }
   }
 }
@@ -98,9 +98,9 @@ DI.register(rendererLogFactory).as('__log__');
 ## Important behaviour
 
 - **One logger per name.** Each name gets its own `ElectronRendererLogger`, kept in the static `Log.Loggers` map; resolving the same name again returns that instance.
-- **Fire and forget.** Log methods return before main writes the line; a failed IPC call is not reported to the caller.
+- **Fire and forget.** Log methods return before main writes the line; a line that does not reach main is reported in the console of the window (`log line lost`), not to the caller.
 - **No `runAs` audit.** Main runs `Log` calls without `authz().runAs()`, so renderer log lines write no audit entries.
-- **Arguments are cloned.** `Error` objects arrive in main as plain errors with `message` and `stack`; functions in the arguments break the call.
+- **Arguments are cloned.** `Error` objects arrive in main as plain errors with `message` and `stack`; a function in the arguments loses the line.
 - **Import order in the renderer.** If the renderer bundle also imports `@spinajs/log`, the module imported last wins the `Log` registration.
 
 ## Best practices

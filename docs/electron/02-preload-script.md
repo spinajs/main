@@ -125,7 +125,7 @@ A sandboxed preload can import only `electron` and a few Node built-ins, so bund
 
 - Ship an allowlist preload for any window that shows remote or user-supplied content.
 - Keep the function names and argument order of `IIpcRendererBridge`; the renderer proxies depend on them.
-- Allow `Log` methods in every window, or renderer logging calls fail.
+- Allow `Log` methods in every window, or renderer log lines are lost.
 
 ## Patterns and antipatterns
 
