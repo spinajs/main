@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { DI, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
-import { Event, IQueueJob, IQueueMessage, Job, PermanentJobFailure, QueueEvent, QueueJob, QueueMessageType, queueRedelivery, readQueueHeaders } from '@spinajs/queue';
+import { Event, IQueueConnectionOptions, IQueueJob, IQueueMessage, Job, PermanentJobFailure, QueueEvent, QueueJob, QueueMessageType, queueRedelivery, readQueueHeaders } from '@spinajs/queue';
 import { conformanceRouting, deadLetterBody, describeQueueTransportConformance, type TransportHarness } from '@spinajs/queue/testing';
 import { DateTime } from 'luxon';
 import * as chai from 'chai';
@@ -344,6 +344,34 @@ describe('stomp queue transport - unit', function () {
       await expect(c.fake.beforeConnect()).to.be.fulfilled;
       await expect(p).to.be.rejectedWith(UnexpectedServerError, /credentials/);
       expect(c.fake.deactivated).to.be.true;
+    });
+
+    it('asks the credential provider registered in the container that built the client', async () => {
+      class ChildProvider {
+        public getCredentials() {
+          return Promise.resolve({ login: 'child-user', passcode: 'child-pass' });
+        }
+      }
+      const clients: TestableStompClient[] = [];
+      @PerInstanceCheck()
+      class Built extends TestableStompClient {
+        constructor(entry: IQueueConnectionOptions) {
+          super(entry);
+          clients.push(this);
+        }
+      }
+      const child = DI.child();
+      child.register(ChildProvider).as('ChildCredProvider');
+
+      const resolving = child.resolve(Built, [options({ credentialProvider: 'ChildCredProvider' })]);
+      await tick();
+      const [client] = clients;
+      await client.fake.beforeConnect();
+      client.fake.simulateConnect();
+      await resolving;
+
+      expect(client.fake.connectHeaders).to.include({ login: 'child-user', passcode: 'child-pass' });
+      await child.dispose();
     });
 
     it('honours a configured clientId when the container builds the client', async () => {

@@ -4,10 +4,10 @@ A credential provider hands the STOMP client a fresh `login` and `passcode` righ
 
 ## How it works
 
-1. You register a class that implements `IQueueCredentialsProvider` from `@spinajs/queue` under a string name in the root container, eg. `@Injectable('VaultStompCredentials')`.
+1. You register a class that implements `IQueueCredentialsProvider` from `@spinajs/queue` under a string name, in the container that builds the queue service or a parent of it, eg. `@Injectable('VaultStompCredentials')`.
 2. The connection entry names it: `credentialProvider: 'VaultStompCredentials'`.
 3. `StompQueueClient.resolve()` sees `credentialProvider` and installs `client.beforeConnect`. `stompjs` awaits `beforeConnect` before it opens each socket: the first connect and every reconnect.
-4. `beforeConnect` resolves the provider with `DI.resolve(<name>)` and awaits `provider.getCredentials(entry)`, passing the whole connection entry.
+4. `beforeConnect` resolves the provider by its name from the container that built the client, and awaits `provider.getCredentials(entry)`, passing the whole connection entry.
 5. It replaces `client.connectHeaders` with `client-id`, plus `login` and `passcode` when the provider returned non-empty values.
 6. `stompjs` sends `CONNECT` with those headers. A rejected login comes back as an `ERROR` frame; see [STOMP connection](01-stomp-connection.md#how-it-works).
 
@@ -31,7 +31,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `queue.connections[].credentialProvider` | `string` | `undefined` | a name registered in the root DI container | Provider asked before every connect. Unset: `login` and `password` from the entry are used. |
+| `queue.connections[].credentialProvider` | `string` | `undefined` | a name registered in the DI container | Provider asked before every connect. Unset: `login` and `password` from the entry are used. |
 
 ```ts
 // config/queue.ts
@@ -55,7 +55,7 @@ The provider gets the whole entry. A key of its own there reaches it too, but is
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `IQueueCredentialsProvider` | a string name from `credentialProvider`, resolved with `DI.resolve(name)` from the root container on every connect; the registration's own lifetime, a singleton unless decorated otherwise | none | your providers | Register a class with `@Injectable('<Name>')` or `DI.register(Class).as('<Name>')`, then set `credentialProvider: '<Name>'` |
+| `IQueueCredentialsProvider` | a string name from `credentialProvider`, resolved on every connect from the container that built the client; the registration's own lifetime, a singleton unless decorated otherwise | none | your providers | Register a class with `@Injectable('<Name>')` or `DI.register(Class).as('<Name>')`, then set `credentialProvider: '<Name>'` |
 
 The interface:
 
@@ -129,7 +129,7 @@ export const config = {
 
 - The provider replaces the `CONNECT` headers as a whole: the entry's static `password` and any `options.connectHeaders` are not sent. Return `login` too when the broker needs it; the sample passes `options.login` through.
 - An empty `login` or `passcode` is left out of the headers, not sent empty.
-- The provider is resolved from the root container (`DI`), not from the container that built the queue service.
+- The provider is resolved from the container that built the client. A child container with `isolateSingletons: true` builds its own connections and its own instance of the provider, and one registered there is used by those connections only. A plain `DI.child()` has no connections of its own: the root builds them and does not see a provider registered in that child.
 - A name that is not registered resolves to `null`, and `getCredentials` fails with a `TypeError`.
 - A provider that throws or rejects, or a name that is not registered, before the first connect deactivates the client and rejects `resolve()` with `UnexpectedServerError`, so the boot fails. On a reconnect the error is logged and the client connects with the previous `CONNECT` headers; a broker that refuses them closes the socket, and the attempt fails and the next one follows the backoff.
 - `getCredentials()` runs on every reconnect. A slow provider delays every reconnect by its own latency.

@@ -1,13 +1,13 @@
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { Config, OptionsSchema } from '@spinajs/configuration';
-import { Container, DI, IContainer, LazyInject } from '@spinajs/di';
+import { Container, IContainer, LazyInject } from '@spinajs/di';
 import { ConnectionLoop, IQueueConnectionOptions, IQueueCredentialsProvider, QueueClient } from '@spinajs/queue';
 import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint } from '@spinajs/util';
 import Stomp from '@stomp/stompjs';
 
 import { CONNECTION_OPTIONS_SCHEMA, type IStompConnectionOptions, type IStompTransportOptions } from './options.js';
 import { reasonOf, withoutPasscode } from './redaction.js';
-import { createStompWebSocket, describeWebSocketError, guardSocket, socketFailure, STOMP_WEBSOCKET, unopenableHost } from './websocket.js';
+import { describeWebSocketError, guardSocket, socketFailure, STOMP_WEBSOCKET, unopenableHost } from './websocket.js';
 
 // A connect attempt whose socket closed with no error before CONNECTED: the one boot failure stompjs dialled again after.
 class ClosedBeforeConnect extends UnexpectedServerError {}
@@ -109,9 +109,7 @@ export abstract class StompConnection extends QueueClient {
     const { host } = this.Options;
 
     try {
-      // nothing registered under the token ( the registry was cleared after this module loaded ): the default, as before the token existed
-      if (!DI.check(STOMP_WEBSOCKET)) return createStompWebSocket(DI.RootContainer, host);
-      return DI.resolve(STOMP_WEBSOCKET, [host]);
+      return this.Container.resolve(STOMP_WEBSOCKET, [host]);
     } catch (err) {
       // `ws` quotes an address it cannot parse
       throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${reasonOf(err, host, [this.Options.password, this.Options.login, this.Client?.connectHeaders?.login, this.Client?.connectHeaders?.passcode])}`);
@@ -263,7 +261,7 @@ export abstract class StompConnection extends QueueClient {
     if (this.Options.credentialProvider) {
       this.Client.beforeConnect = async () => {
         try {
-          const provider = DI.resolve<IQueueCredentialsProvider>(this.Options.credentialProvider!);
+          const provider = await this.Container.resolve<IQueueCredentialsProvider>(this.Options.credentialProvider!);
           const creds = await provider.getCredentials(this.Options);
 
           this.Client.connectHeaders = {

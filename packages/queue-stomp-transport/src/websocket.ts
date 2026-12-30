@@ -58,8 +58,8 @@ export function socketFailure(event: unknown, reason: string): Error {
 export type StompWebSocketFactory = (container: IContainer, host: string) => Stomp.IStompSocket;
 
 /**
- * The factory every STOMP connection opens its sockets with, resolved once per connect attempt as
- * `DI.resolve(STOMP_WEBSOCKET, [host])`. Replace it with `DI.register(myFactory).asToken(STOMP_WEBSOCKET)`;
+ * The factory every STOMP connection opens its sockets with, resolved once per connect attempt from the container that
+ * built the client. Replace it with `DI.register(myFactory).asToken(STOMP_WEBSOCKET)`;
  * `options.webSocketFactory` still replaces it for one connection.
  */
 export const STOMP_WEBSOCKET = token<Stomp.IStompSocket>('__stomp_websocket__', 'opens the websocket of one STOMP connect attempt');
