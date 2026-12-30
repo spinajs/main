@@ -1,6 +1,6 @@
 # Tracing service
 
-`OtelTracing` exports the spans of the shared tracer provider of `@spinajs/tracing` over OTLP/HTTP. It owns no provider: `start()` attaches an OTLP span processor to the provider's hub, so the exporter sees every framework span (HTTP, policy, authz, ORM, queue) as well as the spans you start with `withSpan()` or `tracer()`. With `otel.enabled: false` (the default) nothing is attached and every call costs a no-op.
+`OtelTracing` exports the spans of the shared tracer provider of `@spinajs/tracing` over OTLP/HTTP. It owns no provider: `start()` attaches an OTLP span processor to the provider's hub, so the exporter sees every framework span (HTTP, policy, authz, ORM, queue) as well as the spans you start with [`withSpan()`](../tracing/03-spans-and-trace-context.md) of `@spinajs/tracing` or with `tracer()`. With `otel.enabled: false` (the default) nothing is attached and every call costs a no-op.
 
 ## How it works
 
@@ -17,13 +17,11 @@ Starting:
 
 The log lines of steps 7 and 8 print the endpoint without its userinfo, query and fragment, so a credential in `otel.endpoint` stays out of the log: a path segment longer than 16 characters, or with characters other than letters, digits, `_`, `.`, `~` and `-`, is printed as `***`, everything after the scheme of a URL without a host (`apikey:…`) as `***`, and a value that is not a URL as `<not a URL>`. The exporter still gets `otel.endpoint` as configured. Without `otel.endpoint` the lines print, by the same rule, the endpoint variable that applies, as it is set, or `http://localhost:4318/`.
 
-Recording a span with `withSpan(name, attrs, fn)`:
+Recording a span:
 
-1. `tracer('spinajs').startSpan(name, { attributes: attrs })` starts the span. Its parent is the active span, eg. the HTTP server span of the request.
-2. `fn(span)` runs and is awaited.
-3. On success the span gets status `OK` and the result is returned.
-4. On a throw the span gets `error.type` and status `ERROR`, both set to the error's class name (`markSpanErrorType` from `@spinajs/tracing`), and the error is re-thrown. The error's message and an `exception` event stay off the span: an error's text can hold query parameters and payloads.
-5. `span.end()` runs in both cases. The batch processor exports the ended span later, in the background.
+1. Your code runs inside a span with `withSpan(name, { attributes }, fn)` of `@spinajs/tracing`; `OtelTracing` has no method of its own for it. See [Spans and trace context](../tracing/03-spans-and-trace-context.md).
+2. The span starts on the shared provider, so the processor on its hub gets it, as it gets every framework span.
+3. When the span ends, the batch processor queues it and exports it later, in the background.
 
 Stopping:
 
@@ -34,16 +32,16 @@ Stopping:
 sequenceDiagram
   participant App
   participant OtelTracing
-  participant Tracing as @spinajs/tracing hub
+  participant Tracing as @spinajs/tracing
   participant Batch as BatchSpanProcessor
   participant Collector as OTLP endpoint
   App->>OtelTracing: start()
   OtelTracing->>Tracing: ensure()
   OtelTracing->>Tracing: hub.add(processor)
-  App->>OtelTracing: withSpan('invoice.render', attrs, fn)
-  OtelTracing->>App: fn(span)
-  App-->>OtelTracing: result or throw
-  OtelTracing->>Batch: span.end()
+  App->>Tracing: withSpan('invoice.render', options, fn)
+  Tracing->>App: fn(span)
+  App-->>Tracing: result or throw
+  Tracing->>Batch: ended span
   Batch->>Collector: POST (JSON, batched)
   App->>OtelTracing: dispose()
   OtelTracing->>Tracing: detach()
@@ -57,12 +55,11 @@ sequenceDiagram
 | `start(processorOverride?: SpanProcessor)` | `void` | Attaches the processor to the hub of `@spinajs/tracing`. No-op when disabled or already attached. See [Span processors](03-span-processors.md) for the override |
 | `active` (getter) | `boolean` | `true` while the processor is attached |
 | `tracer(name: string)` | `Tracer` | `trace.getTracer(name)`, the global tracer of the shared provider, while active; a no-op tracer otherwise |
-| `withSpan<T>(name, attrs: Attributes, fn: (span: Span) => Promise<T>)` | `Promise<T>` | Runs `fn` inside a span named `name` on the `spinajs` tracer; records errors and re-throws them |
 | `flush()` | `Promise<void>` | Exports every ended span now. Rejects when the export fails. No-op while inactive |
 | `onBeforeShutdown(hook: () => void)` | `void` | Runs `hook` at the start of `dispose()`, while the processor is still attached |
 | `dispose()` | `Promise<void>` | Detaches the processor (flush and shutdown), then runs `AsyncService.dispose()`. Never rejects because of the export |
 
-`Tracer`, `Span` and `Attributes` are the `@opentelemetry/api` types: everything the OTel API offers (`startActiveSpan`, links, span kinds) works on the tracer you get.
+`Tracer` is the `@opentelemetry/api` type: everything the OTel API offers (`startActiveSpan`, links, span kinds) works on the tracer you get.
 
 ## Configuration
 
@@ -108,7 +105,7 @@ The exporter skips a variable that is not a URL and reports it only through the 
 Every span the shared provider records and samples, from any instrumentation, goes to the endpoint as OTLP/HTTP JSON:
 
 - **Resource:** `service.name` and the entries of `tracing.resourceAttributes`, nothing else. No resource detector runs: `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, the host name and the process are not read.
-- **Instrumentation scope:** the tracer's name and version (`@spinajs` for framework spans, `spinajs` for `withSpan()`).
+- **Instrumentation scope:** the tracer's name and version (`@spinajs` for framework spans and `withSpan()`, `spinajs` for [`LongSpanRegistry`](02-long-lived-spans.md), your own for `tracer(name)`).
 - **Per span:** trace id, span id, parent span id, trace state, name, kind, start and end time, attributes, events, links and status, as the instrumentation that started the span set them. The exporter adds nothing to a span and removes nothing from it.
 
 What is not exported:
@@ -117,7 +114,7 @@ What is not exported:
 - Spans the `tracing.sampler` does not sample.
 - Logs, metrics and authz decision records: those go through `@spinajs/log-otlp`, `@spinajs/telemetry` and `OtelDecisionLog`.
 
-`withSpan()` of this service exports the class of a thrown error, never its message. The attributes you pass to it are exported as given: do not put user data in them.
+A span of `withSpan()` carries the class of a thrown error, never its message. The attributes you pass to it are exported as given: do not put user data in them.
 
 ## When the collector is down or slow
 
@@ -130,39 +127,12 @@ What is not exported:
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `OtelTracing` | `OtelTracing` (class name), `@Singleton()`; registered by `@Injectable()` at import; resolved by type, eg. `@Autoinject(OtelTracing)` in `LongSpanRegistry` | `OtelTracing` | none shipped | `@Injectable(OtelTracing)` on a subclass, after this package is imported and before the first resolve. Override `start()`, `tracer()`, `withSpan()`, `flush()`, `dispose()`. See [Customizing the tracing service](04-customizing-the-tracing-service.md) |
+| `OtelTracing` | `OtelTracing` (class name), `@Singleton()`; registered by `@Injectable()` at import; resolved by type, eg. `@Autoinject(OtelTracing)` in `LongSpanRegistry` | `OtelTracing` | none shipped | `@Injectable(OtelTracing)` on a subclass, after this package is imported and before the first resolve. Override `start()`, `tracer()`, `flush()`, `dispose()`. See [Customizing the tracing service](04-customizing-the-tracing-service.md) |
 | Span processor | `start( processorOverride )` argument | `BatchSpanProcessor` + `OTLPTraceExporter` | Any OTel `SpanProcessor` | Pass it to `start()`. See [Span processors](03-span-processors.md) |
 
 ### `OtelTracing`: custom implementation
 
-Subclass it when the config keys are not enough: send auth headers, make `withSpan()` spans active. The protected fields `enabled`, `endpoint`, `cfg` and `log` are readable from a subclass.
-
-```ts sample
-import { context, trace } from '@opentelemetry/api';
-import type { Attributes, Span } from '@opentelemetry/api';
-import { DI, Injectable, Singleton } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { OtelTracing } from '@spinajs/telemetry-otel';
-
-// The span is active while fn runs, so the spans started inside fn are its children.
-@Singleton()
-@Injectable(OtelTracing)
-export class ActiveSpanOtelTracing extends OtelTracing {
-  public withSpan<T>(name: string, attrs: Attributes, fn: (span: Span) => Promise<T>): Promise<T> {
-    return super.withSpan(name, attrs, (span) => context.with(trace.setSpan(context.active(), span), () => fn(span)));
-  }
-}
-
-export async function boot(): Promise<void> {
-  // @Config properties read the configuration, so it resolves first.
-  await DI.resolve(Configuration);
-
-  const tracing = await DI.resolve(OtelTracing);
-  console.log(tracing instanceof ActiveSpanOtelTracing, tracing.active);
-}
-```
-
-More variants are in [Customizing the tracing service](04-customizing-the-tracing-service.md).
+Subclass it when the config keys are not enough, for example to send auth headers from config. The protected fields `enabled`, `endpoint`, `cfg` and `log` are readable from a subclass. Samples are in [Customizing the tracing service](04-customizing-the-tracing-service.md).
 
 ## Important behaviour
 
@@ -171,11 +141,10 @@ More variants are in [Customizing the tracing service](04-customizing-the-tracin
 - **The configuration must be resolved before `start()`.** `@Config` properties read it on access and throw `InvalidOperation` while the container's `Configuration` is unresolved.
 - **The provider is the one of `@spinajs/tracing`.** It is registered as the OTel global with an `AsyncLocalStorage` context manager, so `trace.getTracer()` and auto-instrumentation libraries export through this processor too.
 - **An external SDK wins.** When another OpenTelemetry SDK registered the global provider first, `@spinajs/tracing` reports `external`, `start()` warns and exports nothing. Register an OTLP exporter with that SDK instead.
-- **`withSpan()` does not make its span active.** It calls `startSpan()`, not `startActiveSpan()`. The span is a child of the span active when it starts, but a span started inside `fn` is not its child. Pass the span along, or use [`LongSpanRegistry.childSpan()`](02-long-lived-spans.md) for explicit parenting.
 - **Disabled means "nothing attached", not "no spans at all".** While inactive, `tracer()` returns a no-op tracer that is independent of the OTel global; framework spans still flow to the other processors on the hub, eg. a test collector.
 - **A tracer taken before `start()` stays a no-op.** `tracer()` decides at call time; a tracer stored in a field before `start()` never records.
 - **Export is batched.** `BatchSpanProcessor` exports on its own timer. Spans of a process that exits without `flush()` or `dispose()` are lost.
-- **`withSpan()` uses one fixed tracer name**, `spinajs`. Call `tracer('<your-scope>')` for spans that must carry your instrumentation scope.
+- **`withSpan()` uses one fixed tracer name**, `@spinajs`. Call `tracer('<your-scope>')` for spans that must carry your instrumentation scope.
 
 ## Best practices
 
@@ -205,19 +174,6 @@ class InvoiceRenderer {
 }
 ```
 
-```ts
-// Don't: the inner withSpan is not a child of the outer one; both are children of the request span
-await tracing.withSpan('order.checkout', {}, async () => {
-  await tracing.withSpan('order.reserve-stock', {}, async () => reserve());
-});
-
-// Do: add steps to the one span as events, or parent explicitly with LongSpanRegistry.childSpan()
-await tracing.withSpan('order.checkout', {}, async (span) => {
-  await reserve();
-  span.addEvent('stock.reserved');
-});
-```
-
 ## Examples
 
 ### Trace a nightly export job and flush before exit
@@ -226,6 +182,7 @@ await tracing.withSpan('order.checkout', {}, async (span) => {
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { OtelTracing } from '@spinajs/telemetry-otel';
+import { withSpan } from '@spinajs/tracing';
 
 interface ExportedFile {
   name: string;
@@ -241,7 +198,7 @@ export async function nightlyExport(): Promise<void> {
   const tracing = await DI.resolve(OtelTracing);
 
   try {
-    const file = await tracing.withSpan('export.customers', { 'export.kind': 'nightly' }, async (span) => {
+    const file = await withSpan('export.customers', { attributes: { 'export.kind': 'nightly' } }, async (span) => {
       const result = await exportCustomers();
       span.setAttributes({ 'export.file': result.name, 'export.rows': result.rows });
       return result;

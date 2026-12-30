@@ -10,7 +10,7 @@
 
 ## What you need
 
-- Packages: `@spinajs/telemetry-otel`, `@spinajs/configuration`, `@spinajs/di`; `@spinajs/log` for `Perf`.
+- Packages: `@spinajs/telemetry-otel`, `@spinajs/tracing`, `@spinajs/configuration`, `@spinajs/di`; `@spinajs/log` for `Perf`.
 - Tracing enabled in `@spinajs/tracing` (the default) and not owned by an OpenTelemetry SDK of your own; see [Configure tracing](../../tracing/recipes/02-configure-tracing.md).
 - An OTLP/HTTP endpoint for traces and one for metrics, path included (`/v1/traces`, `/v1/metrics`).
 
@@ -49,6 +49,7 @@ import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Perf } from '@spinajs/log';
 import { OtelTracing } from '@spinajs/telemetry-otel';
+import { withSpan } from '@spinajs/tracing';
 
 interface PriceRow {
   sku: string;
@@ -68,10 +69,10 @@ export async function startTelemetry(): Promise<OtelTracing> {
 }
 
 export async function importPrices(rows: PriceRow[]): Promise<void> {
-  const tracing = await startTelemetry();
+  await startTelemetry();
 
   try {
-    await tracing.withSpan('prices.import', { 'import.rows': rows.length }, async (span) => {
+    await withSpan('prices.import', { attributes: { 'import.rows': rows.length } }, async (span) => {
       for (const row of rows) {
         await Perf.measure('prices.save', () => savePrice(row), { labels: { source: 'csv' } });
       }
@@ -87,7 +88,7 @@ export async function importPrices(rows: PriceRow[]): Promise<void> {
 
 ## How it works
 
-1. `OtelTracing.resolve()` calls `start()`. With `otel.enabled: true` it adds a `BatchSpanProcessor` over an `OTLPTraceExporter({ url: otel.endpoint })` to the hub of the `@spinajs/tracing` provider. From then on every sampled span of the process records and is exported in batches, not only the spans of `withSpan()`.
+1. `OtelTracing.resolve()` calls `start()`. With `otel.enabled: true` it adds a `BatchSpanProcessor` over an `OTLPTraceExporter({ url: otel.endpoint })` to the hub of the `@spinajs/tracing` provider. From then on every sampled span of the process records and is exported in batches: those of the framework and those of `withSpan()`.
 2. The span resource is `service.name` from `tracing.serviceName` plus `tracing.resourceAttributes`. No resource detector runs: `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are not read.
 3. `Perf` hands each measurement to every registered `PerfSink`. `OtelPerfSink` builds its own `MeterProvider` at the first measurement after the configuration resolved, with the same resource as the traces, and exports every `otel.metrics.exportIntervalMs`.
 4. `Perf.count` becomes a counter, `Perf.measure` and `Perf.start` a histogram in `ms`, `Perf.value` a gauge. Only the name, the value and the `labels` leave the process; `fields`, the request id and the error stay in the logs.

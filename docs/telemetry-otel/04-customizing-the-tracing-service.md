@@ -16,7 +16,6 @@ Subclass `OtelTracing` and register the subclass under the `OtelTracing` key to 
 | `start(processorOverride?)` | public | Change the processor or exporter |
 | `active` | public getter | Report your own state |
 | `tracer(name)` | public | Hand out other tracers, eg. always the OTel global |
-| `withSpan(name, attrs, fn)` | public | Change span creation, eg. make the span active |
 | `flush()`, `dispose()` | public | Flush or release what your subclass adds; call `super.dispose()` |
 | `resolve()` | public, from `AsyncService` | Run setup when DI builds the service; `super.resolve()` calls `start()` |
 | `enabled`, `endpoint` | protected `@Config` getters | Read the `otel.*` values |

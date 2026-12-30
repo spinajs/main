@@ -1,6 +1,6 @@
 # Long-lived spans
 
-`LongSpanRegistry` keeps spans open under a string key, for flows that last minutes and span several handlers. Open the span when the flow starts, add events from any handler that knows the key, and close it from whichever handler sees the terminal state. Use it for payment transactions, device sessions or multi-step jobs; for one async call, use [`OtelTracing.withSpan()`](01-tracing-service.md).
+`LongSpanRegistry` keeps spans open under a string key, for flows that last minutes and span several handlers. Open the span when the flow starts, add events from any handler that knows the key, and close it from whichever handler sees the terminal state. Use it for payment transactions, device sessions or multi-step jobs; for one async call, use [`withSpan()`](../tracing/03-spans-and-trace-context.md) of `@spinajs/tracing`.
 
 ## How it works
 
@@ -130,7 +130,7 @@ registry.open(`txn-${transactionId}`, 'payment.transaction', { 'transaction.id':
 
 ```ts
 // Don't: one withSpan cannot cover a flow that ends in another handler
-await tracing.withSpan('payment.transaction', {}, async () => startPayment()); // ends before the payment completes
+await withSpan('payment.transaction', {}, async () => startPayment()); // ends before the payment completes
 
 // Do: open in the start handler, close in the terminal-state handler
 registry.open(key, 'payment.transaction');

@@ -1,10 +1,10 @@
 import { Injectable, Singleton, AsyncService, Autoinject } from '@spinajs/di';
 import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
-import { ProxyTracerProvider, Tracer, Span, SpanStatusCode, Attributes, trace } from '@opentelemetry/api';
+import { ProxyTracerProvider, Tracer, trace } from '@opentelemetry/api';
 import { BatchSpanProcessor, SpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { Tracing, markSpanErrorType } from '@spinajs/tracing';
+import { Tracing } from '@spinajs/tracing';
 import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
 import { exportEndpoint } from './export-endpoint.js';
@@ -21,7 +21,7 @@ registerConfigurationSchemaAtImport(OTEL_CONFIGURATION_SCHEMA);
  * The provider, its resource (`tracing.serviceName`, `tracing.resourceAttributes`) and its sampler belong to
  * `@spinajs/tracing`; `otel.enabled` decides only whether the OTLP processor is attached to its hub. While
  * attached, `tracer()` is the global tracer, and the exporter sees every framework span (HTTP, policy, authz,
- * ORM, queue), not only `withSpan` spans. With `otel.enabled=false` nothing is attached and `tracer()` hands
+ * ORM, queue) and those of `withSpan()` of `@spinajs/tracing`. With `otel.enabled=false` nothing is attached and `tracer()` hands
  * out the OTel API no-op tracer, so call sites cost nothing.
  *
  * `start( processor )` accepts a processor override so tests can plug an
@@ -132,21 +132,6 @@ export class OtelTracing extends AsyncService {
   /** The global tracer while the export is attached, or the API no-op tracer when off. */
   public tracer(name: string): Tracer {
     return this.active ? trace.getTracer(name) : this.noopProvider.getTracer(name);
-  }
-
-  /** Run `fn` inside a span; on a throw, sets ERROR and `error.type` to the error's class, never its message. */
-  public async withSpan<T>(name: string, attrs: Attributes, fn: (span: Span) => Promise<T>): Promise<T> {
-    const span = this.tracer('spinajs').startSpan(name, { attributes: attrs });
-    try {
-      const result = await fn(span);
-      span.setStatus({ code: SpanStatusCode.OK });
-      return result;
-    } catch (err) {
-      markSpanErrorType(span, err);
-      throw err;
-    } finally {
-      span.end();
-    }
   }
 
   public async flush(): Promise<void> {

@@ -19,11 +19,11 @@ function hubSize(): number {
 describe('OtelTracing on the shared provider', () => {
   afterEach(() => resetTracing());
 
-  it('exports framework spans, not only its own withSpan spans', async () => {
+  it('exports every span of the shared provider', async () => {
     ensureTracing({ ...DEFAULT_TRACING_OPTIONS, serviceName: 'shared-test', resourceAttributes: { 'highlight.project_id': 'p' } });
     const { tracing, exporter } = makeTracing();
 
-    await withSpan('GET /invoices', { kind: SpanKind.SERVER }, () => tracing.withSpan('unit.op', {}, async () => 1));
+    await withSpan('GET /invoices', { kind: SpanKind.SERVER }, () => withSpan('unit.op', {}, () => 1));
     await tracing.flush();
 
     const finished = exporter.getFinishedSpans();
@@ -63,7 +63,7 @@ describe('OtelTracing on the shared provider', () => {
     const { tracing, exporter, warnings } = makeTracing(true, { 'otel.serviceName': 'legacy', 'otel.resourceAttributes': { a: '1' } });
     tracing.start();
 
-    await tracing.withSpan('unit.op', {}, async () => 1);
+    await withSpan('unit.op', {}, () => 1);
     await tracing.flush();
 
     expect(warnings).to.deep.equal([{ removed: 'otel.serviceName, otel.resourceAttributes' }]);
@@ -190,7 +190,7 @@ describe('OtelTracing export to an OTLP collector', () => {
     const collector = await startCollector(true);
     const { tracing } = startOtlpExport(collector.url);
 
-    await withSpan('GET /invoices', { kind: SpanKind.SERVER }, () => tracing.withSpan('unit.op', {}, async () => 1));
+    await withSpan('GET /invoices', { kind: SpanKind.SERVER }, () => withSpan('unit.op', {}, () => 1));
     await tracing.flush();
 
     const [request] = collector.requests;
