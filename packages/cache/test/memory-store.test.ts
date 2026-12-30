@@ -119,7 +119,15 @@ describe('MemoryCacheStore', () => {
     expect(store.versionsNow(['a'])).to.not.deep.eq(kept.versions);
   });
 
-  it('forgets a version maxTtl after it was last handed out or bumped, and never answers it again', async () => {
+  // Fails when a bump leaves a version for a tag no entry has: enough of them push out the version of an entry.
+  it('keeps an entry while many tags are bumped that no entry has', async () => {
+    const { store, entry } = setup({ maxEntries: 10 });
+    await store.set('k', entry(['any:price']));
+    for (let i = 0; i < 41; i += 1) await store.bump(bump(`row:order:${i}`));
+    expect((await store.get('k'))?.valid).to.eq(true);
+  });
+
+  it('forgets a version maxTtl after it was last handed out, and never answers it again', async () => {
     const { store, clock } = setup({ maxTtlMs: 1000 });
     await store.bump(bump('a'));
     const [bumped] = store.versionsNow(['a']);
