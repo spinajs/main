@@ -6,7 +6,7 @@
 
 1. Importing the package registers `OrmEmailVerificationStore` under the `EmailVerificationStore` token and the migration `EmailVerification_2026_10_21_00_00_00`.
 2. Set `emailVerification.store` to `'OrmEmailVerificationStore'`.
-3. On `resolve()` the store starts the cleanup timer (`unref`ed, so it never keeps the process alive). Every query gets its driver from `Orm.Connections` by `emailVerification.orm.connection`; an unknown name throws `InvalidOperation` listing the known connections.
+3. The store injects the `Orm`, so the `Orm` resolves with it: with a pending migration, or a database that cannot be reached, `EmailVerification` does not resolve either. The next attempt tries again. On `resolve()` the store starts the cleanup timer (`unref`ed, so it never keeps the process alive). Every query gets its driver from `Orm.Connections` by `emailVerification.orm.connection`; an unknown name throws `InvalidOperation` listing the known connections.
 4. Verdicts are one row each, keyed `<verifier>:<domain>`. A read ignores an expired row.
 5. Lists are stored as **generations**. A source row (`<kind>|<source>`) points at its live generation. A write:
    1. inserts the new entries under a fresh generation id, 200 rows per insert;

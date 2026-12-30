@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from 'chai';
+import { DI } from '@spinajs/di';
 import { storeContract } from '@spinajs/email-verification/testing';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { DeleteQueryBuilder, InsertQueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
-import type { OrmEmailVerificationStore } from '../src/index.js';
-import { ENTRIES_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from '../src/tables.js';
+import { OrmEmailVerificationStore } from '../src/index.js';
+import { ENTRIES_TABLE, META_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from '../src/tables.js';
 import { bootStore, disposeStore, driver, truncate } from './support.js';
 
 let shared: Awaited<ReturnType<typeof bootStore>> | undefined;
@@ -187,6 +190,27 @@ describe('OrmEmailVerificationStore extras', () => {
     const store = await bootStore();
     await Promise.all([store.setMeta('k', 'one'), store.setMeta('k', 'two')]);
     expect(await store.getMeta('k')).to.be.oneOf(['one', 'two']);
+  });
+
+  it('uses the Orm of the container it is resolved from', async () => {
+    const store = await bootStore();
+    const scope = DI.child({ isolateSingletons: true });
+    try {
+      const { orm } = await migrateTestDatabase(scope);
+      const scoped = await scope.resolve(OrmEmailVerificationStore);
+      await scoped.setMeta('k', 'scoped');
+      expect(await store.getMeta('k')).to.eq(null);
+      expect(await orm.Connections.get('email-verification-connection')!.select().from(META_TABLE).where({ key: 'k' })).to.have.length(1);
+    } finally {
+      await scope.dispose();
+    }
+  });
+
+  it('resolves on a connection the ORM does not have, and names it at the first query', async () => {
+    const store = await bootStore('missing');
+    const err = await rejection(store.getMeta('k'));
+    expect(err).to.be.instanceOf(InvalidOperation);
+    expect((err as InvalidOperation).message).to.contain('missing');
   });
 
   it('migrates and works on the connection named by emailVerification.orm.connection', async () => {

@@ -50,7 +50,7 @@ Resolving `EmailVerification` fails with `ServiceNotFound` when `emailVerificati
 
 ## Important behaviour
 
-- A cache or store failure never blocks a check. Only a verifier failure is affected by `onError`.
+- A failed cache or store call never blocks a check. Only a verifier failure is affected by `onError`. The [ORM store](../email-verification-orm/01-orm-store.md#how-it-works) needs the `Orm`: while that cannot resolve, because a migration is pending or the database cannot be reached at the first check, `EmailVerification` does not resolve either and there is no answer.
 - `onError: 'refuse'` turns every verifier error and timeout into a refusal. Use it only when a missed check costs more than a refused signup.
 - Verdicts are cached per verifier and domain. The `list` verifier is never cached, so `block` and `allow` edits apply within `lists.refreshSeconds`.
 - `block-mx` entries act through the cached `dns` verdict. A new entry reaches a domain that was already checked only when its `resolves` verdict expires (`dns.ttl.positive`, 24 h by default). A removed entry stops refusing when the `disposable_mx` verdict expires (`dns.ttl.negative`, 1 h by default). The same applies to domains checked before the first sync.
