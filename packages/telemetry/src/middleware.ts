@@ -1,5 +1,5 @@
-import { Autoinject, DI, Injectable } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Autoinject, Injectable } from '@spinajs/di';
+import { Config } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
 import { ServerMiddleware } from '@spinajs/http';
 import type { IFinishContext, IMiddlewareContext } from '@spinajs/http';
@@ -70,7 +70,12 @@ export class TelemetryMiddleware extends ServerMiddleware {
   @Config('telemetry.buckets')
   protected Buckets!: number[];
 
+  @Config('telemetry.http.enabled')
+  protected Enabled!: boolean;
+
+  @Autoinject(Metrics)
   protected metrics!: Metrics;
+
   protected requestsTotal!: Counter<string>;
   protected requestDuration!: Histogram<string>;
   protected inFlight!: Gauge<string>;
@@ -84,13 +89,11 @@ export class TelemetryMiddleware extends ServerMiddleware {
   }
 
   /**
-   * Lazily resolve {@link Metrics} and define the metric set on first use.
+   * Define the metric set on first use.
    * Idempotent — {@link Metrics.defineMetrics} returns the metrics that exist.
    */
   protected ensureMetrics(): void {
     if (this.defined) return;
-
-    this.metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
 
     // A subclass that overrode Prefix keeps it; otherwise configuration wins.
     const prefix = this.Prefix !== DEFAULT_PREFIX ? this.Prefix : this.ConfiguredPrefix;
@@ -134,14 +137,13 @@ export class TelemetryMiddleware extends ServerMiddleware {
     return UNMATCHED_ROUTE;
   }
 
-  /**
-   * Starts the timing of a request. With `telemetry.http.enabled` false no `http_*` metric is ever defined and
-   * nothing is recorded: onFinish finds no start.
-   */
-  public onBefore({ storage }: IMiddlewareContext): void {
-    // Not a @Config field: its getter throws in a middleware built with `new`, outside DI.
-    if (DI.get(Configuration)?.get<boolean>('telemetry.http.enabled') === false) return;
+  /** With `telemetry.http.enabled` false the middleware is not mounted, so no `http_*` metric is ever defined. */
+  public isEnabled(): boolean {
+    return this.Enabled;
+  }
 
+  /** Starts the timing of a request. */
+  public onBefore({ storage }: IMiddlewareContext): void {
     try {
       this.ensureMetrics();
       this.inFlight.inc();

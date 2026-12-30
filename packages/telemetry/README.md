@@ -232,7 +232,7 @@ that do not use the SpinaJS controller stack:
 import { DI } from '@spinajs/di';
 import { Metrics, TelemetryStore, metricsHandler, statsHandler } from '@spinajs/telemetry';
 
-router.get('/metrics', metricsHandler(await DI.resolve(Metrics)));
+router.get('/metrics', metricsHandler(DI.resolve(Metrics)));
 router.get('/telemetry/stats', statsHandler(await DI.resolve(TelemetryStore)));
 ```
 
@@ -289,7 +289,7 @@ import { DI } from '@spinajs/di';
 import { Metrics } from '@spinajs/telemetry';
 import type { Counter, Histogram } from 'prom-client';
 
-const metrics = await DI.resolve(Metrics);
+const metrics = DI.resolve(Metrics);
 
 const map = metrics.defineMetrics('orders', [
   { name: 'created_total', help: 'Orders created', type: 'counter', labelNames: ['channel'] },
@@ -380,16 +380,9 @@ without affecting the metrics.
 
 ### Registration timing
 
-`TelemetryBootstrapper` builds both sinks and calls `Perf.refreshSinks()` at
-startup, so the bridge is live for every app that has this package installed —
+`TelemetryBootstrapper` builds the `PerfSink` list and calls `Perf.refreshSinks()`
+at startup, so the bridge is live for every app that has this package installed,
 with or without `@spinajs/http`. Nothing to wire.
-
-It builds them through `Array.ofType(PerfSink)` rather than
-`DI.resolve(PromMetricSink)`, and that detail is load-bearing: the container
-caches a directly-resolved instance under its own type name only, and a later
-`Array.ofType(PerfSink)` returns that cached instance **without** adding it to
-the `PerfSink` list — leaving `Perf` blind to the sink it just handed back. If
-you add a sink of your own, resolve it the same way.
 
 ### Write your own sink
 
@@ -477,7 +470,7 @@ the `perf_*` histograms use `PERF_DURATION_BUCKETS_MS` (same, plus a leading `1`
 | `telemetry.auth.domain` | `'root'` | Authz domain the `'AccessPolicy'` slots check in |
 | `telemetry.auth.skipInDevelopment` | `false` | Skip the `'AccessPolicy'` checks; needs an explicit development env too |
 | `telemetry.collectDefaultMetrics` | `true` | Register `process_*` / `nodejs_*` metrics at bootstrap |
-| `telemetry.http.enabled` | `true` | Time requests in the request middleware; `false` leaves out the http metrics and the request statistics |
+| `telemetry.http.enabled` | `true` | Time requests in the request middleware; `false` leaves out the http metrics and the request statistics. Read once, when the middleware is mounted |
 | `telemetry.endpoints.<endpoint>.enabled` | `true` | `false` answers 404 on that endpoint to every caller, before any credential check |
 | `telemetry.prefix` | `'http'` | Metric name prefix for the http metrics |
 | `telemetry.buckets` | `[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]` | Duration histogram buckets ( ms ) |

@@ -6,7 +6,7 @@ import { DI } from '@spinajs/di';
 import { TEST_TOKEN } from './common.js';
 import { startApp, stopApp } from './support/app.js';
 import type { TestApp } from './support/app.js';
-import { Metrics, TelemetryAccessPolicy, TelemetryMiddleware, TelemetryStore } from './../src/index.js';
+import { Metrics, TelemetryAccessPolicy, TelemetryStore } from './../src/index.js';
 
 async function servedHealthCount(): Promise<number> {
   const text = await (await DI.resolve(Metrics)).render();
@@ -39,27 +39,6 @@ describe('telemetry off switches', function () {
 
     expect(await servedHealthCount(), 'no http_requests_total sample').to.eq(seriesBefore);
     expect(store.RequestStats.requests, 'nothing recorded into the JSON stats').to.eq(requestsBefore);
-  });
-
-  it('keeps onBefore() callable when telemetry.http.enabled is false, so a middleware built with new serves requests', async () => {
-    app = await startApp({ config: { 'telemetry.http.enabled': false } });
-    const store = await DI.resolve(TelemetryStore);
-
-    // The contexts of a real request, so the middleware built with new gets what http hands its hooks.
-    const before = sinon.spy(TelemetryMiddleware.prototype, 'onBefore');
-    const finish = sinon.spy(TelemetryMiddleware.prototype, 'onFinish');
-    expect(await get('/telemetry/health')).to.have.status(200);
-    const started = before.firstCall.args[0];
-    const finished = finish.firstCall.args[0];
-    sinon.restore();
-
-    const requestsBefore = store.RequestStats.requests;
-    const middleware = new TelemetryMiddleware();
-    middleware.onBefore(started);
-    middleware.onFinish(finished);
-
-    expect(started.storage, 'no start, so onFinish records nothing').to.not.have.property('telemetry');
-    expect(store.RequestStats.requests).to.eq(requestsBefore);
   });
 
   it('answers 404 on each data route turned off, before any credential check', async () => {

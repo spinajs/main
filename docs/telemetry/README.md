@@ -48,7 +48,7 @@ export const config = {
 };
 
 // count signups next to the built-in http_* and perf_* series on GET /metrics
-const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
+const metrics = DI.resolve(Metrics);
 const { signups_total } = metrics.defineMetrics('app', [{ name: 'signups_total', help: 'Completed signups', type: 'counter', labelNames: ['plan'] }]);
 
 export function onSignup(plan: 'free' | 'pro'): void {
