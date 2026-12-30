@@ -2,13 +2,13 @@ import { Config } from '@spinajs/configuration';
 import { Autoinject, DI } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
-import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, isFilterGroup, OrderDTO, PaginationDTO } from '@spinajs/orm-http';
 import { assertLoginNotReserved, assertUserUnique, create, deleteUser, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel } from '@spinajs/users';
 import { AuthzDomains, AuthzService, authzStorage, compileFieldGlobs, GLOBAL, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
-import type { AuthzCommand, Principal } from '@spinajs/authz';
+import type { AuthzCommand, FieldMatcher, Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { AUTHZ_ASSIGNMENT_TABLE } from '@spinajs/authz-rbac';
 import { Schema } from '@spinajs/validation';
@@ -385,12 +385,17 @@ export class Users extends BaseController {
     );
   }
 
+  /** The fields `fields: 'filter'` leaves in the answer to this request. */
+  protected answeredFields(): FieldMatcher {
+    return compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read);
+  }
+
   /**
    * Refuses with 400 a filter or a sort on a field that `fields: 'filter'` cuts from the answer. `sorted` is undefined
    * for the default sort column: every plain list already shows that order.
    */
   protected refuseHiddenFields(filtered: readonly string[], sorted: string | undefined): void {
-    const answered = compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read);
+    const answered = this.answeredFields();
 
     const hidden = filtered.find((column) => !answered.allows(FILTERED_FIELD[column] ?? column));
     if (hidden !== undefined) {
@@ -450,13 +455,14 @@ export class Users extends BaseController {
   /**
    * Get user by login (admin)
    * Retrieves a single user record by login name. Supports optional inclusion of related Metadata.
+   * A caller whose `users:read` grant does not read `Login` gets 404 for every login.
    * @security cookieAuth
    * @param user User login name path parameter
    * @param include Relations to include — currently supports: Metadata
    * @returns {User} User account with optional Metadata relation
    * @response 401 Unauthorized — no signed-in principal
    * @response 403 Forbidden — no `users:read` on this user
-   * @response 404 User not found
+   * @response 404 User not found, or the caller may not read the field `Login`
    */
   @Get('byLogin/:user')
   @Access('users:read', { fields: 'filter' })
@@ -472,6 +478,11 @@ export class Users extends BaseController {
     })
     include?: string[],
   ) {
+    // The answer of a missing login, before any look-up: it must not tell whether the account exists.
+    if (!this.answeredFields().allows('Login')) {
+      throw new ResourceNotFound('User not found');
+    }
+
     const found = await userRowFor(caller, 'users:read', () => userModel().query().where('Login', user).populate(include ?? []).first());
     return new Ok(found.dehydrateWithRelations({ dateTimeFormat: 'iso' }));
   }
