@@ -32,8 +32,9 @@ test of them by name.
 - **`CacheInvalidationMiddleware` stays first of the after hooks** (`order = -1000`): a hook that throws before it
   leaves a committed write without its bump.
 - **Replace `query.Context.cache` and `cacheCapture`, never edit them**: a clone shares the object.
-- **The poll timer starts in the `DETACHED` async resource** and calls `unref()`. Started where the first subscriber
-  stands, it polls inside that request's transaction.
+- **The poll timer of `TagLogTail` starts in the `DETACHED` async resource** and calls `unref()`. Started where the first
+  subscriber stands, it polls inside that request's transaction.
+- **Every reader of the log has its own `TagLogTail`** (`@NewInstance`): a shared one would give each row to one of them.
 - **The tail and `CacheTagLog.prune()` leave out connections added at run time** (`Lifecycle.Deferred`), unless a cacheable
   model or `tagLog.connection` names one: a tenant's connection refuses a statement without its tenant, and its log is
   the one of its base connection.
