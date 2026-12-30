@@ -21,7 +21,7 @@ Consuming, from `QueueService.consume(MessageClass, callback?, subscriptionId?, 
 2. A durable subscription (the `durable` argument, or `@Event({ durable: true })`) without `subscriptionId` throws `InvalidArgument`.
 3. On each routed connection it calls `QueueClient.subscribe(MessageClass, handler, subscriptionId, durable)`. An unknown connection throws `ConnectionNotFound`, before anything is subscribed.
 4. On delivery, the handler skips any message whose `Name` is not `MessageClass.name`: several message types can share one channel.
-5. It builds the message with `DI.resolve(MessageClass)` and copies the wire message onto it with `hydrate(message)`.
+5. It builds the message with `DI.resolve(MessageClass)`, without constructor arguments, and copies the wire message onto it with `hydrate(message)`.
 6. A job runs `execute(progress)` inside the [job tracking](03-job-tracking.md#how-it-works) flow, wrapped by every hook's `aroundHandle()`.
 7. An event consumed without `callback` throws `InvalidArgument` here, on every delivery.
 8. `callback(message)`, when given, runs wrapped by every hook's `aroundHandle()`. For a job it runs after `execute()` succeeded.
@@ -178,6 +178,7 @@ export async function chargeAtPeriodEnd(customerId: number, amount: number) {
 
 - Name message classes uniquely across the app. `Name` is the class name, and routing, consumer filtering and the job row all use it.
 - Keep message fields JSON-safe; override `hydrate()` for anything richer.
+- Make every constructor argument of a message class optional, and set the fields only when it is given: a delivered message is built without arguments.
 - Make every handler safe to run twice: delivery is at least once ([What happens when something fails](03-job-tracking.md#what-happens-when-something-fails)).
 - Use `RetryCount` on the job, not a retry loop inside `execute()`: each failed run is recorded and the transport applies its backoff.
 - Use `onFailed()` with `ctx.isFinal` for alerts, so you get one alert per job, not one per attempt.

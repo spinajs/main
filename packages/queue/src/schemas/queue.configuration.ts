@@ -32,7 +32,8 @@ export const QUEUE_CONFIGURATION_SCHEMA = {
       properties: {
         service: { type: 'string', minLength: 1, default: 'DefaultJobRetentionService' },
         enabled: { type: 'boolean', default: false },
-        interval: { type: 'integer', minimum: 1, default: 3_600_000 },
+        // Node sets a longer timer to 1 ms
+        interval: { type: 'integer', minimum: 1, maximum: 2 ** 31 - 1, default: 3_600_000 },
         maxAge: { type: 'integer', minimum: 0 },
         statuses: { type: 'array', items: { type: 'string', enum: JOB_STATUSES } },
       },
