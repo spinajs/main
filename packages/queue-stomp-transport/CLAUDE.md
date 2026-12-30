@@ -28,7 +28,7 @@ Connection (`stomp-connection.ts`):
   `resolve()` would never settle. Wrap new code there as `guardSocket()` does.
 - **An event of an old client or attempt must not touch the current one.** Compare `Attempt` and the client first ("a
   late close of a client whose boot failed does not touch the next resolve()").
-- **Every reason that is logged or thrown goes through `reasonOf()`**, with the secrets read at that moment, because a
+- **Every reason that is logged or thrown goes through `reason()`**, with the secrets read at that moment, because a
   credential provider may have changed them. Never attach a raw websocket event as a cause: it holds the broker URL.
 
 Delivery (`connection.ts`):
@@ -52,5 +52,5 @@ Delivery (`connection.ts`):
 ## Old patterns
 
 They break the rules of `using-di` and of the root guide. Do not copy or extend them: the
-functions beside the class in `websocket.ts` and `redaction.ts`; the cast to the private
-`_receiptWatchers` of stompjs in `sendWithReceipt()`.
+functions beside the class in `websocket.ts`; the cast to the private `_receiptWatchers` of stompjs in
+`sendWithReceipt()`.

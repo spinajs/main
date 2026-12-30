@@ -1,4 +1,5 @@
 import { DI, IContainer, token } from '@spinajs/di';
+import { errorMessage } from '@spinajs/exceptions';
 import Stomp from '@stomp/stompjs';
 import WebSocket from 'ws';
 
@@ -15,10 +16,9 @@ export function describeWebSocketError(err: unknown): string {
   }
 
   const e = err as { error?: unknown; message?: unknown; type?: unknown; code?: unknown };
-  const inner = e.error as { message?: unknown; code?: unknown } | undefined;
-
-  const message = inner?.message ?? e.message;
-  const code = inner?.code ?? e.code;
+  const failure = e.error ?? err;
+  const message = failure instanceof Error ? errorMessage(failure) : e.message;
+  const code = (failure as { code?: unknown }).code ?? e.code;
 
   if (typeof message === 'string' && message.length > 0) {
     // `ws` reports a socket that stompjs closed on `connectionTimeout` with this exact
@@ -35,11 +35,7 @@ export function describeWebSocketError(err: unknown): string {
     return `event '${e.type}'`;
   }
 
-  try {
-    return String(err);
-  } catch {
-    return 'unserializable error';
-  }
+  return errorMessage(err);
 }
 
 /**

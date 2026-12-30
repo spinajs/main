@@ -1,4 +1,4 @@
-import { InvalidArgument, UnexpectedServerError, isCrash } from '@spinajs/exceptions';
+import { InvalidArgument, UnexpectedServerError, errorMessage, isCrash } from '@spinajs/exceptions';
 import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
 import _ from 'lodash';
@@ -40,15 +40,6 @@ function loggableBroker(target: string): string {
   return `${loggableEndpoint(`${url.protocol}//${url.host}`)}${url.pathname}`;
 }
 
-/** A name with several addresses (the default `localhost`) fails with an AggregateError whose own message is empty. */
-function connectFailureText(err: unknown): unknown {
-  if (err instanceof AggregateError && err.message === '') {
-    const inner: unknown[] = err.errors;
-    return inner.map((e) => (e instanceof Error ? e.message : String(e))).join('; ');
-  }
-  return err instanceof Error ? err.message : err;
-}
-
 const BROKEN_USERINFO = "the host url has an '@' after the host: percent-encode a '/', '?', '#' or '@' in its userinfo, vhost or query";
 
 const SCHEMELESS_USERINFO = "the host has an '@' but no scheme: write it as amqp://user:password@broker/vhost, or set login / password";
@@ -61,7 +52,7 @@ function loggableConnectError(err: unknown, host: string | undefined, password: 
   const endpoint = host?.includes('://') ? host : '';
   const url = parsedUrl(endpoint);
   // the client dialed pieces of the userinfo as host and port, and its messages quote them at any length
-  const reason = url !== undefined && hasBrokenUserinfo(url) ? BROKEN_USERINFO : loggableReason(connectFailureText(err), endpoint);
+  const reason = url !== undefined && hasBrokenUserinfo(url) ? BROKEN_USERINFO : loggableReason(errorMessage(err), endpoint);
   const error = new Error(redactSecrets(reason, [password]));
   error.name = err instanceof Error ? err.name : 'Error';
   const code = err instanceof Error && 'code' in err ? err.code : undefined;

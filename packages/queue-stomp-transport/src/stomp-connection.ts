@@ -1,12 +1,11 @@
-import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidArgument, UnexpectedServerError, describeError } from '@spinajs/exceptions';
 import { Config, OptionsSchema } from '@spinajs/configuration';
 import { Container, IContainer, LazyInject } from '@spinajs/di';
 import { ConnectionLoop, IQueueConnectionOptions, IQueueCredentialsProvider, QueueClient } from '@spinajs/queue';
-import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint } from '@spinajs/util';
+import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
 import Stomp from '@stomp/stompjs';
 
 import { CONNECTION_OPTIONS_SCHEMA, type IStompConnectionOptions, type IStompTransportOptions } from './options.js';
-import { reasonOf, withoutPasscode } from './redaction.js';
 import { describeWebSocketError, guardSocket, socketFailure, STOMP_WEBSOCKET, unopenableHost } from './websocket.js';
 
 // A connect attempt whose socket closed with no error before CONNECTED: the one boot failure stompjs dialled again after.
@@ -14,6 +13,10 @@ class ClosedBeforeConnect extends UnexpectedServerError {}
 
 // A connection dropped before it had lived reconnectDelay: it counts as a failed attempt, so the loop waits before it dials.
 class ShortLived extends UnexpectedServerError {}
+
+// stompjs prints every frame it sends, the CONNECT frame with its passcode header too. Not `.*$`: `.` stops at a CR,
+// U+2028 or U+2029, which an unescaped CONNECT header can carry.
+const PASSCODE_HEADER = /^passcode:[^\n]*/gm;
 
 interface IAttempt {
   resolve: () => void;
@@ -112,7 +115,7 @@ export abstract class StompConnection extends QueueClient {
       return this.Container.resolve(STOMP_WEBSOCKET, [host]);
     } catch (err) {
       // `ws` quotes an address it cannot parse
-      throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${reasonOf(err, host, [this.Options.password, this.Options.login, this.Client?.connectHeaders?.login, this.Client?.connectHeaders?.passcode])}`);
+      throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${this.reason(err)}`);
     }
   }
 
@@ -138,11 +141,9 @@ export abstract class StompConnection extends QueueClient {
 
     const broker = loggableEndpoint(host);
     this.Log.info({ host: broker, clientId: this.ClientId }, 'Connecting to STOMP queue at ${host} with client-id: ${clientId} ...');
-    // read when a reason is built: a credential provider replaces the passcode before every connect
-    const secrets = (): Array<string | undefined> => [this.Options.password, this.Options.login, this.Client?.connectHeaders?.login, this.Client?.connectHeaders?.passcode];
 
     const socketFailed = (err: unknown): void => {
-      const reason = reasonOf(err, host, secrets());
+      const reason = this.reason(err);
       if (!this.Booted) {
         attempt()?.reject(new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${broker}: ${reason}`));
         return;
@@ -207,7 +208,7 @@ export abstract class StompConnection extends QueueClient {
 
     // stompjs reconnects at a fixed delay; the retry pipeline backs off instead
     const backoff = (retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined =>
-      this.buildReconnectPipeline(this.Client.reconnectDelay, Math.max(this.TransportOptions.maxReconnectDelay, this.Client.reconnectDelay), broker, (err) => reasonOf(err, host, secrets()), retries);
+      this.buildReconnectPipeline(this.Client.reconnectDelay, Math.max(this.TransportOptions.maxReconnectDelay, this.Client.reconnectDelay), broker, retries);
     this.ReconnectDelay = this.Client.reconnectDelay;
     this.ReconnectPipeline = backoff((err) => !this.Disposing && !(err instanceof CanceledException));
     // at boot only a socket that closed with no error is dialled again, as stompjs did; every other failure rejects resolve()
@@ -217,7 +218,7 @@ export abstract class StompConnection extends QueueClient {
     // stompjs is chatty; keep it at trace unless the connection asks for debug output
     const debugLevel = this.Options.debug ? 'debug' : 'trace';
     this.Client.debug = (str: string) => {
-      this.Log[debugLevel](`${reasonOf(withoutPasscode(str), host, secrets())}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
+      this.Log[debugLevel](`${this.reason(str.replace(PASSCODE_HEADER, 'passcode:***'))}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
     };
 
     // lifecycle handlers, installed once per client: they log, settle the attempt in flight and start the reconnect loop
@@ -234,7 +235,7 @@ export abstract class StompConnection extends QueueClient {
       // 1000 = clean close, 1006 = abnormal ( connect failed / dropped without a close frame ),
       // anything else usually comes from the broker with a reason
       this.Log.warn(
-        { code: evt?.code ?? 'unknown', reason: evt?.reason && reasonOf(evt.reason, host, secrets()), clientId: this.ClientId },
+        { code: evt?.code ?? 'unknown', reason: evt?.reason && this.reason(evt.reason), clientId: this.ClientId },
         'STOMP websocket closed ( code: ${code}${?reason}, reason: ${reason}${/reason} ), client-id: ${clientId} ( will auto-reconnect if active )',
       );
       if (this.Client !== client) return;
@@ -273,7 +274,7 @@ export abstract class StompConnection extends QueueClient {
           // stompjs does not await its connect loop: a throw here would be an unhandled rejection
           // with no socket close, so no reconnect would ever be scheduled. The provider's error can quote the
           // credential it failed to fetch, so only its redacted reason is kept.
-          const reason = reasonOf(err, host, secrets());
+          const reason = this.reason(err);
           if (!this.Booted) {
             attempt()?.reject(new UnexpectedServerError(`Cannot get credentials for queue connection ${this.Options.name} from provider ${this.Options.credentialProvider}`, new Error(reason)));
             return;
@@ -291,7 +292,7 @@ export abstract class StompConnection extends QueueClient {
           if (typeof appHook === 'function') await appHook.call(this.Client);
         } catch (err) {
           // the same un-awaited connect loop as the credential provider's: a throw would hang resolve() and print raw
-          const reason = reasonOf(err, host, secrets());
+          const reason = this.reason(err);
           if (!this.Booted) {
             attempt()?.reject(new InvalidArgument(`Queue connection ${this.Options.name}: options.beforeConnect failed: ${reason}`));
             return;
@@ -319,8 +320,8 @@ export abstract class StompConnection extends QueueClient {
       // Compliant brokers terminate the connection after an ERROR frame.
       // Bad login / passcode typically surfaces here.
       // a broker can echo the CONNECT frame's login and passcode headers
-      const brokerMessage = reasonOf(frame.headers['message'] ?? '', host, secrets());
-      const details = reasonOf(frame.body, host, secrets());
+      const brokerMessage = this.reason(frame.headers['message'] ?? '');
+      const details = this.reason(frame.body);
       this.Log.error({ brokerMessage }, 'Broker reported error: ${brokerMessage}');
       this.Log.error({ details }, 'Additional details: ${details}');
 
@@ -333,7 +334,7 @@ export abstract class StompConnection extends QueueClient {
       // thrown here ( a bad log call, a serializer choking on the event ) becomes an
       // uncaughtException and, worse, would leave the initial-connect promise pending
       // forever, hanging whoever awaits resolve() ( QueueService boot ).
-      const reason = reasonOf(describeWebSocketError(err), host, secrets());
+      const reason = this.reason(describeWebSocketError(err));
 
       attempt()?.reject(new UnexpectedServerError(`Cannot connect to queue server at ${broker}, websocket error: ${reason}`, socketFailure(err, reason)));
 
@@ -473,8 +474,18 @@ export abstract class StompConnection extends QueueClient {
     );
   }
 
+  /**
+   * The text of an error for a log line or another error. It masks the broker address and the credentials of this moment:
+   * a provider replaces them before every connect.
+   */
+  private reason(err: unknown): string {
+    const { host, password, login } = this.Options;
+    const headers = this.Client?.connectHeaders;
+    return redactSecrets(loggableReason(describeError(err), host), [password, login, headers?.login, headers?.passcode]);
+  }
+
   /** `retries` says which failed attempts are followed by another one; every other failure ends the pipeline. */
-  private buildReconnectPipeline(baseDelay: number, maxDelay: number, broker: string, reason: (err: unknown) => string, retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined {
+  private buildReconnectPipeline(baseDelay: number, maxDelay: number, broker: string, retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined {
     if (!(baseDelay > 0)) return undefined;
 
     return new ResiliencePipelineBuilder<void>()
@@ -488,7 +499,7 @@ export abstract class StompConnection extends QueueClient {
         OnRetry: ({ AttemptNumber, Outcome, RetryDelay }) => {
           try {
             this.Log.warn(
-              { attempt: AttemptNumber, broker, reason: reason(Outcome.Error), delay: RetryDelay.totalMilliseconds, clientId: this.ClientId },
+              { attempt: AttemptNumber, broker, reason: this.reason(Outcome.Error), delay: RetryDelay.totalMilliseconds, clientId: this.ClientId },
               'Reconnect attempt ${attempt} to ${broker} failed: ${reason}, next attempt in ${delay}ms, client-id: ${clientId}',
             );
           } catch {

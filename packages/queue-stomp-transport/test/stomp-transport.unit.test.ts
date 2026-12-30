@@ -402,6 +402,12 @@ describe('stomp queue transport - unit', function () {
       expect(describeWebSocketError({ type: 'error', error: inner })).to.eq('getaddrinfo ENOTFOUND mq.internal ( ENOTFOUND )');
     });
 
+    it('gives the reason for each address when a name with several addresses refuses', () => {
+      const refused = new AggregateError([new Error('connect ECONNREFUSED ::1:61614'), new Error('connect ECONNREFUSED 127.0.0.1:61614')]);
+      const error = Object.assign(refused, { code: 'ECONNREFUSED' });
+      expect(describeWebSocketError({ type: 'error', message: '', error })).to.eq('connect ECONNREFUSED ::1:61614; connect ECONNREFUSED 127.0.0.1:61614 ( ECONNREFUSED )');
+    });
+
     it('falls back to the event message, then type, then a placeholder', () => {
       expect(describeWebSocketError(new Error('boom'))).to.eq('boom');
       expect(describeWebSocketError({ type: 'error' })).to.eq("event 'error'");

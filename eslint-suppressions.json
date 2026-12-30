@@ -6906,7 +6906,7 @@
   },
   "packages/queue-stomp-transport/src/websocket.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/queue-stomp-transport/test/stomp-transport.unit.test.ts": {
