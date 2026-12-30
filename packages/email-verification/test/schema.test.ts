@@ -56,6 +56,18 @@ describe('emailVerification schema', () => {
     });
   });
 
+  it('refuses an http provider header value whose protocol is not registered, and accepts an address', async () => {
+    const withKey = (key: string) => config({ http: { providers: [{ name: 'p', url: 'https://api.example/{domain}', resultPath: 'x', headers: { 'x-key': key } }] } });
+
+    await expect(withKey('aws-secrets://prod/provider#key')).to.be.rejectedWith(/emailVerification\.http\.providers\.0\.headers\.x-key must match pattern/);
+    expect((await withKey('https://app.example')).get('emailVerification.http.providers[0].headers')).to.deep.eq({ 'x-key': 'https://app.example' });
+  });
+
+  it('refuses a redis password whose protocol is not registered', async () => {
+    await expect(config({ redis: { password: 'aws-secrets://prod/redis#password' } })).to.be.rejectedWith(/emailVerification\.redis\.password must NOT be valid/);
+    expect((await config({ redis: { password: 'a+b/c=://d' } })).get('emailVerification.redis')).to.deep.eq({ keyPrefix: 'ev:', password: 'a+b/c=://d' });
+  });
+
   it('refuses an http provider header value with a control character', async () => {
     await expect(config({ http: { providers: [{ name: 'p', url: 'https://api.example/{domain}', resultPath: 'x', headers: { 'x-key': 'SECRET\nx' } }] } })).to.be.rejectedWith(
       /emailVerification\.http\.providers\.0\.headers\.x-key must match pattern/,

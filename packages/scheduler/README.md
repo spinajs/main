@@ -68,7 +68,8 @@ await DI.resolve(Scheduler); // validates every schedule, syncs them, starts the
 Resolve it after the ORM. Boot
 fails with `ScheduleValidationError` listing every invalid schedule (bad cron,
 unknown time zone, unknown task, duplicate name, name over 128 characters, invalid
-`params` schema, `emit` with `runOn: 'all'`).
+`params` schema, `emit` with `runOn: 'all'`), or every pair of schedules whose task
+classes have one class name when the container would run one task for both.
 
 A process that only serves the API or runs CLI commands resolves
 `SchedulerService` and never starts the loop. Only the loop owns the stored

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ConfigModuleEntry, ConfigUsageEntry } from '@spinajs/manifest';
 import { walk, type Extractor } from '../context.js';
-import { decoratorsOf } from '../decorators.js';
+import { decoratorsOf, literalValue } from '../decorators.js';
 import { resolveLiteral, withoutUnresolved } from '../schema/explicit.js';
 import { defaultSchemas, parameterPath, registeredSchema, schemasPassedBy, unfollowedForwarderAt } from './schema-forwarders.js';
 import { isConfigurationReceiver } from './config-receiver.js';
@@ -65,7 +65,8 @@ const PATH_DECORATORS: ReadonlySet<string> = new Set(['Config', 'AutoinjectServi
 export const extractConfigUsages: Extractor<ConfigUsageEntry> = (ctx, file) => {
   const out: ConfigUsageEntry[] = [];
   const add = (expr: ts.Expression | undefined, node: ts.Node): void => {
-    if (expr && ts.isStringLiteralLike(expr)) out.push({ path: expr.text, source: ctx.sourceRef(node) });
+    const path = literalValue(expr, { checker: ctx.checker, info: () => undefined });
+    if (typeof path === 'string') out.push({ path, source: ctx.sourceRef(node) });
   };
   walk(file, (node) => {
     if (ts.isPropertyDeclaration(node)) {
