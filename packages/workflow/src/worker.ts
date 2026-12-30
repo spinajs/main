@@ -56,13 +56,12 @@ export class WorkflowWorker extends AsyncService {
 
   protected tickFailed(err: unknown): void {
     // crash contract: the replica is dead, so it claims nothing more; its leases expire on their own
-    const failure = err as Error;
     if (!isCrash(err)) {
-      this.Log.error(failure, 'workflow tick failed');
+      this.Log.error({ error: err }, 'workflow tick failed');
       return;
     }
     this.stopLoop();
-    this.Log.error(failure, 'workflow tick crashed; the replica is dead and its worker loop stopped');
+    this.Log.error({ error: err }, 'workflow tick crashed; the replica is dead and its worker loop stopped');
   }
 
   protected stopLoop(): void {

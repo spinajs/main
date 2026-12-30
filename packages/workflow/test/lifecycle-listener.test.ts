@@ -4,12 +4,13 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { FaultInjector } from '@spinajs/durable';
+import { Log } from '@spinajs/log';
 import type { FakeClock } from '@spinajs/durable/testing';
-import type { Log } from '@spinajs/log-common';
 import { instanceSnapshot, Workflow, WorkflowDefinition, workflowDriver, WorkflowLifecycleListener, WorkflowService, type WorkflowContext, type WorkflowLifecycleEvent } from '../src/index.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { TestCrash, TestFaults } from './support/faults.js';
+import { recordLog } from './support/log.js';
 import { instance, pick, rejects, stepsOf, T0 } from './support/rows.js';
 
 type Mode = 'off' | 'record' | 'throw';
@@ -282,14 +283,15 @@ describe('WorkflowLifecycleListener', () => {
 
   it('a listener that throws does not fail the workflow and is logged', async () => {
     mode = 'throw';
+    await Log.clearLoggers();
+    const log = recordLog();
     const eng = await engine();
-    const warn = sinon.spy(Reflect.get(eng, 'Log') as Log, 'warn');
     const { id } = await service.start('lc-two', null);
     await eng.tick();
     expect((await instance(id)).Status).to.equal('completed');
-    const messages = warn.getCalls().map((c) => String(c.args[1]));
-    expect(messages).to.include(`workflow: RecordingListener failed on a step.finished event of instance ${id}`);
-    expect(messages).to.include(`workflow: RecordingListener failed on a instance.finished event of instance ${id}`);
+    const failed = log.lines.filter((l) => l.listener !== undefined).map((l) => pick(l, 'message', 'instanceId'));
+    expect(failed).to.deep.include({ message: `workflow: RecordingListener failed on a step.finished event of instance ${id}`, instanceId: id });
+    expect(failed).to.deep.include({ message: `workflow: RecordingListener failed on a instance.finished event of instance ${id}`, instanceId: id });
   });
 
   it("signal() and cancel() tell inside the caller's store; a cancel that changes nothing tells nothing", async () => {

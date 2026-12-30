@@ -47,11 +47,12 @@ export function instanceSnapshot(row: { Id: string; Workflow: string; Version: n
 
 /** Never rejects. Listeners are resolved on every event and told one after another, in registration order. */
 export async function tellWorkflowListeners(event: WorkflowLifecycleEvent, log: Pick<Log, 'warn'>): Promise<void> {
+  const about = { instanceId: event.instance.id, event: event.type };
   let listeners: WorkflowLifecycleListener[];
   try {
     listeners = (await DI.resolve(Array.ofType(WorkflowLifecycleListener))) ?? [];
   } catch (err) {
-    log.warn(err as Error, `workflow: the lifecycle listeners of a ${event.type} event of instance ${event.instance.id} could not be resolved`);
+    log.warn({ ...about, error: err }, 'workflow: the lifecycle listeners of a ${event} event of instance ${instanceId} could not be resolved');
     return;
   }
   if (listeners.length === 0) return;
@@ -60,7 +61,7 @@ export async function tellWorkflowListeners(event: WorkflowLifecycleEvent, log: 
     try {
       await listener.on(frozen);
     } catch (err) {
-      log.warn(err as Error, `workflow: ${listener.constructor.name} failed on a ${event.type} event of instance ${event.instance.id}`);
+      log.warn({ ...about, listener: listener.constructor.name, error: err }, 'workflow: ${listener} failed on a ${event} event of instance ${instanceId}');
     }
   }
 }

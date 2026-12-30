@@ -334,7 +334,7 @@ export class DefaultWorkflowService extends WorkflowService {
       // a savepoint in the caller's transaction: on Postgres a failed query of the authorizer would abort all of it
       return await (driver.Transactions.Current === undefined ? asInActivation() : driver.transaction(asInActivation));
     } catch (err) {
-      this.Log.warn(err instanceof Error ? err : new Error(String(err)), `workflow instance ${instanceId}: the signal authorizer failed for '${name}'; the signal is stored and checked when consumed`);
+      this.Log.warn({ instanceId, signal: name, error: err }, "workflow instance ${instanceId}: the signal authorizer failed for '${signal}'; the signal is stored and checked when consumed");
       return false;
     }
   }

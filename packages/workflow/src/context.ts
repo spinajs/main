@@ -63,7 +63,7 @@ export interface ActivationInit {
   /** A crash reached the activation: as far as the instance is concerned, this replica is dead. */
   onCrash: (err: unknown) => void;
   /** A journal row failed to commit for a reason other than a lost lease or a crash: nothing of this activation may commit after it. */
-  onJournalFailed: (err: unknown, what?: string) => void;
+  onJournalFailed: (err: unknown, what?: string, fields?: Record<string, unknown>) => void;
   /** 'collect': only operations with a recorded outcome replay, registering their compensations; nothing else runs (D6). */
   mode?: 'run' | 'collect';
   /** The outbox covers the workflow connection (WorkflowEngine.resolve). */
@@ -502,18 +502,22 @@ export class ActivationContext implements WorkflowContext {
   }
 
   /** A journal write that failed leaves a hole a replay would fill differently (D3): no later write of this activation may commit. */
-  protected abandonJournal(err: unknown, what?: string): void {
+  protected abandonJournal(err: unknown, what?: string, fields?: Record<string, unknown>): void {
     if (this.journalFailed) return;
     this.journalFailed = true;
     this.gate.abort(new WorkflowAborted('journal-failed'));
-    this.init.onJournalFailed(err, what);
+    this.init.onJournalFailed(err, what, fields);
   }
 
-  /** Amendment 20: a journal row that failed for any reason but a crash or a lost lease abandons the activation. */
-  protected journalWriteFailed(err: unknown, what?: string): unknown {
+  /**
+   * Amendment 20: a journal row that failed for any reason but a crash or a lost lease abandons the activation.
+   *
+   * @param what - a log template, constant text; its values go into `fields`
+   */
+  protected journalWriteFailed(err: unknown, what?: string, fields?: Record<string, unknown>): unknown {
     if (isCrash(err)) this.crash(err);
     if (isCrash(err) || err instanceof WorkflowAborted) return err;
-    this.abandonJournal(err, what);
+    this.abandonJournal(err, what, fields);
     return new WorkflowAborted('journal-failed');
   }
 
@@ -720,7 +724,7 @@ export class ActivationContext implements WorkflowContext {
       const authorizer = await DI.resolve(SignalAuthorizer);
       return (await authorizer.authorize(e.Principal ?? undefined, permission, resource, { instanceId: this.instanceId, workflow: this.workflow, event: e.Name })) === true;
     } catch (err) {
-      throw this.journalWriteFailed(err, `the signal authorizer failed for event '${e.Name}'`);
+      throw this.journalWriteFailed(err, "the signal authorizer failed for event '${signal}'", { signal: e.Name });
     }
   }
 
@@ -789,7 +793,7 @@ export class ActivationContext implements WorkflowContext {
       return await this.journalCompensation(op, c, attempt, startedAt, failure);
     } catch (err) {
       // the compensation ran but its row is missing: the pass resumes at it on the next activation
-      this.journalWriteFailed(err, `the journal row of '${op.key}' could not be written`);
+      this.journalWriteFailed(err, "the journal row of '${key}' could not be written", { key: op.key });
       return { kind: 'aborted' };
     }
   }

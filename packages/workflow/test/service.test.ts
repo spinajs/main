@@ -3,10 +3,12 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { NonRetryableError } from '@spinajs/durable';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { Log } from '@spinajs/log';
 import type { FakeClock } from '@spinajs/durable/testing';
-import { Workflow, WorkflowDefinition, WorkflowEngine, WorkflowNotFound, WorkflowService, type WorkflowContext } from '../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowNotFound, WorkflowService, type WorkflowContext } from '../src/index.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
+import { recordLog } from './support/log.js';
 import { instance, pick, rejects, seedInstance, seedStep, stepsOf, T0 } from './support/rows.js';
 
 const fixable = { broken: true, attempts: [] as number[] };
@@ -81,14 +83,6 @@ export class SvcA extends WorkflowDefinition<null, string> {
 export class SvcB extends WorkflowDefinition<null, string> {
   public run(): Promise<string> {
     return Promise.resolve('b');
-  }
-}
-
-/** Its warnings are captured whichever logger the process resolved first. */
-class VersionWarningsEngine extends WorkflowEngine {
-  public static warnings: string[] = [];
-  protected warn(message: string): void {
-    VersionWarningsEngine.warnings.push(message);
   }
 }
 
@@ -240,17 +234,18 @@ describe('WorkflowService: cancel, retry, list, health', () => {
   it('the engine warns about each missing version once per leaseTtl', async () => {
     // concurrency 1: no clamp warning on SQLite, so only the version warnings are captured
     ({ clock } = await bootTestEnv({ workflow: { concurrency: 1 } }));
-    VersionWarningsEngine.warnings = [];
+    await Log.clearLoggers();
+    const log = recordLog();
     await seedInstance('gone', { Workflow: 'svc-gone', Version: 1 });
-    const r1 = await DI.resolve(VersionWarningsEngine, [{ replicaId: 'r1' }]);
+    const r1 = await engine();
     await r1.tick();
     clock.set(T0 + 59_999);
     await r1.tick();
-    expect(VersionWarningsEngine.warnings).to.have.length(1);
+    expect(log.lines).to.have.length(1);
     await seedInstance('gone-2', { Workflow: 'svc-gone', Version: 2 });
     clock.set(T0 + 60_000);
     await r1.tick();
-    expect(VersionWarningsEngine.warnings).to.deep.equal([
+    expect(log.lines.map((l) => l.message)).to.deep.equal([
       "workflow 'svc-gone' version 1 is not registered; 1 unfinished instance(s) stay untouched",
       "workflow 'svc-gone' version 1 is not registered; 1 unfinished instance(s) stay untouched",
       "workflow 'svc-gone' version 2 is not registered; 1 unfinished instance(s) stay untouched",

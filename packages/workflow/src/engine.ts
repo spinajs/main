@@ -152,14 +152,11 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   /** One transaction at a time (SQLite): a transactional step would block every other activation's heartbeat on this replica. */
   protected clampConcurrency(config: WorkflowConfig, driver: OrmDriver): WorkflowConfig {
     if (config.concurrency <= 1 || driver.supportedFeatures().concurrentTransactions !== false) return config;
-    this.warn(
-      `workflow.concurrency ${config.concurrency} clamped to 1: the '${driver.Options.Driver}' driver runs one transaction at a time, and a transactional step would stall every other activation's heartbeat`,
+    this.Log.warn(
+      { concurrency: config.concurrency, driver: driver.Options.Driver },
+      "workflow.concurrency ${concurrency} clamped to 1: the '${driver}' driver runs one transaction at a time, and a transactional step would stall every other activation's heartbeat",
     );
     return { ...config, concurrency: 1 };
-  }
-
-  protected warn(message: string): void {
-    this.Log.warn(message);
   }
 
   /** Rejects with the first crash of an activation, once every activation settled: the replica is dead (crash contract). */
@@ -223,7 +220,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       const last = this.warnedAt.get(key);
       if (last !== undefined && now - last < this.config.leaseTtl) continue;
       this.warnedAt.set(key, now);
-      this.warn(`workflow '${m.workflow}' version ${m.version} is not registered; ${m.instances} unfinished instance(s) stay untouched`);
+      this.Log.warn({ ...m }, "workflow '${workflow}' version ${version} is not registered; ${instances} unfinished instance(s) stay untouched");
     }
   }
 
@@ -288,7 +285,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     const done = this.activate(instanceId, epoch, claimedAt, { run: run.signal, compensation: compensation.signal }, abort)
       .catch((err: unknown) => {
         if (isCrash(err)) throw err;
-        this.Log.error(err as Error, `workflow instance ${instanceId}: activation failed inside the engine`);
+        this.Log.error({ instanceId, error: err }, 'workflow instance ${instanceId}: activation failed inside the engine');
       })
       .finally(() => this.active.delete(instanceId));
     // a crash may come while claimDue() still claims the next row, before its caller has this promise
@@ -347,8 +344,8 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
         mode: collect ? 'collect' : 'run',
         onLeaseLost: () => abort('lease-lost'),
         onCrash: () => this.crashAll(),
-        onJournalFailed: (err, what) => {
-          this.Log.error(err as Error, `workflow instance ${instanceId}: ${what ?? 'a journal row could not be written'}; the activation is abandoned and replays later`);
+        onJournalFailed: (err, what = 'a journal row could not be written', fields) => {
+          this.Log.error({ ...fields, instanceId, error: err }, `workflow instance \${instanceId}: ${what}; the activation is abandoned and replays later`);
           abort('journal-failed');
         },
         timers: this.Timers,
@@ -555,7 +552,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       onCancel: () => abort('cancelled'),
       onError: (err) => {
         if (isCrash(err)) ctx.crash(err);
-        else this.Log.warn(err as Error, `workflow instance ${instanceId}: lease renewal failed`);
+        else this.Log.warn({ instanceId, error: err }, 'workflow instance ${instanceId}: lease renewal failed');
       },
     });
   }
@@ -575,7 +572,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       await this.store.release(row.Id, ctx.epoch);
     } catch (err) {
       if (!(err instanceof LeaseLostError)) throw err;
-      this.warn(`workflow instance ${row.Id}: the lease was lost before the activation was recorded`);
+      this.Log.warn({ instanceId: row.Id, error: err }, 'workflow instance ${instanceId}: the lease was lost before the activation was recorded');
     }
     if (ended) await tellWorkflowListeners({ type: 'instance.finished', instance: instanceSnapshot(row), ...ended }, this.Log);
   }
