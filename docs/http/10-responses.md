@@ -68,7 +68,7 @@ The classes with a data argument take `(data, options?: IResponseOptions)`. The 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `StatusCode` | `HTTP_STATUS_CODE` | Overrides the class status. The enum has every standard 2xx, 3xx, 4xx and 5xx code except 418 (unused) and 510 (obsoleted), and the deprecated or unused 305 and 306, eg. `UNPROCESSABLE_CONTENT` 422 or `GONE` 410, so a number literal such as `422` also type-checks. |
-| `Headers` | `IResponseHeader[]`: `{ Name, Value }` | Response headers. An array as `Value` sends one header line per item. |
+| `Headers` | `IResponseHeader[]`: `{ Name, Value }` | Response headers. An array as `Value` sends one header line per item. A header replaces one of the same name that a middleware set on `res`, except `Vary`: its fields are joined to those already there, such as the `Origin` of [CORS](16-cors.md), each once and in one line. |
 | `Coockies` | `{ Name, Value, Options }[]`, `Options` is the `CookieOptions` of Express | Cookies; note the spelling. `Options.signed: true` signs with `http.cookie.secret`. |
 
 `IFileResponseOptions` (`FileResponse`, `ZipResponse`):

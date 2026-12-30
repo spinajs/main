@@ -137,11 +137,12 @@ the registration on every scope, per principal too: a GET body is in no key.
 Only a reply that answers no error with status 200, a JSON content type and a body that parses as JSON (or none); whose
 response sets no cookie (whoever set it, a session middleware included), has neither `no-store` nor `no-cache` in its
 `Cache-Control` (a hit never asks the action again), says `private` only with scope `'principal'`, and does not say
-`Vary: *`. On a `'tenant'` or `'shared'` route a reply whose route sets its own `Vary` naming `Cookie` or
-`Authorization` is not stored either: it was made for one caller. Only a `Vary` the route sets itself is checked:
-`@spinajs/intl-http` adds `Vary: Cookie, X-Lang` and CORS `Vary: Origin` to every reply, and the language intl-http
-detects (from `?lang`, the `lang` cookie or `X-Lang`) is in the key; intl-http joins its names into a `Vary` the route sets, so such a route is not stored on a wider
-scope. Streams, files, text, XML and HTML replies are never stored, nor the reply of a HEAD request on a GET route.
+`Vary: *`. On a `'tenant'` or `'shared'` route that sets a `Vary` of its own, a reply whose `Vary` names `Cookie` or
+`Authorization` is not stored either: it was made for one caller. The fields that middlewares and hooks set are joined
+into the route's own `Vary`, so they count there too: with `@spinajs/intl-http`, which adds `Vary: Cookie, X-Lang` to
+every reply, such a route is not stored on a wider scope. A `Vary` that only middlewares set (intl-http, CORS with
+`Vary: Origin`) does not stop the storing; the language intl-http detects (from `?lang`, the `lang` cookie or `X-Lang`)
+is in the key. Streams, files, text, XML and HTML replies are never stored, nor the reply of a HEAD request on a GET route.
 
 The reply is stored after it was sent. It keeps its `Content-Type`, `Location`, `ETag` and, of the headers the route
 set, only those that describe the body (`Content-Language`, `Content-Disposition`, `Last-Modified`, `Link`,

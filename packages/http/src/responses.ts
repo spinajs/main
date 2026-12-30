@@ -16,6 +16,7 @@ import { UnexpectedServerError } from '@spinajs/exceptions';
 import * as cs from 'cookie-signature';
 import { loadedFastXmlParser, loadXmlBuilder } from './lazy-modules.js';
 import { FIELD_NAME_PATTERN, strictHeader } from './headers.js';
+import { mergeVary } from './caching.js';
 import { isProblem, PROBLEM_CONTENT_TYPE } from './problem.js';
 import { DeferredCapture, capturedJsonReply, responseCaptureOf } from './response-capture.js';
 import type { CapturedJsonReply } from './response-capture.js';
@@ -58,7 +59,8 @@ export function _setCoockies(res: express.Response, options?: IResponseOptions) 
 
 export function _setHeaders(res: express.Response, options?: IResponseOptions) {
   options?.Headers?.forEach((c) => {
-    res.setHeader(c.Name, c.Value);
+    // joined, not replaced: CORS and the onAfter hooks put their fields on res
+    res.setHeader(c.Name, c.Name.toLowerCase() === 'vary' ? mergeVary(res.getHeader('Vary'), c.Value).join(', ') : c.Value);
   });
 }
 
