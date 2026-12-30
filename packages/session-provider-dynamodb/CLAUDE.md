@@ -1,0 +1,43 @@
+# @spinajs/session-provider-dynamodb
+
+For editing this package. Behaviour and API:
+[docs/session-provider-dynamodb/README.md](../../docs/session-provider-dynamodb/README.md). A mistake here keeps a
+session alive after its logout, ban or expiry.
+
+## Test
+
+From `packages/session-provider-dynamodb`, one file or one test:
+`npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
+
+- Boot with `bootStore()` from `test/support.ts`. All boots share one `FakeDynamo` table: call `store.truncate()` first.
+- `FakeDynamo` is more lenient than DynamoDB: it accepts a second `UpdateTimeToLive` and an item over 400 KB, and its
+  table is never `CREATING`. Check a new command against the AWS API reference, not only against the fake.
+- `test/session.test.ts` runs only with `DYNAMO_INTEGRATION=1`, against DynamoDB Local on port 8000, and empties the
+  table `rbac_sessions` there.
+
+## Invariants
+
+- **Every `GetItem` and `Scan` sets `ConsistentRead: true`, and no lookup uses a global secondary index.** An index
+  answers eventually consistent reads only: a ban would miss a session saved just before it.
+- **`isExpired` decides whether a session lives, never the presence of the item.** DynamoDB deletes expired items up to
+  days late.
+- **`touch` writes with a conditional `UpdateItem`, never `PutItem`.** Without its condition the write creates a missing
+  item, so a renewal would bring back a session that was just logged out.
+- **`matching()` and `deleteMatching()` read leniently and keep expired items.** A strict read would let one item with
+  damaged `Data` escape a ban; the callers judge expiry.
+- **A new attribute that a revocation filters on goes into `unreadableRevocationAttribute`.** An item whose value the
+  filter cannot match must read as expired, because the revocation cannot find it.
+- **`Expiration` is written in epoch seconds, today with a fraction, and never earlier than now** (`expirationTtl`; the
+  contract keeps the exact instant). DynamoDB never deletes an item
+  whose value is in milliseconds or more than five years in the past.
+- **Log lines name the principal, never the `SessionId` or a decoder's message**, which can quote the stored `Data`.
+
+## Where a change reaches further
+
+- **Item attributes** are stored data: old items must still read. The schema table in docs page 01, the index sample in
+  page 03 and the template in recipe 02 name them.
+- **A new AWS command** needs its IAM action in recipe 02 and in the best practices of page 01; an application with the
+  documented role otherwise fails at run time.
+- **The protected methods** are overridden by the subclasses the docs show; a changed signature breaks applications.
+- **`test/fake-dynamo.ts`** also serves the tests of `email-verification-dynamodb`: run them after changing it.
+- **The conformance suite** is `packages/authn-session/test/conformance/`, shared with the memory, db and redis stores.

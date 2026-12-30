@@ -14,7 +14,7 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 | Need | Mechanism | Page in `docs/configuration/` |
 | --- | --- | --- |
 | Keys with types, bounds, defaults | JSON schema with `$configurationModule` | `recipes/01-validated-config-section.md` |
-| Read a value | `@Config(path)` in a class, `cfg(path)` in a function | `07-injecting-config-values.md` |
+| Read a value | `@Config(path)` in the service that uses it; `cfg(path)` only where no class is possible, such as a decorator | `07-injecting-config-values.md` |
 | Typed `get()` and `@Config` | `spinajs generate:config-types` | `README.md`, "Typed paths" |
 | Files the package ships | `src/config/<name>.ts` | `03-config-files.md` |
 | Secrets, values known later | `proto://` string, `ConfigVarProtocol` | `recipes/03-keep-secrets-out-of-files.md` |
@@ -28,6 +28,8 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 
 ## Rules
 
+- **`@Config(path)` sits in the service that uses the value.** No `readXConfig()` or `xSettings()` function, no settings
+  object that only copies configuration.
 - **The schema owns type, bounds and default.** Read the value as it is: no `defaultValue`, no `?? 3`, no range check
   in code. Code keeps only what a schema cannot say, such as "names a registered service".
 - **A new default goes into the schema, on each key.** A default on a whole object is lost when the app sets one of its

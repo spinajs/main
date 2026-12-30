@@ -1,6 +1,6 @@
 ---
 name: using-di
-description: Use when a package needs a replaceable service, plugin list, choice by name, instance per scope, startup or shutdown work, or before writing a registry, factory map or module-level singleton.
+description: Use when a package needs a replaceable service, plugin list, choice by name, instance per scope, startup or shutdown work, or before writing a registry, factory map, module-level state or a function that calls DI.get().
 ---
 
 # Using @spinajs/di in another package
@@ -29,7 +29,11 @@ a container per tenant.
 
 ## Rules
 
-- A service is a singleton unless decorated otherwise. Module-level state that belongs to it goes on the instance.
+- A service is a singleton unless decorated otherwise. State goes on the instance, not in the module: a module-level
+  counter, cache or `Map`, or an exported `new X()`, is a missing service. Fixed values may be a `const`.
+- Code that needs the container, configuration, a log or another service is a method of a service and gets them by
+  injection, not a loose function that calls `DI.get()` or takes the container. A loose function is pure and small; a
+  helper of one class is a private method.
 - Keys are class names, so an injectable class needs a name that is unique across all packages: `BillingClock`, not
   `Clock`.
 - Inject the contract, not the default implementation. Otherwise a replacement does not reach your code.
