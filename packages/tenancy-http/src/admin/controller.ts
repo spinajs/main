@@ -11,6 +11,8 @@ import { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBo
 import { TENANT_CREATE, TENANT_DELETE, TENANT_EXPORT, TENANT_MIGRATE, TENANT_READ, TENANT_RESUME, TENANT_SUSPEND } from './names.js';
 import { TenantAdminService } from './service.js';
 
+const MAX_PAGE_SIZE = 100;
+
 const inTenant = { resource: fromParam('tenant', TENANT_TYPE) };
 
 // A platform action is checked at $global, by name. Without a resource, @Access checks the type-level ref
@@ -45,7 +47,7 @@ export class TenantsAdmin extends BaseController {
 
   @Get('/')
   @Access(TENANT_READ, platform)
-  public async list(@Query() after?: string, @Query() limit?: number) {
+  public async list(@Query() after?: string, @Query({ type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE }) limit?: number) {
     return new Ok(await this.Admin.list(after ?? '', limit ?? 50));
   }
 

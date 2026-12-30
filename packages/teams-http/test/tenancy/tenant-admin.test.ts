@@ -150,10 +150,16 @@ describe('the tenant admin routes of tenancy-http', function () {
       const created = await op.post('/tenants', { id: `${prefix}-${String(i).padStart(3, '0')}` });
       expect(created.status, JSON.stringify(created.body)).to.eq(201);
     }
-    const page = await op.get(`/tenants?after=${prefix}&limit=500`);
+    const page = await op.get(`/tenants?after=${prefix}&limit=100`);
     expect(page.status).to.eq(200);
     expect(ids(page.body)).to.have.length(100);
     expect(ids(page.body)[0]).to.eq(`${prefix}-000`);
+    expect(ids((await op.get(`/tenants?after=${prefix}`)).body)).to.have.length(50);
     expect(ids((await op.get(`/tenants?after=${prefix}-098&limit=1`)).body)).to.deep.eq([`${prefix}-099`]);
+  });
+
+  it('refuses a limit of the tenant list that is not a whole number from 1 to 100', async () => {
+    const answers = await Promise.all(['101', '500', '0', '-5', '1.5', 'all'].map(async (limit) => [limit, (await as(operator).get(`/tenants?limit=${limit}`)).status]));
+    expect(answers).to.deep.eq([['101', 400], ['500', 400], ['0', 400], ['-5', 400], ['1.5', 400], ['all', 400]]);
   });
 });
