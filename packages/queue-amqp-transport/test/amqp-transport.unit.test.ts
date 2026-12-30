@@ -41,6 +41,8 @@ class FakeChannel extends EventEmitter {
   public prefetchValue?: number;
   public closed = false;
   public failPublishTimes = 0;
+  /** Holds the confirms: close() rejects those still waiting, as amqplib does. */
+  public unconfirmed?: ((err: Error) => void)[];
   private tag = 0;
 
   public async prefetch(n: number) {
@@ -69,7 +71,8 @@ class FakeChannel extends EventEmitter {
       if (cb) cb(new Error('transient publish failure'));
       return true;
     }
-    if (cb) cb(null); // broker ack
+    if (cb && this.unconfirmed) this.unconfirmed.push(cb);
+    else if (cb) cb(null); // broker ack
     return true;
   }
   public sendToQueue(queue: string, content: Buffer, options: any) {
@@ -105,6 +108,7 @@ class FakeChannel extends EventEmitter {
   }
   public async close() {
     this.closed = true;
+    this.unconfirmed?.splice(0).forEach((cb) => cb(new Error('channel closed')));
   }
 }
 
@@ -157,9 +161,6 @@ class TestableAmqpClient extends AmqpQueueClient {
   }
   public get stored() {
     return this.Subscriptions.all();
-  }
-  public get pendingDeadLetters() {
-    return this.PendingDeadLetters;
   }
 }
 
@@ -1356,17 +1357,41 @@ describe('amqp queue transport - unit', function () {
 
       it('forgets a refused dead letter whose delivery does not come back within 60 s of its requeue', async () => {
         const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
-        await c.subscribe('/queue/work', sinon.stub().rejects(NON_RETRYABLE()));
+        const handler = sinon.stub().rejects(NON_RETRYABLE());
+        await c.subscribe('/queue/work', handler);
         clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         c.pub.failPublishTimes = 1;
 
         deliver(c.con, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
         await settle();
-        expect(c.pendingDeadLetters.size).to.equal(1);
-        await clock.tickAsync(1000 + 60_000 - 1);
-        expect(c.pendingDeadLetters.size, 'kept while its redelivery may still come').to.equal(1);
-        await clock.tickAsync(1);
-        expect(c.pendingDeadLetters.size).to.equal(0);
+        await clock.tickAsync(1000 + 60_000);
+        deliver(c.con, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
+        await settle();
+        expect(handler.callCount).to.equal(2);
+      });
+
+      it('holds a body that cannot be parsed 1 s, then 2 s, and dead-letters it once the broker accepts the copy', async () => {
+        const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+        await c.subscribe('/queue/work', sinon.stub().resolves());
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.failPublishTimes = 2;
+        const garbage = () => deliver(c.con, '/queue/work', '{not json', ID);
+
+        for (const [round, wait] of [1000, 2000].entries()) {
+          garbage();
+          await settle();
+          await clock.tickAsync(wait - 1);
+          expect(c.con.nacked).to.have.length(round);
+          await clock.tickAsync(1);
+          expect(c.con.nacked).to.have.length(round + 1);
+        }
+
+        garbage();
+        await settle();
+        expect(c.con.acked).to.have.length(1);
+        const dead: Options.Publish | undefined = toDlq(c)[2]?.options;
+        expect(dead?.headers).to.include({ 'x-original-destination': '/queue/work' });
+        expect(dead?.headers).to.have.property('x-error').that.matches(/^unparseable message body/);
       });
 
       it('requeues nothing after dispose: the closed channel hands the delivery back', async () => {
@@ -1380,6 +1405,22 @@ describe('amqp queue transport - unit', function () {
         await settle();
         await c.dispose();
         await clock.tickAsync(60_000);
+        expect(consume.nacked).to.have.length(0);
+        expect(consume.acked).to.have.length(0);
+      });
+
+      it('leaves no timer behind when dispose() closes the channel of a copy that waits for its confirm', async () => {
+        const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+        await c.subscribe('/queue/work', sinon.stub().rejects(NON_RETRYABLE()));
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.unconfirmed = [];
+        const consume = c.con;
+
+        deliver(consume, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
+        await settle();
+        expect(c.pub.unconfirmed).to.have.length(1);
+        await c.dispose();
+        expect(clock.countTimers()).to.equal(0);
         expect(consume.nacked).to.have.length(0);
         expect(consume.acked).to.have.length(0);
       });
