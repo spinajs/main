@@ -20,11 +20,11 @@
 
 ## Table provisioning
 
-With `createTable: true` the store:
+With `createTable: true` the store uses `DynamoDbTables` of [`@spinajs/dynamodb`](../dynamodb/README.md), which:
 
-1. describes the table, and creates it when it does not exist: hash key `pk` (string), on-demand billing. If another instance creates it first, that is accepted;
-2. waits until the table exists (up to 120 s);
-3. enables TTL on the attribute `ExpiresAt`. A table whose TTL already uses another attribute is left alone, with a warning that expired verdicts stay in the table.
+1. looks the table up, and creates it when it does not exist: hash key `pk` (string), on-demand billing. Several instances may do this at the same time;
+2. waits while the table is being created (up to 120 s). A table that is being changed serves requests, so the store does not wait for it;
+3. enables TTL on the attribute `ExpiresAt`. A table whose TTL uses another attribute, or whose TTL setting the role may not read, is left alone, with a warning. Expired verdicts then may stay in the table; a read still ignores them.
 
 With `createTable: false` the store assumes the table exists with that key and TTL, and the role needs no table-management permission.
 
@@ -84,8 +84,9 @@ To recover, run `email-verification:sync` for the source (`replaceSource` writes
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Store | `EmailVerificationStore`, singleton, by class name | `DynamoDbEmailVerificationStore` | Memory, ORM, Redis | Subclass and override `createClient(cfg)` to build a custom `DynamoDBClient`; decorate with `@Injectable(EmailVerificationStore)` and set `emailVerification.store` to the subclass name. See [custom stores](../email-verification/07-custom-verifiers-and-stores.md#custom-emailverificationstore). |
+| Table creation | `DynamoDbTables`, injected; singleton | On-demand table keyed by `pk`, TTL on `ExpiresAt` | none | Set `createTable: false` and create the table yourself, for example for tags, encryption or provisioned capacity |
 
 ## Related
 
 - [Choosing a store](../email-verification/06-choosing-a-store.md)
-- [`@spinajs/session-provider-dynamodb`](../session-provider-dynamodb/02-client-and-table-provisioning.md): the same provisioning pattern for sessions.
+- [`@spinajs/dynamodb`](../dynamodb/README.md): creates the table, and has an in-memory client to test a subclass of the store.
