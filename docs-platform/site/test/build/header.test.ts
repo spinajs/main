@@ -89,6 +89,8 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
     await list.locator('[aria-current]', { hasText: 'Two' }).waitFor();
     await page.goBack();
     await list.locator('[aria-current]:visible').waitFor({ state: 'detached' });
+    const borders = await list.getByRole('link').evaluateAll((links) => links.map((link) => getComputedStyle(link).borderInlineStartColor));
+    expect(borders.map((color) => color === 'rgba(0, 0, 0, 0)')).toEqual([false, true]);
     await page.close();
   });
 
