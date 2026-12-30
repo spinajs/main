@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { SpanStatusCode } from '@opentelemetry/api';
-import { DEFAULT_TRACING_OPTIONS, ensureTracing, tracingState } from '@spinajs/tracing';
+import { DEFAULT_TRACING_OPTIONS, activeTraceIds, ensureTracing, tracingState, withSpan } from '@spinajs/tracing';
 import { resetTracing } from '@spinajs/tracing/testing';
 import { OtelTracing } from '../src/tracing.js';
 import { LongSpanRegistry } from '../src/longSpanRegistry.js';
@@ -86,6 +86,31 @@ describe('LongSpanRegistry', () => {
     const root = spans.find((s) => s.name === 'payment.transaction');
     expect(child).to.not.eq(undefined);
     expect(child!.parentSpanContext?.spanId).to.eq(root!.spanContext().spanId);
+  });
+
+  it('spans started inside childSpan are children of the step, not of the request that ran it', async () => {
+    const { registry, exporter } = makeRegistry();
+    registry.open('txn-1', 'payment.transaction');
+    await withSpan('POST /payments/1/capture', {}, () => registry.childSpan('txn-1', 'gateway.capture', {}, () => withSpan('db query', {}, () => undefined)));
+    registry.close('txn-1', 'ok');
+
+    const [query, step, , payment] = exporter.getFinishedSpans();
+    expect(query.parentSpanContext?.spanId).to.eq(step.spanContext().spanId);
+    expect(query.spanContext().traceId).to.eq(payment.spanContext().traceId);
+    expect(step.parentSpanContext?.spanId).to.eq(payment.spanContext().spanId);
+  });
+
+  it('childSpan leaves the active span alone while the export is off', async () => {
+    const { registry, tracing } = makeRegistry();
+    await tracing.dispose();
+    registry.open('txn-1', 'payment.transaction');
+
+    await withSpan('POST /payments/1/capture', {}, async () => {
+      const request = activeTraceIds();
+      expect(request).to.not.eq(undefined);
+      expect(await registry.childSpan('txn-1', 'gateway.capture', {}, async () => activeTraceIds())).to.deep.eq(request);
+    });
+    await registry.dispose();
   });
 
   it('childSpan without a key still records a standalone span', async () => {
