@@ -2,8 +2,9 @@
 
 An instance stays on the version it started with. `@Workflow('order', { version: 2 })` registers a second version;
 `start()` uses the highest one unless `{ version }` is given. Keep the old class registered until its instances have
-ended. `WorkflowService.health()` lists instances whose version is no longer registered; the engine skips them and
-warns once per `leaseTtl`.
+ended, and give every version a class name of its own (`OrderV1`, `OrderV2`): the container knows a class by its name,
+so the registry refuses two workflow classes with one name when it starts. `WorkflowService.health()` lists instances
+whose version is no longer registered; the engine skips them and warns once per `leaseTtl`.
 
 Change code under running instances only in a new version. Within one version, a change that adds, removes, renames
 or reorders durable calls fails running instances with `NonDeterminismError`. Code outside durable calls may change

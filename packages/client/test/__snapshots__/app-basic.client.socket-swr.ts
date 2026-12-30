@@ -20,9 +20,9 @@ function socketId(socket: object): number {
 }
 
 export function useChatMessageLatest(socket: ChatSocket): SWRSubscriptionResponse<ChatMessage, never> {
-  const key = ['spinajs', '#socket', 'chat', 'message', socketId(socket)] as const;
+  const key = ['spinajs', '#socket', 'chat', 'chat.message', socketId(socket)] as const;
   return useSWRSubscription<ChatMessage, never, typeof key>(key, (_key, { next }) =>
-    socket.on('message', (payload) => {
+    socket.on('chat.message', (payload) => {
       next(null, payload);
     }),
   );
