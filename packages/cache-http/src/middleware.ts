@@ -1,115 +1,34 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { isDeepStrictEqual } from 'node:util';
+import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { Autoinject, Container, Injectable, NewInstance } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
-import { Logger } from '@spinajs/log';
-import type { Log } from '@spinajs/log';
-import { CacheService, cache, cacheSettings } from '@spinajs/cache';
-import type { Cache, CacheLookup, CacheOptions } from '@spinajs/cache';
-import { BaseController, DataTransformer, IdempotencyScopePart, Response, RouteMiddleware, sendReply } from '@spinajs/http';
-import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
-import { withTimeout } from '@spinajs/util';
-import { ResponseCacheKeyPart, principalIn, responseCacheKey, responseCacheNamespace } from './key.js';
-import { resolveResponseCacheOptions } from './options.js';
-import type { ResolvedResponseCacheOptions } from './options.js';
-import { CachedResponse, replayableReply, replyToStore } from './response.js';
-import { repliesPerPrincipal, runRoute } from './route-support.js';
-import { ResponseCacheRules } from './rules.js';
-import './schema.js';
+import type { CacheLookup, CacheOptions } from '@spinajs/cache';
+import { sendReply } from '@spinajs/http';
+import type { CapturedJsonReply, IActionLocalStoregeContext, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
+import { CachedRouteMiddleware } from './cached-route.js';
+import type { HttpResponse } from './cached-route.js';
+import { CachedResponse, replayableReply } from './response.js';
+import { runRoute } from './route-support.js';
 import { ResponseCacheWaits } from './waits.js';
-
-type HttpRequest = IRouteInvocation['req'];
-type HttpResponse = IRouteInvocation['res'];
-
-const FAILURE_LOG_INTERVAL_MS = 60_000;
-
-/** Why responseCacheKey gave a per-principal request no key; each reason asks for another fix. */
-function withoutPrincipal(storage: IActionLocalStoregeContext): string {
-  if (!('Principal' in storage) || storage.Principal == null) {
-    return "a request without req.storage.Principal runs uncached: @spinajs/authz-http resolves it, req.storage.AuthnPrincipal of @spinajs/authn-http alone is not read; declare scope: 'shared' with its sharedBecause when the reply is the same for everyone";
-  }
-  if (principalIn(storage) === undefined) {
-    return 'a request whose req.storage.Principal is not a principal the key can read (an id that is not a string, an authenticated that is not a boolean, a malformed ceiling or sign-in) runs uncached';
-  }
-  return "a request with an unauthenticated principal (the anonymous principal every caller without credentials gets) runs uncached; a page for visitors is cached with scope: 'shared'";
-}
 
 /**
  * Stores the JSON reply of a GET route and answers a later request with the same key from the store, without the action
- * and the route middlewares mounted after this one. Mounted by `@ResponseCache`. Inner stage, so the policy gate runs on
- * every request, a hit included.
+ * and the route middlewares mounted after this one. Mounted by `@ResponseCache`.
  */
 @Injectable()
 @NewInstance()
-export class ResponseCacheMiddleware extends RouteMiddleware {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
-  @Autoinject(AsyncLocalStorage)
-  protected Storage!: AsyncLocalStorage<IActionLocalStoregeContext>;
-
-  @Autoinject(Array.chainOf(IdempotencyScopePart))
-  protected ScopeParts!: IdempotencyScopePart[];
-
-  @Autoinject(Array.chainOf(ResponseCacheKeyPart))
-  protected KeyParts!: ResponseCacheKeyPart[];
-
-  @Logger('cache')
-  protected Log!: Log;
-
-  @Config('cache.http.timeout')
-  protected Timeout!: number;
+export class ResponseCacheMiddleware extends CachedRouteMiddleware {
+  protected override readonly Store = 'body';
 
   // apart from Timeout: a store answers in milliseconds, a route in seconds
   @Config('cache.http.waitTimeout')
   protected WaitTimeout!: number;
 
-  @Autoinject(ResponseCacheRules)
-  protected Rules!: ResponseCacheRules;
-
   @Autoinject(ResponseCacheWaits)
   protected Waits!: ResponseCacheWaits;
-
-  /** `http:<ROUTE TYPE> <mounted path>` */
-  protected namespace = '';
-
-  protected replies!: Cache;
-
-  // a request of another method (HEAD on a GET route) is answered from the store, never stored: the method is not in the key
-  private routeMethod = '';
-
-  // one warning per reason and route
-  private readonly warned = new Set<string>();
-
-  // when a cache call of this route (lookup, store) last logged a failure
-  private readonly failedAt = new Map<string, number>();
-
-  // settled by the first request: the route's middleware instances exist only after every onRegister ran
-  private servable?: boolean;
 
   // keys of this route that one request of this process is refreshing; never a reply, which comes from each request's lookup
   private readonly refreshing = new Set<string>();
 
   private readonly inFlight = new Map<string, Promise<void>>();
-
-  constructor(protected readonly options: ResolvedResponseCacheOptions) {
-    super();
-  }
-
-  public async onRegister(route: IRoute, path: string, controller: IController): Promise<void> {
-    const at = `${String(route.Type).toUpperCase()} ${path}`;
-    if (!this.resolvedByDecorator()) {
-      throw new InvalidArgument(`${at}: ResponseCacheMiddleware is mounted by @ResponseCache(), not by @Middleware(); options it cannot prove valid are refused, never read as shared`);
-    }
-    this.Rules.checkRoute(this, route, at, controller, this.options);
-    const service = await this.Container.resolve(CacheService);
-    cacheSettings(service.config, this.options.cache);
-    this.routeMethod = String(route.Type).toUpperCase();
-    this.namespace = responseCacheNamespace(String(route.Type), path);
-    this.replies = cache(this.options.cache, this.Container);
-  }
 
   public async onAround(invocation: IRouteInvocation, proceed: () => Promise<IRouteOutcome>): Promise<void> {
     const { req, res, storage } = invocation;
@@ -128,8 +47,6 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     // a stale hit is served while another request of this process refreshes the key: the store still holds it valid here
     const refreshes = found?.hit === true && found.stale && !this.refreshing.has(key);
     if (stored !== undefined && !refreshes) {
-      // the action does not run: should a replay ever be captured for the validator, it must not keep its ETag
-      storage.responseReads?.replayed();
       await sendReply(req, res, new CachedResponse(stored));
       return;
     }
@@ -146,63 +63,30 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     return this.lookup(key, storage);
   }
 
-  /** False, once and for good, when a stored reply of this route would skip a middleware that shapes it (R12). */
-  protected servesFromStore({ route, controller }: IRouteInvocation): boolean {
-    if (this.servable === undefined) {
-      const mounted = controller instanceof BaseController ? controller.MountedMiddlewares(route.Method) : [];
-      // the validator and the body cache of one route may follow each other
-      const others = mounted.filter((middleware) => middleware === this || !(middleware instanceof ResponseCacheMiddleware));
-      const refusal = this.Rules.refusalToServe(this, others, this.options.scope);
-      this.servable = refusal === undefined;
-      if (refusal !== undefined) {
-        this.Log.error({ route: this.namespace, refusal }, 'Response cache of ${route} never answers from the store: ${refusal}');
-      }
-    }
-    return this.servable;
-  }
-
-  /** undefined: the request runs uncached. A key part that throws is a cache failure (R8), never a failed request. */
-  protected keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): string | undefined {
-    try {
-      // checked on the request, not on the route's arguments: any argument, and an action given req, may read the body
-      if (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0) {
-        return this.uncached('a request with a body runs uncached, because the body is not in the key');
-      }
-      // on every scope: a stored reply is replayed without its transformer, so it would keep the view of its first caller
-      // (tenant, shared) or of its caller's decision at store time (principal)
-      if (this.transformedPerPrincipal(req)) {
-        return this.uncached('a request whose x-data-transform shapes the reply per principal runs uncached, because a stored reply is replayed without the transformer');
-      }
-      const key = responseCacheKey({ namespace: this.namespace, scope: this.options.scope, vary: this.options.vary }, req, storage, this.ScopeParts, this.KeyParts);
-      return key ?? this.uncached(withoutPrincipal(storage));
-    } catch (error) {
-      this.Log.warn({ error, route: this.namespace }, 'Response cache of ${route}: the key could not be computed, the request runs uncached');
-      return undefined;
-    }
-  }
-
-  protected cacheOptions(): CacheOptions {
+  private cacheOptions(): CacheOptions {
     return { ttl: this.options.ttl, swr: this.options.swr, tags: this.options.tags, layer: 'http' };
   }
 
-  protected lookup(key: string, storage: IActionLocalStoregeContext): Promise<CacheLookup<CapturedJsonReply> | undefined> {
+  private lookup(key: string, storage: IActionLocalStoregeContext): Promise<CacheLookup<CapturedJsonReply> | undefined> {
     return this.inStore(storage, 'lookup', () => this.replies.lookup<CapturedJsonReply>(key, this.cacheOptions()));
   }
 
-  protected async runAndStore(key: string, found: CacheLookup<CapturedJsonReply> | undefined, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
-    // the validator in front read the versions of the named tags; the action must not read before they are known (H3)
-    await storage.responseReads?.ready();
-    const outcome = await runRoute(proceed);
-    const reply = outcome === undefined ? undefined : this.storableReply(outcome, res);
-    if (outcome !== undefined && reply === undefined && /\bno-store\b/i.test(String(res.getHeader('cache-control') ?? ''))) {
-      this.uncached('a reply that says Cache-Control: no-store is not stored; @spinajs/authn-http sets it on every request it signs in, so for a signed-in caller only a route that sets its own Cache-Control is stored');
+  private async runAndStore(key: string, found: CacheLookup<CapturedJsonReply> | undefined, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
+    if (found === undefined) {
+      // the store did not answer the lookup: asking it for tag versions would cost a second timeout
+      await runRoute(proceed);
+      return;
     }
-    if (found === undefined || reply === undefined) return;
-    const reads = storage.responseReads;
-    if (reads?.seen === true) {
+    const reads = this.startReads(key, storage);
+    // the action must not read before the versions of the named tags are known (H3)
+    await reads.ready();
+    const outcome = await runRoute(proceed);
+    const reply = outcome === undefined ? undefined : this.replyToKeep(outcome, res);
+    if (reply === undefined) return;
+    if (reads.seen) {
       // the tags the action read are known only now: keep() looks the key up again under all of them and fills only
       // when none moved since its first reading (H4)
-      await this.inStore(storage, 'store', () => reads.keep(key, { ttl: this.options.ttl, swr: this.options.swr }, reply));
+      this.refused(await this.inStore(storage, 'store', () => reads.keep(key, { ttl: this.options.ttl, swr: this.options.swr }, reply)));
       return;
     }
     // a miss; a fresh hit runs only when its value could not be sent, and has no fill
@@ -233,68 +117,5 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
       // a waiter that gave up runs its own flight, which the first one must not drop
       if (this.inFlight.get(key) === settled) this.inFlight.delete(key);
     }
-  }
-
-  /** What replyToStore keeps, for a request of the route's own method only (CH2-D16). */
-  protected storableReply(outcome: IRouteOutcome, res: HttpResponse): CapturedJsonReply | undefined {
-    if (res.req.method !== this.routeMethod) return undefined;
-    const { reply, error } = outcome;
-    if (reply?.status !== 304) return replyToStore(outcome, res, this.options.scope);
-    // Express made the 304 of the action's 2xx reply and dropped its Content-Type; the action's own 304 keeps that status here
-    const sent: unknown = res.locals.response;
-    if (!(sent instanceof Response)) return undefined;
-    const type = sent.headers.find(({ Name }) => Name.toLowerCase() === 'content-type')?.Value;
-    const headers = { ...reply.headers, 'content-type': String(type ?? 'application/json; charset=utf-8') };
-    return replyToStore({ reply: { ...reply, status: sent.statusCode, headers }, error }, res, this.options.scope);
-  }
-
-  /**
-   * onAround runs outside the action's AsyncLocalStorage context, and a CacheScope provider (the tenant) reads that
-   * context. Bounded by cache.http.timeout: a store that does not answer (a Redis client queueing while it reconnects)
-   * must not hold the request.
-   */
-  protected async inStore<T>(storage: IActionLocalStoregeContext, what: string, op: () => Promise<T>): Promise<T | undefined> {
-    try {
-      return await withTimeout(this.Storage.run(storage, op), this.Timeout, () => new Error(`the cache did not answer within ${this.Timeout} ms`));
-    } catch (error) {
-      this.failed(what, 'failed and is read as a miss; further failures of it in the next minute are not logged', error);
-      return undefined;
-    }
-  }
-
-  /** A store that is down fails every request: one warning per call and minute, not one per request. */
-  private failed(what: string, outcome: string, error?: unknown): void {
-    const now = Date.now();
-    const last = this.failedAt.get(what);
-    if (last === undefined || now - last >= FAILURE_LOG_INTERVAL_MS) {
-      this.failedAt.set(what, now);
-      // what and outcome are this class's own texts, written into the template so the logger does not quote them
-      this.Log.warn({ error, route: this.namespace, what }, `Response cache of \${route}: ${what} ${outcome}`);
-    }
-  }
-
-  /** http resolves the transformer of `x-data-transform` at each reply, so it is looked up here the same way. */
-  private transformedPerPrincipal(req: HttpRequest): boolean {
-    const asked = req.headers['x-data-transform'];
-    if (typeof asked !== 'string') return false;
-    const transformer = this.Container.resolve(Array.ofType(DataTransformer)).find((t) => t.Type === asked);
-    return transformer !== undefined && repliesPerPrincipal(transformer.constructor);
-  }
-
-  // options that did not pass @ResponseCache are refused: a scope typo would share one caller's reply
-  private resolvedByDecorator(): boolean {
-    try {
-      return isDeepStrictEqual(resolveResponseCacheOptions(this.options), this.options);
-    } catch {
-      return false;
-    }
-  }
-
-  private uncached(reason: string): undefined {
-    if (!this.warned.has(reason)) {
-      this.warned.add(reason);
-      this.Log.warn({ route: this.namespace, reason }, 'Response cache of ${route}: ${reason}');
-    }
-    return undefined;
   }
 }

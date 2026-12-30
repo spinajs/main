@@ -3,7 +3,7 @@ import { settleWithin } from '@spinajs/util';
 
 declare module '@spinajs/http' {
   interface IActionLocalStoregeContext {
-    /** The reads of a response `@ResponseCache` is collecting; set by ResponseValidatorMiddleware before the action. */
+    /** The reads of a response `@ResponseCache` is collecting; set before the action runs. */
     responseReads?: ResponseReads;
   }
 }
@@ -17,7 +17,7 @@ export interface CollectedRead {
   readonly uncommitted: boolean;
 }
 
-export type ReadRefusal = 'failed' | 'replayed' | 'uncommitted' | 'principal' | 'unseen' | 'opaque' | 'untracked' | 'empty' | 'moved';
+export type ReadRefusal = 'failed' | 'uncommitted' | 'principal' | 'unseen' | 'opaque' | 'untracked' | 'empty' | 'moved';
 
 export interface KeepOptions {
   readonly ttl: number | string;
@@ -34,9 +34,8 @@ export class ResponseReads {
   private principalScoped = false;
   private uncommitted = false;
   private failed = false;
-  private fromStore = false;
 
-  // the first reading of the named tags, started here so a hit pays no wait for it
+  // the first reading of the named tags
   private readonly named: Promise<unknown>;
 
   constructor(
@@ -81,11 +80,6 @@ export class ResponseReads {
     this.failed = true;
   }
 
-  /** The body cache answered from its store: the action did not run, so nothing was collected. */
-  public replayed(): void {
-    this.fromStore = true;
-  }
-
   /** The action read rows filtered by who is asking, through a select that was not recorded: nothing is kept. */
   public scopedByPrincipal(): void {
     this.principalScoped = true;
@@ -93,7 +87,6 @@ export class ResponseReads {
 
   public refusal(): ReadRefusal | undefined {
     if (this.failed) return 'failed';
-    if (this.fromStore) return 'replayed';
     if (this.uncommitted) return 'uncommitted';
     // before the named-tags rule: tags name tables, not the grants a filter by principal depends on
     if (this.principalScoped) return 'principal';

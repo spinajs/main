@@ -37,9 +37,8 @@ public invoices(@Query() page: number) { ... }
 A wrong option throws at import, with the name of the route (`Prices.list: @ResponseCache …`), a wider scope without
 its reason too. `@ResponseCache` on a route that is not GET or HEAD, a `CacheControl` mounted after it, a `'tenant'` or
 `'shared'` scope on a route whose reply a middleware shapes per principal (below) or that reads a request input the key
-does not hold (see "Arguments of a shared route"), a `'tenant'` scope with nothing that puts the tenant into the key, a
-cache the configuration does not have, and `ResponseCacheMiddleware` mounted with `@Middleware()` instead of
-`@ResponseCache` fail the start of the application.
+does not hold (see "Arguments of a shared route"), a `'tenant'` scope with nothing that puts the tenant into the key,
+and a cache the configuration does not have fail the start of the application.
 
 ## The key
 
@@ -187,9 +186,8 @@ It goes through the reply pipeline as `CachedResponse`, a `ReplayedResponse`: th
 middlewares and of the route middlewares mounted before `@ResponseCache` run on it, and a hook that changes data
 skips it as it skips an idempotent replay. Route middlewares mounted after `@ResponseCache` do not run. That is why a
 `CacheControl` on the same route goes below `@ResponseCache` (decorators are mounted bottom-up). A request whose
-`If-None-Match` names the stored `ETag` gets 304, before the stored reply is read unless a middleware with an `onAfter`
-hook is mounted on the route ([Tags and validators](01-tags-and-validators.md)); with `store: 'validator'` only the
-`ETag` is kept.
+`If-None-Match` names the stored `ETag` gets 304 from the stored reply, after those hooks; with `store: 'validator'` only
+the `ETag` is kept and the 304 goes out before the action ([Tags and validators](01-tags-and-validators.md)).
 
 **Write every decorator that mounts a route middleware below `@ResponseCache`.** The policies run on every request, but
 a middleware written above it would not run on a stored reply, so the cache does not answer such a route from the

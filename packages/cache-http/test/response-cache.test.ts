@@ -142,7 +142,6 @@ class Items extends BaseController {
     return new Ok({ run: run('list') });
   }
 
-  // its CacheControl keeps the 304 before the action off, so Express answers it from the action's reply
   @Get('polled')
   @ResponseCache({ ttl: '1s' })
   @Middleware(CacheControl, 60)

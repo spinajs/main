@@ -1,17 +1,12 @@
-import { CACHE_METRICS, hashKey } from '@spinajs/cache';
+import { hashKey } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { BaseController, NotModified, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
-import type { IActionLocalStoregeContext, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome, RouteMiddleware } from '@spinajs/http';
-import { Perf } from '@spinajs/log-common';
+import type { IActionLocalStoregeContext, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
 import { asPlainObject } from '@spinajs/util';
-import { ResponseCacheMiddleware } from './middleware.js';
+import { CachedRouteMiddleware } from './cached-route.js';
+import type { HttpRequest, HttpResponse } from './cached-route.js';
+import type { ResponseReads } from './reads.js';
 import { repliesPerPrincipal, runRoute } from './route-support.js';
-import { ResponseReads } from './reads.js';
-import type { ReadRefusal } from './reads.js';
-
-// middleware.ts keeps its aliases module-local; these are the same types
-type HttpRequest = IRouteInvocation['req'];
-type HttpResponse = IRouteInvocation['res'];
 
 interface StoredValidator {
   readonly etag: string;
@@ -30,25 +25,17 @@ function etagIn(value: unknown): string | undefined {
 }
 
 /**
- * Keeps the ETag a `@ResponseCache` reply already carries, under the route's tags and those its action reported, and
- * answers a matching If-None-Match with 304 before the action. It registers, keys and calls the cache as
- * ResponseCacheMiddleware does; its entry is the ETag, never the reply, and it never makes an ETag of its own.
+ * Keeps the ETag a reply already carries, under the route's tags and those its action reported, and answers a matching
+ * If-None-Match with 304 before the action. Its entry is the ETag, never the reply, and it never makes an ETag of its
+ * own. Mounted by `@ResponseCache({ store: 'validator' })`.
  */
 @Injectable()
 @NewInstance()
-export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
-  // one warning per reason and route
-  private readonly said = new Set<string>();
+export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
+  protected override readonly Store = 'validator';
 
-  // settled by the first request, as servesFromStore: the route's middleware instances exist only then
+  // settled by the first request, as in servesFromStore
   private shaped?: boolean;
-
-  public override documentation(): IRouteMiddlewareDoc {
-    return {
-      headers: { ETag: { description: 'The ETag of the reply: a hash of its bytes, unless the route sets its own', type: 'string' } },
-      responses: { '304': { description: 'Not Modified: If-None-Match names the current reply, and none of its tags changed since' } },
-    };
-  }
 
   public override async onAround(invocation: IRouteInvocation, proceed: () => Promise<IRouteOutcome>): Promise<void> {
     const { req, res, storage } = invocation;
@@ -57,41 +44,32 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
       await runRoute(proceed);
       return;
     }
-    // before If-None-Match is read: a 304 here would skip the onAfter of a filter entered before this middleware
-    const shaped = this.shapedPerCaller(invocation);
-    if (!shaped && (await this.answered(req, res, key, storage))) return;
-    // inside the request's store, as every cache call of this package
-    const reads = this.Storage.run(storage, () => new ResponseReads(this.replies, key, this.options.tags, this.Timeout));
-    // set on a shaped route too: the body cache behind this middleware stores under the tags reported here
-    storage.responseReads = reads;
-    // on a body route the body cache waits for it, on a miss only
-    if (this.options.store === 'validator') await reads.ready();
+    if (await this.answered(req, res, key, storage)) return;
+    const reads = this.startReads(key, storage);
+    // the action must not read before the versions of the named tags are known (H3)
+    await reads.ready();
     const outcome = await runRoute(proceed);
-    if (outcome === undefined) return;
-    if (shaped) this.refused(reads.refusal());
-    else await this.keepValidator(reads, outcome, res, storage);
+    if (outcome !== undefined) await this.keepValidator(reads, outcome, res, storage);
   }
 
-  /** The stored reply's key under a prefix of its own: both entries live in the same cache (decision H8). */
+  /**
+   * False too where a middleware shapes the reply per caller: a 304 before the action skips its onAfter, and after a
+   * permission change would leave the caller with a body the server would no longer send (H12).
+   */
+  protected override servesFromStore(invocation: IRouteInvocation): boolean {
+    return super.servesFromStore(invocation) && !this.shapedPerCaller(invocation);
+  }
+
+  /** The stored reply's key under a prefix of its own: an ETag is never read as a reply of the same key (decision H8). */
   protected override keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): string | undefined {
     const key = super.keyOf(req, storage);
     return key === undefined ? undefined : hashKey(['http-validator', key]);
   }
 
-  /**
-   * A middleware that rewrites the reply on its way out runs again on a stored body, never on a 304 before the action:
-   * after a permission change such a 304 would leave the caller with a body the server would no longer send (H12).
-   */
   private shapedPerCaller({ route, controller }: IRouteInvocation): boolean {
-    if (this.shaped === undefined) {
-      const mounted: readonly RouteMiddleware[] = controller instanceof BaseController ? controller.MountedMiddlewares(route.Method) : [];
-      // on a body route CH2's replay runs every onAfter again and Express answers the 304 from it, so no hook is trusted (CH3-D11)
-      const body = this.options.store !== 'validator';
-      this.shaped =
-        !mounted.includes(this) ||
-        (this.Container.getRegisteredTypes(ServerMiddleware) ?? []).some(repliesPerPrincipal) ||
-        mounted.some((m) => repliesPerPrincipal(m.constructor) || (body && !(m instanceof ResponseCacheMiddleware) && 'onAfter' in m));
-    }
+    this.shaped ??=
+      (this.Container.getRegisteredTypes(ServerMiddleware) ?? []).some(repliesPerPrincipal) ||
+      (controller instanceof BaseController && controller.MountedMiddlewares(route.Method).some((m) => repliesPerPrincipal(m.constructor)));
     return this.shaped;
   }
 
@@ -106,30 +84,9 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
   }
 
   private async keepValidator(reads: ResponseReads, outcome: IRouteOutcome, res: HttpResponse, storage: IActionLocalStoregeContext): Promise<void> {
-    const reply = this.storableReply(outcome, res);
-    if (reply === undefined) {
-      // on a body route the body cache says the same
-      if (this.options.store === 'validator' && /\bno-store\b/i.test(String(res.getHeader('cache-control') ?? ''))) {
-        this.warnOnce('a reply that says Cache-Control: no-store keeps no ETag; @spinajs/authn-http sets it on every request it signs in, so for a signed-in caller only a route that sets its own Cache-Control keeps one');
-      }
-      return;
-    }
     // none with http.etag: false and no ETag of the route's own: nothing a later If-None-Match could be compared with
-    const etag = etagIn(reply.headers);
+    const etag = etagIn(this.replyToKeep(outcome, res)?.headers);
     if (etag === undefined) return;
     this.refused(await this.inStore(storage, 'store', () => reads.keep<StoredValidator>(reads.key, { ttl: this.options.ttl }, { etag }, (held) => etagIn(held) !== etag)));
-  }
-
-  private refused(reason: ReadRefusal | undefined): void {
-    if (reason !== undefined && reason !== 'replayed') Perf.count(CACHE_METRICS.skip, 1, { cache: this.replies.name, layer: 'http', reason });
-    if (reason === 'principal') {
-      this.warnOnce('its action read rows filtered by who is asking (.accessible(), .withAccess(), .withFields(), .within()), so nothing is kept for it');
-    }
-  }
-
-  private warnOnce(reason: string): void {
-    if (this.said.has(reason)) return;
-    this.said.add(reason);
-    this.Log.warn({ route: this.namespace, reason }, 'Response cache of ${route}: ${reason}');
   }
 }

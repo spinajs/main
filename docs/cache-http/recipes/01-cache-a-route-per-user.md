@@ -71,8 +71,8 @@ export class InvoicesController extends BaseController {
 
 ## How it works
 
-`@ResponseCache` mounts two route middlewares, the ETag validator and the body cache. The policy gate runs before both
-on every request, so a caller whose permission was revoked is refused even when a reply is stored for them.
+`@ResponseCache` mounts a route middleware that keeps the reply. The policy gate runs before it on every request,
+so a caller whose permission was revoked is refused even when a reply is stored for them.
 
 ```mermaid
 sequenceDiagram
