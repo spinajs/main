@@ -47,9 +47,10 @@ export function publishCalls(ctx: PluginContext): ts.CallExpression[] {
 | A string, a template without `${}`, a number, a negative number, `true`, `false`, `null` | The value |
 | An array or object literal, with spreads and shorthand members | An array or object of the values |
 | The name of a `const`, also an imported one; an enum member | The value it was given |
+| A `const` declared in a `.d.ts`, or a member of a constant object (`PERMISSIONS.read`), whose type is one string: `as const`, `readonly`, `Object.freeze({ … })` | That string |
 | The name of a class | The class name as a string |
 | `(x)`, `x as T`, `x satisfies T`, `x!`, `Object.freeze(x)` | The value of `x` |
-| Anything else: a call, a `let`, a template with `${}`, a member of a `const` object (`LIMITS.max`) | `undefined`, and the info [CMP001](../compiler/diagnostics/CMP001.md) through `ctx.info` |
+| Anything else: a call, a `let`, a template with `${}`, a member whose type is not one string (`LIMITS.max`, or a member of an object without `as const`) | `undefined`, and the info [CMP001](../compiler/diagnostics/CMP001.md) through `ctx.info` |
 
 - A missing argument gives `undefined` without an info. So `undefined` means "not written" or "not readable"; look at `expr` to tell them apart.
 - In an object, a member whose value cannot be read is present as `undefined`. A method and a member with an unreadable computed key are left out. In an array an unreadable element keeps its place as `undefined`.

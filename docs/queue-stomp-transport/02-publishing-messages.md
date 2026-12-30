@@ -202,7 +202,7 @@ export class TenantStompClient extends StompQueueClient {
 
 ## Best practices
 
-- Route every job type to its own `/queue/...` channel; see [Consuming](03-consuming-retries-and-dead-letters.md#important-behaviour) for why channels must not be shared.
+- Route every job type to its own `/queue/...` channel; see [Consuming](03-consuming-retries-and-dead-letters.md#important-behaviour) for what classes that share a channel share.
 - Keep `Persistent: true` on jobs (the default of `QueueJob.emit()` and of the `QueueJob` constructor). Set it on events only when losing one on a broker restart matters.
 - Lower `receiptTimeout` and `emitRetries` for request paths that emit inline, so a slow broker does not hold the HTTP response for 20 s.
 - Use `ScheduleDelay` for one-off delays and `ScheduleCron` for recurring jobs only on ActiveMQ with the scheduler on.
