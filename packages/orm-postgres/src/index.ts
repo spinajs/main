@@ -504,16 +504,12 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   public async connect(): Promise<OrmDriver> {
-    // A reconnect replaces the pool; the dead one still holds its sockets and timers.
-    const previous = this.Pool;
-    this.Pool = null as any;
-    await previous?.end().catch(() => undefined);
-
-    this.Pool = new pg.Pool(this.poolConfig());
+    const before = this.Pool;
+    const pool = new pg.Pool(this.poolConfig());
 
     // An idle client's connection can die between checkouts; without a listener pg emits
     // 'error' on the pool and an unhandled 'error' event kills the process.
-    this.Pool.on('error', (err) => {
+    pool.on('error', (err) => {
       this.Log?.warn({ error: err, connection: this.Options.Name }, 'postgres pool connection error for ${connection}');
     });
 
@@ -521,7 +517,7 @@ export class PostgresOrmDriver extends SqlDriver {
     // listener is in place before the probe below, so no connection misses it.
     const path = searchPathOf(this.Options);
     const listed = hasSearchPathList(this.Options);
-    this.Pool.on('connect', (c) => {
+    pool.on('connect', (c) => {
       // The pool listens for errors only while a client is idle. A checked-out client whose
       // socket dies emits 'error' too, and unhandled that kills the process; the statement in
       // flight already rejects with the same error.
@@ -540,16 +536,32 @@ export class PostgresOrmDriver extends SqlDriver {
     });
 
     try {
-      const client = await this.Pool.connect();
+      const client = await pool.connect();
       client.release();
 
-      this.Lifecycle.setState(ConnectionState.Connected);
-      return this;
+      // disconnect() leaves null here, also over the undefined of a first connect(); nothing would close the pool opened here
+      if (!this.Pool && this.Pool !== before) throw new OrmException(`connection ${this.Options.Name} was disconnected while it connected`);
     } catch (err) {
-      await this.Pool.end().catch(() => undefined);
-      this.Pool = null as any;
+      await pool.end().catch(() => undefined);
       throw err;
     }
+
+    const previous = this.Pool;
+    this.Pool = pool;
+    if (previous) this.retirePool(previous);
+    this.Lifecycle.setState(ConnectionState.Connected);
+
+    return this;
+  }
+
+  /** Ends a replaced pool once nobody waits for a client of it: `end()` waits for the clients in use, but never serves the callers in the queue. */
+  private retirePool(pool: pg.Pool): void {
+    if (pool.waitingCount > 0) {
+      setTimeout(() => this.retirePool(pool), 1000).unref();
+      return;
+    }
+
+    pool.end().catch(() => undefined);
   }
 
   /**
@@ -583,10 +595,10 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Lifecycle.stopHealthCheck();
     this.Lifecycle.setState(ConnectionState.Disconnected);
 
-    if (this.Pool) {
-      await this.Pool.end();
-      this.Pool = null as any;
-    }
+    // cleared before the wait for the clients in use, so that a connect() under way sees it
+    const pool = this.Pool;
+    this.Pool = null as any;
+    await pool?.end();
 
     return this;
   }
