@@ -120,6 +120,23 @@ describe('configuration-http api', function () {
       expect(res.body).to.be.an('array').with.lengthOf(1);
       expect(res.body[0].Slug).to.equal('mail.from');
     });
+
+    it('answers 400 to a group filter from a caller whose grant does not read Group', async () => {
+      for (const group of ['mail', 'no-such-group']) {
+        const res = await req('narrow').get(`configuration?group=${group}`).set(JSON_HEADERS);
+        expect(res, group).to.have.status(400);
+        expect(res.text).to.contain("Column 'Group' is not answered by this list, so it cannot be filtered on");
+      }
+      const plain = await req('narrow').get('configuration').set(JSON_HEADERS);
+      expect(plain).to.have.status(200);
+      expect(plain.body).to.be.an('array').with.lengthOf(11);
+    });
+
+    it('filters by group for a caller whose field set reads Group', async () => {
+      const res = await req('masked').get('configuration?group=mail').set(JSON_HEADERS);
+      expect(res).to.have.status(200);
+      expect(res.body).to.be.an('array').with.lengthOf(1);
+    });
   });
 
   describe('GET /configuration/:slug', () => {
