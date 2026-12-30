@@ -59,6 +59,8 @@ Take time and timers from an injected `Clock` instead of `Date.now()` and `setTi
 | `setInterval(fn, ms)`, `clearInterval(handle)` | A repeating timer |
 | `sleep(ms, signal?)` | Resolves after `ms`, or at once when `signal` aborts. It never rejects, so check `signal.aborted` afterwards |
 
+`DurableSystemClock` cannot wait longer than 2^31 - 1 ms, about 24.8 days: a longer `setTimeout()` or `sleep()` ends after that time. So a schedule run with a longer `timeout` is timed out after 24.8 days. The `timeout` of a workflow may be longer: the engine counts what is left of it each time the instance wakes up, and only an instance that works for 24.8 days without a pause is timed out too early.
+
 ## Database time
 
 Replicas compare lease times with each other, so those times must come from one clock: the database. `DbClock` is a singleton that holds the difference between the database clock and `Clock`:
