@@ -46,7 +46,7 @@ A duration (`maxAge`, `retention`, `backoff.delay`, `backoff.maxDelay`) is a who
 
 **Unknown keys under `queue.outbox` are dropped by the configuration validator, without an error or a log line.** A misspelt key therefore has no effect: check the spelling against the table above when a setting seems to be ignored.
 
-Outbox times are database time, which `@spinajs/durable` reads from the ORM connection `default`: an app that enables the outbox sets `db.DefaultConnection`. The writer reads the database clock when the queue service resolves (or at the first emit through the outbox), and reads it again in the background on the first emit that comes a minute or more after its last read; the relay reads it on every pass. A queue service that cannot read it fails to resolve with an `InvalidOperation` that names `db.DefaultConnection`.
+Outbox times are database time, which `@spinajs/durable` reads from the ORM connection `default`: an app that enables the outbox sets `db.DefaultConnection`. The writer reads the database clock when the queue service resolves (or at the first emit through the outbox), and reads it again in the background on the first emit that comes a minute or more after the last read in the process; the relay reads it on every pass. A queue service that cannot read it fails to resolve with an `InvalidOperation` that names `db.DefaultConnection`.
 
 ## What `emit()` does
 

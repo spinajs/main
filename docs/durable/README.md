@@ -70,9 +70,12 @@ Replicas compare lease times with each other, so those times must come from one 
 | --- | --- |
 | `sync()` | Reads the database time, stores the difference and returns that time |
 | `now()` | Local time plus the stored difference. No query. Before the first `sync()` it is plain local time |
+| `fresh(onRefreshError)` | `now()` for code without a loop. The first call in a process waits for a read and rejects when it fails; the next call then reads again. Once the last read is a minute old, a call starts another one in the background and answers from the stored difference |
 | `offset` | The stored difference in milliseconds |
 
 Call `sync()` at the start of each pass over your table. `now()` is then cheap enough for every row.
+
+A service that writes a time now and then, and has no such pass, calls `fresh()`. The background read runs outside the caller's context, because a failed read inside the caller's transaction would abort that transaction on PostgreSQL. Its error goes to `onRefreshError`, so log it there; the stored difference stays in use, and a call after another minute tries again.
 
 `SqlDbTimeSource` is the registered default. It reads the ORM connection named `default` with `driver.clock().epochMillis()`, on SQLite, PGlite, PostgreSQL, MySQL and MSSQL, so the application sets `db.DefaultConnection`. To read another database, register your own `DbTimeSource`:
 

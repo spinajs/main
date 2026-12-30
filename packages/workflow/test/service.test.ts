@@ -1,12 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { NonRetryableError } from '@spinajs/durable';
+import { DbClock, NonRetryableError } from '@spinajs/durable';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { FakeClock } from '@spinajs/durable/testing';
 import { Workflow, WorkflowDefinition, WorkflowEngine, WorkflowNotFound, WorkflowService, type WorkflowContext } from '../src/index.js';
 import { engine } from './support/engine.js';
-import { bootTestEnv, disposeTestEnv } from './support/env.js';
+import { bootTestEnv, disposeTestEnv, waitFor } from './support/env.js';
 import { instance, pick, rejects, seedInstance, seedStep, stepsOf, T0 } from './support/rows.js';
 
 const fixable = { broken: true, attempts: [] as number[] };
@@ -105,6 +105,16 @@ describe('WorkflowService: cancel, retry, list, health', () => {
     service = await DI.resolve(WorkflowService);
   });
   after(disposeTestEnv);
+
+  it('follows the database clock in a process that runs no worker', async () => {
+    await service.start('svc-a', null);
+    clock.dbSkewMs = 5000;
+    clock.set(T0 + 60_000);
+    await service.start('svc-a', null);
+    await waitFor(() => DI.resolve(DbClock).offset === 5000);
+    const { id } = await service.start('svc-a', null);
+    expect((await instance(id)).CreatedAt).to.equal(T0 + 65_000);
+  });
 
   it('cancel() wakes a parked instance at once and the next tick ends it cancelled', async () => {
     const { id } = await service.start('svc-wait', null);

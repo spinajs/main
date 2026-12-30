@@ -1,6 +1,6 @@
 import { Autoinject, DI, Injectable, Singleton, type Constructor } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, toError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { UniqueViolation, type OrmDriver } from '@spinajs/orm';
 import { v4 as uuidv4 } from 'uuid';
@@ -122,8 +122,6 @@ export class DefaultWorkflowService extends WorkflowService {
 
   @Logger('WORKFLOW')
   protected Log: Log;
-
-  protected synced?: Promise<number>;
 
   public async start<TInput>(workflow: string | Constructor<WorkflowDefinition<TInput>>, input: TInput, opts: StartOptions = {}): Promise<{ id: string; created: boolean }> {
     const def = (await this.registry()).resolveForStart(workflow, opts.version);
@@ -375,12 +373,7 @@ export class DefaultWorkflowService extends WorkflowService {
     return Promise.resolve(DI.resolve(WorkflowRegistry));
   }
 
-  /** Database time; the engine's tick re-syncs the same singleton clock. */
-  protected async now(): Promise<number> {
-    await (this.synced ??= this.Clock.sync().catch((e: unknown) => {
-      this.synced = undefined;
-      throw e;
-    }));
-    return this.Clock.now();
+  protected now(): Promise<number> {
+    return this.Clock.fresh((error) => this.Log.warn(toError(error), 'workflow: database time could not be read again; instances keep the previous offset'));
   }
 }
