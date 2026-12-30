@@ -80,3 +80,4 @@ export type { WriteHint } from './write-hints.js';
 export { forQueries } from './query-target.js';
 export type { IQueryTarget, IQueryTargetFilter } from './query-target.js';
 export { isModelClass } from './model-registry.js';
+export { hydratedValue } from './column-values.js';

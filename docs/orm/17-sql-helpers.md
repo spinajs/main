@@ -11,6 +11,7 @@ All of them are exported from `@spinajs/orm`. None of them asks which database i
 | `isSqlFragment(value)` | Type guard for a `SqlFragment` |
 | `executeSql(fragment, { connection? })` | Runs a `SqlFragment` and returns its rows; see [Typed raw SQL](#typed-raw-sql) |
 | `toRawQuery(fragment)` | A `RawQuery` for `where()`, `select()` and the other builder methods that take one |
+| `hydratedValue(descriptor, column, row)` | The value of `column` in a raw row as the model holds it, through the column's converter |
 | `toSingleLine(text)` | The text without line terminators; see [One-line text](#one-line-text) |
 | `everyNthCall(n)` | A counter that is `true` on every `n`-th call, to purge old rows from a hot path now and then instead of on a timer |
 | `SqlExpressions` | Per-dialect SQL for a cast to text, a datetime as text, a substring test, a byte-exact comparison and a readable-datetime test; resolved from the connection |

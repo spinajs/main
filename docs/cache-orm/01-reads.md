@@ -120,6 +120,14 @@ costs nothing):
 A value without a text never makes a `row` or `part` read, and a cache can only treat a write of it as a write of the
 whole table.
 
+On a column with a converter the text is that of the model's value, not of the stored one: with a status stored as `1`
+and read as `'open'`, `where('Status', 'open')` and an insert of `'open'` both name `Status=open`, and a `@Uuid()`
+column is named by its uuid text. Write the value in a `where()` as the model holds it: an insert does not drop a list
+that the model reads by the stored spelling (`where('Status', 1)`), it lives until its TTL. A list that a select without
+a model, or a model of the same table with another converter, reads by such a column is tagged `any:<table>`, because
+that select compares stored values. Models of one table declare the same converter for the key. A stored value the
+converter cannot read counts as one without a text.
+
 The fold is there because databases compare strings more loosely than byte for byte. MySQL and SQL Server ignore case
 under their default collations; SQL Server, MySQL's `PAD SPACE` collations and Postgres `CHAR(n)` columns ignore
 trailing spaces; a Postgres `citext` column ignores case and a `uuid` column takes any spelling of a uuid. With the fold
@@ -143,7 +151,8 @@ after a write that spells the value differently:
 - text that is equal only after Unicode normalization or width folding (`é` written as `e` plus a combining accent, the
   fullwidth `Ａ`);
 - a `citext` column on a database whose locale lower-cases differently from `toLowerCase()`;
-- a binary key (`BINARY(16)`, `bytea`): it has no text, so its reads are never `row` reads and its writes are blind;
+- a binary key (`BINARY(16)`, `bytea`) without a converter: it has no text, so its reads are never `row` reads and its
+  writes are blind;
 - a string the database converts to the column's type: MySQL compares `'abc'` with a numeric column as `0` and `'5abc'`
   as `5`; MySQL compares `'2024-01-01'` with a `DATETIME` holding `'2024-01-01 00:00:00'` as equal, and the row's value
   names another tag when a driver returns dates as text;
