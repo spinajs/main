@@ -51,6 +51,29 @@ describe('ListenerSet', () => {
     ]);
   });
 
+  it('emitAndWait calls every listener at once and resolves when all settled, failed ones included', async () => {
+    const errors: string[] = [];
+    const set = new ListenerSet<number>((err, value) => errors.push(`${(err as Error).message} ${value}`));
+    const slow = Promise.withResolvers<void>();
+    const log: number[] = [];
+    set.add(() => {
+      throw new Error('sync');
+    });
+    set.add(() => Promise.reject(new Error('async')));
+    set.add(() => slow.promise);
+    set.add((v) => log.push(v));
+
+    let done = false;
+    const waiting = set.emitAndWait(7).then(() => (done = true));
+    expect(log).to.deep.eq([7]);
+    await turn();
+    expect(done).to.eq(false);
+
+    slow.resolve();
+    await waiting;
+    expect(errors).to.have.members(['sync 7', 'async 7']);
+  });
+
   it('clear removes every listener', () => {
     const set = new ListenerSet<number>();
     set.add(() => undefined);

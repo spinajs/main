@@ -419,6 +419,9 @@
       "path": "packages/replay/tsconfig.build.json"
     },
     {
+      "path": "packages/message-bus/tsconfig.build.json"
+    },
+    {
       "path": "packages/cache/tsconfig.build.json"
     },
     {
