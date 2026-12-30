@@ -29,6 +29,7 @@ import '../src/bootstrap.js';
 import { ConfigFileUploads } from '../src/uploads.js';
 import { ConfigFileRejected, ConfigWriteRefused, NotAFileEntry } from '../src/errors.js';
 import { storedFileName } from '../src/files.js';
+import { SchemaCompileError } from '../src/validation.js';
 
 /** Writes `content` under UPLOAD_DIR and describes it the way the multipart parser would. */
 function uploaded(content: Buffer, name: string): IUploadedFile {
@@ -239,6 +240,7 @@ describe('ConfigFileUploads', function () {
       expect((err as Error).message)
         .to.contain('tpl.unknownFs')
         .and.to.contain('no-such-fs');
+      expect((err as Error).cause).to.be.instanceOf(Error);
       await nothingStored('tpl.unknownFs');
     });
 
@@ -350,14 +352,12 @@ describe('ConfigFileUploads', function () {
       expect(String((await entry('tpl.pdfOnly')).Value)).to.equal('default.xlsx');
     });
 
-    it('rejects with a sanitized message naming the slug when the registered schema cannot be compiled', async () => {
-      const err = await rejects(async () => uploads.commit(await entry('tpl.broken'), 'offer-20260916-121530.xlsx'));
-      expect(err).to.be.instanceOf(Error).and.not.instanceOf(ConfigFileRejected);
-      expect((err as Error).message)
-        .to.contain('tpl.broken')
-        .and.to.contain('invalid');
-      // the ajv strict-mode detail (an unregistered 'x-widget' keyword) is logged, not returned
-      expect((err as Error).message).to.not.contain('strict');
+    it('rejects with a coded error naming the slug when the registered schema cannot be compiled', async () => {
+      const err = (await rejects(async () => uploads.commit(await entry('tpl.broken'), 'offer-20260916-121530.xlsx'))) as SchemaCompileError;
+      expect(err).to.be.instanceOf(SchemaCompileError);
+      expect(err).to.include({ status: 500, code: 'configuration.invalid_schema', message: "configuration schema 'tpl.broken' is invalid" });
+      // the ajv detail (an unregistered 'x-widget' keyword) is for the log
+      expect((err.cause as Error).message).to.contain('strict');
     });
   });
 

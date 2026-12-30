@@ -4,7 +4,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { fileHash, FileInfoService, getFs } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
-import { Forbidden, ResourceDuplicated } from '@spinajs/exceptions';
+import { errorMessage, Forbidden, ResourceDuplicated } from '@spinajs/exceptions';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 import { configFileValidatorName, DbConfig, resolveConfigFileValidator } from '@spinajs/configuration-db-source';
 import type { IConfigFileCandidate, IConfigurationFileOptions } from '@spinajs/configuration-db-source';
@@ -12,7 +12,7 @@ import type { IUploadedFile } from '@spinajs/http';
 
 import { ConfigFileRejected, NotAFileEntry } from './errors.js';
 import { checkFileRules, storedFileName } from './files.js';
-import { SchemaCompileError, validateEntryValue } from './validation.js';
+import { validateEntryValue } from './validation.js';
 import { updateEntry } from './write.js';
 
 /** A file that passed every rule and sits on the entry's provider; `Value` still points at the previous one. */
@@ -44,8 +44,8 @@ export function configFileOptions(entry: DbConfig): IConfigurationFileOptions {
 /**
  * The upload pipeline of a file entry, without a route: a project composes
  * `accept` -> its own record step -> `commit`, and `discard`s an accepted file it could not record.
- * Rejections are `ConfigFileRejected` / `NotAFileEntry` (400, also for a file entry without `meta.file.fs`); a misdeclared entry (unregistered
- * validator or provider, uncompilable slug schema) is a plain `Error` (500). `commit` throws
+ * Rejections are `ConfigFileRejected` / `NotAFileEntry` (400, also for a file entry without `meta.file.fs`); a misdeclared entry is a plain
+ * `Error` (500, unregistered validator or provider) or a `SchemaCompileError` (500, uncompilable slug schema). `commit` throws
  * `ConfigWriteRefused` (403) when the update scope of the principal matched no row; reload the entry before retrying.
  */
 @Injectable()
@@ -193,29 +193,20 @@ export class ConfigFileUploads {
       return getFs(provider);
     } catch (err) {
       throw new Error(
-        `file provider '${provider}' of configuration entry '${slug}' is not registered: ${(err as Error).message}`,
+        `file provider '${provider}' of configuration entry '${slug}' is not registered: ${errorMessage(err)}`,
+        { cause: err },
       );
     }
   }
 
   /**
    * The stored name is a `Value` and must satisfy the same schema a PATCH would: the entry type,
-   * its meta, and the schema registered under the slug when there is one. A schema that only passed
-   * the meta-schema check at startup can still fail strict compilation here - logged and reported
-   * as a plain server error, same door as PATCH takes for the same failure.
+   * its meta, and the schema registered under the slug when there is one.
    */
   private validateStoredName(entry: DbConfig, fileName: string): void {
-    try {
-      const broken = validateEntryValue(this.Validator, entry, 'Value', fileName);
-      if (broken) {
-        throw new ConfigFileRejected(broken);
-      }
-    } catch (err) {
-      if (err instanceof SchemaCompileError) {
-        this.Log.error({ error: err }, 'Configuration schema compilation failed');
-        throw new Error(`configuration schema '${entry.Slug}' is invalid`);
-      }
-      throw err;
+    const broken = validateEntryValue(this.Validator, entry, 'Value', fileName);
+    if (broken) {
+      throw new ConfigFileRejected(broken);
     }
   }
 }

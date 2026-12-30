@@ -30,8 +30,8 @@ From `packages/configuration-http`, one file or one test:
   may not change (`manage-permission.test.ts`).
 - **Validate without coercion.** The value is stored as sent, so one that only passes after coercion cannot be read back
   as its type (`value-json-type.test.ts`).
-- **The detail of a `SchemaCompileError` goes to the log, never to the client.** This holds for the route and for
-  `ConfigFileUploads`.
+- **The ajv detail of a `SchemaCompileError` stays in `cause`, never in `message`**, which the client reads. Nothing here
+  catches it: the http error handler logs it with its cause.
 - **Zero affected rows is not a success.** Write through `updateEntry()`; it throws `ConfigWriteRefused`.
 - **`accept()` always removes the temp file, and never removes a stored file it did not write.** After
   `ResourceDuplicated` or `Forbidden` the file under that name belongs to somebody else (`uploads.test.ts`).
@@ -47,5 +47,5 @@ From `packages/configuration-http`, one file or one test:
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` and `using-testing`. Do not copy or extend them: the loose functions
-`validateEntryValue()` and `requestScope()`, which do the work of a service; the two `catch` blocks that turn a
-`SchemaCompileError` into an answer; `DI.clearCache()` in `uploads.test.ts` and `value-json-type.test.ts`.
+`validateEntryValue()` and `requestScope()`, which do the work of a service; `DI.clearCache()` in `uploads.test.ts` and
+`value-json-type.test.ts`.

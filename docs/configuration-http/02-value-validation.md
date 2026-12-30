@@ -78,32 +78,28 @@ export default {
 | `DataValidator` | `DataValidator`, singleton, resolved with `@Autoinject()` by `ConfigurationController` and `ConfigFileUploads` | `DataValidator` of `@spinajs/validation` | None shipped | Add a slug schema ([Value schemas](03-value-schemas.md)) rather than replacing the validator. |
 | `validateEntryValue()` | Exported function | — | — | Call it from your own routes with the injected `DataValidator`. |
 | `valueSchema()` / `VALUE_SCHEMAS` | Exported function and constant | — | — | Read them to render a form or to document an entry; `valueSchema()` returns a fresh copy. |
-| `SchemaCompileError` | Exported class, `Error` with `Slug` | — | — | Catch it, log `message`, and answer with a sanitized error. |
+| `SchemaCompileError` | Exported class, `CodedHttpException` with status `500` and code `configuration.invalid_schema` | — | — | Do not catch it: the HTTP error handler logs it and answers a problem document. Outside a request read the ajv message from `cause`. |
 
 ### Custom routes over the validation helpers
 
 A project that needs another endpoint, for example a "check before save" button in an admin panel, reuses `validateEntryValue()` and gets the same answer `PATCH` would give. Load the entry the way the controller does: as `SYSTEM`, then a row check for the caller.
 
 ```ts sample
-import { BaseController, BasePath, Body, Ok, Param, Post, ServerError } from '@spinajs/http';
+import { BaseController, BasePath, Body, Ok, Param, Post } from '@spinajs/http';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { SYSTEM, authz } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { Autoinject } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
 import { DataValidator } from '@spinajs/validation';
 import { DbConfig, SHARED_SCOPE } from '@spinajs/configuration-db-source';
-import { SchemaCompileError, UpdateConfigDto, validateEntryValue } from '@spinajs/configuration-http';
+import { UpdateConfigDto, validateEntryValue } from '@spinajs/configuration-http';
 
 /** POST /configuration-check/:slug answers whether a PATCH with the same body would pass validation. */
 @BasePath('configuration-check')
 export class ConfigurationCheckController extends BaseController {
   @Autoinject()
   protected Validator!: DataValidator;
-
-  @Logger('configuration-check')
-  protected Log!: Log;
 
   @Post(':slug')
   @Access('configuration:update')
@@ -114,18 +110,10 @@ export class ConfigurationCheckController extends BaseController {
       throw new ResourceNotFound(`configuration entry ${slug} not found`);
     }
 
-    try {
-      const message =
-        validateEntryValue(this.Validator, entry, 'Value', data.Value) ??
-        (data.Default !== undefined ? validateEntryValue(this.Validator, entry, 'Default', data.Default) : null);
-      return new Ok({ valid: message === null, message });
-    } catch (err) {
-      if (err instanceof SchemaCompileError) {
-        this.Log.error({ error: err }, 'Configuration schema compilation failed');
-        return new ServerError({ error: { message: `configuration schema '${err.Slug}' is invalid` } });
-      }
-      throw err;
-    }
+    const message =
+      validateEntryValue(this.Validator, entry, 'Value', data.Value) ??
+      (data.Default !== undefined ? validateEntryValue(this.Validator, entry, 'Default', data.Default) : null);
+    return new Ok({ valid: message === null, message });
   }
 }
 ```
@@ -135,7 +123,7 @@ export class ConfigurationCheckController extends BaseController {
 - The slug schema always applies to the whole value; `Meta` constraints apply to the leaf.
 - The schema describes the JSON value as sent to the API, not the typed runtime value: a `date` is a string, never a luxon `DateTime`.
 - The value must already have the JSON type of the entry: a JSON number for `number`, `float` and `range`. `"10"`, `"1e1"`, `true` or `null` on a `number` entry answer `400`, so the stored form a `GET` returns for a number (`"50"`) is not accepted back as is. A `boolean` entry takes a JSON boolean or one of the strings `"true"`, `"false"`, `"1"`, `"0"`, so the `"true"` / `"false"` a `GET` returns can be sent back; `1` or `null` answer `400`.
-- `SchemaCompileError` never reaches the client with the ajv detail. The controller logs it and answers `500`; `ConfigFileUploads` logs it and throws a plain `Error`.
+- The client never gets the ajv detail of a `SchemaCompileError`: `PATCH`, `ConfigFileUploads` and your own routes answer `500` with `configuration schema '<slug>' is invalid`, and the ajv message is in `cause`, which the HTTP error handler logs in the stack of the entry, under `Caused by:`. The default [log layout](../log/03-layouts.md) prints only the message, so it shows which schema is broken but not why; put `${error:stack}` in `logger.targets[].layout` to see the reason. A `catch` in your own route that logs `message` loses that detail; delete it.
 - An entry without a slug schema is validated by `Type` and `Meta` only.
 - `structuredClone` copies the base schema on every call, so changing the returned schema never affects `VALUE_SCHEMAS`.
 

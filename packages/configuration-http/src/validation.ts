@@ -1,5 +1,6 @@
 import { ConfigurationEntryType, IConfigurationEntryMeta } from '@spinajs/configuration-db-source';
 import type { DbConfig } from '@spinajs/configuration-db-source';
+import { CodedHttpException } from '@spinajs/exceptions';
 import type { DataValidator, IValidationError } from '@spinajs/validation';
 import { constraintMessage, joinMessages } from './error-messages.js';
 
@@ -103,15 +104,12 @@ export function formatValidationErrors(field: string, errors: IValidationError[]
 
 /**
  * A schema that only passed the meta-schema check at startup ( see `@spinajs/validation` ) can still
- * fail strict-mode compilation lazily, eg. an unregistered `x-*` keyword or format. Callers log
- * `message` and answer with a sanitized error instead of the ajv detail.
+ * fail strict-mode compilation lazily, eg. an unregistered `x-*` keyword or format. Answered as a 500
+ * problem document; the ajv detail is in `cause`, which goes to the log and never to the client.
  */
-export class SchemaCompileError extends Error {
-  public readonly Slug: string;
-
-  constructor(slug: string, cause: Error) {
-    super(`configuration schema '${slug}' cannot be compiled: ${cause.message}`, { cause });
-    this.Slug = slug;
+export class SchemaCompileError extends CodedHttpException<'configuration.invalid_schema'> {
+  constructor(slug: string, cause: unknown) {
+    super(500, 'configuration.invalid_schema', `configuration schema '${slug}' is invalid`, undefined, cause);
   }
 }
 
@@ -133,7 +131,7 @@ export function validateEntryValue(
   try {
     schemaRef = validator.hasSchema(entry.Slug) ? entry.Slug : undefined;
   } catch (err) {
-    throw new SchemaCompileError(entry.Slug, err as Error);
+    throw new SchemaCompileError(entry.Slug, err);
   }
 
   const schema = valueSchema(entry.Type, entry.Meta, schemaRef);

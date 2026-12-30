@@ -327,7 +327,15 @@ describe('configuration-http api', function () {
     it('responds 500 naming the slug when the registered schema cannot be compiled, and keeps the stored value', async () => {
       const res = await req().patch('configuration/app.broken').set(JSON_HEADERS).send({ Value: 'y' });
       expect(res).to.have.status(500);
-      expect(res.body.error.message).to.contain('app.broken');
+      expect(res).to.have.header('content-type', /application\/problem\+json/);
+      expect(res.body).to.deep.equal({
+        type: 'about:blank',
+        title: 'Schema Compile Error',
+        status: 500,
+        detail: "configuration schema 'app.broken' is invalid",
+        instance: '/configuration/:slug',
+        code: 'configuration.invalid_schema',
+      });
 
       const get = await req().get('configuration/app.broken').set(JSON_HEADERS);
       expect(get.body.Value).to.equal('x');
