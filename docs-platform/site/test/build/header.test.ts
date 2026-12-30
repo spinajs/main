@@ -81,6 +81,14 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
     await page.close();
   });
 
+  it('names the tab above the page that opens it, without a link to that page', async () => {
+    const page = await open('/getting-started/', { viewport: PHONE });
+    const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(await breadcrumb.getByRole('listitem').allTextContents()).toEqual(['Docs', 'Getting started']);
+    expect(await breadcrumb.getByRole('link').count()).toBe(0);
+    await page.close();
+  });
+
   it('unmarks the heading in the contents list after a jump back to the top', async () => {
     const page = await open('/beta/01-long/', { viewport: { width: 1440, height: 800 } });
     const list = page.locator('starlight-toc');

@@ -16,12 +16,11 @@ const isPackage = meta?.pageTemplate === 'package';
 const SCOPE = '@spinajs/';
 // The hero of a landing page prints the H1.
 const isLanding = entry.data.template === 'splash';
-// Nothing is above the landing page of a tab and the home page, whose id is empty in Starlight.
-const hasBreadcrumb = !isLanding && entry.id !== '' && tab?.url !== `/${entry.id}/`;
-const above = meta && tab ? underTab(tab, meta.breadcrumb) : [];
+// The page that opens a tab would link to itself.
+const above = meta && tab ? underTab(tab.url === `/${entry.id}/` ? { label: tab.label } : tab, meta.breadcrumb) : [];
 ---
 
-{meta && hasBreadcrumb && <Breadcrumb above={above} current={entry.data.title} />}
+{meta && !isLanding && <Breadcrumb above={above} current={entry.data.title} />}
 {
   !isLanding && (
     <div class="dp-page-title">
