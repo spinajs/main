@@ -14,6 +14,7 @@ npm install @spinajs/durable
 | --- | --- |
 | [Clock](#clock) | Take time and timers from a service, so a test can move time by hand |
 | [Database time](#database-time) | Compare lease times on one clock that all replicas share: the database |
+| [Background loops](#background-loops) | Run a timer's callback outside the request and the transaction that started the timer |
 | [Retry](#retry) | Compute the wait after a failed attempt, and tell which errors to retry |
 | [Heartbeat](#heartbeat) | Renew a lease and save progress while long work runs; hear when the lease is lost |
 | [Replay](#replay) | Skip the steps an earlier attempt finished; you store the journal |
@@ -90,6 +91,18 @@ DI.register(JobsDbTimeSource).as(DbTimeSource);
 ```
 
 This changes the time source of every package in the process that uses `DbClock`: the scheduler, workflows, idempotency, the queue outbox, `@spinajs/http-socket` with `OrmIdempotencyStore`, and the tenant lifecycle of `@spinajs/tenancy-orm`.
+
+## Background loops
+
+A timer or a promise nobody awaits keeps the async context of the code that started it: its request store, trace and transaction. A service that starts a loop is often resolved for the first time inside a request, so wrap the callback in `inRootContext(fn)`. It runs `fn` outside all of them and returns its result:
+
+```ts sample
+import { inRootContext, type Clock, type TimerHandle } from '@spinajs/durable';
+
+export const startLoop = (clock: Clock, pass: () => void): TimerHandle => clock.setInterval(() => inRootContext(pass), 60_000);
+```
+
+Wrap the callback, not the call that sets the timer: a `FakeClock` runs the callback in the context of the code that advances it. The outbox and the job retention of `@spinajs/queue` and the `WorkflowWorker` of `@spinajs/workflow` do the same.
 
 ## Retry
 
