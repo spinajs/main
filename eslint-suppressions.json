@@ -6837,11 +6837,6 @@
       "count": 2
     }
   },
-  "packages/queue-http-progress/src/controllers/JobsControllers.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "packages/queue-http-progress/test/JobsController.test.ts": {
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
