@@ -1,5 +1,5 @@
 import { UnexpectedServerError, InvalidArgument, isCrash } from '@spinajs/exceptions';
-import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueJob, QueueMessage, QueueMessageType, decideDelivery, isJob, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
+import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueJob, QueueMessage, QueueMessageType, QueueSubscription, QueueSubscriptions, decideDelivery, isJob, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
 import { OptionsSchema } from '@spinajs/configuration';
@@ -16,36 +16,17 @@ const VIRTUAL_TOPIC_PREFIX = '/topic/VirtualTopic.';
 /** SEND frame headers stompjs or the broker own; stompjs spreads the frame headers over `destination`. */
 const FRAME_HEADERS = new Set(['destination', 'receipt', 'transaction', 'content-length', 'content-type', 'message-id', 'subscription', 'ack']);
 
-/**
- * Describes a subscription we want to keep alive across reconnects.
- *
- * stompjs does NOT replay subscriptions after a socket drop, so we track the
- * intent ( channel + callback + options ) and re-create the live subscription
- * inside `onConnect` on every ( re )connect.
- */
-interface ISubscriptionDescriptor {
-  channel: string;
-
-  // runs every handler in `handlers`: one broker subscription per subscription key serves all of them,
-  // because on a queue a second subscription would split the messages between the two
-  callback: (e: IQueueMessage) => Promise<void>;
-
-  // keyed by what was passed to subscribe(): the channel string or the message class
-  handlers: Map<string | Constructor<QueueMessage>, (e: IQueueMessage) => Promise<void>>;
-  subscriptionId?: string;
-  durable?: boolean;
-  // under virtual topics: the queue a named topic subscription consumes instead of the topic
-  queue?: string;
-
-  // current live subscription handle, valid only while connected
-  active?: Stomp.StompSubscription;
+/** stompjs does not restore subscriptions after a drop: `onConnected()` starts every one again. */
+export class StompQueueSubscription extends QueueSubscription {
+  /** The one of the last connection it was started on. */
+  public active?: Stomp.StompSubscription;
 }
 
 @PerInstanceCheck()
 @Injectable(QueueClient)
 @OptionsSchema(MESSAGING_OPTIONS_SCHEMA)
 export class StompQueueClient extends StompConnection {
-  protected Subscriptions = new Map<string, ISubscriptionDescriptor>();
+  protected Subscriptions = new QueueSubscriptions(StompQueueSubscription, (channel, subscriptionId) => this.subscriptionKey(channel, subscriptionId));
 
   protected PrefetchSize = this.TransportOptions.prefetch;
   protected VirtualTopics = this.TransportOptions.virtualTopics;
@@ -63,7 +44,7 @@ export class StompQueueClient extends StompConnection {
   }
 
   protected onConnected(): void {
-    for (const desc of this.Subscriptions.values()) {
+    for (const desc of this.Subscriptions.all()) {
       this.applySubscription(desc);
     }
   }
@@ -88,41 +69,26 @@ export class StompQueueClient extends StompConnection {
   public unsubscribe(channelOrMessage: string | Constructor<QueueMessage>, removeDurable = false) {
     const channels = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
 
-    for (const [key, desc] of [...this.Subscriptions]) {
-      if (!channels.includes(desc.channel)) {
-        continue;
-      }
-
-      // a string drops the whole channel, a message class only its own handler
-      if (_.isString(channelOrMessage)) {
-        desc.handlers.clear();
-      } else {
-        desc.handlers.delete(channelOrMessage);
-      }
-
-      if (desc.handlers.size > 0) {
-        continue;
-      }
-
+    for (const desc of this.Subscriptions.remove(channelOrMessage, channels)) {
       this.endSubscription(desc, removeDurable);
-      this.Subscriptions.delete(key);
     }
   }
 
-  /** Ends the live subscription of a descriptor nobody handles any more. */
-  protected endSubscription(desc: ISubscriptionDescriptor, removeDurable: boolean) {
+  /** Ends the live subscription of an entry nobody handles any more. */
+  protected endSubscription(desc: StompQueueSubscription, removeDurable: boolean) {
     const frameId = this.frameIdOf(desc);
+    const queue = this.consumerQueueOf(desc.channel, desc.subscriptionId);
 
-    if (desc.queue && removeDurable) {
-      this.Log.warn({ queue: desc.queue, channel: desc.channel }, 'Stopped consuming ${queue}; the consumer queue of ${channel} stays on the broker and keeps collecting messages until it is deleted there');
+    if (queue && removeDurable) {
+      this.Log.warn({ queue, channel: desc.channel }, 'Stopped consuming ${queue}; the consumer queue of ${channel} stays on the broker and keeps collecting messages until it is deleted there');
     }
 
     if (!this.Connected) {
       // the live subscription went away with the socket; UNSUBSCRIBE cannot be sent without one
-      if (!desc.queue && desc.durable && removeDurable) {
+      if (!queue && desc.durable && removeDurable) {
         this.Log.warn({ subscriptionId: desc.subscriptionId, channel: desc.channel }, 'Not connected, broker-side durable subscription ${subscriptionId} on channel ${channel} was not removed');
       }
-    } else if (!desc.queue && desc.durable && removeDurable && desc.subscriptionId && frameId) {
+    } else if (!queue && desc.durable && removeDurable && desc.subscriptionId && frameId) {
       // delete the broker-side durable subscription, not just stop consuming.
       // ActiveMQ removes a durable sub when UNSUBSCRIBE carries its subscription name.
       this.Client.unsubscribe(frameId, { 'activemq.subscriptionName': desc.subscriptionId });
@@ -138,7 +104,7 @@ export class StompQueueClient extends StompConnection {
   }
 
   /** stompjs routes a MESSAGE frame by the SUBSCRIBE id, so two subscriptions of one connection never share one. */
-  protected frameIdOf(desc: ISubscriptionDescriptor): string | undefined {
+  protected frameIdOf(desc: StompQueueSubscription): string | undefined {
     return desc.subscriptionId ? `${desc.subscriptionId}@${desc.channel}` : undefined;
   }
 
@@ -179,71 +145,40 @@ export class StompQueueClient extends StompConnection {
   }
 
   public async subscribe(channelOrMessage: string | Constructor<QueueMessage>, callback: (e: IQueueMessage) => Promise<void>, subscriptionId?: string, durable?: boolean): Promise<void> {
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
+    }
+
     const channels = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
     this.assertSubscribable(channelOrMessage, channels, subscriptionId);
 
-    // every channel is checked before any is registered, so a refused class leaves no handler behind
-    for (const c of channels) {
-      const registered = this.Subscriptions.get(this.subscriptionKey(c, subscriptionId))?.handlers.get(channelOrMessage);
-      if (registered === callback) {
-        continue;
-      }
-      if (registered) {
-        throw new InvalidArgument(
-          `${c} already has a handler on this connection, and a queue channel has one subscription: its consumers share the messages, they do not each get a copy. ` +
-            `Use a topic with one subscriptionId per handler, or call both from one handler`,
-        );
-      }
-
-      if (durable && !subscriptionId) {
-        throw new InvalidArgument(`subscriptionId cannot be empty if using durable subscriptions`);
-      }
+    if (durable && !subscriptionId) {
+      throw new InvalidArgument(`subscriptionId cannot be empty if using durable subscriptions`);
     }
 
-    channels.forEach((c) => {
-      const key = this.subscriptionKey(c, subscriptionId);
-      const existing = this.Subscriptions.get(key);
-
-      if (existing?.handlers.has(channelOrMessage)) {
-        return;
+    const added = this.Subscriptions.add(channelOrMessage, channels, callback, { subscriptionId, durable });
+    try {
+      for (const desc of added) {
+        if (desc.active) {
+          this.Log.info({ channel: desc.channel }, 'Channel ${channel} already subscribed, handler added to the existing subscription');
+        } else if (this.Client?.connected) {
+          this.applySubscription(desc);
+        } else {
+          this.Log.info({ channel: desc.channel }, 'Channel ${channel} recorded, will subscribe once connected');
+        }
       }
-
-      if (existing) {
-        existing.handlers.set(channelOrMessage, callback);
-        this.Log.info({ channel: c }, 'Channel ${channel} already subscribed, handler added to the existing subscription');
-        return;
-      }
-
-      const handlers: ISubscriptionDescriptor['handlers'] = new Map([[channelOrMessage, callback]]);
-      const desc: ISubscriptionDescriptor = {
-        channel: c,
-        // in turn: the first failure settles the message, which must not happen while another handler still works on it
-        callback: async (e) => {
-          for (const h of [...handlers.values()]) {
-            await h(e);
-          }
-        },
-        handlers,
-        subscriptionId,
-        durable,
-        queue: this.consumerQueueOf(c, subscriptionId),
-      };
-      this.Subscriptions.set(key, desc);
-
-      // if already connected subscribe now, otherwise it will be applied on next onConnect
-      if (this.Client?.connected) {
-        this.applySubscription(desc);
-      } else {
-        this.Log.info({ channel: c }, 'Channel ${channel} recorded, will subscribe once connected');
-      }
-    });
+    } catch (err) {
+      // the caller sees the subscribe fail, so the next connect must not start it
+      for (const desc of this.Subscriptions.drop(channelOrMessage, added)) desc.active?.unsubscribe();
+      throw err;
+    }
   }
 
   /**
-   * Creates the live broker subscription for a tracked descriptor.
-   * Called on initial subscribe and replayed for every descriptor on reconnect.
+   * Creates the live broker subscription for an entry.
+   * Called on initial subscribe and replayed for every entry on reconnect.
    */
-  protected applySubscription(desc: ISubscriptionDescriptor) {
+  protected applySubscription(desc: StompQueueSubscription) {
     const headers: Stomp.StompHeaders = { ack: 'client-individual', 'activemq.prefetchSize': `${this.PrefetchSize}` };
 
     const frameId = this.frameIdOf(desc);
@@ -252,13 +187,14 @@ export class StompQueueClient extends StompConnection {
     }
 
     // a consumer queue is durable by nature and takes no subscription name
-    if (desc.durable && !desc.queue) {
+    const queue = this.consumerQueueOf(desc.channel, desc.subscriptionId);
+    if (desc.durable && !queue) {
       // durable subscriptions require a stable name ( guarded in subscribe() )
       headers['activemq.subscriptionName'] = desc.subscriptionId!;
     }
 
     desc.active = this.Client.subscribe(
-      desc.queue ?? desc.channel,
+      queue ?? desc.channel,
       (message) => {
         let qMessage: IQueueMessage;
 
@@ -273,7 +209,7 @@ export class StompQueueClient extends StompConnection {
 
         // two-argument then: a failed settle must not be treated as a failed handler
         // eslint-disable-next-line promise/catch-or-return -- both handlers settle the message and log their own errors, there is nothing left to catch
-        desc.callback(qMessage).then(
+        desc.run(qMessage).then(
           () => this.settle(message, 'ack'),
           (err) => this.handleFailedMessage(message, qMessage, desc, err),
         );
@@ -281,11 +217,11 @@ export class StompQueueClient extends StompConnection {
       headers,
     );
 
-    this.Log.success({ channel: desc.channel, durable: !!desc.durable }, 'Channel ${channel}, durable: ${durable} subscribed and ready to receive messages !');
+    this.Log.success({ channel: desc.channel, durable: desc.durable }, 'Channel ${channel}, durable: ${durable} subscribed and ready to receive messages !');
   }
 
   /** A crash stands for a dead consumer: nothing is settled, and the broker redelivers when the connection drops. */
-  protected handleFailedMessage(message: Stomp.IMessage, qMessage: IQueueMessage, desc: ISubscriptionDescriptor, err: unknown) {
+  protected handleFailedMessage(message: Stomp.IMessage, qMessage: IQueueMessage, desc: StompQueueSubscription, err: unknown) {
     if (isCrash(err)) {
       this.Log.error({ error: err, channel: desc.channel, messageName: qMessage.Name }, 'The consumer of ${messageName} on ${channel} crashed; the frame stays unsettled until the connection drops');
       return;
@@ -295,7 +231,7 @@ export class StompQueueClient extends StompConnection {
     this.executeDecision(message, qMessage, desc, decision);
   }
 
-  protected executeDecision(message: Stomp.IMessage, qMessage: IQueueMessage, desc: ISubscriptionDescriptor, decision: DeliveryDecision) {
+  protected executeDecision(message: Stomp.IMessage, qMessage: IQueueMessage, desc: StompQueueSubscription, decision: DeliveryDecision) {
     if (decision.action === 'ack') {
       if (decision.dropped) {
         this.Log.warn({ channel: desc.channel, messageName: qMessage.Name, reason: decision.reason }, 'Event handler failed on channel ${channel}, dropping message ${messageName}. ${reason}');
@@ -310,7 +246,7 @@ export class StompQueueClient extends StompConnection {
     }
 
     // a republish to a topic reaches every subscriber, so without a consumer queue a topic takes back a job only
-    const target = desc.queue ?? (!desc.channel.startsWith(TOPIC_PREFIX) || qMessage.Type === QueueMessageType.Job ? desc.channel : undefined);
+    const target = this.consumerQueueOf(desc.channel, desc.subscriptionId) ?? (!desc.channel.startsWith(TOPIC_PREFIX) || qMessage.Type === QueueMessageType.Job ? desc.channel : undefined);
     if (!target) {
       if (decision.forced) {
         // never acked; a NACK does not redeliver on ActiveMQ, the frame goes to the broker's dead-letter queue
@@ -349,7 +285,7 @@ export class StompQueueClient extends StompConnection {
   }
 
   /** A body that is not a JSON object has no type and no route: it goes to the connection's dead-letter channel. */
-  protected handleUnparseableMessage(message: Stomp.IMessage, desc: ISubscriptionDescriptor, err: unknown) {
+  protected handleUnparseableMessage(message: Stomp.IMessage, desc: StompQueueSubscription, err: unknown) {
     const stand = unparseableMessage();
     const frameId = message.headers?.[QueueHeaders.MessageId];
     const decision = decideDelivery(frameId ? { ...stand, MessageId: frameId } : stand, 0, err, resolveDeliveryPolicy(this, stand));

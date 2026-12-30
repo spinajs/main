@@ -72,7 +72,7 @@ Protected hooks, in the order they run:
 | `connectOnce(signal)` | at boot and for every reconnect attempt | activates the client; resolves on the `CONNECTED` frame, rejects on its first failure or when `signal` aborts | log or time each attempt; call `super` |
 | `createWebSocket()` | before every connect attempt | calls the factory registered under `STOMP_WEBSOCKET`; the default, `createStompWebSocket`, opens `new WebSocket(host, protocols)` from `ws` | TLS client certificates, proxies, handshake headers |
 | `subscriptionKey(channel, subscriptionId?)` | on `subscribe()` | `<channel>#<subscriptionId>` for a named topic subscription, else the channel | share or split broker subscriptions differently |
-| `consumerQueueOf(channel, subscriptionId?)` | on `subscribe()` | with `options.virtualTopics`, `/queue/Consumer.<subscriptionId>.VirtualTopic.<name>` for a named subscription of `/topic/VirtualTopic.<name>`, else none | another consumer-queue naming convention |
+| `consumerQueueOf(channel, subscriptionId?)` | on `subscribe()`, `applySubscription()`, `unsubscribe()` and before a retry | with `options.virtualTopics`, `/queue/Consumer.<subscriptionId>.VirtualTopic.<name>` for a named subscription of `/topic/VirtualTopic.<name>`, else none | another consumer-queue naming convention |
 | `assertSubscribable(channelOrMessage, channels, subscriptionId?)` | on `subscribe()`, before anything is recorded | refuses a bad `subscriptionId` or plain topic under virtual topics, and, for an event class, `onEventFailure: 'retry'` without a consumer queue | add your own boot checks; call `super` |
 | `endSubscription(desc, removeDurable)` | on `unsubscribe()`, for a subscription left without handlers | UNSUBSCRIBE; with `removeDurable`, removes a durable subscription by name, or logs that a consumer queue stays | extra cleanup; call `super` |
 | `frameIdOf(desc)` | on `applySubscription()` and on `unsubscribe(…, true)` | `<subscriptionId>@<channel>`, or none without a `subscriptionId` | keep it unique per connection: `stompjs` routes MESSAGE frames by it |
@@ -96,7 +96,7 @@ Protected state a subclass can read:
 | --- | --- | --- |
 | `Options` | `StompConnection` (public) | The checked connection entry, `IStompConnectionOptions`: defaults filled in, custom keys included. Its `options` key is typed `IStompTransportOptions` |
 | `Client` | `StompConnection` (the base of `StompQueueClient`) | The `stompjs` client, set in `resolve()` |
-| `Subscriptions` | `StompQueueClient` | Tracked subscriptions by `subscriptionKey()`, each with the handlers of every message class on it, replayed on connect, cleared by `dispose()` |
+| `Subscriptions` | `StompQueueClient` | The [`QueueSubscriptions`](../queue/04-transports.md#keeping-the-subscriptions) of the connection, keyed by `subscriptionKey()`, replayed on connect, cleared by `dispose()`. An entry is a `StompQueueSubscription`, the `desc` of the hooks above: `channel`, `subscriptionId`, `durable`, `handlers`, `run(message)` and `active`, the `stompjs` subscription |
 | `Attempt` | `StompConnection` | Settles the connect in flight: the boot, or one reconnect attempt |
 | `Loop` | `StompConnection` | The [`ConnectionLoop`](../queue/04-transports.md#keeping-a-connection) behind `whenReady()`. `dispose()` ends it; its `Signal` stops the boot, an attempt, the wait between two attempts and a waiting emit |
 | `Resolving` | `StompConnection` | The promise the last `resolve()` returned; unless the boot failed, a second `resolve()` returns it instead of building a second client |

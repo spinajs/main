@@ -9,7 +9,7 @@ import * as chai from 'chai';
 import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
-import { StompQueueClient } from '../src/connection.js';
+import { StompQueueClient, type StompQueueSubscription } from '../src/connection.js';
 import { describeWebSocketError } from '../src/websocket.js';
 import { connectionOptions } from './support/connection.js';
 
@@ -124,7 +124,7 @@ class TestableStompClient extends StompQueueClient {
   }
 
   public get subs() {
-    return this.Subscriptions;
+    return this.Subscriptions.all();
   }
 }
 
@@ -165,8 +165,8 @@ function options(extra: Record<string, unknown> = {}) {
 const built: TestableStompClient[] = [];
 
 /** Build a client and drive it to the connected state. */
-async function connected(extra: Record<string, unknown> = {}) {
-  const c = new TestableStompClient(options(extra));
+async function connected(extra: Record<string, unknown> = {}, Client = TestableStompClient) {
+  const c = new Client(options(extra));
   built.push(c);
   const p = c.resolve();
   c.fake.simulateConnect();
@@ -470,7 +470,7 @@ describe('stomp queue transport - unit', function () {
 
       // subscribe BEFORE the connection is up
       await c.subscribe('/queue/early', sinon.stub().resolves());
-      expect(c.subs.has('/queue/early')).to.be.true;
+      expect(c.subs.some((s) => s.key === '/queue/early')).to.be.true;
       expect(c.fake?.subscriptions ?? []).to.have.length(0);
 
       const p = c.resolve();
@@ -532,7 +532,31 @@ describe('stomp queue transport - unit', function () {
       c.unsubscribe('/queue/a');
 
       await expect(c.subscribe(OrderShipped, sinon.stub().resolves())).to.be.rejectedWith(InvalidArgument, /already has a handler/);
-      expect([...c.subs.keys()]).to.deep.equal(['/queue/b']);
+      expect(c.subs.map((s) => s.key)).to.deep.equal(['/queue/b']);
+    });
+
+    it('keeps no handler when an overridden hook throws for a later channel', async () => {
+      class OnlyQueueA extends TestableStompClient {
+        protected override applySubscription(desc: StompQueueSubscription) {
+          if (desc.channel !== '/queue/a') throw new Error('not allowed');
+          super.applySubscription(desc);
+        }
+      }
+      const c = await connected({}, OnlyQueueA);
+      sinon.stub(c, 'getChannelForMessage').returns(['/queue/a', '/queue/b']);
+
+      await expect(c.subscribe(OrderShipped, sinon.stub().resolves())).to.be.rejectedWith('not allowed');
+
+      expect(c.subs).to.deep.equal([]);
+      expect(subscriptionOn(c, '/queue/a').unsubscribe.calledOnce).to.eq(true);
+    });
+
+    it('refuses a subscribe after dispose()', async () => {
+      const c = await connected();
+      await c.dispose();
+
+      await expect(c.subscribe('/queue/late', sinon.stub().resolves())).to.be.rejectedWith(UnexpectedServerError, /is disposed/);
+      expect(c.subs).to.deep.equal([]);
     });
 
     it('delivers to every message class routed to the same channel and keeps the subscription until the last one leaves', async () => {
@@ -1140,7 +1164,7 @@ describe('stomp queue transport - unit', function () {
       c.unsubscribe('/queue/x');
 
       expect(sub.unsubscribe.calledOnce).to.be.true;
-      expect(c.subs.has('/queue/x')).to.be.false;
+      expect(c.subs.some((s) => s.key === '/queue/x')).to.be.false;
     });
 
     it('does not replay an unsubscribed channel after reconnect', async () => {
@@ -1163,7 +1187,7 @@ describe('stomp queue transport - unit', function () {
       expect(c.fake.unsubscribed).to.have.length(1);
       expect(c.fake.unsubscribed[0].id).to.eq('sub-1@/topic/durable');
       expect(c.fake.unsubscribed[0].headers['activemq.subscriptionName']).to.eq('sub-1');
-      expect(c.subs.size).to.eq(0);
+      expect(c.subs.length).to.eq(0);
     });
 
     it('forgets a durable subscription unsubscribed while disconnected and does not replay it', async () => {
@@ -1416,7 +1440,7 @@ describe('stomp queue transport - unit', function () {
       c.unsubscribe('/topic/shared');
 
       expect(subs.map((s) => s.unsubscribe.calledOnce)).to.deep.equal([true, true]);
-      expect(c.subs.size).to.equal(0);
+      expect(c.subs.length).to.equal(0);
     });
 
     it('unsubscribes a message class from its own subscription id only', async () => {
@@ -1446,7 +1470,7 @@ describe('stomp queue transport - unit', function () {
       c.unsubscribe('/topic/durable', true);
 
       expect(c.fake.unsubscribed).to.deep.equal([{ id: 'sub-1@/topic/durable', headers: { 'activemq.subscriptionName': 'sub-1' } }]);
-      expect([...c.subs.values()].map((d) => d.channel)).to.deep.equal(['/topic/other']);
+      expect(c.subs.map((d) => d.channel)).to.deep.equal(['/topic/other']);
     });
 
     it('leaves no subscription behind after dispose', async () => {
@@ -1457,7 +1481,7 @@ describe('stomp queue transport - unit', function () {
 
       await c.dispose();
 
-      expect(c.subs.size).to.equal(0);
+      expect(c.subs.length).to.equal(0);
     });
   });
 
@@ -1684,7 +1708,7 @@ describe('stomp queue transport - unit', function () {
 
       expect(sub.unsubscribe.calledOnce).to.equal(true);
       expect(c.fake.unsubscribed).to.have.length(0);
-      expect(c.subs.size).to.equal(0);
+      expect(c.subs.length).to.equal(0);
     });
   });
 

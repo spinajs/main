@@ -39,7 +39,7 @@ Delivery (`connection.ts`):
   virtual topic, and `assertSubscribable()` refuses a class with `onEventFailure: 'retry'` that has none.
 - **An `emit()` waits in the publish pipeline, there is no buffer.** Hand `Loop.Signal` to every pipeline run, or a
   disposed client goes on retrying.
-- **`onConnected()` replays every descriptor.** Work done once at subscribe time is gone after a reconnect.
+- **`onConnected()` replays every subscription.** Work done once at subscribe time is gone after a reconnect.
 - **A receipt that times out leaves no watcher behind**, or they pile up until the socket closes.
 
 ## Where a change reaches further
