@@ -29,7 +29,7 @@ Once per load, after the shared tree is checked, against the same module schemas
 
 A schema registered after boot (a module a directory scan or a CLI command imports) checks the branch values of its module again, and the next read checks a provider's values again; a branch it refuses is refused alone from then on, as at load. A schema that refuses the shared tree leaves the branches as they are (reads of its module throw anyway) until a change makes the module valid; that change checks them.
 
-A protocol value (`aws-secrets://...`) inside a branch is read once, at that check. One that is not ready then (`fs-path://`, which needs the fs service) stays lazy: every read inside the branch resolves it, and answers `null`, or the default the read gives, until it is ready. Such a value is served as the protocol gives it: the schemas were checked before it existed, so it is neither checked nor coerced.
+A protocol value (`aws-secrets://...`) inside a branch is read once, at that check. One that cannot be loaded refuses the whole load, as in the shared tree, not the branch alone. One that is not ready then (`fs-path://`, which needs the fs service) stays lazy: every read inside the branch resolves it, and answers `null`, or the default the read gives, until it is ready. Such a value is served as the protocol gives it: the schemas were checked before it existed, so it is neither checked nor coerced.
 
 ## Which branch a read uses
 

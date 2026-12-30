@@ -70,11 +70,11 @@ function useSocketStream<S, P, T>(socket: S, payload: P | null, open: (socket: S
 
 export function useChatMessageEvent(socket: ChatSocket, listener: (payload: ChatMessage) => void): void {
   const latest = useLatest(listener);
-  useEffect(() => socket.on('message', (payload) => {
+  useEffect(() => socket.on('chat.message', (payload) => {
     latest.current(payload);
   }), [socket, latest]);
 }
 
 export function useChatHistoryStream(socket: ChatSocket, payload: { since: string } | null): SocketStreamState<ChatMessage> {
-  return useSocketStream(socket, payload, (client, p) => client.stream('history', p));
+  return useSocketStream(socket, payload, (client, p) => client.stream('chat.history', p));
 }
