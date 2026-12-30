@@ -10,12 +10,14 @@ on:
       - 'packages/authn-session/**'
       - 'packages/session-provider-redis/**'
       - 'packages/redis/**'
+      - 'packages/testing/**'
       - '.github/workflows/session-provider-redis.yml'
   pull_request:
     paths:
       - 'packages/authn-session/**'
       - 'packages/session-provider-redis/**'
       - 'packages/redis/**'
+      - 'packages/testing/**'
       - '.github/workflows/session-provider-redis.yml'
   workflow_dispatch:
 
