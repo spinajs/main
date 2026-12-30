@@ -24,6 +24,15 @@ export class IsoDoctor extends ModelBase<IsoDoctor> {
   public Name!: string;
 }
 
+/** A model whose key, and so the tag of its rows, is a text of the application. */
+@Connection('iso')
+@Model('cache_orm_iso_ward')
+@Cacheable({ ttl: '1m' })
+export class IsoWard extends ModelBase<IsoWard> {
+  @Primary()
+  public Name!: string;
+}
+
 export interface Server {
   readonly label: string;
   readonly required: boolean;
@@ -32,6 +41,8 @@ export interface Server {
   /** What the client sends first; the server answers it, or greets an empty one. */
   readonly hello: Uint8Array;
   readonly connection: Record<string, unknown>;
+  /** Runs once before the suite, when the server answers. */
+  readonly prepare?: () => Promise<void>;
 }
 
 const env = (name: string, fallback: string): string => process.env[name] ?? fallback;
@@ -76,6 +87,23 @@ export const MYSQL: Server = {
   },
 };
 
+const LATIN1_DATABASE = 'cache_orm_latin1';
+
+/** The default of MySQL 5.7: a column that names no character set cannot hold every text. */
+export const MYSQL_LATIN1: Server = {
+  ...MYSQL,
+  label: 'MySQL with a latin1 database',
+  connection: { ...MYSQL.connection, Database: LATIN1_DATABASE },
+  prepare: async () => {
+    const app = await bootCacheApp({ db: serverDb(MYSQL) });
+    try {
+      await isoDriver().schema().createDatabase(LATIN1_DATABASE).ifNotExists().charset('latin1');
+    } finally {
+      await app.dispose();
+    }
+  },
+};
+
 /** The test models' sqlite connection stays the default; the server is the connection `iso`. */
 const serverDb = (server: Server): Record<string, unknown> => ({
   DefaultConnection: 'main',
@@ -102,20 +130,20 @@ function reachable(server: Server): Promise<boolean> {
 }
 
 /** A suite with an application per test; skipped when the server does not answer, unless ORM_TEST_<SERVER>_REQUIRED is 1. */
-export function onServer(server: Server, title: string, body: () => void): void {
+export function onServer(server: Server, title: string, body: () => void, transport?: string): void {
   describe(`${title} on ${server.label}`, function () {
     this.timeout(30_000);
 
     let app: TestApp | undefined;
 
     before(async function () {
-      if (await reachable(server)) return;
+      if (await reachable(server)) return server.prepare?.();
       if (server.required) throw new Error(`${server.label} at ${server.host}:${server.port} does not answer`);
       this.skip();
     });
 
     beforeEach(async () => {
-      app = await bootCacheApp({ db: serverDb(server) });
+      app = await bootCacheApp({ db: serverDb(server), transport });
     });
 
     afterEach(async () => {
