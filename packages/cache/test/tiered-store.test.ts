@@ -3,7 +3,7 @@ import 'mocha';
 import sinon from 'sinon';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { Breaker, CacheConfigError, CacheScope, MemoryCacheStore, REFUSED_BUMPS_CAP, TieredCacheStore, cache } from '../src/index.js';
+import { CacheConfigError, CacheScope, MemoryCacheStore, REFUSED_BUMPS_CAP, TieredCacheStore, cache } from '../src/index.js';
 import type { CacheEntry, CacheStoreRead, CacheStoreReadOptions, TagBump } from '../src/index.js';
 import { SharedTier, drain, startProcess, wire } from './support/processes.js';
 
@@ -140,7 +140,7 @@ describe('TieredCacheStore', () => {
   it('past the cap of kept bumps does not use the shared tier until cache.maxTtl after the last bump it dropped', async () => {
     const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     const shared = new MemoryCacheStore();
-    const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, new Breaker(5, 10_000), 'shared', 600_000);
+    const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { maxTtlMs: 600_000 });
     const refuse = sinon.stub(shared, 'bump').rejects(new Error('down'));
     await tier.bump(bumps(...Array.from({ length: REFUSED_BUMPS_CAP + 1 }, (_, i) => `t${i}`)));
     refuse.restore();
@@ -181,7 +181,7 @@ describe('TieredCacheStore', () => {
 
   it('serves its upper tier while the shared tier is down, stops calling it, and stores in the upper tier alone', async () => {
     const shared = new MemoryCacheStore();
-    const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, new Breaker(2, 10_000));
+    const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { breakerFailures: 2 });
     await put(tier, 'k', ['any:t'], 7);
     const down = sinon.stub(shared, 'get').rejects(new Error('down'));
     sinon.stub(shared, 'versions').rejects(new Error('down'));
@@ -194,9 +194,9 @@ describe('TieredCacheStore', () => {
 
   // Fails when strict falls back to the upper tier while the breaker is open, or when a bump is skipped by the breaker.
   it('while its breaker is open: strict misses, eventual serves the upper tier, bumps still reach the shared tier; one trial closes it', async () => {
-    let now = 0;
+    const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     const shared = new MemoryCacheStore();
-    const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, new Breaker(2, 1000, () => now));
+    const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { breakerFailures: 2, breakerResetMs: 1000 });
     await put(tier, 'k', ['any:t'], 7);
     const get = sinon.stub(shared, 'get').rejects(new Error('down'));
     for (let i = 0; i < 2; i += 1) await tier.get('j', EVENTUAL);
@@ -205,10 +205,10 @@ describe('TieredCacheStore', () => {
     const lowerBump = sinon.stub(shared, 'bump').rejects(new Error('down'));
     expect([valueOf(await tier.get('k', STRICT)), valueOf(await tier.get('k', EVENTUAL))]).to.deep.eq([undefined, 7]);
     await tier.bump(bumps('any:other'));
-    now = 999;
+    clock.tick(999);
     expect([valueOf(await tier.get('k', STRICT)), lowerGet.callCount, lowerBump.callCount]).to.deep.eq([undefined, 0, 1]);
     lowerBump.restore();
-    now = 1000;
+    clock.tick(1);
     expect([valueOf(await tier.get('k', STRICT)), valueOf(await tier.get('k', STRICT)), lowerGet.callCount]).to.deep.eq([7, 7, 2]);
   });
 

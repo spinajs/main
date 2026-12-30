@@ -21,13 +21,14 @@ From `packages/cache`, one file or one test; none needs a live service:
 - **A lifetime counts from that reading, not from the write** (`save()`). `cache.maxTtl` bounds what a lost bump leaves
   stale, and `MemoryCacheStore` and `RefusedBumps` forget after it.
 - **Bumps go around the breaker, and a refused bump blocks the store until it was sent.** A skipped bump leaves entries
-  valid for every process on that store.
+  valid for every process on that store. `GuardedStore` holds this rule for the store of a cache and for a lower tier:
+  call a store that can fail through it, never directly.
 - **`TieredCacheStore.bump` bumps the upper tier before and after the lower one**, and a read copies up only while
   `epoch` did not move, with the entry's own `storedAt`. Otherwise the upper tier keeps what the bump removed.
 - **A computation is joined by key and versions, and only the newest one of a key stores.** By key alone, a caller that
   comes after an invalidation gets the value from before it.
-- **A store failure is a miss; misuse throws.** Check options and run `encodeValue()` before the store call in
-  `guard()`, or a wrong value or setting disappears as a miss.
+- **A store failure is a miss; misuse throws.** Check options and run `encodeValue()` before
+  `GuardedStore.call()`, or a wrong value or setting disappears as a miss.
 - **A log line that fails never becomes a cache error.** `@Logger` can throw, for example when its configuration names an
   unknown target, and the first line is often written during an outage. Guard a line whose throw
   would reach the caller or another subscriber, as `NamedCache.report()` does.
@@ -47,4 +48,4 @@ From `packages/cache`, one file or one test; none needs a live service:
 ## Old patterns
 
 They break the rules of `using-log`, `using-configuration` and `using-di`. Do not copy or extend them:
-`Breaker`, the counter in `bumps.ts`, the rank list in `bus.ts`.
+the counter in `bumps.ts`, the rank list in `bus.ts`.
