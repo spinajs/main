@@ -119,7 +119,8 @@ builder, `query.Context`, an async-local scope, configuration the instance reads
 
 `beforeQueryExecution` sees the statement, not the tables it joins. `onJoin` is called for each of them while the SQL
 is built: a to-one populate at any depth, a join you write (`leftJoin(Model)`), a join inside a populate callback and
-the target of a many-to-many relation.
+the target of a many-to-many relation. A join by the name of a many-to-many relation is two joined tables: the junction
+table, with its model and no `relation`, and the target.
 
 | `join` member | Meaning |
 | --- | --- |
