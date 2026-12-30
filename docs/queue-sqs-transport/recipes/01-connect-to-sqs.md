@@ -121,7 +121,7 @@ Set `SQS_QUEUE_BASE` to the part of the printed URL before the queue name.
 - `DefaultQueueService` builds one client per `queue.connections` entry: DI finds the `QueueClient` registration whose class name is `service`, and `@PerInstanceCheck()` keeps one `SqsQueueClient` per connection `name`.
 - `resolve()` builds one `SQSClient` from `region`, `endpoint` and `credentials` and makes no AWS call. A wrong region, key or URL shows up on the first `emit()` (a rejected promise) or as receive errors in the worker's log, not at boot.
 - `emit()` sends the message as JSON to every queue URL its route names. `consume()` starts one long-poll loop per queue URL; a message is deleted when the handler resolves.
-- `dispose()` stops the loops, waits for a running handler and its delete, and destroys the `SQSClient`.
+- `dispose()` stops the loops, waits for a running handler and its delete (at most `shutdownTimeout`), and destroys the `SQSClient`.
 
 Every connection key, with its default: [SQS connection](../01-sqs-connection.md#configuration). The body and attributes of a sent message: [Publishing messages](../02-publishing-messages.md).
 

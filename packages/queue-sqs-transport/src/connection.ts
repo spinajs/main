@@ -2,7 +2,7 @@ import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, Queu
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument, isCrash, UnexpectedServerError } from '@spinajs/exceptions';
-import { MAX_TIMER_MS } from '@spinajs/util';
+import { MAX_TIMER_MS, settleWithin, TaskTracker } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { SQSClient, SendMessageCommand, ReceiveMessageCommand, DeleteMessageCommand, ChangeMessageVisibilityCommand, GetQueueAttributesCommand, type Message, type SendMessageCommandInput } from '@aws-sdk/client-sqs';
 import _ from 'lodash';
@@ -97,6 +97,9 @@ export class SqsSubscription extends QueueSubscription {
 @Injectable(QueueClient)
 @OptionsSchema(SQS_CONNECTION_OPTIONS_SCHEMA)
 export class SqsQueueClient extends QueueClient {
+  // the options schema fills the default
+  declare public Options: IQueueConnectionOptions & { shutdownTimeout: number };
+
   /**
    * Underlying AWS SQS client. SQS is a plain HTTP service so there is no
    * long-lived connection to keep alive - the client is created in {@link resolve}
@@ -106,11 +109,11 @@ export class SqsQueueClient extends QueueClient {
 
   protected Subscriptions = new QueueSubscriptions(SqsSubscription, (url) => url);
 
-  /**
-   * Poll loops still running, including ones already stopped by {@link unsubscribe}.
-   * {@link dispose} waits for them so no handler is cut off from the SQSClient.
-   */
-  protected Loops = new Set<Promise<void>>();
+  /** Poll loops still running, also those already stopped: a handler may still run in one, and needs the SQSClient. */
+  protected Loops = new TaskTracker((err) => this.Log.error({ error: err, connection: this.Options.name }, 'A poll loop of ${connection} failed'));
+
+  /** Of the first dispose(), so a second one does not wait again. */
+  protected Closed?: Promise<void>;
 
   protected RetryMode: 'redrive' | 'transport' = 'redrive';
 
@@ -325,9 +328,7 @@ export class SqsQueueClient extends QueueClient {
       }
 
       desc.running = true;
-      // detached: pollLoop() logs every error itself, because nobody is there to catch one
-      const loop = this.pollLoop(desc).finally(() => this.Loops.delete(loop));
-      this.Loops.add(loop);
+      this.Loops.defer(() => this.pollLoop(desc));
 
       this.Log.success({ queueUrl: desc.channel }, 'SQS queue ${queueUrl} subscribed and polling for messages !');
     }
@@ -558,7 +559,12 @@ export class SqsQueueClient extends QueueClient {
     }
   }
 
-  public async dispose(): Promise<void> {
+  public dispose(): Promise<void> {
+    this.Closed ??= this.close();
+    return this.Closed;
+  }
+
+  protected async close(): Promise<void> {
     this.Disposing = true;
 
     // stop every poll loop and interrupt any in-flight long poll so this returns
@@ -567,7 +573,13 @@ export class SqsQueueClient extends QueueClient {
 
     // the abort reaches only ReceiveMessage: a handler already running still
     // finishes and needs the SQSClient for its DeleteMessage
-    await Promise.all([...this.Loops]);
+    const { shutdownTimeout } = this.Options;
+    if (shutdownTimeout > 0) {
+      const { status } = await settleWithin(this.Loops.drain(), shutdownTimeout);
+      if (status === 'timeout') {
+        this.Log.warn({ connection: this.Options.name, running: this.Loops.size, shutdownTimeout }, '${running} messages of ${connection} still in progress after ${shutdownTimeout} ms, closing: SQS delivers again those that do not end before the process exits');
+      }
+    }
 
     this.Sqs?.destroy();
 
