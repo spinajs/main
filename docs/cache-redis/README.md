@@ -27,11 +27,14 @@ import '@spinajs/cache-redis';
 
 `cache.redis` is this package's own connection: the session and email-verification packages keep theirs. Every key
 except `url` and `keyPrefix` is an [ioredis option](https://github.com/redis/ioredis) (`host`, `port`, `password`,
-`db`, `tls`, `sentinels`, ...).
+`db`, `tls`, `sentinels`, ...). A `url` with another scheme, a `port` outside 1 to 65535, a negative `db` and a `tls`
+that is not an object stop the app at boot. So does a [secret](../configuration/recipes/03-keep-secrets-out-of-files.md)
+for `url` that could not be read, and a `password` that begins like `name://`, such as a reference whose
+[protocol](../configuration/05-config-var-protocols.md) nobody registered. For a Unix socket set `path`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `url` | none | `redis://[user:password@]host:port/db`; what it names wins over the key of the same name (`host`, `port`, `password`, `db`) |
+| `url` | none | `redis://[user:password@]host:port/db`, `rediss://` for TLS; what it names wins over the key of the same name (`host`, `port`, `password`, `db`) |
 | `keyPrefix` | `cache:` | prefix of every key this package writes; give each application and environment its own: on one prefix they read each other's values |
 | `commandTimeout` | `500` | milliseconds one Redis command waits before it fails. `wrap` on a Redis that hangs sends two commands before it computes, so it waits twice as long, until the breaker opens |
 | `maxRetriesPerRequest` | `1` | reconnect attempts a command waits for |
@@ -60,7 +63,8 @@ tier of a `TieredCacheStore`.
 
 A Redis that is down or does not answer within `commandTimeout` is a miss: the value is computed and returned, and the
 failure is counted (`cache.error`) and logged. After `cache.breaker.failures` failures in a row the store is not called
-for `cache.breaker.resetAfter`, then one call tries it again.
+for `cache.breaker.resetAfter`, then one call tries it again. The connection logs an outage once, as the
+error `Redis connection error`, until Redis was ready again. No logged error holds a key, a value or the password.
 
 A bump Redis did not confirm (it was down, or slower than `commandTimeout`) is kept and sent again before Redis is read
 or written by that process; until then that process reads misses. A bump that timed out at the client but ran in Redis
@@ -100,4 +104,6 @@ const server = await DI.resolve(HttpServer);
   `cache.maxTtl` after its versions were read). Delete the `<keyPrefix>*` keys after a restore, and keep
   `cache.maxTtl` short for data where a failover must not show old values.
 
-See [Tag bus over Redis pub/sub](01-tag-bus.md) for `RedisTagBus` and the server suite.
+See [Tag bus over Redis pub/sub](01-tag-bus.md) for `RedisTagBus` and the server suite, and
+[Messages of the message bus](02-message-transport.md) for `RedisMessageTransport`, which carries the messages of
+[`@spinajs/message-bus`](../message-bus/README.md).
