@@ -71,6 +71,43 @@ describe('WorkflowRegistry', () => {
     }
   });
 
+  it('refuses two versions whose classes have one name', async () => {
+    const declare = () => {
+      class SameOrder extends WorkflowDefinition {
+        public run(): Promise<void> {
+          return Promise.resolve();
+        }
+      }
+      return SameOrder;
+    };
+    defineWorkflow(declare(), 'reg-same-class');
+    defineWorkflow(declare(), 'reg-same-class', { version: 2 });
+    try {
+      const err = await rejects(registry());
+      expect(err).to.be.instanceOf(InvalidArgument);
+      expect(err.message).to.equal("workflow 'reg-same-class' version 2: its class has the name of another class, SameOrder of 'reg-same-class' version 1; rename one of the two classes");
+    } finally {
+      undefineWorkflow('reg-same-class');
+    }
+  });
+
+  it('accepts one class under several names, and classes without a name', async () => {
+    const anonymous = () => class extends Clash {};
+    const [first, second] = [anonymous(), anonymous()];
+    defineWorkflow(Clash, 'reg-shared');
+    defineWorkflow(Clash, 'reg-shared', { version: 2 });
+    defineWorkflow(first, 'reg-anonymous');
+    defineWorkflow(second, 'reg-anonymous', { version: 2 });
+    try {
+      const r = await registry();
+      expect([1, 2].map((v) => r.find('reg-shared', v)?.target)).to.deep.equal([Clash, Clash]);
+      expect([1, 2].map((v) => r.find('reg-anonymous', v)?.target)).to.deep.equal([first, second]);
+    } finally {
+      undefineWorkflow('reg-shared');
+      undefineWorkflow('reg-anonymous');
+    }
+  });
+
   it('refuses names with edge whitespace, control characters or unpaired surrogates', async () => {
     for (const name of ['', ' reg', 'reg ', 'reg\n', 'r\u0000g', 'r\u007Fg', 'r\uD800g', 'x'.repeat(129)]) {
       defineWorkflow(Clash, name);
