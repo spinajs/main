@@ -1,24 +1,15 @@
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { EmailVerificationStore } from '@spinajs/email-verification';
 import '@spinajs/email-verification/register-schema';
+import type { ILogEntry, MemoryTarget } from '@spinajs/log';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { FakeDynamo } from '@spinajs/dynamodb/testing';
 import { DynamoDbEmailVerificationStore } from '../src/index.js';
 
 // A store that gets a real client by mistake must fail here, not reach the developer's own AWS project.
 Object.assign(process.env, { AWS_ACCESS_KEY_ID: 'test', AWS_SECRET_ACCESS_KEY: 'test', AWS_PROFILE: '', AWS_REGION: 'us-east-1', AWS_ENDPOINT_URL: 'http://127.0.0.1:9' });
-
-let dynamodbOptions: Record<string, unknown> = {};
-
-export class DynamoStoreTestConfiguration extends FrameworkConfiguration {
-  protected onLoad(): unknown {
-    return {
-      emailVerification: { enabled: true, store: 'FakeDynamoEmailVerificationStore', dynamodb: { table: 'ev-test', ...dynamodbOptions } },
-      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-    };
-  }
-}
 
 export let fake = new FakeDynamo('pk');
 
@@ -29,14 +20,11 @@ class FakeDynamoEmailVerificationStore extends DynamoDbEmailVerificationStore {
   }
 }
 
-const OWNED: unknown[] = [Configuration, DynamoStoreTestConfiguration, EmailVerificationStore, FakeDynamoEmailVerificationStore];
-let registered = false;
-let current: DynamoDbEmailVerificationStore | undefined;
+let app: TestApp | undefined;
 
 export async function disposeStore(): Promise<void> {
-  await current?.dispose();
-  current = undefined;
-  for (const t of OWNED) DI.uncache(t as never);
+  await app?.dispose();
+  app = undefined;
 }
 
 /** A store over a fresh fake table; `options` is merged over `emailVerification.dynamodb`, `prepare` sets the fake up before boot. */
@@ -44,23 +32,15 @@ export async function bootStore(options: Record<string, unknown> = {}, prepare?:
   await disposeStore();
   fake = new FakeDynamo('pk');
   prepare?.(fake);
-  if (!registered) {
-    DI.register(DynamoStoreTestConfiguration).as(Configuration);
-    registered = true;
-  }
-  dynamodbOptions = options;
-  await DI.resolve(Configuration);
-  current = await DI.resolve(FakeDynamoEmailVerificationStore);
-  return current;
+  app = await createTestApp({
+    bootstrap: false,
+    config: {
+      emailVerification: { enabled: true, store: FakeDynamoEmailVerificationStore.name, dynamodb: { table: 'ev-test', ...options } },
+      logger: { targets: [{ name: 'Memory', type: 'MemoryTarget' }], rules: [{ name: '*', level: 'trace', target: 'Memory' }] },
+    },
+  });
+  return app.resolve(FakeDynamoEmailVerificationStore);
 }
 
-/** Records the store logger's warnings; the `@Logger` getter caches one logger for every store instance. */
-export function captureWarnings(store: DynamoDbEmailVerificationStore): { messages: string[]; restore: () => void } {
-  const log = (store as unknown as { Log: { warn: (...args: unknown[]) => void } }).Log;
-  const original = log.warn;
-  const messages: string[] = [];
-  log.warn = (...args: unknown[]) => {
-    messages.push(args.map(String).join(' '));
-  };
-  return { messages, restore: () => (log.warn = original) };
-}
+/** Every log entry since the boot. */
+export const logEntries = (): ILogEntry[] => DI.resolve<MemoryTarget>('MemoryTarget').getRecords();
