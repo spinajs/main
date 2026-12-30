@@ -95,7 +95,7 @@ export class CacheTagLog {
 
   /**
    * Whether the connection has its log table; a missing one is checked again at most once per poll interval. `quiet`
-   * is for a connection that is not declared.
+   * is for a connection that is not declared. A look-up that fails throws and is not remembered.
    */
   public async ready(driver: OrmDriver, quiet = false): Promise<boolean> {
     const now = Date.now();
@@ -159,11 +159,9 @@ export class CacheTagLog {
   }
 
   private async exists(driver: OrmDriver): Promise<boolean> {
-    try {
-      return (await driver.schema().tableInfo(CACHE_TAG_LOG_TABLE)).length > 0;
-    } catch {
-      return false;
-    }
+    // null for a missing table. Not tableExists(): on Postgres it looks in one schema, not along the search path.
+    const columns: unknown = await driver.schema().tableInfo(CACHE_TAG_LOG_TABLE);
+    return Array.isArray(columns) && columns.length > 0;
   }
 
   private warnMissing(connection: string): void {
