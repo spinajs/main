@@ -52,5 +52,4 @@ test of them by name.
 
 ## Old patterns
 
-They break the rules of `using-configuration` and `using-di`. Do not copy or extend them: `cacheOrmSettings()`, and the
-functions of `invalidate.ts`, which look services up.
+It breaks the rules of `using-configuration`. Do not copy or extend it: `cacheOrmSettings()`.

@@ -50,7 +50,7 @@ them fails the pull request that makes it.
   TTL.
 - A shared tier restored to an earlier state (a failover to a lagging replica, an older snapshot) is not injected:
   no store of these suites can be restored. Its bound is `cache.maxTtl` after the write.
-- Raw SQL followed by `invalidateModel` / `invalidateRow` (forgetting the call leaves entries stale until their
+- Raw SQL followed by a call of `CachedModelInvalidator` (forgetting the call leaves entries stale until their
   TTL), reads with `consistency: 'strict'`, explicit `tags` on a statement the cache cannot describe, soft-deleted
   models, a declared junction written through `sync()` and a model on a second connection are not generated; the
   suites of `@spinajs/cache-orm` test them on their own.
