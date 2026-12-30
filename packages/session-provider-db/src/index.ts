@@ -4,7 +4,7 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
-import { InsertBehaviour } from '@spinajs/orm';
+import { IdentifierQuoter, InsertBehaviour, RawQuery, SqlExpressions, sql, toRawQuery } from '@spinajs/orm';
 import type { IUpdateResult } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
@@ -132,13 +132,46 @@ export class DbSessionStore extends SessionProvider {
     await s.insert(InsertBehaviour.InsertOrUpdate);
   }
 
-  /** Update-only: a row deleted since the read stays deleted, and a row stored in another State is left alone (SR-07). */
-  public async touch(session: ISession): Promise<boolean> {
+  /**
+   * Update-only: a row deleted since the read stays deleted, and a row stored in another State is left alone (SR-07).
+   * With `only`, that one entry of Data.
+   */
+  public async touch(session: ISession, only?: string): Promise<boolean> {
+    if (only !== undefined) {
+      return this.renewStored(session, only, () => this.readForTouch(session), (stored, next) => this.writeRenewal(next, stored.sameData));
+    }
+
     const current = session.Expiration;
     this.applyRenewedExpiration(session);
+    if (!(await this.writeRenewal(session))) {
+      session.Expiration = current;
+      return false;
+    }
 
+    return !this.expirationEquals(current, session.Expiration);
+  }
+
+  /** The stored session, with the condition that its Data is still the text read here: a json column has no other exact compare. */
+  private async readForTouch(view: ISession): Promise<{ session: ISession; sameData: RawQuery } | null> {
+    const query = DbSession.query();
+    const quoter = query.Container.resolve(IdentifierQuoter);
+    const expressions = query.Container.resolve(SqlExpressions);
+    const text = expressions.castText(quoter.quote('Data'));
+
+    const row = (await query
+      .select('*')
+      .select(RawQuery.create(`${text} AS ${quoter.quote('DataText')}`))
+      .where({ SessionId: view.SessionId })
+      .first()) as (DbSession & { DataText: string }) | undefined;
+    // toSession reads any other text than 'active' as pending, which the write would refuse in every round.
+    const session = row && row.State === view.State ? this.toSession(row) : null;
+
+    return row && session ? { session, sameData: toRawQuery(expressions.equalsExactly(text, sql`${row.DataText}`)) } : null;
+  }
+
+  private async writeRenewal(session: ISession, sameData?: RawQuery): Promise<boolean> {
     const now = DateTime.now();
-    const result = await DbSession.update({
+    const query = DbSession.update({
       Expiration: (session.Expiration ?? null) as DateTime,
       Data: encodeSessionData(session.Data),
     })
@@ -147,13 +180,11 @@ export class DbSessionStore extends SessionProvider {
       .where(function () {
         this.whereNull('Expiration').orWhere('Expiration', '>', now);
       });
-
-    if (rowsAffected(result) === 0) {
-      session.Expiration = current;
-      return false;
+    if (sameData) {
+      query.where(sameData);
     }
 
-    return !this.expirationEquals(current, session.Expiration);
+    return rowsAffected(await query) > 0;
   }
 
   public async delete(sessionId: string): Promise<boolean> {

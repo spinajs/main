@@ -84,10 +84,18 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   /** Update-only: writes Expiration and Data of a row that still exists, never re-creates a deleted one. */
-  public async touch(session: ISession): Promise<boolean> {
+  public async touch(session: ISession, only?: string): Promise<boolean> {
     const stored = this.Sessions.get(session.SessionId);
     if (!stored || this.isExpired(stored)) {
       return false;
+    }
+
+    // `restore` hands out the stored object itself; only a copy of it can carry other entries.
+    if (only !== undefined && stored !== session) {
+      if (stored.State !== session.State) {
+        return false;
+      }
+      session.Data = new Map(stored.Data).set(only, session.Data.get(only));
     }
 
     const current = session.Expiration;

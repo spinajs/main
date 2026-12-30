@@ -64,7 +64,7 @@ The `SessionProvider` contract:
 | --- | --- | --- |
 | `restore(sessionId)` | `ISession \| null` | `null` for a missing or expired row |
 | `save(session)` | `void` | Upsert. Stores `Expiration` as given; only a row without one gets `initial()` |
-| `touch(session)` | `boolean` | Update-only: writes `Expiration` and `Data` of a row that still exists, never re-creates a deleted one. Renews through `applyRenewedExpiration()`, so a pending row is never extended. `true` when the expiration changed and was written |
+| `touch(session, only?)` | `boolean` | Update-only: writes `Expiration` and `Data` of a row that still exists, never re-creates a deleted one. With `only` it writes that one entry of `Data` and keeps the stored value of every other one; the issuer always names one. Renews through `applyRenewedExpiration()`, so a pending row is never extended. `true` when the expiration changed and was written |
 | `delete(sessionId)` | `boolean` | One atomic operation; `true` only when this call removed the row |
 | `deleteBySubject(subject, { includeImpersonations?, except? })` | `number` | Deletes rows of `Subject`, and with `includeImpersonations` rows of `Impersonator`; `except` is a storage key to keep. Returns the count of live rows deleted |
 | `listBySubject(subject, { includeImpersonations? })` | `ISession[]` | Live rows only, same matching as `deleteBySubject` |

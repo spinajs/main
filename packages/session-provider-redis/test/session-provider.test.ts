@@ -4,7 +4,7 @@ import { UserSession as Session, encodeSessionData } from '@spinajs/authn-sessio
 import type { ISession } from '@spinajs/authn-session';
 import { DateTime } from 'luxon';
 import { RedisSessionStore } from '../src/index.js';
-import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import { bootStore, disposeStore, rawClient } from './support.js';
 
 chai.use(chaiAsPromised);
@@ -49,6 +49,7 @@ describe('redis session provider', function () {
   });
 
   runSessionProviderConformance(conformanceFactory);
+  runSingleEntryTouchConformance(conformanceFactory);
 
   describe('RedisSessionStore regressions', () => {
     it("deleteBySubject removes only the target subject's sessions across multiple subjects", async () => {
@@ -314,6 +315,49 @@ describe('redis session provider', function () {
       expect(await store.touch(restored)).to.be.false;
       expect(calls(), 'the first compare-and-set lost and was retried').to.equal(2);
       expect((await store.restore('t-race-data'))!.Data.get('ActiveRole')).to.equal('editor');
+    });
+  });
+
+  describe('touch of one entry', () => {
+    async function savedWith(id: string, data: Record<string, unknown>) {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(session({ SessionId: id, Data: new Map(Object.entries(data)) }));
+      return { store, view: (await store.restore(id))!, data: async () => Object.fromEntries((await store.restore(id))?.Data ?? []) };
+    }
+
+    const write = async (id: string, data: Record<string, unknown>) => {
+      const raw = await stored(`session:${id}`);
+      await rawClient().set(`session:${id}`, JSON.stringify({ ...raw, Data: encodeSessionData(new Map(Object.entries(data))) }));
+    };
+
+    it('reads again after a lost write and keeps the value stored meanwhile', async () => {
+      const { store, view, data } = await savedWith('o-other', { cart: 1 });
+      view.Data.set('theme', 'dark');
+      const calls = raceTouch(store, () => write('o-other', { cart: 2 }));
+
+      expect(await store.touch(view, 'theme')).to.be.true;
+      expect(calls()).to.equal(2);
+      expect(await data()).to.deep.equal({ cart: 2, theme: 'dark' });
+    });
+
+    it('leaves the entry alone that another request wrote meanwhile', async () => {
+      const { store, view, data } = await savedWith('o-same', {});
+      view.Data.set('theme', 'dark');
+      const calls = raceTouch(store, () => write('o-same', { theme: 'light' }));
+
+      expect(await store.touch(view, 'theme')).to.be.false;
+      expect(calls()).to.equal(1);
+      expect(await data()).to.deep.equal({ theme: 'light' });
+    });
+
+    it('SR-session revocation: never re-creates a row deleted between its read and its write', async () => {
+      const { store, view } = await savedWith('o-del', {});
+      view.Data.set('theme', 'dark');
+      raceTouch(store, () => store.delete('o-del'));
+
+      expect(await store.touch(view, 'theme')).to.be.false;
+      expect(await rawClient().exists('session:o-del')).to.equal(0);
     });
   });
 

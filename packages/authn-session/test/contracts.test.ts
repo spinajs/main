@@ -351,7 +351,7 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'Expiration', modifiers: ['protected'], params: null, decorators: [`@AutoinjectService('${KEY}', SessionExpirationProvider)`] },
         { name: 'restore', modifiers: ['public', 'abstract'], params: ['sessionId'], decorators: [] },
         { name: 'save', modifiers: ['public', 'abstract'], params: ['session'], decorators: [] },
-        { name: 'touch', modifiers: ['public', 'abstract'], params: ['session'], decorators: [] },
+        { name: 'touch', modifiers: ['public', 'abstract'], params: ['session', 'only'], decorators: [] },
         { name: 'delete', modifiers: ['public', 'abstract'], params: ['sessionId'], decorators: [] },
         { name: 'deleteBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
         { name: 'listBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
@@ -360,6 +360,7 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'checkConfiguration', modifiers: ['public'], params: ['booting'], decorators: [] },
         { name: 'applyInitialExpiration', modifiers: ['protected'], params: ['s'], decorators: [] },
         { name: 'applyRenewedExpiration', modifiers: ['protected'], params: ['s'], decorators: [] },
+        { name: 'renewStored', modifiers: ['protected', 'async'], params: ['view', 'only', 'read', 'write'], decorators: [] },
         { name: 'isExpired', modifiers: ['public'], params: ['s'], decorators: [] },
       ]);
     });
@@ -372,7 +373,7 @@ describe('@spinajs/authn-session contracts', function () {
 
     it('imports only what the package may depend on', () => {
       const specs = ts.preProcessFile(readFileSync(SRC_FILE, 'utf8'), true, true).importedFiles.map((f) => f.fileName);
-      expect([...specs].sort()).to.deep.eq(['./register-schema.js', '@spinajs/authn/contracts', '@spinajs/configuration', '@spinajs/di', '@spinajs/exceptions', 'luxon']);
+      expect([...specs].sort()).to.deep.eq(['./match.js', './register-schema.js', '@spinajs/authn/contracts', '@spinajs/configuration', '@spinajs/di', '@spinajs/exceptions', '@spinajs/util', 'luxon']);
     });
 
     it('docs carry the rules a reader needs', () => {
@@ -406,7 +407,7 @@ describe('@spinajs/authn-session contracts', function () {
       same<ReturnType<SessionProvider['restore']>, Promise<ISession | null>>(true);
       same<Parameters<SessionProvider['save']>, [ISession]>(true);
       same<ReturnType<SessionProvider['save']>, Promise<void>>(true);
-      same<Parameters<SessionProvider['touch']>, [ISession]>(true);
+      same<Parameters<SessionProvider['touch']>, [session: ISession, only?: string]>(true);
       same<ReturnType<SessionProvider['touch']>, Promise<boolean>>(true);
       same<Parameters<SessionProvider['delete']>, [string]>(true);
       same<ReturnType<SessionProvider['delete']>, Promise<boolean>>(true);

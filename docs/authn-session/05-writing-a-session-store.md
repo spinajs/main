@@ -5,7 +5,7 @@ Write a `SessionProvider` when sessions must live in a backend the shipped store
 ## How it works
 
 1. Subclass `SessionProvider` and decorate the class with `@Injectable(SessionProvider)`.
-2. Implement the seven abstract methods. Call the expiration helpers of the base: the protected `applyInitialExpiration()` in `save` and `applyRenewedExpiration()` in `touch`, the public `isExpired()` on every read.
+2. Implement the seven abstract methods. Call the expiration helpers of the base: the protected `applyInitialExpiration()` in `save` and `renewStored()` in `touch`, the public `isExpired()` on every read.
 3. Serialize `Data` with [`encodeSessionData` / `decodeSessionData`](06-session-data-codec.md), so `Map`, `Set` and luxon `DateTime` values survive.
 4. Import the module in the app entry and set `authn.session.service` to the class name.
 5. `DefaultSessionIssuer` resolves the store when it is first built and calls it from then on.
@@ -16,7 +16,7 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | --- | --- |
 | `restore(sessionId)` | Missing or expired: `null`. The shipped stores also answer `null` for a row without a readable `Subject` |
 | `save(session)` | Upsert. Call `applyInitialExpiration()` only when `session.Expiration === undefined`; otherwise persist `Expiration` verbatim |
-| `touch(session)` | Update-only: when the stored row is gone or expired, write nothing and answer `false`. Otherwise call `applyRenewedExpiration()`, write `Expiration` and `Data`, and answer whether the expiration changed. A compare-and-set or conditional write closes the race with a parallel delete |
+| `touch(session, only?)` | Update-only: when the stored row is gone, expired or in another `State` than `session`, write nothing and answer `false`. Otherwise call `applyRenewedExpiration()`, write `Expiration` and `Data`, and answer whether the expiration changed. With `only`, take that one entry of `Data` from `session` and keep the stored value of every other one; `renewStored()` of the base does this, see [below](#important-behaviour). A compare-and-set or conditional write closes the race with a parallel delete |
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
 | `deleteBySubject(subject, opts)` | Match `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted |
 | `listBySubject(subject, opts)` | The same matching; live rows only |
@@ -62,8 +62,8 @@ import type { ISession } from '@spinajs/authn-session';
 export abstract class KvClient {
   public abstract get(key: string): Promise<string | null>;
   public abstract set(key: string, value: string): Promise<void>;
-  /** Writes only when the key exists; true when it wrote. */
-  public abstract replace(key: string, value: string): Promise<boolean>;
+  /** One atomic operation: writes `next` only when the key still holds `current`; true when it wrote. */
+  public abstract replace(key: string, current: string, next: string): Promise<boolean>;
   /** True only when this call removed the key. */
   public abstract del(key: string): Promise<boolean>;
   public abstract keys(prefix: string): Promise<string[]>;
@@ -100,15 +100,26 @@ export class KvSessionStore extends SessionProvider {
     await this.Kv.set(PREFIX + session.SessionId, this.serialize(session));
   }
 
-  public async touch(session: ISession): Promise<boolean> {
-    if (!(await this.restore(session.SessionId))) {
+  public async touch(session: ISession, only?: string): Promise<boolean> {
+    const key = PREFIX + session.SessionId;
+    const read = async () => {
+      const raw = await this.Kv.get(key);
+      const stored = raw === null ? null : this.live(raw);
+      return raw === null || stored === null ? null : { raw, session: stored };
+    };
+    // Fails when the row was deleted or changed after the read, so a logout and a parallel set() both stay in force.
+    const write = (stored: { raw: string; session: ISession }, next: ISession) => this.Kv.replace(key, stored.raw, this.serialize(next));
+    if (only !== undefined) {
+      return this.renewStored(session, only, read, write);
+    }
+
+    const stored = await read();
+    if (stored === null || stored.session.State !== session.State) {
       return false;
     }
     const before = session.Expiration?.toMillis();
     this.applyRenewedExpiration(session);
-    // replace() never re-creates a row a logout deleted after the read above.
-    const written = await this.Kv.replace(PREFIX + session.SessionId, this.serialize(session));
-    return written && before !== session.Expiration?.toMillis();
+    return (await write(stored, session)) && before !== session.Expiration?.toMillis();
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -191,6 +202,10 @@ The example scans every key in `listBySubject` and `deleteByExternalKey`. A prod
 ## Important behaviour
 
 - **Revocation depends on `touch`.** A `touch` that writes a deleted row back undoes a logout or ban that raced a request. Use a conditional write.
+- **Several requests write one session at the same time.** A store that ignores `only` keeps working, but a request that renews the session then puts back the data it read, over a value another request stored meanwhile. `renewStored(view, only, read, write)` handles it:
+  - `read` answers the stored row and its session, `null` when it is gone, cannot be read, or would be refused by `write` for another reason than a change since. `write` gets both and the renewed session, writes only when the row did not change since, and says whether it wrote.
+  - After a lost write it reads again and puts the entry into the new row. It ends when the entry itself changed (the other write counts as the later one) or the session may no longer be renewed, and throws after ten lost writes.
+  - A subclass that overrides `touch` passes `only` on: `super.touch(session, only)`.
 - **`delete` decides parallel rotations.** The issuer keeps a rotated copy only when its own `delete` of the old row answered `true`; a store that answers `true` twice lets two rotations of one session succeed.
 - **Pending rows.** `applyInitialExpiration()` throws for a pending row without `Expiration`; the issuer always gives one, so the error means the store lost the field.
 - **Count.** `deleteBySubject` answers live rows; the count is what `DELETE /user/sessions` of `@spinajs/authn-http` returns as `Revoked`.
@@ -213,8 +228,8 @@ public async touch(session: ISession): Promise<boolean> {
   return true;
 }
 
-// Do: write only when the row still exists
-const written = await this.Kv.replace(PREFIX + session.SessionId, this.serialize(session));
+// Do: write only when the row is still what you read
+const written = await this.Kv.replace(key, stored.raw, this.serialize(next));
 ```
 
 ## Examples

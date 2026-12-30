@@ -147,12 +147,22 @@ export class RedisSessionStore extends SessionProvider {
   /**
    * Update-only: writes Expiration and Data of a row that still exists, is
    * live and is stored in the caller's State (SR-07), through a
-   * compare-and-set on the value it read; a lost race reads again.
+   * compare-and-set on the value it read; a lost race reads again. With
+   * `only`, that one entry of Data.
    */
-  public async touch(session: ISession): Promise<boolean> {
+  public async touch(session: ISession, only?: string): Promise<boolean> {
+    const key = this.sessionKey(session.SessionId);
+    if (only !== undefined) {
+      const read = async () => {
+        const raw = await this.Client.get(key);
+        const row = raw ? this.toSession(session.SessionId, raw) : null;
+        return raw && row ? { raw, session: row } : null;
+      };
+      return this.renewStored(session, only, read, ({ raw }, next) => this.replaceStored(key, raw, next));
+    }
+
     const current = session.Expiration;
     this.applyRenewedExpiration(session);
-    const key = this.sessionKey(session.SessionId);
 
     for (let attempt = 0; attempt < TOUCH_ATTEMPTS; attempt++) {
       const raw = await this.Client.get(key);
@@ -162,16 +172,20 @@ export class RedisSessionStore extends SessionProvider {
         return false;
       }
 
-      // The row keeps its own identity fields.
-      const next = JSON.stringify({ ...(JSON.parse(raw) as IStoredSession), Expiration: session.Expiration?.toISO() ?? undefined, Data: encodeSessionData(session.Data) });
-      const written = await this.Client.eval(TOUCH_SCRIPT, 1, key, raw, next, session.Expiration ? String(session.Expiration.toMillis()) : '');
-      if (Number(written) === 1) {
+      if (await this.replaceStored(key, raw, session)) {
         return !this.expirationEquals(current, session.Expiration);
       }
     }
 
     session.Expiration = current;
     throw new Error(`Session touch lost ${TOUCH_ATTEMPTS} races in a row`);
+  }
+
+  /** Writes Expiration and Data of `session` when the key still holds `raw`; the row keeps its own identity fields. */
+  private async replaceStored(key: string, raw: string, session: ISession): Promise<boolean> {
+    const next = JSON.stringify({ ...(JSON.parse(raw) as IStoredSession), Expiration: session.Expiration?.toISO() ?? undefined, Data: encodeSessionData(session.Data) });
+    const written = await this.Client.eval(TOUCH_SCRIPT, 1, key, raw, next, session.Expiration ? String(session.Expiration.toMillis()) : '');
+    return Number(written) === 1;
   }
 
   public async delete(sessionId: string): Promise<boolean> {
