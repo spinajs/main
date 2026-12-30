@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { cache, hashKey } from '../src/index.js';
+import { CacheKeys, cache } from '../src/index.js';
 
 const WIDE = 'ā';
 
@@ -24,33 +24,34 @@ const TEXTS = {
   astral: 'SELECT \u{1F600} FROM \u{1D518} WHERE id = ?',
 };
 
-const differ = (a: unknown[], b: unknown[]): boolean => hashKey(a) !== hashKey(b);
+const keys = new CacheKeys();
+const differ = (a: unknown[], b: unknown[]): boolean => keys.hash(a) !== keys.hash(b);
 
-describe('hashKey', () => {
+describe('CacheKeys.hash', () => {
   it('hashes a string by its value, however the string was built', () => {
     for (const [text, value] of Object.entries(TEXTS)) {
       for (const [how, rebuild] of Object.entries(REBUILT)) {
         const other = rebuild(value);
         expect(other, `${text} ${how}`).to.eq(value);
-        expect(hashKey([other]), `${text} ${how}`).to.eq(hashKey([value]));
-        expect(hashKey([{ [other]: [other] }]), `${text} ${how} nested`).to.eq(hashKey([{ [value]: [value] }]));
+        expect(keys.hash([other]), `${text} ${how}`).to.eq(keys.hash([value]));
+        expect(keys.hash([{ [other]: [other] }]), `${text} ${how} nested`).to.eq(keys.hash([{ [value]: [value] }]));
       }
     }
     const fragment = 'Zażółć gęślą jaźń|SELECT * FROM users WHERE id = ?'.split('|')[1];
-    expect(hashKey([fragment])).to.eq(hashKey([TEXTS.ascii]));
+    expect(keys.hash([fragment])).to.eq(keys.hash([TEXTS.ascii]));
   });
 
   it('ignores the insertion order of object keys, map entries and set items', () => {
-    expect(hashKey([{ a: 1, b: { c: 2, d: 3 } }])).to.eq(hashKey([{ b: { d: 3, c: 2 }, a: 1 }]));
-    expect(hashKey([new Map<unknown, unknown>([['a', 1], [2, 'b']])])).to.eq(hashKey([new Map<unknown, unknown>([[2, 'b'], ['a', 1]])]));
-    expect(hashKey([new Set(['a', 1])])).to.eq(hashKey([new Set([1, 'a'])]));
-    expect(hashKey([{ __proto__: null, a: 1 }])).to.eq(hashKey([{ a: 1 }]));
+    expect(keys.hash([{ a: 1, b: { c: 2, d: 3 } }])).to.eq(keys.hash([{ b: { d: 3, c: 2 }, a: 1 }]));
+    expect(keys.hash([new Map<unknown, unknown>([['a', 1], [2, 'b']])])).to.eq(keys.hash([new Map<unknown, unknown>([[2, 'b'], ['a', 1]])]));
+    expect(keys.hash([new Set(['a', 1])])).to.eq(keys.hash([new Set([1, 'a'])]));
+    expect(keys.hash([{ __proto__: null, a: 1 }])).to.eq(keys.hash([{ a: 1 }]));
   });
 
   it('keys a number by its value and apart from a bigint or a string', () => {
-    expect(hashKey([0])).to.eq(hashKey([-0]));
-    expect(hashKey([NaN])).to.eq(hashKey([Number('x')]));
-    expect(hashKey([1])).to.eq(hashKey([1.0]));
+    expect(keys.hash([0])).to.eq(keys.hash([-0]));
+    expect(keys.hash([NaN])).to.eq(keys.hash([Number('x')]));
+    expect(keys.hash([1])).to.eq(keys.hash([1.0]));
     expect(differ([1], [1n])).to.eq(true);
     expect(differ([1], ['1'])).to.eq(true);
     expect(differ([1n], ['1'])).to.eq(true);
@@ -74,21 +75,21 @@ describe('hashKey', () => {
     expect(differ([new Set(['a'])], [['a']])).to.eq(true);
     expect(differ([Buffer.from([1])], [[1]])).to.eq(true);
     expect(differ([new Uint8Array([1])], [new Int8Array([1])])).to.eq(true);
-    expect(hashKey([Buffer.from([1, 2])])).to.eq(hashKey([new Uint8Array([1, 2])]));
+    expect(keys.hash([Buffer.from([1, 2])])).to.eq(keys.hash([new Uint8Array([1, 2])]));
   });
 
   it('holds undefined apart from null, and an undefined property the same as a missing one', () => {
     expect(differ([undefined], [null])).to.eq(true);
     expect(differ([undefined], [])).to.eq(true);
     expect(differ([{ a: null }], [{}])).to.eq(true);
-    expect(hashKey([{ a: undefined, b: 1 }])).to.eq(hashKey([{ b: 1 }]));
+    expect(keys.hash([{ a: undefined, b: 1 }])).to.eq(keys.hash([{ b: 1 }]));
     const holed: unknown[] = [1];
     holed[2] = 2;
-    expect(hashKey([holed])).to.eq(hashKey([[1, undefined, 2]]));
+    expect(keys.hash([holed])).to.eq(keys.hash([[1, undefined, 2]]));
   });
 
   it('keys a date by its time and refuses what has no value equality', () => {
-    expect(hashKey([new Date(5)])).to.eq(hashKey([new Date(5)]));
+    expect(keys.hash([new Date(5)])).to.eq(keys.hash([new Date(5)]));
     expect(differ([new Date(5)], [new Date(6)])).to.eq(true);
     class Id {
       public constructor(public readonly value: string) {}
@@ -96,11 +97,11 @@ describe('hashKey', () => {
     const cyclic: Record<string, unknown> = { a: 1 };
     cyclic.self = cyclic;
     const shared = { a: 1 };
-    expect(() => hashKey([() => 1])).to.throw(InvalidArgument, 'a function');
-    expect(() => hashKey([Symbol('s')])).to.throw(InvalidArgument, 'a symbol');
-    expect(() => hashKey([{ id: new Id('5') }])).to.throw(InvalidArgument, '$[0].id is an instance of Id');
-    expect(() => hashKey([cyclic])).to.throw(InvalidArgument, '$[0].self is a cycle');
-    expect(hashKey([shared, shared])).to.eq(hashKey([{ a: 1 }, { a: 1 }]));
+    expect(() => keys.hash([() => 1])).to.throw(InvalidArgument, 'a function');
+    expect(() => keys.hash([Symbol('s')])).to.throw(InvalidArgument, 'a symbol');
+    expect(() => keys.hash([{ id: new Id('5') }])).to.throw(InvalidArgument, '$[0].id is an instance of Id');
+    expect(() => keys.hash([cyclic])).to.throw(InvalidArgument, '$[0].self is a cycle');
+    expect(keys.hash([shared, shared])).to.eq(keys.hash([{ a: 1 }, { a: 1 }]));
   });
 
   it('says what to pass instead of a class instance or a cycle', () => {
@@ -111,25 +112,25 @@ describe('hashKey', () => {
     }
     const cyclic: unknown[] = [];
     cyclic.push(cyclic);
-    expect(() => hashKey([new DateTime()])).to.throw(InvalidArgument, "is an instance of DateTime, which has no key encoding; pass a plain value instead");
-    expect(() => hashKey([new DateTime()])).to.throw(InvalidArgument, "such as a luxon DateTime's toISO() or toMillis(), or a model's primary key");
-    expect(() => hashKey([cyclic])).to.throw(InvalidArgument, '$[0][0] is a cycle, which has no key encoding; pass a plain value instead');
+    expect(() => keys.hash([new DateTime()])).to.throw(InvalidArgument, "is an instance of DateTime, which has no key encoding; pass a plain value instead");
+    expect(() => keys.hash([new DateTime()])).to.throw(InvalidArgument, "such as a luxon DateTime's toISO() or toMillis(), or a model's primary key");
+    expect(() => keys.hash([cyclic])).to.throw(InvalidArgument, '$[0][0] is a cycle, which has no key encoding; pass a plain value instead');
   });
 
   it('names an object of another realm or from Object.create as such, not as an instance of Object', () => {
     const foreign = 'is an object whose prototype is not Object.prototype (made in another realm or by Object.create)';
-    expect(() => hashKey([runInNewContext('({ a: 1 })')])).to.throw(InvalidArgument, foreign);
-    expect(() => hashKey([runInNewContext('new Date(0)')])).to.throw(InvalidArgument, foreign);
-    expect(() => hashKey([Object.create({ a: 1 })])).to.throw(InvalidArgument, foreign);
+    expect(() => keys.hash([runInNewContext('({ a: 1 })')])).to.throw(InvalidArgument, foreign);
+    expect(() => keys.hash([runInNewContext('new Date(0)')])).to.throw(InvalidArgument, foreign);
+    expect(() => keys.hash([Object.create({ a: 1 })])).to.throw(InvalidArgument, foreign);
   });
 
   it('keeps its encoding (format lock: a change needs a changeset)', () => {
     // A change of this value is a change of every stored key.
-    expect(hashKey(['users', 1, 1n, { b: [null, undefined], a: 'ą' }, new Map([[1, true]]), new Set(['x']), new Date(0), Buffer.from([1])])).to.eq('dOJNvvqAEhFoAgHEylzwfndy97jQEZtk7CRuX5zYygw');
+    expect(keys.hash(['users', 1, 1n, { b: [null, undefined], a: 'ą' }, new Map([[1, true]]), new Set(['x']), new Date(0), Buffer.from([1])])).to.eq('dOJNvvqAEhFoAgHEylzwfndy97jQEZtk7CRuX5zYygw');
   });
 });
 
-describe('hashKey through cache()', () => {
+describe('CacheKeys.hash through cache()', () => {
   const OPTIONS = { ttl: '1m' };
   const query = TEXTS.ascii;
   const rebuilt = REBUILT.slice(query);
@@ -150,19 +151,19 @@ describe('hashKey through cache()', () => {
   });
 
   it('finds an entry by a key built from an equal string another way', async () => {
-    await cache().wrap(hashKey(['users', query]), OPTIONS, compute);
-    expect(await cache().wrap(hashKey(['users', rebuilt]), OPTIONS, compute)).to.eq(1);
+    await cache().wrap(keys.hash(['users', query]), OPTIONS, compute);
+    expect(await cache().wrap(keys.hash(['users', rebuilt]), OPTIONS, compute)).to.eq(1);
     expect(runs).to.eq(1);
   });
 
   it('deletes an entry by a key built from an equal string another way', async () => {
-    await cache().wrap(hashKey(['users', query]), OPTIONS, compute);
-    await cache().delete(hashKey(['users', rebuilt]));
-    expect(await cache().wrap(hashKey(['users', query]), OPTIONS, compute)).to.eq(2);
+    await cache().wrap(keys.hash(['users', query]), OPTIONS, compute);
+    await cache().delete(keys.hash(['users', rebuilt]));
+    expect(await cache().wrap(keys.hash(['users', query]), OPTIONS, compute)).to.eq(2);
   });
 
   it('joins a running computation of a key built another way', async () => {
-    const both = await Promise.all([cache().wrap(hashKey(['users', query]), OPTIONS, compute), cache().wrap(hashKey(['users', rebuilt]), OPTIONS, compute)]);
+    const both = await Promise.all([cache().wrap(keys.hash(['users', query]), OPTIONS, compute), cache().wrap(keys.hash(['users', rebuilt]), OPTIONS, compute)]);
     expect(both).to.deep.eq([1, 1]);
     expect(runs).to.eq(1);
   });

@@ -15,7 +15,7 @@ A slow query or an external API call runs on every request, although its result 
 
 ## Steps
 
-1. Pick a key that names everything the value depends on: `prices:${region}:${currency}`. For long or structured inputs (a filter object, a statement and its bindings), build the key with `hashKey(parts)`.
+1. Pick a key that names everything the value depends on: `prices:${region}:${currency}`. For long or structured inputs (a filter object, a statement and its bindings), build the key with `hash(parts)` of the service `CacheKeys`.
 2. Call `wrap(key, options, compute)`. `ttl` is milliseconds or a duration string (`'500ms'`, `'10s'`, `'5m'`, `'2h'`, `'1d'`, `'1w'`). `tags` name the data the value is built from, so a write can drop it later (see [Invalidate cached values when data changes](02-invalidate-on-change.md)).
 3. To keep a group of values apart, with its own size limits, add a named cache under `cache.caches` and get it with `cache('<name>')`.
 
@@ -30,7 +30,8 @@ A slow query or an external API call runs on every request, although its result 
 ```
 
 ```ts sample
-import { anyTag, cache, hashKey } from '@spinajs/cache';
+import { CacheKeys, anyTag, cache } from '@spinajs/cache';
+import { Autoinject, Singleton } from '@spinajs/di';
 
 interface PriceRow {
   sku: string;
@@ -59,9 +60,15 @@ export function priceList(region: string, currency: string): Promise<PriceRow[]>
   return cache().wrap(`prices:${region}:${currency}`, { ttl: '10m', tags: [anyTag('price')] }, () => queryPriceList(region, currency));
 }
 
-export function salesReport(filter: SalesFilter) {
-  // { regions: ['eu', 'us'], from, to } and { to, from, regions: ['eu', 'us'] } give one key.
-  return reports.wrap(hashKey(['sales', filter]), { ttl: '1h', tags: [anyTag('order')] }, () => computeSales(filter));
+@Singleton()
+export class SalesReports {
+  @Autoinject()
+  protected Keys: CacheKeys;
+
+  public report(filter: SalesFilter) {
+    // { regions: ['eu', 'us'], from, to } and { to, from, regions: ['eu', 'us'] } give one key.
+    return reports.wrap(this.Keys.hash(['sales', filter]), { ttl: '1h', tags: [anyTag('order')] }, () => computeSales(filter));
+  }
 }
 ```
 
@@ -128,7 +135,7 @@ export async function cachedTwice(): Promise<number> {
 ## Pitfalls
 
 - **Class instances are refused.** A model, a luxon `DateTime` or any other class instance throws `CacheValueNotSerializable`, because it would come back without its methods. Return plain data from `compute()`.
-- **`hashKey` refuses instances too.** It throws `InvalidArgument` naming the part (`$[1].since`). Pass a plain value: `dt.toISO()`, a primary key.
+- **`CacheKeys.hash` refuses instances too.** It throws `InvalidArgument` naming the part (`$[1].since`). Pass a plain value: `dt.toISO()`, a primary key.
 - **A cache name not in `cache.caches`** throws `CacheConfigError` on its first call. Only `default` exists without an entry.
 - **`compute()` has no timeout.** One that never settles keeps every later caller of the key waiting. Give it its own timeout, and never call `wrap` for a key from inside that key's `compute()`.
 - **`ttl` must be above 0.** `0`, a negative number or an unparsable string throws `InvalidArgument`.

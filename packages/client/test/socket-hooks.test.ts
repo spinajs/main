@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LIFECYCLE_EVENTS } from '@spinajs/http-socket-client';
-import type { Manifest, SocketControllerEntry, TypeRef } from '@spinajs/manifest';
+import type { Manifest, SocketContractEntry, SocketControllerEntry, TypeRef } from '@spinajs/manifest';
 import { buildClientModel, generateClientFiles, type GenerateClientFilesOptions } from '../src/index.js';
 import { CLIENT_LIFECYCLE_EVENTS, socketHooks } from '../src/generate/hooks/socket.js';
 import { appBasicManifest } from './support/fixture.js';
@@ -11,18 +11,23 @@ import { typecheckFiles } from './support/typecheck.js';
 
 const source = { line: 1, col: 1, file: 'x.ts', package: 'x' };
 
-function socketController(className: string, prefix: string, events: string[], streams: string[] = []): SocketControllerEntry {
-  return {
-    id: `x:${className}`,
-    className,
-    prefix,
-    commands: streams.map((name) => ({ name, handler: name, payload: { text: 'string' }, result: { text: 'number' }, stream: true, options: {}, policies: [], source })),
-    events: events.map((name) => ({ name, payload: { text: 'string' } })),
-    source,
-  };
+interface Bound {
+  controller: SocketControllerEntry;
+  contract: SocketContractEntry;
 }
 
-const withSockets = (base: Manifest, ...entries: SocketControllerEntry[]): Manifest => ({ ...base, socketControllers: [...base.socketControllers, ...entries] });
+/** A controller with `streams`, bound to a contract whose server events are `events`, by full name. */
+function socketController(className: string, prefix: string, events: string[], streams: string[] = [], payload: TypeRef = { text: 'string' }): Bound {
+  const contract = { id: `x:${className}Contract`, commands: {}, events: Object.fromEntries(events.map((name) => [name, payload])), clientEvents: {}, source };
+  const commands = streams.map((name) => ({ name, handler: name, payload, result: { text: 'number' }, stream: true as const, options: {}, policies: [], source }));
+  return { contract, controller: { id: `x:${className}`, className, prefix, contract: contract.id, commands, events: [], source } };
+}
+
+const withSockets = (base: Manifest, ...bound: Bound[]): Manifest => ({
+  ...base,
+  socketControllers: [...base.socketControllers, ...bound.map((b) => b.controller)],
+  socketContracts: [...base.socketContracts, ...bound.map((b) => b.contract)],
+});
 
 async function socketFiles(manifest: Manifest, options: Partial<GenerateClientFilesOptions> = {}): Promise<Record<string, string>> {
   const files = await generateClientFiles({ manifest, hooks: ['react-query', 'swr'], socketHooks: true, ...options });
@@ -130,6 +135,21 @@ describe('socket hooks', () => {
     expect(docs?.streams.map((s) => s.hookName)).to.deep.equal(['useDocRoomLoadPageStream']);
   });
 
+  it('gives the socket client the full names, and does not repeat the prefix in the hook name', async () => {
+    expect(files['client.socket.ts']).to.include("socket.on('chat.message', ");
+    expect(files['client.socket.ts']).to.include("client.stream('chat.history', p)");
+    expect(files['client.socket-swr.ts']).to.include("'chat', 'chat.message', socketId(socket)]");
+    const more = await socketFiles(withSockets(manifest, socketController('DocsSocketController', 'docs', ['docs.saved', 'published'])));
+    expect(more['client.socket.ts']).to.include('export function useDocsSavedEvent(').and.include('export function useDocsPublishedEvent(');
+  });
+
+  it('writes no event hook for what clients send, nor for a controller without a contract', async () => {
+    const socketControllers = manifest.socketControllers.map(({ contract: _, ...c }) => c);
+    const out = await socketFiles({ ...manifest, socketControllers });
+    expect(out['client.socket.ts']).to.include('export function useChatHistoryStream(').and.not.include('socket.on(');
+    expect(typecheckFiles(out, { noUnusedLocals: true })).to.deep.equal([]);
+  });
+
   it('type-checks hooks for contracts without events, without streams and with dotted names', async () => {
     const more = await socketFiles(withSockets(manifest, socketController('QuietSocketController', 'quiet', []), socketController('DocsSocketController', 'docs', ['docs.committed'], ['load.page'])));
     expect(more['client.socket.ts']).to.include('export type QuietSocket = ');
@@ -161,8 +181,7 @@ describe('socket hooks', () => {
 
   it('refuses a payload type that would take a name the socket hooks declare', () => {
     const shadow = { ...manifest, schemas: { ...manifest.schemas, 'x/SocketStreamState': { type: 'object', properties: { a: { type: 'string' } } } } };
-    const entry = socketController('DocsSocketController', 'docs', ['opened']);
-    const model = buildClientModel(withSockets(shadow, { ...entry, events: [{ name: 'opened', payload: { text: 'SocketStreamState', schema: 'x/SocketStreamState' } }] }));
+    const model = buildClientModel(withSockets(shadow, socketController('DocsSocketController', 'docs', ['opened'], [], { text: 'SocketStreamState', schema: 'x/SocketStreamState' })));
     expect(() => socketHooks(model)).to.throw("generateClientFiles: the type SocketStreamState and the socket hooks' own SocketStreamState would share a name in the socket hooks");
   });
 
@@ -184,18 +203,14 @@ describe('socket hooks', () => {
   ];
   for (const [what, payload, schemas, printed] of nullable) {
     it(`refuses a stream hook for ${what}, because null turns the hook off`, () => {
-      const entry = socketController('DocsSocketController', 'docs', [], ['load']);
-      const commands = entry.commands.map((c) => ({ ...c, payload }));
-      const model = buildClientModel(withSockets({ ...manifest, schemas: { ...manifest.schemas, ...schemas } }, { ...entry, commands }));
-      expect(() => socketHooks(model)).to.throw(`generateClientFiles: DocsSocketController stream 'load' takes a payload typed ${printed}, which allows null, but null turns a stream hook off; give the payload a type without null to generate socket hooks, or generate without socketHooks`);
+      const model = buildClientModel(withSockets({ ...manifest, schemas: { ...manifest.schemas, ...schemas } }, socketController('DocsSocketController', 'docs', [], ['load'], payload)));
+      expect(() => socketHooks(model)).to.throw(`generateClientFiles: DocsSocketController stream 'docs.load' takes a payload typed ${printed}, which allows null, but null turns a stream hook off; give the payload a type without null to generate socket hooks, or generate without socketHooks`);
     });
   }
 
   it('keeps a stream hook for a payload with a nullable property', () => {
-    const entry = socketController('DocsSocketController', 'docs', [], ['load']);
     const schemas = { ...manifest.schemas, 'x/Query': { type: 'object', properties: { cursor: { type: ['string', 'null'] } } } };
-    const commands = entry.commands.map((c) => ({ ...c, payload: { text: 'Query', schema: 'x/Query' } }));
-    const model = buildClientModel(withSockets({ ...manifest, schemas }, { ...entry, commands }));
+    const model = buildClientModel(withSockets({ ...manifest, schemas }, socketController('DocsSocketController', 'docs', [], ['load'], { text: 'Query', schema: 'x/Query' })));
     expect(socketHooks(model).find((c) => c.contract === 'docsContract')?.streams.map((st) => st.hookName)).to.deep.equal(['useDocsLoadStream']);
   });
 
