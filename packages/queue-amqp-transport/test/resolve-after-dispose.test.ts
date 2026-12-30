@@ -201,7 +201,7 @@ describe('amqp transport - resolve() after dispose() refuses', function () {
 
     // dispose() closes the dropped first connection, which this.Connection still holds; the late second one is closed by connect()
     expect({ calls: broker.calls(), closes: broker.models.map((model) => model.closes), connected: client.live }).to.deep.equal({ calls: 2, closes: [1, 1], connected: false });
-    expect(client.logged('error', 'AMQP reconnect')).to.deep.equal([]);
+    expect(client.logged('warn', 'AMQP connection ${connection} is down')).to.have.length(1);
     expect(unhandled).to.have.length(0);
   });
 

@@ -223,6 +223,10 @@ function deliver(ch: FakeChannel, queue: string, body: unknown, headers: Record<
   onMsg({ content: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)), properties: { headers, priority }, fields: {} });
 }
 const tick = () => new Promise<void>((res) => setTimeout(res, 5));
+async function until(condition: () => boolean) {
+  for (let i = 0; i < 400 && !condition(); i++) await tick();
+  expect(condition(), 'condition met within 2 s').to.be.true;
+}
 
 describe('amqp queue transport - unit', function () {
   beforeEach(async () => {
@@ -251,8 +255,7 @@ describe('amqp queue transport - unit', function () {
       c.fake.fire('close'); // simulate dropped connection
       expect(c.IsConnected).to.be.false;
 
-      await new Promise((r) => setTimeout(r, 40));
-      expect(c.IsConnected).to.be.true;
+      await until(() => c.IsConnected);
       expect(c.con.consumers.has('/queue/work'), 'subscription should be replayed').to.be.true;
     });
 
@@ -265,8 +268,7 @@ describe('amqp queue transport - unit', function () {
       dead.emit('close');
       expect(c.IsConnected).to.be.false;
 
-      await new Promise((r) => setTimeout(r, 40));
-      expect(c.IsConnected).to.be.true;
+      await until(() => c.IsConnected);
       expect(c.con).to.not.eq(dead);
       expect(c.con.consumers.has('/queue/work')).to.be.true;
     });
@@ -277,11 +279,9 @@ describe('amqp queue transport - unit', function () {
 
       c.fake.nextChannelFailAsserts = 1;
       c.fake.fire('close');
-      await new Promise((r) => setTimeout(r, 15));
-      expect(c.fake.closed, 'connection of the failed attempt should be closed').to.be.true;
+      await until(() => c.fake.closed);
 
-      await new Promise((r) => setTimeout(r, 40));
-      expect(c.IsConnected).to.be.true;
+      await until(() => c.IsConnected);
     });
 
     it('rejects buffered and later emits on dispose', async () => {
@@ -498,8 +498,8 @@ describe('amqp queue transport - unit', function () {
         const { opened, open } = gate();
         c.fake.nextChannelConsumeGate = opened;
         c.fake.fire('close');
-        await new Promise((resolve) => setTimeout(resolve, 40));
-        expect(c.con).to.not.eq(first);
+        await until(() => c.con !== first);
+        await tick();
 
         c.unsubscribe(OrderPlaced as any);
         open();
@@ -571,8 +571,7 @@ describe('amqp queue transport - unit', function () {
 
         c.fake.nextChannelFailAsserts = 1;
         c.fake.fire('close');
-        await new Promise((resolve) => setTimeout(resolve, 15));
-        expect(c.IsConnected).to.be.true;
+        await until(() => c.IsConnected);
 
         c.con.failAssertTimes = 0;
         await c.subscribe('/queue/work', sinon.stub().resolves());
@@ -620,7 +619,7 @@ describe('amqp queue transport - unit', function () {
         c.fake.fire('close');
         await c.subscribe('/queue/work', handler);
 
-        await new Promise((resolve) => setTimeout(resolve, 40));
+        await until(() => c.IsConnected);
         deliver(c.con, '/queue/work', jobMessage());
         await tick();
 
@@ -633,8 +632,10 @@ describe('amqp queue transport - unit', function () {
         await c.subscribe('/queue/work', sinon.stub().resolves());
         let open!: () => void;
         c.fake.nextChannelConsumeGate = new Promise<void>((resolve) => (open = resolve));
+        const first = c.con;
         c.fake.fire('close');
-        await new Promise((resolve) => setTimeout(resolve, 40));
+        await until(() => c.con !== first);
+        await tick();
 
         const subscribed = c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
         open();
@@ -659,8 +660,7 @@ describe('amqp queue transport - unit', function () {
       await expect(c.subscribe('/topic/default', sinon.stub().resolves(), undefined, true)).to.be.rejectedWith(InvalidArgument, /subscriptionId cannot be empty/);
 
       c.fake.fire('close');
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      expect(c.IsConnected).to.be.true;
+      await until(() => c.IsConnected);
     });
 
     it('accepts a durable subscription without an id on a queue channel', async () => {
@@ -677,7 +677,7 @@ describe('amqp queue transport - unit', function () {
       deliver(first, '/queue/work', jobMessage());
 
       c.fake.fire('close');
-      await new Promise((r) => setTimeout(r, 40));
+      await until(() => c.IsConnected);
       finish();
       await tick();
 
@@ -821,12 +821,12 @@ describe('amqp queue transport - unit', function () {
 
           c.fake.fire('close');
           await subscribeAll();
-          await clock.tickAsync(10);
+          await clock.tickAsync(20);
           await settle();
           expect(c.IsConnected, 'first reconnect').to.be.true;
 
           c.fake.fire('close');
-          await clock.tickAsync(10);
+          await clock.tickAsync(20);
           await settle();
           expect(c.IsConnected, 'second reconnect').to.be.true;
 
@@ -941,7 +941,7 @@ describe('amqp queue transport - unit', function () {
     });
 
     it('retries emit ( resilience pipeline ) on a transient publish failure', async () => {
-      const c = await connected({ retryDelay: 5 });
+      const c = await connected({ options: { emitRetryDelay: 5 } });
       c.pub.failPublishTimes = 1; // first publish is nacked, retry should succeed
 
       await c.emit(jobMessage({ JobId: 'retry-me' } as any));
@@ -956,7 +956,7 @@ describe('amqp queue transport - unit', function () {
       expect(c.IsConnected).to.be.false;
 
       const emitP = c.emit(jobMessage({ JobId: 'buffered' } as any));
-      await new Promise((r) => setTimeout(r, 40));
+      await until(() => c.IsConnected);
       await emitP;
 
       expect(c.pub.published.find((x) => x.options.correlationId === 'buffered')).to.exist;

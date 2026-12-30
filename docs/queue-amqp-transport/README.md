@@ -16,7 +16,7 @@ npm install @spinajs/queue-amqp-transport
 | --- | --- |
 | [AMQP connection](01-amqp-connection.md) | Connection config, how `host`, credentials and vhost become the amqplib connect target, TLS and socket options, connect, reconnect and dispose |
 | [Channel topology](02-channel-topology.md) | How a channel string maps to a fanout exchange or a durable work queue, transient and durable subscriptions, prefetch, routing, the topology hooks |
-| [Publishing](03-publishing.md) | `emit()`: publisher confirms, the retry and timeout pipeline, buffering while disconnected, message properties, the publish hooks |
+| [Publishing](03-publishing.md) | `emit()`: publisher confirms, the retry pipeline, waiting while disconnected, message properties, the publish hooks |
 | [Retry and dead-letter](04-retry-and-dead-letter.md) | Ack on success, the delivery decision, TTL retry queues for jobs and events, `RedeliverLater`, dead-letter queues, poison messages, crashes, the failure hooks |
 | [Extending the AMQP client](05-extending-the-amqp-client.md) | DI registration under `QueueClient`, subclassing `AmqpQueueClient`, every protected hook, selecting the subclass per connection |
 

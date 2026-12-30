@@ -82,7 +82,7 @@ A non-durable subscription queue is deleted when its consumer goes (`autoDelete`
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base of the default exponential backoff. Also the base delay of emit retries; see [Publishing](03-publishing.md). |
+| `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base of the default exponential backoff. |
 | `queue.connections[].defaultQueueDeadLetterChannel` | `string` | none | a work-queue channel | Dead-letter queue for messages with no routed one, and for unparseable messages. Unset means drop. |
 | `queue.routing.<Name>.deadLetterChannel` | `string` | none | a work-queue channel | Dead-letter queue for one message class. |
 | `queue.routing.<Name>.backoff` | `{ kind, delayMs, maxDelayMs? }` | exponential from `retryDelay` | `kind: 'fixed' \| 'exponential'`, integers `>= 0` | The delay before each retry. |
@@ -265,6 +265,6 @@ export async function capture(paymentId: string) {
 
 - [Delivery contract](../queue/11-delivery-contract.md): the decision this transport executes, its rules and the conformance cases.
 - [Channel topology](02-channel-topology.md): the work queues and consumers this flow runs on.
-- [Publishing](03-publishing.md): `retryDelay` also drives emit retries.
+- [Publishing](03-publishing.md): the confirm channel, and the retries of an `emit()`.
 - [Extending the AMQP client](05-extending-the-amqp-client.md): registering a subclass such as `StrictAmqpQueueClient`.
 - [`@spinajs/queue`](../queue/README.md): job tracking, `QueueJob.onFailed()` and the `retrying` and `dead` statuses.

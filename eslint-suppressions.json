@@ -6834,7 +6834,7 @@
       "count": 3
     },
     "promise/param-names": {
-      "count": 8
+      "count": 2
     }
   },
   "packages/queue-http-progress/src/controllers/JobsControllers.ts": {

@@ -7,6 +7,9 @@ export interface IAmqpClientOptions {
   topicPrefix: string;
   vhost: string;
   emitRetries: number;
+  emitRetryDelay: number;
+  emitReconnectTimeout: number;
+  maxReconnectDelay: number;
   [option: string]: unknown;
 }
 
@@ -35,8 +38,8 @@ export const AMQP_CONNECTION_OPTIONS_SCHEMA = {
     login: optionalText,
     password: optionalText,
     clientId: optionalText,
-    reconnectDelay: { type: 'integer', minimum: 0, maximum: MAX_TIMER_MS, default: 5000, description: 'Milliseconds before each reconnect attempt' },
-    receiptTimeout: { type: 'integer', minimum: 1, maximum: MAX_TIMER_MS, default: 5000, description: 'Milliseconds one publish attempt waits for the broker ack' },
+    reconnectDelay: { type: 'integer', minimum: 0, maximum: MAX_TIMER_MS, default: 5000, description: 'Milliseconds before the first reconnect attempt, doubled for each further one' },
+    receiptTimeout: { type: 'integer', minimum: 1, maximum: MAX_TIMER_MS, default: 5000, description: 'Milliseconds one publish attempt waits for the broker ack, not counting the wait for a connection' },
 
     // legal for every transport, not used by this one
     queue: optionalText,
@@ -54,6 +57,9 @@ export const AMQP_CONNECTION_OPTIONS_SCHEMA = {
         topicPrefix: { type: 'string', default: '/topic/', description: 'Channels starting with it are fanout exchanges, every other one is a work queue' },
         vhost: { type: 'string', default: '/', description: 'Not used when host is a URL' },
         emitRetries: { type: 'integer', minimum: 0, default: 3, description: 'Retries after the first publish attempt' },
+        emitRetryDelay: { type: 'integer', minimum: 0, maximum: MAX_TIMER_MS, default: 200, description: 'Milliseconds before the first publish retry, doubled for each further one up to 30000' },
+        emitReconnectTimeout: { type: 'integer', minimum: 0, maximum: MAX_TIMER_MS, default: 60_000, description: 'Milliseconds one publish attempt waits for a lost connection; 0 waits without a limit' },
+        maxReconnectDelay: { type: 'integer', minimum: 1, maximum: MAX_TIMER_MS, default: 60_000, description: 'Longest wait between two reconnect attempts. A value below reconnectDelay counts as reconnectDelay' },
 
         heartbeat: { type: 'integer', minimum: 0, maximum: UINT16_MAX, description: 'Seconds' },
         frameMax: { type: 'integer', minimum: 0 },

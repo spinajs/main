@@ -35,6 +35,14 @@ plus `--timeout 60000`: the first test pays for ts-node.
   the stored ones, so one the broker refuses turns into an endless reconnect loop.
 - **`replaySubscriptions()` begins every start in the tick that sets `Connected`.** `subscribe()` starts what has no
   start yet, so a start that begins later runs twice and leaves a second consumer.
+- **`Loop.up()` comes last in `connect()`, after the replay.** Before it the loop ignores a drop, so `connect()` checks
+  that the connection is still open after its last `await` and calls `up()` in the same turn. An `await` between the two
+  can leave a dead connection marked as up, and nothing dials again.
+- **Only the current connection may report a drop.** A late `close` of the old one would start a second dial beside a live
+  connection.
+- **`redial()` waits before the first dial.** A delivery that breaks its channel each time would reconnect in a tight loop.
+- **An `emit()` waits in the publish pipeline, there is no buffer.** Hand `Loop.Signal` to every pipeline run, or a
+  disposed client goes on retrying.
 - **`buildEmitPipeline()` runs from a field initializer.** Read `this.Options` only; subclass fields are unset.
 - **A host is checked before it is dialled, and errors go through `loggableConnectError()` / `LoggableBroker`.** A URL
   that does not parse would reach the DNS resolver and the log with its password.

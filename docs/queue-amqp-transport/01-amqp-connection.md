@@ -10,7 +10,7 @@ Each `queue.connections` entry with `service: 'AmqpQueueClient'` becomes one `Am
 4. **Connect.** `createConnection(target, socketOptions)` calls `amqp.connect()`. `socketOptions` is `{ clientProperties: { connection_name: ClientId }, ...options }`. Any failure becomes `UnexpectedServerError('Cannot connect to AMQP queue server at <broker>')`, `<broker>` as in [Logged broker address](#logged-broker-address); its cause holds only the client error's `name`, `code` and redacted message.
 5. **Listeners.** The client logs connection `error` events and calls `onConnectionLost()` on `close`.
 6. **Channels.** It opens a confirm channel for publishing (`PublishChannel`) and a plain channel for consuming (`ConsumeChannel`), gives both `error` and `close` listeners (`watchChannel()`), then sets `prefetch(options.prefetch)` on the consume channel.
-7. **Ready.** `IsConnected` turns `true`. `replaySubscriptions()` restarts every known consumer and `flushPendingEmits()` publishes messages buffered while disconnected. When opening the channels or replaying a consumer fails, `IsConnected` turns `false` again and the connection is closed before the error is rethrown.
+7. **Ready.** `replaySubscriptions()` restarts every known consumer. Then `IsConnected` turns `true` and every `emit()` that waits for the connection goes on. When opening the channels or replaying a consumer fails, or the connection drops meanwhile, the connection is closed and the error is rethrown.
 8. **Store.** `DefaultQueueService` keeps the client in its `Connections` map under the entry `name`.
 
 The first connect has no retry. When it fails, `resolve()` rejects and `QueueService` does not resolve.
@@ -28,23 +28,23 @@ sequenceDiagram
   C->>C: buildConnectionTarget()
   C->>B: createConnection(target, socketOptions)
   C->>B: createConfirmChannel(), createChannel(), prefetch(n)
-  C->>C: replaySubscriptions(), flushPendingEmits()
+  C->>C: replaySubscriptions(), release waiting emits
   DI-->>QS: client, stored under entry.name
 ```
 
 ### Reconnect
 
 1. The broker or network closes the connection; amqplib emits `close`. A channel closed by the broker takes the same path: `onChannelLost()` closes the connection and calls `onConnectionLost()`.
-2. `onConnectionLost()` sets `IsConnected` to `false` and calls `scheduleReconnect()`. It does nothing while disposing or when already disconnected.
-3. `scheduleReconnect()` arms one timer of `reconnectDelay` ms (default `5000`).
-4. The timer calls `connect()`. On failure it logs the error and arms the timer again, with the same delay, without limit.
-5. On success, consumers are recreated and buffered emits are published.
+2. `onConnectionLost()` sets `IsConnected` to `false` and starts `redial()`. It does nothing when already disconnected. While `dispose()` waits for handlers a drop starts no reconnect, and an emit of such a handler is refused.
+3. `redial()` waits about `reconnectDelay` ms (default `5000`) and calls `connect()`.
+4. While that fails, it tries again without a limit on the number of attempts. The wait doubles after each one and is varied at random between 0.5 and 1.5 times, so that many apps do not return to one broker together. It is cut at `options.maxReconnectDelay` (default `60000`) after that, so the waits at the maximum are all equal. Each wait logs a warning with the error of the last attempt and the time to the next.
+5. On success, consumers are recreated and waiting emits are published.
 
 ### Dispose
 
-1. It clears the reconnect timer, rejects emits still buffered in `PendingEmits` with `UnexpectedServerError`, and forgets all subscriptions. A delivery that still arrives is requeued.
+1. When the connection is down it stops the reconnect and rejects the emits that wait for it with `UnexpectedServerError`. It forgets all subscriptions. A delivery that still arrives is requeued.
 2. When handlers are running it cancels the consumers and waits, at most `shutdownTimeout` ms, until each handler has ended and its message is acked, or its retry copy or dead letter is published. A running handler can still emit on the same connection; another connection that has no running handler is closed by then, and an emit to it fails. With `shutdownTimeout: 0` it does not wait.
-3. It closes both channels and the connection (errors are logged as warnings) and sets `IsConnected` to `false`. The broker delivers the messages of handlers that did not end in time again; a warning says how many there are. Such a handler keeps running, and its ack is lost.
+3. It closes the publish channel, which lets the broker confirm what is on its way, and then rejects every emit that still waits for its next attempt. It closes the other channel and the connection (errors are logged as warnings), and `IsConnected` is `false`. The broker delivers the messages of handlers that did not end in time again; a warning says how many there are. Such a handler keeps running, and its ack is lost.
 
 `DefaultQueueService.dispose()` calls it for every connection, all at the same time, and the container for every client it built. A second call returns the promise of the first. The time adds to `http.shutdownTimeout`. Keep the sum below the time after which your platform kills the process (by default 10 s for `docker stop`, 30 s for Kubernetes), or lower `shutdownTimeout`. A handler that awaits `dispose()` of its own connection, eg. through `DI.dispose()`, waits for itself until the limit.
 
@@ -89,10 +89,11 @@ An entry with a missing `name`, or a value of the wrong type or out of range, is
 | `queue.connections[].login` | `string` | none (amqplib uses `guest`) | | User name, unless the `host` URL carries credentials. |
 | `queue.connections[].password` | `string` | none (amqplib uses `guest`) | | Password, unless the `host` URL carries credentials. |
 | `queue.connections[].clientId` | `string` | `<app.name>-<APP_ENV>-<name>` | | Broker connection name. Two processes with the same `app.name`, `APP_ENV` and `name` get the same one; RabbitMQ accepts that. Override `buildClientId()` in a [subclass](05-extending-the-amqp-client.md) to build it another way. |
-| `queue.connections[].reconnectDelay` | `number` (ms) | `5000` | integer `0`..`2147483647` | Fixed delay before each reconnect attempt. |
+| `queue.connections[].reconnectDelay` | `number` (ms) | `5000` | integer `0`..`2147483647` | Delay before the first reconnect attempt, doubled for each further one. `0` starts at 1 ms. |
 | `queue.connections[].shutdownTimeout` | `number` (ms) | `10000` | integer `0`..`2147483647` | How long `dispose()` waits for running handlers; `0` does not wait. See [Dispose](#dispose). |
 | `queue.connections[].options` | `object` | `{}` | | Spread into the amqplib socket options; also holds the transport keys below. |
 | `queue.connections[].options.vhost` | `string` | `/` | vhost name | Virtual host when `host` is not a URL. Ignored for a URL host. |
+| `queue.connections[].options.maxReconnectDelay` | `number` (ms) | `60000` | integer `1`..`2147483647` | Longest wait between two reconnect attempts. A value below `reconnectDelay` counts as `reconnectDelay`. |
 | `queue.connections[].options.heartbeat` | `number` (s) | none (heartbeats off) | integer `0`..`65535` | Heartbeat interval negotiated with the broker. A `?heartbeat=` in a URL `host` wins. `options.frameMax` and `options.locale` work the same way. |
 | `queue.connections[].options.ca`, `.cert`, `.key`, `.passphrase`, `.servername`, `.rejectUnauthorized` | Node TLS options | | | Passed to `tls.connect()` for an `amqps` URL. |
 | `queue.connections[].options.timeout` | `number` (ms) | none | integer `>= 0` | Socket connect timeout, applied by amqplib. |
@@ -136,7 +137,7 @@ export default {
 | Target from discrete fields | `protected connectOptionsFromFields(hostname): Options.Connect` | `protocol`, `hostname`, `port`, `username`, `password`, `vhost`, plus `heartbeat`, `frameMax`, `locale` from `options` | | Override to add a secret lookup |
 | Channel listeners | `protected watchChannel(channel)`, `protected onChannelLost(channel)` | log `error`; reconnect on an unexpected `close` | | Override, eg. to reopen only the lost channel |
 | Reconnect delay | `protected get ReconnectDelay(): number` | `reconnectDelay` | | Override the getter |
-| Reconnect policy | `protected onConnectionLost()`, `protected scheduleReconnect()` | fixed-delay retry forever | | Override, eg. to stop after N attempts or add backoff |
+| Reconnect policy | `protected buildReconnectPipeline(): ResiliencePipeline<void>`, `protected onConnectionLost()` | exponential backoff with jitter, without a limit on the attempts | | Override, eg. to stop after N attempts; emits are refused at once from then on |
 | Connect sequence | `protected connect()` | steps 3 to 7 above | | Override and call `super.connect()`, eg. to declare extra topology after each (re)connect |
 
 ### Socket connection: custom implementation
@@ -209,8 +210,7 @@ Import the module that declares the class before `QueueService` resolves; see [E
 - TLS needs an `amqps://` URL `host`. A plain host name always connects with `protocol: 'amqp'`, so TLS options under `options` have no effect there.
 - The whole `options` object is also passed as amqplib socket options, transport keys such as `prefetch` included. Node ignores the keys it does not know.
 - The first connect fails fast; only later drops are retried. Start the broker before the app, or catch the boot error.
-- The reconnect delay is fixed. Many apps restarting against one broker reconnect in step; override `scheduleReconnect()` to spread them.
-- A channel closed by the broker (eg. `PRECONDITION_FAILED` when a queue is re-declared with other arguments) is logged and triggers a full reconnect, which rebuilds both channels and replays the consumers. When the cause persists, every reconnect attempt fails the same way and is retried every `reconnectDelay`.
+- A channel closed by the broker (eg. `PRECONDITION_FAILED` when a queue is re-declared with other arguments) is logged and triggers a full reconnect, which rebuilds both channels and replays the consumers. When the cause persists, every reconnect attempt fails the same way and is retried with the same growing delay.
 - After `dispose()` the client does not reconnect and cannot be reused: its `resolve()` rejects. The next resolve of the same `name` through the container builds a new client.
 
 ## Best practices

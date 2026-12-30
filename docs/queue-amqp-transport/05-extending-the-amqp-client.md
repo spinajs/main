@@ -49,9 +49,9 @@ sequenceDiagram
 | `AmqpQueueClient` key | the `AmqpQueueClient` class; one instance per connection `name` | `AmqpQueueClient` | your class or factory | `DI.register(X).as(AmqpQueueClient)`; the last registration wins |
 | Connection | `createConnection()`, `buildConnectionTarget()`, `connectOptionsFromFields()`, `connect()` | see [AMQP connection](01-amqp-connection.md) | | Override |
 | Broker connection name | `buildClientId()` (from `QueueClient`), called once per client | `clientId ?? <app.name>-<APP_ENV>-<name>` | | Override |
-| Reconnect | `ReconnectDelay` getter, `onConnectionLost()`, `scheduleReconnect()` | fixed delay, forever | | Override |
+| Reconnect | `ReconnectDelay` getter, `buildReconnectPipeline()`, `onConnectionLost()`, `redial(signal)` | exponential backoff with jitter, without a limit on the attempts | | Override |
 | Topology | `isTopic()`, `TopicPrefix`, `assertQueue()`, `assertExchange()`, `assertSubscriptionQueue()`, `Prefetch`, `startConsumer()` | see [Channel topology](02-channel-topology.md) | | Override |
-| Publish | `buildEmitPipeline()`, `publishMessage()`, `publishToChannel()`, `publishWithConfirm()`, `warnOnUnsupportedScheduling()` | see [Publishing](03-publishing.md) | | Override |
+| Publish | `buildEmitPipeline()`, `publishMessage()`, `publishWhenConnected()`, `publishToChannel()`, `publishWithConfirm()`, `warnOnUnsupportedScheduling()` | see [Publishing](03-publishing.md) | | Override |
 | Failure handling | `handleFailedMessage(msg, message, descriptor, err, consumeChannel?)`, `executeDecision(msg, message, descriptor, decision, consumeChannel?)`, `executeCopy(msg, message, descriptor, decision, consumeChannel?)`, `retryJob(msg, message, descriptor, decision, consumeChannel?)`, `requeueMessage(channel, msg)`, `requeueLater(channel, msg, delay)`, `deadLetterRaw(msg, dlq, channel, headers, consumeChannel?)`, `assertRetryQueue(workQueue, delay, durable)`, `settleMessage()` | see [Retry and dead-letter](04-retry-and-dead-letter.md) | | Override. There is no `retryBackoff()`: set the route's `backoff`, or see [A retry schedule of your own](#a-retry-schedule-of-your-own) |
 | Event redelivery | `RedeliversFailedEvents` (public getter) | `true`: every subscription has a queue to retry into | | Override only with a failure path that cannot redeliver an event; `queue.deduplicateEvents` refuses a connection that answers `false` |
 | Public API | `emit()`, `subscribe()`, `unsubscribe()`, `dispose()`, `resolve()` | | | Override and call `super`. `dispose()` runs twice, for the queue service and for the container; work that must run once goes into `closeConnection()` |
@@ -64,13 +64,14 @@ Protected state a subclass can read:
 | --- | --- | --- |
 | `Options` (public) | `IAmqpConnectionOptions` | The checked connection entry, defaults and custom keys included. Its `options` key is typed `IAmqpClientOptions` |
 | `ClientId` (public getter) | `string` | The broker connection name: `clientId` of the entry, else `<app.name>-<APP_ENV>-<name>` |
-| `IsConnected` (public getter) | `boolean` | `true` between a successful connect and a drop or dispose |
+| `IsConnected` (public getter) | `boolean` | `true` from the moment a connect has restarted the consumers until a drop or dispose |
 | `Connection` | amqplib `ChannelModel` | The current connection |
 | `PublishChannel` | amqplib `ConfirmChannel` | Channel for publishing with confirms |
 | `ConsumeChannel` | amqplib `Channel` | Channel for consumers and acks |
 | `Subscriptions` | [`QueueSubscriptions<AmqpSubscription>`](../queue/04-transports.md#keeping-the-subscriptions) | Subscriptions by channel (by channel and `subscriptionId` for a topic with one), each with the callbacks of every message class on it; started again on reconnect |
 | `AssertedQueues`, `AssertedExchanges`, `AssertedRetryQueues` | `Set<string>` | Names declared on the current connection |
-| `PendingEmits` | array | Emits waiting for a connection |
+| `Loop` | [`ConnectionLoop`](../queue/04-transports.md#keeping-a-connection) | Whether the connection is up. `whenReady()` waits for it; `Signal` aborts on `dispose()` |
+| `Connected` | `boolean` | The channels are open; `true` a little before `IsConnected`, while the consumers are restarted |
 | `EmitPipeline` | `ResiliencePipeline<void>` | The publish pipeline |
 | `RefusedCopies` | `RefusedCopies` | Retry copies and dead letters the broker refused, by queue and message id; a redelivery replays the decision without running the handler. Also holds the timers of the deliveries waiting for a requeue; `dispose()` clears both |
 | `Running` | `TaskTracker` | Deliveries whose handler runs or whose copy is being published; `dispose()` waits for them through `waitForRunning()` |
