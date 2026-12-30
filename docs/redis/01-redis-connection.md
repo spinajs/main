@@ -8,7 +8,7 @@
 | --- | --- |
 | `run(commands)` | Calls `commands(client)` and answers its result. The error of a failed command holds no arguments |
 | `transaction(fill)` | Runs the commands `fill` queues in one `MULTI` and answers their replies in order. Rejects with the first reply that is an error, and when Redis aborted the transaction |
-| `duplicate(options, outage)` | Opens a second connection with the same options, for `SUBSCRIBE`. It is closed with the first; `outage` is the text of its log line |
+| `duplicate(options, outage)` | Opens a second connection with the same options, for `SUBSCRIBE`. It is closed with the first; `outage` is the text of its log line. Errors of commands sent on it are not cleaned, unless the command runs inside `run()` of the first: `run(() => second.subscribe('news'))` |
 | `client` | The ioredis client, for its `status` and `options`. Errors of commands sent on it directly are not cleaned |
 
 Protected methods to override:
@@ -61,3 +61,5 @@ it('fails while Redis loads its data', async () => {
 | `undefined` | The default: `INFO` answers that Redis is ready, everything else `OK` |
 
 `fake.seen` lists the commands that arrived.
+
+`Rule` is the type of `fake.rule`: `(name, args) => Reply | undefined`, with the name of the command in lower case. `Reply` is the type of an answer: a string, or `{ close: string }`.

@@ -18,6 +18,7 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 | Typed `get()` and `@Config` | `spinajs generate:config-types` | `README.md`, "Typed paths" |
 | Files the package ships | `src/config/<name>.ts` | `03-config-files.md` |
 | Secrets, values known later | `proto://` string, `ConfigVarProtocol` | `recipes/03-keep-secrets-out-of-files.md` |
+| A Redis connection opened from a section | A subclass of `RedisConnection` of `@spinajs/redis` | `docs/redis/README.md` |
 | Config names the implementation | `@AutoinjectNamedService`, `@AutoinjectService` | `08-config-selected-services.md` |
 | Values from a database or service | `ConfigurationSource` | `04-custom-configuration-sources.md` |
 | Values per region, tenant or other scope | Branches, `ConfigurationBranchResolver` | `11-configuration-branches.md` |
