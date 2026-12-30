@@ -13,6 +13,8 @@ Every cache counts through `Perf`, so the numbers reach every registered `PerfSi
 | `cache.invalidate` | counter, by tags | `cache`, `layer` | `invalidate(tags)` |
 | `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`); `@spinajs/cache-orm` adds [its own](#the-query-cache-of-the-orm) |
 | `messageBus.publishFailed` | counter | none | the transport refused a message, for example of `invalidate(tags)`. `@spinajs/message-bus` counts it |
+| `messageBus.unreadable` | counter | none | `@spinajs/cache-redis` dropped a message it cannot read |
+| `cache.orm.tagLog.gapExpired` | counter, by gaps | `connection` | the tail of `@spinajs/cache-orm` gave up a sequence that [did not commit in time](../cache-orm/03-tag-log.md#late-commits) |
 | `cache.compute` | span (ms) | `cache`, `layer` | the computation of `wrap` |
 
 `layer` is `app` unless the caller passes `layer: 'orm'` or `'http'`; any other value is counted as `app`. A cache name
@@ -33,8 +35,17 @@ store whatever its breaker says.
 
 | `op` | What failed | Effect |
 | --- | --- | --- |
-| `capture` | reading the rows of a bulk write | the write drops every entry of its table |
+| `capture` | deciding whether a bulk write can be captured | the write drops every entry of its table |
 | `poll` | reading the tag log | the next poll reads it again |
 | `publish` | working out the tags of a write | the write drops every entry of its table |
 | `publish` | finding the transport for the tags of a write | the entries it should drop stay until they end |
-| `port` | another package replaced the result cache of the ORM, found once at the start | every statement runs without a cache |
+| `port` | another package replaced the result cache of the ORM; counted for each select that wants the cache | every statement runs without a cache |
+
+Its `cache.skip` counts selects that `.cache()` covers and that run without the cache, with these values of `reason`:
+
+| `reason` | Why |
+| --- | --- |
+| `transaction` | the select runs inside a transaction |
+| `opaque` | what it reads cannot be described: a populate select, or a statement with `cache.orm.onOpaque: 'skip'` |
+| `untracked` | a populate select reads a table that no cacheable model maps |
+| `principal` | a populate select is filtered for the current user |

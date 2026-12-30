@@ -70,8 +70,9 @@ delete bumps the rows the ORM write capture reads: [Bulk writes through the writ
 `.cache({ ttl, swr?, tags?, cache?, consistency? })` on a select caches its rows. It also applies to the statement's
 populate selects, each cached under its own key and tags. `ttl` and `swr` are milliseconds or durations such as
 `'5m'`; `cache` names a cache of `cache.caches` (default: the model's `cache`, else `default`). An
-option that is not valid throws `InvalidArgument` at the call. A hit answers fresh rows, which the ORM hydrates into
-new model instances; changing them does not change the entry.
+option that is not valid throws `InvalidArgument` at the call. `consistency` overrides, for this read, the setting
+of a [tiered store](../cache/01-bus-and-tiers.md#tiered-store): `'strict'` reads past its memory tier. A hit answers
+fresh rows, which the ORM hydrates into new model instances; changing them does not change the entry.
 
 ```ts
 const open = await Invoice.where('customer_id', 5).orderBy('Id').cache({ ttl: '5m' });
@@ -216,8 +217,9 @@ A select marked `onPrimary()` and its populate selects never use the cache; `.ca
 
 A miss within `cache.orm.replicaGuardMs` (default 5000) of an invalidation of one of its tags that this process saw
 reads the primary, so a lagging replica cannot refill the entry with old rows. `0` turns the guard off. The guard
-starts with the cache service. Writes a migration or a seed makes to a cacheable table count as well, so right after
-boot the tags they touched read the primary for `replicaGuardMs`.
+starts with the cache service and remembers the last 50,000 tags it saw invalidated: with more of them within
+`replicaGuardMs`, the oldest no longer guard. Writes a migration or a seed makes to a cacheable table count as well, so
+right after boot the tags they touched read the primary for `replicaGuardMs`.
 
 ## Staleness
 
@@ -237,5 +239,6 @@ cached; `cache.error` is counted with `layer: 'orm'`. A configuration error of t
 example a `cache` option naming a cache that `cache.caches` does not configure) and the refusals above are thrown.
 
 The ORM finds this package's result cache in its container once, at boot. A class registered as `QueryResultCache`
-after the Orm booted hides it, and then every select runs uncached: each statement with `.cache()` counts, when it
-runs, `cache.error` with `op: 'port'`, and one warning names the class. Register one result cache, before the boot.
+after the Orm booted hides it, and then every select runs uncached: each statement with `.cache()` and each select on a
+model with a `ttl` counts, when it runs, `cache.error` with `op: 'port'`, and one warning names the class. Register one
+result cache, before the boot.
