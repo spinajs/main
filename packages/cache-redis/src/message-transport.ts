@@ -68,7 +68,10 @@ export class RedisMessageTransport extends MessageTransport {
         failures = 0;
         if (live) gap();
         live = true;
-        resolve(() => subscriber.disconnect());
+        // disconnect() on an ended client starts a timer that keeps the process alive for two seconds.
+        resolve(() => {
+          if (subscriber.status !== 'end') subscriber.disconnect();
+        });
       };
       subscriber.on('ready', () => void subscribe());
       subscriber.on('close', () => clearTimeout(retry));
