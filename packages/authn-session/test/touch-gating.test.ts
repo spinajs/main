@@ -150,6 +150,24 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
     expect((await store.restore(keyOf(h)))!.Expiration!.toMillis()).to.equal(renewed);
   });
 
+  it('set throws when other requests write the session first ten times, and the value is not stored', async () => {
+    const { issuer, store, h } = await twoStep();
+    for (let i = 0; i < 10; i++) {
+      store.beforeWrite.push(async () => {
+        const row = (await store.restore(keyOf(h)))!;
+        await store.save({ ...row, Data: new Map(row.Data).set('cart', i) });
+      });
+    }
+
+    const error: unknown = await issuer.set(h, 'theme', 'dark').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+
+    expect(error).to.be.instanceOf(Error);
+    expect((await store.restore(keyOf(h)))!.Data.has('theme')).to.equal(false);
+  });
+
   it('parallel restores write once when only the expiry moves, and none of them fails', async () => {
     const { issuer, store, h } = await twoStep();
     const row = (await store.restore(keyOf(h)))!;

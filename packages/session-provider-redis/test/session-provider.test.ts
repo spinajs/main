@@ -8,7 +8,8 @@ import { DateTime, Settings } from 'luxon';
 import { DI, Injectable } from '@spinajs/di';
 import { RedisSessionStore } from '../src/index.js';
 import type { Redis } from 'ioredis';
-import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance } from '@spinajs/authn-session/testing';
+import type { IConformanceExpiration } from '@spinajs/authn-session/testing';
 import { bootStore, disposeStore, leaks, rawClient, recorded } from './support.js';
 
 chai.use(chaiAsPromised);
@@ -23,9 +24,6 @@ const MINUTE = 60 * 1000;
 async function makeProvider(expiration: IConformanceExpiration) {
   return bootStore({ expiration });
 }
-
-// The suite types the provider against authn-session's sources, the store against its build.
-const conformanceFactory = makeProvider as unknown as SessionProviderFactory;
 
 const session = (over: Partial<ISession>) => new Session({ Subject: user('u-1'), State: 'active', Expiration: DateTime.now().plus({ minutes: 10 }), Data: new Map<string, unknown>(), ...over });
 
@@ -57,6 +55,15 @@ function raceTouch(store: RedisSessionStore, ...between: (() => Promise<unknown>
   return () => calls;
 }
 
+const DAMAGE: [field: string, values: [label: string, value: unknown][]][] = [
+  ['Data', [['text that is no JSON', '{not json'], ['a damaged tag', '{"dataType":"Map","value":[1]}'], ['JSON of another shape', '[]'], ['an empty object', {}], ['null', null], ['a number', 42], ['absent', undefined]]],
+  ['State', [['another word', 'closed'], ['another case', 'Active'], ['null', null], ['absent', undefined]]],
+  ['Creation', [['empty text', ''], ['text that is no date', 'x'], ['a number that reads as an ISO year', 2099], ['null', null], ['absent', undefined]]],
+];
+
+/** Replaces fields of a stored row, past the store; undefined removes one. */
+const rewrite = async (id: string, fields: Record<string, unknown>) => rawClient().set(`session:${id}`, JSON.stringify({ ...(await stored(`session:${id}`)), ...fields }));
+
 describe('redis session provider', function () {
   this.timeout(15000);
 
@@ -64,8 +71,10 @@ describe('redis session provider', function () {
     await disposeStore();
   });
 
-  runSessionProviderConformance(conformanceFactory);
-  runSingleEntryTouchConformance(conformanceFactory);
+  runSessionProviderConformance(makeProvider, {
+    interleave: (store, between) => raceTouch(store as RedisSessionStore, ...between),
+    damage: Object.fromEntries(DAMAGE.flatMap(([field, values]) => values.map(([label, value]) => [`${label} as ${field}`, (id: string) => rewrite(id, { [field]: value })]))),
+  });
 
   describe('RedisSessionStore regressions', () => {
     it("deleteBySubject removes only the target subject's sessions across multiple subjects", async () => {
@@ -946,18 +955,11 @@ describe('redis session provider', function () {
   });
 
   describe('damaged rows', () => {
-    const DAMAGE: [field: string, values: [label: string, value: unknown][]][] = [
-      ['Data', [['text that is no JSON', '{not json'], ['a damaged tag', '{"dataType":"Map","value":[1]}'], ['JSON of another shape', '[]'], ['an empty object', {}], ['null', null], ['a number', 42], ['absent', undefined]]],
-      ['State', [['another word', 'closed'], ['another case', 'Active'], ['null', null], ['absent', undefined]]],
-      ['Creation', [['empty text', ''], ['text that is no date', 'x'], ['a number that reads as an ISO year', 2099], ['null', null], ['absent', undefined]]],
-    ];
-
     /** Saves a session and rewrites one field of its row; answers the stored text. */
     async function damaged(store: RedisSessionStore, id: string, field: string, value: unknown): Promise<string> {
       await store.save(session({ SessionId: id, Subject: user('u-bad'), Expiration: DateTime.now().plus({ minutes: 5 }) }));
-      const text = JSON.stringify({ ...(await stored(`session:${id}`)), [field]: value });
-      await rawClient().set(`session:${id}`, text);
-      return text;
+      await rewrite(id, { [field]: value });
+      return (await rawClient().get(`session:${id}`))!;
     }
 
     for (const [field, values] of DAMAGE) {
