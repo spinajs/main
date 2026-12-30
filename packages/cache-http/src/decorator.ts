@@ -3,7 +3,7 @@ import { Route } from '@spinajs/http';
 import type { IControllerDescriptor, IMiddlewareDescriptor, IRoute } from '@spinajs/http';
 import { ResponseCacheMiddleware } from './middleware.js';
 import { resolveResponseCacheOptions } from './options.js';
-import type { ResolvedResponseCacheOptions, ResponseCacheOptions } from './options.js';
+import type { ResponseCacheOptions } from './options.js';
 import { ResponseValidatorMiddleware } from './validator.js';
 
 /** `Controller.method`: the target is the controller's prototype for an instance method, the class for a static one. */
@@ -17,22 +17,7 @@ function routeName(target: unknown, propertyKey: string | symbol | undefined): s
   return `${owner}.${String(propertyKey)}`;
 }
 
-/** resolveResponseCacheOptions knows no route, so its refusal is given the route's name here. */
-function resolvedFor(options: ResponseCacheOptions, target: unknown, propertyKey: string | symbol | undefined): ResolvedResponseCacheOptions {
-  try {
-    return resolveResponseCacheOptions(options);
-  } catch (err) {
-    if (!(err instanceof InvalidArgument)) throw err;
-    throw new InvalidArgument(`${routeName(target, propertyKey)}: ${err.message}`, err.fieldName, err.errorCode, err);
-  }
-}
-
 const isResponseCache = (m: IMiddlewareDescriptor): boolean => m.Type === ResponseCacheMiddleware || m.Type === ResponseValidatorMiddleware;
-
-function mounted(options: ResolvedResponseCacheOptions): IMiddlewareDescriptor[] {
-  const validator = { Type: ResponseValidatorMiddleware, Options: [options] };
-  return options.store === 'validator' ? [validator] : [validator, { Type: ResponseCacheMiddleware, Options: [options] }];
-}
 
 /**
  * Stores the JSON reply of a GET route for `ttl` and answers later requests with the same key from the store, per
@@ -44,13 +29,14 @@ export function ResponseCache(options: ResponseCacheOptions): MethodDecorator {
     if (!route) {
       throw new InvalidArgument('@ResponseCache goes on a route method, not on a controller');
     }
-    // a second @ResponseCache (or a subclass re-decorating an inherited route) replaces the entries of the first, which sit together
-    const entries = mounted(resolvedFor(options, target, propertyKey));
+    const resolved = resolveResponseCacheOptions(options, routeName(target, propertyKey));
+    const entry: IMiddlewareDescriptor = { Type: resolved.store === 'validator' ? ResponseValidatorMiddleware : ResponseCacheMiddleware, Options: [resolved] };
+    // a second @ResponseCache (or a subclass re-decorating an inherited route) replaces the entry of the first
     const i = route.Middlewares.findIndex(isResponseCache);
     if (i >= 0) {
-      route.Middlewares.splice(i, route.Middlewares.filter(isResponseCache).length, ...entries);
+      route.Middlewares.splice(i, 1, entry);
     } else {
-      route.Middlewares.push(...entries);
+      route.Middlewares.push(entry);
     }
   }) as MethodDecorator;
 }

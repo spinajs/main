@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { LogCursor, MAX_GAPS } from '../src/index.js';
+import { LogCursor, MAX_GAPS } from '../src/cursor.js';
 import type { TagLogRow } from '../src/index.js';
 
 const row = (seq: number): TagLogRow => ({ seq, tag: `t${seq}`, stamp: `s${seq}`, origin: 'o', createdAt: 0 });

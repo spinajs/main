@@ -52,6 +52,14 @@ describe("GraphanaLogTarget configuration schema", () => {
     ]);
   });
 
+  it("refuses a password whose protocol is not registered, and keeps one that holds :// further on", async () => {
+    const auth = (password: string) => ({ username: "u", password });
+    const targets = (password: string) => [{ name: "a", type: "GraphanaLogTarget", auth: auth(password) }, { name: "b", type: "GraphanaLogTarget", options: { auth: auth(password) } }];
+
+    expect(await violationsOf(targets("aws-secrets://prod/loki#password"))).to.include.members(["logger.targets.0.auth.password", "logger.targets.1.options.auth.password"]);
+    expect(await violationsOf(targets("a+b/c=://d"))).to.deep.eq([]);
+  });
+
   it("leaves the definitions of other target types alone", async () => {
     expect(await violationsOf([{ name: "c", type: "OtherTarget", options: { interval: 0, timeout: -1 } }])).to.deep.eq([]);
   });

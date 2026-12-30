@@ -3,7 +3,8 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
-import { Cacheable, CacheableModels, blindTags, registerCacheable } from '../src/index.js';
+import { Cacheable, CacheableModels, registerCacheable } from '../src/index.js';
+import { blindTags } from '../src/tags.js';
 
 @Connection('reg')
 @Model('Reg_Order')

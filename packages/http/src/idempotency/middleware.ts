@@ -14,7 +14,8 @@ import { REPLAY_BEFORE_POLICY, sendReply } from '../reply-pipeline.js';
 import type { IReplaysBeforePolicy } from '../reply-pipeline.js';
 import { _setHeaders } from '../responses.js';
 import type { IRoute, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome, MiddlewareStage, Request } from '../interfaces.js';
-import { RouteClientGone, RouteRegistrationException } from '../exceptions.js';
+import { RouteClientGone, RouteRegistrationException, proceedUnlessGone } from '../exceptions.js';
+import { routeChainName } from '../route-index.js';
 import type { CapturedJsonReply } from '../response-capture.js';
 import { IDEMPOTENCY_KEY_HEADER, IDEMPOTENT_REPLAYED_HEADER, parseIdempotencyKey } from './options.js';
 import { IdempotencyScopePart, idempotencyScopeParts } from './scope-part.js';
@@ -136,7 +137,7 @@ export class ReplayedResponse extends Response<unknown> {
     return (_req, res) => {
       res.status(this.statusCode);
       _setHeaders(res, { Headers: [...headers] });
-      res.setHeader(IDEMPOTENT_REPLAYED_HEADER, 'true');
+      this.mark(res);
       if (changed) {
         res.json(data);
       } else if (this.stored.body === null) {
@@ -145,6 +146,11 @@ export class ReplayedResponse extends Response<unknown> {
         res.send(this.stored.body);
       }
     };
+  }
+
+  /** Names the reply as a replay. A subclass that sends a stored reply for another reason overrides it. */
+  protected mark(res: Express.Response): void {
+    res.setHeader(IDEMPOTENT_REPLAYED_HEADER, 'true');
   }
 }
 
@@ -180,7 +186,7 @@ export class IdempotencyMiddleware extends RouteMiddleware implements IReplaysBe
     if (!this.options) {
       throw new InvalidArgument('IdempotencyMiddleware is mounted by @Idempotent(), not by @Middleware()');
     }
-    const namespace = `http:${String(route.Type).toUpperCase()} ${path}`;
+    const namespace = routeChainName(route, path);
     let idempotency: typeof Idempotency;
     try {
       idempotency = await import('@spinajs/idempotency');
@@ -236,11 +242,7 @@ export class IdempotencyMiddleware extends RouteMiddleware implements IReplaysBe
         }
         throw new CodedHttpException(400, 'idempotency.key-required', 'This route needs an Idempotency-Key header');
       }
-      await proceed().catch((err: unknown) => {
-        if (!(err instanceof RouteClientGone)) {
-          throw err;
-        }
-      });
+      await proceedUnlessGone(proceed);
       return;
     }
 

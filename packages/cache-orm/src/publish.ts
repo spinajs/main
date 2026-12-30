@@ -20,8 +20,8 @@ export class WriteTagPublisher {
   @Logger('cache')
   protected Log: Log;
 
-  /** With no driver, for an application without an Orm, it invalidates at once. For a write it throws only CacheTagLogWriteFailed. */
-  public async publish(driver: OrmDriver | undefined, tags: readonly string[]): Promise<void> {
+  /** Throws only CacheTagLogWriteFailed. */
+  public async publish(driver: OrmDriver, tags: readonly string[]): Promise<void> {
     if (tags.length === 0) return;
     if (driver === undefined) return (await this.Cache).invalidate(tags);
     try {

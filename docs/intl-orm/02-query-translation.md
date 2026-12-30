@@ -13,7 +13,7 @@
 5. When the model has at least one `@Translate` column, it resolves an [`IntlModelRelation`](03-translation-relation.md) from the builder's container, calls its `execute()` and appends it to the builder's relations. A model without `@Translate` columns gets no `intl_resources` query.
 6. It returns the builder.
 7. When the query runs, the driver compiles it; `IntlModelRelation.compile()` adds an `IntlModelMiddleware` to the builder.
-8. After hydration, `IntlModelMiddleware.afterHydration()` reads `intl_resources` for the hydrated primary keys, the model name and `lang`, assigns each `Value` to its `Column` and calls `setLanguage(lang)` on each model marked `@Translatable()`.
+8. After hydration, `IntlModelMiddleware.afterHydration()` reads `intl_resources` for the hydrated primary keys, the model name and `lang`, calls `setLanguage(lang)` on each model marked `@Translatable()` and assigns each `Value` to its `Column`. The assigned texts are the baseline of their columns, not edits.
 
 ```mermaid
 sequenceDiagram
@@ -30,7 +30,7 @@ sequenceDiagram
   Rel->>Q: attachMiddleware(new IntlModelMiddleware(...))
   Q->>MW: afterHydration(models)
   MW->>DB: SELECT intl_resources WHERE ResourceId IN (...) AND Resource AND Lang
-  MW->>Q: assign values, setLanguage(lang)
+  MW->>Q: setLanguage(lang), assign values
   Q-->>App: translated models
 ```
 
@@ -75,7 +75,7 @@ The general pattern, with its caveats, is in [Scopes and builder extensions](../
 - On a raw builder, or on the internal `intl_resources` query, `translate()` does nothing and returns the builder, so chaining still works but nothing is translated.
 - Only relations added before `translate()` are visited. Call `populate()` first.
 - The `intl_resources` query matches `ResourceId` with `===` against the first primary key column. A model whose key is not a number gets no values.
-- Every row of a model marked `@Translatable()` gets `setLanguage(lang)`. A model with `@Translate` columns and no mark gets its values but holds no language, and its `update()` writes them to the base table.
+- Every row of a model marked `@Translatable()` gets `setLanguage(lang)`. A model with `@Translate` columns and no mark gets its values but holds no language: `update()` writes an edit of such a column to the base table, and leaves a column alone that was not edited.
 - A row without a translation keeps its base-table value. There is no fallback language.
 - The `intl_resources` query runs once per translated builder, after the main query; it is not a join.
 - A `clone()` of a translated select is translated too: it carries the translation relation, `translated` and `AllowTranslate`. A second `translate()` on the clone, or the automatic translation, adds nothing, and a clone of a query that opted out with `AllowTranslate = false` stays untranslated. The clone keeps the source's language; to read another language, clone before `translate()`.
