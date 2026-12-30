@@ -11,7 +11,8 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 
 - `test/integration/*.pg-mysql.test.ts` skip themselves unless `SPINAJS_TEST_PG_HOST` or `SPINAJS_TEST_MYSQL_HOST` is
   set. They drop the workflow tables of that database.
-- SQLite clamps `workflow.concurrency` to 1. Two activations of one replica at once run only in the integration tests.
+- SQLite clamps `workflow.concurrency` to 1. Two activations of one replica at once run only in the integration tests
+  and with `ParallelEngine` of `worker.test.ts`, for steps that open no transaction.
 - `bootTestEnv()` (`test/support/env.ts`) gives a `FakeClock` and in-memory SQLite; call `(await engine()).tick()`
   (`test/support/engine.ts`) yourself. DI keeps registrations between boots: register only doubles a test can switch.
 - After a change to claims, replay or crash handling, from the root: `npm run sim -- --suite workflow --seed 1`.

@@ -16,10 +16,9 @@
 
 List the folders that hold your `@Workflow` classes in `system.dirs.workflows`: `WorkflowRegistry` imports their
 files when it resolves, so the classes register, and the build scans the same folders. Resolve `WorkflowWorker` on
-every replica that should run instances; the loop does not start otherwise. Each tick claims due instances up to
-`workflow.concurrency` (1 on SQLite) and lasts until each of them has parked or ended. A replica starts no other tick
-before that: while one step runs for ten minutes, the replica claims nothing new, and due timers and signals wait for it
-or for another replica. A crashed replica's instances are taken over when their lease (`workflow.leaseTtl`) expires.
+every replica that should run instances; the loop does not start otherwise. Each tick claims due instances into the free
+slots of the replica: it runs at most `workflow.concurrency` at once (1 on SQLite), and a long step holds only its own
+slot. A crashed replica's instances are taken over when their lease (`workflow.leaseTtl`) expires.
 
 | Key | Default | What |
 | --- | --- | --- |

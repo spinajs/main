@@ -6,7 +6,7 @@ import { WorkflowEngine } from './engine.js';
 import { isCrash } from '@spinajs/exceptions';
 import { resolveWorkflowConfig, type WorkflowSection } from './workflow-config.js';
 
-/** The workflow runtime's only timer: one engine tick per `workflow.tick`, never two at once. Resolve it at boot. */
+/** The workflow runtime's only timer: claims due instances every `workflow.tick`, never twice at once. Resolve it at boot. */
 @Singleton()
 @Injectable()
 export class WorkflowWorker extends AsyncService {
@@ -32,7 +32,7 @@ export class WorkflowWorker extends AsyncService {
     await super.resolve();
   }
 
-  /** Waits for the tick in flight too, at most the grace: none of its writes or releases may land after the ORM is gone. */
+  /** Waits for the claims in flight too, at most the grace: none of their writes or releases may land after the ORM is gone. */
   public async dispose(): Promise<void> {
     this.stopLoop();
     const ac = new AbortController();
@@ -42,11 +42,16 @@ export class WorkflowWorker extends AsyncService {
 
   protected beat(): void {
     if (this.ticking) return;
-    this.ticking = this.Engine.tick()
+    this.ticking = this.claim()
       .catch((err: unknown) => this.tickFailed(err))
       .finally(() => {
         this.ticking = undefined;
       });
+  }
+
+  /** Does not wait for the activations: a long step would keep the free slots empty. */
+  protected async claim(): Promise<void> {
+    for (const activation of await this.Engine.claimDue()) activation.catch((err: unknown) => this.tickFailed(err));
   }
 
   protected tickFailed(err: unknown): void {

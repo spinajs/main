@@ -86,9 +86,9 @@ function dueNow(now: number) {
 }
 
 /**
- * One replica's loop body. `tick()` claims due instances with a fenced row lease and runs their
- * activations to the end before it resolves; when the next tick happens is the driver's business
- * (`WorkflowWorker`, or the simulation harness).
+ * One replica's engine. `claimDue()` claims due instances with a fenced row lease and starts their activations; when
+ * the next claim happens is the driver's business (`WorkflowWorker`). `tick()` also waits for them, for a caller that
+ * drives the engine step by step (a test, the simulation harness).
  */
 @PerInstanceCheck()
 @Injectable()
@@ -120,7 +120,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   protected config: WorkflowConfig;
   protected store: InstanceStore;
   protected active = new Map<string, Activation>();
-  /** Set by a crash during the current tick: no further claims. */
+  /** Set by a crash: no further claims until the next `tick()`. */
   protected crashed = false;
   protected stopping = false;
   protected stopped?: Promise<void>;
@@ -174,15 +174,23 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   /** Rejects with the first crash of an activation, once every activation settled: the replica is dead (crash contract). */
   public async tick(): Promise<void> {
-    if (this.stopping) return;
+    this.crashed = false;
+    const crash = (await Promise.allSettled(await this.claimDue())).find((r) => r.status === 'rejected');
+    if (crash) throw crash.reason;
+  }
+
+  /**
+   * Fills the free slots with due instances and answers one promise per activation it started; each rejects only with
+   * a crash. Two calls must not overlap: both would count the same free slots.
+   */
+  public async claimDue(): Promise<Promise<void>[]> {
+    const launched: Promise<void>[] = [];
+    if (this.stopping || this.crashed || this.active.size >= this.config.concurrency) return launched;
     const now = await this.Clock.sync();
     await this.warnMissingVersions(now);
     const defs = this.Registry.all();
-    const free = this.config.concurrency - this.active.size;
-    if (free <= 0 || defs.length === 0) return;
-    this.crashed = false;
-    const launched: Promise<void>[] = [];
-    for (const row of await this.dueInstances(now, defs, free)) {
+    if (defs.length === 0) return launched;
+    for (const row of await this.dueInstances(now, defs, this.config.concurrency - this.active.size)) {
       if (this.stopping || this.crashed || this.active.size >= this.config.concurrency) break;
       if (this.active.has(row.Id)) continue;
       const claim = await this.store.lease.claim(this.store.target(row.Id), this.replicaId, this.config.leaseTtl, now, { Status: row.Status, WakeAt: row.WakeAt });
@@ -196,8 +204,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       }
       launched.push(this.launch(row.Id, claim.epoch, now));
     }
-    const crash = (await Promise.allSettled(launched)).find((r) => r.status === 'rejected');
-    if (crash) throw crash.reason;
+    return launched;
   }
 
   /** Aborts every activation as `shutdown` and waits for them at most `workflow.shutdownGrace`; later ticks do nothing. */
@@ -294,6 +301,8 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
         this.Log.error(err as Error, `workflow instance ${instanceId}: activation failed inside the engine`);
       })
       .finally(() => this.active.delete(instanceId));
+    // a crash may come while claimDue() still claims the next row, before its caller has this promise
+    done.catch(() => undefined);
     this.active.set(instanceId, { abort, done });
     return done;
   }
