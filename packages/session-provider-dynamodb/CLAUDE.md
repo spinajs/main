@@ -24,12 +24,13 @@ From `packages/session-provider-dynamodb`, one file or one test:
   days late.
 - **`touch` writes with a conditional `UpdateItem`, never `PutItem`.** Without its condition the write creates a missing
   item, so a renewal would bring back a session that was just logged out.
-- **`matchesView()` refuses an item whose stored `State`, `ImpersonatorId` or `ExternalKey` is not the view's.** The
-  condition compares with the item as read, so it does not catch that: the write would land and `touch` answer `true`.
-- **`matching()` and `deleteMatching()` read leniently and keep expired items.** A strict read would let one item with
-  damaged `Data` escape a ban; `listBySubject` and the revocation loop `deleteAll()` judge expiry.
-- **A new attribute that a revocation filters on goes into `unreadableRevocationAttribute`.** An item whose value the
-  filter cannot match must read as expired, because the revocation cannot find it.
+- **`matchesView()` refuses an item whose stored `ImpersonatorId` or `ExternalKey` is not the view's.** The condition
+  compares with the item as read, so it does not catch that: the write would land and `touch` answer `true`.
+- **`matching()` and `deleteMatching()` keep expired items.** A damaged item reads as an expired session of its owner, and
+  a ban must delete it; `listBySubject` and the revocation loop `deleteAll()` judge expiry.
+- **`toSession()` passes an optional attribute of the wrong type to `StoredSessionReader` as it is, never as
+  `undefined`.** The reader takes `undefined` for an absent attribute, so the session would stay live while a revocation
+  that filters on the attribute cannot find it. What a damaged item reads as is decided in `@spinajs/authn-session`.
 - **`Expiration` is written in epoch seconds, today with a fraction, and never earlier than now** (`expirationTtl`; the
   contract keeps the exact instant). DynamoDB never deletes an item
   whose value is in milliseconds or more than five years in the past.
