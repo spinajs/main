@@ -37,7 +37,6 @@ Two controllers serve the telemetry HTTP API: `MetricsController` at `/metrics` 
 | --- | --- | --- | --- | --- |
 | Controllers | discovered from `system.dirs.controllers`; `BaseController` | `MetricsController`, `TelemetryController` | your controllers | Add routes in your own controller; reuse `@TelemetryAccess()` and the responses below |
 | Prometheus response | none; `new PrometheusResponse(metrics)` | `PrometheusResponse` | any `Response` | Return it from your own action to expose the registry at another path |
-| 503 response | none; `new ServiceUnavailable(body)` | `ServiceUnavailable` | any `Response` | Return it from any action that must answer 503 with a body |
 | Response DTOs | `@Schema()` registrations in the `'__schemas__'` map, by class name | `StatsResponse`, `TimelineResponse`, `RoutesResponse`, `PerfResponse`, `HealthResponse`, `ReadyResponse` | your DTOs | Reference them in `@returns {Name}` JSDoc of your actions |
 | Bare handlers | functions, no DI | `metricsHandler(metrics)`, `statsHandler(store)` | your handler | Mount them on any router that passes `(req, res)` with `setHeader()` and `end()` (the types `MinimalRequest` and `IMinimalResponse`) |
 
@@ -69,11 +68,12 @@ export class InternalMetricsController extends BaseController {
 }
 ```
 
-### `ServiceUnavailable`: answer 503 during maintenance
+### Answer 503 during maintenance
+
+`ServiceUnavailable` of `@spinajs/http` answers 503 with the body you give it; `/telemetry/ready` uses it for a failing report.
 
 ```ts sample
-import { BaseController, BasePath, Get, Ok } from '@spinajs/http';
-import { ServiceUnavailable } from '@spinajs/telemetry';
+import { BaseController, BasePath, Get, Ok, ServiceUnavailable } from '@spinajs/http';
 
 let maintenanceUntil: number | undefined;
 

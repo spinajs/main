@@ -1,4 +1,4 @@
-import { BasePath, BaseController, Get, Query, Ok, Req } from '@spinajs/http';
+import { BasePath, BaseController, Get, Query, Ok, Req, ServiceUnavailable } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { Autoinject, Container, type IContainer } from '@spinajs/di';
 import { bootedManifestOf, Config } from '@spinajs/configuration';
@@ -7,7 +7,6 @@ import { BadRequest } from '@spinajs/exceptions';
 import { TelemetryStore } from './../store.js';
 import { InMemoryPerfSink } from './../InMemoryPerfSink.js';
 import { HealthCheckRunner, withoutErrorDetail } from './../health.js';
-import { ServiceUnavailable } from './../responses.js';
 
 // Importing the DTO barrel runs the @Schema decorators, which is what makes the
 // response schemas resolvable by name in the generated OpenAPI document.

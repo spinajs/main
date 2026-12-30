@@ -24,7 +24,7 @@ Import the package barrel once (`import '@spinajs/telemetry'`). The import regis
 | [Perf bridge](06-perf-bridge.md) | `PromMetricSink` and `InMemoryPerfSink`: every `Perf` measurement as `perf_*` series and as `/telemetry/perf` JSON |
 | [Custom perf sinks](07-custom-perf-sinks.md) | Add, replace or remove a `PerfSink` next to the shipped ones |
 | [Health and readiness](08-health-and-readiness.md) | `/telemetry/health`, `/telemetry/ready`, `HealthCheck` and `HealthCheckRunner` |
-| [Endpoints and OpenAPI](09-endpoints-and-openapi.md) | The two controllers, response shapes, `PrometheusResponse`, `ServiceUnavailable`, the DTO schemas, and handlers for a bare express app |
+| [Endpoints and OpenAPI](09-endpoints-and-openapi.md) | The two controllers, response shapes, `PrometheusResponse`, the DTO schemas, and handlers for a bare express app |
 | [Endpoint access](10-endpoint-access.md) | `telemetry.auth.*` slots, `TelemetryAccessPolicy`, `TelemetryAccessContributor`, the development skip, the deprecated token policy |
 | [Custom access policies](11-custom-access-policies.md) | Name your own `BasePolicy` in a slot, and guard your own routes with `@TelemetryAccess()` |
 | [Scrape token](12-scrape-token.md) | `telemetry.auth.token` as the service principal `service:telemetry`, and the RBAC role it gets |
