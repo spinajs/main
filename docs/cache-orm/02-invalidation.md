@@ -51,7 +51,8 @@ protected Invalidator: CachedModelInvalidator;
 
 Both publish like a write: inside a transaction, after its commit, and with `DbMessageTransport` a failed append to the
 tag log fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
-`InvalidArgument`. Every entry also has a TTL, capped by `cache.maxTtl`.
+`InvalidArgument`. A model whose connection the Orm does not have throws `OrmConnectionMissing`, and any model throws
+`OrmNotResolved` before the Orm created its connections. Every entry also has a TTL, capped by `cache.maxTtl`.
 
 ## Bulk writes through the write capture
 

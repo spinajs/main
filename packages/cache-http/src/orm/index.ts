@@ -1,1 +1,1 @@
-export * from './collector.js';
+export { ResponseReadCollector } from './collector.js';

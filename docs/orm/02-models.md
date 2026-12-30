@@ -686,6 +686,73 @@ Applications rarely call it themselves; a package's decorator does, on the model
 - `@spinajs/audit-orm`: `@Auditable()` gives a model `Model.audit()` and `row.audit()` ([Reading the trail](../audit/02-reading-the-trail.md)).
 - [`@spinajs/intl-orm`](../intl-orm/01-translatable-models.md): `@Translatable()` adds `row.translate()` and `row.setLanguage()`, typed by `TranslatableRow`.
 
+### Models that opt in to a package
+
+A package that treats marked models differently needs two parts: a decorator that writes a declaration on the model
+descriptor and registers the class under a token of the package, and a service that knows the marked models. The service
+extends `DeclaredModels<Declaration, Index>`. It adds no method to call from outside; a subclass offers its own.
+
+| Member | Role |
+|---|---|
+| `Recorded` | You name the token the decorator registers the classes under |
+| `declarationOn(descriptor)` | You read the declaration from the descriptor |
+| `createIndex(models)` | You build what the service looks up; called with the models of the Orm, once per Orm and again when another class was marked |
+| `unlisted(model, listed)` | You make the error for a marked class with a table that the Orm does not list. Its statements would run as the listed model it extends, without the mark |
+| `declared(model)` | The declaration of the class or of its nearest marked ancestor |
+| `classes()` | The models of the Orm; before the Orm resolved, every class `@Model()` registered |
+| `index()` | The index, or `undefined` before the Orm resolved |
+
+The declaration extends `ModelDeclaration`: its `model` is the class that declared it. The descriptor of a subclass holds
+a copy of its base's fields, and `declared()` tells the copy from the original by that class.
+
+```ts sample
+import { DI, Injectable, Singleton, token } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
+import { DeclaredModels, extractDecoratorDescriptor } from '@spinajs/orm';
+import type { IModelDescriptor, ModelBase, ModelDeclaration } from '@spinajs/orm';
+
+declare module '@spinajs/orm' {
+  interface IModelDescriptor {
+    Exported?: ModelDeclaration;
+  }
+}
+
+const EXPORTED_MODELS = token<ModelBase>('exported_models');
+
+export function Exported(): ClassDecorator {
+  return extractDecoratorDescriptor((descriptor: IModelDescriptor, target: Class<ModelBase>) => {
+    descriptor.Exported = { model: target };
+    DI.register(target).asToken(EXPORTED_MODELS);
+  }) as ClassDecorator;
+}
+
+@Singleton()
+@Injectable()
+export class ExportedModels extends DeclaredModels<ModelDeclaration, ReadonlySet<object>> {
+  protected readonly Recorded = EXPORTED_MODELS;
+
+  public has(model: object): boolean {
+    return this.index()?.has(model) ?? this.declared(model) !== undefined;
+  }
+
+  protected declarationOn(descriptor: IModelDescriptor): ModelDeclaration | undefined {
+    return descriptor.Exported;
+  }
+
+  protected createIndex(models: readonly object[]): ReadonlySet<object> {
+    return new Set(models.filter((model) => this.declared(model) !== undefined));
+  }
+
+  protected unlisted(): Error {
+    return new Error('an @Exported() model needs its own @Model()');
+  }
+}
+```
+
+The Orm takes no more models once it resolved, so a decorator should refuse a class from then on (`DI.get(Orm)`). The
+index holds for its Orm and the classes marked so far: a class declared after the index was built is checked as well.
+`CacheableModels` of `@spinajs/cache-orm` and `TenantModels` of `@spinajs/tenancy-orm` are built on it.
+
 ## Column SQL specs, indexes and partial models
 
 A plain class field is a column. `@Column(spec)` adds what the SQL type is, for the manifest and `migrate-diff`;

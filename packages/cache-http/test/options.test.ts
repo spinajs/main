@@ -1,8 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { resolveResponseCacheOptions } from '../src/index.js';
 import type { ResponseCacheOptions } from '../src/index.js';
+import { resolveResponseCacheOptions } from '../src/options.js';
 
 const refused = (options: unknown): Error => {
   try {
@@ -59,6 +59,16 @@ describe('@ResponseCache options', () => {
     expect(refused({ ttl: '1m', vary: 'X-Region' }).message).to.contain('vary must be a list of non-empty strings');
     expect(refused({ ttl: '1m', tags: ['any:invoice', ''] }).message).to.contain('tags must be a list of non-empty strings');
     expect(refused({ ttl: '1m', cache: '' }).message).to.contain('cache must be the name of a cache');
+  });
+
+  it('shows the wrong entry of a list', () => {
+    expect(refused({ ttl: '1m', tags: [''] }).message).to.contain('got [""]');
+    expect(refused({ ttl: '1m', vary: ['a b'] }).message).to.contain('got ["a b"]');
+  });
+
+  it('refuses a bigint as any other wrong value', () => {
+    expect(refused({ ttl: 5n })).to.be.instanceOf(InvalidArgument);
+    expect(refused({ ttl: '1m', tags: [5n] })).to.be.instanceOf(InvalidArgument);
   });
 
   it('refuses options that are not an object', () => {
