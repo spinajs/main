@@ -5,7 +5,8 @@ import { trace } from '@opentelemetry/api';
 import { SpinaAttr } from '@spinajs/tracing';
 import { resetTracing } from '@spinajs/tracing/testing';
 import { createTestApp } from '@spinajs/testing';
-import { CACHE_SPAN_ATTRIBUTES, cache } from '../src/index.js';
+import { cache } from '../src/index.js';
+import { CACHE_SPAN_ATTRIBUTES } from '../src/trace.js';
 
 describe('cache span attributes', () => {
   // createTestApp runs the TracingBootstrapper that importing @spinajs/tracing registers; its provider is global.
