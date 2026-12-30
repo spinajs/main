@@ -3,12 +3,12 @@
 import { Code } from '@astrojs/starlight/components';
 import { parseMarkdown } from '@docs-platform/model/content-rules';
 import { INDEX_SOURCE, parseIndexGroups } from '@docs-platform/model/index-groups';
-import { parseIndexPage, START_SECTION, textParts } from '@docs-platform/model/index-page';
+import { headlineOf, parseIndexPage, START_SECTION, textParts } from '@docs-platform/model/index-page';
 import { codeTitle } from '@docs-platform/model/markdown-conventions';
 import { getEntry } from 'astro:content';
 import { slug } from 'github-slugger';
+import { twoTone } from '../content/headline.ts';
 import { packageAreas } from '../content/package-index.ts';
-import { release } from '../navigation/shell.ts';
 import TextParts from './TextParts.astro';
 import Card from './ui/Card.astro';
 import CardGrid from './ui/CardGrid.astro';
@@ -21,7 +21,7 @@ const NAMES_PER_AREA = 5;
 const MCP_CONFIG = '.mcp.json';
 
 const readme = (await getEntry('raw', INDEX_SOURCE))?.body ?? '';
-const { lead, groups, pages } = parseIndexPage(readme);
+const { headline = Astro.locals.starlightRoute.entry.data.title, startHeadline, lead, groups, pages } = parseIndexPage(readme);
 const startPages = pages.filter(({ section }) => section === START_SECTION);
 const morePages = pages.filter(({ section }) => section !== START_SECTION);
 const moreSections = [...new Set(morePages.map(({ section }) => section))];
@@ -31,11 +31,13 @@ const packageCount = areas.reduce((sum, { packages }) => sum + packages.length, 
 
 const agentsPage = await getEntry('docs', 'ai-agents');
 const agentsNodes = parseMarkdown((await getEntry('raw', 'ai-agents.md'))?.body ?? '').children;
-const agentsLead = agentsNodes.find((node) => node.type === 'paragraph');
+const [agentsFirst, agentsSecond] = agentsNodes.filter((node) => node.type === 'paragraph');
+const agentsHeadline = agentsFirst && headlineOf(agentsFirst);
+const agentsLead = agentsHeadline === undefined ? agentsFirst : agentsSecond;
 const mcpConfig = agentsNodes.find((node) => node.type === 'code' && codeTitle(node.meta) === MCP_CONFIG);
 ---
 
-<Hero label={release ? `Docs for ${release.label}` : 'Documentation'} title={Astro.locals.starlightRoute.entry.data.title} art="home">
+<Hero label="Documentation" {...twoTone(headline)} art="home">
   <TextParts slot="lead" parts={lead} />
   <SearchButton text="Search the docs" />
   <ul class="dp-chips not-content" role="list" aria-label="Start pages">
@@ -51,7 +53,7 @@ const mcpConfig = agentsNodes.find((node) => node.type === 'code' && codeTitle(n
 
 {
   groups.length > 0 && (
-    <Section id={slug(START_SECTION)} title={START_SECTION} surface>
+    <Section id={slug(START_SECTION)} label={startHeadline && START_SECTION} {...twoTone(startHeadline ?? START_SECTION)} surface>
       <CardGrid large>
         {groups.map(({ title, text, links }, index) => (
           <Card id={slug(title)} label={String(index + 1).padStart(2, '0')} title={title} links={links}>
@@ -65,7 +67,7 @@ const mcpConfig = agentsNodes.find((node) => node.type === 'code' && codeTitle(n
 
 {
   areas.length > 0 && (
-    <Section label="Packages" title="Browse by area">
+    <Section label="Packages" title="Browse by area.">
       <Fragment slot="lead">
         {packageCount} packages in {areas.length} areas
       </Fragment>
@@ -111,8 +113,8 @@ const mcpConfig = agentsNodes.find((node) => node.type === 'code' && codeTitle(n
 }
 
 {
-  agentsPage && agentsLead?.type === 'paragraph' && mcpConfig?.type === 'code' && (
-    <Section label="For AI agents" title={agentsPage.data.title}>
+  agentsPage && agentsLead && mcpConfig?.type === 'code' && (
+    <Section label="For AI agents" {...twoTone(agentsHeadline ?? agentsPage.data.title)}>
       <TextParts slot="lead" parts={textParts(agentsLead)} />
       <ul class="dp-chips not-content" role="list">
         <li>

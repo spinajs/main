@@ -22,6 +22,28 @@ Plain, direct, scannable. A reader finds the answer in seconds.
 - Execution flows are numbered steps; each step names the class or method that runs it. A flow with several actors also gets a ` ```mermaid ` `sequenceDiagram`.
 - Link with relative paths (`../authz/README.md#anchor`). Link another package's docs instead of restating them.
 
+## Headline
+
+A paragraph below a heading that is bold and nothing else is a headline of the site. Plain text only: no links, no `code`.
+
+```markdown
+# Examples
+
+**The framework at a glance. Then one sample per part.**
+
+<The lead.>
+```
+
+| Where | The site shows |
+| --- | --- |
+| Below the H1 or an H2 of the home page (`## Start here` only), Tooling, Examples and What's new | The headline large, its first sentence in the strong tone and the rest in a soft one. The heading becomes the small label above it |
+| Below the H1 of `docs/ai-agents.md` | The headline of the band for AI agents on the home page, and the second sentence of the title |
+| Below the H1 of a guide | The second sentence of the title, in the soft tone: "Getting started. From an empty folder to a tested API." |
+
+- One or two sentences, at most about 60 characters. The lead follows it and does not repeat it.
+- Only for pages that people land on. Packages, features and recipes have none.
+- Menus, breadcrumbs, links and search keep the text of the heading.
+
 ## Package page
 
 `docs/<pkg>/README.md` has one shape for all packages. Start from [templates/package-readme.md](templates/package-readme.md).
@@ -63,6 +85,8 @@ The text of a row:
 
 ````markdown
 # What is new in <major>.<minor>
+
+**SpinaJS <major>.<minor>. <What the release is about, in a few words.>**
 
 <The lead: what the release is about, in two or three sentences.>
 
@@ -110,15 +134,16 @@ The site shows a table with exactly these columns as cards, one card per row. Wi
 
 | Part | Keep | On the home page |
 | --- | --- | --- |
-| First paragraph | Before the first `##` | The lead, and the description for search engines |
-| `## Start here` | The exact heading | The start links and cards |
+| [Headline](#headline) | Right below the H1 | The headline |
+| First paragraph after it | Before the first `##` | The lead, and the description for search engines |
+| `## Start here` | The exact heading | The start links and cards, with a headline of its own |
 | The table in it | First header `Page` | A link per row, below the search button |
 | Each `###` in it | One paragraph, then a list of links | A card. Paragraphs of about 85 characters keep the links of the cards in line |
 | Any other `##` with a table | First header `Page` | A card per row, after the areas |
 | An area: `##` with a table | First header `Package`, column [`Kind`](#package-kind) | A cell with the number of packages and the first names |
 
 - Under "Start here", link only to pages outside the package folders. `[Doctor](compiler/doctor.md)` there takes `compiler` out of its area and drops its kind. Only `## Guides` and `## What's new` may link into a package folder.
-- The band for AI agents comes from `docs/ai-agents.md`: its title, its first paragraph and the code block titled `.mcp.json`. Without that block there is no band.
+- The band for AI agents comes from `docs/ai-agents.md`: its [headline](#headline), its lead and the code block titled `.mcp.json`. Without that block there is no band.
 
 ## Tables
 

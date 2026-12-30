@@ -30,7 +30,7 @@ function pageOf(folder: string) {
 {/* Not in the search: each package page says the same and more. */}
 <StarlightPage frontmatter={{ title: TAB_LABELS.packages, template: 'splash', pagefind: false }}>
   <div class="top not-content">
-    <Hero label={TAB_LABELS.packages} title={`${total} packages.`}>
+    <Hero label={TAB_LABELS.packages} title={`${total} packages.`} soft="Install only what you use.">
       <FilterRow param="kind" unit="packages" options={kinds} count={total} placeholder="Filter by name or description" />
     </Hero>
   </div>

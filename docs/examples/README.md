@@ -1,5 +1,7 @@
 # Examples
 
+**The framework at a glance. Then one sample per part.**
+
 Start with how SpinaJS fits together, then open the part you need. The files on each example page are complete.
 
 ## How SpinaJS fits together

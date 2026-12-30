@@ -1,6 +1,7 @@
 ---
 import Default from '@astrojs/starlight/components/MarkdownContent.astro';
 import { readDocMeta } from '../../content/doc-meta.ts';
+import { splitHeadline } from '../../content/headline.ts';
 import { splitLead } from '../../content/lead.ts';
 import ContentsBox from '../ContentsBox.astro';
 import HomePage from '../HomePage.astro';
@@ -13,7 +14,8 @@ const { entry } = Astro.locals.starlightRoute;
 const isLanding = entry.data.template === 'splash';
 const meta = readDocMeta(entry.data);
 // Only a page from docs/ is plain HTML; as a string an Astro page would lose the scripts of its components.
-const html = meta === undefined || isLanding ? undefined : splitLead(await Astro.slots.render('default'));
+// PageTitle.astro shows the headline.
+const html = meta === undefined || isLanding ? undefined : splitLead(splitHeadline(await Astro.slots.render('default')).rest);
 const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ url }) => url === `/${meta.package}/`) : undefined;
 ---
 

@@ -1,6 +1,8 @@
 # Production checklist
 
-Ten checks before the first deploy. Each item links the page that explains why it matters.
+**Ten checks before the first deploy.**
+
+Each item links the page that explains why it matters.
 
 ## Build
 
