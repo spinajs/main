@@ -1,10 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { GLOBAL } from '@spinajs/authz';
+import { AuthzAdminFailure, GLOBAL } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { TENANT_MODEL } from '@spinajs/tenancy-orm';
+import { TenantMembership } from '@spinajs/tenancy-orm/authz';
 import '@spinajs/tenancy-http/admin';
 
 import { as, grantAt, send, uniq } from '../support/client.js';
@@ -91,6 +92,26 @@ describe('the tenant admin routes of tenancy-http', function () {
     const res = await as(acmeAdmin).del(`/tenants/acme/members/user/${owner}`);
     expect(res.status, JSON.stringify(res.body)).to.eq(403);
     expect((await as(owner).get('/tenants/acme')).status).to.eq(200);
+  });
+
+  it('answers a member change an action hook refuses with 403, and one whose hook crashes with 500', async () => {
+    const membership = await DI.resolve(TenantMembership);
+    const change = async (code: string) => {
+      const fail = () => Promise.reject(new AuthzAdminFailure(code, 'no changes today'));
+      Object.assign(membership, { add: fail, remove: fail });
+      try {
+        return [await as(acmeAdmin).post('/tenants/acme/members', { type: 'user', id: 'x' }), await as(acmeAdmin).del('/tenants/acme/members/user/x')];
+      } finally {
+        Reflect.deleteProperty(membership, 'add');
+        Reflect.deleteProperty(membership, 'remove');
+      }
+    };
+    for (const [code, status] of Object.entries({ 'hook:frozen': 403, hook_error: 500 })) {
+      for (const res of await change(code)) {
+        expect(res.status, JSON.stringify(res.body)).to.eq(status);
+        expect(res.body).to.deep.eq({ error: { code, message: 'no changes today' } });
+      }
+    }
   });
 
   it('answers a deletion or resumption of an active tenant with 409, and an unknown tenant with 404', async () => {
