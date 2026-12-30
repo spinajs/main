@@ -19,9 +19,10 @@
 `deleteBySubject(subject, { includeImpersonations, except })`:
 
 1. Calls `matching()` and drops `except` and every `SessionId` already handled.
-2. Ends when nothing is left; returns the count.
-3. Otherwise sends `DeleteItemCommand` (`ReturnValues: 'ALL_OLD'`) for each found item. It counts an item when the delete removed it and it was not expired.
-4. Goes back to step 1. The repeated scan catches a session saved for the subject while the call runs, for example a rotation racing a ban.
+2. Calls `delete(sessionId)` for each found item. It counts an item when the delete removed it and it was not expired.
+3. Goes back to step 1 until two scans in a row find nothing new, then returns the count. The repeated scan catches a session saved for the subject while the call runs, for example a rotation racing a ban; it takes two because [a scan is not a snapshot](#important-behaviour).
+
+`deleteByExternalKey` and `deleteByTenant` run the same loop through `deleteMatching(attribute, value, belongs)`, filtered on `ExternalKey` or `Tenant`.
 
 `deleteByExternalKey` and `deleteByTenant` run the same loop through `deleteMatching(attribute, value, belongs)`, filtered on `ExternalKey` or `Tenant`.
 
@@ -31,10 +32,10 @@ sequenceDiagram
   participant Store as DynamoDbSessionProvider
   participant DDB as DynamoDB
   Issuer->>Store: deleteBySubject(subject, opts)
-  loop until a scan finds no new item
+  loop until two scans in a row find no new item
     Store->>DDB: Scan (ConsistentRead, all pages)
     Store->>Store: toSession + belongsTo filter
-    Store->>DDB: DeleteItem per new session (ALL_OLD)
+    Store->>DDB: delete(sessionId) per new session: DeleteItem (ALL_OLD)
   end
   Store-->>Issuer: count of live sessions ended
 ```
@@ -53,7 +54,7 @@ Register the subclass with `@Injectable(SessionProvider)` and set `authn.session
 
 Replace the scan with a `Query` on two global secondary indexes: one on `Subject`, one on `ImpersonatorId`. Read the trade-offs first:
 
-- **GSI reads are eventually consistent.** `ConsistentRead` is not allowed on a GSI. A session saved a moment before a ban can be missed, which the default scan guarantees against.
+- **GSI reads are eventually consistent.** `ConsistentRead` is not allowed on a GSI. A session saved a moment before a ban can be missed. The default scan sees every write that completed before it began.
 
 The sample creates the indexes on a new table (`createSessionTable`) and queries them (`matching`):
 
@@ -140,15 +141,17 @@ For an existing table, add the two indexes with `UpdateTable` or your infrastruc
 
 ## Important behaviour
 
-- **Every call reads the whole table.** A `Scan` filter is applied after the read, so read capacity grows with the table size, not with the subject's session count.
+- **Every call reads the whole table.** A `Scan` filter is applied after the read, so read capacity grows with the table size, not with the subject's session count. A listing reads it once; a revocation at least twice, and at least three times when it finds a session.
+- **An overridden `delete()` also runs for revocations,** once for each item they find. It must remove the item; if it throws, the revocation stops with that error and the sessions not reached yet stay live.
 - **Expired items are deleted too.** `deleteBySubject` removes the subject's expired items but does not count them.
 - **A concurrent logout is not counted.** An item that another call deleted first returns no `Attributes`, so it does not add to the count.
 - **`except` is a storage key**, compared with `SessionId`.
+- **A scan is not a snapshot.** A write that completes while a scan runs may or may not be in its result, so a revocation ends only after two scans in a row without a new session. It is no barrier: a session saved while the call finishes can remain, and the call goes on for as long as new ones keep coming. Block the sign-in first (the banned user, the closed tenant), then revoke.
 
 ## Best practices
 
 - Revoke through `SessionIssuer.revokeAll()`; it calls `deleteBySubject` with the right `except` key.
-- Watch the table's consumed read capacity: every revocation and every session list is a full scan.
+- Watch the table's consumed read capacity: every session list is a full scan, and every revocation is at least two.
 - Keep the default scan when a ban must reach a session saved a moment before it; a GSI `Query` cannot read consistently.
 
 ## Patterns and antipatterns

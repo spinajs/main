@@ -7,7 +7,7 @@ import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
 import { InsertBehaviour, rowsAffected } from '@spinajs/orm';
 import { sameInstant } from '@spinajs/util';
-import type { ISelectQueryBuilder, WhereFunction } from '@spinajs/orm';
+import type { WhereFunction } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { DateTime } from 'luxon';
@@ -23,13 +23,6 @@ function withoutStoredText(err: unknown, message: string): unknown {
     return new SyntaxError(message);
   }
   return err instanceof TypeError ? new TypeError(message) : err;
-}
-
-/** The datetime converter reads a stored value it cannot parse as null, as it reads NULL; the flag tells the two apart. */
-function withExpirationSet(query: ISelectQueryBuilder<DbSession[]>): ISelectQueryBuilder<DbSession[]> {
-  return query.select('*').selectCondition('ExpirationSet', function () {
-    this.whereNotNull('Expiration');
-  });
 }
 
 /** Only NULL means none; SQLite also keeps a blob in these TEXT columns. */
@@ -116,7 +109,7 @@ export class DbSessionStore extends SessionProvider {
     for (;;) {
       const now = DateTime.now();
       // Ordered by the indexed column; MSSQL pages with OFFSET ... FETCH, which needs an ORDER BY.
-      const ids = (await DbSession.query().columns(['SessionId']).where(expired(now)).orderBy('Expiration').take(batch)).map((r) => r.SessionId);
+      const ids = (await DbSession.query().onPrimary().columns(['SessionId']).where(expired(now)).orderBy('Expiration').take(batch)).map((r) => r.SessionId);
       if (ids.length === 0) {
         break;
       }
@@ -132,7 +125,7 @@ export class DbSessionStore extends SessionProvider {
   }
 
   public async restore(sessionId: string): Promise<ISession | null> {
-    const row = await withExpirationSet(DbSession.query().where({ SessionId: sessionId })).first();
+    const row = await this.rows().where({ SessionId: sessionId }).first();
 
     if (!row) {
       return null;
@@ -174,7 +167,7 @@ export class DbSessionStore extends SessionProvider {
    * row stored in another State is left alone (SR-07).
    */
   public async touch(session: ISession): Promise<boolean> {
-    const row = await DbSession.where({ SessionId: session.SessionId }).first();
+    const row = await this.rows().where({ SessionId: session.SessionId }).first();
     const stored = row ? this.toSession(row) : null;
     if (!stored || stored.State !== session.State || this.isExpired(stored)) {
       return false;
@@ -252,7 +245,7 @@ export class DbSessionStore extends SessionProvider {
 
   /** As deleteBySubject: live rows by key for an exact count, then a DELETE by ExternalKey for rows saved since the read. */
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    const rows = (await withExpirationSet(DbSession.query().where('ExternalKey', externalKey))).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
+    const rows = (await this.rows().where('ExternalKey', externalKey)).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
     const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
     const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;
     await DbSession.destroy().where('ExternalKey', externalKey);
@@ -265,7 +258,7 @@ export class DbSessionStore extends SessionProvider {
     if (typeof tenant !== 'string') {
       throw new InvalidArgument(`DbSessionStore: the tenant of deleteByTenant must be text, got ${String(tenant)}`);
     }
-    const rows = (await withExpirationSet(DbSession.query().where('Tenant', tenant))).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
+    const rows = (await this.rows().where('Tenant', tenant)).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
     const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
     const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;
     await DbSession.destroy().where('Tenant', tenant);
@@ -276,17 +269,28 @@ export class DbSessionStore extends SessionProvider {
     await DbSession.truncate();
   }
 
+  /**
+   * Every select whose rows go to toSession() starts here. A replica that is behind may still hold an ended session.
+   * The converter reads an unreadable Expiration as null, as it reads NULL; the flag tells the two apart.
+   */
+  private rows() {
+    return DbSession.query()
+      .onPrimary()
+      .select('*')
+      .selectCondition('ExpirationSet', function () {
+        this.whereNotNull('Expiration');
+      });
+  }
+
   /** Rows of the subject, expired ones included. */
   protected async matching(subject: IdentityRef, includeImpersonations?: boolean): Promise<ISession[]> {
     const key = refKey(subject);
-    const rows = await withExpirationSet(
-      DbSession.query().where(function () {
-        this.where('Subject', key);
-        if (includeImpersonations === true) {
-          this.orWhere('ImpersonatorId', key);
-        }
-      }),
-    );
+    const rows = await this.rows().where(function () {
+      this.where('Subject', key);
+      if (includeImpersonations === true) {
+        this.orWhere('ImpersonatorId', key);
+      }
+    });
 
     return rows.map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s && belongsTo(s, subject, includeImpersonations));
   }

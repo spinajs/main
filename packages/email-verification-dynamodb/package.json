@@ -58,6 +58,7 @@
     "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
+    "@spinajs/dynamodb": "3.0.23",
     "@types/node": "^22.14.1"
   },
   "types": "./lib/index.d.ts",

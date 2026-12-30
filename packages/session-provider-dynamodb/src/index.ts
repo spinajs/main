@@ -284,35 +284,9 @@ export class DynamoDbSessionProvider extends SessionProvider {
     return result.Attributes !== undefined;
   }
 
-  /**
-   * List-then-delete, repeated until a Scan finds no new item, so an item
-   * saved during the call (a rotation racing a ban) also ends. Only items
-   * live when read and still there when deleted count.
-   */
-  public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
-    const seen = new Set<string>();
-    let count = 0;
-
-    for (;;) {
-      const found = (await this.matching(subject, opts?.includeImpersonations)).filter((s) => s.SessionId !== opts?.except && !seen.has(s.SessionId));
-      if (found.length === 0) {
-        return count;
-      }
-
-      for (const session of found) {
-        seen.add(session.SessionId);
-        const result = await this.DynamoDb.send(
-          new DeleteItemCommand({
-            TableName: this.Table,
-            Key: { SessionId: { S: session.SessionId } },
-            ReturnValues: 'ALL_OLD',
-          }),
-        );
-        if (result.Attributes && !this.isExpired(session)) {
-          count++;
-        }
-      }
-    }
+  /** Ends every session of the subject but `except`, expired items included; returns how many live ones it ended. */
+  public deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
+    return this.deleteAll(async () => (await this.matching(subject, opts?.includeImpersonations)).filter((s) => s.SessionId !== opts?.except));
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
@@ -333,33 +307,34 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items whose `attribute` is the text `value`. */
-  protected async deleteMatching(attribute: string, value: string, belongs: (s: ISession) => boolean): Promise<number> {
+  protected deleteMatching(attribute: string, value: string, belongs: (s: ISession) => boolean): Promise<number> {
+    return this.deleteAll(async () => {
+      const items = await this.scan({ FilterExpression: '#attr = :value', ExpressionAttributeNames: { '#attr': attribute }, ExpressionAttributeValues: { ':value': { S: value } } });
+      return items.map((item) => this.toSession(item, true)).filter((s): s is ISession => !!s && belongs(s));
+    });
+  }
+
+  /**
+   * Deletes what `find` answers until two scans in a row find nothing new: a session that gets a new id while a scan
+   * reads its pages can be missed by that scan. Only items live when read and still there when deleted count.
+   */
+  private async deleteAll(find: () => Promise<ISession[]>): Promise<number> {
     const seen = new Set<string>();
     let count = 0;
 
-    for (;;) {
-      const items = await this.scan({ FilterExpression: '#attr = :value', ExpressionAttributeNames: { '#attr': attribute }, ExpressionAttributeValues: { ':value': { S: value } } });
-      const found = items
-        .map((item) => this.toSession(item, true))
-        .filter((s): s is ISession => !!s && belongs(s) && !seen.has(s.SessionId));
-      if (found.length === 0) {
-        return count;
-      }
+    for (let empty = 0; empty < 2; ) {
+      const found = (await find()).filter((s) => !seen.has(s.SessionId));
+      empty = found.length === 0 ? empty + 1 : 0;
 
       for (const session of found) {
         seen.add(session.SessionId);
-        const result = await this.DynamoDb.send(
-          new DeleteItemCommand({
-            TableName: this.Table,
-            Key: { SessionId: { S: session.SessionId } },
-            ReturnValues: 'ALL_OLD',
-          }),
-        );
-        if (result.Attributes && !this.isExpired(session)) {
+        if ((await this.delete(session.SessionId)) && !this.isExpired(session)) {
           count++;
         }
       }
     }
+
+    return count;
   }
 
   /** Deletes every item and keeps the table: a deleted table stays DELETING for a while and cannot be recreated at once. */

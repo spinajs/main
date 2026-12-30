@@ -48,7 +48,8 @@
     "@types/node": "^22.14.1",
     "@types/nodemailer": "^6.4.7",
     "@types/pug": "^2.0.6",
-    "@spinajs/authn-testing": "3.0.23"
+    "@spinajs/authn-testing": "3.0.23",
+    "@spinajs/dynamodb": "3.0.23"
   },
   "dependencies": {
     "@spinajs/authn": "3.0.23",
