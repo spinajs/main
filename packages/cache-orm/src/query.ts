@@ -1,5 +1,6 @@
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { QueryBuilder } from '@spinajs/orm';
+import { callSite } from '@spinajs/util';
 import { cacheOption, checkedOptions, durationOption, listOption } from './options.js';
 
 export interface CacheQueryOptions {
@@ -14,7 +15,7 @@ export interface CacheQueryOptions {
 }
 
 export interface CacheQueryMark extends CacheQueryOptions {
-  /** The caller's source line, named by every refusal. */
+  /** The caller's stack frame, `at name (file:line:column)`, named by every refusal. */
   readonly site: string;
 }
 
@@ -42,15 +43,6 @@ declare module '@spinajs/orm' {
 // Frames of this package and of the ORM are skipped, so the site is the caller's line.
 const OWN_FRAME = /[\\/](?:@spinajs[\\/])?(?:cache-orm|orm)[\\/](?:lib|src)[\\/]/;
 
-/** @internal */
-export function callSite(stack: string = new Error().stack ?? ''): string {
-  const frames = stack
-    .split('\n')
-    .slice(1)
-    .map((line) => line.trim().replace(/^at /, ''));
-  return frames.find((frame) => !OWN_FRAME.test(frame) && !frame.includes('node:internal')) ?? 'an unknown call site';
-}
-
 function consistency(value: unknown): 'eventual' | 'strict' | undefined {
   if (value === undefined || value === 'eventual' || value === 'strict') return value;
   throw new InvalidArgument(".cache(): consistency must be 'eventual' or 'strict'", 'consistency');
@@ -70,7 +62,7 @@ function checked(options: unknown): CacheQueryOptions {
 
 /** @internal */
 export function cacheMethod(this: QueryBuilder, options: CacheQueryOptions): QueryBuilder {
-  this.Context.cache = { ...checked(options), site: callSite() };
+  this.Context.cache = { ...checked(options), site: callSite(OWN_FRAME) ?? 'at an unknown call site' };
   return this;
 }
 
@@ -88,6 +80,6 @@ export function refuseMergedCache(source: QueryBuilder): void {
   const asked = source.Context.cache;
   if (asked === undefined) return;
   throw new InvalidOperation(
-    `.cache() at ${asked.site}: called ${mergedWhere(source)} is merged into another statement and never runs on its own, so the call would cache nothing. Call .cache() on the statement it is merged into`,
+    `.cache() ${asked.site}: called ${mergedWhere(source)} is merged into another statement and never runs on its own, so the call would cache nothing. Call .cache() on the statement it is merged into`,
   );
 }

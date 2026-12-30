@@ -197,7 +197,7 @@ describe('.cache(): reads', function () {
   it('refuses a statement it cannot describe, naming the call site, and caches it under the tags the author names', async () => {
     const raw = () => Invoice.where(RawQuery.create('Total >= ?', [0]));
 
-    await expect(raw().cache({ ttl: '1m' })).to.be.rejectedWith(CacheOpaqueStatement, /reads\.test\.ts[\s\S]*cannot be described/);
+    await expect(raw().cache({ ttl: '1m' })).to.be.rejectedWith(CacheOpaqueStatement, /^\.cache\(\) at [^\n]*reads\.test\.ts:\d+:\d+\)?: [\s\S]*cannot be described/);
     await raw().cache({ ttl: '1m', tags: ['invoice:raw'] });
     await raw().cache({ ttl: '1m', tags: ['invoice:raw'] });
 

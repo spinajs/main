@@ -35,15 +35,15 @@ const quoted = (tables: readonly string[]): string => tables.map((table) => `'${
 
 function untrackedMessage(site: string, tables: readonly string[]): string {
   const verb = tables.length === 1 ? 'is' : 'are';
-  return `.cache() at ${site}: ${quoted(tables)} ${verb} not the table of a cacheable model, so a write there would not invalidate the entry. Declare its model with @Cacheable() or registerCacheable(Model)`;
+  return `.cache() ${site}: ${quoted(tables)} ${verb} not the table of a cacheable model, so a write there would not invalidate the entry. Declare its model with @Cacheable() or registerCacheable(Model)`;
 }
 
 function opaqueMessage(site: string, tables: readonly string[]): string {
-  return `.cache() at ${site}: the statement on ${quoted(tables)} holds a raw fragment, a sub-select, a CTE or a relation callback, so what it reads cannot be described. Name the tags it depends on with .cache({ tags }), or set cache.orm.onOpaque to 'skip'`;
+  return `.cache() ${site}: the statement on ${quoted(tables)} holds a raw fragment, a sub-select, a CTE or a relation callback, so what it reads cannot be described. Name the tags it depends on with .cache({ tags }), or set cache.orm.onOpaque to 'skip'`;
 }
 
 function principalMessage(site: string, sources: readonly string[]): string {
-  return `.cache() at ${site}: the statement is filtered for the current user by ${sources.join(', ')}. Such a statement cannot be cached, also not with tags. Remove .cache() from it`;
+  return `.cache() ${site}: the statement is filtered for the current user by ${sources.join(', ')}. Such a statement cannot be cached, also not with tags. Remove .cache() from it`;
 }
 
 /** The nearest `.cache()` up the chain of selects that populated this one. */
