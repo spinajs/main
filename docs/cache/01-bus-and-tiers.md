@@ -28,7 +28,7 @@ A `MemoryCacheStore` (`upper`, the default and the only store allowed there) in 
 
 | Consistency | A read | Stale for at most |
 | --- | --- | --- |
-| `eventual` (default) | the upper tier; on a miss there, the lower tier, whose entry is copied up with its own lifetime | none in the process that invalidated; elsewhere the bus delay, with a lost message until the entry ends |
+| `eventual` (default) | the upper tier until the `ttl` of its entry ends; after that, or on a miss there, the lower tier, whose entry is copied up with its own lifetime. A stale entry (`swr`) of the upper tier is the answer only when the lower tier has no newer one or does not answer | none in the process that invalidated; elsewhere the bus delay, with a lost message until the entry ends |
 | `strict` | the lower tier, every time, also while it is down (a miss) | nothing the lower tier does not show |
 
 The `consistency` option of a read overrides the cache's setting for one call. A copy ends when the entry it copied
@@ -37,10 +37,12 @@ to the lower one, each under the versions read before the value was computed, so
 
 When the lower tier fails, what only it holds is a miss and new entries stay in the upper tier. After
 `cache.breaker.failures` failures in a row (default 5, at least 1) it is not called for `cache.breaker.resetAfter`
-(default `'10s'`, above 0), then one call at a time until one succeeds. A wrong value fails the boot and names the key.
+(default `'10s'`, above 0), then one call per such period tries it until one succeeds. A wrong value fails the boot and
+names the key.
 
 Bumps are always sent to it, open breaker or not. A bump it refuses is kept, and the lower tier is not read or written
-by this process until every kept bump was sent: meanwhile `strict` reads are misses, `eventual` reads answer from the
+by this process until every kept bump was sent (the next call sends them first, and a second refusal then counts as one
+of the failures): meanwhile `strict` reads are misses, `eventual` reads answer from the
 upper tier (which took the bump), and new entries stay in the upper tier. A cache whose store is a shared store itself
 is treated the same way. At most 10,000 tags are kept per store; past that the store is not used for `cache.maxTtl`
 after the last bump that could not be kept, the time after which every entry built before it is gone. The kept bumps

@@ -86,7 +86,7 @@ export async function devicesOf(userUuid: string): Promise<Device[]> {
 - `DefaultSessionIssuer` picks its store by class name from `authn.session.service`. The store is a singleton, so `DI.resolve(RedisSessionStore)` returns the instance the issuer uses.
 - On first resolve, `RedisSessionStore.resolve()` builds the client with `createClient()` and sends no command. The boot does not wait for Redis.
 - `save` writes the session row, its `PEXPIREAT` and its index sets in one `MULTI`. `touch` renews a session through a compare-and-set Lua script, so a session deleted by a logout or a ban stays deleted.
-- Whether a session is alive is decided in Node from its `Expiration`. The Redis TTL only frees memory, so clock skew between the app and Redis does not matter.
+- Whether a session is alive is decided in Node from its `Expiration`. The Redis TTL frees memory by the Redis clock, so keep that clock in sync: one that is ahead ends sessions early.
 
 The key layout and every operation are on [Redis session store](../01-redis-session-store.md). The issuer side, with ids, rotation and states, is on [Issuing and restoring sessions](../../authn-session/01-issuing-and-restoring-sessions.md).
 

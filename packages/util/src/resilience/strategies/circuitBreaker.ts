@@ -1,5 +1,5 @@
 import { TimeSpan, TimeSpanLike } from '../../timespan.js';
-import { Outcome, ResilienceStrategy, ShouldHandle, _capture, _resolveShouldHandle, _toTimeSpan, _unwrap } from '../core.js';
+import { Outcome, ResilienceStrategy, ShouldHandle, ShouldHandlePredicate, _capture, _resolveShouldHandle, _toTimeSpan, _unwrap } from '../core.js';
 import { BrokenCircuitException, IsolatedCircuitException } from '../exceptions.js';
 
 export type CircuitState = 'Closed' | 'Open' | 'HalfOpen' | 'Isolated';
@@ -34,6 +34,12 @@ export interface CircuitBreakerStrategyOptions<T> {
    * What errors / results count as failures. Defaults to "any exception".
    */
   ShouldHandle?: ShouldHandle<T>;
+
+  /**
+   * Opens after this many failures in a row, at least 1. No samples are kept then, and `FailureRatio`,
+   * `MinimumThroughput` and `SamplingDuration` are not used.
+   */
+  ConsecutiveFailures?: number;
 
   /**
    * Failure ratio ( 0..1 ) within the sampling window that trips the circuit. Default 0.1.
@@ -71,117 +77,143 @@ interface Sample {
 }
 
 /**
- * Stops calling a failing operation once a failure threshold is reached, giving it time to recover.
+ * Stops calling a failing dependency once a failure threshold is reached, giving it time to recover. One instance
+ * guards one dependency, whatever its calls return.
  *
  * State machine: Closed -> Open ( on threshold ) -> HalfOpen ( after break duration )
  * -> Closed ( trial succeeds ) or Open ( trial fails ). Can be forced to Isolated via manual control.
+ *
+ * @example
+ * const breaker = new CircuitBreaker({ ConsecutiveFailures: 5, BreakDuration: 10_000 });
+ * const row = await breaker.execute(() => store.get(key)); // BrokenCircuitException while open
  */
-export function circuitBreakerStrategy<T>(options: CircuitBreakerStrategyOptions<T> = {}): ResilienceStrategy<T> {
-  const failureRatio = options.FailureRatio ?? 0.1;
-  const minimumThroughput = options.MinimumThroughput ?? 100;
-  const samplingDuration = _toTimeSpan(options.SamplingDuration, TimeSpan.fromSeconds(30));
-  const breakDuration = _toTimeSpan(options.BreakDuration, TimeSpan.fromSeconds(5));
-  const shouldHandle = _resolveShouldHandle(options.ShouldHandle);
+export class CircuitBreaker<T = unknown> {
+  private readonly consecutiveFailures: number | undefined;
+  private readonly failureRatio: number;
+  private readonly minimumThroughput: number;
+  private readonly samplingDuration: TimeSpan;
+  private readonly breakDuration: TimeSpan;
+  private readonly shouldHandle: ShouldHandlePredicate<T>;
 
-  let state: CircuitState = 'Closed';
-  let samples: Sample[] = [];
-  let openedAt = 0;
-  let halfOpenTrialInProgress = false;
+  private current: CircuitState = 'Closed';
+  private samples: Sample[] = [];
+  private failuresInRow = 0;
+  private openedAt = 0;
+  private trialUntil = 0;
 
-  const open = async (outcome?: Outcome<T>) => {
-    state = 'Open';
-    openedAt = Date.now();
-    samples = [];
-    await options.OnOpened?.({ Outcome: outcome, BreakDuration: breakDuration });
-  };
+  constructor(private readonly options: CircuitBreakerStrategyOptions<T> = {}) {
+    this.consecutiveFailures = options.ConsecutiveFailures;
+    this.failureRatio = options.FailureRatio ?? 0.1;
+    this.minimumThroughput = options.MinimumThroughput ?? 100;
+    this.samplingDuration = _toTimeSpan(options.SamplingDuration, TimeSpan.fromSeconds(30));
+    this.breakDuration = _toTimeSpan(options.BreakDuration, TimeSpan.fromSeconds(5));
+    this.shouldHandle = _resolveShouldHandle(options.ShouldHandle);
 
-  const close = async () => {
-    const wasOpen = state !== 'Closed';
-    state = 'Closed';
-    samples = [];
-    halfOpenTrialInProgress = false;
-    if (wasOpen) {
-      await options.OnClosed?.();
+    if (options.ManualControl) {
+      options.ManualControl._onIsolate = () => this.moveTo('Isolated');
+      options.ManualControl._onReset = () => void this.close();
     }
-  };
-
-  if (options.ManualControl) {
-    options.ManualControl._onIsolate = () => {
-      state = 'Isolated';
-      samples = [];
-    };
-    options.ManualControl._onReset = () => {
-      void close();
-    };
   }
 
-  const prune = (now: number) => {
-    const cutoff = now - samplingDuration.totalMilliseconds;
-    samples = samples.filter((s) => s.at >= cutoff);
-  };
+  /** `Open` lasts until the first call after the break: no timer moves the state. */
+  public get state(): CircuitState {
+    return this.current;
+  }
 
-  return (next) => async (ctx) => {
-    const now = Date.now();
-
-    if (state === 'Isolated') {
+  /**
+   * Runs `call` unless the circuit is open, and counts its outcome.
+   *
+   * @throws BrokenCircuitException while the circuit is open, and while its trial call runs, for one `BreakDuration` at
+   *   most; IsolatedCircuitException while it is isolated; otherwise what `call` rejects with
+   */
+  public async execute<R extends T>(call: () => Promise<R>): Promise<R> {
+    if (this.current === 'Isolated') {
       throw new IsolatedCircuitException('Circuit is isolated and not allowing calls');
     }
 
-    if (state === 'Open') {
-      if (now - openedAt >= breakDuration.totalMilliseconds) {
-        state = 'HalfOpen';
-        halfOpenTrialInProgress = false;
-        await options.OnHalfOpened?.();
-      } else {
+    if (this.current === 'Open') {
+      if (Date.now() - this.openedAt < this.breakDuration.totalMilliseconds) {
         throw new BrokenCircuitException('Circuit is open and not allowing calls');
       }
+      this.moveTo('HalfOpen');
+      await this.options.OnHalfOpened?.();
     }
 
-    if (state === 'HalfOpen') {
-      if (halfOpenTrialInProgress) {
+    if (this.current === 'HalfOpen') {
+      const now = Date.now();
+      if (now < this.trialUntil) {
         throw new BrokenCircuitException('Circuit is half-open and a trial call is already in progress');
       }
-      halfOpenTrialInProgress = true;
+      // For one break only: a trial that never settles must not keep the circuit from recovering.
+      this.trialUntil = now + this.breakDuration.totalMilliseconds;
     }
 
-    const trialState = state;
-    const outcome = await _capture(next, ctx);
+    const startedIn = this.current;
+    const outcome = await _capture(call, undefined);
     let isFailure: boolean;
     try {
-      isFailure = await shouldHandle(outcome);
+      isFailure = await this.shouldHandle(outcome);
     } finally {
-      if (trialState === 'HalfOpen') {
-        halfOpenTrialInProgress = false;
+      if (startedIn === 'HalfOpen') {
+        this.trialUntil = 0;
       }
     }
 
     // The state may have moved on while the call ran ( another call opened the circuit, or
     // ManualControl isolated / reset it ); a stale outcome must not drive the state machine.
-    if (state !== trialState) {
-      return _unwrap(outcome);
-    }
-
-    if (trialState === 'HalfOpen') {
-      if (isFailure) {
-        await open(outcome);
-      } else {
-        await close();
-      }
-      return _unwrap(outcome);
-    }
-
-    // Closed state - record health and evaluate threshold
-    const at = Date.now();
-    prune(at);
-    samples.push({ at, ok: !isFailure });
-
-    if (samples.length >= minimumThroughput) {
-      const failures = samples.reduce((acc, s) => acc + (s.ok ? 0 : 1), 0);
-      if (failures / samples.length >= failureRatio) {
-        await open(outcome);
+    if (this.current === startedIn) {
+      if (startedIn === 'HalfOpen' && !isFailure) {
+        await this.close();
+      } else if (startedIn === 'HalfOpen' || this.reachesThreshold(isFailure)) {
+        await this.open(outcome);
       }
     }
 
     return _unwrap(outcome);
-  };
+  }
+
+  private async open(outcome: Outcome<T>): Promise<void> {
+    this.moveTo('Open');
+    this.openedAt = Date.now();
+    await this.options.OnOpened?.({ Outcome: outcome, BreakDuration: this.breakDuration });
+  }
+
+  private async close(): Promise<void> {
+    const wasOpen = this.current !== 'Closed';
+    this.moveTo('Closed');
+    if (wasOpen) {
+      await this.options.OnClosed?.();
+    }
+  }
+
+  private moveTo(state: CircuitState): void {
+    this.current = state;
+    this.samples = [];
+    this.failuresInRow = 0;
+    this.trialUntil = 0;
+  }
+
+  /** Records an outcome of the closed circuit; true when it has to open. */
+  private reachesThreshold(isFailure: boolean): boolean {
+    if (this.consecutiveFailures !== undefined) {
+      this.failuresInRow = isFailure ? this.failuresInRow + 1 : 0;
+      return this.failuresInRow >= this.consecutiveFailures;
+    }
+
+    const at = Date.now();
+    const cutoff = at - this.samplingDuration.totalMilliseconds;
+    this.samples = this.samples.filter((s) => s.at >= cutoff);
+    this.samples.push({ at, ok: !isFailure });
+    if (this.samples.length < this.minimumThroughput) {
+      return false;
+    }
+    const failures = this.samples.reduce((acc, s) => acc + (s.ok ? 0 : 1), 0);
+    return failures / this.samples.length >= this.failureRatio;
+  }
+}
+
+/** A {@link CircuitBreaker} as a pipeline strategy; the breaker lives as long as the strategy. */
+export function circuitBreakerStrategy<T>(options: CircuitBreakerStrategyOptions<T> = {}): ResilienceStrategy<T> {
+  const breaker = new CircuitBreaker<T>(options);
+  return (next) => (ctx) => breaker.execute(() => next(ctx));
 }

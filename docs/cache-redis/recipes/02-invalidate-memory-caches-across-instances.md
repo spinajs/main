@@ -92,7 +92,7 @@ See [Tag bus over Redis pub/sub](../01-tag-bus.md) and [The tag bus](../../cache
 
 - **A lost message leaves a copy stale until its `ttl` ends.** A bump published while a replica is disconnected never reaches it, and a publish that fails in the writer (its connection is down, or Redis answers later than `commandTimeout`) may reach no replica; the writer logs it. Keep `ttl` short for values that must be fresh everywhere, or read them from `RedisCacheStore`.
 - **A process that does not import the package** fails its first cache call with `InvalidOption`: `cache.bus` names a bus nobody registered.
-- **Every app on one `keyPrefix` shares the channel.** Two applications on the same Redis and prefix bump each other's tags: costly misses, never wrong values. Give each application its own prefix.
+- **Every app on one `keyPrefix` shares the channel.** Two applications on the same Redis and prefix bump each other's tags: costly misses, and never wrong values while the caches are in memory. With `RedisCacheStore` they also read each other's entries. Give each application its own prefix.
 - **Tags are not scoped by tenant.** A bump of `any:category` from one tenant bumps the tag for every tenant and every replica.
 
 ## See also
