@@ -7,11 +7,11 @@ import { changeBusTags, readAuthzChangeTag } from './tags.js';
 
 /**
  * A ChangeBus on the message bus: every process the transport of the message bus reaches hears every change. Select it
- * with `authz.bus.service: 'TagBusChangeBus'`. Subscribers on this process hear a change once, at once and as made.
+ * with `authz.bus.service: 'MessageBusChangeBus'`. Subscribers on this process hear a change once, at once and as made.
  */
 @Singleton()
 @Injectable(ChangeBus)
-export class TagBusChangeBus extends InProcessChangeBus {
+export class MessageBusChangeBus extends InProcessChangeBus {
   @Autoinject(MessageBus)
   protected Bus: MessageBus;
 

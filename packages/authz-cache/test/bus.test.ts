@@ -12,14 +12,14 @@ import type { BusEnvelope } from '@spinajs/message-bus';
 import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { TagBusChangeBus } from '../src/index.js';
+import { MessageBusChangeBus } from '../src/index.js';
 import { LateTransport, Node, pair } from './support/node.js';
 
 const change = (extra: Partial<AuthzChange> = {}): AuthzChange => ({ domain: 'fs', tags: ['subject:user:alice', 'role:editor'], at: new Date('2030-01-02T03:04:05.000Z'), ...extra });
 const EVERYTHING = [undefined, ['*'], true];
 const kindOf = (c: AuthzChange): unknown[] => [c.domain, c.tags, c.local];
 
-describe('TagBusChangeBus', () => {
+describe('MessageBusChangeBus', () => {
   const nodes: Node[] = [];
   const track = <T extends readonly Node[]>(list: T): T => {
     nodes.push(...list);
@@ -308,7 +308,7 @@ describe('TagBusChangeBus', () => {
         () => undefined,
       );
 
-      await (await app.resolve(TagBusChangeBus)).publish(change({ tags: ['role:editor'] }));
+      await (await app.resolve(MessageBusChangeBus)).publish(change({ tags: ['role:editor'] }));
 
       expect(heard).to.include('authz:fs:change:role:editor');
     });
@@ -320,7 +320,7 @@ describe('TagBusChangeBus', () => {
       const tool = await start();
       expect(tool.container.isResolved(CacheService)).to.eq(false);
 
-      await (await tool.resolve(TagBusChangeBus)).publish(change());
+      await (await tool.resolve(MessageBusChangeBus)).publish(change());
 
       expect(await read(await start(), 'new')).to.eq('new');
     });
@@ -328,7 +328,7 @@ describe('TagBusChangeBus', () => {
     it('sends a change a service makes while the application shuts down', async () => {
       @Singleton()
       class Worker extends AsyncService {
-        public bus: TagBusChangeBus;
+        public bus: MessageBusChangeBus;
 
         public override async dispose(): Promise<void> {
           await this.bus.publish(change());
@@ -342,7 +342,7 @@ describe('TagBusChangeBus', () => {
       // The container disposes the latest first, so the cache and the change bus end before the worker.
       const worker = await app.resolve(Worker);
       await read(app, 'old');
-      worker.bus = await app.resolve(TagBusChangeBus);
+      worker.bus = await app.resolve(MessageBusChangeBus);
       worker.bus.subscribe(() => undefined);
 
       // app.dispose() of a child application ends plain singletons first, which a real shutdown does not.
@@ -355,7 +355,7 @@ describe('TagBusChangeBus', () => {
 
     it('ends with the container that resolved it', async () => {
       const app = await start();
-      const bus = await app.resolve(TagBusChangeBus);
+      const bus = await app.resolve(MessageBusChangeBus);
       bus.subscribe(() => undefined);
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(wire.receivers.size).to.be.above(0);

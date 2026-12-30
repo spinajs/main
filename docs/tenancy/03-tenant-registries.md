@@ -64,7 +64,7 @@ sequenceDiagram
 | Bus | Reaches | Registered by |
 | --- | --- | --- |
 | `InProcessTenantChangeBus` | the current process | `@spinajs/tenancy` |
-| `TagBusTenantChangeBus` | every process the transport of [`@spinajs/message-bus`](../message-bus/02-transports.md) reaches | [`@spinajs/tenancy-cache`](../tenancy-cache/README.md#tenant-changes-on-every-process) |
+| `MessageBusTenantChangeBus` | every process the transport of [`@spinajs/message-bus`](../message-bus/02-transports.md) reaches | [`@spinajs/tenancy-cache`](../tenancy-cache/README.md#tenant-changes-on-every-process) |
 
 The bus registered last is used. Without one that reaches them, other processes see a change after `tenancy.registryCacheMs`; with one, that time limit is still the bound for every delivery the bus loses.
 
@@ -114,7 +114,7 @@ tenancy: {
 | --- | --- | --- | --- | --- |
 | `TenantRegistry` | `TenantRegistry`, named registrations (`@Injectable(TenantRegistry)` registers the class under its name); resolved by name from `tenancy.registry` once per `TenancyServices` | `ConfigTenantRegistry` | `MemoryTenantRegistry` | Register your class under `TenantRegistry` and set `tenancy.registry` to its name. Subclass `ListedTenantRegistry` (implement `records()`) for a registry held in memory, or `TenantRegistry` for one that queries a store. |
 | `CachedTenantRegistry` | none: `TenancyServices` builds it around the configured registry | `CachedTenantRegistry` | none | Not replaceable. Return `false` from `cacheable` to bypass it; call `tenantChanged()` after a change. |
-| `TenantChangeBus` | `TenantChangeBus` (`AsyncService`), singleton; the last registration wins | `InProcessTenantChangeBus` | `TagBusTenantChangeBus` (`@spinajs/tenancy-cache`) | Register your class with `@Singleton() @Injectable(TenantChangeBus)`; extend `InProcessTenantChangeBus` to keep the local delivery. |
+| `TenantChangeBus` | `TenantChangeBus` (`AsyncService`), singleton; the last registration wins | `InProcessTenantChangeBus` | `MessageBusTenantChangeBus` (`@spinajs/tenancy-cache`) | Register your class with `@Singleton() @Injectable(TenantChangeBus)`; extend `InProcessTenantChangeBus` to keep the local delivery. |
 | `TenancyServices` | `TenancyServices` (`AsyncService`), resolved with `container.resolve`; one instance per container | `TenancyServices` | none | Not meant to be replaced. Holds `registry` and `access`. |
 
 The named registry and access check are resolved once per `TenancyServices`, on the first `tenantRegistry()`, `tenantAccess()`, `admitTenant()` or `forEachTenant()` call in a container. Import the module that registers your class before that call, and set `tenancy.registry` before it; a later change of the key is not picked up.

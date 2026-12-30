@@ -28,7 +28,7 @@ function changeOf(tag: string): TenantChange | undefined {
  */
 @Singleton()
 @Injectable(TenantChangeBus)
-export class TagBusTenantChangeBus extends InProcessTenantChangeBus {
+export class MessageBusTenantChangeBus extends InProcessTenantChangeBus {
   @Autoinject(MessageBus)
   protected Bus: MessageBus;
 

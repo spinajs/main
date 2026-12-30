@@ -1,17 +1,17 @@
 # Cache a per-user result that access changes drop
 
-A value built from several permission checks (a navigation menu, the list of actions a user may take) is worth caching, but it must not survive a revoked role. Cache it with `@spinajs/cache` under the decision tags that `TagBusChangeBus` sends, and key it by the principal, so a change of the user's access drops it on every process and no user ever reads another user's value.
+A value built from several permission checks (a navigation menu, the list of actions a user may take) is worth caching, but it must not survive a revoked role. Cache it with `@spinajs/cache` under the decision tags that `MessageBusChangeBus` sends, and key it by the principal, so a change of the user's access drops it on every process and no user ever reads another user's value.
 
 ## When to use
 
 - A page or API response runs the same set of checks for the same user on every request.
 - The result must change as soon as an admin changes the user's roles, not after a fixed TTL.
-- The app already uses `TagBusChangeBus` ([Drop cached decisions on every process when access changes](01-drop-cached-decisions-on-every-process.md)).
+- The app already uses `MessageBusChangeBus` ([Drop cached decisions on every process when access changes](01-drop-cached-decisions-on-every-process.md)).
 
 ## What you need
 
 - Packages: `@spinajs/authz-cache`, `@spinajs/authz`, `@spinajs/cache`
-- `authz.bus.service: 'TagBusChangeBus'`. Only this bus sends the decision tags to the caches: with any other `ChangeBus` the cached value is never dropped by a change.
+- `authz.bus.service: 'MessageBusChangeBus'`. Only this bus sends the decision tags to the caches: with any other `ChangeBus` the cached value is never dropped by a change.
 
 ## Steps
 
@@ -88,7 +88,7 @@ sequenceDiagram
   participant Req as Request (process B)
   participant Cache as cache()
   participant Admin as AuthzAdmin (process A)
-  participant Bus as TagBusChangeBus
+  participant Bus as MessageBusChangeBus
   Req->>Cache: lookup(menu key, decision tags) reads tag versions
   Req->>Req: checkMany, then fill under those versions
   Admin->>Bus: publish(change for subject:user:42)
@@ -96,7 +96,7 @@ sequenceDiagram
   Req->>Cache: next lookup finds a moved version, a miss
 ```
 
-- `TagBusChangeBus.publish` turns each change tag into the decision tags of `invalidationTags` (`subject:`, `link:`, `model:` and `scope:` pass, `scope:<type:id>` adds `scope:*`, any other tag becomes `*`) and publishes `authz:<domain>:<tag>` for each on the message bus. The caches of this process and of every other one drop the values that carry it. A change without a domain sends `authz:*:<tag>`.
+- `MessageBusChangeBus.publish` turns each change tag into the decision tags of `invalidationTags` (`subject:`, `link:`, `model:` and `scope:` pass, `scope:<type:id>` adds `scope:*`, any other tag becomes `*`) and publishes `authz:<domain>:<tag>` for each on the message bus. The caches of this process and of every other one drop the values that carry it. A change without a domain sends `authz:*:<tag>`.
 - `lookup` reads the versions of the tags before you compute, and `fill` stores the value under those versions. A change that lands while `checkMany` runs leaves the stored value invalid at once ([Invalidate cached values when data changes](../../cache/recipes/02-invalidate-on-change.md#how-it-works)).
 - The tags mirror what a decision of the domain's own cache carries, so a change that drops a cached decision of this user also drops the value. The tag rules are in [Caching and change propagation](../../authz/06-caching-and-change-propagation.md#storing).
 
@@ -114,7 +114,7 @@ sequenceDiagram
 - **Some reloads send no tag.** An expiring grant, the ABAC policy store check and the RBAC role check reload a model without a change on the bus. A value built before them keeps the old answer until its `ttl` ends; keep the `ttl` short ([What a missed change costs](../README.md#what-a-missed-change-costs)).
 - **Every domain in the lineage, plus `undefined`.** Tagging only the domain the check ran in misses changes made in `root` and changes without a domain.
 - **An application in a child container needs its own cache.** `cache()` reads the root container, but the bus reaches the caches of the container that built it. Pass that container, `cache('default', container)`, or a revoked right leaves the value in place until its `ttl`.
-- **Only `TagBusChangeBus` sends these tags.** With `InProcessChangeBus` or `QueueChangeBus` the decision tags never change and the value lives until its `ttl`.
+- **Only `MessageBusChangeBus` sends these tags.** With `InProcessChangeBus` or `QueueChangeBus` the decision tags never change and the value lives until its `ttl`.
 
 ## See also
 

@@ -80,7 +80,7 @@ Details: [Queue change bus](../04-queue-change-bus.md) and [Caching and change p
 
 - **Push changes to browsers.** With `@spinajs/http-socket`, connected clients get an `authz.changed` event for every change the bus delivers on their node ([Access change push](../../http-socket/11-access-change-push.md)).
 - **Retry faster.** Subclass `QueueChangeBus`, override the protected `retryMs`, register it with `DI.register(MyBus).as(ChangeBus)` and name it in `authz.bus.service` ([Change bus: custom implementation](../04-queue-change-bus.md#change-bus-custom-implementation)).
-- **No broker.** `@spinajs/authz-cache` ships `TagBusChangeBus`, which carries the same changes on the message bus, through the database or Redis ([authz-cache](../../authz-cache/README.md)).
+- **No broker.** `@spinajs/authz-cache` ships `MessageBusChangeBus`, which carries the same changes on the message bus, through the database or Redis ([authz-cache](../../authz-cache/README.md)).
 - **One process.** Leave the package out, or set `authz.bus.service: 'InProcessChangeBus'`: changes then reach only the node that made them.
 
 ## Pitfalls

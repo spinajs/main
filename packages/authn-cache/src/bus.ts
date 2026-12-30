@@ -10,7 +10,7 @@ import { credentialBusTags, readCredentialBusTag } from './tags.js';
 /** The credential change bus of authn that also tells the other processes, over the message bus. */
 @Singleton()
 @Injectable(CredentialChangeBus)
-export class TagBusCredentialChangeBus extends InProcessCredentialChangeBus {
+export class MessageBusCredentialChangeBus extends InProcessCredentialChangeBus {
   @Autoinject(MessageBus)
   protected Bus: MessageBus;
 

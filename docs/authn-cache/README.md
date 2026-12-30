@@ -25,7 +25,7 @@ There is no configuration key: the import selects the bus. "Every process" inclu
 Publishing, on the process that made the change:
 
 1. `DbTokenService` (a revoke, a rotation, an update, `revokeAllFor`, `revokeTenant`) or `DefaultKeyRegistry` (a key revoke) publishes a `CredentialChange` once its write is committed, also when the write is part of your transaction.
-2. `TagBusCredentialChangeBus.publish(change)` hands it to this process's listeners at once.
+2. `MessageBusCredentialChangeBus.publish(change)` hands it to this process's listeners at once.
 3. It writes the change as one tag: authn's own cache tag under `authn:`, that is `authn:token:<id>`, `authn:key:<kid>`, `authn:identity:<type>:<id>` or `authn:all`.
 4. It publishes that tag on the message bus. The caches of this process drop the values tagged with it, and the transport takes the message for the other processes.
 
@@ -50,7 +50,7 @@ The package has no key of its own.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Credential change bus | `CredentialChangeBus`, singleton, the last registration | `TagBusCredentialChangeBus` once this package is imported | `InProcessCredentialChangeBus` (`@spinajs/authn/bus`) | To carry the changes another way, write a [`MessageTransport`](../message-bus/02-transports.md#services-and-extension-points). To replace the bus, register your class with `DI.register(MyBus).as(CredentialChangeBus)` after this package is imported. |
+| Credential change bus | `CredentialChangeBus`, singleton, the last registration | `MessageBusCredentialChangeBus` once this package is imported | `InProcessCredentialChangeBus` (`@spinajs/authn/bus`) | To carry the changes another way, write a [`MessageTransport`](../message-bus/02-transports.md#services-and-extension-points). To replace the bus, register your class with `DI.register(MyBus).as(CredentialChangeBus)` after this package is imported. |
 
 `credentialBusTags` and `readCredentialBusTag` are exported for code that tags cached values or listens on the message bus itself. An `all` change has one tag, `authn:all`. Each change carries only its own tag, so a cached value needs the tag of everything it depends on, and always the one of `all`:
 

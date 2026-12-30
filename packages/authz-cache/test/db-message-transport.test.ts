@@ -12,7 +12,7 @@ import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { TagBusChangeBus } from '../src/index.js';
+import { MessageBusChangeBus } from '../src/index.js';
 import { Node } from './support/node.js';
 
 const SILENT_LOGGER = {
@@ -46,12 +46,12 @@ function otherTransport(): Promise<DbMessageTransport> {
   return container.resolve(DbMessageTransport);
 }
 
-describe('TagBusChangeBus over DbMessageTransport', function () {
+describe('MessageBusChangeBus over DbMessageTransport', function () {
   // Every test boots an app and migrates a database; mocha's default timeout is 2 s.
   this.timeout(30_000);
 
   let app: TestApp;
-  let here: TagBusChangeBus;
+  let here: MessageBusChangeBus;
   let heardHere: AuthzChange[];
   let elsewhere: DbMessageTransport;
   let there: Node;
@@ -65,7 +65,7 @@ describe('TagBusChangeBus over DbMessageTransport', function () {
     // pollMs far away: the suite polls by hand.
     app = await createTestApp({ config: { logger: SILENT_LOGGER, db: DB, cache: { ttlJitter: 0, caches: { default: {} }, orm: { tagLog: { pollMs: 3_600_000 } } } } });
     await migrateTestDatabase(app.container);
-    here = await app.resolve(TagBusChangeBus);
+    here = await app.resolve(MessageBusChangeBus);
     heardHere = [];
     here.subscribe((c) => heardHere.push(c));
     elsewhere = await otherTransport();

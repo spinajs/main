@@ -2,10 +2,10 @@ import type { AuthzChange } from '@spinajs/authz';
 import type { BusEnvelope, MessageTransport } from '@spinajs/message-bus';
 import { FakeTransport, ProcessBus } from '@spinajs/message-bus/testing';
 import type { FakeWire } from '@spinajs/message-bus/testing';
-import { TagBusChangeBus } from '../../src/index.js';
+import { MessageBusChangeBus } from '../../src/index.js';
 
-/** One process of a test: a TagBusChangeBus on a message bus of its own. */
-export class Node extends TagBusChangeBus {
+/** One process of a test: a MessageBusChangeBus on a message bus of its own. */
+export class Node extends MessageBusChangeBus {
   public readonly heard: AuthzChange[] = [];
   /** The tags the message bus gives every listener of this process, its caches among them. */
   public readonly delivered: string[] = [];

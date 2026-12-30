@@ -3,7 +3,7 @@ import { Container } from '@spinajs/di';
 import { FakeTransport, ProcessBus } from '@spinajs/message-bus/testing';
 import type { BusEnvelope } from '@spinajs/message-bus';
 import type { FakeWire } from '@spinajs/message-bus/testing';
-import { TagBusCredentialChangeBus } from '../../src/index.js';
+import { MessageBusCredentialChangeBus } from '../../src/index.js';
 
 type LogLine = Record<string, unknown> & { readonly error: unknown };
 
@@ -16,7 +16,7 @@ function recordLog(target: object, lines: string[]): void {
 }
 
 /** One process of a test: a credential bus on a message bus of its own. `applied` is what a cache of this process drops. */
-export class Node extends TagBusCredentialChangeBus {
+export class Node extends MessageBusCredentialChangeBus {
   public readonly heard: CredentialChange[] = [];
   public readonly applied: string[] = [];
   public readonly reports: string[] = [];

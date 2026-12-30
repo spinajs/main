@@ -4,11 +4,11 @@ import { ChangeBus, InProcessChangeBus } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
 
-import { TagBusCacheTags, changeBusTags } from '../src/index.js';
+import { MessageBusCacheTags, changeBusTags } from '../src/index.js';
 import { Node } from './support/node.js';
 
-/** fs is a child of root; the changes travel on TagBusChangeBus unless told otherwise. */
-class Rendering extends TagBusCacheTags {
+/** fs is a child of root; the changes travel on MessageBusChangeBus unless told otherwise. */
+class Rendering extends MessageBusCacheTags {
   constructor(private readonly reaches = true) {
     super();
   }
@@ -24,12 +24,12 @@ class Rendering extends TagBusCacheTags {
 
 const PLAN_TAGS = ['*', 'model:rbac', 'scope:*', 'subject:user:alice'];
 
-describe('TagBusCacheTags', () => {
+describe('MessageBusCacheTags', () => {
   it('renders every tag under the domain, its ancestors and *', () => {
     expect(new Rendering().render('fs', ['*', 'subject:user:alice'])).to.have.members(['authz:fs:*', 'authz:root:*', 'authz:*:*', 'authz:fs:subject:user:alice', 'authz:root:subject:user:alice', 'authz:*:subject:user:alice']);
   });
 
-  it('pairs with TagBusChangeBus: a change that concerns the domain and the plan bumps a rendered tag, another does not', () => {
+  it('pairs with MessageBusChangeBus: a change that concerns the domain and the plan bumps a rendered tag, another does not', () => {
     const rendered = new Set(new Rendering().render('fs', PLAN_TAGS));
     const bumped = (change: { readonly domain?: string; readonly tags: readonly string[] }): string[] => changeBusTags(change).filter((tag) => rendered.has(tag));
     const reaching = [
@@ -50,12 +50,12 @@ describe('TagBusCacheTags', () => {
     for (const change of missing) expect(bumped(change), JSON.stringify(change)).to.be.empty;
   });
 
-  it('renders nothing while the changes do not travel on TagBusChangeBus', () => {
+  it('renders nothing while the changes do not travel on MessageBusChangeBus', () => {
     expect(new Rendering(false).render('fs', PLAN_TAGS)).to.equal(undefined);
   });
 });
 
-describe('TagBusCacheTags in an authz host', () => {
+describe('MessageBusCacheTags in an authz host', () => {
   const DOMAIN = 'cz';
   const nodes: Node[] = [];
 
@@ -89,11 +89,11 @@ describe('TagBusCacheTags in an authz host', () => {
     return made;
   };
 
-  it('renders for a domain when it and every ancestor booted with TagBusChangeBus', async () => {
+  it('renders for a domain when it and every ancestor booted with MessageBusChangeBus', async () => {
     const shared = node();
     await boot(shared, shared);
 
-    expect(new TagBusCacheTags().render(DOMAIN, ['*'])).to.have.members(['authz:root:*', 'authz:cz:*', 'authz:*:*']);
+    expect(new MessageBusCacheTags().render(DOMAIN, ['*'])).to.have.members(['authz:root:*', 'authz:cz:*', 'authz:*:*']);
   });
 
   it('renders nothing, without throwing, for a domain whose service has not booted yet', async () => {
@@ -102,13 +102,13 @@ describe('TagBusCacheTags in an authz host', () => {
     await domains.service('root');
     domains.create(DOMAIN, 'root');
 
-    expect(new TagBusCacheTags().render(DOMAIN, ['*'])).to.equal(undefined);
+    expect(new MessageBusCacheTags().render(DOMAIN, ['*'])).to.equal(undefined);
   });
 
   it('renders nothing when the domain or an ancestor rides another bus', async () => {
     await boot(new InProcessChangeBus(), node());
 
-    expect(new TagBusCacheTags().render(DOMAIN, ['*'])).to.equal(undefined);
-    expect(new TagBusCacheTags().render('root', ['*'])).to.equal(undefined);
+    expect(new MessageBusCacheTags().render(DOMAIN, ['*'])).to.equal(undefined);
+    expect(new MessageBusCacheTags().render('root', ['*'])).to.equal(undefined);
   });
 });

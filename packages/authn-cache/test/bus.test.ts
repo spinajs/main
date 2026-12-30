@@ -14,7 +14,7 @@ import type { BusEnvelope } from '@spinajs/message-bus';
 import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
-import { TagBusCredentialChangeBus, credentialBusTags } from '../src/index.js';
+import { MessageBusCredentialChangeBus, credentialBusTags } from '../src/index.js';
 import { Node, TransactionTransport, pair } from './support/node.js';
 
 const TOKEN: CredentialChange = { kind: 'token', id: 't-1' };
@@ -49,7 +49,7 @@ class SharedStore extends CacheStore {
   }
 }
 
-describe('TagBusCredentialChangeBus', () => {
+describe('MessageBusCredentialChangeBus', () => {
   const nodes: Node[] = [];
   const track = <T extends readonly Node[]>(list: T): T => {
     nodes.push(...list);
@@ -64,7 +64,7 @@ describe('TagBusCredentialChangeBus', () => {
   it('is the CredentialChangeBus once the package is imported: registered after the in-process bus', () => {
     const types = DI.getRegisteredTypes(CredentialChangeBus);
     expect(types).to.include(InProcessCredentialChangeBus);
-    expect(types.at(-1)).to.eq(TagBusCredentialChangeBus);
+    expect(types.at(-1)).to.eq(MessageBusCredentialChangeBus);
   });
 
   it('hands a change published on one process to the listeners of the other', async () => {
@@ -260,7 +260,7 @@ describe('TagBusCredentialChangeBus', () => {
       await bus.publish(TOKEN);
       await (await app.resolve(CacheService)).invalidate(['authn:key:k-1']);
 
-      expect(bus).to.be.instanceOf(TagBusCredentialChangeBus);
+      expect(bus).to.be.instanceOf(MessageBusCredentialChangeBus);
       expect(sent).to.deep.eq(['authn:token:t-1', 'authn:key:k-1']);
       expect(heard).to.deep.eq([ALL, TOKEN, TOKEN, KEY]);
     });
