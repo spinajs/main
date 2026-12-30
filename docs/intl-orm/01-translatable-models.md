@@ -15,8 +15,8 @@ Use it for user-facing text stored in your own tables: product names, category t
 
 1. `guessLanguage(lang)` from `@spinajs/intl` picks the language: the `lang` argument, else the `language` of the current `AsyncLocalStorage` store, else `intl.defaultLocale`.
 2. `IntlResource.where({ ResourceId: this.PrimaryKeyValue, Resource: this.constructor.name, Lang })` loads the rows of this entity.
-3. Each row's `Value` is assigned to the property named by its `Column`.
-4. `Language` is set to the chosen language, so a later `update()` saves into the same language.
+3. `setLanguage()` sets `Language` to the chosen language, so a later `update()` saves into the same language. The entity remembers its default-language texts, and the texts of a language it held before make way for them.
+4. Each row's `Value` is assigned to the property named by its `Column`, and becomes the [baseline](../orm/07-unit-of-work.md) of that column: a loaded translation is not an edit.
 
 ### Saving: `Translatable.update(data?)`
 
@@ -93,8 +93,8 @@ Members of `Translatable`:
 
 | Member | Meant to be overridden | Behaviour |
 | --- | --- | --- |
-| `translate(lang?)` | yes | Loads the rows of this entity and language into the properties; sets `Language`. |
-| `setLanguage(lang)` | rarely | Sets `Language` without loading anything. Called by `IntlModelMiddleware` after a query translation. |
+| `translate(lang?)` | yes | Loads the rows of this entity and language into the properties; sets `Language`. A column without a row shows its default-language text. |
+| `setLanguage(lang)` | rarely | Sets `Language` without loading anything. When the language changes, each translated column shows its default-language text again, except one with an unsaved edit: the edit stays and `update()` saves it in the new language. Called by `IntlModelMiddleware` after a query translation. |
 | `update(data?)` | yes | Default language: `ModelBase.update(data)`. Other languages: the split write above. |
 | `Language` (protected) | read in subclasses | The language the entity holds and saves into. |
 
@@ -139,12 +139,15 @@ export async function deleteCategory(id: number): Promise<void> {
 
 - The `Resource` value is the class name (`this.constructor.name`). Renaming a model class, or a bundler that mangles class names, orphans its translations.
 - `ResourceId` is an `int` column and only the first primary key column is used. Models with string, UUID or composite keys cannot be translated.
-- In the non-default branch `update()` writes only changed columns, judged against the snapshot taken when the entity was loaded or last saved. A model loaded by a translated query has its snapshot from before the translation was applied, so its translated columns count as changed and are written back with the values they already have.
+- In the non-default branch `update()` writes only changed columns, judged against the snapshot taken when the entity was loaded or last saved. A loaded translation is part of that snapshot, so it is written again only after an edit: `update()` without an edit writes nothing and returns `RowsAffected: 0`.
+- The joined target of a populated belongs-to relation has no snapshot. It does not remember its default-language text, and its `update()` writes every column. Load it with a query of its own before you change its language.
+- After `setLanguage()` alone a translated column is compared with its default-language text, because the stored translation was not read: a value equal to that text is no change. Call `translate(lang)` first to compare with the stored translation.
+- An entity that was never loaded (`new Product({ Id: 1 })`) does not know its default-language text. Load it before you change its language.
 - The non-default branch issues one `UPDATE` plus one upsert per translated column, with no transaction. Wrap the call in `Model.transaction()` when a partial write matters.
 - `insert()` is not overridden: a new entity always writes its translated columns to the base table, whatever the current language.
 - `destroy()` is not overridden: the entity's `intl_resources` rows stay behind.
-- `translate()` assigns only the columns that have a row. A column without a row in that language keeps its current value; there is no fallback language.
-- `translate(defaultLocale)` loads no rows, so it does not restore base values on an entity translated earlier. Reload the entity instead.
+- `translate()` assigns only the columns that have a row. A column without a row in that language shows its default-language text, or its unsaved edit; there is no fallback language.
+- `translate(defaultLocale)` brings the default-language texts back on an entity that holds another language.
 - `update()` reads `intl.defaultLocale` through `DI.get(Configuration)`, so the configuration must be resolved before the first save.
 - Inside an async-storage store whose `language` is not the default, every model select passes through [`IntlQueryMiddleware`](04-automatic-translation.md). The `IntlResource` select of `translate()` has no `@Translate` columns, so no translation is attached to it.
 

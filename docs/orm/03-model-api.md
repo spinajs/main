@@ -95,7 +95,7 @@ Every builder is lazy: awaiting it executes the query. See [Query builder](05-qu
 | `refresh()` | Copies every column from `fresh()` onto this instance and re-baselines the snapshot. |
 | `driver()` | The connection's `OrmDriver`. |
 | `getFlattenRelationModels(recursive?)` | Every loaded related model as one array. |
-| `IsNew`, `IsDirty`, `Snapshot`, `changeSet()`, `takeSnapshot()`, `snapshotRelation()`, `clearSnapshot()` | Dirty tracking. See [Unit of work](07-unit-of-work.md). |
+| `IsNew`, `IsDirty`, `Snapshot`, `changeSet()`, `takeSnapshot()`, `snapshotColumn()`, `snapshotRelation()`, `clearSnapshot()` | Dirty tracking. See [Unit of work](07-unit-of-work.md). |
 
 ### Query scopes
 

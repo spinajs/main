@@ -1,12 +1,13 @@
-import { DI } from '@spinajs/di';
 import { InsertBehaviour, ModelBase, wherePk } from '@spinajs/orm';
 import _ from 'lodash';
 import { IntlResource } from './models/IntlResource.js';
-import { Configuration } from '@spinajs/configuration-common';
-import { guessLanguage } from '@spinajs/intl';
+import { defaultLanguage, guessLanguage } from '@spinajs/intl';
 import { DateTime } from 'luxon';
 export class Translatable extends ModelBase {
   protected Language: string;
+
+  /** The default-language text of each translated column, while the entity holds another language. */
+  protected BaseTexts?: Map<string, unknown>;
 
   /**
    * Reloads entity with proper translation
@@ -22,22 +23,53 @@ export class Translatable extends ModelBase {
       Lang: selectedLang,
     });
 
-    translations.forEach((rd) => {
-      (this as any)[(rd as any).Column] = (rd as any).Value;
-    });
-
-    this.Language = selectedLang;
+    this.setLanguage(selectedLang);
+    // stored texts, not edits
+    for (const t of translations) {
+      Reflect.set(this, t.Column, t.Value);
+      this.snapshotColumn(t.Column, t.Value);
+    }
   }
 
+  /**
+   * Holds `lang` without loading anything: a translated column without an edit shows its default-language text
+   * again, and the next `update()` saves the translated columns in `lang`.
+   */
   public setLanguage(lang: string) {
+    if (this.Snapshot !== null && (lang !== this.Language || this.BaseTexts === undefined)) {
+      const edited = new Set(this.changeSet().map((c) => c.Column));
+      for (const [column, text] of this.BaseTexts ?? []) {
+        if (!edited.has(column)) Reflect.set(this, column, text);
+        this.snapshotColumn(column, text);
+      }
+
+      // the baseline is the base text now
+      const baseline = this.Snapshot.Columns;
+      const columns = this.ModelDescriptor!.Columns.filter((c) => c.Translate);
+      // '' holds no language: the entity is saved in the request's language, else in the default one
+      this.BaseTexts = !lang || lang === defaultLanguage() ? undefined : new Map(columns.map((c): [string, unknown] => [c.Name, baseline.get(c.Name)]));
+    }
+
     this.Language = lang;
+  }
+
+  /**
+   * The table row took the changed columns as the entity shows them, in any language: those are the base texts now.
+   * `insert()` and `archive()` write every column, and clear the baseline first so that every column counts as changed.
+   */
+  public takeSnapshot() {
+    if (this.BaseTexts !== undefined) {
+      for (const { Column, NewValue } of this.changeSet()) {
+        if (this.BaseTexts.has(Column)) this.BaseTexts.set(Column, NewValue);
+      }
+    }
+    super.takeSnapshot();
   }
 
   public async update(data?: Partial<this>) {
     const selectedLang = guessLanguage(this.Language);
-    const defaultLanguage = DI.get(Configuration)!.get<string>('intl.defaultLocale');
 
-    if (!selectedLang || defaultLanguage === selectedLang) {
+    if (!selectedLang || defaultLanguage() === selectedLang) {
       return await super.update(data);
     }
 
@@ -50,7 +82,7 @@ export class Translatable extends ModelBase {
       this.hydrate(data);
     }
 
-    this.Language = selectedLang;
+    this.setLanguage(selectedLang);
 
     const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
     const changed = this.changeSet()
@@ -97,7 +129,8 @@ export class Translatable extends ModelBase {
       }).insert(InsertBehaviour.InsertOrUpdate);
     }
 
-    this.takeSnapshot();
+    // the edits went to intl_resources: the base texts are unchanged
+    super.takeSnapshot();
 
     return result;
   }

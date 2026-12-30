@@ -149,7 +149,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * The diff baseline for this instance, or `null` when it has never been hydrated from
    * the database. Read-only from the outside: mutate it only through `takeSnapshot()`,
-   * `snapshotRelation()` and `clearSnapshot()`.
+   * `snapshotColumn()`, `snapshotRelation()` and `clearSnapshot()`.
    */
   public get Snapshot(): IModelSnapshot | null {
     return this.__snapshot__;
@@ -228,6 +228,17 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     this.__snapshot__ = snapshot;
+  }
+
+  /**
+   * Records `value` as the baseline of column `name` and keeps the changes of the others. The property is not
+   * touched. A no-op when the model has no snapshot.
+   */
+  public snapshotColumn(name: string, value: unknown): void {
+    const column = this.snapshotColumns().find((c) => c.Name === name);
+    if (column) {
+      this.__snapshot__?.Columns.set(name, snapshotValue(value, column.Converter));
+    }
   }
 
   /**
@@ -813,6 +824,8 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     // The whole model is in the database now - that is the baseline for the next update().
     this.writeBackRelationKeys();
+    // an override of takeSnapshot() reads from changeSet() what was written: every column
+    this.clearSnapshot();
     this.takeSnapshot();
 
     return result;
@@ -932,6 +945,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     const result = await query.values(this.toSql());
 
     this.writeBackRelationKeys();
+    // every column was written, see archive()
+    this.clearSnapshot();
     this.takeSnapshot();
 
     return result;
@@ -1516,6 +1531,8 @@ export const MODEL_STATIC_MIXINS = staticMixins({
           if (v instanceof ModelBase) {
             // Private instance member - the static side of the class cannot see it.
             (v as any).writeBackRelationKeys();
+            // every column was written, see archive()
+            v.clearSnapshot();
             v.takeSnapshot();
           }
         });

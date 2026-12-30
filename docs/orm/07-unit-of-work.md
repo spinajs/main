@@ -142,6 +142,7 @@ Every `ModelBase` instance carries a diff baseline (`IModelSnapshot`): a value c
 | `IsDirty` | `true` when `IsNew`, or when any column or relation-managed foreign key differs from the baseline. No setter. |
 | `changeSet()` | `IModelChange[]` (`Column`, `OldValue`, `NewValue`) for every differing column, in descriptor order. With no baseline, every column with `OldValue: undefined`. |
 | `takeSnapshot()` | Records the current column values as the new baseline and drops recorded relation keys. |
+| `snapshotColumn(name, value)` | Records `value` as the baseline of one column and keeps the other changes: for a package that shows a value stored elsewhere in a column. Does not set the property. No-op without a baseline. |
 | `snapshotRelation(name)` | Records the current member keys of relation `name`. No-op without a baseline. |
 | `clearSnapshot()` | Drops the baseline; the next `save()` inserts the model. |
 

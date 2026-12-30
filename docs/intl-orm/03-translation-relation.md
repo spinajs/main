@@ -12,7 +12,7 @@
 6. After the parent query hydrates its models, `IntlModelMiddleware.afterHydration(models)`:
    1. collects the first primary key column of each model; with none, returns `[]`;
    2. adds `whereIn('ResourceId', keys)`, `where('Resource', descriptor.Name)` and `where('Lang', lang)` to the relation query;
-   3. adds an inner middleware that, for each model, copies `Value` into the property named by `Column` and calls `setLanguage(lang)` when the model has it;
+   3. adds an inner middleware that, for each model, calls `setLanguage(lang)` when the model has it, copies each `Value` into the property named by `Column` and makes it the baseline of that column with `snapshotColumn()`, so a loaded text is not saved as an edit;
    4. awaits the relation query.
 7. `IntlModelRelation.translate()` is empty, so the internal query is never translated itself.
 
@@ -59,16 +59,19 @@ export class FallbackIntlModelMiddleware extends IntlModelMiddleware {
     query.AllowTranslate = false;
     const rows = await query;
 
+    // before the texts are assigned: the models remember their default-language texts
+    models.forEach((m) => (m as Translatable).setLanguage(this._lang));
+
     for (const lang of [FALLBACK_LANG, this._lang]) {
       for (const row of rows.filter((r) => r.Lang === lang)) {
         const model = models.find((m) => (m as any)[pk] === row.ResourceId);
         if (model) {
           (model as any)[row.Column] = row.Value;
+          model.snapshotColumn(row.Column, row.Value);
         }
       }
     }
 
-    models.forEach((m) => (m as Translatable).setLanguage(this._lang));
     return models;
   }
 }

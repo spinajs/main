@@ -13,7 +13,7 @@
 5. When the model has at least one `@Translate` column, it resolves an [`IntlModelRelation`](03-translation-relation.md) from the builder's container, calls its `execute()` and appends it to the builder's relations. A model without `@Translate` columns gets no `intl_resources` query.
 6. It returns the builder.
 7. When the query runs, the driver compiles it; `IntlModelRelation.compile()` adds an `IntlModelMiddleware` to the builder.
-8. After hydration, `IntlModelMiddleware.afterHydration()` reads `intl_resources` for the hydrated primary keys, the model name and `lang`, assigns each `Value` to its `Column` and calls `setLanguage(lang)` on each model.
+8. After hydration, `IntlModelMiddleware.afterHydration()` reads `intl_resources` for the hydrated primary keys, the model name and `lang`, calls `setLanguage(lang)` on each model and assigns each `Value` to its `Column`. The assigned texts are the baseline of their columns, not edits, so `update()` without an edit writes nothing and returns `RowsAffected: 0`. The joined target of a populated belongs-to relation is the exception: it has no snapshot, so load it with a query of its own [before you change its language](01-translatable-models.md#important-behaviour).
 
 ```mermaid
 sequenceDiagram
@@ -30,7 +30,7 @@ sequenceDiagram
   Rel->>Q: middleware(new IntlModelMiddleware(...))
   Q->>MW: afterHydration(models)
   MW->>DB: SELECT intl_resources WHERE ResourceId IN (...) AND Resource AND Lang
-  MW->>Q: assign values, setLanguage(lang)
+  MW->>Q: setLanguage(lang), assign values
   Q-->>App: translated models
 ```
 

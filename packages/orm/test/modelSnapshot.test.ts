@@ -120,6 +120,33 @@ describe('ModelBase snapshot', () => {
     expect(m.Snapshot).to.equal(null);
   });
 
+  it('snapshotColumn makes a value the baseline of one column and keeps the other changes', () => {
+    const m = new Model1();
+    m.Id = 1;
+    m.Bar = 'before';
+    m.takeSnapshot();
+
+    m.Id = 2;
+    m.Bar = 'after';
+    m.snapshotColumn('Bar', 'after');
+
+    expect(m.changeSet().map((c) => c.Column)).to.deep.equal(['Id']);
+
+    m.snapshotColumn('Bar', undefined);
+    expect(m.Bar).to.equal('after');
+    expect(m.changeSet()).to.deep.include({ Column: 'Bar', OldValue: undefined, NewValue: 'after' });
+  });
+
+  it('snapshotColumn does nothing without a snapshot or for a name that is no column', () => {
+    const m = new Model1();
+    m.snapshotColumn('Bar', 'x');
+    expect(m.Snapshot).to.equal(null);
+
+    m.takeSnapshot();
+    m.snapshotColumn('Nope', 'x');
+    expect(m.Snapshot!.Columns.has('Nope')).to.equal(false);
+  });
+
   it('snapshotRelation is a no-op when there is no snapshot', () => {
     const m = new Model1();
     m.snapshotRelation('Nope');
