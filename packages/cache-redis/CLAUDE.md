@@ -12,7 +12,8 @@ From `packages/cache-redis`, one file or one test:
 - Boot with `mockApp()` from `test/support.ts`: `ioredis-mock` shares one keyspace per host and port, and `mockApp`
   takes a new port each time.
 - The mock accepts a `PX` that is not a positive integer and never refuses a command. It has no `status`, so `dispose()`
-  never takes the `QUIT` path on it.
+  never takes the `QUIT` path on it. For a refused command or a log line use `FakeRedis`, as `test/log.test.ts` does.
+- A second store of the same app is `openStore(app)`: it stands in for another process on the same Redis.
 - `test/redis-server.test.ts` runs only when `CACHE_REDIS_URL` is set. It calls `SCRIPT FLUSH`, which is server-wide:
   use a Redis of its own. `.github/workflows/cache-redis.yml` runs it on every change of this package.
 
@@ -23,13 +24,16 @@ From `packages/cache-redis`, one file or one test:
   tag as stored to the version prefix, so a tag has the same URI encoding in both.
 - **A version is never handed out twice, and a missing one matches nothing.** No counter, no default such as `'0'`: an
   evicted key would start again at a version an old entry still holds.
-- **Every store call takes its client from `standalone()`.** On a Cluster node, reads would work while bumps fail.
+- **Every store call goes through `Connection.standalone()`, and `PUBLISH` through `Connection.run()`.** On a Cluster
+  node, reads would work while bumps fail. An error of a command sent on `client` directly holds its arguments (keys,
+  the password of `AUTH`), and `@spinajs/cache` logs it.
 - **Redis errors leave the store.** `@spinajs/cache` counts them and keeps a refused bump; a caught one is a lost
   invalidation.
 - **No `preferTagBus` call.** `RedisTagBus` is the bus only where `cache.bus` names it.
 
 ## Where a change reaches further
 
+- Connecting, closing, the outage line and the cleaning of errors are in `@spinajs/redis`: change them there.
 - **Old and new processes share entries and bump messages during a deployment.** Each deletes entries it cannot read,
   so a new entry format takes a new key letter instead of `e:`. An old process ignores a bump it cannot read, and its
   memory caches stay stale.
@@ -37,7 +41,6 @@ From `packages/cache-redis`, one file or one test:
   applications.
 - `createClient(url, options)` is overridden in the test recipe of `docs/cache-redis/recipes/01-*.md`.
 
-## Old patterns
+## Old pattern
 
-They break the rules of `using-log` and `using-di`. Do not copy or extend them: `warnCache()` in `log.ts`
-and the connection that `bus.ts` looks up by hand.
+It breaks the rules of `using-di`. Do not copy or extend it: the connection that `bus.ts` looks up by hand.
