@@ -7,6 +7,7 @@ import { AggregationTemporality, DataPointType, MetricReader, PeriodicExportingM
 import type { MetricData, PushMetricExporter, ResourceMetrics } from '@opentelemetry/sdk-metrics';
 import { DI } from '@spinajs/di';
 import { Perf } from '@spinajs/log';
+import { Tracing } from '@spinajs/tracing';
 import { OtelPerfSink } from '../src/perf-sink.js';
 import { setEndpointVariables, setField } from './support.js';
 
@@ -59,6 +60,9 @@ function configure(sink: OtelPerfSink, enabled: boolean, config: Record<string, 
     warn: (fields: Record<string, unknown>, ...rest: unknown[]) => void (logged.warnings.push(fields), calls.push([fields, ...rest])),
   });
   setField(sink, 'Container', { get: () => configuration });
+  const tracing = new Tracing();
+  setField(tracing, 'Options', { serviceName: values.get('tracing.serviceName'), resourceAttributes: values.get('tracing.resourceAttributes') });
+  setField(sink, 'tracing', tracing);
   if (reader) sink.start(reader);
   return logged;
 }

@@ -4,8 +4,7 @@ import { Log, Logger } from '@spinajs/log';
 import { ProxyTracerProvider, Tracer, Span, SpanStatusCode, Attributes, trace } from '@opentelemetry/api';
 import { BatchSpanProcessor, SpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { markSpanErrorType } from '@spinajs/tracing';
-import { ensureTracing, readTracingOptions, tracingState } from '@spinajs/tracing';
+import { Tracing, markSpanErrorType } from '@spinajs/tracing';
 import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
 import { exportEndpoint } from './export-endpoint.js';
@@ -43,6 +42,9 @@ export class OtelTracing extends AsyncService {
   @Autoinject(Configuration)
   protected cfg!: Configuration;
 
+  @Autoinject(Tracing)
+  protected tracing!: Tracing;
+
   private processor?: SpanProcessor;
   private detach?: () => Promise<void>;
   private warnedAboutRemovedKeys = false;
@@ -68,7 +70,7 @@ export class OtelTracing extends AsyncService {
       return;
     }
     this.warnAboutRemovedKeys();
-    const state = tracingState().owner === 'none' ? ensureTracing(readTracingOptions(this.cfg)) : tracingState();
+    const state = this.tracing.ensure();
     if (!state.hub) {
       const reason = state.owner === 'external' ? 'another OpenTelemetry SDK owns tracing; register the OTLP exporter with that SDK' : 'tracing.enabled is false';
       this.log.warn({ reason }, 'otel export not started: ${reason}');

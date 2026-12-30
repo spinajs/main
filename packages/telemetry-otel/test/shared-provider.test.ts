@@ -154,6 +154,7 @@ function startOtlpExport(endpoint: string): { tracing: OtelTracing; warnings: Re
   setField(tracing, 'endpoint', endpoint);
   setField(tracing, 'log', { ...silentLog, warn: (fields: Record<string, unknown>) => void warnings.push(fields), error: (fields: Record<string, unknown>) => void errors.push(fields) });
   setField(tracing, 'cfg', { get: (_path: string, fallback?: unknown) => fallback });
+  setField(tracing, 'tracing', { ensure: tracingState });
   tracing.start();
   return { tracing, warnings, errors };
 }

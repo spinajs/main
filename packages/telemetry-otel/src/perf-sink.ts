@@ -4,13 +4,11 @@ import type { IContainer } from '@spinajs/di';
 import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Log, Logger, PerfSink } from '@spinajs/log';
 import type { IPerfMetric } from '@spinajs/log';
-import { readTracingOptions } from '@spinajs/tracing';
+import { Tracing } from '@spinajs/tracing';
 import type { Attributes, Counter, Gauge, Histogram, Meter } from '@opentelemetry/api';
 import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import type { MetricReader } from '@opentelemetry/sdk-metrics';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
-import { resourceFromAttributes } from '@opentelemetry/resources';
-import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
 import { exportEndpoint } from './export-endpoint.js';
@@ -73,6 +71,9 @@ export class OtelPerfSink extends PerfSink {
   @Autoinject(Container)
   protected Container!: IContainer;
 
+  @Autoinject(Tracing)
+  protected tracing!: Tracing;
+
   private provider?: MeterProvider;
   private meter?: Meter;
   private dropped?: Counter;
@@ -94,11 +95,10 @@ export class OtelPerfSink extends PerfSink {
   public start(reader?: MetricReader): void {
     if (this.settled || this.disposed || this.exporterFailed) return;
     // Read before the @Config getters, which throw while no Configuration is resolved.
-    const configuration = this.Container.get(Configuration);
-    if (!configuration) return;
+    if (!this.Container.get(Configuration)) return;
     this.settled = true;
     if (!this.enabled) return;
-    PROCESS_SCOPE.runInAsyncScope(() => this.open(configuration, reader));
+    PROCESS_SCOPE.runInAsyncScope(() => this.open(reader));
   }
 
   public collect(metric: IPerfMetric): void {
@@ -145,13 +145,11 @@ export class OtelPerfSink extends PerfSink {
     await super.dispose();
   }
 
-  private open(configuration: Configuration, reader: MetricReader | undefined): void {
+  private open(reader: MetricReader | undefined): void {
     const exporting = reader ?? this.otlpReader();
     if (!exporting) return;
-    // The resource of the traces (tracing.serviceName, tracing.resourceAttributes), so both signals name one service.
-    const { serviceName, resourceAttributes } = readTracingOptions(configuration);
     this.provider = new MeterProvider({
-      resource: resourceFromAttributes({ [ATTR_SERVICE_NAME]: serviceName, ...resourceAttributes }),
+      resource: this.tracing.Resource,
       readers: [exporting],
       views: [{ instrumentName: '*', aggregationCardinalityLimit: MAX_SERIES_PER_INSTRUMENT }],
     });

@@ -10,7 +10,7 @@ Starting:
 2. `OtelTracingBootstrapper` waits until the application has resolved the configuration and then, when `otel.enabled` is `true`, resolves `OtelTracing`. It does not load the configuration, so a later bootstrapper can still add a configuration source. Nothing waits for this start: code that needs `active` or the tracer right after the configuration awaits `DI.resolve(OtelTracing)`, as does a process that runs no bootstrappers. That builds the singleton. It is an `AsyncService`, so `resolve()` returns a `Promise`. Its `resolve()` calls `start()` once the `Configuration` it injects is resolved.
 3. `OtelTracing.start( processorOverride? )` runs from `resolve()`; call it yourself to pass a `processorOverride`. It returns at once when `otel.enabled` is `false` or the export is already attached.
 4. The first `start()` with `otel.enabled: true` logs one warning when the configuration still sets `otel.serviceName` or `otel.resourceAttributes` (see [Configuration](#configuration)).
-5. `start()` takes the tracing state of `@spinajs/tracing`. When nothing has started tracing yet, it calls `ensureTracing(readTracingOptions(config))`, which registers the provider globally with the resource built from `tracing.serviceName` and `tracing.resourceAttributes`.
+5. `start()` takes the tracing state of `@spinajs/tracing`. When nothing has started tracing yet, `Tracing.ensure()` of that package registers the provider globally with the resource built from `tracing.serviceName` and `tracing.resourceAttributes`.
 6. Under an external OpenTelemetry SDK, or with `tracing.enabled: false`, there is no hub. `start()` logs `otel export not started: <reason>` at `warn` on the `otel` logger and stays inactive.
 7. `start()` picks the span processor: `processorOverride` when given, else `new BatchSpanProcessor(new OTLPTraceExporter({ url: otel.endpoint }))`. Without `otel.endpoint` the exporter takes the endpoint from its environment variables (see [Configuration](#configuration)). When the exporter cannot be built (an `otel.endpoint` the exporter cannot parse, or a `%` sequence that does not decode in `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS`), it logs `otel export not started: no OTLP exporter for <endpoint> (<reason>)` at `error`, where `<reason>` is the exporter's error class and message with the endpoint printed as in the line, and stays inactive; the resolve does not fail. In `<reason>`, besides the endpoint, userinfo is masked in any `scheme://user:password@host` the message quotes, and the query and fragment values of any `scheme://` URL it quotes become `***`; a `user:password@host` without a scheme, or a password with an unencoded `/`, `?` or `#`, is not recognised as userinfo, and its start is not masked (after an unencoded `?` or `#`, the rest is masked as a query or a fragment).
 8. `start()` adds the processor to the hub, keeps the detach function, and logs `otel export started` at `info`. `active` is now `true`.
@@ -38,7 +38,7 @@ sequenceDiagram
   participant Batch as BatchSpanProcessor
   participant Collector as OTLP endpoint
   App->>OtelTracing: start()
-  OtelTracing->>Tracing: ensureTracing() when nothing started it
+  OtelTracing->>Tracing: ensure()
   OtelTracing->>Tracing: hub.add(processor)
   App->>OtelTracing: withSpan('invoice.render', attrs, fn)
   OtelTracing->>App: fn(span)

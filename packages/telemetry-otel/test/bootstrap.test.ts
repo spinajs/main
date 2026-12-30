@@ -3,12 +3,13 @@ import { expect } from 'chai';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource, FrameworkConfiguration } from '@spinajs/configuration';
+import { tracingState } from '@spinajs/tracing';
 import { resetTracing } from '@spinajs/tracing/testing';
 
 import { OtelTracing, OtelTracingBootstrapper } from '../src/index.js';
 
 /** Boots an application whose own bootstrapper, which runs after those of the packages, adds the source of `otel`. */
-async function booted(otel: Record<string, unknown>): Promise<IContainer> {
+async function booted(otel: Record<string, unknown>, bootstrappers = true, parent: IContainer = DI.RootContainer): Promise<IContainer> {
   class AppSource extends ConfigurationSource {
     public get Order(): number {
       return 10;
@@ -27,9 +28,11 @@ async function booted(otel: Record<string, unknown>): Promise<IContainer> {
     }
   }
 
-  const app = DI.RootContainer.child({ isolateSingletons: true });
+  const app = parent.child({ isolateSingletons: true });
   app.register(AppConfiguration).as(Configuration, { replace: true });
-  for (const bootstrapper of await app.resolve(Array.ofType(Bootstrapper))) await bootstrapper.bootstrap();
+  if (bootstrappers) {
+    for (const bootstrapper of await app.resolve(Array.ofType(Bootstrapper))) await bootstrapper.bootstrap();
+  }
   app.register(AppSource).as(ConfigurationSource);
 
   await app.resolve(Configuration);
@@ -60,6 +63,22 @@ describe('importing @spinajs/telemetry-otel', () => {
     app.get(Configuration)?.set('otel.enabled', true);
     await app.resolve(OtelTracingBootstrapper).bootstrap();
     expect(app.get(OtelTracing)?.active).to.eq(true);
+  });
+
+  it('starts tracing itself when it is resolved in a process that runs no bootstrappers', async () => {
+    app = await booted({ enabled: true, endpoint: 'http://127.0.0.1:9/v1/traces' }, false);
+    expect(tracingState().owner).to.eq('none');
+    expect((await app.resolve(OtelTracing)).active).to.eq(true);
+    expect(tracingState().owner).to.eq('spinajs');
+  });
+
+  it('starts the export of an isolated child application beside a running one that has it off', async () => {
+    const running = await booted({});
+    app = await booted({ enabled: true, endpoint: 'http://127.0.0.1:9/v1/traces' }, true, running);
+    expect(app.get(OtelTracing)?.active).to.eq(true);
+    expect(running.isResolved(OtelTracing)).to.eq(false);
+    await app.dispose();
+    app = running;
   });
 
   it('does not build the service when otel.enabled is false', async () => {

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import { inspect } from 'node:util';
 import { expect } from 'chai';
-import { DEFAULT_TRACING_OPTIONS, ensureTracing } from '@spinajs/tracing';
+import { DEFAULT_TRACING_OPTIONS, ensureTracing, tracingState } from '@spinajs/tracing';
 import { resetTracing } from '@spinajs/tracing/testing';
 
 import { OtelTracing } from '../src/tracing.js';
@@ -68,6 +68,7 @@ function startTracing(endpoint: string | undefined): Started {
   setField(tracing, 'endpoint', endpoint);
   setField(tracing, 'log', { info: record('info'), warn: record('warn'), error: record('error') });
   setField(tracing, 'cfg', { get: (_path: string, fallback?: unknown) => fallback });
+  setField(tracing, 'tracing', { ensure: tracingState });
   tracing.start();
   return { tracing, calls, text: () => inspect(calls, { depth: 20, showHidden: true, breakLength: Infinity }) };
 }
