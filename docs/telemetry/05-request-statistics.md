@@ -15,7 +15,7 @@
    - `GET /telemetry/timeline?buckets=N` returns the buckets in ascending key order, each with its time window;
    - `GET /telemetry/routes` returns `RouteStats.toJSON()`.
 
-The store exists because a `ServerMiddleware` is not a singleton: the instance express mounts is not the one a controller would get from `@Autoinject`.
+The middleware only writes to the store and the controller only reads it, so a replaced middleware keeps the same statistics.
 
 ### `RequestStats`
 
@@ -37,13 +37,13 @@ The store exists because a `ServerMiddleware` is not a singleton: the instance e
 - A ring of `length` buckets, each `bucketMs` wide, keyed by `Math.floor(timestamp / bucketMs)`.
 - Each bucket holds its own `RequestStats` with the store's Apdex threshold.
 - `tick(now)` opens the bucket for `now` and deletes keys below `current - length + 1`. `record()` calls it.
-- `toJSON()` returns `Record<string, IRequestStatsSnapshot>`, keyed by the bucket key.
+- `toJSON()` returns `ITimelineSnapshot`, a `Record<string, IRequestStatsSnapshot>` keyed by the bucket key.
 
 ### `RouteStats`
 
 - A `method + ' ' + route → RequestStats` map capped at `maxEntries`.
 - Past the cap, known routes keep counting, new ones are dropped, and `truncated` becomes `true`.
-- `toJSON()` returns `{ truncated, routes: [{ method, route, stats }] }`.
+- `toJSON()` returns `IRouteStatsSnapshot`: `{ truncated, routes }`, each route an `IRouteStatsEntry` `{ method, route, stats }`.
 
 ## Configuration
 

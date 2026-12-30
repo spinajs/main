@@ -83,7 +83,7 @@ redis-cli pttl shop:ev:verdict:dns:example.com
 
 ## How it works
 
-- `RedisEmailVerificationConnection` opens one ioredis client with the options in `emailVerification.redis`. When the app stops it sends `QUIT`, and disconnects after 1 second if that does not finish.
+- `RedisEmailVerificationConnection` opens one ioredis client with the options in `emailVerification.redis`, where the schema has filled `keyPrefix`. When the app stops it sends `QUIT`, and disconnects after 1 second if that does not finish.
 - A cacheable verifier's answer is cached for `verifier.ttlFor(verdict)` seconds: `dns.ttl.positive` / `dns.ttl.negative`, `rdap.ttl.*`, or a provider's `ttlSeconds`. `setVerdict()` writes it with `PX`, so Redis deletes it; no cleanup job runs. Each process also keeps it in its LRU for at most `lru.ttlSeconds`.
 - Each list source is a set, `list:<kind>:<source>`. Every list write runs in a `MULTI` transaction that also increments `internal:listVersion`. `ListVerifier` in every process compares that version every `lists.refreshSeconds` (30 by default) and reloads when it changed.
 - `replaceSource()` loads the new domains into a temporary set in batches of 1000, then renames it over the live set in one transaction, so a reader sees the old list or the new one.
@@ -129,7 +129,7 @@ DI.register(ShopEmailVerificationConnection).as(RedisEmailVerificationConnection
 ## Pitfalls
 
 - **Redis Cluster fails.** The store's transactions and `RENAME` touch several keys in one call, which Cluster refuses across slots. Use one server or Sentinel.
-- **An `allkeys-*` eviction policy can drop a list.** Under memory pressure Redis may then evict a list set or a `meta:` key, not only verdicts. Use `noeviction` or a `volatile-*` policy, so only keys with a TTL (verdicts and temporary sets) can be evicted.
+- **An `allkeys-*` eviction policy can drop a list.** Under memory pressure Redis may then evict a list set or a `meta:` key, not only verdicts. Use `noeviction` or a `volatile-*` policy, so only keys with a TTL (verdicts and temporary sets) can be evicted. To refill an evicted list, delete `meta:sync:<source>:origin` under your prefix and sync again; otherwise the sync answers `unchanged`.
 - **Two apps with one prefix share everything.** Apps that sync different list sources, or configure different verifier TTLs, need different `keyPrefix` values. Instances of one app share a prefix on purpose.
 - **Settings in a `FrameworkConfiguration` subclass stay out of the CLI.** The CLI does not load your app's entry module, so `email-verification:*` commands would not find the store. Keep these keys and the import in a config module, as in step 2. See [The store package in the CLI process](../../email-verification/05-cli.md#the-store-package-in-the-cli-process).
 - **`block-mx` edits wait for the `dns` verdict.** A new `block-mx` entry reaches an already checked domain only when its cached `dns` verdict expires (`dns.ttl.positive`, 24 h by default). To apply it sooner, delete `verdict:dns:<domain>` under your prefix; each process may still answer from its LRU for up to `lru.ttlSeconds` (300 by default).

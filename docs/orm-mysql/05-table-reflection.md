@@ -20,7 +20,7 @@
 | `Name` | `COLUMN_NAME` |
 | `Type`, `NativeType` | `DATA_TYPE`, eg. `int`, `varchar`, `tinyint` (not the full `int(10) unsigned` form) |
 | `Nullable` | `IS_NULLABLE === 'YES'` |
-| `DefaultValue` | `parseColumnDefault(COLUMN_DEFAULT, DATA_TYPE)` |
+| `DefaultValue` | `parseColumnDefault(COLUMN_DEFAULT, DATA_TYPE, EXTRA)` |
 | `PrimaryKey` | the column is in the `PRIMARY` index |
 | `Unique` | the column is in any index with `Non_unique = 0`, including `PRIMARY` and multi-column unique indexes |
 | `AutoIncrement` | `EXTRA` contains `auto_increment` |
@@ -35,14 +35,23 @@
 
 A schema is a database here. `driver.schema().schemaExists(schema)` reads `INFORMATION_SCHEMA.SCHEMATA` (`MySqlSchemaExistsCompiler`); `tablesIn(schema?)` reads the tables and views of `INFORMATION_SCHEMA.TABLES` (`MySqlTablesInCompiler`), in `DATABASE()` when no schema is given: the connection's database, or the one a `USE` selected; empty when none is selected.
 
-### `parseColumnDefault(raw, dataType)`
+### `parseColumnDefault(raw, dataType, extra?)`
 
-`INFORMATION_SCHEMA.COLUMNS.COLUMN_DEFAULT` is text, so `DEFAULT 0` on a `FLOAT` arrives as `'0'`. `parseColumnDefault()` returns a number when:
+`INFORMATION_SCHEMA.COLUMNS.COLUMN_DEFAULT` is text, so `DEFAULT 0` on a `FLOAT` arrives as `'0'` and `DEFAULT (uuid())` as `'uuid()'`. `parseColumnDefault()` returns a `RawQuery` for an expression, which a new model leaves unset so the insert takes the default:
+
+- `CURRENT_TIMESTAMP`, with or without a precision, of a `datetime` or `timestamp` column, as it is;
+- any other default when `extra` contains `DEFAULT_GENERATED`, in the form a column definition needs: in parentheses (`(uuid())`) and without the backslashes MySQL puts before the quotes and backslashes of an expression (`_utf8mb4\'abc\'` becomes `(_utf8mb4'abc')`).
+
+MySQL garbles non-ASCII characters of a string inside an expression in `COLUMN_DEFAULT` (`ż` comes back as `Å¼`). An insert takes the right default, but `migrate-diff` would write the garbled text when it modifies such a column: write that default by hand in the migration.
+
+MySQL 5.7 and MariaDB do not write `DEFAULT_GENERATED`, so there only the first rule applies and any other expression stays text.
+
+It returns a number when:
 
 - `dataType` is `tinyint`, `smallint`, `mediumint`, `int`, `integer`, `bigint`, `float` or `double`; and
 - `raw` is not blank and `Number(raw)` is finite.
 
-Everything else returns `raw` unchanged: `null`, `undefined`, string defaults, expressions such as `CURRENT_TIMESTAMP` or `(uuid())`, and `DECIMAL` / `NUMERIC` defaults, which stay strings like their values.
+Everything else returns `raw` unchanged: `null`, `undefined`, string defaults and `DECIMAL` / `NUMERIC` defaults, which stay strings like their values.
 
 ### `ResponseSchemaTypes`
 
@@ -210,8 +219,11 @@ import { parseColumnDefault } from '@spinajs/orm-mysql';
 // 0 (number): a FLOAT default is a numeric literal
 export const discount = parseColumnDefault('0', 'float');
 
-// 'CURRENT_TIMESTAMP' (unchanged): an expression, not a value
+// RawQuery('CURRENT_TIMESTAMP'): an expression, not a value
 export const createdAt = parseColumnDefault('CURRENT_TIMESTAMP', 'datetime');
+
+// RawQuery('(uuid())'): the third argument is the column's EXTRA
+export const token = parseColumnDefault('uuid()', 'varchar', 'DEFAULT_GENERATED');
 
 // '0.00' (unchanged): DECIMAL stays a string, like its values
 export const total = parseColumnDefault('0.00', 'decimal');
