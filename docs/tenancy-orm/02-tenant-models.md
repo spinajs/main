@@ -385,8 +385,9 @@ collation treats as the tenant column is not caught there.
 - A model instance gets the tenant column set before the ORM converts it, so it holds the tenant id after the insert and reads clean. A plain object (`Model.insert({...})`) gets the column from the middleware and is not changed.
 - `relation.update()` and `relation.sync()` of a one-to-many list write a new member that carries a key value as an
   upsert, so on a tenant target model they throw `NotSupported` for it inside a tenant. A new member without a key is a
-  plain insert and a changed loaded one an update; both are written. A many-to-many list inserts an unsaved member as an
-  upsert.
+  plain insert and a changed loaded one an update; both are written. A many-to-many list writes every new
+  member as a plain insert, unless its key names a stored row: that row is only linked. Inside a tenant this lookup sees
+  the rows of that tenant; a member whose key is not among them is inserted, and the insert fails when the key is taken.
 - A many-to-many list's `update()` and `sync()` write the link of a saved member as a plain insert on the junction
   model, so a tenant junction model gets the tenant column from the middleware: inside a tenant the link is written for
   that tenant, also when the member is linked only in another tenant (that tenant's row is left as it is). Junction data
