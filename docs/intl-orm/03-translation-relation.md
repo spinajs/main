@@ -56,7 +56,7 @@ export class FallbackIntlModelMiddleware extends IntlModelMiddleware {
 
     const query = IntlResource.where('Resource', this._description.Name).whereIn('ResourceId', ids).whereIn('Lang', [FALLBACK_LANG, this._lang]);
     // keep IntlQueryMiddleware off the lookup itself
-    query.AllowTranslate = false;
+    query.Context.intl = { translate: false };
     const rows = await query;
 
     const inOrder = [FALLBACK_LANG, this._lang].flatMap((lang) => rows.filter((r) => r.Lang === lang));
@@ -99,7 +99,7 @@ export function useFallbackTranslations(): void {
 ## Best practices
 
 - Keep the `_compiled` guard in an overridden `compile()`. `toDB()` compiles a builder more than once, and without the guard the middleware is added twice.
-- Set `AllowTranslate = false` on any model query you run from inside the middleware, so [`IntlQueryMiddleware`](04-automatic-translation.md) does not try to translate it.
+- Set `Context.intl = { translate: false }` on any model query you run from inside the middleware, so [`IntlQueryMiddleware`](04-automatic-translation.md) does not try to translate it.
 - Register the replacement once, at startup. `@NewInstance()` means every later `translate()` picks it up without uncaching.
 
 ## Related

@@ -45,6 +45,5 @@ the hook becomes an override; `test/mark.test.ts` guards the rest:
 
 ## Old patterns
 
-`src/row.ts` is the reference, the query part in `src/index.ts` is not. Do not copy or extend it: `translated` and
-`AllowTranslate` are fields on the builder instead of members of `query.Context`, and the language comes from functions
-that call `DI.get()`.
+`src/row.ts` is the reference, `IntlQueryMiddleware` in `src/index.ts` is not. Do not copy or extend it: the language
+comes from functions that call `DI.get()`.

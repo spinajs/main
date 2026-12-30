@@ -9,10 +9,10 @@
 3. `beforeQueryExecution(builder)` stops at the first check that fails (checks 4 and 5 and the select test of 6 repeat the registration condition, for a subclass registered without it):
    1. `DI.has(Configuration)` is false: no default language can be read, skip.
    2. On Node (`AsyncLocalStorage` exists), the current store of `DI.get(AsyncLocalStorage)` has `noTranslate === true`: skip.
-   3. `builder.AllowTranslate === false`: skip.
+   3. `builder.Context.intl.translate` is `false`: skip.
    4. `builder.Model` is unset (raw builder): skip.
    5. The model descriptor has no `@Translate()` column (`Translatable`, set by the decorator) and no relation: skip, as there is nothing to translate. Internal models of other packages therefore read the same in every language.
-   6. The builder is not a `SelectQueryBuilder`, or `builder.translated` is set: skip.
+   6. The builder is not a `SelectQueryBuilder`, or `builder.Context.intl.translated` is set: skip.
    7. `guessLanguage()` reads the `language` of the current `AsyncLocalStorage` store, else `intl.defaultLocale`. When it differs from `defaultLanguage()`, the middleware calls `builder.translate(lang)`.
 4. The query then compiles and runs; [`IntlModelRelation`](03-translation-relation.md) loads the translations after hydration.
 
@@ -53,7 +53,7 @@ intl: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `IntlQueryMiddleware` | `QueryMiddleware` list, registered for selects of models with a `@Translate()` column or a relation (step 1), also under its own class; singleton. | `IntlQueryMiddleware` | none | Subclass it and override `beforeQueryExecution()`; register the subclass with `@Injectable(QueryMiddleware)`, then `DI.unregister(IntlQueryMiddleware)` and `DI.uncache(QueryMiddleware)` before the first query. The subclass does not inherit the registration condition: without a `when` every builder holds it, and the inherited checks still skip what the stock one skips. Change `order` in the subclass to move it in the pipeline. |
-| `AllowTranslate` | Not in DI: augmented `ISelectQueryBuilder` property | `undefined` | none | Set `false` on one builder to skip it. |
+| `BuilderContext.intl` | Not in DI: member of [`query.Context`](../orm/30-query-middlewares.md#builder-context) | `undefined` | none | Set `{ translate: false }` on one builder to skip it. |
 | `IIntlAsyncStorage` (`@spinajs/intl`) | The store of the DI `AsyncLocalStorage` | filled by `@spinajs/intl-http` per request | your own `store.run({ language })` | Run code in a store with `language` set to translate it outside HTTP, or with `noTranslate: true` to keep its selects untranslated. |
 
 Members of `IntlQueryMiddleware`:
@@ -100,7 +100,7 @@ export function useTranslatableOnlyMiddleware(): void {
 
 ## Best practices
 
-- Set `AllowTranslate = false` on reports, exports and internal lookups that must read base values whatever the request language.
+- Set `Context.intl = { translate: false }` on reports, exports and internal lookups that must read base values whatever the request language.
 - Keep `order` above the authorization middlewares, so translation runs on queries already scoped by them. `1000` does this.
 - Drive the language through the async-storage store (`@spinajs/intl-http`, or `store.run({ language })` in jobs), not by calling `translate()` in every repository method.
 
@@ -115,7 +115,7 @@ await store.run({ language: 'en_GB', noTranslate: true }, () => exportProducts()
 
 // Or opt one builder out
 const query = Product.where('Id', '>', 0);
-query.AllowTranslate = false;
+query.Context.intl = { translate: false };
 await query;
 ```
 
@@ -143,7 +143,7 @@ export class Product extends ModelBase<Product> {
 
 export async function exportProductNames(): Promise<string[]> {
   const query = Product.where('Id', '>', 0);
-  query.AllowTranslate = false;
+  query.Context.intl = { translate: false };
 
   const products = await query;
   return products.map((p) => p.Name);

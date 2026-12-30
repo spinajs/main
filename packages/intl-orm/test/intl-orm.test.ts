@@ -276,8 +276,8 @@ describe('ORM intl tests', function () {
       middleware.beforeQueryExecution(translated);
     });
 
-    expect(untranslated.translated).to.eq(undefined);
-    expect(translated.translated).to.eq(true);
+    expect(untranslated.Context.intl?.translated).to.eq(undefined);
+    expect(translated.Context.intl?.translated).to.eq(true);
   });
 
   it('Should translate belongsTo relation nested automatically', async () => {
@@ -322,7 +322,7 @@ describe('ORM intl tests', function () {
     expect(query.translate('en_GB')).to.eq(query);
     const copy = query.clone();
 
-    expect(copy.translated).to.eq(true);
+    expect(copy.Context.intl?.translated).to.eq(true);
     expect(copy.translate('en_GB')).to.eq(copy);
     expect(copy.Relations.filter((r) => r instanceof IntlModelRelation)).to.have.length(1);
 
@@ -353,10 +353,25 @@ describe('ORM intl tests', function () {
     expect(result[1].Text).to.eq('world');
   });
 
-  it('a clone keeps AllowTranslate', () => {
-    const query = Test.query();
-    query.AllowTranslate = false;
+  it('leaves a query with Context.intl.translate false, and its clones, untranslated', async () => {
+    const store = DI.resolve(AsyncLocalStorage);
+    const texts = await store.run({ language: 'en_GB' }, async () => {
+      const query = Test.where('Id', 1);
+      query.Context.intl = { translate: false };
+      const copy = query.clone();
+      return [(await query)[0].Text, (await copy)[0].Text];
+    });
 
-    expect(query.clone().AllowTranslate).to.eq(false);
+    expect(texts).to.deep.eq(['witaj', 'witaj']);
+  });
+
+  it('translate() does not change a clone taken before it', async () => {
+    const query = Test.where('Id', 1);
+    query.Context.intl = { translate: false };
+    const copy = query.clone();
+    query.translate('en_GB');
+
+    expect(copy.Context.intl).to.deep.eq({ translate: false });
+    expect([(await query)[0].Text, (await copy)[0].Text]).to.deep.eq(['hello', 'witaj']);
   });
 });

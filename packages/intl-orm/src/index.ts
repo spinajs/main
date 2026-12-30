@@ -29,14 +29,16 @@ declare module '@spinajs/orm' {
      * @param lang translate to language
      */
     translate(lang: string): SelectQueryBuilder<T>;
-    translated: boolean;
-    AllowTranslate: boolean;
   }
   interface SelectQueryBuilder<T> {
-    /** Set by translate(): the translations are already part of the query. */
-    translated?: ISelectQueryBuilder<T>['translated'];
-    /** false: IntlQueryMiddleware leaves the query untranslated. */
-    AllowTranslate?: ISelectQueryBuilder<T>['AllowTranslate'];
+    translate(lang: string): SelectQueryBuilder<T>;
+  }
+  interface BuilderContext {
+    /**
+     * `translate: false` keeps IntlQueryMiddleware off the query; translate() sets `translated`, the translations are
+     * part of the query then.
+     */
+    intl?: { readonly translate?: boolean; readonly translated?: true };
   }
   interface IColumnDescriptor {
     Translate: boolean;
@@ -132,7 +134,7 @@ export class IntlModelMiddleware implements IQueryMiddleware {
 
 /** `translate(lang)` of select builders, installed by {@link IntlQueryExtension}; exported so a replacing extension can delegate to it. */
 export function translateQuery(this: QueryBuilder, lang: string): QueryBuilder {
-  const query = this as SelectQueryBuilder & { translated?: boolean };
+  const query = this as SelectQueryBuilder;
   const { model, relations, container, owner } = query.state();
 
   // Cannot translate a query that came from the translation middleware.
@@ -140,11 +142,11 @@ export function translateQuery(this: QueryBuilder, lang: string): QueryBuilder {
     return query;
   }
 
-  if (!model || query.translated) {
+  if (!model || query.Context.intl?.translated) {
     return query;
   }
 
-  query.translated = true;
+  query.Context.intl = { ...query.Context.intl, translated: true };
   const descriptor = extractModelDescriptor(model);
 
   // execute(), not executeOnQuery(): the latter runs the callback on this builder, not on the relation query
@@ -169,13 +171,6 @@ export function translateQuery(this: QueryBuilder, lang: string): QueryBuilder {
 export class IntlQueryExtension extends SelectQueryExtension {
   public readonly name = 'intl-orm';
   public readonly methods: SelectQueryExtension['methods'] = { translate: translateQuery };
-
-  public onClone(source: QueryBuilder, clone: QueryBuilder): void {
-    if (source instanceof SQB && clone instanceof SQB) {
-      clone.translated = source.translated;
-      clone.AllowTranslate = source.AllowTranslate;
-    }
-  }
 }
 
 function noTranslateInAsyncStore(): boolean {
@@ -221,7 +216,7 @@ export class IntlQueryMiddleware extends QueryMiddleware {
     }
 
     // something has set to not translate manually for query
-    if ((builder as any).AllowTranslate === false) {
+    if (builder.Context.intl?.translate === false) {
       return;
     }
 
@@ -231,14 +226,14 @@ export class IntlQueryMiddleware extends QueryMiddleware {
     }
 
     // and translate only selects
-    if (builder instanceof SQB && !(builder as any).translated) {
+    if (builder instanceof SQB && !builder.Context.intl?.translated) {
       const lang = guessLanguage();
       const dLang = defaultLanguage();
 
       // if we requested non-default language ?
       // if not we should translate
       if (lang && dLang !== lang) {
-        (builder as any).translate(lang);
+        builder.translate(lang);
       }
     }
   }
