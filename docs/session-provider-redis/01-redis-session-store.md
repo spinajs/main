@@ -69,9 +69,9 @@ sequenceDiagram
 
 ### Revocation, `deleteBySubject(subject, opts)`
 
-1. `lookup()` reads `SMEMBERS session:subject:<principalKey>`, plus `session:impersonator:<principalKey>` when `includeImpersonations` is `true`. The id `opts.except` and ids already handled are left out.
-2. One `MGET` reads the rows. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone, unreadable or names nobody in that field are **stale**. A row that names another principal in that field is **foreign**: only a write outside the store leaves one, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves under a new id).
-3. One `MULTI` deletes every matched and every foreign row with its set memberships and removes the stale members.
+1. `SMEMBERS session:subject:<principalKey>` reads the ids, plus `session:impersonator:<principalKey>` when `includeImpersonations` is `true`. The id `opts.except` and ids already handled are left out.
+2. `lookup()` reads the rows of up to 1,000 ids with one `MGET`. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone, unreadable or names nobody in that field are **stale**. A row that names another principal in that field is **foreign**: only a write outside the store leaves one, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves under a new id).
+3. One `MULTI` deletes every matched and every foreign row of these ids with its set memberships and removes the stale members. Steps 2 and 3 repeat for the next 1,000 ids.
 4. The count grows for every matched row that `DEL` removed and that was live when read. Expired and foreign rows are deleted but not counted.
 5. Steps 1 to 4 repeat until a pass finds no new id, so a session saved for the subject during the call (a rotation racing a ban) also ends.
 
@@ -81,8 +81,8 @@ Both work as `deleteBySubject` over one set, `session:external:<key>` or `sessio
 
 ### Listing, `listBySubject(subject, opts)`
 
-1. `lookup()` reads the sets and rows as in revocation.
-2. Expired rows, foreign rows and stale members are deleted in one `MULTI`.
+1. The sets and rows are read as in revocation, 1,000 ids at a time.
+2. Expired rows, foreign rows and stale members of these ids are deleted in one `MULTI`.
 3. It returns the live rows. `SessionId` is the storage key (the sha256 of the raw id), not the cookie value.
 
 ### Truncate, `truncate()`
@@ -180,7 +180,8 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 - **A Redis outage fails requests, not the boot.** `resolve()` sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).
 - **Connection errors are logged.** `resolve()` attaches an `error` listener to the client that writes to the `redis-session-store` logger. Errors that leave the store keep ioredis's class and message, without the command arguments ioredis attaches (`err.command`), which hold session keys and stored values. The same holds for the queued errors in an `EXECABORT` error's `previousErrors`, and for the error the `error` listener logs: after a refused `AUTH`, ioredis's command arguments hold the Redis password.
 - **No Cluster.** `MULTI` spans keys in different hash slots, and `SCAN` reads one node.
-- **A revocation costs memory for the whole set.** An index set keeps one member for every session that ended by expiry, until a listing or a revocation reads the set; only `deleteByTenant` reads `session:tenant:<Tenant>`. A revocation reads the whole set and ends all its sessions in one `MULTI`, about 10 KB of Node memory per live session. For several hundred thousand live sessions, run it in a process with a larger heap (`--max-old-space-size`).
+- **A revocation costs memory for the whole set.** An index set keeps one member for every session that ended by expiry, until a listing or a revocation reads the set; only `deleteByTenant` reads `session:tenant:<Tenant>`. A revocation holds all ids of the set in memory, but the sessions of 1,000 ids at a time.
+- **A large revocation is not one transaction.** Each 1,000 ids end in a `MULTI` of their own. When Redis fails in between, the call throws, the sessions of the finished transactions stay ended, and the others are still in their sets: call it again.
 - **`truncate()` deletes every key matching the session-row and index-set patterns under the prefix (`session:*` by default).** With an empty `keyPrefix` it also deletes `session:*` keys another application wrote to the same database.
 
 ## Best practices
