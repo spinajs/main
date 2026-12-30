@@ -28,6 +28,9 @@ at the tenant it reads, and since a grant at the global scope holds at every ten
 without being its member. Neither does a grant that holds only on a condition (a relation such as `owner`, an ABAC
 condition on the tenant): at the global scope only an unconditional grant passes. The host names of a tenant are the platform's to hand out: `PUT /tenants/:tenant/domains` needs `tenant:settings.manage` at the global scope.
 
+`GET /tenants` answers the tenants in the order of their ids, 50 of them unless `limit` says otherwise. `limit` is a
+whole number from 1 to 100; any other value answers 400. For the next page, send the last id you got as `after`.
+
 `GET /tenants/:tenant` returns `settings` only to a caller who holds `tenant:settings.manage` at that tenant or
 `tenant:read` at the global scope; any other caller gets the record without them. The routes expect tenancy-orm's
 tenant registry: `GET /tenants/:tenant` reads `tenantRegistry()` and `GET /tenants` reads the tenant table, so with
