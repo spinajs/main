@@ -126,6 +126,37 @@ describe('TieredCacheStore', () => {
     expect(await b.get('k', EVENTUAL)).to.eq(undefined);
   });
 
+  // Fails when an entry past its ttl, but inside its swr window, is answered without a look at the shared tier.
+  it('answers the newer of its own stale entry and the one of the shared tier', async () => {
+    const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
+    for (const [older, newer] of [['b', 'a'], ['a', 'b']]) {
+      const { shared, a, b } = replicas();
+      const swr = async (tier: TieredCacheStore, value: number): Promise<void> => tier.set('k', { ...entryOf(value, ['any:t'], await tier.versions(['any:t'])), swrMs: 600_000 });
+      await swr(older === 'a' ? a : b, 7);
+      clock.tick(60_000);
+      // B's write reaches its own tier only, as when the shared tier refuses it.
+      const refuse = newer === 'b' ? sinon.stub(shared, 'set').rejects(new Error('down')) : undefined;
+      await swr(newer === 'a' ? a : b, 8);
+      refuse?.restore();
+      if (newer === 'b') clock.tick(60_000);
+      expect([valueOf(await b.get('k', EVENTUAL)), valueOf(await b.get('k', EVENTUAL))], `newer in ${newer}`).to.deep.eq([8, 8]);
+    }
+  });
+
+  it('serves its own stale entry when the shared tier has none or does not answer, and not one the shared tier calls invalid', async () => {
+    const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
+    const { shared, a, b } = replicas();
+    await b.set('k', { ...entryOf(7, ['any:t'], await b.versions(['any:t'])), swrMs: 600_000 });
+    clock.tick(60_000);
+    const get = sinon.stub(shared, 'get').rejects(new Error('down'));
+    expect(valueOf(await b.get('k', EVENTUAL)), 'down').to.eq(7);
+    get.resolves(undefined);
+    expect(valueOf(await b.get('k', EVENTUAL)), 'no entry').to.eq(7);
+    get.restore();
+    await a.bump(bumps('any:t'));
+    expect(valueOf(await b.get('k', EVENTUAL)), 'invalid').to.eq(undefined);
+  });
+
   // Fails when a copy is stamped with the upper tier's current versions while the shared tier missed a bump the upper tier took.
   it('does not trust an entry of the shared tier under a tag whose bump the shared tier refused, until a bump reaches it', async () => {
     const { shared, a, b } = replicas();
@@ -330,6 +361,19 @@ describe('TieredCacheStore between two processes', () => {
     expect(await cache('eventual', b).get('k')).to.eq('old');
     clock.tick(1);
     expect(await cache('eventual', b).get('k')).to.eq(undefined);
+  });
+
+  it('does not compute a stale value again when another process has already stored a fresh one', async () => {
+    started = [await startProcess({ eventual: TIERED }), await startProcess({ eventual: TIERED })];
+    const [a, b] = started.map((app) => app.container);
+    const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
+    const options = { ...TAGGED, swr: '10m' };
+    await cache('eventual', a).set('k', 'old', options);
+    expect(await cache('eventual', b).get('k')).to.eq('old');
+    clock.tick(60_000);
+    await cache('eventual', a).set('k', 'new', options);
+    const compute = sinon.fake.resolves('again');
+    expect([await cache('eventual', b).wrap('k', options, compute), await cache('eventual', b).get('k'), compute.callCount]).to.deep.eq(['new', 'new', 0]);
   });
 
   // Fails without the second upper bump: a read while the shared tier takes the bump copies the old entry up under the new versions.
