@@ -7,7 +7,7 @@ import { FileInfoService, FsBootstrapper, fsService, getFs } from '@spinajs/fs';
 import { Forbidden, ResourceDuplicated } from '@spinajs/exceptions';
 import type { IUploadedFile } from '@spinajs/http';
 import { AuthzService, SYSTEM, authz } from '@spinajs/authz';
-import { DbConfig, resetSystemPrincipal } from '@spinajs/configuration-db-source';
+import { DbConfig } from '@spinajs/configuration-db-source';
 import { expect } from 'chai';
 import { createHash } from 'crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
@@ -97,7 +97,6 @@ describe('ConfigFileUploads', function () {
     DI.uncache(Orm);
     DI.uncache(OrmMigrator);
     DI.uncache(OrmMigrationGuard);
-    resetSystemPrincipal();
     for (const d of [FILES_DIR, UPLOAD_DIR]) {
       rmSync(d, { recursive: true, force: true });
     }

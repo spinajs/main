@@ -10,8 +10,8 @@ import './schemas/configuration.db.source.schema.js';
 import { Configuration, IConfigEntryOptions, IConfigEntryOptions as IConfigEntryOptionsCommon, CONFIGURATION_PROPERTY, CONFIG_WATCH_INTERVAL } from '@spinajs/configuration-common';
 import { extractModelDescriptor, IColumnDescriptor, InsertBehaviour, Orm } from '@spinajs/orm';
 import { InternalLogger } from '@spinajs/internal-logger';
+import { authz, AuthzService, runWithPrincipal, SYSTEM } from '@spinajs/authz';
 import { normalizeFileEntryOptions } from './file.js';
-import { asSystem, isReportedBootRefusal, systemReady } from './system.js';
 import { DbConfigWatcher, isWatchCurrent, isWatchDisposed, startWatch, watchToken } from './watcher.js';
 import { ConfiguratioDbSource } from './source.js';
 import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
@@ -54,7 +54,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
   /** Set once the exposed options were swept into the `configuration` table; late registrations sync one by one after it. */
   private tableReady = false;
 
-  /** The authz domain whose service runs the queries as SYSTEM; the one holding the `configuration` model. */
+  /** The authz domain whose service audits the queries, which run as SYSTEM; the one holding the `configuration` model. */
   public authzDomain = 'root';
 
   /** What the last `bootstrap()` registered on DI; removed on `di.dispose` and by the next `bootstrap()`. */
@@ -190,13 +190,13 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
 
     vars.forEach((v) => normalizeFileEntryOptions(v.path, v.options.exposeOptions));
 
-    // insert all exposed config options (InsertOrIgnore - safe to repeat); a guarded app's sweep starts once authz is up
-    const inserted = systemReady(this.authzDomain).then(() => Promise.all(vars.map((v) => this.saveConfigOptions(v))));
+    // insert all exposed config options (InsertOrIgnore - safe to repeat)
+    const inserted = Promise.all(vars.map((v) => this.saveConfigOptions(v)));
     this.sweep = (async () => {
       try {
         await inserted;
       } catch (err) {
-        if (!isReportedBootRefusal(err)) InternalLogger.error({ error: err }, 'Failed to persist exposed config options to db', LOG_CHANNEL);
+        InternalLogger.error({ error: err }, 'Failed to persist exposed config options to db', LOG_CHANNEL);
 
         // a sweep into a table that is not there must not send every late registration to it; the next signal sweeps again
         const orm = container.get(Orm);
@@ -229,25 +229,23 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     // The path as column name makes a refused default name its option.
     const value = this.Converter.toDB(v.options.defaultValue, { Type: type } as any, { Name: v.path } as IColumnDescriptor, { TypeColumn: 'Type' }) as unknown;
 
-    await asSystem(
-      () =>
-        DbConfig.insert(
-          {
-            Slug: v.path,
-            Value: value,
-            Group: v.options.exposeOptions?.group,
-            Label: v.options.exposeOptions?.label,
-            Description: v.options.exposeOptions?.description,
-            Meta: v.options.exposeOptions?.meta,
-            Required: v.options.required,
-            Type: type,
-            Watch: v.options.exposeOptions?.watch ?? false,
-            Default: value ?? undefined,
-            Exposed: true,
-          },
-          InsertBehaviour.InsertOrIgnore,
-        ),
-      this.authzDomain,
+    await this.asSystem(() =>
+      DbConfig.insert(
+        {
+          Slug: v.path,
+          Value: value,
+          Group: v.options.exposeOptions?.group,
+          Label: v.options.exposeOptions?.label,
+          Description: v.options.exposeOptions?.description,
+          Meta: v.options.exposeOptions?.meta,
+          Required: v.options.required,
+          Type: type,
+          Watch: v.options.exposeOptions?.watch ?? false,
+          Default: value ?? undefined,
+          Exposed: true,
+        },
+        InsertBehaviour.InsertOrIgnore,
+      ),
     );
 
     await this.syncMetadata(v);
@@ -283,7 +281,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     row.Type = o.type;
     row.Required = !!v.options.required;
 
-    await asSystem(() => row.update(), this.authzDomain);
+    await this.asSystem(() => row.update());
   }
 
   /**
@@ -303,14 +301,26 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
         DI.get(Configuration)!.set(v.path, stored?.Value ?? v.options.defaultValue);
       }
     } catch (err) {
-      if (!isReportedBootRefusal(err)) InternalLogger.error({ error: err, path: v.path }, 'Failed to sync exposed config option ${path} with db', LOG_CHANNEL);
+      InternalLogger.error({ error: err, path: v.path }, 'Failed to sync exposed config option ${path} with db', LOG_CHANNEL);
     }
   }
 
   private async sharedRow(slug: string): Promise<DbConfig | undefined> {
-    const row = await asSystem(() => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first(), this.authzDomain);
+    const row = await this.asSystem(() => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first());
     // MySQL compares Scope without case, so the query alone could answer `Shared`, a row the source ignores.
     return row?.Scope === SHARED_SCOPE ? row : undefined;
+  }
+
+  /** A query needs only the principal, so it runs before authz booted too; a booted service adds the audit entry. */
+  private asSystem<T>(fn: () => PromiseLike<T>): Promise<T> {
+    let service: AuthzService | undefined;
+    try {
+      service = authz(this.authzDomain);
+    } catch {
+      // the domain has no booted service
+    }
+
+    return service ? service.runAs(SYSTEM, 'config-poll', async () => fn()) : runWithPrincipal(SYSTEM, async () => fn());
   }
 
   /**
@@ -325,7 +335,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
 
     try {
       // raw, so each row is converted on its own: hydrating the table would let one unreadable Value fail the whole poll
-      const rows = await asSystem(() => DbConfig.select().asRaw<StoredConfigRow[]>(), this.authzDomain);
+      const rows = await this.asSystem(() => DbConfig.select().asRaw<StoredConfigRow[]>());
       // filtered in memory, as the source does, to stay driver-agnostic about how booleans are stored
       const unseen = rows.filter((r) => Boolean(r.Watch) && Boolean(r.Exposed) && !this.droppedRows.has(scopeAndSlug(r)));
       const kept = wellScoped(unseen);
@@ -338,7 +348,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
         this.applyWatched(cService, row);
       }
     } catch (err) {
-      if (!isReportedBootRefusal(err)) InternalLogger.error({ error: err }, 'Failed to refresh watched config values from db', LOG_CHANNEL);
+      InternalLogger.error({ error: err }, 'Failed to refresh watched config values from db', LOG_CHANNEL);
     }
   }
 
