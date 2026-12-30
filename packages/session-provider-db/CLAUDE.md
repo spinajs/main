@@ -13,6 +13,8 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite, no 
 - Check log lines with `logged()` from the same file: the level and the whole entry, so a session id in a field fails too.
 - The contract suite comes from the source of `packages/authn-session/test/conformance`, the base class from its `lib/`:
   after a contract change rebuild `authn-session`. The Redis and DynamoDB stores run the same suite.
+- `kit-conformance.test.ts` runs the session issuer suite of `@spinajs/authn-testing` over this store: rotation, second
+  factor, revocation.
 - No suite runs on MySQL or PostgreSQL, whose drivers return `Data` as a parsed object; the `row()` fixture stands in.
 
 ## Invariants

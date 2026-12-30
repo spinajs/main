@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/session-provider-db",
   "version": "3.0.23",
-  "description": "Simple session provider based on relational db. Usefull for testing or small projects",
+  "description": "SQL session store for @spinajs/authn-session",
   "main": "./lib/index.js",
   "exports": {
     ".": {
@@ -46,7 +46,8 @@
   },
   "keywords": [
     "spinajs",
-    "rbac"
+    "session",
+    "orm"
   ],
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/main)",
   "license": "MIT",
@@ -61,7 +62,6 @@
     "@spinajs/di": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm": "3.0.23",
-    "@spinajs/reflection": "3.0.23",
     "@spinajs/util": "3.0.23",
     "luxon": "^3.6.1"
   },
