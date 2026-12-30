@@ -2,7 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { request } from 'node:http';
-import { CacheScope, cache } from '@spinajs/cache';
+import { CacheScope, CacheStore, MemoryCacheStore, cache } from '@spinajs/cache';
+import type { CacheStoreRead } from '@spinajs/cache';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -484,5 +485,44 @@ describe('@ResponseCache waits when the application is disposed', function () {
     await until(() => sizeOf(middleware, 'inFlight') === 0, 15000);
     process.off('warning', onWarning);
     expect([timers() <= before.timers, listeners(), warnings]).to.deep.eq([true, before.listeners, []]);
+  });
+});
+
+const BURST = 10;
+
+/** Answers the first reads together, as a Redis client does when one network read brings the replies of a pipeline. */
+class BurstStore extends MemoryCacheStore {
+  private readonly held: (() => void)[] = [];
+
+  public override async get(key: string): Promise<CacheStoreRead | undefined> {
+    if (this.held.length < BURST) {
+      await new Promise<void>((resolve) => {
+        this.held.push(resolve);
+        if (this.held.length === BURST) for (const release of this.held) release();
+      });
+    }
+    return super.get(key);
+  }
+}
+
+@BasePath('burst')
+class Burst extends BaseController {
+  @Get('report')
+  @ResponseCache({ ...shared({ ttl: '1m' }), cache: 'burst' })
+  public async report() {
+    const n = run('burst');
+    await settle(50);
+    return new Ok({ run: n });
+  }
+}
+
+describe('@ResponseCache with a store that answers many lookups together', function () {
+  this.timeout(60000);
+
+  const { get } = useServer([Burst], (c: IContainer) => c.register(BurstStore).as(CacheStore), [], { timeout: 5000 });
+
+  it('runs the route once for a burst of requests of one key', async () => {
+    const answers = await Promise.all(Array.from({ length: BURST }, () => get('/burst/report')));
+    expect([runs.get('burst'), new Set(answers.map(byRun)).size]).to.deep.eq([1, 1]);
   });
 });

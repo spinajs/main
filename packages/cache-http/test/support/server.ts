@@ -92,7 +92,7 @@ class CacheHttpConfiguration extends FrameworkConfiguration {
         maxTtl: '1h',
         ttlJitter: 0.1,
         breaker: { failures: 5, resetAfter: '10s' },
-        caches: { default: CACHE_ENTRY, hung: { ...CACHE_ENTRY, store: 'HangingStore' } },
+        caches: { default: CACHE_ENTRY, hung: { ...CACHE_ENTRY, store: 'HangingStore' }, burst: { ...CACHE_ENTRY, store: 'BurstStore' } },
         http: { timeout: 200, waitTimeout: 5000, ...cacheHttp },
       },
       intl: { queryParameter: 'lang', defaultLocale: 'en' },

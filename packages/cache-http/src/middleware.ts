@@ -156,29 +156,27 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
       await runRoute(proceed);
       return;
     }
-    const found = await this.find(key, storage);
+    let found = await this.lookup(key, storage);
+    // a lookup the store did not answer is read as a miss: waiting and looking again would cost a second timeout
+    const running = found?.hit === false ? this.inFlight.get(key) : undefined;
+    // no await from here to runOnce() when nothing runs: lookups a store answers together would each run the route
+    if (running !== undefined) found = await this.lookAgain(key, running, storage);
     // a corrupt entry, or one another version or application wrote, is a miss, never a 500
     const stored = found?.hit === true ? replayableReply(found.value) : undefined;
     // a stale hit is served while another request of this process refreshes the key: the store still holds it valid here
-    if (found?.hit === true && stored !== undefined && (!found.stale || this.refreshing.has(key))) {
+    const refreshes = found?.hit === true && found.stale && !this.refreshing.has(key);
+    if (stored !== undefined && !refreshes) {
       // the action does not run: should a replay ever be captured for the validator, it must not keep its ETag
       storage.responseReads?.replayed();
       await sendReply(req, res, new CachedResponse(stored));
       return;
     }
-    // only the first stale hit refreshes; a hit whose value cannot be sent runs as a miss (a fresh one has no fill)
-    await (found?.hit === true && found.stale && !this.refreshing.has(key) ? this.refresh(key, found, res, storage, proceed) : this.runOnce(key, found, res, storage, proceed));
+    // a hit whose value cannot be sent runs as a miss (a fresh one has no fill)
+    await (refreshes ? this.refresh(key, found, res, storage, proceed) : this.runOnce(key, found, res, storage, proceed));
   }
 
-  /**
-   * A lookup; a miss waits for a run of the key going on in this process, at most cache.http.waitTimeout, then looks
-   * again in its own scope.
-   */
-  protected async find(key: string, storage: IActionLocalStoregeContext): Promise<CacheLookup<CapturedJsonReply> | undefined> {
-    const found = await this.lookup(key, storage);
-    // a lookup the store did not answer is read as a miss: waiting and looking again would cost a second timeout
-    const running = found?.hit === false ? this.inFlight.get(key) : undefined;
-    if (running === undefined) return found;
+  /** Waits for another request's run of the key, at most cache.http.waitTimeout, then looks the key up in its own scope. */
+  private async lookAgain(key: string, running: Promise<void>, storage: IActionLocalStoregeContext): Promise<CacheLookup<CapturedJsonReply> | undefined> {
     // ended by the container's dispose too: the waiter then looks again and runs the route like one that gave up
     if ((await this.Waits.until(running, this.WaitTimeout)) === 'late') {
       this.failed('the run of the key by another request', `took longer than ${this.WaitTimeout} ms (cache.http.waitTimeout), so the request runs the route itself; further ones in the next minute are not logged`);
@@ -248,7 +246,7 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   }
 
   /** The first stale hit of a key in this process runs the route again and fills through the hit (plan A, K20). */
-  private async refresh(key: string, found: CacheLookup<CapturedJsonReply>, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
+  private async refresh(key: string, found: CacheLookup<CapturedJsonReply> | undefined, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
     this.refreshing.add(key);
     try {
       await this.runAndStore(key, found, res, storage, proceed);
@@ -257,7 +255,7 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     }
   }
 
-  /** A miss runs the route; a miss of the same key meanwhile waits for it in find(). */
+  /** A miss runs the route; a miss of the same key meanwhile waits for it in onAround(). */
   private async runOnce(key: string, found: CacheLookup<CapturedJsonReply> | undefined, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
     const flight = this.runAndStore(key, found, res, storage, proceed);
     const settled = flight.then(
