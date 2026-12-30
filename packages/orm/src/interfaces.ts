@@ -953,6 +953,9 @@ export interface IModelBase {
   /** Captures the current column values as the diff baseline. */
   takeSnapshot(): void;
 
+  /** Records `value` as the baseline of column `name`. */
+  snapshotColumn(name: string, value: unknown): void;
+
   /** Captures relation `name`'s current member primary keys into the baseline. */
   snapshotRelation(name: string): void;
 

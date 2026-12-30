@@ -124,8 +124,8 @@ A shop sells in Polish, English and German, and every product has a name and a d
 
 - `@Translate()` sets `Translate = true` on the column descriptor. The ORM still reads and writes the column in the base table; `@Translatable()` keeps it out of the row when you save in another language.
 - `update()` picks its language with `guessLanguage(row.TranslationLanguage)`: the language from `setLanguage()` or `translate()`, else the language of the current request or job, else `intl.defaultLocale`. In the default language it is the `update()` of any model. `save()` and `archive()` pick it the same way.
-- In another language it updates the row without the translated columns (hooks, `@UpdatedAt`, `@Version` apply), then upserts one `intl_resources` row per changed translated column, keyed by the primary key, the class name, the column and the language.
-- `translate(lang)` loads this record's rows for `lang` and assigns each value to its property. Columns without a row keep the default-language value.
+- In another language it writes the changed non-translated columns, if any (hooks, `@UpdatedAt`, `@Version` apply), then upserts one `intl_resources` row per changed translated column, keyed by the primary key, the class name, the column and the language.
+- `translate(lang)` loads this record's rows for `lang` and assigns each value to its property. Columns without a row show the default-language value, also when the record held another language before.
 
 The full flow and every edge case are in [Translatable models](../01-translatable-models.md).
 
