@@ -1,7 +1,7 @@
 import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, QueueMessage, withoutTransportHeaders, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, type DeliveryDecision, type DeliveryPolicy } from '@spinajs/queue';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { InvalidArgument, isCrash } from '@spinajs/exceptions';
+import { InvalidArgument, isCrash, UnexpectedServerError } from '@spinajs/exceptions';
 import { sha256 } from '@spinajs/util/crypto';
 import { SQSClient, SendMessageCommand, ReceiveMessageCommand, DeleteMessageCommand, ChangeMessageVisibilityCommand, GetQueueAttributesCommand, type Message, type SendMessageCommandInput } from '@aws-sdk/client-sqs';
 import _ from 'lodash';
@@ -346,6 +346,11 @@ export class SqsQueueClient extends QueueClient {
       }
     }
 
+    // after the await above, which dispose() can overtake: nothing would stop a loop started now
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
+    }
+
     urls.forEach((url) => {
       const existing = this.Subscriptions.get(url);
 
@@ -623,6 +628,8 @@ export class SqsQueueClient extends QueueClient {
   }
 
   public async dispose(): Promise<void> {
+    this.Disposing = true;
+
     // stop every poll loop and interrupt any in-flight long poll so this returns
     // promptly instead of waiting up to WaitTimeSeconds for the last receive.
     for (const desc of this.Subscriptions.values()) {

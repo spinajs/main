@@ -104,7 +104,7 @@ Protected state a subclass can read:
 | `Lifetime` | `StompConnection` | The `AbortController` that `dispose()` aborts; it ends the boot, an attempt and the wait between two attempts |
 | `Resolving` | `StompConnection` | The promise the last `resolve()` returned; unless the boot failed, a second `resolve()` returns it instead of building a second client |
 | `ConnectWatcher` | `StompConnection` | The unref'd timer that closes a socket whose connect has not finished in `connectionTimeout`; armed before each socket, cleared on connect, when the first connect settles and in `dispose()` |
-| `Disposing` | `StompConnection` | `true` once `dispose()` has started |
+| `Disposing` | `QueueClient` | `true` once `dispose()` has started |
 | `EmitPipeline` | `StompQueueClient` | The pipeline from `buildEmitPipeline()` |
 | `Log` | `QueueClient`, `@Logger('queue')` | The `queue` logger |
 | `Routing` | `QueueClient`, `@Config('queue.routing')` | The routing table |

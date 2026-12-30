@@ -4,10 +4,10 @@ import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { Job, QueueJob, QueueMessageType, type IQueueMessage, type QueueMessage } from '@spinajs/queue';
 import type { Constructor } from '@spinajs/di';
-import { DLQ, recordingClient, STANDARD } from './support/recording-client.js';
+import { DLQ, FIFO, recordingClient, STANDARD } from './support/recording-client.js';
 
 chai.use(chaiAsPromised);
 
@@ -104,5 +104,27 @@ describe('sqs transport: a second handler for one class or queue', () => {
     await c.receiveSubscribed(STANDARD, event('OrderPlaced'));
     expect(first.called).to.be.false;
     expect(second.calledOnce).to.be.true;
+  });
+});
+
+describe('sqs transport: subscribe and dispose', () => {
+  afterEach(() => DI.clearCache());
+
+  it('refuses to subscribe once the client is disposed', async () => {
+    const c = await recordingClient({ queue: STANDARD });
+    await c.dispose();
+    await expect(c.subscribe(STANDARD, sinon.stub().resolves())).to.be.rejectedWith(UnexpectedServerError, 'Queue connection sqs is disposed');
+
+    expect(c.subscribedUrls).to.deep.eq([]);
+  });
+
+  it('refuses a subscribe that still checks its redrive policy when the client is disposed', async () => {
+    const c = await recordingClient({ queue: FIFO, options: { retryMode: 'transport' } });
+    const subscribing = c.subscribe(FIFO, sinon.stub().resolves());
+    const refused = expect(subscribing).to.be.rejectedWith(UnexpectedServerError, 'Queue connection sqs is disposed');
+    await c.dispose();
+    await refused;
+
+    expect(c.subscribedUrls).to.deep.eq([]);
   });
 });

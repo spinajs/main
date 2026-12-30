@@ -14,10 +14,12 @@ plus `--timeout 60000`: the first test pays for ts-node.
 
 - `test/integration` needs LocalStack at `SQS_ENDPOINT` (default `http://localhost:4566`, see
   `test/docker-compose.yml`). Leave it out unless you started LocalStack yourself.
-- Use `recordingClient()` from `test/support/recording-client.ts`. It replaces the clock and the AWS seams.
-- **Its `pollLoop()` does nothing.** The loop that receives messages, `dispose()` waiting for a handler and the
-  conformance cases run only in `test/integration`: a green unit run does not test a change there. The backoff after a
-  failed receive has a unit test in `sqs-options.unit.test.ts`.
+- `recordingClient()` from `test/support/recording-client.ts` replaces the clock and the AWS seams: use it to check what
+  the transport sends. **Its `pollLoop()` does nothing.**
+- `fakedClient()` from `test/support/fake-sqs.ts` keeps the whole client and puts an in-memory SQS behind `SQSClient.send`.
+  `sqs-poll-loop.unit.test.ts` runs the conformance cases and the shutdown tests on it: use it for a change to the poll
+  loop, a failure rule or `dispose()`. It has no order inside a FIFO group and no redrive policy.
+- The backoff after a failed receive has its test in `sqs-options.unit.test.ts`.
 
 ## Invariants
 

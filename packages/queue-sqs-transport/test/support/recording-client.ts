@@ -79,7 +79,7 @@ export class RecordingSqsClient extends SqsQueueClient {
   }
 }
 
-function conf(routing: Record<string, unknown>) {
+export function conf(routing: Record<string, unknown>) {
   return class extends FrameworkConfiguration {
     protected onLoad(): unknown {
       return { queue: { routing }, logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] } };

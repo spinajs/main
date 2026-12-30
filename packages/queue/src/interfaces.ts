@@ -303,6 +303,9 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
   @Config('queue.default')
   protected DefaultConnection: string;
 
+  /** Set by a transport as the first step of its `dispose()`. */
+  protected Disposing = false;
+
   public get Name(): string {
     return this.Options.name;
   }

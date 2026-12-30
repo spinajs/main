@@ -97,6 +97,7 @@ Protected state a subclass can use:
 | `Options` (public) | `QueueClient` | The connection entry; SQS settings and your custom keys in `Options.options` |
 | `Sqs` | `SqsQueueClient` | The `SQSClient`, set in `resolve()` |
 | `Subscriptions` | `SqsQueueClient` | `Map<url, desc>` of live poll loops |
+| `Disposing` | `QueueClient` | `true` once `dispose()` has started; `subscribe()` is refused from then on |
 | `Log` | `QueueClient` | The `queue` logger |
 | `Routing` | `QueueClient` | `queue.routing`, read live |
 | `RetryMode` | `SqsQueueClient` | `'redrive'` or `'transport'`, set in `resolve()` from `options.retryMode` |

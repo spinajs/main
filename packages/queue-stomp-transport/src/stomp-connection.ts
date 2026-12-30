@@ -67,8 +67,6 @@ export abstract class StompConnection extends QueueClient {
   // closes a socket whose connect has not finished in connectionTimeout; unref'd, so it never keeps a process alive
   protected ConnectWatcher: ReturnType<typeof setTimeout> | undefined;
 
-  protected Disposing = false;
-
   // the promise the last resolve() returned; unless its boot failed, a second resolve() returns it
   protected Resolving: Promise<void> | undefined;
 

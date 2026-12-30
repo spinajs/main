@@ -217,6 +217,7 @@ export default {
 - **Subscribing to a FIFO queue needs no `groupBy`.** Only sending to one does. A message received from a FIFO queue is handled like any other.
 - **`subscriptionId` and `durable` are ignored.** SQS has no durable subscriptions; the queue itself is durable.
 - **`unsubscribe()` does not wait, `dispose()` does.** Both abort the receive. A handler that is already running finishes; `dispose()` waits for it and its delete before destroying the `SQSClient`, so a slow handler delays shutdown.
+- **No subscription after `dispose()`.** `subscribe()` then rejects with `UnexpectedServerError('Queue connection <name> is disposed')`, also when it was still checking a redrive policy as `dispose()` started.
 - **`unsubscribe(MessageClass)` removes only that class's callback.** The loop of a URL stops when no callback is left. `unsubscribe('<queue URL>')` stops the loop and drops every callback on it.
 
 ## Best practices
