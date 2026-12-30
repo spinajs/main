@@ -195,6 +195,6 @@ export class MountedSecretStompCredentials implements IQueueCredentialsProvider 
 ## Related
 
 - [STOMP connection](01-stomp-connection.md): the connect flow `beforeConnect` is part of.
-- [Client factory and client id](05-client-factory-and-client-id.md): the `client-id` the provider's headers keep.
+- [Client id](05-client-id.md): the `client-id` the provider's headers keep.
 - [`@spinajs/queue`](../queue/README.md): `IQueueCredentialsProvider` and `IQueueConnectionOptions`.
 - [`@spinajs/di`](../di/README.md): string-named registrations and lifetimes.

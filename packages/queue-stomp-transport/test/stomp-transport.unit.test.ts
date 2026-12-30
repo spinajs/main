@@ -11,7 +11,6 @@ import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
 import { StompQueueClient } from '../src/connection.js';
 import { describeWebSocketError } from '../src/websocket.js';
-import '../src/connection-factory.js';
 import { connectionOptions } from './support/connection.js';
 
 chai.use(chaiAsPromised);
@@ -339,7 +338,7 @@ describe('stomp queue transport - unit', function () {
       expect(c.fake.deactivated).to.be.true;
     });
 
-    it('honours a configured clientId in the shipped factory', async () => {
+    it('honours a configured clientId when the container builds the client', async () => {
       const stub = sinon.stub(StompQueueClient.prototype, 'resolve').resolves();
       try {
         const c = await DI.resolve(StompQueueClient, [options({ clientId: 'replica-1' })]);
@@ -1209,13 +1208,17 @@ describe('stomp queue transport - unit', function () {
   });
 
   describe('client-id', () => {
-    afterEach(() => {
-      delete process.env.QUEUE_INSTANCE_ID;
+    const settings = () => DI.get(Configuration)!;
+
+    beforeEach(() => {
+      settings().set('app.name', 'orders');
+      settings().set('process.env.APP_ENV', 'production');
+      settings().set('process.env.QUEUE_INSTANCE_ID', undefined);
     });
 
-    it('uses the connection name when nothing else is set', async () => {
+    it('uses app name, environment and connection name when nothing else is set, for a subclass too', async () => {
       const c = await connected({ name: 'jobs-a' });
-      expect(c.ClientId).to.eq('jobs-a');
+      expect(c.ClientId).to.eq('orders-production-jobs-a');
     });
 
     it('appends options.clientIdSuffix and sends it in the CONNECT headers', async () => {
@@ -1225,15 +1228,23 @@ describe('stomp queue transport - unit', function () {
     });
 
     it('falls back to QUEUE_INSTANCE_ID for the suffix', async () => {
-      process.env.QUEUE_INSTANCE_ID = 'worker-1';
+      settings().set('process.env.QUEUE_INSTANCE_ID', 'worker-1');
       const c = await connected({ name: 'jobs-c' });
-      expect(c.ClientId).to.eq('jobs-c-worker-1');
+      expect(c.ClientId).to.eq('orders-production-jobs-c-worker-1');
     });
 
     it('ignores an empty QUEUE_INSTANCE_ID', async () => {
-      process.env.QUEUE_INSTANCE_ID = '';
+      settings().set('process.env.QUEUE_INSTANCE_ID', '');
       const c = await connected({ name: 'jobs-d' });
-      expect(c.ClientId).to.eq('jobs-d');
+      expect(c.ClientId).to.eq('orders-production-jobs-d');
+    });
+
+    it('is still known to a socket event after the configuration is gone', async () => {
+      const c = await connected({ name: 'jobs-f' });
+      DI.clearCache();
+
+      expect(() => c.fake.onDisconnect()).to.not.throw();
+      expect(c.ClientId).to.eq('orders-production-jobs-f');
     });
 
     it('explains a duplicate client-id refusal', async () => {

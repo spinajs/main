@@ -4,7 +4,7 @@ A transport is a `QueueClient`: the class that moves messages to and from one br
 
 ## How it works
 
-1. A transport module registers its class with `@Injectable(QueueClient)` when it is imported. `StompQueueClient` and `AmqpQueueClient` also register a factory under their own class key (`DI.register(factory).as(StompQueueClient)`).
+1. A transport module registers its class with `@Injectable(QueueClient)` when it is imported.
 2. When `QueueService` is resolved, `@AutoinjectService('queue.connections', QueueClient)` finds the class named by each entry's `service` and resolves it with the entry as `Options`. A factory registered under that class builds the instance instead of DI. See [Connections and routing](02-connections-and-routing.md#how-it-works).
 3. `QueueClient` extends `AsyncService`, so DI awaits its `resolve()`: connect to the broker there.
 4. `QueueService.emit()` calls `client.emit(message)`. The client picks channels with `getChannelForMessage(message)` and publishes.
@@ -76,7 +76,7 @@ For a retry and a dead letter, publish the copy first and acknowledge the origin
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Transport | `QueueClient`, many registrations, one per class; selected by class name from `queue.connections[].service`; lifetime from the class (`@PerInstanceCheck()` or `@NewInstance()`), or a factory registered under the class key (a new instance per resolve) | `BlackHoleQueueClient` (`@NewInstance()`), connection `black-hole` | `StompQueueClient` ([`@spinajs/queue-stomp-transport`](../queue-stomp-transport/README.md)), `AmqpQueueClient` ([`@spinajs/queue-amqp-transport`](../queue-amqp-transport/README.md)), `SqsQueueClient` ([`@spinajs/queue-sqs-transport`](../queue-sqs-transport/README.md)), `MemoryQueueClient` ([`@spinajs/queue/testing`](13-message-ids-and-headers.md#testing-with-the-memory-transport)); each is `@PerInstanceCheck()`. The STOMP and AMQP factories set `clientId` to `<app.name>-<APP_ENV>-<name>` | Extend `QueueClient`, decorate `@Injectable(QueueClient)`, name the class in `service`. To extend a shipped transport, subclass it, decorate the subclass the same way and name the subclass. Change how a class is built with `DI.register(factory).as(TheClass)` |
+| Transport | `QueueClient`, many registrations, one per class; selected by class name from `queue.connections[].service`; lifetime from the class (`@PerInstanceCheck()` or `@NewInstance()`), or a factory registered under the class key (a new instance per resolve) | `BlackHoleQueueClient` (`@NewInstance()`), connection `black-hole` | `StompQueueClient` ([`@spinajs/queue-stomp-transport`](../queue-stomp-transport/README.md)), `AmqpQueueClient` ([`@spinajs/queue-amqp-transport`](../queue-amqp-transport/README.md)), `SqsQueueClient` ([`@spinajs/queue-sqs-transport`](../queue-sqs-transport/README.md)), `MemoryQueueClient` ([`@spinajs/queue/testing`](13-message-ids-and-headers.md#testing-with-the-memory-transport)); each is `@PerInstanceCheck()`. | Extend `QueueClient`, decorate `@Injectable(QueueClient)`, name the class in `service`. To extend a shipped transport, subclass it, decorate the subclass the same way and name the subclass. Change how a class is built with `DI.register(factory).as(TheClass)` |
 
 `BlackHoleQueueClient` resolves every `emit()` and `subscribe()` at once and does nothing. Use it to drop messages a package emits that your app does not need.
 
@@ -318,7 +318,7 @@ export class EnvPrefixedStompClient extends StompQueueClient {
 // queue.connections: [{ service: 'EnvPrefixedStompClient', name: 'broker', host: '...' }]
 ```
 
-The factory a shipped transport registers is keyed by its own class, so it does not build your subclass: DI constructs the subclass and calls its `resolve()`, and `clientId` stays as configured. Register a factory under the subclass when you need the same setup; [Client factory](../queue-amqp-transport/06-client-factory.md) shows one.
+`ClientId` of every transport is `clientId` of the entry, else `<app.name>-<APP_ENV>-<name>`; override `buildClientId()` to change it. AMQP sends it as the connection name and STOMP as the [client id](../queue-stomp-transport/05-client-id.md).
 
 ## Important behaviour
 

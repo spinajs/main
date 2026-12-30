@@ -303,11 +303,27 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
   @Config('queue.default')
   protected DefaultConnection: string;
 
+  @Config('app.name')
+  protected AppName: string;
+
+  @Config('process.env.APP_ENV')
+  protected AppEnv: string;
+
   /** Set by a transport as the first step of its `dispose()`. */
   protected Disposing = false;
 
+  private clientId: string | undefined;
+
   public get Name(): string {
     return this.Options.name;
+  }
+
+  /**
+   * The name this connection gives the broker: `clientId` of the entry, else `<app.name>-<APP_ENV>-<name>`.
+   * Read once: a late socket event still logs it when the container and its configuration are gone.
+   */
+  public get ClientId(): string {
+    return (this.clientId ??= this.buildClientId());
   }
 
   public get ServiceName() {
@@ -318,8 +334,13 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     super();
   }
 
+  /** A disposed client is not handed out again: the container builds a new one for its name. */
   public __checkInstance__(creationOptions: any): boolean {
-    return this.Options.name === creationOptions[0].name;
+    return !this.Disposing && this.Options.name === creationOptions[0].name;
+  }
+
+  protected buildClientId(): string {
+    return this.Options.clientId ?? `${this.AppName}-${this.AppEnv}-${this.Options.name}`;
   }
 
   /**

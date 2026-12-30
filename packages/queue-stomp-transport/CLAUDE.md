@@ -49,7 +49,6 @@ Delivery (`connection.ts`):
 
 ## Old patterns
 
-They break the rules of `using-di` and of the root guide. Do not copy or extend them: the factory that calls
-`new StompQueueClient()` in `connection-factory.ts`; `DI.resolve()` and `DI.check()` in `stomp-connection.ts`; the
-functions beside the class in `websocket.ts` and `redaction.ts`; the cast to the private `_receiptWatchers` of stompjs
-in `sendWithReceipt()`.
+They break the rules of `using-di` and of the root guide. Do not copy or extend them: `DI.resolve()` and `DI.check()`
+in `stomp-connection.ts`; the functions beside the class in `websocket.ts` and `redaction.ts`; the cast to the private
+`_receiptWatchers` of stompjs in `sendWithReceipt()`.

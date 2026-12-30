@@ -43,7 +43,6 @@ plus `--timeout 60000`: the first test pays for ts-node.
 
 ## Old patterns
 
-They break the rules of `using-di` and the main rule. Do not copy or extend them: the import-time factory in
-`connection-factory.ts`, which builds the client with `new` and looks the configuration up by hand; the loose functions
+They break the rules of `using-di` and the main rule. Do not copy or extend them: the loose functions
 about the broker address at the top of `connection.ts`; `PendingDeadLetters` and `RefusedRetries`, one mechanism
 written twice; the handler bookkeeping in `subscribe()` and `unsubscribe()`, a copy of the SQS and STOMP one.

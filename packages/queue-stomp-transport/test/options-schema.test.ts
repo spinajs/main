@@ -8,7 +8,6 @@ import * as sinon from 'sinon';
 import Stomp from '@stomp/stompjs';
 
 import { StompQueueClient } from '../src/connection.js';
-import '../src/connection-factory.js';
 
 const PASSWORD = 'made-up-passcode';
 const TOKEN = 'made-up-token';
@@ -154,6 +153,10 @@ describe('stomp transport - options schema', () => {
     class ConfigProbe extends StompQueueClient {
       public config: Stomp.StompConfig;
 
+      public override get ClientId(): string {
+        return 'main';
+      }
+
       protected override createClient(config: Stomp.StompConfig): Stomp.Client {
         this.config = config;
         throw new Refused();
@@ -254,18 +257,14 @@ describe('stomp transport - options schema', () => {
       expect(resolve.called).to.equal(false);
     });
 
-    it('checks the options given to DI.resolve() in the shipped factory', async () => {
-      sinon.stub(StompQueueClient.prototype, 'resolve').resolves();
+    it('gives DI.resolve() with a checked entry the client of that name, built once', async () => {
+      const resolve = sinon.stub(StompQueueClient.prototype, 'resolve').resolves();
       await boot([]);
 
-      const client = await DI.resolve(StompQueueClient, [{ ...MINIMAL, clientId: 'mine' }]);
+      const client = await DI.resolve(StompQueueClient, [checkOptions(StompQueueClient, { ...MINIMAL, clientId: 'mine' })]);
       expect(client.Options).to.deep.equal({ ...DEFAULTS, clientId: 'mine' });
-
-      const error = await DI.resolve(StompQueueClient, [{ service: 'StompQueueClient', name: 'main' }]).then(
-        () => undefined,
-        (err: unknown) => err,
-      );
-      expect(error).to.be.instanceOf(InvalidConfiguration);
+      expect(await DI.resolve(StompQueueClient, [checkOptions(StompQueueClient, MINIMAL)])).to.equal(client);
+      expect(resolve.callCount).to.equal(1);
     });
   });
 });

@@ -140,6 +140,8 @@ export class AmqpQueueClient extends QueueClient {
 
   protected Connected = false;
 
+  private disposal: Promise<void> | undefined;
+
   // the promise the last resolve() returned; while a connection is open, opening or about to be reopened, a second
   // resolve() returns it
   protected Resolving: Promise<void> | undefined;
@@ -168,10 +170,6 @@ export class AmqpQueueClient extends QueueClient {
   /** Publisher-side resilience: time-bound + retry each publish so transient broker hiccups
    * don't lose an emit. Safe against the resulting duplicates because consumers dedupe by JobId. */
   protected EmitPipeline: ResiliencePipeline<void> = this.buildEmitPipeline();
-
-  public get ClientId() {
-    return this.Options.clientId ?? this.Options.name;
-  }
 
   protected get TopicPrefix() {
     return this.Options.options.topicPrefix;
@@ -205,7 +203,7 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   public async resolve() {
-    // a disposed connection stays disposed: DI builds a new instance, it never resolves a disposed one again
+    // a disposed connection stays disposed: the container builds a new instance for the name
     if (this.Disposing) {
       throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
     }
@@ -305,7 +303,12 @@ export class AmqpQueueClient extends QueueClient {
     return _.pick(this.Options.options, CONNECT_TUNING_OPTIONS);
   }
 
-  public async dispose() {
+  /** The queue service and the container both dispose a client: a second call returns the promise of the first. */
+  public dispose(): Promise<void> {
+    return (this.disposal ??= this.closeConnection());
+  }
+
+  protected async closeConnection(): Promise<void> {
     this.Log.info({ connection: this.Options.name }, 'Disposing queue connection ${connection} ...');
 
     this.Disposing = true;

@@ -64,7 +64,7 @@ export async function isBrokerConnected(): Promise<boolean> {
 ## How it works
 
 - `buildConnectionTarget()` turns the URL into an amqplib connect object, never a URL string, so `login` and `password` apply to a URL host. The URL path, kept percent-encoded, becomes the vhost; `heartbeat`, `frameMax` and `locale` come from the query string.
-- The client opens one connection and two channels: a confirm channel for publishing, so `emit()` resolves only after the broker acked the message, and a plain channel for consuming. The broker shows the connection as `<app.name>-<APP_ENV>-<name>` unless the entry sets `clientId` ([Client factory](../06-client-factory.md)).
+- The client opens one connection and two channels: a confirm channel for publishing, so `emit()` resolves only after the broker acked the message, and a plain channel for consuming. The broker shows the connection as `<app.name>-<APP_ENV>-<name>` unless the entry sets `clientId`.
 - When the connection or one of its channels closes, `IsConnected` turns `false` and a reconnect is tried every `reconnectDelay` ms (default `5000`), without limit. On success the client restarts every consumer and publishes the messages emitted meanwhile.
 - `dispose()` of `QueueService` closes the channels and the connection, and rejects the emits still waiting for a reconnect.
 
@@ -90,6 +90,5 @@ Full flow, every key and the TLS options: [AMQP connection](../01-amqp-connectio
 ## See also
 
 - [AMQP connection](../01-amqp-connection.md)
-- [Client factory](../06-client-factory.md)
 - [Fan out events and share jobs across workers](02-fan-out-events-and-share-jobs.md)
 - [Connections and routing](../../queue/02-connections-and-routing.md)

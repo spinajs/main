@@ -1,6 +1,6 @@
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
-import { OptionsSchema } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { Config, OptionsSchema } from '@spinajs/configuration';
+import { Container, DI, IContainer, LazyInject } from '@spinajs/di';
 import { IQueueConnectionOptions, IQueueCredentialsProvider, QueueClient } from '@spinajs/queue';
 import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint } from '@spinajs/util';
 import Stomp from '@stomp/stompjs';
@@ -35,6 +35,12 @@ interface IAttempt {
 export abstract class StompConnection extends QueueClient {
   declare public Options: IStompConnectionOptions;
 
+  @LazyInject(Container)
+  protected Container: IContainer;
+
+  @Config('process.env.QUEUE_INSTANCE_ID')
+  protected InstanceId: string | undefined;
+
   protected Client: Stomp.Client;
 
   // settlers waiting for the connection to come up ( see whenReady ), rejected on dispose
@@ -67,6 +73,8 @@ export abstract class StompConnection extends QueueClient {
   // closes a socket whose connect has not finished in connectionTimeout; unref'd, so it never keeps a process alive
   protected ConnectWatcher: ReturnType<typeof setTimeout> | undefined;
 
+  private disposal: Promise<void> | undefined;
+
   // the promise the last resolve() returned; unless its boot failed, a second resolve() returns it
   protected Resolving: Promise<void> | undefined;
 
@@ -74,10 +82,10 @@ export abstract class StompConnection extends QueueClient {
     return this.Options.options;
   }
 
-  public get ClientId() {
-    const base = this.Options.clientId ?? this.Options.name;
+  protected buildClientId(): string {
+    const base = super.buildClientId();
     // ActiveMQ refuses a second connection with the same client-id, so replicas need a stable per-instance suffix
-    const suffix = this.TransportOptions.clientIdSuffix || process.env.QUEUE_INSTANCE_ID;
+    const suffix = this.TransportOptions.clientIdSuffix || this.InstanceId;
     return suffix ? `${base}-${suffix}` : base;
   }
 
@@ -158,7 +166,7 @@ export abstract class StompConnection extends QueueClient {
   }
 
   public async resolve() {
-    // a disposed connection stays disposed: DI builds a new instance, it never resolves a disposed one again
+    // a disposed connection stays disposed: the container builds a new instance for the name
     if (this.Disposing) {
       throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
     }
@@ -394,6 +402,9 @@ export abstract class StompConnection extends QueueClient {
     // reconnectDelay 0 has no pipeline: one attempt, and a close with no error rejects too ( v4 stayed pending for ever )
     const boot = bootPipeline ? bootPipeline.execute((ctx) => this.connectOnce(ctx.Signal), { Signal: this.Lifetime.signal }) : this.connectOnce(this.Lifetime.signal);
     const booting = async (): Promise<void> => {
+      // the container learns of the client only when the boot ends, so its dispose() cannot reach it before
+      const stop = (): void => void this.dispose();
+      this.Container.once('di.dispose', stop);
       try {
         await boot;
       } catch (err) {
@@ -402,6 +413,8 @@ export abstract class StompConnection extends QueueClient {
         if (this.Disposing) throw new UnexpectedServerError(`Queue connection ${this.Options.name} was disposed before it connected`);
         if (err instanceof CanceledException) throw new UnexpectedServerError(`Queue connection ${this.Options.name} was deactivated before it connected`);
         throw err;
+      } finally {
+        this.Container.off('di.dispose', stop);
       }
       this.Booted = true;
     };
@@ -409,7 +422,12 @@ export abstract class StompConnection extends QueueClient {
     return this.Resolving;
   }
 
-  public async dispose() {
+  /** The queue service and the container both dispose a client: a second call returns the promise of the first. */
+  public dispose(): Promise<void> {
+    return (this.disposal ??= this.closeConnection());
+  }
+
+  protected async closeConnection(): Promise<void> {
     this.Log.info({ connection: this.Options.name }, 'Disposing queue connection ${connection} ...');
 
     this.Disposing = true;

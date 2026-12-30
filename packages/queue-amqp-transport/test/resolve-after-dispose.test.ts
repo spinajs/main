@@ -155,6 +155,16 @@ describe('amqp transport - resolve() after dispose() refuses', function () {
     expect(unhandled).to.have.length(0);
   });
 
+  it('a second dispose() closes nothing again', async () => {
+    const client = new ProbeClient(options());
+    const broker = fakeBroker(client);
+    await client.resolve();
+
+    await Promise.all([client.dispose(), client.dispose()]);
+
+    expect(broker.models.map((model) => model.closes)).to.deep.equal([1]);
+  });
+
   it('closes a connection that opens after dispose() and rejects the pending resolve()', async () => {
     const client = new ProbeClient(options());
     const broker = fakeBroker(client, 1);
