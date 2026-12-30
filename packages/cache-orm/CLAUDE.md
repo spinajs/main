@@ -13,8 +13,8 @@ Boot with `bootCacheApp()` and `seed()` from `test/support/app.ts`; `test/fixtur
 `otherTransport()` gives the `DbMessageTransport` of a second process: never `new`, its fields are injected.
 `bootCacheApp()` makes the tag log poll once an hour: call `poll()` of `DbMessageTransport` to read what another process
 wrote. `heard(app)` records the tags this process hears.
-`test/servers` needs live MySQL and Postgres. `test/transparency/*.prop.ts` and `test/faults` run many seeds: run one
-test of them by name.
+`test/servers` needs live MySQL and Postgres: `cache-orm.yml` runs it in CI, elsewhere it skips itself without them.
+`test/transparency/*.prop.ts` and `test/faults` run many seeds: run one test of them by name.
 
 ## Invariants
 
