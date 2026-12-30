@@ -1,3 +1,4 @@
+import { Config } from '@spinajs/configuration';
 import { Autoinject, DI } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
@@ -6,9 +7,9 @@ import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, isFilterGroup, OrderDTO, PaginationDTO } from '@spinajs/orm-http';
 import { assertLoginNotReserved, assertUserUnique, create, deleteUser, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel } from '@spinajs/users';
-import { AuthzService, GLOBAL, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
+import { AuthzDomains, AuthzService, authzStorage, compileFieldGlobs, GLOBAL, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
-import { Access, CurrentPrincipal } from '@spinajs/authz-http';
+import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { AUTHZ_ASSIGNMENT_TABLE } from '@spinajs/authz-rbac';
 import { Schema } from '@spinajs/validation';
 
@@ -151,9 +152,13 @@ export class UpdateUserDto {
   }
 }
 
-function filtersOn(entries: IFilterEntry[], column: string): boolean {
-  return entries.some((entry) => (isFilterGroup(entry) ? filtersOn(entry.filters, column) : entry.Column === column));
+/** Every column a filter request names, those of nested groups included. */
+function filteredColumns(entries: IFilterEntry[]): string[] {
+  return entries.flatMap((entry) => (isFilterGroup(entry) ? filteredColumns(entry.filters) : [entry.Column]));
 }
+
+/** The answered field a filter column reads, where the two names differ. */
+const FILTERED_FIELD: Readonly<Record<string, string>> = { 'user:niceName': 'Metadata.Value' };
 
 /**
  * User model filter
@@ -268,6 +273,12 @@ export class Users extends BaseController {
   @Autoinject(AccountGuard)
   protected AccountGuard: AccountGuard;
 
+  @Config('authz')
+  protected Authz: unknown;
+
+  @Autoinject(AuthzDomains)
+  protected Domains: AuthzDomains;
+
   /**
    * List users (admin)
    * Returns a paginated, sortable, filterable list of all users. Supports optional inclusion
@@ -278,6 +289,8 @@ export class Users extends BaseController {
    * Role (eq, neq, in-set: holds any of the listed roles at GLOBAL, nin-set: holds none of them),
    * user:niceName metadata (eq, neq, like, b-like, e-like). Soft-deleted accounts are listed only when the
    * filter has a DeletedAt condition.
+   * A filter on a field the caller may not read is refused, and so is an `order` on one other than the default
+   * CreatedAt: `Role` needs the field `Role` in the grant, user:niceName needs `Metadata.Value`.
    * @security cookieAuth
    * @param pagination.page Page number (zero-based)
    * @param pagination.limit Number of users per page (default: 10, max: 100)
@@ -285,7 +298,7 @@ export class Users extends BaseController {
    * @param order.order Sort direction: ASC or DESC (default: DESC)
    * @param include Relations to include — currently supports: Metadata
    * @returns {User[]} Paginated list of user accounts, each with optional Metadata relation
-   * @response 400 Sort column is not sortable
+   * @response 400 Sort column is not sortable, or a filter or sort on a field the caller may not read
    * @response 401 Unauthorized — no signed-in principal
    * @response 403 Forbidden — no `users:read` on every user (a conditional grant does not list)
    */
@@ -315,9 +328,12 @@ export class Users extends BaseController {
     const limit = Math.min(pagination?.limit || DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
     const column = this.sortColumn(order);
 
+    const filtered = filteredColumns(filter?.filters ?? []);
+    this.refuseHiddenFields(filtered, column === this.sortColumn() ? undefined : column);
+
     // Soft-deleted accounts are hidden by every model query, so a DeletedAt
     // condition could otherwise only ever match nothing.
-    const withDeleted = filtersOn(filter?.filters ?? [], 'DeletedAt');
+    const withDeleted = filtered.includes('DeletedAt');
 
     const query = userModel()
       .select()
@@ -367,6 +383,22 @@ export class Users extends BaseController {
         ],
       },
     );
+  }
+
+  /**
+   * Refuses with 400 a filter or a sort on a field that `fields: 'filter'` cuts from the answer. `sorted` is undefined
+   * for the default sort column: every plain list already shows that order.
+   */
+  protected refuseHiddenFields(filtered: readonly string[], sorted: string | undefined): void {
+    const answered = compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read);
+
+    const hidden = filtered.find((column) => !answered.allows(FILTERED_FIELD[column] ?? column));
+    if (hidden !== undefined) {
+      throw new InvalidArgument(`Column '${hidden}' is not answered by this list, so it cannot be filtered on`, hidden);
+    }
+    if (sorted !== undefined && !answered.allows(sorted)) {
+      throw new InvalidArgument(`Column '${sorted}' is not answered by this list, so it cannot be sorted by`, sorted);
+    }
   }
 
   /**
