@@ -33,23 +33,25 @@ From `packages/configuration-db-source`, one file or one test:
   without case and would answer `Shared`.
 - **`Value`, `Default`, `Watch` and `Exposed` are written by the insert only.** `syncMetadata` must leave them alone,
   or a restart undoes an administrator (`keep-default-watch.test.ts`).
-- **Every `DbConfig` query of the bootstrapper goes through `asSystem()`**, which runs it as `SYSTEM` once a package
-  such as `configuration-http` guards the table. Without it the ORM guard refuses the query.
+- **Every `DbConfig` query of the bootstrapper goes through `asSystem()`**, which runs it as `SYSTEM`. Without it the ORM
+  guard refuses the query once a package such as `configuration-http` guards the table. It never waits for the
+  authorization service (`db-source-access.test.ts` of `configuration-http` checks every phase of its boot).
 - **Resolve `DbConfigWatcher` only after the Orm.** Dispose runs in reverse order, so the timer then ends before the
-  connection closes. After an `await` in the poll, check `isWatchCurrent` before writing (`watcher-dispose.test.ts`).
+  connection closes. A poll takes `untilDisposed()` before its query and asks it before each write
+  (`watcher-dispose.test.ts`).
 - **`Scope` is `shared` or a branch name**; this package does not know what a branch stands for.
 
 ## Where a change reaches further
 
 - **A new entry type** needs: the union in `types.ts`, a migration that widens the `Type` enum, both directions of
   `converter.ts`, `VALUE_SCHEMAS` in `packages/configuration-http/src/validation.ts`, and the tables of docs page 04.
-- **`@spinajs/configuration-http`** uses `DbConfig`, `SHARED_SCOPE`, `requireSystemPrincipal`,
-  `resolveConfigFileValidator` and the stored text form, which it sends to clients. Run its tests after a change there.
+- **`@spinajs/configuration-http`** uses `DbConfig`, `SHARED_SCOPE`, `resolveConfigFileValidator` and the stored text
+  form, which it sends to clients. Run its tests after a change there.
 - **The stored text is data in customer databases.** A changed format needs a reader for the old one.
 - **`Connect`, `CheckTable`, `Load`, `Options` and `OwnsConnection`** are overridden by the subclasses of docs page 07.
 
 ## Old patterns
 
-They break the rules of `using-di`. Do not copy or extend them: the module-level state and the waiting in `system.ts`,
-the `WeakMap` and the loose functions of `watcher.ts`, `resolveConfigFileValidator()` in `file.ts`, and the root `DI.*`
-calls in `source.ts` and `bootstrap.ts`. `DbConfigSourceBotstrapper` does four jobs; new work gets a service of its own.
+They break the rules of `using-di`. Do not copy or extend them: `resolveConfigFileValidator()` in `file.ts` and the
+root `DI.*` calls in `source.ts` and `bootstrap.ts`.
+`DbConfigSourceBotstrapper` does four jobs; new work gets a service of its own.

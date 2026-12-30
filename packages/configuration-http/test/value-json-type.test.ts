@@ -4,7 +4,7 @@ import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { AuthorizationModel, AuthzService, SYSTEM, authz } from '@spinajs/authz';
 import { ListStaticModel, testHost } from '@spinajs/authz-testing';
-import { DbConfig, resetSystemPrincipal } from '@spinajs/configuration-db-source';
+import { DbConfig } from '@spinajs/configuration-db-source';
 import { expect } from 'chai';
 import 'mocha';
 
@@ -62,7 +62,6 @@ describe('PATCH /configuration/:slug refuses a value of another JSON type than t
     await stopApp();
     DI.unregister(AuthorizationModel, adminModel);
     unregisterSource();
-    resetSystemPrincipal();
   });
 
   beforeEach(async () => {
