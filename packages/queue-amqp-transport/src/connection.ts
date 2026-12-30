@@ -139,7 +139,6 @@ export class AmqpQueueClient extends QueueClient {
   protected PendingEmits: IPendingEmit[] = [];
 
   protected Connected = false;
-  protected Disposing = false;
 
   // the promise the last resolve() returned; while a connection is open, opening or about to be reopened, a second
   // resolve() returns it
