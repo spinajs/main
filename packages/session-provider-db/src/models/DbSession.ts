@@ -1,4 +1,4 @@
-import { ModelBase, Primary, Connection, Model, CreatedAt, DateTime as DT } from '@spinajs/orm';
+import { ModelBase, Primary, Column, Connection, Model, DateTime as DT } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 @Connection('session-provider-connection')
 @Model('user_sessions')
@@ -6,14 +6,13 @@ export class DbSession extends ModelBase {
   @Primary()
   public SessionId: string;
 
-  @CreatedAt()
+  /** ISession.Creation: `@CreatedAt()` would keep the stored value when a session is saved again. */
+  @DT()
   public CreatedAt: DateTime;
 
-  @DT()
-  public Expiration: DateTime;
-
-  /** No column: whether the row holds an Expiration, on the rows DbSessionStore reads. */
-  public ExpirationSet?: boolean;
+  /** `null`: the session never expires. */
+  @DT({ nullable: true })
+  public Expiration: DateTime | null;
 
   /**
    * Serialized session payload - see `encodeSessionData` / `decodeSessionData`.
@@ -30,6 +29,7 @@ export class DbSession extends ModelBase {
    * `JSON.stringify` the already-encoded string on write and double-encode
    * every session.
    */
+  @Column({ family: 'json' })
   public Data: string;
 
   /** principalKey of the owner. */
