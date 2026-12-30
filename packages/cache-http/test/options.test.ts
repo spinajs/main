@@ -61,6 +61,16 @@ describe('@ResponseCache options', () => {
     expect(refused({ ttl: '1m', cache: '' }).message).to.contain('cache must be the name of a cache');
   });
 
+  it('shows the wrong entry of a list', () => {
+    expect(refused({ ttl: '1m', tags: [''] }).message).to.contain('got [""]');
+    expect(refused({ ttl: '1m', vary: ['a b'] }).message).to.contain('got ["a b"]');
+  });
+
+  it('refuses a bigint as any other wrong value', () => {
+    expect(refused({ ttl: 5n })).to.be.instanceOf(InvalidArgument);
+    expect(refused({ ttl: '1m', tags: [5n] })).to.be.instanceOf(InvalidArgument);
+  });
+
   it('refuses options that are not an object', () => {
     expect(refused(null)).to.be.instanceOf(InvalidArgument);
     expect(refused(['5m'])).to.be.instanceOf(InvalidArgument);

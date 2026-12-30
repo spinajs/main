@@ -3,6 +3,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { BaseController, NotModified, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome, RouteMiddleware } from '@spinajs/http';
 import { Perf } from '@spinajs/log-common';
+import { asPlainObject } from '@spinajs/util';
 import { ResponseCacheMiddleware } from './middleware.js';
 import { repliesPerPrincipal, runRoute } from './route-support.js';
 import { ResponseReads } from './reads.js';
@@ -24,7 +25,8 @@ const ENTITY_TAG = /^(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"$/;
 
 /** The ETag of a kept entry or of reply headers; undefined for a value another version or application wrote. */
 function etagIn(value: unknown): string | undefined {
-  return typeof value === 'object' && value !== null && 'etag' in value && typeof value.etag === 'string' && ENTITY_TAG.test(value.etag) ? value.etag : undefined;
+  const etag = asPlainObject(value)?.etag;
+  return typeof etag === 'string' && ENTITY_TAG.test(etag) ? etag : undefined;
 }
 
 /**
