@@ -41,7 +41,7 @@ sequenceDiagram
   Issuer->>Store: touch(session)
   Store->>DDB: GetItem (ConsistentRead)
   Store->>Exp: renew(stored item + session.Data)
-  Store->>DDB: UpdateItem IF exists AND State = :state AND not expired AND Creation = :cr AND Data = :read
+  Store->>DDB: UpdateItem IF exists AND State = :state AND not expired AND Creation = :cr (with only: AND Data = :read)
   Note over Store,DDB: condition fails: read again, at most ten rounds
 ```
 
@@ -53,9 +53,10 @@ sequenceDiagram
 | `authn.session.aws.table` | `string` | none | a non-empty DynamoDB table name | Table that holds the sessions. Required: `resolve()` throws when it is missing, and the schema refuses an empty one at boot. |
 | `authn.session.aws.config` | `DynamoDBClientConfig` | `{}` | any `@aws-sdk/client-dynamodb` client config | Passed to `new DynamoDBClient()`: `region`, `endpoint`, `credentials`, `maxAttempts` and so on. |
 | `authn.session.aws.createTable` | `boolean` | `true` | | Create the table and turn on its TTL at boot. Set it to `false` when infrastructure code does that. |
-| `authn.session.expiration.service` | `string` | `'SlidingCappedExpiration'` | `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration` | Strategy the store asks for initial and renewed expirations. See [`@spinajs/authn`](../authn-session/README.md). |
-| `authn.session.expiration.ttl` | `number` | `30` | minutes, `>= 1` | Idle or absolute lifetime, per strategy. |
-| `authn.session.expiration.maxLifetime` | `number` | `480` | minutes, `>= 1` | Cap for `SlidingCappedExpiration`. |
+| `authn.session.expiration.service` | `string` | `'SlidingCappedExpiration'` | `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration` | Strategy the store asks for initial and renewed expirations. See [`@spinajs/authn-session`](../authn-session/README.md). |
+| `authn.session.expiration.ttl` | `integer` | `30` | minutes, `>= 1` | Idle or absolute lifetime, per strategy. |
+| `authn.session.expiration.maxLifetime` | `integer` | `480` | minutes, `>= 1` | Cap for `SlidingCappedExpiration`. |
+| `authn.session.pendingTtlSeconds` | `integer` | `300` | seconds, `>= 1` | Lifetime of a pending (pre-MFA) session; the store never extends it. |
 
 What `config` leaves out, such as the region and the credentials, comes from the AWS SDK default chain (environment variables, shared config files, the instance or task role).
 
@@ -107,7 +108,7 @@ An item without a readable `Subject` (a principal key with a non-empty type and 
 | Table creation | `DynamoDbTables` of [`@spinajs/dynamodb`](../dynamodb/README.md), injected; called by `resolve()`. | On-demand table keyed by `SessionId`, TTL on `Expiration` | none | Set `createTable: false` and create the table yourself ([page](02-client-and-table-provisioning.md)). |
 | Subject lookup | Protected `matching()` and `scan()`, called by `listBySubject` and `deleteBySubject`; `deleteMatching()`, called by `deleteByExternalKey` and `deleteByTenant`. | Strongly consistent paged `Scan` with a filter | none | Override `matching` or `deleteMatching` ([page](03-subject-lookup.md)). |
 | Item decoding | Protected `toSession(item)`, which maps the attributes and calls `Reader.read()`. | The item layout above, read by [`StoredSessionReader`](../authn-session/05-writing-a-session-store.md) | none | Override to read extra attributes; call `super.toSession()` first. |
-| `SessionExpirationProvider` | `@AutoinjectService('authn.session.expiration', ...)` on the `SessionProvider` base; consumed, not owned. | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | Set `authn.session.expiration.service`; see [`@spinajs/authn`](../authn-session/README.md). |
+| `SessionExpirationProvider` | `@AutoinjectService('authn.session.expiration', ...)` on the `SessionProvider` base; consumed, not owned. | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | Set `authn.session.expiration.service`; see [`@spinajs/authn-session`](../authn-session/README.md). |
 
 The protected members a subclass can read: `Table`, `AwsConfig`, `CreateTable`, `Tables`, `Reader` (the `StoredSessionReader`), `DynamoDb` (the client, set in `resolve()`), `Log` (logger `dynamo-session-store`) and, from the base, `Expiration`.
 
@@ -229,5 +230,5 @@ Each `listBySubject` call scans the whole table; run such reports off-peak.
 
 - [Client and table provisioning](02-client-and-table-provisioning.md): how `resolve()` builds the client and the table.
 - [Subject lookup](03-subject-lookup.md): the scan behind `listBySubject` and `deleteBySubject`.
-- [`@spinajs/authn` sessions](../authn-session/README.md): ids, rotation, states and expiration strategies.
+- [`@spinajs/authn-session`](../authn-session/README.md): ids, rotation, states and expiration strategies.
 - [`@spinajs/configuration` config-selected services](../configuration/08-config-selected-services.md): how `authn.session.service` picks the class.

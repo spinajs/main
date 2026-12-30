@@ -208,7 +208,7 @@ The example scans every key in `listBySubject` and `deleteByExternalKey`. A prod
 
 ### Damaged rows
 
-`StoredSessionReader.read(row)` builds the session of a stored row, so every store treats a damaged one in the same way. It takes the fields as the store read them:
+`StoredSessionReader.read(row)` builds the session of a stored row, so every store treats a damaged one in the same way. Its argument, a `StoredSession`, holds the fields as the store read them:
 
 | Field | Give it | Cannot be read when |
 | --- | --- | --- |
@@ -275,8 +275,8 @@ Loading `kv-session-store.js` runs `@Injectable(SessionProvider)`, which registe
 
 `runSessionProviderConformance(makeProvider, options?)` declares the tests every shipped store passes. It uses the globals of mocha (`describe`, `it`) and `chai`; both are optional peer dependencies, so add them to your dev dependencies, together with `@spinajs/testing`, which the example below uses.
 
-- `makeProvider(expiration)` returns a ready store for an expiration config (`service`, `ttl`, `maxLifetime?`). Each case calls it, then `truncate()`.
-- Two rules need your help, because the contract gives no way to reach the storage. Without the option their cases do not run:
+- `makeProvider(expiration)`, a `SessionProviderFactory`, returns a ready store for an expiration config (`IConformanceExpiration`: `service`, `ttl`, `maxLifetime?`). Each case calls it, then `truncate()`.
+- Two rules need your help, because the contract gives no way to reach the storage. They are the `options`, a `SessionProviderConformanceOptions`. Without the option their cases do not run:
   - `damage`: functions by label that make the stored row of a session unreadable and leave its `Subject` as it is. The suite checks the rules of [Damaged rows](#damaged-rows).
   - `interleave(store, between)`: for a store whose `touch` reads and writes in two steps. In round n of the next `touch`, run `between[n]` after the read and before the write. The suite then checks that a value stored meanwhile stays, that a session deleted, revoked or moved to another `State` is not written, and that ten lost writes throw.
 
@@ -342,6 +342,6 @@ describe('KvSessionStore', () => {
 
 ## Related
 
-- [Session stores](04-session-stores.md): the contract and the shipped stores.
+- [Session stores](04-session-stores.md): the stored row and the shipped stores.
 - [Session data codec](06-session-data-codec.md): `Data` serialization.
 - [Extending the session store (db)](../session-provider-db/03-extending-the-session-store.md), [Extending the Redis store](../session-provider-redis/03-extending-the-redis-store.md): subclassing a shipped store instead.

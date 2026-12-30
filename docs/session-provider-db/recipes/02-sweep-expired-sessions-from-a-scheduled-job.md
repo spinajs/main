@@ -15,7 +15,7 @@
 
 ## Steps
 
-1. Import the subpath in the entry module of every process that resolves `Scheduler`. It declares the schedule `authn.session.db.sweep`:
+1. Import the subpath in the entry module of every process that resolves `Scheduler`. It declares the schedule `authn.session.db.sweep`; in code, that name is the constant `SESSION_SWEEP_SCHEDULE` of the subpath:
 
 ```ts
 import '@spinajs/session-provider-db';

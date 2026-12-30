@@ -59,7 +59,7 @@ export class CouponStore extends AsyncService {
 
 ## Create a table
 
-`ensure(client, table)` takes the name of the table, its hash key and its TTL attribute:
+`ensure(client, table)` takes an `IDynamoDbTable`: the name of the table, its hash key and its TTL attribute. It logs to the logger `dynamodb`.
 
 1. It looks the table up. A missing table is created with the key `key` (a string), no sort key and on-demand billing.
 2. When the table is still being created, by this process or another one, it waits until the table is active: it looks again after 2 seconds, then every 2 to 10 seconds, and fails after 120 seconds. A table in any other state is used at once; DynamoDB also serves a table that is being changed.

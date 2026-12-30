@@ -9,19 +9,19 @@
 1. Importing `@spinajs/session-provider-db` runs `@Injectable(SessionProvider)` on `DbSessionStore`. It is registered under the `SessionProvider` token and as itself.
 2. `DefaultSessionIssuer` (from `@spinajs/authn-session`) declares `@AutoinjectService('authn.session', SessionProvider) Store`. When the issuer is built, the DI container reads `authn.session.service` and picks the registered `SessionProvider` whose class name equals that value.
 3. The container builds `DbSessionStore` once (singleton). The store injects the `Orm`, so building it also starts the `Orm`: with [pending migrations](02-session-table-and-migrations.md#connection) the start of the application fails, not the first request. An application that migrates itself calls `resolveMigrationTool()` and `migrate()` before it resolves the session store, the session issuer or anything that uses them; after the store the call [is refused](../orm/31-running-migrations.md). Then `DbSessionStore.resolve()` starts a timer that calls `cleanupExpired()` every `authn.session.db.cleanupInterval` milliseconds; `0` starts no timer. The timer is `unref()`-ed, so it never keeps the process alive.
-4. `DbSessionStore.dispose()` stops the timer. The container disposes the store before the `Orm`, so no sweep starts on a closed connection.
+4. `DbSessionStore.dispose()` stops the timer. The container disposes the store before the `Orm`, so no sweep starts on a closed connection. It does not wait for a sweep that is still running: such a sweep can fail and log an error, and a later one deletes what it left.
 
 ### Save, `save(session)`
 
 1. When `session.Expiration` is `undefined`, `SessionProvider.applyInitialExpiration()` asks the configured `SessionExpirationProvider` for the initial expiration. A `pending` session without an expiration throws `InvalidOperation`: the issuer must set it from `authn.session.pendingTtlSeconds`.
-2. The store builds a `DbSession` with every column set: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. `CreatedAt` is `session.Creation`, also when the row already exists.
+2. The store builds a `DbSession` with every column set: `Subject` and `ImpersonatorId` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. `CreatedAt` is `session.Creation`, also when the row already exists.
 3. `insert(InsertBehaviour.InsertOrUpdate)` writes the row as one upsert, without reading it first. On a stored `SessionId` it replaces every other column: a session without an impersonator, external key or tenant clears the stored one.
 
 ### Restore, `restore(sessionId)`
 
 1. It reads the row by `SessionId` from the primary connection, with a flag that tells a `NULL` `Expiration` from an unreadable one. No row returns `null`.
 2. `toSession()` hands the columns to `StoredSessionReader` of `@spinajs/authn-session`. A row without a readable `Subject` returns `null`.
-3. A row with another column that cannot be read is a [damaged row](../authn-session/05-writing-a-session-store.md#damaged-rows): it counts as expired, and one warning names the subject and the fields. That covers `Data` that does not decode, a `NULL` or unknown `State`, an [unreadable `Expiration`](#unreadable-expiration) or `CreatedAt`, and an [unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`](#unreadable-impersonatorid-or-externalkey).
+3. A row with another column that cannot be read is a [damaged row](../authn-session/05-writing-a-session-store.md#damaged-rows): it counts as expired, and one warning names the subject and the fields. That covers `Data` that does not decode, a `NULL` or unknown `State`, an [unreadable `Expiration`](#unreadable-expiration) or `CreatedAt`, and an [unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`](#unreadable-impersonatorid-externalkey-or-tenant).
 4. An expired session returns `null`. The row stays until the sweep deletes it.
 
 ### Touch, `touch(session, only?)`
@@ -50,7 +50,7 @@ The rows to delete are chosen in SQL, not from the list of step 1. So the number
 
 ### Expired-session sweep, `cleanupExpired()`
 
-1. It selects up to `authn.session.db.cleanupBatch` keys with `Expiration <= now`, oldest first, and deletes them with `DELETE ... WHERE SessionId IN (...) AND Expiration <= now`, so a row renewed meanwhile is not deleted. It repeats until a round selects fewer keys than the batch size.
+1. It selects up to `authn.session.db.cleanupBatch` keys with `Expiration <= now`, oldest first, and deletes them with `DELETE ... WHERE SessionId IN (...) AND Expiration <= now`, so a row renewed meanwhile is not deleted. It repeats until a round selects fewer keys than the batch size or deletes nothing.
 2. A second pass does the same for pending rows without an expiration: `Expiration IS NULL AND (State IS NULL OR State != 'active')`. The store counts such a row as expired. Each pass is its own query, so both read through the `Expiration` index; one `OR` of the two conditions would scan the whole index.
 3. It returns the number of deleted rows. The timer logs a positive count at `info` level; a thrown error is logged at `error` level and the next tick tries again.
 
@@ -82,8 +82,9 @@ sequenceDiagram
 | `authn.session.db.cleanupInterval` | `integer` | `600000` | 0 to 2147483647 milliseconds | Period of the expired-session sweep in each instance. `0` starts no timer. |
 | `authn.session.db.cleanupBatch` | `integer` | `500` | positive integer | Rows selected and deleted per statement by the sweep. |
 | `authn.session.expiration.service` | `string` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration`, or a custom class name | Strategy the store calls in `save()` and `touch()`. Owned by `@spinajs/authn-session`. |
-| `authn.session.expiration.ttl` | `number` | `30` | minutes | Idle lifetime for the shipped strategies. |
-| `authn.session.expiration.maxLifetime` | `number` | `480` | minutes | Absolute cap for `SlidingCappedExpiration`. |
+| `authn.session.expiration.ttl` | `integer` | `30` | minutes, `>= 1` | Idle lifetime for the shipped strategies. |
+| `authn.session.expiration.maxLifetime` | `integer` | `480` | minutes, `>= 1` | Absolute cap for `SlidingCappedExpiration`. |
+| `authn.session.pendingTtlSeconds` | `integer` | `300` | seconds, `>= 1` | Lifetime of a pending (pre-MFA) session; the store never extends it. |
 | `db.Aliases['session-provider-connection']` | `string` | unset | a connection `Name` | Binds the store's connection name to an existing connection. See [Session table and migrations](02-session-table-and-migrations.md#connection). |
 
 ```ts
@@ -134,6 +135,7 @@ this.Config = _.merge(this.Config, {
 | `resolve()` / `dispose()` | public | Start and stop the sweep timer. |
 | `toSession(row)` | protected | Row to `ISession`. Override to read extra columns. |
 | `matching(subject, includeImpersonations?)` | protected | Sessions of a subject for `listBySubject()`, expired included. |
+| `persistable(expiration)` | protected | The value for the `Expiration` column: `NULL` only for `undefined`, the epoch for anything that is not a valid `DateTime`. Use it when your subclass writes that column. |
 | `CleanupInterval`, `CleanupBatch`, `CleanupTimer`, `Log`, `Orm`, `Reader` | protected | Sweep period, sweep batch size, timer handle, `db-session-store` logger, the injected `Orm` and `StoredSessionReader`. |
 
 ## Important behaviour
@@ -172,25 +174,26 @@ SELECT Subject, Expiration FROM user_sessions WHERE Expiration IS NOT NULL
   AND NOT (ltrim(Expiration, '-') GLOB '[0-9]*' AND ltrim(Expiration, '-') NOT GLOB '*[^0-9.]*' AND Expiration NOT GLOB '*.*.*' AND abs(CAST(Expiration AS REAL)) <= 8640000000000);
 ```
 
-MSSQL's datetime types hold no such value. Setting `Expiration = NULL` instead of deleting makes the session never expire.
+Setting `Expiration = NULL` instead of deleting makes the session never expire.
 
 On SQLite, write an `Expiration` by hand only as the store does, as ISO text in UTC (`2030-01-02T03:04:05.000Z`). The store can read some other forms, such as a number of seconds, but SQLite compares them as text and can take the session for expired: `touch` of it then answers `false`.
 
-### Unreadable `ImpersonatorId` or `ExternalKey`
+### Unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`
 
-Revoking an impersonator (`deleteBySubject(admin, { includeImpersonations: true })`) and an IdP logout (`deleteByExternalKey`) select rows by equality on `ImpersonatorId` and `ExternalKey`, so a value present but unreadable would leave the session live after its revocation. Such a session counts as expired, as an unreadable `Expiration` does, and the warning names the subject and the column: an `ImpersonatorId` that is not a principal key with a non-empty type and id (`''`, `user:`, `:admin`, `admin`, `42`, a SQLite blob), or a SQLite blob in `ExternalKey` (any text is a key). Only `NULL` means not impersonated or no IdP session. The revocation does not delete such a row, because it cannot tell whose it is; `deleteBySubject(subject)` does, and so does the sweep once the row's `Expiration` passes. To find the `ImpersonatorId` rows:
+Revoking an impersonator (`deleteBySubject(admin, { includeImpersonations: true })`), an IdP logout (`deleteByExternalKey`) and the revocation of a tenant (`deleteByTenant`) select rows by equality on `ImpersonatorId`, `ExternalKey` and `Tenant`, so a value present but unreadable would leave the session live after its revocation. Such a session counts as expired, as an unreadable `Expiration` does, and the warning names the subject and the column: an `ImpersonatorId` that is not a principal key with a non-empty type and id (`''`, `user:`, `:admin`, `admin`, `42`, `user%x:admin`, a SQLite blob), or a SQLite blob in `ExternalKey` or `Tenant` (any text is a key). Only `NULL` means not impersonated, no IdP session or bound to no tenant. The revocation does not delete such a row, because it cannot tell whose it is; `deleteBySubject(subject)` does, and so does the sweep once the row's `Expiration` passes. These queries find such rows. Only SQLite can hold a blob in these columns.
 
 ```sql
 -- PostgreSQL
-SELECT "Subject", "ImpersonatorId" FROM user_sessions WHERE position(':' in "ImpersonatorId") <= 1 OR position(':' in "ImpersonatorId") = length("ImpersonatorId");
+SELECT "Subject", "ImpersonatorId" FROM user_sessions WHERE position(':' in "ImpersonatorId") <= 1 OR position(':' in "ImpersonatorId") = length("ImpersonatorId")
+  OR position('%' in replace(replace(split_part("ImpersonatorId", ':', 1), '%25', '-'), '%3A', '-')) > 0;
 -- MySQL
-SELECT Subject, ImpersonatorId FROM user_sessions WHERE LOCATE(':', ImpersonatorId) <= 1 OR LOCATE(':', ImpersonatorId) = CHAR_LENGTH(ImpersonatorId);
--- SQLite (also lists blobs, in either column)
-SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'blob' OR typeof(ImpersonatorId) = 'blob'
-  OR instr(ImpersonatorId, ':') <= 1 OR instr(ImpersonatorId, ':') = length(ImpersonatorId);
+SELECT Subject, ImpersonatorId FROM user_sessions WHERE LOCATE(':', ImpersonatorId) <= 1 OR LOCATE(':', ImpersonatorId) = CHAR_LENGTH(ImpersonatorId)
+  OR INSTR(REPLACE(REPLACE(SUBSTRING_INDEX(ImpersonatorId, ':', 1), '%25', '-'), '%3A', '-'), '%') > 0;
+-- SQLite
+SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'blob' OR typeof(Tenant) = 'blob' OR typeof(ImpersonatorId) = 'blob'
+  OR instr(ImpersonatorId, ':') <= 1 OR instr(ImpersonatorId, ':') = length(ImpersonatorId)
+  OR instr(replace(replace(substr(ImpersonatorId, 1, instr(ImpersonatorId, ':')), '%25', '-'), '%3A', '-'), '%') > 0;
 ```
-
-`deleteByTenant` selects by equality on `Tenant` in the same way: a SQLite blob there makes the session count as expired, and only `NULL` means bound to no tenant.
 
 ## Best practices
 
@@ -260,5 +263,5 @@ export async function impersonatedBy(operatorUuid: string): Promise<string[]> {
 
 - [Session table and migrations](02-session-table-and-migrations.md): the columns this store reads and writes.
 - [Extending the session store](03-extending-the-session-store.md): subclassing and replacing it.
-- [`@spinajs/authn` sessions](../authn-session/README.md): ids, rotation, states and revocation, served by the issuer on top of this store.
+- [`@spinajs/authn-session`](../authn-session/README.md): ids, rotation, states and revocation, served by the issuer on top of this store.
 - [Connections](../orm/01-connections.md): `db.Aliases` and `@Connection`.

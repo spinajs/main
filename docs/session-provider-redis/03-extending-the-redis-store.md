@@ -53,7 +53,7 @@ Overridable members:
 | `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling. An override of `touch` passes the second argument on: `super.touch(session, only)` |
 | `sessionKey()`, `indexKey()`, `externalIndexKey()`, `tenantIndexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
 | `toSession()` | protected | Read another stored shape: hand its fields to `this.Reader.read()`, which has the rules for a row that cannot be read |
-| `lookup()`, `prune()`, `expireAt()` | protected | Low-level helpers the operations share |
+| `prune()`, `expireAt()` | protected | Low-level helpers the operations share |
 | `run()` | protected | Run the body of a method you add that calls `this.Client`: `return this.run(async () => { … })`. It removes ioredis's `command` (session keys, stored values, the `AUTH` password) from the error it rethrows |
 | `Log`, `Reader`, `Connection`, `Client`, `Expiration` | protected fields | The logger, the `StoredSessionReader`, the `RedisSessionConnection` (its `transaction()` runs a `MULTI`), its ioredis client, the expiration strategy |
 
@@ -217,4 +217,4 @@ export class MeteredRedisSessionStore extends RedisSessionStore {
 - [Redis session store](01-redis-session-store.md): the operations these overrides wrap.
 - [Config-selected services](../configuration/08-config-selected-services.md): how `@AutoinjectService` resolves the store and the strategy by name.
 - [Lifetimes](../di/04-lifetimes.md): why the store is one instance per container.
-- [`@spinajs/authn` sessions](../authn-session/README.md): the `SessionProvider` contract every store implements.
+- [`@spinajs/authn-session`](../authn-session/README.md): the `SessionProvider` contract every store implements.
