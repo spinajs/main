@@ -44,5 +44,4 @@ No test needs a service. `MemoryChangeReader` (`src/testing.ts`, public) writes 
 
 ## Old patterns
 
-They break the rules of `using-di` and `using-configuration`. Do not copy or extend them: the loose functions around
-`DomainReplayService` in `service.ts`, `replayLimits()` in `config.ts`.
+It breaks the rules of `using-configuration`. Do not copy or extend it: `replayLimits()` in `config.ts`.
