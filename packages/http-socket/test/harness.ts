@@ -6,6 +6,7 @@ import { createServer, Server as NodeHttpServer } from 'http';
 import { AddressInfo } from 'net';
 import { io, Socket as ClientSocket } from 'socket.io-client';
 import { DI } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 import type { Principal } from '@spinajs/authz';
@@ -116,13 +117,14 @@ export interface ITestServer {
 /**
  * @param prepare - runs on the fresh http server before socket.io attaches to it
  * @param port - 0 picks a free port; the fault kit restart passes the previous one
+ * @param container - the container that resolves the server; a child must have SocketServer registered itself
  */
-export async function startServer(cfg: Record<string, unknown> = {}, prepare?: (host: TestHttpHost) => void, port = 0): Promise<ITestServer> {
+export async function startServer(cfg: Record<string, unknown> = {}, prepare?: (host: TestHttpHost) => void, port = 0, container: IContainer = DI.RootContainer): Promise<ITestServer> {
   await configure(cfg);
 
   const host = DI.resolve(SocketHttpHost) as TestHttpHost;
   prepare?.(host);
-  const server = await DI.resolve(SocketServer);
+  const server = await container.resolve(SocketServer);
   await new Promise<void>((resolve) => host.Http.listen(port, '127.0.0.1', () => resolve()));
   const { port: boundPort } = host.Http.address() as AddressInfo;
 

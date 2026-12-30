@@ -419,7 +419,7 @@ export class SocketServer extends AsyncService {
   protected async connectionContext(handshake: ISocketHandshake, principal: Principal): Promise<Record<string, unknown>> {
     if (!this.Container.hasRegistered(SocketConnectionContext)) return {};
 
-    const contributors: SocketConnectionContext[] = (await this.Container.resolve(Array.ofType(SocketConnectionContext))) ?? [];
+    const contributors = await this.Container.resolve(Array.chainOf(SocketConnectionContext));
     const context = new Map<string, unknown>();
     const owners = new Map<string, string>();
     for (const contributor of contributors) {
@@ -440,7 +440,7 @@ export class SocketServer extends AsyncService {
   protected async recoveryAllowed(data: unknown): Promise<boolean> {
     if (!this.Container.hasRegistered(SocketConnectionContext)) return true;
     try {
-      const contributors: SocketConnectionContext[] = (await this.Container.resolve(Array.ofType(SocketConnectionContext))) ?? [];
+      const contributors = await this.Container.resolve(Array.chainOf(SocketConnectionContext));
       return await contextsAllowRecovery(contributors, data);
     } catch (err) {
       this.Log.warn({ error: err }, 'A recovered socket was refused: a connection context failed to check it');

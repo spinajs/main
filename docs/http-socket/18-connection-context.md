@@ -5,7 +5,7 @@ A `SocketConnectionContext` adds keys to the AsyncLocalStorage store of every ca
 ## How it works
 
 1. The handshake middleware (`SocketServer.authenticate()`) runs the origin, protocol and `clientId` checks, then `identify()` resolves the principal (see [Principal sources](08-principal-sources.md)).
-2. `SocketServer.connectionContext(handshake, principal)` returns `{}` when no class is registered under `SocketConnectionContext`. Otherwise it resolves `Array.ofType(SocketConnectionContext)` from the server's container and calls `establish(handshake, principal)` on each.
+2. `SocketServer.connectionContext(handshake, principal)` returns `{}` when no class is registered under `SocketConnectionContext`. Otherwise it resolves `Array.chainOf(SocketConnectionContext)` from the server's container, so the contexts of its parent containers too, and calls `establish(handshake, principal)` on each.
 3. The keys of all contributors are merged. Two contributors that set the same key throw `AuthzConfigError` (`socket connection contexts <A> and <B> both set the key <key>`), answered `internal`.
 4. A throw from `establish()` refuses the handshake: the client gets the mapped `SocketError` in `connect_error.data`, as for any handshake refusal.
 5. The merged keys are copied into `socket.data.context`. `SocketConnection.context` returns a copy of them.
@@ -30,7 +30,7 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `SocketConnectionContext` | `SocketConnectionContext`; every registered class, resolved as a list (`Array.ofType`) from the `SocketServer` container on each handshake | none | `TenantSocketContext` from `import '@spinajs/tenancy-http/socket'`; your contexts | Add: `@Injectable(SocketConnectionContext)` and implement `establish()`. Remove one: `DI.unregister(TheClass)` |
+| `SocketConnectionContext` | `SocketConnectionContext`; every class or factory registered in the container of `SocketServer` or above it, resolved as a list (`Array.chainOf`) on each handshake | none | `TenantSocketContext` from `import '@spinajs/tenancy-http/socket'`; your contexts | Add: `@Injectable(SocketConnectionContext)` and implement `establish()`. Remove one: `DI.unregister(TheClass)` |
 | `SocketServer.connectionContext()` | protected method of `SocketServer` | merges the contributors, refuses a key set twice | Your `SocketServer` subclass | Override to change how the keys are gathered; register with `DI.register(MyServer).as(SocketServer)` before the first resolve |
 
 ### `SocketConnectionContext`: a context of your own
@@ -79,6 +79,8 @@ export class GreetingSocket extends BaseSocketController {
 - The fixed keys win: a contributor key named `Principal`, `requestId`, `connectionId` or another fixed key is replaced in every call's store.
 - Each call gets its own shallow copy of the keys. Assigning a key in one call's store does not reach other calls; mutating an object value does, since the object is shared.
 - Contributors are resolved on every handshake, so one registered after `SocketServer` resolved is asked from the next handshake on.
+- A context registered in a child container adds to those of its parents; a class with the name of a parent's context replaces it. Only a server that belongs to the child asks it: create the child with `isolateSingletons: true`, or register `SocketServer` in it. A plain `DI.child()` answers the server of the root, which asks the root's contexts only.
+- Register a context as a class or a factory: one bound only with `asValue` is not asked. To replace a context, register your class once: either `as(TheContext)`, or as a `SocketConnectionContext` after `DI.unregister(TheContext)`. Registered both ways it is asked twice, and a handshake in which it sets a key is refused.
 - A key set by two contributors refuses every handshake with `internal`, whichever values they return: the later one would silently replace a value the earlier one checked.
 - `establish()` runs inside the handshake middleware: a slow contributor delays every connection.
 

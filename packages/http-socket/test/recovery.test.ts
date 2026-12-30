@@ -10,6 +10,7 @@ import { SocketHub } from '../src/hub.js';
 import { ISocketHandshake, SocketConnectionContext, SocketPrincipalSource, SocketRevalidationResult } from '../src/interfaces.js';
 import { SocketConnection } from '../src/connection.js';
 import { SocketPrincipalGuard } from '../src/principal-guard.js';
+import { SocketServer } from '../src/server.js';
 import { IConnectOptions, ITestServer, command, connect, connected, delay, errorOf, nextEvent, open, startServer, waitFor } from './harness.js';
 
 export class RecoveredUser {
@@ -204,6 +205,26 @@ describe('socket connection state recovery and the principal', function () {
       expect([recovered(second), replayed]).to.deep.equal([false, false]);
       expect(second.id).not.to.equal(id);
       expect(RecoveryGateContext.asked).to.have.length(1);
+    });
+
+    it('asks the context of a parent container when the child of the server registers one too', async () => {
+      class LocaleContext extends SocketConnectionContext {
+        public establish(): Promise<Readonly<Record<string, unknown>>> {
+          return Promise.resolve({ Locale: 'pl' });
+        }
+      }
+      const child = DI.child();
+      child.register(SocketServer).asSelf();
+      child.register(LocaleContext).as(SocketConnectionContext);
+      RecoveryGateContext.allow = false;
+      t = await startServer({}, undefined, 0, child);
+      const { id, pid, offset } = await dropped({ auth: { token: 'recov-ok' } });
+
+      const { second, replayed } = await reconnect(pid, offset, { token: 'recov-ok' });
+
+      expect([recovered(second), replayed]).to.deep.equal([false, false]);
+      expect(second.id).not.to.equal(id);
+      expect(RecoveryGateContext.asked).to.deep.equal([[{ Gate: 'open', Locale: 'pl' }, 'recov-ok']]);
     });
 
     it('forces a full handshake when a context fails to check the recovery', async () => {

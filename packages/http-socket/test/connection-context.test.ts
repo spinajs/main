@@ -10,6 +10,7 @@ import { Command, SocketController } from '../src/decorators.js';
 import { SocketHub } from '../src/hub.js';
 import { contextsAllowRecovery } from '../src/index.js';
 import { ISocketCallStorage, ISocketHandshake, SocketConnectionContext } from '../src/interfaces.js';
+import { SocketServer } from '../src/server.js';
 import { ITestServer, command, connect, open, refusalOf, resultOf, startServer } from './harness.js';
 
 interface StoreProbe {
@@ -119,6 +120,24 @@ describe('socket connection context', function () {
       const error = await refusalOf(track(connect(t, { auth: { shard: 'closed' } })));
 
       expect(error).to.include({ code: 'forbidden', message: 'shard closed' });
+    });
+
+    it('adds a contributor of the child container the server belongs to', async () => {
+      class LocaleContext extends SocketConnectionContext {
+        public establish(): Promise<Readonly<Record<string, unknown>>> {
+          return Promise.resolve({ Locale: 'pl' });
+        }
+      }
+      const child = DI.child();
+      child.register(SocketServer).asSelf();
+      child.register(LocaleContext).as(SocketConnectionContext);
+      await t.close();
+      t = await startServer({}, undefined, 0, child);
+
+      const seen = await probe({ shard: 'us' });
+
+      expect(seen.shard).to.equal('us');
+      expect(seen.keys).to.deep.equal([...FIXED_KEYS, 'Locale', 'PrincipalSeen', 'Shard'].sort());
     });
 
     describe('and a second one that sets one of its keys', () => {

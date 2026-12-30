@@ -74,7 +74,7 @@ http: { trustProxy: ['uniquelocal'] },
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `TenantSocketContext` | registered as `SocketConnectionContext` and as itself (singleton) by `import '@spinajs/tenancy-http/socket'`; resolved by `SocketServer` as `Array.ofType(SocketConnectionContext)` on every handshake | `TenantSocketContext` | your subclass | Subclass it, register the subclass with `@Injectable(SocketConnectionContext)`, and `DI.unregister(TenantSocketContext)` before the first handshake. Override the protected `scopeOf(handshake, principal)` to pick the scope, or `proxyTrust()` for another proxy trust |
+| `TenantSocketContext` | registered as `SocketConnectionContext` and as itself (singleton) by `import '@spinajs/tenancy-http/socket'`; resolved by `SocketServer` as `Array.chainOf(SocketConnectionContext)` on every handshake | `TenantSocketContext` | your subclass | Subclass it, register the subclass with `@Injectable(SocketConnectionContext)`, and `DI.unregister(TenantSocketContext)` before the first handshake. Override the protected `scopeOf(handshake, principal)` to pick the scope, or `proxyTrust()` for another proxy trust |
 | `SocketConnectionContext` (`@spinajs/http-socket`) | every registration, as a list | `TenantSocketContext` among others | your contexts | Add one with `@Injectable(SocketConnectionContext)`; it must not set the key `Tenant` |
 
 ### `TenantSocketContext`: refuse a connection that names no tenant
