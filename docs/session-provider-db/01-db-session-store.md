@@ -34,15 +34,16 @@
 
 ### Revocation, `deleteBySubject(subject, opts)`
 
-1. `matching()` reads the rows whose `Subject` equals the subject's principal key, plus those whose `ImpersonatorId` does when `includeImpersonations` is `true`.
-2. A row whose `Data` does not decode keeps the owner its columns give and an empty `Data`; a warning is logged.
-3. The row keyed `opts.except` is left out.
-4. Live rows are deleted by key; the returned count is the number of rows that `DELETE` removed. Expired rows are deleted too, without being counted.
-5. A second `DELETE` by `Subject` (and `ImpersonatorId`) removes rows saved after step 1, for example a rotation that raced the revocation.
+It selects the rows whose `Subject` equals the subject's principal key, plus those whose `ImpersonatorId` does when `includeImpersonations` is `true`, without the row keyed `opts.except`. It reads no row:
 
-`listBySubject(subject, opts)` uses the same `matching()` and returns the live sessions.
+1. The first `DELETE` removes the live ones: `Expiration` in the future, or `NULL` on an `active` row. The returned count is the number of rows it removed.
+2. The second `DELETE` removes the rest: the expired rows, which are not counted, and rows saved since step 1, for example by a rotation that raced the revocation.
 
-`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns: they count the live rows they delete, then delete the rest. Both throw `InvalidArgument` for a value that is not text.
+`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns. Both throw `InvalidArgument` for a value that is not text.
+
+### List, `listBySubject(subject, opts)`
+
+`matching()` reads the rows of the subject, chosen as in a revocation, and the live sessions among them are returned. A row whose `Data` does not decode keeps the owner its columns give and an empty `Data`; a warning is logged.
 
 ### Expired-session sweep, `cleanupExpired()`
 
@@ -127,12 +128,12 @@ this.Config = _.merge(this.Config, {
 | `cleanupExpired()` | public | Deletes expired rows and pending rows without an expiration; returns the count. |
 | `resolve()` / `dispose()` | public | Start and stop the sweep timer. |
 | `toSession(row, lenient?)` | protected | Row to `ISession`. Override to read extra columns. |
-| `matching(subject, includeImpersonations?)` | protected | Rows of a subject, expired included. |
+| `matching(subject, includeImpersonations?)` | protected | Sessions of a subject for `listBySubject()`, expired included. |
 | `CleanupInterval`, `CleanupBatch`, `CleanupTimer`, `Log`, `Orm` | protected | Sweep period, sweep batch size, timer handle, `db-session-store` logger, the injected `Orm`. |
 
 ## Important behaviour
 
-- `restore()` throws when one row's `Data` does not decode. A `SyntaxError` or `TypeError` keeps its class but carries a fixed message, `A session of <subject key> has Data that does not decode`: the parser's own would quote the stored `Data`. The decoder's `InvalidArgument`, which names only a type, is thrown unchanged. `deleteBySubject()` and `listBySubject()` do not: they log a warning and treat that row's `Data` as empty, so one bad row cannot block a revocation.
+- `restore()` throws when one row's `Data` does not decode. A `SyntaxError` or `TypeError` keeps its class but carries a fixed message, `A session of <subject key> has Data that does not decode`: the parser's own would quote the stored `Data`. The decoder's `InvalidArgument`, which names only a type, is thrown unchanged. `listBySubject()` does not: it logs a warning and treats that row's `Data` as empty. The revocations do not read `Data`, so one bad row cannot block them.
 - A stored `State` other than exactly `active` reads back as `pending` (fail closed). A row without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
 - `touch()` never extends a row that is expired, deleted, or stored in another `State`, a `NULL` `State` included. A forged `active` view of a `pending` row returns `false` and changes nothing.
 - `touch()` writes `Data` even when it returns `false` because the expiration did not change.
@@ -141,6 +142,7 @@ this.Config = _.merge(this.Config, {
 - `user_sessions` has no foreign key to `users`, so deleting a user does not end the user's sessions; call `SessionIssuer.revokeAll()` first.
 - An active session with `Expiration` `NULL` never expires and the sweep never deletes it. A pending row with `Expiration` `NULL` counts as expired: `restore()` returns `null` and the sweep deletes it.
 - The second sweep pass reads every row with `Expiration` `NULL` to check its `State`. With a never-expiring strategy every active row has a `NULL` expiration, so each sweep visits all of them.
+- The count of a revocation comes from SQL. A damaged row, such as one with an unreadable `Expiration`, is deleted with the others, but can be counted as live.
 - An `Expiration` that holds no readable datetime counts as passed: see [Unreadable `Expiration`](#unreadable-expiration).
 - `cleanupExpired()` holds at most `cleanupBatch` keys at a time and reads them through the `user_sessions_expiration_idx` index, so a large backlog costs neither memory nor a table scan, and no single `DELETE` locks the table for long.
 - Each `DbSessionStore` instance runs its own sweep. With several application instances, each sweeps the same table; the deletes are conditional on `Expiration`, so the overlap is harmless.

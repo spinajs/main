@@ -26,8 +26,8 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite, no 
   unreadable value, so the session has to count as expired.
 - **The `UPDATE` of `touch()` repeats the checks on `State`, expiry and impersonator**, because the read takes no lock.
   It renews the stored row, not the caller's view, and never writes the `Expiration` of a pending row.
-- **A revocation ends with a `DELETE` by its condition**, not only by the keys it read: a rotation can save a new row
-  in between.
+- **A revocation ends with a `DELETE` by its condition alone**, without `live()`: it takes the damaged and expired rows and
+  a row a rotation saved after the first `DELETE`.
 - **The sweep's `DELETE` repeats the expiry condition**, or it removes a row renewed or activated after the select. Its
   two conditions stay two queries: one `OR` scans the whole `Expiration` index.
 - **Log lines and errors name the subject, never the session id or stored `Data`.** The id is the key of a bearer

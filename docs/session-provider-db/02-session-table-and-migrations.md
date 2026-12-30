@@ -84,6 +84,21 @@ this.Config = _.merge(this.Config, {
 | `ExternalKey` | `string \| null` | `ExternalKey` |
 | `Tenant` | `string \| null` | `Tenant` |
 
+### Query scopes
+
+`DbSession` has [query scopes](../orm/16-scopes-and-builder-extensions.md#query-scopes), `DbSessionScopes`, on `query()`, `update()` and `destroy()`:
+
+| Scope | Rows |
+| --- | --- |
+| `ofSubject(key, impersonations?)` | `Subject` is this principal key; with `impersonations` also `ImpersonatorId`. |
+| `live(now)` | `Expiration` after `now`, or `NULL` on an `active` row. |
+| `passed(now)` | `Expiration` at or before `now`. |
+| `pendingForever()` | `Expiration` `NULL` on a row that is not `active`; counts as expired. |
+
+```ts
+const live = await DbSession.query().onPrimary().ofSubject('user:u-1').live(DateTime.now());
+```
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
