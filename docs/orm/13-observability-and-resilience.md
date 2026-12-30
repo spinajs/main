@@ -17,7 +17,7 @@ Every `OrmDriver` has a `ConnectionLifecycle`, reached as `driver.Lifecycle`. It
 1. A driver that opts in runs each statement through `this.Lifecycle.withReconnect()`. `MySqlOrmDriver` and `PostgresOrmDriver` do. `SqliteOrmDriver` retries `SQLITE_BUSY` in a private loop on the same handle and never calls `withReconnect()` or reconnects (see [Important behaviour](#important-behaviour)). `MsSqlOrmDriver` has none.
 2. On success the state becomes `Connected` and the result is returned.
 3. On an error, the driver's `isRetryableError(err)` decides. A non-retryable error (a syntax error, a constraint violation) is rethrown at once, untouched.
-4. On a retryable error the state becomes `Degraded`. The lifecycle waits `backoffDelay(attempt, RetryDelay, MaxRetryDelay)` ms, sets `Connecting`, calls `connect()`, and runs the statement again. A failed `connect()` sets `Degraded` and the loop continues.
+4. On a retryable error the state becomes `Degraded`. The lifecycle waits `backoffDelay(attempt, RetryDelay, MaxRetryDelay)` ms, sets `Connecting`, calls `connect()`, and runs the statement again. A failed `connect()` sets `Degraded` and the loop continues. Statements and the health probe that lost the same connection share one `connect()`; one that finds the connection already replaced runs again without another.
 5. After `MaxRetries` retries (`MaxRetries + 1` attempts in total) the state becomes `Disconnected` and the last error is thrown.
 
 ```mermaid
