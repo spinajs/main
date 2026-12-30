@@ -81,7 +81,7 @@ In the backend, search spans by `spina.authz.decision_id` and log records by the
 
 | Attribute | Value |
 | --- | --- |
-| `spina.authz.decision_id` | The decision id, also on the span and in `AccessDenied.decision.id` |
+| `spina.authz.decision_id` (the exported constant `SPINA_AUTHZ_DECISION_ID`) | The decision id, also on the span and in `AccessDenied.decision.id` |
 | `trace_id`, `span_id` | The trace and span of the check, when one was active |
 | `spina.authz.domain`, `spina.authz.permission`, `spina.authz.resource` | What was checked |
 | `spina.authz.principal`, `spina.authz.actor` | Who asked; the actor only when one acted on behalf of the principal |

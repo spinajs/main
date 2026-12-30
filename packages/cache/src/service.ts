@@ -1,17 +1,26 @@
 import { AsyncService, Autoinject, Container, DI, Injectable, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Configuration, resolveNamedService } from '@spinajs/configuration';
-import { Perf } from '@spinajs/log-common';
+import { Config, resolveNamedService } from '@spinajs/configuration';
+import { InvalidOption } from '@spinajs/exceptions';
+import { Log, Logger, Perf } from '@spinajs/log-common';
+import { parseDuration } from '@spinajs/util';
 import { stampBumps } from './bumps.js';
 import { TagBus, preferredTagBus } from './bus.js';
-import { Cache } from './contracts.js';
-import type { CacheLookup, CacheOptions, CacheReadOptions, TagBump } from './contracts.js';
-import { cacheLog } from './log.js';
+import { Cache, CacheStore, DEFAULT_CACHE } from './contracts.js';
+import type { CacheConsistency, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, TagBump } from './contracts.js';
+import { CacheConfigError } from './errors.js';
 import { CACHE_METRICS } from './metrics.js';
 import { NamedCache } from './named-cache.js';
-import type { CacheHost, OpenedStore } from './named-cache.js';
-import { DEFAULT_CACHE, cacheSettings, readCacheConfig, resolveStore } from './settings.js';
-import type { CacheConfig } from './settings.js';
+import type { CacheHost } from './named-cache.js';
+
+/** One entry of cache.caches as the schema fills it; the other keys belong to its store. */
+interface CacheEntryConfig {
+  readonly store: string;
+  readonly maxEntries: number;
+  readonly maxBytes: number;
+  readonly consistency: CacheConsistency;
+  readonly [key: string]: unknown;
+}
 
 /** The caches of one container and their bus. cache() resolves it on first use. */
 @Singleton()
@@ -20,12 +29,28 @@ export class CacheService extends AsyncService implements CacheHost {
   @Autoinject(Container)
   public Container: IContainer;
 
-  @Autoinject(Configuration)
-  protected Configuration: Configuration;
+  @Config('cache.maxTtl')
+  protected MaxTtl: string | number;
 
-  public config: CacheConfig;
+  @Config('cache.breaker.failures')
+  protected BreakerFailures: number;
+
+  @Config('cache.breaker.resetAfter')
+  protected BreakerResetAfter: string | number;
+
+  @Config('cache.caches')
+  protected Configured: Readonly<Record<string, CacheEntryConfig>>;
+
+  @Logger('cache')
+  protected Log: Log;
+
+  /** cache.maxTtl when this service resolved. A later value does not count: open stores forget versions after this one. */
+  public maxTtlMs: number;
 
   public bus: TagBus;
+
+  // Read once: an invalidation outside a configuration branch must also reach a cache that only the branch lists.
+  private entries: Readonly<Record<string, CacheEntryConfig>>;
 
   private readonly caches = new Map<string, NamedCache>();
 
@@ -34,7 +59,8 @@ export class CacheService extends AsyncService implements CacheHost {
   private stopGaps: (() => void) | undefined;
 
   public async resolve(): Promise<void> {
-    this.config = readCacheConfig(this.Configuration);
+    this.maxTtlMs = parseDuration(this.MaxTtl, 'cache.maxTtl');
+    this.entries = this.Configured;
     this.bus = await resolveNamedService(this.Container, 'cache.bus', TagBus, { default: preferredTagBus });
     this.unsubscribe = this.bus.subscribe((bumps) => {
       // A bus that delivers to a snapshot of its subscribers may still call a service disposed during the delivery.
@@ -58,11 +84,34 @@ export class CacheService extends AsyncService implements CacheHost {
     return this.named(name);
   }
 
-  public async openStore(name: string): Promise<OpenedStore> {
-    const settings = cacheSettings(this.config, name);
-    const store = await resolveStore(this.Container, settings.store, `cache.caches.${name}.store`);
-    await store.configure(settings, this.Container);
-    return { store, settings };
+  /** The settings of the cache `name`; throws CacheConfigError for a name that cache.caches does not list. */
+  public settings(name: string): CacheSettings {
+    // Own keys only: a name such as 'constructor' must not find a member of Object.prototype.
+    if (!Object.hasOwn(this.entries, name)) throw new CacheConfigError(`cache '${name}' is not configured; add it under cache.caches.${name}`);
+    const entry = this.entries[name];
+    return {
+      name,
+      store: entry.store,
+      maxEntries: entry.maxEntries,
+      maxBytes: entry.maxBytes,
+      maxTtlMs: this.maxTtlMs,
+      consistency: entry.consistency,
+      breakerFailures: this.BreakerFailures,
+      breakerResetMs: parseDuration(this.BreakerResetAfter, 'cache.breaker.resetAfter'),
+      raw: entry,
+    };
+  }
+
+  public async openStore(name: string): Promise<CacheStore> {
+    const settings = this.settings(name);
+    try {
+      const store = await resolveNamedService(this.Container, `cache.caches.${name}.store`, CacheStore);
+      await store.configure(settings, this.Container);
+      return store;
+    } catch (error) {
+      // A wrong name is a mistake to report, not an outage to read as a miss.
+      throw error instanceof InvalidOption ? new CacheConfigError(`cache '${name}': ${error.message}`, error) : error;
+    }
   }
 
   /**
@@ -77,17 +126,19 @@ export class CacheService extends AsyncService implements CacheHost {
       await this.bus.publish(bumps);
     } catch (error) {
       Perf.count(CACHE_METRICS.error, 1, { op: 'publish' });
-      cacheLog.warn({ error, tags: bumps.length }, `cache: publishing ${bumps.length} tag bumps failed; other processes keep their entries until they end`);
+      try {
+        this.Log.warn({ error, tags: bumps.length }, `cache: publishing ${bumps.length} tag bumps failed; other processes keep their entries until they end`);
+      } catch {
+        // A logger that cannot write must not make this an error of the caller.
+      }
     }
   }
 
   /** Applies bumps to the store of every configured cache, also one this process never used. Never throws. */
   public async apply(bumps: readonly TagBump[]): Promise<void> {
     if (bumps.length === 0) return;
-    // A shared store must hear a process that only writes, so the caches it opened are not enough. A name that is not
-    // configured has no store to bump.
-    const names = new Set([DEFAULT_CACHE, ...Object.keys(this.config.caches)]);
-    await Promise.all([...names].map((name) => this.named(name).applyBumps(bumps)));
+    // A shared store must hear a process that only writes, so the caches it opened are not enough.
+    await Promise.all(Object.keys(this.entries).map((name) => this.named(name).applyBumps(bumps)));
   }
 
   /** Drops what every cache holds in this process's memory: the bus may have lost bumps (TagBus.onGap). */
@@ -98,9 +149,10 @@ export class CacheService extends AsyncService implements CacheHost {
   private named(name: string): NamedCache {
     let named = this.caches.get(name);
     if (named === undefined) {
-      named = new NamedCache(name, this);
+      const listed = Object.hasOwn(this.entries, name);
+      named = this.Container.resolve(NamedCache, [name, this, listed ? name : 'unconfigured']);
       // An unlisted name throws on first use; kept, a name built per request would grow this map for good.
-      if (name === DEFAULT_CACHE || Object.hasOwn(this.config.caches, name)) this.caches.set(name, named);
+      if (listed) this.caches.set(name, named);
     }
     return named;
   }

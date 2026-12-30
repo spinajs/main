@@ -37,6 +37,7 @@ Suite: `npm test`.
   - `sha256`, `hmacSha256`: session keys (`authn-session/src/issuer.ts`), tokens (`authn-token/src/generator.ts`),
     idempotency keys (`idempotency/src/key.ts`), audit seals (`audit/src/seal.ts`), migration checksums
     (`orm/src/migration-service.ts`);
+  - `stableEncode`: keys of cached entries (`cache/src/keys.ts`);
   - `replacer`, `reviver`: the `{ dataType, value }` tags in stored sessions (`authn-session/src/session-codec.ts`);
   - `signWebhook`: verified by receivers outside this repository.
 - **`scheduler` and `authz-ir` keep their own `stableStringify`** (`scheduler/src/registry/definitions.ts`,
