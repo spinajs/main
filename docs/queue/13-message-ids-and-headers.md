@@ -93,7 +93,7 @@ The keys of `options` (`IMemoryQueueClientOptions`):
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `options.broker` | `'default'` | Clients that name the same broker share subscribers. `MemoryBroker.drop(name)` forgets one |
-| `options.deferred` | `false` | `false`: an event reaches every subscriber of the broker during `emit()`; a job is only recorded, and `deliver(message)` hands it to this client's subscribers. `true`: `emit()` only queues, `deliverAll()` delivers. The client's `Deferred` getter tells which |
+| `options.deferred` | `false` | `false`: an event reaches every subscriber of the broker during `emit()`; a job is only recorded, and `deliver(message)` hands it to this client's subscribers. `true`: `emit()` only queues, `deliverAll()` delivers, and the connection needs `defaultQueueChannel` and `defaultTopicChannel` for messages whose route names no channel. The client's `Deferred` getter tells which |
 
 With `deferred: true` the client behaves like a broker that you drive by hand. It starts no timers and takes time from the injected `Clock` (`@spinajs/durable`); register a `FakeClock` to move it:
 

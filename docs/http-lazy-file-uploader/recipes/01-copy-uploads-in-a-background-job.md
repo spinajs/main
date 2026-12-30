@@ -108,10 +108,13 @@ import '@spinajs/queue-stomp-transport';
 import { DI } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { LazyUploadJob } from '@spinajs/http-lazy-file-uploader';
+import { Orm } from '@spinajs/orm';
 import { QueueService } from '@spinajs/queue';
 
 export async function startLazyUploadWorker() {
   await DI.resolve(fsService);
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(LazyUploadJob);
 
