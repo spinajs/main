@@ -94,7 +94,7 @@ export default {
 
 ## How it works
 
-1. `open()` starts a root span on `OtelTracing.tracer('spinajs')` and keeps it in memory under the key, with its open time. A span already open under the same key is ended first, as `replaced` with status `ERROR`.
+1. `open()` starts a span on `OtelTracing.tracer('spinajs')`, in the trace of the request that opens the flow, and keeps it in memory under the key, with its open time. A span already open under the same key is ended first, as `replaced` with status `ERROR`.
 2. `childSpan()` looks the key up when it starts. With an open span it starts the child in a context built from that span, so the child sits under the long span; without one it is a standalone span. Errors of `fn` set `error.type` and status `ERROR` to the error's class and are re-thrown.
 3. `close()` sets the attributes and the status, ends the span and forgets the key. The batch processor of `OtelTracing` exports it with the next batch.
 4. A sweep timer runs every `otel.longSpan.sweepIntervalMs` while spans are open and ends every span older than `otel.longSpan.maxAgeMs` as orphaned. It is `unref()`'d and never keeps the process alive.

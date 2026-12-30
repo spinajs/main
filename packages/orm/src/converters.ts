@@ -4,6 +4,7 @@ import { OrmException } from './exceptions.js';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ModelToSqlConverter, RelationType, ValueConverter, ObjectToSqlConverter, relationKeyColumns } from './interfaces.js';
 import type { IUniversalConverterOptions, IColumnDescriptor, IDehydrateOptions, IModelDescriptor } from './interfaces.js';
+import { RawQuery } from './builders/raw.js';
 import { ModelBase } from './model.js';
 import { columnToDb } from './column-values.js';
 import { pkColumns, pkGeneration } from './primary-keys.js';
@@ -286,6 +287,10 @@ export class StandardModelToSqlConverter extends ModelToSqlConverter {
 
     model.ModelDescriptor!.Columns?.filter((x) => !x.Virtual && !x.Ignore && (!x.IsForeignKey || !managedForeignKeys.has(x.Name))).forEach((c) => {
       const val = (model as any)[c.Name];
+      // the column's default is an expression only the database can evaluate
+      if (val === undefined && c.DefaultValue instanceof RawQuery) {
+        return;
+      }
       if (!c.PrimaryKey && !c.Nullable && (val === null || val === undefined || val === '')) {
         throw new OrmException(`Field ${c.Name} cannot be null`);
       }

@@ -95,7 +95,7 @@ sequenceDiagram
 | `authn.session.redis` | `RedisOptions` (ioredis) | not set: `{}`, so `127.0.0.1:6379`, db `0` | any ioredis constructor options | Passed whole to `new Redis()` |
 | `authn.session.redis.host` | `string` | `'localhost'` (ioredis) | | Redis host |
 | `authn.session.redis.port` | `integer` | `6379` (ioredis) | `1`-`65535` | Redis port |
-| `authn.session.redis.password` | `string` | none | | `AUTH` password |
+| `authn.session.redis.password` | `string` | none | not beginning like `name://` | `AUTH` password. A reference whose [protocol](../configuration/05-config-var-protocols.md) nobody registered is refused at boot |
 | `authn.session.redis.db` | `integer` | `0` (ioredis) | `>= 0`; `0`-`15` on a default server | Database index |
 | `authn.session.redis.keyPrefix` | `string` | `''` | | Prefix of every key the store writes, scans and truncates |
 | `authn.session.redis.tls` | `object` | none | Node `tls.connect` options | Turns on TLS |

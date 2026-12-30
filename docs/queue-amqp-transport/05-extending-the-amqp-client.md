@@ -52,7 +52,7 @@ sequenceDiagram
 | Reconnect | `ReconnectDelay` getter, `onConnectionLost()`, `scheduleReconnect()` | fixed delay, forever | | Override |
 | Topology | `isTopic()`, `TopicPrefix`, `assertQueue()`, `assertExchange()`, `assertSubscriptionQueue()`, `Prefetch`, `startConsumer()` | see [Channel topology](02-channel-topology.md) | | Override |
 | Publish | `buildEmitPipeline()`, `publishMessage()`, `publishToChannel()`, `publishWithConfirm()`, `warnOnUnsupportedScheduling()` | see [Publishing](03-publishing.md) | | Override |
-| Failure handling | `handleFailedMessage(msg, message, descriptor, err, consumeChannel?)`, `executeDecision(msg, message, descriptor, decision, consumeChannel?)`, `retryJob(msg, message, descriptor, decision, consumeChannel?)`, `requeueMessage(channel, msg)`, `deadLetterRaw(msg, dlq, channel, headers, consumeChannel?)`, `assertRetryQueue(workQueue, delay, durable)`, `settleMessage()` | see [Retry and dead-letter](04-retry-and-dead-letter.md) | | Override. There is no `retryBackoff()`: set the route's `backoff`, or see [A retry schedule of your own](#a-retry-schedule-of-your-own) |
+| Failure handling | `handleFailedMessage(msg, message, descriptor, err, consumeChannel?)`, `executeDecision(msg, message, descriptor, decision, consumeChannel?)`, `executeRetry(msg, message, descriptor, decision, consumeChannel?)`, `retryJob(msg, message, descriptor, decision, consumeChannel?)`, `requeueMessage(channel, msg)`, `requeueLater(channel, msg, delay)`, `deadLetterRaw(msg, dlq, channel, headers, consumeChannel?, queue?)`, `assertRetryQueue(workQueue, delay, durable)`, `settleMessage()` | see [Retry and dead-letter](04-retry-and-dead-letter.md) | | Override. There is no `retryBackoff()`: set the route's `backoff`, or see [A retry schedule of your own](#a-retry-schedule-of-your-own) |
 | Event redelivery | `RedeliversFailedEvents` (public getter) | `true`: every subscription has a queue to retry into | | Override only with a failure path that cannot redeliver an event; `queue.deduplicateEvents` refuses a connection that answers `false` |
 | Public API | `emit()`, `subscribe()`, `unsubscribe()`, `dispose()`, `resolve()` | | | Override and call `super` |
 | Routing | `getChannelForMessage()`, `getDeadLetterChannelForMessage()` (from `QueueClient`) | `queue.routing` lookup | | Override |
@@ -62,7 +62,7 @@ Protected state a subclass can read:
 
 | Member | Type | Holds |
 | --- | --- | --- |
-| `Options` (public) | `IAmqpConnectionOptions` | The checked connection entry, defaults and custom keys included |
+| `Options` (public) | `IAmqpConnectionOptions` | The checked connection entry, defaults and custom keys included. Its `options` key is typed `IAmqpClientOptions` |
 | `ClientId` (public getter) | `string` | `Options.clientId ?? Options.name` |
 | `IsConnected` (public getter) | `boolean` | `true` between a successful connect and a drop or dispose |
 | `Connection` | amqplib `ChannelModel` | The current connection |
@@ -72,6 +72,8 @@ Protected state a subclass can read:
 | `AssertedQueues`, `AssertedExchanges`, `AssertedRetryQueues` | `Set<string>` | Names declared on the current connection |
 | `PendingEmits` | array | Emits waiting for a connection |
 | `EmitPipeline` | `ResiliencePipeline<void>` | The publish pipeline |
+| `PendingDeadLetters`, `RefusedRetries` | `Map<string, …>` | Dead letters and retry copies the broker refused, by queue and message id; a redelivery replays them without running the handler |
+| `RequeueTimers` | `Set` | Timers of the deliveries held before a requeue, cleared by `dispose()` |
 | `Routing` | `IQueueMessageRoutingOptions` | `queue.routing` (from `QueueClient`) |
 
 ### Queue transport: custom implementation

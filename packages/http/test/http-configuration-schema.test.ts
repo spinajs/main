@@ -26,6 +26,18 @@ describe('http configuration schema', () => {
     });
   });
 
+  describe('cookie.secret', () => {
+    it('refuses a value whose protocol is not registered, in any case', async () => {
+      for (const secret of ['aws-secrets://prod/cookie-secret', 'AWS-Secrets://prod/cookie-secret']) {
+        expect(await bad({ cookie: { secret } }), secret).to.deep.eq(['http.cookie.secret']);
+      }
+    });
+
+    it('accepts a secret that holds :// further on', async () => {
+      expect(await bad({ cookie: { secret: 'a+b/c=://d' } })).to.deep.eq([]);
+    });
+  });
+
   describe('cookie.options', () => {
     it('keeps the other defaults when the app sets one option', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { http: { cookie: { options: { sameSite: 'lax' } } } } });
