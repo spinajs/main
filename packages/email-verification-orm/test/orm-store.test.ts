@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from 'chai';
+import { DI } from '@spinajs/di';
 import { storeContract } from '@spinajs/email-verification/testing';
-import { DeleteQueryBuilder, InsertQueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+import { DeleteQueryBuilder, InsertQueryBuilder, Orm, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
-import type { OrmEmailVerificationStore } from '../src/index.js';
-import { ENTRIES_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from '../src/tables.js';
+import { OrmEmailVerificationStore } from '../src/index.js';
+import { ENTRIES_TABLE, META_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from '../src/tables.js';
 import { bootStore, disposeStore, driver, truncate } from './support.js';
 
 let shared: Awaited<ReturnType<typeof bootStore>> | undefined;
@@ -189,10 +192,34 @@ describe('OrmEmailVerificationStore extras', () => {
     expect(await store.getMeta('k')).to.be.oneOf(['one', 'two']);
   });
 
-  it('migrates and works on the connection named by emailVerification.orm.connection', async () => {
-    const store = await bootStore('other-connection');
+  it('uses the Orm of the container it is resolved from', async () => {
+    const store = await bootStore();
+    const scope = DI.child({ isolateSingletons: true });
+    try {
+      const { orm } = await migrateTestDatabase(scope);
+      const scoped = await scope.resolve(OrmEmailVerificationStore);
+      await scoped.setMeta('k', 'scoped');
+      expect(await store.getMeta('k')).to.eq(null);
+      expect(await orm.Connections.get('email-verification-connection')!.select().from(META_TABLE).where({ key: 'k' })).to.have.length(1);
+    } finally {
+      await scope.dispose();
+    }
+  });
+
+  it('resolves without its connection, and names it at the first query', async () => {
+    const store = await bootStore('missing');
+    const err = await rejection(store.getMeta('k'));
+    expect(err).to.be.instanceOf(InvalidOperation);
+    expect((err as InvalidOperation).message).to.contain('email-verification-connection');
+  });
+
+  it('keeps its tables on the connection that db.Aliases names', async () => {
+    const store = await bootStore();
     await store.setMeta('k', 'v');
-    expect(await store.getMeta('k')).to.eq('v');
+    const { Connections } = await DI.resolve(Orm);
+    const tablesOn = async (name: string) => (await Connections.get(name)!.select().from('sqlite_master').where({ type: 'table', name: META_TABLE })) as unknown[];
+    expect(await Connections.get('verification')!.select().from(META_TABLE).where({ key: 'k' })).to.have.length(1);
+    expect(await tablesOn('sqlite')).to.have.length(0);
   });
 });
 

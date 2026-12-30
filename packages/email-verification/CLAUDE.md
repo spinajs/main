@@ -13,6 +13,8 @@ file needs a network or a server.
   other singleton the test creates; one left out keeps its state for the next test.
 - Fake HTTP with `stubFetch` from `test/support.ts`.
 - `config-defaults.test.ts` runs the built `lib/cli`: build this package first.
+- `manifest.test.ts` reads the built manifest: after a change to `schema.ts` also run
+  `node scripts/build-fragments.mjs --only email-verification` from the root.
 
 ## Invariants
 
@@ -56,7 +58,5 @@ They hold for the ORM, Redis and DynamoDB packages and for stores in application
 
 ## Old patterns
 
-They break the rules of `using-di` and `using-configuration`. Do not copy or extend them: the schema values built by
-`integer()` and `ttlPair()` in `schema.ts`, which the manifest leaves out; the resolver that `DnsVerifier` creates
-itself and its tests patch; `DnsVerifier` injecting the concrete `ListVerifier`; `@AutoinjectService` for
-`emailVerification.store`.
+They break the rules of `using-di`. Do not copy or extend them: the resolver that `DnsVerifier` creates itself and its
+tests patch; `DnsVerifier` injecting the concrete `ListVerifier`; `@AutoinjectService` for `emailVerification.store`.

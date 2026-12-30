@@ -112,6 +112,7 @@ The transform does not mark these. The compiler finds them.
 
 - `BlackHoleEmailTransport` as `service` of an entry in `email.connections`: write `BlackHoleEmailSender`. The old name stops the start with `Service BlackHoleEmailTransport is not registered in DI container`.
 - `DefaultConnection` in one entry of `db.Connections`: delete it. It had no effect and is ignored. The key `db.DefaultConnection` stays.
+- `emailVerification.orm.connection`: delete it and write its value as `db: { Aliases: { 'email-verification-connection': 'main' } }`. The old key stops the start with `emailVerification.orm.connection must NOT be valid`.
 
 ## Related
 
