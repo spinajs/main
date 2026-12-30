@@ -39,6 +39,8 @@ After a reconnect, `replaySubscriptions()` runs step 4 to 6 again for every stor
 
 `unsubscribe(channelOrMessage, removeDurable?)` removes the callbacks of that message class (all callbacks for a raw channel). When none are left on a descriptor, it removes the descriptor and cancels the consumer. The queue stays unless `removeDurable` is `true`: a durable queue keeps collecting messages until the next `subscribe()` with the same `subscriptionId`. With `removeDurable`, the durable topic subscription queue is deleted after the consumer is cancelled.
 
+`unsubscribe()` returns at once, and the broker keeps delivering until it has confirmed the cancel. A message that arrives in between for a message class goes back to the queue, where another consumer or the next `subscribe()` gets it; the callback of a raw channel still handles it. A consumer that is just starting, on `subscribe()` or after a reconnect, is cancelled as soon as it has started. For a class routed to several channels, await `subscribe()` before `unsubscribe()`: the channels whose start has not begun are subscribed all the same.
+
 ### Routing
 
 `getChannelForMessage()` comes from `QueueClient` in `@spinajs/queue`:
