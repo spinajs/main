@@ -1,3 +1,99 @@
+# Release notes — telemetry, http, teams: a secret that cannot be loaded stops the boot
+
+## Breaking changes
+
+- `@spinajs/telemetry`, `@spinajs/http`, `@spinajs/teams`: `telemetry.auth.token`, `http.cookie.secret` and
+  `teams.invitations.secret` refuse a value that cannot be loaded. When the value is still a reference such as
+  `aws-secrets://prod/cookie-secret`, the boot stops with an `InvalidConfiguration` that names the key. This happens
+  when no imported package registers the protocol, and also when the secret store does not answer: **a store that cannot
+  be reached now stops the start of an application that takes one of these keys from it**, `spinajs` commands and CI
+  jobs included. Import the package that registers the protocol in a config file, so that the `spinajs` commands see it
+  too. To start without `telemetry.auth.token`, add `?optional=true` to the AWS reference; the other two keys need a
+  value, so give an environment without the store its own. A secret that itself begins like `name://` is refused too:
+  generate another one. When `http.cookie.secret` changes, cookies signed with an earlier secret do not verify any more
+  and users sign in again; when `teams.invitations.secret` changes, send open invitations again.
+
+# Release notes — telemetry-otel: traces go to the endpoint of the standard variables
+
+## Fix
+
+- `@spinajs/telemetry-otel`: an application with `otel.enabled: true` that names its collector in
+  `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` and does not set `otel.endpoint` sends its
+  traces there. Before, they went to the default, `https://otel.highlight.io:4318/v1/traces`. Without an endpoint
+  variable the default stays, and `OtelTracing` logs a warning that names it. A headers variable
+  (`OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TRACES_HEADERS`) does not name an endpoint: when only that one is
+  set, the traces and these headers go to the default, so set the endpoint of your collector too. To keep the default
+  next to an endpoint variable, or to stop the warning, set `otel.endpoint` to it. The exporter speaks OTLP over HTTP
+  with JSON: when the variable names a gRPC port (usually 4317), set `otel.endpoint` to the HTTP endpoint.
+  `config.get('otel.endpoint')` is `undefined` when the application does not set the key; set it when you build your own
+  exporter from it. In a subclass of `OtelTracing`, `this.endpoint` is `undefined` when only a variable names the
+  endpoint.
+
+# Release notes — http: file downloads keep the original, __Host- cookies without a domain, client address over a Unix socket
+
+## Fix
+
+- `@spinajs/http`: `FileResponse` keeps the file it sends for every local file provider. Before, a file served through
+  `fsTemp` over a local provider, or through an `fsNative` without a `basePath`, was deleted after the first download.
+  Only the temporary copy of a file from a remote provider (FTP, OneDrive, S3) is deleted. An application has nothing to
+  do. A custom provider of remote files must throw from `resolvePath()` for a relative path, as the shipped ones do; if
+  it returns a path, a downloaded copy below that path is kept.
+- `@spinajs/http`: when `ZipResponse` or `JsonFileResponse` cannot remove its temporary file after the answer, the
+  failure is ignored. Before, it became an unhandled rejection.
+- `@spinajs/http`: a response cookie whose name starts with `__Host-` is sent without the `domain` of
+  `http.cookie.options`, because browsers refuse such a cookie with one. Before, an application that set a `domain`
+  there could not keep a user signed in where the session cookie has that prefix (`authn.session.cookie.hostPrefix`, by
+  default on outside development and test). All other cookies keep the configured `domain`. An application has nothing
+  to do.
+- `@spinajs/http`: a hop count in `http.trustProxy` covers a proxy that connects over a Unix socket or a named pipe
+  (`http.port` set to a path). The connection counts as the first proxy, so `req.storage.realIp` is the client address
+  from `X-Forwarded-For`, and `requestOrigin()` reads `X-Forwarded-Proto` and `X-Forwarded-Host`. An application that
+  listens on a socket path behind a proxy sets `http.trustProxy: 1`, or the number of its proxies; a list of addresses
+  does not cover a socket path. An application on a TCP port has nothing to do.
+
+# Release notes — intl-orm, orm: changing the language of an entity keeps its default-language text
+
+## New
+
+- `@spinajs/orm`: `ModelBase.snapshotColumn(name, value)` records a value as the diff baseline of one column and keeps
+  the unsaved edits of the others. It does not set the property.
+
+## Fix
+
+- `@spinajs/intl-orm`: a translation loaded by a query, by the language of a request or by `translate()` no longer
+  counts as an edit. Before, an entity loaded in one language and saved in another stored the loaded texts as the
+  default-language text or as the translation of the new language. `update()` of a translated entity without an edit now
+  writes nothing and returns `RowsAffected: 0` instead of `1`.
+- `@spinajs/intl-orm`: `setLanguage()` and `translate()` show the default-language text of each translated column again
+  before another language applies. Code that calls `setLanguage()` on a loaded entity and then reads a translated
+  property gets that text, not the one of the previous language. An unsaved edit stays, and `update()` saves it in the
+  new language. A subclass of `IntlModelMiddleware` that assigns translations itself must call `setLanguage()` first and
+  `snapshotColumn()` for each text. Two kinds of entity do not know their default-language text: the joined target of a
+  populated belongs-to relation, and one that was never loaded (`new Product({ Id: 1 })`). Load them with a query of
+  their own before you change their language.
+- `@spinajs/orm`: `insert()`, the static `insert()` and `archive()` clear the snapshot before they take the new one.
+  Only an override of `takeSnapshot()` that calls `changeSet()` sees a difference: it gets every column.
+
+# Release notes — queue-amqp-transport: unsubscribe() does not lose messages
+
+## Fix
+
+- `@spinajs/queue-amqp-transport`: a message that arrives while `unsubscribe()` of a message class, or
+  `QueueService.stopConsuming()`, stops the consumer goes back to the queue, where another consumer or the next
+  `subscribe()` gets it. Before, it was acknowledged without a handler and lost, up to `prefetch` messages for a busy
+  queue. A consumer that is still starting, on `subscribe()` or after a reconnect, is cancelled as soon as it has
+  started. An application has nothing to do. For a message class routed to several channels, await `subscribe()` before
+  `unsubscribe()`: otherwise the channels whose start has not begun stay subscribed. A subclass of `AmqpQueueClient` can
+  override the new protected `requeueMessage(channel, msg)`.
+
+# Release notes — fs: getInfoFromStream() settles when exiftool stops reading early
+
+## Fix
+
+- `@spinajs/fs`: `FileInfoService.getInfoFromStream()` settles also when exiftool stops reading before the stream ends.
+  It returns the metadata when exiftool ended normally, and rejects with `IOFail` when exiftool failed or ran into
+  `fs.fileInfo.timeout`. An application has nothing to do.
+
 # Release notes — configuration: a broken config file fails the boot, refused values are named
 
 ## Breaking changes
