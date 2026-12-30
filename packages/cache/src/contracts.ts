@@ -1,5 +1,8 @@
 import type { IContainer } from '@spinajs/di';
 
+/** The cache that exists without an entry under cache.caches: the schema fills it. */
+export const DEFAULT_CACHE = 'default';
+
 export type CacheLayer = 'app' | 'orm' | 'http';
 export type CacheConsistency = 'eventual' | 'strict';
 

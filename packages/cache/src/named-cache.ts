@@ -12,8 +12,6 @@ import { CACHE_METRICS } from './metrics.js';
 import type { CacheErrorOp, CacheMetric, CacheSkipReason } from './metrics.js';
 import { RefusedBumps } from './refused-bumps.js';
 import { scopeSegments } from './scope.js';
-import { DEFAULT_CACHE } from './settings.js';
-import type { CacheConfig } from './settings.js';
 import { markCacheSpan } from './trace.js';
 
 export interface OpenedStore {
@@ -24,7 +22,10 @@ export interface OpenedStore {
 /** What a NamedCache needs from the CacheService that made it. */
 export interface CacheHost {
   readonly Container: IContainer;
-  readonly config: CacheConfig;
+  /** cache.maxTtl in milliseconds. */
+  readonly maxTtlMs: number;
+  readonly TtlJitter: number;
+  isConfigured(name: string): boolean;
   openStore(name: string): Promise<OpenedStore>;
   invalidate(tags: readonly string[]): Promise<void>;
 }
@@ -74,13 +75,16 @@ export class NamedCache extends Cache {
   private flights = 0;
   // On the cache, not on its opened store: a bump that came while the store could not be opened is owed to the next one.
   private readonly refused: RefusedBumps;
+  private readonly label: string;
 
   constructor(
     public readonly name: string,
     private readonly host: CacheHost,
   ) {
     super();
-    this.refused = new RefusedBumps(host.config.maxTtlMs);
+    this.refused = new RefusedBumps(host.maxTtlMs);
+    // cache('<anything>') builds a NamedCache before its name is checked against the configuration.
+    this.label = host.isConfigured(name) ? name : 'unconfigured';
   }
 
   public async get<T>(key: string, options: CacheReadOptions = {}): Promise<T | undefined> {
@@ -210,11 +214,11 @@ export class NamedCache extends Cache {
   }
 
   private lifetime(options: CacheOptions): Lifetime {
-    const { maxTtlMs, ttlJitter } = this.host.config;
+    const { maxTtlMs, TtlJitter } = this.host;
     const ttl = parseDuration(options.ttl, 'ttl');
     if (!(ttl > 0)) throw new InvalidArgument(`ttl must be above 0, got ${String(options.ttl)}`, 'ttl');
     // Shortened, never lengthened, so maxTtl stays a hard cap of ttl + swr.
-    const ttlMs = Math.max(1, Math.round(Math.min(ttl, maxTtlMs) * (1 - Math.random() * ttlJitter)));
+    const ttlMs = Math.max(1, Math.round(Math.min(ttl, maxTtlMs) * (1 - Math.random() * TtlJitter)));
     return { ttlMs, swrMs: Math.min(parseDuration(options.swr ?? 0, 'swr'), maxTtlMs - ttlMs) };
   }
 
@@ -308,7 +312,7 @@ export class NamedCache extends Cache {
     if (opened === undefined) return;
     const now = Date.now();
     // Counted from the reading, so maxTtl bounds every bump a store missed, however long the computation took.
-    const left = this.host.config.maxTtlMs - (now - reading.at);
+    const left = this.host.maxTtlMs - (now - reading.at);
     if (left <= 0) return;
     const ttlMs = Math.min(life.ttlMs, left);
     const entry: CacheEntry = { value: bytes, tags, versions: reading.versions, storedAt: now, ttlMs, swrMs: Math.min(life.swrMs, left - ttlMs) };
@@ -385,10 +389,8 @@ export class NamedCache extends Cache {
   }
 
   private labels(options: CacheReadOptions): Record<string, string> {
-    // cache('<anything>') builds a NamedCache before its name is checked against the configuration.
-    const configured = this.name === DEFAULT_CACHE || Object.hasOwn(this.host.config.caches, this.name);
     const layer = options.layer !== undefined && LAYERS.has(options.layer) ? options.layer : 'app';
-    return { cache: configured ? this.name : 'unconfigured', layer };
+    return { cache: this.label, layer };
   }
 
   private count(metric: CacheMetric, options: CacheReadOptions, extra: Record<string, string> = {}, delta = 1): void {

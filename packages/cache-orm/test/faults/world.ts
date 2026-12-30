@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { Breaker, DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore, cacheSettings } from '@spinajs/cache';
+import { Breaker, DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -285,10 +285,12 @@ export class FaultWorld {
   }
 
   public host(store: CacheStore): CacheHost {
-    const settings = cacheSettings(this.service.config, DEFAULT_CACHE);
+    const settings = this.service.settings(DEFAULT_CACHE);
     return {
       Container: this.service.Container,
-      config: this.service.config,
+      maxTtlMs: this.service.maxTtlMs,
+      TtlJitter: this.service.TtlJitter,
+      isConfigured: (name) => this.service.isConfigured(name),
       openStore: () => Promise.resolve({ store, settings }),
       invalidate: (tags) => this.service.invalidate(tags),
     };

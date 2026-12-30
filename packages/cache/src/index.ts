@@ -8,7 +8,6 @@ export * from './breaker.js';
 export * from './refused-bumps.js';
 export * from './tiered-store.js';
 export * from './schema.js';
-export * from './settings.js';
 export * from './scope.js';
 export * from './bumps.js';
 export * from './bus.js';

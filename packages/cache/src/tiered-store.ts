@@ -1,3 +1,4 @@
+import { resolveNamedService } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Log, Logger, Perf } from '@spinajs/log-common';
@@ -8,7 +9,6 @@ import { CacheConfigError } from './errors.js';
 import { MemoryCacheStore } from './memory-store.js';
 import { CACHE_METRICS } from './metrics.js';
 import { RefusedBumps } from './refused-bumps.js';
-import { resolveStore } from './settings.js';
 
 // No store answers a version that is empty or contains '|', so the first '|' ends the upper part.
 const SEP = '|';
@@ -36,13 +36,10 @@ export class TieredCacheStore extends CacheStore {
 
   public async configure(settings: CacheSettings, container: IContainer): Promise<void> {
     const path = `cache.caches.${settings.name}`;
-    const upperName = typeof settings.raw.upper === 'string' ? settings.raw.upper : 'MemoryCacheStore';
-    const lowerName = settings.raw.lower;
-    if (typeof lowerName !== 'string') throw new CacheConfigError(`${path}.lower: a TieredCacheStore needs the name of its shared store`);
-    const upper = await resolveStore(container, upperName, `${path}.upper`);
-    if (!(upper instanceof MemoryCacheStore)) throw new CacheConfigError(`${path}.upper '${upperName}': the upper tier must be a MemoryCacheStore`);
-    const lower = await resolveStore(container, lowerName, `${path}.lower`);
-    if (lower instanceof TieredCacheStore) throw new CacheConfigError(`${path}.lower '${lowerName}': a TieredCacheStore cannot be a tier`);
+    const upper = await resolveNamedService(container, `${path}.upper`, CacheStore, { default: MemoryCacheStore });
+    if (!(upper instanceof MemoryCacheStore)) throw new CacheConfigError(`${path}.upper: the upper tier must be a MemoryCacheStore`);
+    const lower = await resolveNamedService(container, `${path}.lower`, CacheStore);
+    if (lower instanceof TieredCacheStore) throw new CacheConfigError(`${path}.lower: a TieredCacheStore cannot be a tier`);
     await upper.configure(settings);
     await lower.configure(settings, container);
     this.useTiers(upper, lower, new Breaker(settings.breakerFailures, settings.breakerResetMs), settings.name, settings.maxTtlMs);
