@@ -63,7 +63,7 @@ export class DefaultExpiry extends ActionHook<'authz.admin.command'> {
 | An `authz.admin.batch` hook refused | Throws `AuthzAdminFailure` with code `hook:<code>` before any command runs. | The same. |
 | A hook threw, timed out or passed `hooks.maxDepth` | `error.code` `hook_error` at that command (for the batch hook: thrown). | The same. |
 
-[`@spinajs/authz-http-admin`](../authz-http-admin/README.md) returns the same result list, so a refused command shows `hook:<code>` in the response body.
+[`@spinajs/authz-http-admin`](../authz-http-admin/README.md) returns the same result list, so a refused command shows `hook:<code>` in the response body. The role changes of [`@spinajs/teams-http`](../teams-http/README.md) and [`@spinajs/tenancy-http`](../tenancy-http/05-admin-routes.md) answer `{ error: { code, message } }`. In all three the status is `403` for `hook:<code>` and `500` for `hook_error`.
 
 A batch with an `idempotencyKey` that the backend already committed returns its stored results after the batch hook ran; the command hooks do not run for a replay.
 

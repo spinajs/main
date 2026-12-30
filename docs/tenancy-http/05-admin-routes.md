@@ -55,6 +55,7 @@ duplicate id: `{ "title": "Tenant State Conflict", "status": 409, "detail": "<th
 `spinajs tenant:delete --leave-bridge` (see [Tenant commands](../tenancy-orm/09-admin-cli.md)).
 
 The member routes act as the caller: the authz admin checks that the caller may change the members of that tenant.
-A change it refuses answers 403 (for example a tenant admin removing a tenant owner), 404 or 409 by its code, as on
-the routes of `@spinajs/authz-http-admin`.
+A change it refuses answers `{ "error": { "code", "message", "field"? } }` with the
+[status of its code](../authz-http/01-protecting-routes.md#refused-admin-commands): 403 for a refusal (for example a
+tenant admin removing a tenant owner, or an action hook that refuses), 404, 409, or 500 when a hook crashed.
 With `@spinajs/tenancy-orm/teams` imported, removing a member also takes it out of the tenant's teams and groups.

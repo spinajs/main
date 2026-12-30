@@ -27,6 +27,8 @@ import type { ContractTestingHandle } from '@spinajs/testing';
 import { InvitationMailer, VerifiedEmailSource } from '@spinajs/teams';
 import type { InvitationMail } from '@spinajs/teams';
 
+// Not exported by authz-testing; a relative import, as authz-http-admin's tests reach authz-rbac's.
+import { registerWorldHooks } from '../../../authz-testing/src/host/hooks.js';
 import { TEAMS_HTTP_CONTROLLERS } from '../../src/controller-list.js';
 
 chai.use(chaiHttp);
@@ -147,6 +149,9 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
             'test.platform': { grants: ['team:create'], scopeTypes: ['$global'] },
             'test.reader': { grants: ['team:read', 'team:update', 'team:archive'] },
             'test.barred': { deny: true, grants: ['team:read'] },
+            // A grant of the first is refused by an action hook, a grant of the second meets a hook that throws.
+            'test.frozen': { grants: ['team:read'], scopeTypes: ['team'] },
+            'test.crashing': { grants: ['team:read'], scopeTypes: ['team'] },
           },
         },
       },
@@ -205,6 +210,15 @@ export async function startTeamsApp(options: { readonly tenancy?: boolean } = {}
   contract.enable(config);
   // Before anything resolves the root AuthzService, whose boot reads the models and stores registered here.
   const root = DI.RootContainer;
+  const command = { action: 'authz.admin.command' };
+  registerWorldHooks(
+    root,
+    [
+      { ...command, refuse: 'frozen', when: { role: 'test.frozen' } },
+      { ...command, error: true, when: { role: 'test.crashing' } },
+    ],
+    (path, value) => config.set([...path], value),
+  );
   const attributes = new DbScopeAttributeStore();
   root.register(testHost.instance(attributes)).as(ScopeAttributeStore);
   root.register(testHost.instance(attributes)).as(WritableScopeAttributeStore);
