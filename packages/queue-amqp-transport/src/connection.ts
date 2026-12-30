@@ -90,6 +90,8 @@ interface ISubscriptionDescriptor {
   /** Runtime state - refreshed on every (re)connect. */
   consumerTag?: string;
   queue?: string;
+  /** The last start of the consumer. Until it settles, `consumerTag` and `queue` are missing or of the previous connection. */
+  started?: Promise<void>;
 }
 
 interface IPendingEmit {
@@ -547,7 +549,8 @@ export class AmqpQueueClient extends QueueClient {
       };
       this.Subscriptions.set(key, descriptor);
 
-      await this.startConsumer(descriptor);
+      descriptor.started = this.startConsumer(descriptor);
+      await descriptor.started;
     }
   }
 
@@ -598,11 +601,12 @@ export class AmqpQueueClient extends QueueClient {
    * otherwise it keeps collecting messages while no consumer is attached ( same semantics as STOMP ).
    */
   protected stopConsumer(sub: ISubscriptionDescriptor, removeDurable: boolean) {
-    const ch = this.ConsumeChannel;
-    const cancelled = sub.consumerTag ? ch.cancel(sub.consumerTag) : Promise.resolve();
-
-    cancelled
+    Promise.resolve(sub.started)
+      // whoever started the consumer reports the failure
+      .catch(() => undefined)
       .then(async () => {
+        const ch = this.ConsumeChannel;
+        if (sub.consumerTag) await ch.cancel(sub.consumerTag);
         if (removeDurable && sub.durable && sub.queue && this.isTopic(sub.channel)) {
           await ch.deleteQueue(sub.queue);
         }
@@ -617,7 +621,8 @@ export class AmqpQueueClient extends QueueClient {
    */
   protected async replaySubscriptions() {
     for (const descriptor of this.Subscriptions.values()) {
-      await this.startConsumer(descriptor);
+      descriptor.started = this.startConsumer(descriptor);
+      await descriptor.started;
     }
   }
 
@@ -660,6 +665,14 @@ export class AmqpQueueClient extends QueueClient {
         const refused = pendingKey !== undefined ? this.RefusedRetries.get(pendingKey) : undefined;
         if (refused) {
           this.executeRetry(msg, qMessage, descriptor, refused.decision, ch);
+          return;
+        }
+
+        // unsubscribed, but the broker delivers until it has confirmed the cancel
+        if (descriptor.handlers.length === 0) {
+          // a consumer started twice has a second tag that nobody kept, and would get the message back for ever
+          ch.cancel(msg.fields.consumerTag).catch(() => undefined);
+          this.requeueMessage(ch, msg);
           return;
         }
 
