@@ -58,6 +58,18 @@ The queue relies on these rules. The [conformance suite](11-delivery-contract.md
 
 A failed ack must not count as a failed handler. The handler already ran, so log the error and let the broker redeliver.
 
+### Declaring the options
+
+`queue.connections` entries are checked against the `@OptionsSchema` of your class. `QUEUE_CONNECTION_KEYS` holds the keys that mean the same on every transport, with their defaults: `name`, the three default channels and `retryDelay`. Spread it into your schema and add your own keys:
+
+```ts
+@OptionsSchema({
+  type: 'object',
+  required: ['name', 'host'],
+  properties: { ...QUEUE_CONNECTION_KEYS, host: { type: 'string', minLength: 1 } },
+})
+```
+
 ### Carrying out a decision
 
 `resolveDeliveryPolicy(client, message)` returns the `DeliveryPolicy` of the message: `maxRetries`, `backoff` (a `DeliveryBackoff`), `deadLetterChannel` and `onEventFailure`. `decideDelivery(message, attempt, error, policy)` returns a `DeliveryDecision`, which is one of three:

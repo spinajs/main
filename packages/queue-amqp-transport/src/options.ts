@@ -1,4 +1,5 @@
-import type { IQueueConnectionOptions } from '@spinajs/queue';
+import { QUEUE_CONNECTION_KEYS, type IQueueConnectionOptions } from '@spinajs/queue';
+import { MAX_TIMER_MS } from '@spinajs/util';
 
 /** `options` of a connection entry. The whole object also goes to amqplib as socket options, so any Node socket or TLS option is allowed. */
 export interface IAmqpClientOptions {
@@ -18,9 +19,6 @@ export interface IAmqpConnectionOptions extends IQueueConnectionOptions {
   options: IAmqpClientOptions;
 }
 
-// setTimeout fires at once past 2^31 - 1 ms
-const MAX_TIMER_MS = 2 ** 31 - 1;
-
 const UINT16_MAX = 65535;
 
 const optionalText = { type: 'string' };
@@ -30,18 +28,14 @@ export const AMQP_CONNECTION_OPTIONS_SCHEMA = {
   description: 'One queue.connections entry served by AmqpQueueClient',
   required: ['name'],
   properties: {
-    name: { type: 'string', minLength: 1 },
+    ...QUEUE_CONNECTION_KEYS,
     host: { type: 'string', minLength: 1, default: 'localhost', description: 'Host name, IP address, or amqp:// / amqps:// URL' },
     port: { type: 'integer', minimum: 1, maximum: UINT16_MAX, description: 'Used when the host has no port of its own. Unset: 5671 for an amqps URL, else 5672' },
     login: optionalText,
     password: optionalText,
     clientId: optionalText,
-    defaultTopicChannel: optionalText,
-    defaultQueueChannel: optionalText,
-    defaultQueueDeadLetterChannel: optionalText,
     reconnectDelay: { type: 'integer', minimum: 0, maximum: MAX_TIMER_MS, default: 5000, description: 'Milliseconds before each reconnect attempt' },
     receiptTimeout: { type: 'integer', minimum: 1, maximum: MAX_TIMER_MS, default: 5000, description: 'Milliseconds one publish attempt waits for the broker ack' },
-    retryDelay: { type: 'integer', minimum: 0, default: 0, description: 'Base delay of job retries in milliseconds; emit retries use 200 when it is 0' },
 
     // legal for every transport, not used by this one
     queue: optionalText,
