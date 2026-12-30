@@ -52,6 +52,5 @@ test of them by name.
 
 ## Old patterns
 
-They break the rules of `using-log`, `using-configuration` and `using-di`. Do not copy or extend them: `cacheWarn()` in
-`log.ts`, `cacheOrmSettings()`, the exported instances `portCheck` and `cacheTransactionRule`, and service
-look-ups with `DI.get()`.
+They break the rules of `using-configuration` and `using-di`. Do not copy or extend them: `cacheOrmSettings()`, and the
+functions of `invalidate.ts`, which look services up.

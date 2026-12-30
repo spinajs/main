@@ -97,7 +97,8 @@ export class CacheWriteObserver extends WriteObserver {
     try {
       return this.wanted(statement);
     } catch (error) {
-      this.captureFailed(error);
+      Perf.count(CACHE_METRICS.error, 1, { layer: 'orm', op: 'capture' });
+      this.Log.warn({ op: 'capture', error }, 'cache-orm: capture failed; the write bumps the whole table');
       return undefined;
     }
   }
@@ -147,15 +148,6 @@ export class CacheWriteObserver extends WriteObserver {
     } catch (error) {
       this.Publisher.failed(error);
       return blindTags(entry);
-    }
-  }
-
-  private captureFailed(error: unknown): void {
-    Perf.count(CACHE_METRICS.error, 1, { layer: 'orm', op: 'capture' });
-    try {
-      this.Log.warn({ op: 'capture', error }, 'cache-orm: capture failed; the write bumps the whole table');
-    } catch {
-      // A logger that cannot write must not fail the write.
     }
   }
 }

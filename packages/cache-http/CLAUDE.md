@@ -44,8 +44,3 @@ From `packages/cache-http`, one file or one test:
   `packages/idempotency/src/principal-scope.ts`.
 - **A renamed `ResponseCache` or its middleware**: `packages/compiler/src/extractors/policies.ts`.
 - **`static PerPrincipalReply`**: `packages/authz-http/src/fields.ts` and `docs/http/14-route-middlewares.md`.
-
-## Old patterns
-
-They break the rules of `using-di`. Do not copy or extend them: the service look-ups
-with `DI.get()` and `DI.resolve()` in `orm/collector.ts`.

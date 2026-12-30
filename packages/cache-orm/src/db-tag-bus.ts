@@ -42,7 +42,7 @@ export class DbTagBus extends TransactionalTagBus {
   @Logger('cache')
   protected Log: Log;
 
-  protected readonly subscribers = new ListenerSet<readonly TagBump[]>((error) => this.warn({ error }, 'cache-orm: a tag bus subscriber failed'));
+  protected readonly subscribers = new ListenerSet<readonly TagBump[]>((error) => this.Log.warn({ error }, 'cache-orm: a tag bus subscriber failed'));
 
   private readonly cursors = new Map<OrmDriver, LogCursor>();
 
@@ -184,7 +184,7 @@ export class DbTagBus extends TransactionalTagBus {
       if (await this.TagLog.ready(driver)) await this.TagLog.append(driver, bumps, this.origin);
     } catch (error) {
       Perf.count(CACHE_METRICS.error, 1, { layer: 'orm', op: 'publish' });
-      this.warn({ op: 'publish', error }, 'cache-orm: publish failed; entries that read the written rows may stay until their TTL');
+      this.Log.warn({ op: 'publish', error }, 'cache-orm: publish failed; entries that read the written rows may stay until their TTL');
     }
   }
 
@@ -202,16 +202,7 @@ export class DbTagBus extends TransactionalTagBus {
 
   private pollFailed(error: unknown): void {
     Perf.count(CACHE_METRICS.error, 1, { layer: 'orm', op: 'poll' });
-    this.warn({ op: 'poll', error }, 'cache-orm: poll failed; the next poll reads the log again');
-  }
-
-  /** Called where the failure was already dealt with: a logger that cannot write must not make it an error. */
-  private warn(fields: Record<string, unknown>, message: string): void {
-    try {
-      this.Log.warn(fields, message);
-    } catch {
-      return;
-    }
+    this.Log.warn({ op: 'poll', error }, 'cache-orm: poll failed; the next poll reads the log again');
   }
 }
 

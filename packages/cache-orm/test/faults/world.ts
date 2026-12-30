@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import { CacheKeys, DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
+import { DI } from '@spinajs/di';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { SimClock, SimCrash, SimFaults, SimRandom, SimReplicas, currentContext, runInContext } from '@spinajs/simulation';
 import type { FaultRule } from '@spinajs/simulation';
-import { DbTagBus, planStatement, statementKey } from '../../src/index.js';
+import { DbTagBus, SelectCachePlanner, statementKey } from '../../src/index.js';
 import { mainDriver, otherProcess, seed } from '../support/app.js';
 import { logRows } from '../support/log.js';
 import { Customer, Invoice } from '../support/models.js';
@@ -163,7 +164,7 @@ export class CacheReplica {
   /** The statement as plan C keys and tags it, through this replica's cache. */
   public async read(build: () => unknown): Promise<unknown[]> {
     const query = selectOf(build());
-    const plan = planStatement(query);
+    const plan = DI.resolve(SelectCachePlanner).plan(query);
     if (plan === undefined) throw new Error('a read of the fault suite must ask for the cache');
     const key = statementKey(new CacheKeys(), 'main', query.toDB(), undefined);
     return this.cache.wrap(key, plan.options, async () => rowsOf(await query.Driver.execute(query)));
@@ -358,7 +359,7 @@ export async function resetFaultData(): Promise<void> {
 
 /** The tags plan C gives a fault read. */
 export function tagsOf(read: FaultRead): readonly string[] {
-  return planStatement(selectOf(read.build()))?.options.tags ?? [];
+  return DI.resolve(SelectCachePlanner).plan(selectOf(read.build()))?.options.tags ?? [];
 }
 
 /** Rows of the tag log, to tell whether a write reached it. */

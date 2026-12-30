@@ -113,7 +113,10 @@ export class CacheTagLog {
       this.readiness.set(driver, known);
     }
     // Outside the check: the quiet tail refreshes the entry of a routed connection before any append reads it.
-    if (!known.ready && !quiet) this.warnMissing(String(driver.Options.Name));
+    if (!known.ready && !quiet) {
+      const connection = String(driver.Options.Name);
+      this.Log.warnOnce(`${CACHE_TAG_LOG_TABLE}:${connection}`, { connection }, missingLog(connection));
+    }
     return known.ready;
   }
 
@@ -170,13 +173,5 @@ export class CacheTagLog {
     // null for a missing table. Not tableExists(): on Postgres it looks in one schema, not along the search path.
     const columns: unknown = await driver.schema().tableInfo(CACHE_TAG_LOG_TABLE);
     return Array.isArray(columns) && columns.length > 0;
-  }
-
-  private warnMissing(connection: string): void {
-    try {
-      this.Log.warnOnce(`${CACHE_TAG_LOG_TABLE}:${connection}`, { connection }, missingLog(connection));
-    } catch {
-      // A logger that cannot write must not fail the write that asked.
-    }
   }
 }

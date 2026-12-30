@@ -199,7 +199,8 @@ read the database never sees and may be newer or older than the transaction's sn
 what may come from the cache.
 
 A statement that may not be cached throws inside a transaction as it does outside. The ORM skips the cache there by
-itself; the count and the refusals come from a query middleware that `.cache()` attaches to its statement, so:
+itself; the count and the refusals come from a query middleware that looks at every statement with `.cache()`. They also
+hold for a statement issued while the transaction commits.
 
 - a populate select that only inherited `.cache()` and a lookup by key of a model with a `ttl` are not counted;
 - a principal scope that a statement takes over from a scoped sub-query is set after the query middlewares ran, so
@@ -236,5 +237,5 @@ cached; `cache.error` is counted with `layer: 'orm'`. A configuration error of t
 example a `cache` option naming a cache that `cache.caches` does not configure) and the refusals above are thrown.
 
 The ORM finds this package's result cache in its container once, at boot. A class registered as `QueryResultCache`
-after the Orm booted hides it, and then every select runs uncached: `.cache()` counts `cache.error` with `op: 'port'`,
-and one warning names the class. Register one result cache, before the boot.
+after the Orm booted hides it, and then every select runs uncached: each statement with `.cache()` counts, when it
+runs, `cache.error` with `op: 'port'`, and one warning names the class. Register one result cache, before the boot.

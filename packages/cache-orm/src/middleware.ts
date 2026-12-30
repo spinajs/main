@@ -1,7 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
-import { QueryBuilder, QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
+import { QueryBuilder, QueryMiddleware } from '@spinajs/orm';
 import { CacheableModels } from './cacheable-models.js';
-import { portCheck } from './port.js';
 import { WriteTagPublisher } from './publish.js';
 import { blindTags } from './tags.js';
 import { rowsAffected, writeTags } from './write-tags.js';
@@ -18,11 +17,9 @@ export class CacheInvalidationMiddleware extends QueryMiddleware {
   @Autoinject(WriteTagPublisher)
   protected Publisher: WriteTagPublisher;
 
-  // A lookup by key of a model with a ttl asks for nothing, so this is the one place that sees it when the ORM skips the cache.
-  // Reading Any before every statement builds the per-Orm index at the first one, so an unlisted cacheable class fails it.
-  public beforeQueryExecution(query: QueryBuilder): void {
-    if (!this.Models.Any) return;
-    if (query instanceof SelectQueryBuilder && query.Context.cache === undefined && this.Models.of(query.Model)?.ttl !== undefined) portCheck.check(query.Container);
+  // The first read of the per-Orm index builds it, so an unlisted cacheable class fails the first statement.
+  public beforeQueryExecution(): void {
+    void this.Models.Any;
   }
 
   public async afterQueryExecution(query: QueryBuilder, result: unknown): Promise<void> {

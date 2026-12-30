@@ -1,37 +1,25 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { CacheableModels, OrmQueryResultCache, describeReads } from '@spinajs/cache-orm';
-import { DI, Injectable } from '@spinajs/di';
+import { CacheableModels, OrmQueryResultCache } from '@spinajs/cache-orm';
+import { Autoinject, Injectable } from '@spinajs/di';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
-import { Orm, QueryContext, QueryMiddleware, QueryResultCache } from '@spinajs/orm';
+import { QueryContext, QueryMiddleware, QueryResultCache } from '@spinajs/orm';
 import type { ICompilerOutput, QueryBuilder, ResultCacheMiss, SelectQueryBuilder } from '@spinajs/orm';
 import type { CollectedRead, ResponseReads } from '../reads.js';
 
 const UNCOMMITTED: CollectedRead = { tags: [], untracked: [], opaque: false, principalScoped: false, uncommitted: true };
 
-/** The reads of the request whose action issued this statement, through the action's AsyncLocalStorage. */
-function collectingReads(): ResponseReads | undefined {
-  return DI.get<AsyncLocalStorage<IActionLocalStoregeContext>>(AsyncLocalStorage)?.getStore()?.responseReads;
-}
-
-function describe(query: SelectQueryBuilder): CollectedRead {
-  const models = query.Container.resolve(CacheableModels);
-  const set = describeReads(models, query);
-  const found = models.readTags(set.tables);
-  return {
-    tags: found.tags,
-    untracked: found.untracked,
-    opaque: set.opaque,
-    principalScoped: query.Context.principalScopes !== undefined,
-    // the ORM consults no result cache inside a transaction: UnseenReadGuard records those selects
-    uncommitted: false,
-  };
-}
-
 /** The ORM result cache of `@spinajs/cache-orm` that also tells a collecting response what each select reads, before it runs. */
 @Injectable(QueryResultCache)
 export class ResponseReadCollector extends OrmQueryResultCache {
+  @Autoinject(CacheableModels)
+  protected Models: CacheableModels;
+
+  /** `http` runs every action in this store, so it leads from a statement to its request. */
+  @Autoinject(AsyncLocalStorage)
+  protected Storage: AsyncLocalStorage<IActionLocalStoregeContext>;
+
   public override async lookup(query: SelectQueryBuilder, compiled: ICompilerOutput): Promise<unknown[] | ResultCacheMiss | undefined> {
-    const reads = collectingReads();
+    const reads = this.Storage.getStore()?.responseReads;
     if (reads !== undefined) await this.collect(reads, query);
     return super.lookup(query, compiled);
   }
@@ -39,7 +27,7 @@ export class ResponseReadCollector extends OrmQueryResultCache {
   private async collect(reads: ResponseReads, query: SelectQueryBuilder): Promise<void> {
     let read: CollectedRead;
     try {
-      read = describe(query);
+      read = this.describe(query);
     } catch {
       reads.fail();
       return;
@@ -49,14 +37,30 @@ export class ResponseReadCollector extends OrmQueryResultCache {
     // a lagging replica would answer rows older than the versions just read
     await this.guardReplica(query, read.tags);
   }
+
+  private describe(query: SelectQueryBuilder): CollectedRead {
+    const set = this.Planner.describe(query);
+    const found = this.Models.readTags(set.tables);
+    return {
+      tags: found.tags,
+      untracked: found.untracked,
+      opaque: set.opaque,
+      principalScoped: query.Context.principalScopes !== undefined,
+      // the ORM consults no result cache inside a transaction: UnseenReadGuard records those selects
+      uncommitted: false,
+    };
+  }
 }
 
 /** Counts the selects of a collecting request, so one that never reaches the result cache keeps nothing. */
 @Injectable(QueryMiddleware)
 export class UnseenReadGuard extends QueryMiddleware {
+  @Autoinject(AsyncLocalStorage)
+  protected Storage: AsyncLocalStorage<IActionLocalStoregeContext>;
+
   public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     if (query.QueryContext !== QueryContext.Select) return;
-    const reads = collectingReads();
+    const reads = this.Storage.getStore()?.responseReads;
     if (reads === undefined) return;
     reads.selectStarted();
     // Its rows may be the transaction's own uncommitted writes or, under snapshot isolation, older than versions read
@@ -68,10 +72,6 @@ export class UnseenReadGuard extends QueryMiddleware {
   // skipped the result cache. Not through record(): that would count it as described and hide an unseen select.
   public afterQueryExecution(query: QueryBuilder): void {
     if (query.QueryContext !== QueryContext.Select || query.Context.principalScopes === undefined) return;
-    collectingReads()?.scopedByPrincipal();
+    this.Storage.getStore()?.responseReads?.scopedByPrincipal();
   }
 }
-
-// The Orm resolves its result cache once, at the end of its boot: a subclass imported after that is consulted only once
-// resolved, and until then no select would reach any cache.
-DI.get(Orm)?.Container.resolve(QueryResultCache);

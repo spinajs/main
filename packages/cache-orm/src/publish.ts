@@ -33,11 +33,7 @@ export class WriteTagPublisher {
   /** Counts and logs an invalidation that could not be worked out or sent; the write stands. */
   public failed(error: unknown): void {
     Perf.count(CACHE_METRICS.error, 1, { layer: 'orm', op: 'publish' });
-    try {
-      this.Log.warn({ op: 'publish', error }, 'cache-orm: publish failed; entries that read the written rows may stay until their TTL');
-    } catch {
-      // A logger that cannot write must not fail the write.
-    }
+    this.Log.warn({ op: 'publish', error }, 'cache-orm: publish failed; entries that read the written rows may stay until their TTL');
   }
 
   private async publishWrite(driver: OrmDriver, tags: readonly string[]): Promise<void> {

@@ -46,7 +46,7 @@ These exports are the seams other packages build on:
 | `RecentBumps` | the replica guard's record of what the bus delivered to this process: `within(tags, windowMs)` |
 | `WriteTagPublisher` | sends tags like a write on a connection does: `publish(driver, tags)`, inside a transaction after its commit |
 | `DbTagBus.poll()` | reads every tag log once and delivers what other processes appended |
-| `planStatement()`, `StatementPlan` | the cache name, options and tags `.cache()` resolves for a select |
+| `SelectCachePlanner` | `plan(query)`: the cache name, options and tags of a select (`StatementPlan`), or the refusal; `describe(query)`: what it reads |
 | `OrmQueryResultCache` | the result cache the Orm consults; a subclass changes how a select is looked up |
 | `CacheableModels` | which tables and models the cache tracks: `DI.resolve(CacheableModels).of(Model)`, `.ofTable(table)`, `.all()` |
 
