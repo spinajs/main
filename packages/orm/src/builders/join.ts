@@ -4,11 +4,13 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import _ from 'lodash';
 import { JoinMethod } from '../enums.js';
 import { RelationType } from '../interfaces.js';
-import type { IWhereBuilder, IJoinBuilder, ISelectQueryBuilder, IJoinStatementOptions } from '../interfaces.js';
+import type { IWhereBuilder, IJoinBuilder, ISelectQueryBuilder, IJoinStatementOptions, IRelationDescriptor } from '../interfaces.js';
 import { JoinStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import type { ModelBase } from '../model.js';
 import { extractModelDescriptor } from '../descriptor.js';
+import { findRelation } from '../relation-registry.js';
+import { whereVisible } from '../visibility.js';
 import { RawQuery } from './raw.js';
 
 @NewInstance()
@@ -89,16 +91,20 @@ export class JoinBuilder implements IJoinBuilder {
         throw new InvalidOperation(`Model ${this._model.name} does not have any relations defined. Cannot use relation join.`);
       }
 
-      const relation = this._model ? _.isString(arg1) ? relations.get(arg1) : relations.values().find((r) => r.TargetModel === (arg1 as Constructor<ModelBase>)) : null;
+      const relation = this._model ? _.isString(arg1) ? findRelation(descriptor, arg1) : relations.values().find((r) => r.TargetModel === (arg1 as Constructor<ModelBase>)) : null;
       if (!relation) {
         throw new InvalidArgument(`Cannot find relation ${arg1} in model ${this._model ? this._model.name : 'undefined'}`);
       }
+
+      const junctionAlias = relation.Type === RelationType.ManyToMany ? this.joinJunction(method, relation) : undefined;
+      const sourceKey = relation.Type === RelationType.One ? relation.ForeignKey : relation.PrimaryKey;
 
       options = {
         joinModel: relation.TargetModel,
 
         joinTableForeignKey: relation.Type === RelationType.One ? relation.PrimaryKey : relation.ForeignKey,
-        sourceTablePrimaryKey: relation.Type === RelationType.One ? relation.ForeignKey : relation.PrimaryKey,
+        sourceTableAlias: junctionAlias,
+        sourceTablePrimaryKey: junctionAlias === undefined ? sourceKey : relation.JunctionModelTargetModelFKey_Name,
         callback: arg2,
         queryCallback: arg3,
         relation,
@@ -120,6 +126,27 @@ export class JoinBuilder implements IJoinBuilder {
       statement
     )
     return this;
+  }
+
+  /** Joins the junction table of a many-to-many relation and returns its alias, which the join of the target starts from. */
+  private joinJunction(method: JoinMethod, relation: IRelationDescriptor): string {
+    const junction = extractModelDescriptor(relation.JunctionModel);
+    const separator = junction?.Driver?.Options.AliasSeparator ?? '';
+    // Named after this query too: two populates that join one relation in their callbacks share one FROM.
+    const name = [this._tableAlias, relation.Name, 'link'].filter(Boolean).join('_').replaceAll(separator, '');
+    const alias = `${separator}${name}${separator}`;
+
+    this.join(method, {
+      joinModel: relation.JunctionModel,
+      joinTableAlias: alias,
+      joinTableForeignKey: relation.JunctionModelSourceModelFKey_Name,
+      sourceTablePrimaryKey: relation.PrimaryKey,
+      // the caller has no callback for this table, so a deleted link is hidden here, as populate() and whereExist() hide it
+      queryCallback: function () {
+        if (junction) whereVisible(this, junction);
+      },
+    });
+    return alias;
   }
 
 }
