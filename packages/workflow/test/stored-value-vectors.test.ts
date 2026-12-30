@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { WorkflowInt8Converter } from '../src/index.js';
+import { WorkflowInt8Converter } from '../src/models/converters.js';
 
 describe('stored value helpers: fixed vectors', () => {
   it('WorkflowInt8Converter maps null and undefined to null and everything else through Number()', () => {

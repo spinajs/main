@@ -2,7 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI, type ContainerSnapshot } from '@spinajs/di';
-import { normalizeRetry, resolveWorkflowConfig, type WorkflowSection } from '../src/index.js';
+import { normalizeRetry } from '../src/policy.js';
+import { resolveWorkflowConfig, type WorkflowSection } from '../src/workflow-config.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { rejects } from './support/rows.js';
 

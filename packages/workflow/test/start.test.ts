@@ -3,7 +3,8 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { DbTimeSource } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Workflow, WorkflowDefinition, WorkflowIdConflict, WorkflowInstanceModel, WorkflowNotRegistered, WorkflowService, workflowDriver } from '../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowIdConflict, WorkflowInstanceModel, WorkflowNotRegistered, WorkflowService } from '../src/index.js';
+import { workflowDriver } from '../src/sql.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { instance, pick, rejects, T0 } from './support/rows.js';
 

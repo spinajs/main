@@ -1,7 +1,13 @@
 import { DI } from '@spinajs/di';
 import { Clock, DbClock, FaultInjector, RowLease } from '@spinajs/durable';
 import type { Log } from '@spinajs/log-common';
-import { ActivationContext, InstanceStore, Journal, resolveWorkflowConfig, workflowDriver, WorkflowDefinition, WorkflowInstanceModel, type ActivationInit, type RegisteredWorkflow, type WorkflowSection } from '../../src/index.js';
+import { WorkflowDefinition, WorkflowInstanceModel } from '../../src/index.js';
+import { ActivationContext, type ActivationInit } from '../../src/context.js';
+import { InstanceStore } from '../../src/store.js';
+import { Journal } from '../../src/journal.js';
+import { resolveWorkflowConfig, type WorkflowSection } from '../../src/workflow-config.js';
+import { workflowDriver } from '../../src/sql.js';
+import type { RegisteredWorkflow } from '../../src/registry.js';
 
 /** The `workflow` section of an app that configures nothing. */
 export const WORKFLOW_DEFAULTS: WorkflowSection = {

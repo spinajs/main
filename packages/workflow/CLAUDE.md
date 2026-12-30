@@ -46,6 +46,8 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 
 ## Where a change reaches further
 
+- `index.ts` names each export: only what an application uses or replaces. Tests of this package import the rest from
+  its file.
 - Lines moved in `context.ts` or `engine.ts`: re-cut the ranges in `stryker.*.config.json` and in
   `scripts/mutation/README.md`. Check from the root: `node --test scripts/__tests__/mutation-shards.test.mjs`.
 - A new field of `WorkflowInstanceView` or `WorkflowStepView` is shown to everybody with `workflow:read`, unless

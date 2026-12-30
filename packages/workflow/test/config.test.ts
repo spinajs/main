@@ -2,7 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
 import { DI, type ContainerSnapshot } from '@spinajs/di';
-import { resolveWorkflowConfig, WORKFLOW_CONFIGURATION_SCHEMA, WORKFLOW_CONNECTION, type WorkflowSection } from '../src/index.js';
+import { WORKFLOW_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { resolveWorkflowConfig, WORKFLOW_CONNECTION, type WorkflowSection } from '../src/workflow-config.js';
 import { WORKFLOW_DEFAULTS } from './support/activation.js';
 import { rejects } from './support/rows.js';
 

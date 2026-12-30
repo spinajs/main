@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { scopedWorkflowDriver, workflowDriver } from '../src/index.js';
+import { scopedWorkflowDriver, workflowDriver } from '../src/sql.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 
 describe('the workflow connection of the calling scope', () => {

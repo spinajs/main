@@ -4,7 +4,10 @@ import { DI } from '@spinajs/di';
 import { RowLease } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 
-import { InstanceStore, LeaseLostError, WorkflowNotFound, WorkflowService, deleteWorkflowTenantRows, workflowDriver } from '../src/index.js';
+import { WorkflowNotFound, WorkflowService, deleteWorkflowTenantRows } from '../src/index.js';
+import { InstanceStore } from '../src/store.js';
+import { LeaseLostError } from '../src/errors.js';
+import { workflowDriver } from '../src/sql.js';
 import { bootTestEnv, disposeTestEnv, sqlite } from './support/env.js';
 import { T0, eventsOf, instance, seedEvent, seedInstance, seedStep, stepsOf } from './support/rows.js';
 

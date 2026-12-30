@@ -1,24 +1,66 @@
-export * from './workflow-config.js';
-export * from './contract.js';
-export * from './models/converters.js';
-export * from './models/WorkflowInstanceModel.js';
-export * from './models/WorkflowStepModel.js';
-export * from './models/WorkflowEventModel.js';
+export { Workflow, WorkflowDefinition, WorkflowRegistry, defineWorkflow, undefineWorkflow } from './registry.js';
+export type { RegisteredWorkflow } from './registry.js';
+export type {
+  CompensationContext,
+  EventState,
+  SerializedError,
+  StartOptions,
+  StepKind,
+  StepMeta,
+  StepStatus,
+  WaitForEventOptions,
+  WorkflowAllOptions,
+  WorkflowContext,
+  WorkflowEvent,
+  WorkflowEventView,
+  WorkflowInstanceDetail,
+  WorkflowInstanceView,
+  WorkflowOptions,
+  WorkflowStatus,
+  WorkflowStepOptions,
+  WorkflowStepView,
+} from './contract.js';
+export { WORKFLOW_STATUSES, isWorkflowStatus } from './contract.js';
+
+export { DefaultWorkflowService, WorkflowService } from './service.js';
+export type { ListFilter, MissingVersion, SignalOptions, SignalResult } from './service.js';
+export { WORKFLOW_ENGINE_REASONS, WorkflowEngine } from './engine.js';
+export type { WorkflowEngineOptions } from './engine.js';
+export { WorkflowWorker } from './worker.js';
+
+export { DenyAllSignalAuthorizer, SignalAuthorizer } from './signals.js';
+export { NoWorkflowTenancy, WorkflowTenancy } from './tenancy.js';
+export type { WorkflowInstanceRef, WorkflowVisibility, WorkflowWriteAction } from './tenancy.js';
+export { WorkflowLifecycleListener } from './lifecycle.js';
+export type { WorkflowInstanceSnapshot, WorkflowLifecycleEvent } from './lifecycle.js';
+export { deleteWorkflowTenantRows } from './tenant-rows.js';
+
+export {
+  DuplicateWorkflowDefinition,
+  NonDeterminismError,
+  WorkflowAborted,
+  WorkflowCompensationTimeout,
+  WorkflowFailure,
+  WorkflowIdConflict,
+  WorkflowNestingError,
+  WorkflowNotFound,
+  WorkflowNotRegistered,
+  WorkflowNotRetryable,
+  WorkflowOutboxNotConfigured,
+  WorkflowStartConflict,
+  WorkflowStepFailed,
+  WorkflowStepResultTooLarge,
+  WorkflowSuspended,
+  WorkflowTimeout,
+} from './errors.js';
+export type { AbortReason } from './errors.js';
+
+export { WorkflowEventModel } from './models/WorkflowEventModel.js';
+export { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
+export { WorkflowStepModel } from './models/WorkflowStepModel.js';
 export * from './migrations/index.js';
-export * from './schemas/workflow.configuration.js';
-export * from './errors.js';
-export * from './sql.js';
-export * from './registry.js';
-export * from './service.js';
-export * from './journal.js';
-export * from './store.js';
-export * from './context.js';
-export * from './engine.js';
-export * from './policy.js';
-export * from './health.js';
-export * from './worker.js';
-export * from './signals.js';
-export * from './tenancy.js';
-export * from './lineage.js';
-export * from './tenant-rows.js';
-export * from './lifecycle.js';
+export { WORKFLOW_CONFIGURATION_SCHEMA } from './schemas/workflow.configuration.js';
+
+// For the simulation suite in this repository, not for applications.
+export { COMPENSATION_SEQ_BASE } from './journal.js';
+export { branchId, branchOfKey } from './lineage.js';

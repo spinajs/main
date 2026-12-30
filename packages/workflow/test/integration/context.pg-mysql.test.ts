@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { FaultInjector } from '@spinajs/durable';
-import { WorkflowAborted, workflowDriver, type ActivationContext } from '../../src/index.js';
+import { WorkflowAborted } from '../../src/index.js';
+import { workflowDriver } from '../../src/sql.js';
+import type { ActivationContext } from '../../src/context.js';
 import { activation } from '../support/activation.js';
 import { disposeTestEnv } from '../support/env.js';
 import { TestFaults } from '../support/faults.js';
