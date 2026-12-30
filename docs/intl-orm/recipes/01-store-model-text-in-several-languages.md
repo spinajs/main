@@ -161,7 +161,7 @@ The full flow and every edge case are in [Translatable models](../01-translatabl
 - **Creating in a non-default language.** `create()` and `insert()` always write the base table. Create the record in the default language first, then add translations.
 - **Renaming the model class.** `intl_resources.Resource` holds the class name (`Product`). A rename, or a bundler that mangles class names, orphans every translation.
 - **Long names on MySQL or MSSQL.** `Resource` holds 32 characters, `Column` 16 and `Lang` 6 (`en_GB` fits, `zh_Hant` does not). SQLite does not enforce the lengths, so tests pass and production rejects or truncates. Widen them with [your own migration](../06-schema-and-migration.md#migration-widen-the-language-and-column-names).
-- **String or UUID keys.** Translations match the first primary key column as an integer. Such models cannot be translated.
+- **String, UUID or composite keys.** Translations are stored by one integer key. A model with another key cannot be translated: a plain read shows its default-language text in every language, and `translate()`, `setLanguage()` or saving a translation throws `InvalidOperation`.
 - **Expecting a fallback language.** A column without a row in the requested language keeps the default-language value, not the value of a "closer" language. See [Return models in the caller's language](02-return-models-in-the-callers-language.md#variations) for a fallback.
 
 ## See also

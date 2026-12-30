@@ -32,6 +32,36 @@ export class Test_2022_06_28_01_13_00 extends OrmMigration {
       table.string('Text', 32).notNull();
     });
 
+    await connection.schema().createTable('pair_keyed', (table) => {
+      table.int('TenantId').primaryKey().notNull();
+      table.int('Id').primaryKey().notNull();
+      table.string('Text', 32).notNull();
+      table.string('Note', 32);
+      table.int('owner_id');
+    });
+
+    await connection.schema().createTable('code_keyed', (table) => {
+      table.string('Code', 32).primaryKey().notNull();
+      table.string('Text', 32).notNull();
+      table.string('Note', 32);
+    });
+
+    await connection.schema().createTable('code_line', (table) => {
+      table.int('Id').primaryKey().notNull();
+      table.string('Text', 32).notNull();
+      table.string('code_id', 32);
+    });
+
+    await connection.insert().into('code_line').values({ Id: 1, Text: 'linia', code_id: 'abc' });
+    await connection.insert().into('intl_resources').values({ ResourceId: 1, Resource: 'CodeLine', Column: 'Text', Lang: 'en_GB', Value: 'line hello' });
+
+    await connection.insert().into('pair_keyed').values({ TenantId: 1, Id: 2, Text: 'witaj', Note: 'old', owner_id: 1 });
+    await connection.insert().into('code_keyed').values({ Code: 'abc', Text: 'witaj', Note: 'old' });
+    // SQLite stores a text key in the int column
+    await connection.insert().into('intl_resources').values({ ResourceId: 'abc', Resource: 'CodeKeyed', Column: 'Text', Lang: 'en_GB', Value: 'hello' });
+    // the text of the row (1, 1)
+    await connection.insert().into('intl_resources').values({ ResourceId: 1, Resource: 'PairKeyed', Column: 'Text', Lang: 'en_GB', Value: 'hello' });
+
     await connection.insert().into('owner2').values({ Text: 'owner2 witaj', Id: 1 });
 
     await connection.insert().into('owner').values({ Text: 'owner witaj', Id: 1, owner_id: 1 });

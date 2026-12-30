@@ -12,7 +12,7 @@
    3. `builder.Model` is unset (raw builder): skip.
    4. The model descriptor has no `@Translate()` column (`Translatable`, set by the decorator) and no relation: skip, as there is nothing to translate. Internal models of other packages therefore read the same in every language.
    5. The builder is not a `SelectQueryBuilder`, or `builder.Context.intl.translated` is set: skip.
-4. When no check stopped it, the middleware calls `builder.translate(language)` with the `language` of the store.
+4. When no check stopped it, the middleware calls `builder.translate(language)` with the `language` of the store. A model with `@Translate()` columns whose primary key is not one integer column has no translations: it keeps its default-language text without an error, and only its populated relations are translated.
 5. The query then compiles and runs; [`IntlModelRelation`](03-translation-relation.md) loads the translations after hydration.
 
 ```mermaid

@@ -7,7 +7,7 @@ import { TranslationSource, IIntlAsyncStorage } from '@spinajs/intl';
 import _ from 'lodash';
 import { IntlTranslation } from './models/IntlTranslation.js';
 import { IntlResource } from './models/IntlResource.js';
-import { applyTranslations } from './row.js';
+import { applyTranslations, hasTranslationKey, requireTranslationKey } from './row.js';
 import { AsyncLocalStorage } from 'async_hooks';
 
 export * from './decorators.js';
@@ -95,6 +95,9 @@ export class IntlModelMiddleware implements IQueryMiddleware {
   constructor(protected _lang: string, protected _relationQuery: ISelectQueryBuilder, protected _description: IModelDescriptor, protected _owner: IOrmRelation) {}
 
   public async afterHydration(data: ModelBase[]): Promise<any[]> {
+    // only here the type of the key is always known
+    if (!hasTranslationKey(this._description)) return [];
+
     const self = this;
     const pks = data.map((d) => {
       // do this as one pass
@@ -128,8 +131,20 @@ export class IntlModelMiddleware implements IQueryMiddleware {
 
   /** Shows `translations` on `model`, a later one over an earlier one, and makes a marked model hold the language. */
   protected applyTranslations(model: ModelBase, translations: readonly IntlResource[]): void {
-    applyTranslations(model, this._lang, translations);
+    // a subclass with its own afterHydration() gets here for every model
+    if (hasTranslationKey(this._description)) applyTranslations(model, this._lang, translations);
   }
+}
+
+/** Marks the query first: the callback of a query relation runs on the query itself. */
+function translateRelations(query: SelectQueryBuilder, lang: string): void {
+  query.Context.intl = { ...query.Context.intl, translated: true };
+  // execute(), not executeOnQuery(): the latter runs the callback on the outer builder, not on the relation query
+  query.Relations.forEach((r) => {
+    r.execute(function () {
+      this.translate(lang);
+    });
+  });
 }
 
 /** `translate(lang)` of select builders, installed by {@link IntlQueryExtension}; exported so a replacing extension can delegate to it. */
@@ -146,15 +161,11 @@ export function translateQuery(this: QueryBuilder, lang: string): QueryBuilder {
     return query;
   }
 
-  query.Context.intl = { ...query.Context.intl, translated: true };
   const descriptor = extractModelDescriptor(model);
+  // the query of a relation was not asked for by name: IntlModelMiddleware skips its model
+  if (descriptor && !owner) requireTranslationKey(descriptor);
 
-  // execute(), not executeOnQuery(): the latter runs the callback on this builder, not on the relation query
-  relations.forEach((r) => {
-    r.execute(function () {
-      this.translate(lang);
-    });
-  });
+  translateRelations(query, lang);
 
   // a model without @Translate columns has no intl_resources rows and no setLanguage(),
   // but its relations may still need translating
@@ -215,7 +226,12 @@ export class IntlQueryMiddleware extends QueryMiddleware {
 
     // and translate only selects
     if (builder instanceof SQB && !builder.Context.intl?.translated) {
-      builder.translate(store.language);
+      if (hasTranslationKey(extractModelDescriptor(builder.Model)!)) {
+        builder.translate(store.language);
+      } else {
+        // translate() would refuse the model: it shows its base texts, and a joined model has no query of its own
+        translateRelations(builder, store.language);
+      }
     }
   }
 

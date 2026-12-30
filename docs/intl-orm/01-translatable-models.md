@@ -177,7 +177,9 @@ The transaction covers both deletes when the entity is on the `default` connecti
 ## Important behaviour
 
 - The `Resource` value is the class name (`this.constructor.name`). Renaming a model class, or a bundler that mangles class names, orphans its translations.
-- `ResourceId` is an `int` column and only the first primary key column is used. Models with string, UUID or composite keys cannot be translated.
+- `ResourceId` is an `int` column, so a model with `@Translate()` columns needs one integer primary key column (`NUMERIC` counts as one). With a string, UUID or composite key it cannot be translated:
+  - `translate()` of a query or a row and `setLanguage()` throw `InvalidOperation` for every language, the default one too. So does an update that changes a `@Translate()` column in a non-default language, before the row is written.
+  - A plain select in a request in another language shows the default-language text, and so does such a model when another model populates it, also under `translate()`. An update of its other columns works in every language. The row then holds the language of that update: load it again before you edit a `@Translate()` column in the default language.
 - In a non-default language a write covers only changed columns, judged against the snapshot taken when the entity was loaded or last saved. A loaded translation is part of that snapshot, so it is written again only after an edit.
 - After `setLanguage()` alone a translated column is compared with its default-language text, because the stored translation was not read: a value equal to that text is no change. Call `translate(lang)` first to compare with the stored translation.
 - `save({ reload: true })`, and `refresh()` outside a request in another language, read the table row: the translated columns without an edit then show the default-language text. Call `translate(lang)` after them. They do not renew the default-language text a row remembers while it holds another language: when somebody else may have changed it, load the row again before you change its language.

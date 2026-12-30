@@ -2,8 +2,8 @@ import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { defaultLanguage, guessLanguage } from '@spinajs/intl';
-import { extendModel, extractModelDescriptor, InsertBehaviour, ModelHook, updateModelDescriptor } from '@spinajs/orm';
-import type { ModelBase, ModelBaseClass, ModelHookTarget, ModelMembers, ModelRowContext } from '@spinajs/orm';
+import { columnKind, extendModel, extractModelDescriptor, InsertBehaviour, ModelHook, pkColumns, updateModelDescriptor } from '@spinajs/orm';
+import type { IModelDescriptor, ModelBase, ModelBaseClass, ModelHookTarget, ModelMembers, ModelRowContext } from '@spinajs/orm';
 import { IntlResource } from './models/IntlResource.js';
 
 /** The interface a translatable model's rows take: `export interface Product extends TranslatableRow {}` above the class. */
@@ -63,9 +63,26 @@ export function applyTranslations(row: ModelBase, lang: string, translations: re
   }
 }
 
+/** False for a model with translated columns whose key does not fit `intl_resources.ResourceId`, one int. */
+export function hasTranslationKey(descriptor: IModelDescriptor): boolean {
+  if (!descriptor.Columns.some((c) => c.Translate)) return true;
+  const keys = pkColumns(descriptor);
+  const column = descriptor.Columns.find((c) => c.Name === keys[0]);
+  // no type: the table was not read yet, or the database states none
+  const typed = column !== undefined && !!(column.Type || column.NativeType);
+  return keys.length === 1 && (!typed || ['integer', 'decimal'].includes(columnKind(column)));
+}
+
+export function requireTranslationKey(descriptor: IModelDescriptor): void {
+  if (hasTranslationKey(descriptor)) return;
+  const keys = pkColumns(descriptor).join(', ') || 'none';
+  throw new InvalidOperation(`${descriptor.Name} cannot be translated: its primary key (${keys}) is not one integer column. Give it one integer key, or remove @Translate() from its columns`);
+}
+
 const TRANSLATE: ModelMembers = {
   async onRow(this: ModelBase, lang?: string): Promise<void> {
     const row = stateOf(this);
+    requireTranslationKey(row.ModelDescriptor!);
     const selected = guessLanguage(lang);
     const translations = await IntlResource.where({ ResourceId: row.PrimaryKeyValue, Resource: row.constructor.name, Lang: selected });
     applyTranslations(row, selected, translations);
@@ -74,7 +91,9 @@ const TRANSLATE: ModelMembers = {
 
 const SET_LANGUAGE: ModelMembers = {
   onRow(this: ModelBase, lang: string): void {
-    holdLanguage(stateOf(this), lang);
+    const row = stateOf(this);
+    requireTranslationKey(row.ModelDescriptor!);
+    holdLanguage(row, lang);
   },
 };
 
@@ -135,6 +154,7 @@ export class TranslationHook extends ModelHook {
             .changeSet()
             .map((c) => c.Column)
             .filter((c) => columns.includes(c));
+    if (saved.length > 0) requireTranslationKey(row.ModelDescriptor!);
     row.PendingTranslations = new Map(saved.map((c): [string, unknown] => [c, Reflect.get(row, c)]));
   }
 

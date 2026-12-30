@@ -8,12 +8,13 @@
 2. `query.translate(lang)` checks its target:
    - `query.Owner` is an `IntlModelRelation` (the internal query that reads `intl_resources`): returns the builder unchanged.
    - `query.Model` is unset (`driver.select()` and other raw builders), or `query.Context.intl.translated` is already set: returns the builder unchanged.
+   - The model has `@Translate` columns and its primary key is not one integer column: throws `InvalidOperation`, unless the builder is the query of a relation.
 3. It sets `translated: true` in `query.Context.intl`, so [`IntlQueryMiddleware`](04-automatic-translation.md) and later `translate()` calls leave the builder alone.
 4. For every relation already on the builder (`populate()` called earlier), it calls `relation.execute()` with a callback that calls `translate(lang)` on the relation query.
 5. When the model has at least one `@Translate` column, it resolves an [`IntlModelRelation`](03-translation-relation.md) from the builder's container, calls its `execute()` and appends it to the builder's relations. A model without `@Translate` columns gets no `intl_resources` query.
 6. It returns the builder.
 7. When the query runs, the driver compiles it; `IntlModelRelation.compile()` adds an `IntlModelMiddleware` to the builder.
-8. After hydration, `IntlModelMiddleware.afterHydration()` reads `intl_resources` for the hydrated primary keys, the model name and `lang`, calls `setLanguage(lang)` on each model marked `@Translatable()` and assigns each `Value` to its `Column`. The assigned texts are the baseline of their columns, not edits.
+8. After hydration, `IntlModelMiddleware.afterHydration()` skips a model whose key is not one integer column. For any other it reads `intl_resources` for the hydrated primary keys, the model name and `lang`, calls `setLanguage(lang)` on each model marked `@Translatable()` and assigns each `Value` to its `Column`. The assigned texts are the baseline of their columns, not edits.
 
 ```mermaid
 sequenceDiagram
@@ -73,7 +74,7 @@ The general pattern, with its caveats, is in [Scopes and builder extensions](../
 
 - On a raw builder, or on the internal `intl_resources` query, `translate()` does nothing and returns the builder, so chaining still works but nothing is translated.
 - Only relations added before `translate()` are visited. Call `populate()` first.
-- The `intl_resources` query matches `ResourceId` with `===` against the first primary key column. A model whose key is not a number gets no values.
+- A model with `@Translate` columns needs one integer primary key column: `translate()` throws `InvalidOperation` for a string, UUID or composite key. Such a model in a relation of the query is not refused: it shows its default-language text. So does a string or UUID key when `translate()` is called before the ORM has read the table and knows the type; later calls throw. The `intl_resources` query matches `ResourceId` with `===`, so a key the driver returns as text (a `BIGINT` on PostgreSQL) gets no values.
 - Every row of a model marked `@Translatable()` gets `setLanguage(lang)`. A model with `@Translate` columns and no mark gets its values but holds no language: `update()` writes an edit of such a column to the base table, and leaves a column alone that was not edited.
 - A row without a translation keeps its base-table value. There is no fallback language.
 - The `intl_resources` query runs once per translated builder, after the main query; it is not a join.

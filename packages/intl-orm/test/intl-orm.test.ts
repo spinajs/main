@@ -5,18 +5,20 @@ import { expect } from 'chai';
 import { Configuration } from '@spinajs/configuration';
 
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { SelectQueryBuilder } from '@spinajs/orm';
+import { extractModelDescriptor, SelectQueryBuilder } from '@spinajs/orm';
 import type { IBuilder } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { DI } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
 
 import { TestConfiguration } from './common.js';
 import { Test } from './models/Test.js';
-import { DbTranslationSource, IntlModelRelation, IntlQueryMiddleware, IntlResource } from '../src/index.js';
+import { DbTranslationSource, IntlModelMiddleware, IntlModelRelation, IntlQueryMiddleware, IntlResource } from '../src/index.js';
 import { AsyncLocalStorage } from 'async_hooks';
 import { Test2 } from './models/Test2.js';
 import { Untranslated } from './models/Untranslated.js';
 import { Related } from './models/Related.js';
+import { CodeKeyed, CodeLine, CodeNote, PairKeyed } from './models/OtherKeys.js';
 import './migrations/Test_2022_06_28_01_13_00.js';
 import sinon from 'sinon';
 
@@ -300,6 +302,102 @@ describe('ORM intl tests', function () {
 
     expect(result![0]!.Owner.Value.Text).to.eq('owner hello');
     expect(result![0]!.Owner.Value.Owner.Value!.Text).to.eq('owner2 hello');
+  });
+
+  const inEnglish = <T>(run: () => Promise<T>): Promise<T> => DI.resolve(AsyncLocalStorage).run({ language: 'en_GB' }, run);
+
+  for (const [Keyed, key] of [
+    [PairKeyed, 'TenantId, Id'],
+    [CodeKeyed, 'Code'],
+  ] as const) {
+    describe(`a model whose key is not one integer: ${Keyed.name}`, () => {
+      const refused = `${Keyed.name} cannot be translated: its primary key (${key}) is not one integer column`;
+      const load = async () => (await Keyed.where('Text', 'witaj'))[0];
+
+      it('shows the base text in a request in another language', async () => {
+        expect((await inEnglish(load)).Text).to.eq('witaj');
+      });
+
+      it('refuses translate() of a query', () => {
+        expect(() => Keyed.where('Text', 'witaj').translate('en_GB')).to.throw(InvalidOperation, refused);
+      });
+
+      it('refuses translate() and setLanguage() of a row', async () => {
+        const row = await load();
+        await expect(row.translate('en_GB')).to.be.rejectedWith(InvalidOperation, refused);
+        expect(() => row.setLanguage('en_GB')).to.throw(InvalidOperation, refused);
+      });
+
+      it('refuses to save a translation, before it writes the row', async () => {
+        const row = await load();
+        await expect(inEnglish(() => row.update({ Text: 'hello', Note: 'new' }))).to.be.rejectedWith(InvalidOperation, refused);
+        expect((await load()).Note).to.eq('old');
+      });
+
+      it('updates the other columns in a request in another language', async () => {
+        const row = await load();
+        await inEnglish(() => row.update({ Note: 'new' }));
+        expect((await load()).Note).to.eq('new');
+      });
+    });
+  }
+
+  it('skips a populated model whose key is not one integer', async () => {
+    const read = () => CodeLine.where('Id', 1).populate('Code');
+    const texts = (rows: CodeLine[]) => [rows[0].Text, rows[0].Code.Value?.Text];
+
+    expect(texts(await read().translate('en_GB'))).to.deep.eq(['line hello', 'witaj']);
+    expect(texts(await inEnglish(async () => await read()))).to.deep.eq(['line hello', 'witaj']);
+  });
+
+  it('translates the joined model of a model whose key is not one integer', async () => {
+    const [row] = await inEnglish(async () => await PairKeyed.where('Id', 2).populate('Owner'));
+
+    expect(row.Text).to.eq('witaj');
+    expect(row.Owner.Value?.Text).to.eq('owner hello');
+  });
+
+  it('reads a refused model that populates a query relation', async () => {
+    const [row] = await inEnglish(async () => await PairKeyed.where('Id', 2).populate('Owners'));
+
+    expect(row.Text).to.eq('witaj');
+    expect(row.Owners[0].Text).to.eq('owner hello');
+  });
+
+  it('skips a populated model whose key type becomes known during the query', async () => {
+    const key = extractModelDescriptor(CodeKeyed)!.Columns.find((c) => c.Name === 'Code')!;
+    const types = [sinon.stub(key, 'Type').value(''), sinon.stub(key, 'NativeType').value('')];
+    const query = CodeLine.where('Id', 1).populate('Code');
+    query.attachMiddleware({ order: 1001, beforeQueryExecution: () => types.forEach((t) => t.restore()) });
+
+    const [row] = await inEnglish(async () => await query);
+
+    expect([row.Text, row.Code.Value?.Text]).to.deep.eq(['line hello', 'witaj']);
+  });
+
+  it('applyTranslations() of a replaced middleware skips a model whose key is not one integer', async () => {
+    sinon.stub(IntlModelMiddleware.prototype, 'afterHydration').callsFake(async function (this: IntlModelMiddleware, models) {
+      models.forEach((model) => this['applyTranslations'](model, []));
+      return models;
+    });
+
+    const [row] = await inEnglish(async () => await CodeLine.where('Id', 1).populate('Code'));
+
+    expect(row.Code.Value?.Text).to.eq('witaj');
+  });
+
+  it('translates a model whose key column has no known type', async () => {
+    const key = extractModelDescriptor(Test)!.Columns.find((c) => c.Name === 'Id')!;
+    sinon.stub(key, 'Type').value('');
+    sinon.stub(key, 'NativeType').value('');
+
+    expect((await Test.where('Id', 1).translate('en_GB'))[0].Text).to.eq('hello');
+  });
+
+  it('a marked model without a translated column is updated in another language, whatever its key', async () => {
+    const row = (await CodeNote.where('Text', 'witaj'))[0];
+    await inEnglish(() => row.update({ Note: 'new' }));
+    expect((await CodeNote.where('Text', 'witaj'))[0].Note).to.eq('new');
   });
 
   it('Should load translations for entity', async () => {

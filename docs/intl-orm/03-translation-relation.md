@@ -10,7 +10,7 @@
 4. `execute()` (inherited) runs no callback; `translate()` passes none.
 5. The driver compiles the parent builder. `IntlModelRelation.compile()` adds `new IntlModelMiddleware(lang, relationQuery, modelDescriptor, parentRelation)` to the parent builder, once: `_compiled` guards a second `toDB()`.
 6. After the parent query hydrates its models, `IntlModelMiddleware.afterHydration(models)`:
-   1. collects the first primary key column of each model; with none, returns `[]`;
+   1. returns `[]` for a model whose primary key is not one integer column. Otherwise it collects the primary key of each model; with none, it returns `[]` too;
    2. adds `whereIn('ResourceId', keys)`, `where('Resource', descriptor.Name)` and `where('Lang', lang)` to the relation query;
    3. adds an inner middleware that, for each model, calls `applyTranslations(model, rows)`: it calls `setLanguage(lang)` when the model is marked `@Translatable()`, copies each `Value` into the property named by `Column` and makes it the baseline of that column, so a loaded text is not saved as an edit;
    4. awaits the relation query.
@@ -32,7 +32,7 @@ Constructor and members:
 | `IntlModelRelation.translate(lang)` | no | Empty. |
 | `IntlModelMiddleware(lang, relationQuery, modelDescriptor, owner)` | extend, keep the signature | Stored as protected `_lang`, `_relationQuery`, `_description`, `_owner`. |
 | `IntlModelMiddleware.afterHydration(models)` | yes | Loads and assigns translations as in step 6. |
-| `IntlModelMiddleware.applyTranslations(model, rows)` | call it | Protected. Shows `IntlResource` rows on one model, a later row over an earlier one for the same column. Assigning the texts yourself makes them edits, which a later `update()` can write over the default-language text. |
+| `IntlModelMiddleware.applyTranslations(model, rows)` | call it | Protected. Shows `IntlResource` rows on one model, a later row over an earlier one for the same column. Does nothing for a model whose primary key is not one integer column. Assigning the texts yourself makes them edits, which a later `update()` can write over the default-language text. |
 
 ### `IntlModelRelation`: custom implementation with a fallback language
 
@@ -93,7 +93,7 @@ export function useFallbackTranslations(): void {
 - The relation is resolved from the builder's container, which falls back to the root. A registration in the root container applies to every connection.
 - `IntlModelRelation` lives in the parent builder's relation list. It adds no join and no column to the parent `SELECT`.
 - The lookup filters on `descriptor.Name`, the class name, which must match the `Resource` written by [`TranslationHook`](01-translatable-models.md#saving-update-save-and-archive).
-- The stock middleware compares `ResourceId === primaryKey` strictly. Integer keys only.
+- The relation is added for every model with `@Translate` columns, also for a populated one whose key is not one integer column. The stock middleware skips such a model, and `applyTranslations()` does nothing for it. The stock middleware compares `ResourceId === primaryKey` strictly.
 - `afterHydration()` runs a clone of the relation query, so a cloned select that shares the middleware can run too.
 
 ## Best practices
