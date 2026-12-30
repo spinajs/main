@@ -134,6 +134,6 @@ DI.register((_c, opts?: LruDecisionCacheOptions) => new CountingDecisionCache(op
 - [How a check works](01-check-flow.md): where the cache steps sit.
 - [AuthzAdmin](10-authz-admin.md): the writer that publishes changes.
 - [`@spinajs/authz-queue`](../authz-queue/README.md): `QueueChangeBus` for several nodes.
-- [`@spinajs/authz-cache`](../authz-cache/README.md): `TagBusChangeBus` for several nodes, on the tag bus of `@spinajs/cache`.
+- [`@spinajs/authz-cache`](../authz-cache/README.md): `TagBusChangeBus` for several nodes, on the message bus.
 - [`@spinajs/authz-http`](../authz-http/README.md): `GET /user/access/events` (SSE) and `X-Access-Epoch`.
 - [`@spinajs/http-socket`](../http-socket/README.md): pushes `authz.changed` over sockets.

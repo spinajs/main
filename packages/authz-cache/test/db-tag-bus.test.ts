@@ -3,10 +3,11 @@ import { expect } from 'chai';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import type { AuthzChange } from '@spinajs/authz';
-import { CacheService } from '@spinajs/cache';
-import { CacheTagLog, DbTagBus } from '@spinajs/cache-orm';
+import { cache } from '@spinajs/cache';
+import { CacheTagLog, DbMessageTransport } from '@spinajs/cache-orm';
 import { DI } from '@spinajs/di';
-import { MigrationTransactionMode } from '@spinajs/orm';
+import { MessageBus } from '@spinajs/message-bus';
+import { MigrationTransactionMode, Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
@@ -19,48 +20,58 @@ const SILENT_LOGGER = {
   rules: [{ name: '*', level: 'error', target: 'Empty' }],
 };
 
-const DB = {
-  DefaultConnection: 'main',
-  Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'main', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } }],
-};
+const sqlite = (name: string): Record<string, unknown> => ({
+  Driver: 'orm-driver-sqlite',
+  Filename: ':memory:',
+  Name: name,
+  Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } },
+});
+
+/** `main` holds the tag log, `rights` the roles. */
+const DB = { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('rights')] };
 
 const change: AuthzChange = { domain: 'fs', tags: ['subject:user:alice', 'role:editor'], at: new Date() };
 
-function logDriver(): OrmDriver {
-  const driver = DI.resolve(CacheTagLog).connection();
-  if (driver === undefined) throw new Error('no tag-log connection');
+function connection(name: string): OrmDriver {
+  const driver = DI.get(Orm)?.Connections.get(name);
+  if (driver === undefined) throw new Error(`connection ${name} is not open`);
   return driver;
 }
 
-/** The bus of another process on the same database: its own origin and cursors. */
-function otherProcess(): DbTagBus {
+/** The transport of another process on the same database: its own cursors. */
+function otherTransport(): Promise<DbMessageTransport> {
   const container = DI.child();
   container.register(CacheTagLog).asSelf();
-  container.register(DbTagBus).asSelf();
-  return container.resolve(DbTagBus);
+  container.register(DbMessageTransport).asSelf();
+  return container.resolve(DbMessageTransport);
 }
 
-describe('TagBusChangeBus over DbTagBus', function () {
+describe('TagBusChangeBus over DbMessageTransport', function () {
   // Every test boots an app and migrates a database; mocha's default timeout is 2 s.
   this.timeout(30_000);
 
   let app: TestApp;
   let here: TagBusChangeBus;
   let heardHere: AuthzChange[];
-  let elsewhere: DbTagBus;
+  let elsewhere: DbMessageTransport;
   let there: Node;
+
+  const logged = async (): Promise<string[]> => (await DI.resolve(CacheTagLog).readAfter(connection('main'), 0, 100)).map((row) => row.tag);
+
+  /** A cached answer that rests on the decisions of alice. */
+  const mayEdit = (compute: () => Promise<boolean>): Promise<boolean> => cache().wrap('alice-may-edit', { ttl: '1m', tags: ['authz:fs:subject:user:alice'] }, compute);
 
   beforeEach(async () => {
     // pollMs far away: the suite polls by hand.
-    app = await createTestApp({ config: { logger: SILENT_LOGGER, db: DB, cache: { ttlJitter: 0, orm: { tagLog: { pollMs: 3_600_000 } } } } });
+    app = await createTestApp({ config: { logger: SILENT_LOGGER, db: DB, cache: { ttlJitter: 0, caches: { default: {} }, orm: { tagLog: { pollMs: 3_600_000 } } } } });
     await migrateTestDatabase(app.container);
     here = await app.resolve(TagBusChangeBus);
     heardHere = [];
     here.subscribe((c) => heardHere.push(c));
-    elsewhere = otherProcess();
+    elsewhere = await otherTransport();
     there = new Node(elsewhere);
     await there.ready();
-    // The local re-sync of a late first connection; each case starts after it.
+    // The local re-sync of the first connection; each case starts after it.
     await new Promise((resolve) => setImmediate(resolve));
     expect(heardHere.map((c) => [c.tags, c.local])).to.deep.eq([[['*'], true]]);
     expect(there.heard.map((c) => [c.tags, c.local])).to.deep.eq([[['*'], true]]);
@@ -70,27 +81,25 @@ describe('TagBusChangeBus over DbTagBus', function () {
 
   afterEach(async () => {
     await there.dispose();
-    await here.dispose();
     await app.dispose();
   });
 
-  it('rides DbTagBus: the change is appended on the tag-log connection, another engine hears it in one poll, this one once', async () => {
-    expect((await app.resolve(CacheService)).bus).to.be.instanceOf(DbTagBus);
+  it('writes the change to the tag log: another process hears it in one poll, this one once', async () => {
+    expect(await (await app.resolve(MessageBus)).transport()).to.be.instanceOf(DbMessageTransport);
 
     await here.publish(change);
+    await (await app.resolve(DbMessageTransport)).poll();
 
-    const rows = await DI.resolve(CacheTagLog).readAfter(logDriver(), 0, 100);
-    expect(rows.map((row) => row.tag)).to.include.members(['authz:fs:change:subject:user:alice', 'authz:fs:change:role:editor', 'authz:fs:*', 'authz:fs:subject:user:alice']);
-    expect(rows.map((row) => row.origin)).to.not.include(elsewhere.origin);
+    expect(await logged()).to.have.members(['authz:fs:change:subject:user:alice', 'authz:fs:change:role:editor', 'authz:fs:*', 'authz:fs:subject:user:alice']);
     expect(await elsewhere.poll()).to.be.above(0);
     expect(there.heard.map((c) => [c.domain, c.tags])).to.deep.eq([['fs', ['subject:user:alice', 'role:editor']]]);
-    expect(heardHere).to.have.length(1);
+    expect(heardHere).to.deep.eq([change]);
   });
 
-  // The local re-sync covers what was published before the tag bus subscription; this pins that DbTagBus delivers what
-  // commits after subscribe() returned, before the first poll fixed its cursor.
-  it('a change committed after the other engine subscribed, before its first poll, reaches it', async () => {
-    const late = otherProcess();
+  // The local re-sync covers what was published before the subscription; this pins that the transport delivers what
+  // commits after listen() returned, before the first poll fixed its cursor.
+  it('a change committed after the other process subscribed, before its first poll, reaches it', async () => {
+    const late = await otherTransport();
     const subscriber = new Node(late);
     await subscriber.ready();
     subscriber.heard.splice(0);
@@ -105,9 +114,23 @@ describe('TagBusChangeBus over DbTagBus', function () {
     }
   });
 
-  it('inside a transaction on the tag-log connection the rows roll back with it: no other engine hears the change', async () => {
+  it('inside a transaction on the tag-log connection the subscribers hear the change once, at once, and the commit drops what was cached in between', async () => {
+    await connection('main').transaction(async () => {
+      await here.publish(change);
+      expect(heardHere).to.deep.eq([change]);
+      expect(await mayEdit(() => Promise.resolve(true))).to.eq(true);
+    });
+    await (await app.resolve(DbMessageTransport)).poll();
+    await elsewhere.poll();
+
+    expect(await mayEdit(() => Promise.resolve(false))).to.eq(false);
+    expect(heardHere).to.deep.eq([change]);
+    expect(there.heard).to.have.length(1);
+  });
+
+  it('inside a transaction on the tag-log connection the rows roll back with it: no other process hears the change', async () => {
     try {
-      await logDriver().transaction(async () => {
+      await connection('main').transaction(async () => {
         await here.publish(change);
         throw new Error('rollback');
       });
@@ -115,9 +138,33 @@ describe('TagBusChangeBus over DbTagBus', function () {
       // the rollback the case is about
     }
 
-    expect(await DI.resolve(CacheTagLog).readAfter(logDriver(), 0, 100)).to.deep.eq([]);
+    expect(await logged()).to.deep.eq([]);
     expect(await elsewhere.poll()).to.eq(0);
     expect(there.heard).to.have.length(0);
     expect(heardHere).to.have.length(1);
+  });
+
+  it('drops the cached answer when the caller of publish fails later', async () => {
+    const rights = connection('rights');
+    await rights.schema().createTable('grants', (table) => {
+      table.string('role');
+    });
+    await rights.insert().into('grants').values({ role: 'editor' });
+    const granted = async (): Promise<boolean> => (await rights.select<unknown[]>().from('grants')).length > 0;
+    expect(await mayEdit(granted)).to.eq(true);
+
+    const outcome = await connection('main')
+      .transaction(async () => {
+        await rights.transaction(async () => {
+          await rights.del().from('grants').where('role', 'editor');
+        });
+        await here.publish(change);
+        throw new Error('the caller fails later');
+      })
+      .catch((error: unknown) => String(error));
+
+    expect(outcome).to.contain('the caller fails later');
+    expect(await mayEdit(granted)).to.eq(false);
+    expect(heardHere).to.deep.eq([change]);
   });
 });
