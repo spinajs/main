@@ -176,6 +176,10 @@ export class FileTarget extends LogTarget<IFileTargetOptions> {
 
     this.ArchiveService = await DI.resolve(LogArchiveService);
     await this.ArchiveService.start(this.Context);
+
+    // a retried init ends the failure episode of the first one, so a failing append is logged again
+    this.HasError = false;
+    this.Error = null;
   }
 
   public async write(data: ILogEntry): Promise<void> {
@@ -246,9 +250,12 @@ export class FileTarget extends LogTarget<IFileTargetOptions> {
         // batch appended successfully - allow the next overflow episode to warn again
         this.Overflowed = false;
       } catch (err) {
+        // this line may be routed back to this target, so it is logged once per failure episode
+        if (!this.HasError) {
+          this.Log.error({ error: err, path }, "Cannot write log messages to file target at path ${path}");
+        }
         this.HasError = true;
         this.Error = err;
-        this.Log.error({ error: err, path }, "Cannot write log messages to file target at path ${path}");
 
         // restore the batch in front of anything queued meanwhile - never drop.
         // the queue caps at maxQueue, dropping the oldest if the sink stays down.
@@ -266,6 +273,8 @@ export class FileTarget extends LogTarget<IFileTargetOptions> {
       this.Log.error({ target: this.Options.name, lines: this.Queue.size }, "File target ${target} closed, ${lines} buffered lines were not written");
     }
 
+    // an init that still runs would start the rotation schedule after stop()
+    await this.Ready.catch(() => undefined);
     this.ArchiveService?.stop();
   }
 
