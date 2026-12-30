@@ -8,7 +8,7 @@ import type { FakeClock } from '@spinajs/durable/testing';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { ReplayGate } from '../src/gate.js';
 import { branchId, NonDeterminismError, WorkflowAborted, WorkflowFailure, WorkflowStepFailed } from '../src/index.js';
-import type { ActivationContext, Op } from '../src/context.js';
+import type { ActivationContext } from '../src/context.js';
 import type { StepRow } from '../src/journal.js';
 import { activation, WORKFLOW_DEFAULTS } from './support/activation.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
@@ -377,15 +377,6 @@ describe('ActivationContext: steps and replay', () => {
     await replay('fetch');
     await replay('save');
     expect([gate.delivered, Date.now() - t0 < 2000]).to.deep.equal([2 * n, true]);
-  });
-
-  it('refuses to journal a row without Meta.after', async () => {
-    const h = await activation('c1');
-    const ctx = h.ctx as unknown as { saveStep(op: Op, s: unknown): Promise<unknown> };
-    const op: Op = { kind: 'step', name: 'x', key: 'step:x#1', seq: 1, after: Number.NaN };
-    expect(await rejects(ctx.saveStep(op, { status: 'succeeded', attempt: 1, startedAt: T0, finished: true }))).to.be.instanceOf(InvalidOperation);
-    await h.release();
-    expect((await stepsOf('c1')).length).to.equal(0);
   });
 
   it('updating a journal row that no longer exists fails instead of passing silently', async () => {

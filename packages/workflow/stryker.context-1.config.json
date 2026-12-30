@@ -12,7 +12,8 @@
   "ignoreStatic": true,
   "inPlace": true,
   "mutate": [
-    "src/context.ts:1-390"
+    "src/journal-writer.ts",
+    "src/context.ts:1-177"
   ],
   "reporters": [
     "json",

@@ -1,26 +1,24 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Autoinject, Injectable, LazyInject, NewInstance, SyncService } from '@spinajs/di';
-import { Clock, computeBackoff, DbClock, FaultInjector, isRetryable, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
+import { Autoinject, Container, Injectable, LazyInject, NewInstance, SyncService, type IContainer } from '@spinajs/di';
+import { Clock, computeBackoff, DbClock, isRetryable, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
 import { tryStringify } from '@spinajs/util';
-import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
+import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { QueueService, type QueueEvent, type QueueJob } from '@spinajs/queue';
 import { markSpanErrorType, SpinaAttr, withSpan } from '@spinajs/tracing';
 import { v5 as uuidv5 } from 'uuid';
-import type { CompensationContext, SerializedError, StepKind, StepMeta, StepStatus, WaitForEventOptions, WorkflowAllOptions, WorkflowContext, WorkflowEvent, WorkflowStepOptions } from './contract.js';
+import type { CompensationContext, SerializedError, StepKind, StepMeta, WaitForEventOptions, WorkflowAllOptions, WorkflowContext, WorkflowEvent, WorkflowStepOptions } from './contract.js';
 import { wholeDuration } from './duration.js';
-import { LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowOutboxNotConfigured, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout, type AbortReason } from './errors.js';
+import { LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowOutboxNotConfigured, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout } from './errors.js';
 import { nextMacrotask, ReplayGate } from './gate.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
-import { COMPENSATION_SEQ_BASE, type Journal, type StepRow } from './journal.js';
-import { instanceSnapshot, WorkflowLifecycle, type WorkflowLifecycleEvent } from './lifecycle.js';
+import { JournalWriter, type JournalWriterInit, type Op } from './journal-writer.js';
+import { COMPENSATION_SEQ_BASE, type StepRow } from './journal.js';
 import { Lineage } from './lineage.js';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { normalizeRetry, unitHash } from './policy.js';
-import type { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import type { RegisteredWorkflow } from './registry.js';
 import { SignalAuthorizer } from './signals.js';
-import type { InstanceStore, StepWrite } from './store.js';
 import type { WorkflowConfig } from './workflow-config.js';
 
 export interface Park {
@@ -45,55 +43,19 @@ export interface RegisteredCompensation {
 
 export type CompensationResult = { kind: 'done' } | { kind: 'park'; wakeAt: number } | { kind: 'failed'; error: SerializedError } | { kind: 'aborted' };
 
-export interface ActivationInit {
-  instance: WorkflowInstanceModel;
+export interface ActivationInit extends JournalWriterInit {
   definition: RegisteredWorkflow;
-  journal: Journal;
-  store: InstanceStore;
-  epoch: number;
   /** The engine's copy of the section: an activation may outlive the container, whose `@Config` then throws. */
   config: WorkflowConfig;
-  signal: AbortSignal;
   /** CreatedAt + the workflow's `timeout`; null without one. */
   deadline?: number | null;
-  /** A fenced write matched no row: another replica owns the instance now. */
-  onLeaseLost: () => void;
-  /** A crash reached the activation: as far as the instance is concerned, this replica is dead. */
-  onCrash: (err: unknown) => void;
-  /** A journal row failed to commit for a reason other than a lost lease or a crash: nothing of this activation may commit after it. */
-  onJournalFailed: (err: unknown, what?: string, fields?: Record<string, unknown>) => void;
   /** 'collect': only operations with a recorded outcome replay, registering their compensations; nothing else runs (D6). */
   mode?: 'run' | 'collect';
   /** The outbox covers the workflow connection (WorkflowEngine.resolve). */
   outboxReady?: boolean;
 }
 
-export interface Op {
-  kind: StepKind;
-  name: string;
-  key: string;
-  seq: number;
-  /** Its number among the calls of its branch. A compensation takes no key from the lineage and has none. */
-  call?: number;
-  /** Results delivered to run() before this call. */
-  after: number;
-  /** Set once the operation's result is journaled. */
-  order?: number;
-}
-
 type StepFn<T> = (s: { signal: AbortSignal; attempt: number }) => Promise<T> | T;
-
-interface Save {
-  status: StepStatus;
-  attempt: number;
-  startedAt: number;
-  result?: { value: unknown };
-  error?: SerializedError | null;
-  meta?: StepMeta | null;
-  finished?: boolean;
-  /** Written inside the step's own transaction: the listeners are told once it committed, not by `saveStep`. */
-  inStepTransaction?: boolean;
-}
 
 const MAX_NAME = 128;
 const PRIORITY: Record<Interruption['kind'], number> = { park: 0, fail: 1, timeout: 2, nondeterminism: 3 };
@@ -140,17 +102,14 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   @Logger('WORKFLOW')
   protected Log: Log;
 
+  @Autoinject(Container)
+  protected Container: IContainer;
+
   @Autoinject(DbClock)
   protected Clock: DbClock;
 
   @Autoinject(Clock)
   protected Timers: Clock;
-
-  @Autoinject(FaultInjector)
-  protected Faults: FaultInjector;
-
-  @Autoinject(WorkflowLifecycle)
-  protected Lifecycle: WorkflowLifecycle;
 
   /** Lazy: a workflow that never calls `emit()` needs no queue. */
   @LazyInject(QueueService)
@@ -167,16 +126,11 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   public log: Log;
   /** Read by the engine whatever `run()` did with the error that came with it. */
   public interruption: Interruption | null = null;
-  public crashed = false;
-  /** What crashed the activation; unset when another activation's crash took this one down. */
-  public crashError: unknown;
-  protected journalFailed = false;
+  public writer: JournalWriter;
   /** Registered by the succeeded steps this activation ran or replayed. */
   public readonly compensations: RegisteredCompensation[] = [];
   /** Live steps with a `compensate` whose body has not settled. */
   protected liveCompensable = 0;
-  /** Set before the compensation pass: a step that commits later would never be undone, so it is refused. */
-  protected sealed = false;
 
   protected seq = 0;
   protected readonly lineage = new Lineage();
@@ -193,8 +147,6 @@ export class ActivationContext extends SyncService implements WorkflowContext {
     this.parkDecided = resolve;
   });
   protected gate: ReplayGate;
-  /** Journal writes of non-transactional operations, in call order: a marker never commits after a later step. */
-  protected writes: Promise<unknown> = Promise.resolve();
 
   constructor(protected readonly init: ActivationInit) {
     super();
@@ -204,21 +156,19 @@ export class ActivationContext extends SyncService implements WorkflowContext {
     this.version = i.Version;
     this.input = i.Input ?? null;
     this.signal = init.signal;
-    init.signal.addEventListener(
-      'abort',
-      () => {
-        // a crash elsewhere on this replica (the heartbeat, another activation): no later write may commit
-        if (init.signal.reason === 'crashed') this.crashed = true;
-        this.gate.abort(new WorkflowAborted(this.abortReason()));
-      },
-      { once: true },
-    );
   }
 
   public resolve(): void {
     this.gate = new ReplayGate(this.init.journal.rows(), (error) => this.interrupt({ kind: 'nondeterminism', error }), { timers: this.Timers, ms: this.init.config.leaseTtl });
+    this.writer = this.Container.resolve(JournalWriter, [this.init, this.gate]);
+    this.writer.stopOnCrash(this.signal);
+    this.signal.addEventListener('abort', () => this.gate.abort(new WorkflowAborted(this.writer.abortReason())), { once: true });
     this.log = this.Log.child('WORKFLOW', { instanceId: this.instanceId, workflow: this.workflow, version: this.version });
     super.resolve();
+  }
+
+  public get crashed(): boolean {
+    return this.writer.crashed;
   }
 
   public get epoch(): number {
@@ -371,7 +321,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
       this.abandonParked();
       await Promise.allSettled([...this.inflight]);
     }
-    await this.writes;
+    await this.writer.idle;
   }
 
   /** `next()` runs synchronously at the call, so parallel operations take their keys in call order. */
@@ -391,10 +341,6 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   /** Ends a collecting replay; the engine refuses the pass if a compensable step has not registered by then. */
   public endCollect(): void {
     this.interrupt({ kind: 'park', park: COLLECT_PARK });
-  }
-
-  public seal(): void {
-    this.sealed = true;
   }
 
   public mayCompensate(): boolean {
@@ -432,15 +378,14 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   }
 
   protected assertLive(): void {
-    if (this.crashed) throw new WorkflowAborted('crashed');
-    if (this.journalFailed) throw new WorkflowAborted('journal-failed');
+    this.writer.assertOpen();
     // a race's loser that catches its abandonment cannot journal more work into a run that has ended
     if (this.closed) throw new WorkflowSuspended() as unknown;
     const i = this.interruption;
     // typed unknown: WorkflowSuspended is deliberately not an Error (see its class)
     if (i?.kind === 'park') throw new WorkflowSuspended() as unknown;
     if (i) throw i.error;
-    if (this.signal.aborted) throw new WorkflowAborted(this.abortReason());
+    if (this.signal.aborted) throw new WorkflowAborted(this.writer.abortReason());
     if (this.deadline !== null && this.Clock.now() >= this.deadline) throw this.expire();
   }
 
@@ -491,7 +436,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
 
   protected async parkWhenIdle(): Promise<void> {
     const seq = this.seq;
-    await this.writes;
+    await this.writer.idle;
     await new Promise<void>((resolve) => nextMacrotask(resolve));
     this.parkCheck = false;
     if (this.closed || this.interruption || this.parked.length === 0) return;
@@ -503,56 +448,6 @@ export class ActivationContext extends SyncService implements WorkflowContext {
 
   protected abandonParked(): void {
     for (const reject of this.parked.splice(0)) reject(new WorkflowSuspended());
-  }
-
-  protected enqueueWrite<T>(work: () => Promise<T>): Promise<T> {
-    const p = this.writes.then(work);
-    this.writes = p.catch(() => undefined);
-    return p;
-  }
-
-  protected abortReason(): AbortReason {
-    if (this.crashed) return 'crashed';
-    if (this.journalFailed) return 'journal-failed';
-    return (this.signal.reason as AbortReason | undefined) ?? 'lease-lost';
-  }
-
-  /** Also called by the engine for a crash from `run()` itself or from the heartbeat. */
-  public crash(err: unknown): void {
-    if (this.crashed) return;
-    this.crashed = true;
-    this.crashError = err;
-    this.gate.abort(new WorkflowAborted('crashed'));
-    this.init.onCrash(err);
-  }
-
-  /** A journal write that failed leaves a hole a replay would fill differently (D3): no later write of this activation may commit. */
-  protected abandonJournal(err: unknown, what?: string, fields?: Record<string, unknown>): void {
-    if (this.journalFailed) return;
-    this.journalFailed = true;
-    this.gate.abort(new WorkflowAborted('journal-failed'));
-    this.init.onJournalFailed(err, what, fields);
-  }
-
-  /**
-   * Amendment 20: a journal row that failed for any reason but a crash or a lost lease abandons the activation.
-   *
-   * @param what - a log template, constant text; its values go into `fields`
-   */
-  protected journalWriteFailed(err: unknown, what?: string, fields?: Record<string, unknown>): unknown {
-    if (isCrash(err)) this.crash(err);
-    if (isCrash(err) || err instanceof WorkflowAborted) return err;
-    this.abandonJournal(err, what, fields);
-    return new WorkflowAborted('journal-failed');
-  }
-
-  protected async fault(name: FaultPointName, key: string): Promise<void> {
-    try {
-      await this.Faults.point(name, { instanceId: this.instanceId, key });
-    } catch (err) {
-      if (isCrash(err)) this.crash(err);
-      throw err;
-    }
   }
 
   protected async runStep<T>(op: Op, fn: StepFn<T>, opts: WorkflowStepOptions<T>, retry: NormalizedRetry): Promise<T> {
@@ -594,7 +489,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
       if (opts.compensate) this.liveCompensable--;
     }
     this.registerCompensation(op, value, opts, retry);
-    await this.fault('workflow.after-journal', op.key);
+    await this.writer.fault('workflow.after-journal', op.key);
     await this.gate.live(op.order);
     return value;
   }
@@ -603,21 +498,21 @@ export class ActivationContext extends SyncService implements WorkflowContext {
     const call = (): Promise<T> => stepScope.run(op.name, () => Promise.resolve().then(() => fn({ signal: this.signal, attempt })));
     const journalIt = async (value: T, inStepTransaction = false): Promise<T> => {
       const kept = opts.persistResult === false ? undefined : this.checkResult(op, value);
-      await this.saveStep(op, { status: 'succeeded', attempt, startedAt, result: kept === undefined ? undefined : { value: kept }, meta: opts.compensate ? { compensate: true } : null, finished: true, inStepTransaction }).catch((err: unknown) => {
-        throw this.journalWriteFailed(err);
+      await this.writer.saveStep(op, { status: 'succeeded', attempt, startedAt, result: kept === undefined ? undefined : { value: kept }, meta: opts.compensate ? { compensate: true } : null, finished: true, inStepTransaction }).catch((err: unknown) => {
+        throw this.writer.journalWriteFailed(err);
       });
       return opts.persistResult === false ? value : (kept as T);
     };
     if (opts.transactional) {
       // earlier markers first; the journal write inside the transaction bypasses the queue, which could wait on it
-      await this.writes;
+      await this.writer.idle;
       const before = this.init.journal.get(op.key);
       let journaled = false;
       let kept: T;
       try {
         kept = await this.init.store.Connection.scoped.transaction(async () => {
           const value = await call();
-          await this.fault('workflow.after-step-fn', op.key);
+          await this.writer.fault('workflow.after-step-fn', op.key);
           const journaledValue = await journalIt(value, true);
           journaled = true;
           return journaledValue;
@@ -626,14 +521,14 @@ export class ActivationContext extends SyncService implements WorkflowContext {
         if (!journaled) throw err;
         // the body succeeded and its row was written, then COMMIT failed: a journal failure, not the step's
         this.init.journal.restore(op.key, before);
-        throw this.journalWriteFailed(err);
+        throw this.writer.journalWriteFailed(err);
       }
-      await this.tellFinished(op, { status: 'succeeded', attempt, startedAt });
+      await this.writer.tellFinished(op, { status: 'succeeded', attempt, startedAt });
       return kept;
     }
     const value = await call();
-    await this.fault('workflow.after-step-fn', op.key);
-    return this.enqueueWrite(() => journalIt(value));
+    await this.writer.fault('workflow.after-step-fn', op.key);
+    return this.writer.enqueueWrite(() => journalIt(value));
   }
 
   /** The value a replay will see: its JSON form, within `maxStepResultBytes`. */
@@ -650,18 +545,18 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   /** Returns what the step throws to `run()`: a retry parks the instance, a final failure is journaled. */
   protected async stepFailed(op: Op, err: unknown, attempt: number, startedAt: number, retry: NormalizedRetry): Promise<unknown> {
     if (this.crashed || isCrash(err)) {
-      this.crash(err);
+      this.writer.crash(err);
       return err;
     }
-    if (err instanceof LeaseLostError || err instanceof WorkflowAborted || this.signal.aborted) return new WorkflowAborted(this.abortReason());
+    if (err instanceof LeaseLostError || err instanceof WorkflowAborted || this.signal.aborted) return new WorkflowAborted(this.writer.abortReason());
     const error = serializeError(err, op.name);
     const again = isRetryable(retry, err) && attempt < retry.attempts;
     // the row carries its own wake time: a replay before it parks again instead of running the attempt early
     const wakeAt = again ? this.retryAt(op, retry, attempt) : null;
     try {
-      await this.enqueueWrite(() => this.saveStep(op, { status: again ? 'retrying' : 'failed', attempt, startedAt, error, meta: wakeAt === null ? null : { wakeAt }, finished: true }));
+      await this.writer.enqueueWrite(() => this.writer.saveStep(op, { status: again ? 'retrying' : 'failed', attempt, startedAt, error, meta: wakeAt === null ? null : { wakeAt }, finished: true }));
     } catch (writeErr) {
-      return this.journalWriteFailed(writeErr);
+      return this.writer.journalWriteFailed(writeErr);
     }
     if (wakeAt === null) {
       await this.gate.live(op.order);
@@ -682,12 +577,12 @@ export class ActivationContext extends SyncService implements WorkflowContext {
     const wakeAt = rec?.Meta?.wakeAt ?? target();
     const startedAt = this.Clock.now();
     if (this.Clock.now() >= wakeAt) {
-      await this.record(op, { status: 'succeeded', attempt: 1, startedAt, meta: { wakeAt }, finished: true });
+      await this.writer.record(op, { status: 'succeeded', attempt: 1, startedAt, meta: { wakeAt }, finished: true });
       return this.gate.live(op.order);
     }
     if (!rec) {
-      await this.record(op, { status: 'pending', attempt: 1, startedAt, meta: { wakeAt } });
-      await this.fault('workflow.after-journal', op.key);
+      await this.writer.record(op, { status: 'pending', attempt: 1, startedAt, meta: { wakeAt } });
+      await this.writer.fault('workflow.after-journal', op.key);
     }
     return this.park({ status: 'sleeping', wakeAt, waitingFor: null });
   }
@@ -699,8 +594,8 @@ export class ActivationContext extends SyncService implements WorkflowContext {
   protected recordMarker(op: Op, value: unknown): void {
     const startedAt = this.Clock.now();
     void this.track(
-      this.enqueueWrite(() => this.saveStep(op, { status: 'succeeded', attempt: 1, startedAt, result: { value }, finished: true })).catch((err: unknown) => {
-        this.journalWriteFailed(err);
+      this.writer.enqueueWrite(() => this.writer.saveStep(op, { status: 'succeeded', attempt: 1, startedAt, result: { value }, finished: true })).catch((err: unknown) => {
+        this.writer.journalWriteFailed(err);
       }),
     );
   }
@@ -716,12 +611,12 @@ export class ActivationContext extends SyncService implements WorkflowContext {
     const startedAt = this.Clock.now();
     const meta = rec?.Meta ?? waitMeta(op.name, opts, startedAt);
     if (!rec) {
-      await this.record(op, { status: 'pending', attempt: 1, startedAt, meta });
-      await this.fault('workflow.after-journal', op.key);
+      await this.writer.record(op, { status: 'pending', attempt: 1, startedAt, meta });
+      await this.writer.fault('workflow.after-journal', op.key);
     }
     const event = await this.consume<T>(op, meta, startedAt);
     const timeoutAt = meta.timeoutAt ?? null;
-    if (event === undefined && timeoutAt !== null && this.Clock.now() >= timeoutAt) await this.record(op, { status: 'succeeded', attempt: 1, startedAt, finished: true });
+    if (event === undefined && timeoutAt !== null && this.Clock.now() >= timeoutAt) await this.writer.record(op, { status: 'succeeded', attempt: 1, startedAt, finished: true });
     // a wait that loses a race stays pending and consumes events of its name on later replays
     else if (event === undefined) return this.park({ status: 'waiting', wakeAt: timeoutAt, waitingFor: op.name });
     await this.gate.live(op.order);
@@ -741,7 +636,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
       }
       const event: WorkflowEvent<T> = { name: e.Name, payload: e.Payload as T, receivedAt: e.ReceivedAt, ...(e.Principal ? { principal: e.Principal } : {}) };
       const take = async (): Promise<boolean> => (await WorkflowEventModel.update({ State: 'consumed', ConsumedByKey: op.key }).where({ Id: e.Id, State: 'pending' })).RowsAffected === 1;
-      if (await this.record(op, { status: 'succeeded', attempt: 1, startedAt, result: { value: event }, finished: true }, take)) return event;
+      if (await this.writer.record(op, { status: 'succeeded', attempt: 1, startedAt, result: { value: event }, finished: true }, take)) return event;
     }
     return undefined;
   }
@@ -752,17 +647,14 @@ export class ActivationContext extends SyncService implements WorkflowContext {
       const authorizer = await this.Authorizer;
       return (await authorizer.authorize(e.Principal ?? undefined, permission, resource, { instanceId: this.instanceId, workflow: this.workflow, event: e.Name })) === true;
     } catch (err) {
-      throw this.journalWriteFailed(err, "the signal authorizer failed for event '${signal}'", { signal: e.Name });
+      throw this.writer.journalWriteFailed(err, "the signal authorizer failed for event '${signal}'", { signal: e.Name });
     }
   }
 
   /** Fenced and conditional on 'pending', like a consume. */
   protected rejectEvent(eventId: number): Promise<unknown> {
-    const { store, epoch } = this.init;
     const reject = async (): Promise<unknown> => await WorkflowEventModel.update({ State: 'rejected' }).where({ Id: eventId, State: 'pending' });
-    return this.enqueueWrite(() => this.guarded(() => store.fenced(this.instanceId, epoch, this.Clock.now(), reject))).catch((err: unknown) => {
-      throw this.journalWriteFailed(err);
-    });
+    return this.writer.fenced(reject);
   }
 
   /** The closure is rebuilt on every replay, so a compensation is registered by the replayed step, not stored. */
@@ -785,13 +677,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
    * under its step's policy. Called by the engine after `run()` settled, under the activation's lease.
    */
   public async compensate(signal: AbortSignal): Promise<CompensationResult> {
-    signal.addEventListener(
-      'abort',
-      () => {
-        if (signal.reason === 'crashed') this.crashed = true;
-      },
-      { once: true },
-    );
+    this.writer.stopOnCrash(signal);
     // rows without Meta.order (older journals) have order 0 and unwind by row Id, the insert order
     const pending = [...this.compensations].sort((a, b) => b.order - a.order || b.id - a.id);
     for (const [i, c] of pending.entries()) {
@@ -813,7 +699,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
     const startedAt = this.Clock.now();
     const failure = await this.invoke(op, c, signal);
     if (failure && (this.crashed || isCrash(failure.err))) {
-      this.crash(failure.err);
+      this.writer.crash(failure.err);
       return { kind: 'aborted' };
     }
     if (failure && signal.aborted) return { kind: 'aborted' };
@@ -821,7 +707,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
       return await this.journalCompensation(op, c, attempt, startedAt, failure);
     } catch (err) {
       // the compensation ran but its row is missing: the pass resumes at it on the next activation
-      this.journalWriteFailed(err, "the journal row of '${key}' could not be written", { key: op.key });
+      this.writer.journalWriteFailed(err, "the journal row of '${key}' could not be written", { key: op.key });
       return { kind: 'aborted' };
     }
   }
@@ -858,101 +744,20 @@ export class ActivationContext extends SyncService implements WorkflowContext {
 
   protected async journalCompensation(op: Op, c: RegisteredCompensation, attempt: number, startedAt: number, failure: { err: unknown } | undefined): Promise<CompensationResult | null> {
     if (!failure) {
-      await this.saveStep(op, { status: 'succeeded', attempt, startedAt, meta: null, finished: true });
-      await this.fault('workflow.after-journal', op.key);
+      await this.writer.saveStep(op, { status: 'succeeded', attempt, startedAt, meta: null, finished: true });
+      await this.writer.fault('workflow.after-journal', op.key);
       return null;
     }
     const error = serializeError(failure.err, op.name);
     const again = isRetryable(c.retry, failure.err) && attempt < c.retry.attempts;
     const wakeAt = again ? this.retryAt(op, c.retry, attempt) : null;
-    await this.saveStep(op, { status: again ? 'retrying' : 'failed', attempt, startedAt, error, meta: wakeAt === null ? null : { wakeAt }, finished: true });
+    await this.writer.saveStep(op, { status: again ? 'retrying' : 'failed', attempt, startedAt, error, meta: wakeAt === null ? null : { wakeAt }, finished: true });
     return wakeAt === null ? { kind: 'failed', error } : { kind: 'park', wakeAt };
-  }
-
-  /** A blocking operation's journal row, queued behind earlier writes; a failed write is not the operation's failure. */
-  protected record(op: Op, s: Save, claim?: () => Promise<boolean>): Promise<StepRow | null> {
-    return this.enqueueWrite(() => this.saveStep(op, s, claim)).catch((err: unknown) => {
-      throw this.journalWriteFailed(err);
-    });
   }
 
   protected retryPolicy(own: RetryPolicyOptions | undefined): NormalizedRetry {
     const where = `workflow '${this.workflow}'`;
     const retry = normalizeRetry(own ?? this.init.definition.options.retry ?? this.init.config.retry, where);
     return { ...retry, delayMs: wholeDuration(retry.delayMs, `${where} retry.delay`), maxDelayMs: wholeDuration(retry.maxDelayMs, `${where} retry.maxDelay`) };
-  }
-
-  protected stepWrite(op: Op, s: Save, now: number): StepWrite {
-    return {
-      instanceId: this.instanceId,
-      seq: op.seq,
-      key: op.key,
-      kind: op.kind,
-      status: s.status,
-      attempt: s.attempt,
-      result: s.result,
-      error: s.error,
-      meta: s.meta,
-      startedAt: s.startedAt,
-      finishedAt: s.finished ? now : null,
-    };
-  }
-
-  /** Runs a fenced write; a lost claim aborts the activation and surfaces as `WorkflowAborted('lease-lost')`. */
-  protected async guarded<T>(work: () => Promise<T>): Promise<T> {
-    if (this.crashed) throw new WorkflowAborted('crashed');
-    if (this.journalFailed) throw new WorkflowAborted('journal-failed');
-    try {
-      return await work();
-    } catch (err) {
-      if (!(err instanceof LeaseLostError)) throw err;
-      this.init.onLeaseLost();
-      throw new WorkflowAborted('lease-lost');
-    }
-  }
-
-  /** `claim` runs under the fence before the row: when it returns false nothing is journaled and null comes back. */
-  protected async saveStep(op: Op, s: Save, claim?: () => Promise<boolean>): Promise<StepRow | null> {
-    if (this.crashed) throw new WorkflowAborted('crashed');
-    if (this.journalFailed) throw new WorkflowAborted('journal-failed');
-    if (this.sealed && op.kind !== 'compensate') throw new WorkflowAborted(this.abortReason());
-    await this.fault('workflow.before-journal', op.key);
-    const { store, journal, epoch } = this.init;
-    if (!Number.isInteger(op.after)) throw new InvalidOperation(`'${op.key}' has no Meta.after: the replay gate could not place its result`);
-    const final = s.status === 'succeeded' || s.status === 'failed';
-    const kept = s.meta === undefined ? journal.get(op.key)?.Meta : s.meta;
-    const row = await this.guarded(() => {
-      const now = this.Clock.now();
-      return store.fenced(this.instanceId, epoch, now, async () => {
-        if (claim && !(await claim())) return null;
-        // Taken under the row lock the fence UPDATE holds until commit, so the order is the commit order.
-        const meta: StepMeta = { ...kept, after: op.after, ...(op.call === undefined ? {} : { call: op.call }), ...(final ? { order: journal.nextOrder() } : {}) };
-        op.order = meta.order;
-        return store.saveStep(journal.get(op.key), this.stepWrite(op, { ...s, meta }, now));
-      });
-    });
-    if (row) journal.record(row);
-    if (row && !s.inStepTransaction) await this.tellFinished(op, s);
-    return row;
-  }
-
-  /** A journal row committed; a final one is told as `step.finished`, or `step.compensated` for a compensation. Retries and pending rows are not. */
-  protected async tellFinished(op: Op, s: Pick<Save, 'status' | 'attempt' | 'startedAt' | 'error'>): Promise<void> {
-    if (s.status !== 'succeeded' && s.status !== 'failed') return;
-    const instance = instanceSnapshot(this.init.instance);
-    const event: WorkflowLifecycleEvent =
-      op.kind === 'compensate'
-        ? { type: 'step.compensated', instance, step: op.name, status: s.status }
-        : {
-            type: 'step.finished',
-            instance,
-            step: op.name,
-            kind: op.kind,
-            status: s.status,
-            attempt: s.attempt,
-            durationMs: this.Clock.now() - s.startedAt,
-            error: s.error ? Object.freeze({ ...s.error }) : null,
-          };
-    await this.Lifecycle.tell(event);
   }
 }

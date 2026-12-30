@@ -165,7 +165,7 @@ export class ActivationRunner extends AsyncService {
       if (decision.kind === 'write' && decision.patch.Status === 'failed') {
         span.setStatus({ code: SpanStatusCode.ERROR, message: 'failed' });
       }
-      if (ctx.crashError !== undefined) throw ctx.crashError as Error;
+      if (ctx.writer.crashError !== undefined) throw ctx.writer.crashError as Error;
     });
   }
 
@@ -235,7 +235,7 @@ export class ActivationRunner extends AsyncService {
   protected async compensation(row: WorkflowInstanceModel, ctx: ActivationContext, original: Patch, signals: Signals): Promise<Decision> {
     // a step the deadline or a cancel aborted may still commit: collect it, then refuse what commits later
     if (ctx.mode === 'run' && signals.run.aborted) await this.bounded(ctx.drain(), this.config.compensationTimeout);
-    ctx.seal();
+    ctx.writer.seal();
     if (signals.compensation.aborted) return { kind: 'release' };
     const missing = ctx.missingCompensations();
     if (missing.length > 0) {
@@ -290,7 +290,7 @@ export class ActivationRunner extends AsyncService {
     const work = new Promise<unknown>((resolve) => resolve(ctx.enter(() => workflow.run(ctx))));
     ctx.observe(work);
     const outcome = await this.settle(work, signal, ctx.suspended, ctx.mode === 'run');
-    if (outcome.kind === 'error' && isCrash(outcome.error)) ctx.crash(outcome.error);
+    if (outcome.kind === 'error' && isCrash(outcome.error)) ctx.writer.crash(outcome.error);
     if (signal.aborted) await this.bounded(ctx.drain());
     else await ctx.drain();
     return outcome;
@@ -345,7 +345,7 @@ export class ActivationRunner extends AsyncService {
       onLost: () => abort('lease-lost'),
       onCancel: () => abort('cancelled'),
       onError: (err) => {
-        if (isCrash(err)) ctx.crash(err);
+        if (isCrash(err)) ctx.writer.crash(err);
         else this.Log.warn({ instanceId, error: err }, 'workflow instance ${instanceId}: lease renewal failed');
       },
     });
