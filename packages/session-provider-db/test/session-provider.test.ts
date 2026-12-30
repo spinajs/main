@@ -1,6 +1,5 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { inspect } from 'node:util';
 import { DbSession } from '../src/models/DbSession.js';
 import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider, encodeSessionData, decodeSessionData, storageKeyOf } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
@@ -178,14 +177,17 @@ describe('db session provider', function () {
       expect({ ...back.Impersonator }).to.deep.equal({ type: 'svc:ops', id: 'a:b' });
     });
 
-    it('SR-07 a stored State other than active comes back pending (fail closed)', async () => {
+    it('SR-07 a session with a missing or unknown stored State signs nobody in', async () => {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       await store.truncate();
 
       await store.save(new Session({ SessionId: 'k-odd', Subject: user('u-1'), State: 'active', Data: new Map() }));
-      await DbSession.update({ State: 'Active' } as Partial<DbSession>).where('SessionId', 'k-odd');
+      for (const State of ['Active', null]) {
+        await DbSession.update({ State }).where('SessionId', 'k-odd');
 
-      expect((await store.restore('k-odd'))!.State).to.equal('pending');
+        expect(await store.restore('k-odd'), String(State)).to.equal(null);
+        expect(await store.listBySubject(user('u-1')), String(State)).to.deep.equal([]);
+      }
     });
 
     it('SR-07 touch with an active view never extends a row stored as pending', async () => {
@@ -251,7 +253,7 @@ describe('db session provider', function () {
       await store.save(new Session({ SessionId: 'k-other', Subject: user('u-2'), State: 'active', Data: new Map() }));
 
       expect(await store.deleteBySubject(user('u-2'))).to.equal(1);
-      expect(await store.deleteBySubject(user('u-1')), "the subject's own undecodable row is still revoked").to.equal(1);
+      expect(await store.deleteBySubject(user('u-1')), "the subject's own undecodable row is still revoked, and not counted").to.equal(0);
       expect(await DbSession.where({ SessionId: 'k-corrupt' }).first()).to.not.exist;
     });
 
@@ -268,33 +270,67 @@ describe('db session provider', function () {
     });
   });
 
-  describe('restore of a row whose Data does not decode', () => {
-    const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
-    // JSON.parse's own error quotes the first; the Map reviver's quotes the second.
-    const ROWS: [string, string][] = [
+  describe('a row whose Data does not decode', () => {
+    const STORED_DATA = 'value-kept-in-the-stored-data';
+    const ROWS: [string, unknown][] = [
       ['not JSON', `x${STORED_DATA}`],
-      ['JSON whose Data the decoder quotes', `{"dataType":"Map","value":["${STORED_DATA}"]}`],
+      ['JSON of another shape', `["${STORED_DATA}"]`],
+      ['a damaged tag', `{"dataType":"Map","value":["${STORED_DATA}"]}`],
+      ['a blob', Buffer.from(encodeSessionData(new Map([['theme', STORED_DATA]])))],
     ];
     const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
 
-    for (const [label, data] of ROWS) {
-      it(`a row whose Data is ${label} still throws an InvalidArgument that quotes none of the stored Data`, async () => {
+    for (const [label, Data] of ROWS) {
+      it(`${label}: signs nobody in, is logged once per read without its content, and is still revoked`, async () => {
         const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
         await store.truncate();
-        const exp = DateTime.now().plus({ minutes: 10 });
-        await (await sessionConnection()).insert().into('user_sessions').values({ SessionId: 'k-quoting', CreatedAt: DateTime.now(), Expiration: exp, Data: data, Subject: 'user:u-q', State: 'active' });
+        const view = new Session({ SessionId: 'k-damaged', Subject: user('u-q'), State: 'active', Expiration: DateTime.now().plus({ minutes: 10 }), Data: new Map() });
+        await store.save(view);
+        await store.save(new Session({ ...view, SessionId: 'k-healthy' }));
+        await (await sessionConnection()).update().in('user_sessions').update({ Data }).where('SessionId', 'k-damaged');
+        const before = await DbSession.where({ SessionId: 'k-damaged' }).first();
 
-        const error: unknown = await store.restore('k-quoting').then(
-          () => undefined,
-          (err: unknown) => err,
-        );
+        const READS: [() => Promise<unknown>, unknown][] = [
+          [() => store.restore('k-damaged'), null],
+          [() => store.touch(view, 'theme'), false],
+          [async () => (await store.listBySubject(user('u-q'))).map((s) => s.SessionId), ['k-healthy']],
+        ];
+        for (const [read, answer] of READS) {
+          const [result, entries] = await logged(read);
+          expect(result).to.deep.equal(answer);
+          expect(entries.map((e) => e.level)).to.deep.equal([LogLevel.Warn]);
+          expect(entries[0].text).to.contain('user:u-q').and.to.contain('Data').and.to.not.contain('k-damaged');
+          expect(runsOf(STORED_DATA).filter((run) => entries[0].text.includes(run))).to.deep.equal([]);
+        }
 
-        expect((error as Error).constructor.name).to.equal('InvalidArgument');
-        expect((error as Error).message).to.equal('Cannot decode session data: it is not a stored session');
-        const printed = `${String(error)} ${inspect(error, { depth: null })}`;
-        expect(runsOf(STORED_DATA).filter((run) => printed.includes(run))).to.deep.equal([]);
+        expect(await DbSession.where({ SessionId: 'k-damaged' }).first()).to.deep.equal(before);
+        await store.deleteBySubject(user('u-q'));
+        expect(await DbSession.all()).to.deep.equal([]);
       });
     }
+  });
+
+  it('an ordinary row with every nullable column NULL is restored, listed and renewed, and logs nothing', async () => {
+    const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+    await store.truncate();
+    await (await sessionConnection())
+      .insert()
+      .into('user_sessions')
+      .values({ SessionId: 'k-null', CreatedAt: DateTime.now(), Expiration: null, Data: encodeSessionData(new Map([['theme', 'light']])), Subject: 'user:u-n', State: 'active', ImpersonatorId: null, ExternalKey: null, Tenant: null });
+
+    const [, entries] = await logged(async () => {
+      const session = (await store.restore('k-null'))!;
+      expect([session.Expiration, session.Impersonator, session.ExternalKey, session.Tenant]).to.deep.equal([undefined, undefined, undefined, undefined]);
+      expect((await store.listBySubject(user('u-n'))).map((s) => s.SessionId)).to.deep.equal(['k-null']);
+
+      session.Data.set('theme', 'dark');
+      expect(await store.touch(session, 'theme')).to.equal(true);
+    });
+
+    expect(entries).to.deep.equal([]);
+    const renewed = (await store.restore('k-null'))!;
+    expect(renewed.Data.get('theme')).to.equal('dark');
+    expect(renewed.Expiration!.toMillis()).to.be.greaterThan(Date.now());
   });
 
   async function sqlite(): Promise<SqliteOrmDriver> {
@@ -352,7 +388,7 @@ describe('db session provider', function () {
       }
     });
 
-    it('revoking the subject or the external key deletes such a session; the count may include it, as SQL compares the text', async () => {
+    it('revoking the subject or the external key deletes such a session; the count by external key may include it, as SQL compares the text', async () => {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       await store.truncate();
       await save(store, 'sx21-bad', 'u-21');
@@ -361,7 +397,7 @@ describe('db session provider', function () {
       await writeExpiration('sx21-bad', "'not a date'");
       await writeExpiration('sx21-ext', "'not a date'");
 
-      expect(await store.deleteBySubject(user('u-21'))).to.equal(2);
+      expect(await store.deleteBySubject(user('u-21'))).to.equal(1);
       expect(await store.deleteByExternalKey('ek-21')).to.equal(1);
       expect(await DbSession.all()).to.deep.equal([]);
     });
@@ -770,8 +806,20 @@ describe('db session provider', function () {
 
       expect(await store.touch(new Session({ SessionId: 'r-corrupt', Subject: user('u-r'), State: 'active', Expiration: exp, Data: new Map() }))).to.equal(false);
 
-      await expect(store.restore('r-corrupt')).to.be.rejected;
+      expect(await store.restore('r-corrupt')).to.equal(null);
       expect(await storedRow('r-corrupt')).to.deep.equal(before);
+    });
+
+    // SQLite compares the text, and the '+' of such a year sorts before any other date.
+    it('touch of a session that ends in the year 10000 returns false', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(new Session({ SessionId: 'r-10000', Subject: user('u-r'), State: 'active', Expiration: DateTime.utc(10000), Data: new Map() }));
+      const before = await storedRow('r-10000');
+
+      expect(await store.touch((await store.restore('r-10000'))!, 'theme')).to.equal(false);
+
+      expect(await storedRow('r-10000')).to.deep.equal(before);
     });
 
     const RACES: Array<[string, (sessionId: string) => Promise<void>]> = [
@@ -870,16 +918,8 @@ describe('db session provider', function () {
     });
   });
 
-  // `user_sessions.Data` is a MySQL `json` column, and mysql2 hands a json column
-  // back ALREADY PARSED - so the read path receives an object, not the string the
-  // write path stored. sqlite (what these tests run on) has no json type and
-  // returns the text. Both shapes therefore reach `toSession` in the wild, and
-  // both are pinned here.
-  //
-  // The failure this guards against is silent, not loud: the stored payload's top
-  // level is the tagged wrapper `{ dataType: 'Map', value: [...] }`, so a decoder
-  // that does not rebuild the tags returns an EMPTY session rather than raising -
-  // every request looks authenticated-but-anonymous.
+  // Drivers with a json type (mysql2, pg) answer Data already parsed, SQLite and MSSQL answer the text. Both shapes are
+  // read by the store, and both are pinned here.
   describe('session Data: json column (object) and text column (string)', () => {
     const CREATED = DateTime.fromISO('2030-01-02T03:04:05.000Z');
     const EXPIRES = DateTime.fromISO('2030-01-02T04:04:05.000Z');
@@ -956,23 +996,8 @@ describe('db session provider', function () {
       expect({ ...fromJsonColumn.Subject }).to.deep.equal({ ...fromTextColumn.Subject });
     });
 
-    it('rebuilds the tagged payload from an object without going through JSON text', () => {
-      // Handing the parsed object to the decoder untransformed used to yield
-      // `new Map()` - the tag is an ordinary object, so `parsed instanceof Map`
-      // was false and the empty-Map fallback swallowed the whole session.
-      const decoded = decodeSessionData(JSON.parse(encodeSessionData(payload())));
-
-      assertPayload(decoded, 'decodeSessionData(object)');
-    });
-
-    it('reads a Buffer-delivered payload (blob-ish column / binary driver mode)', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      const encoded = encodeSessionData(payload());
-
-      const session = (store as any).toSession(row(Buffer.from(encoded, 'utf8')));
-
-      // a Buffer walked as an object graph would decode to an empty session
-      assertPayload(session.Data, 'buffer column');
+    it('decodes a parsed object to the same Map, tags included', () => {
+      assertPayload(decodeSessionData(JSON.parse(encodeSessionData(payload()))), 'decodeSessionData(object)');
     });
 
     it('records the create migration on startup', async () => {
@@ -1031,7 +1056,7 @@ describe('db session provider', function () {
       expect((await DbSession.all()).map((r) => r.SessionId), 'a never-expiring active session is kept').to.deep.equal(['k-active-null']);
     });
 
-    it('a row with a NULL State and a NULL Expiration is swept, as it is read back as pending', async () => {
+    it('a row with a NULL State and a NULL Expiration is swept, as it counts as expired', async () => {
       const { store } = await boot();
       await seed(store, 'k-state-null', 'active');
       await (await sessionConnection()).update().in('user_sessions').update({ State: null, Expiration: null }).where('SessionId', 'k-state-null');

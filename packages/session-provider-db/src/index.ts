@@ -1,4 +1,4 @@
-import { SessionProvider, UserSession, belongsTo, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
+import { SessionProvider, StoredSessionReader, belongsTo, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
@@ -12,7 +12,6 @@ import type { DeleteQueryBuilder, IWhereBuilder, Scoped } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { DateTime } from 'luxon';
-import { sessionDataFromColumn } from './session-row.js';
 
 export * from './models/DbSession.js';
 export * from './schemas/session-db.configuration.js';
@@ -20,41 +19,8 @@ export * from './migrations/index.js';
 
 type SessionCondition = <B extends IWhereBuilder<DbSession> & DbSessionScopes>(query: B, now: DateTime) => B;
 
-/** A row read through `rows()`: whether its Expiration column holds a value; for touch also `renewableBy` and Data as the server's text. */
-type SessionRow = DbSession & { ExpirationSet?: boolean; Renewable?: boolean; DataText?: string };
-
-/** Which rows a renewal of `view` may write. Read and UPDATE share it: a row only the UPDATE refused would be read again until touch gives up. */
-function renewableBy(view: ISession) {
-  return function (this: IWhereBuilder<DbSession> & DbSessionScopes) {
-    this.where('State', view.State).live(DateTime.now());
-    if (view.Impersonator) {
-      this.where('ImpersonatorId', principalKey(view.Impersonator));
-    } else {
-      this.whereNull('ImpersonatorId');
-    }
-  };
-}
-
-/** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored Data; decodeSessionData's InvalidArgument names only a type. */
-function withoutStoredText(err: unknown, message: string): unknown {
-  if (err instanceof SyntaxError) {
-    return new SyntaxError(message);
-  }
-  return err instanceof TypeError ? new TypeError(message) : err;
-}
-
-/** Only NULL means none; SQLite also keeps a blob in these TEXT columns. */
-function unreadableRevocationColumn(row: DbSession): 'Impersonator' | 'ExternalKey' | 'Tenant' | undefined {
-  const external: unknown = row.ExternalKey;
-  const tenant: unknown = row.Tenant;
-  if (row.ImpersonatorId != null && !refFromKey(row.ImpersonatorId)?.id) {
-    return 'Impersonator';
-  }
-  if (external != null && typeof external !== 'string') {
-    return 'ExternalKey';
-  }
-  return tenant != null && typeof tenant !== 'string' ? 'Tenant' : undefined;
-}
+/** A row read through `rows()`: whether its Expiration column holds a value; for touch also Data as the server's text. */
+type SessionRow = DbSession & { ExpirationSet?: boolean; DataText?: string };
 
 /**
  * Relational-db backed session store. Subject, Impersonator and State live in
@@ -68,6 +34,9 @@ export class DbSessionStore extends SessionProvider {
   /** Never read: injecting it installs the model methods, and makes the container close this store before the connections. */
   @Autoinject(Orm)
   protected Orm: Orm;
+
+  @Autoinject()
+  protected Reader: StoredSessionReader;
 
   @Config('authn.session.db.cleanupInterval')
   protected CleanupInterval: number;
@@ -185,17 +154,20 @@ export class DbSessionStore extends SessionProvider {
     const quoter = Container.resolve(IdentifierQuoter);
     const expressions = Container.resolve(SqlExpressions);
     const text = expressions.castText(quoter.quote('Data'));
+    // Read and UPDATE share it: a row only the UPDATE refuses would be read again until renewStored gives up.
+    const renewable = { SessionId: session.SessionId, State: session.State, ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null };
 
     return this.renewStored(
       session,
       only,
       async () => {
-        const row = await this.rows()
+        const row: SessionRow | undefined = await this.rows()
           .select(RawQuery.create(`${text} AS ${quoter.quote('DataText')}`))
-          .selectCondition('Renewable', renewableBy(session))
-          .where({ SessionId: session.SessionId })
+          .where(renewable)
+          .live(DateTime.now())
           .first();
-        return row ? this.renewed(row) : null;
+        const stored = row ? this.toSession(row) : null;
+        return stored && { session: stored, text: row.DataText };
       },
       async (stored, next) => {
         const values: Partial<DbSession> = { Data: encodeSessionData(next.Data) };
@@ -204,7 +176,7 @@ export class DbSessionStore extends SessionProvider {
           values.Expiration = this.persistable(next.Expiration);
         }
         // The read is not locked: this WHERE makes a delete, a State change or an expiry since the read write nothing.
-        const update = DbSession.update(values).where('SessionId', session.SessionId).where(renewableBy(session));
+        const update = DbSession.update(values).where(renewable).live(DateTime.now());
         if (only !== undefined) {
           update.where(toRawQuery(expressions.equalsExactly(text, sql`${stored.text}`)));
         }
@@ -213,28 +185,19 @@ export class DbSessionStore extends SessionProvider {
     );
   }
 
-  /** The session of a row read for a renewal and its Data as text; null when the UPDATE would refuse the row whatever its Data is. */
-  private renewed(row: SessionRow): { session: ISession; text?: string } | null {
-    try {
-      const session = this.toSession(row);
-      return session && row.Renewable ? { session, text: row.DataText } : null;
-    } catch {
-      // Writing one entry would replace the Data nobody could read.
-      this.Log.warn(`A session of ${row.Subject} has Data that does not decode; it is not renewed`);
-      return null;
-    }
-  }
-
   public async delete(sessionId: string): Promise<boolean> {
     return rowsAffected(await DbSession.destroy(sessionId)) === 1;
   }
 
   public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
     const key = principalKey(subject);
-    return this.revoke(() => {
+    // SQL takes a damaged row for live by its Expiration, so the count comes from the sessions as they are read.
+    const live = (await this.listBySubject(subject, opts)).filter((s) => s.SessionId !== opts?.except);
+    await this.revoke(() => {
       const query = DbSession.destroy().ofSubject(key, opts?.includeImpersonations);
       return opts?.except === undefined ? query : query.where('SessionId', '!=', opts.except);
     });
+    return live.length;
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
@@ -282,59 +245,23 @@ export class DbSessionStore extends SessionProvider {
     const key = principalKey(subject);
     const rows = await this.rows().ofSubject(key, includeImpersonations);
 
-    return rows.map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s && belongsTo(s, subject, includeImpersonations));
+    return rows.map((r) => this.toSession(r)).filter((s): s is ISession => !!s && belongsTo(s, subject, includeImpersonations));
   }
 
-  /**
-   * The session of a row; null for a row without a readable Subject. `lenient`
-   * (listing): a row whose Data does not decode keeps the owner
-   * its columns give and an empty Data, so one bad row cannot hide
-   * the other sessions of its owner.
-   */
-  protected toSession(row: SessionRow, lenient = false): ISession | null {
-    const subject = refFromKey(row.Subject);
-    if (!subject?.id) {
-      return null;
-    }
-
-    let data: Map<string, unknown>;
-    try {
-      data = decodeSessionData(sessionDataFromColumn(row.Data));
-    } catch (err) {
-      if (!lenient) {
-        throw withoutStoredText(err, `A session of ${row.Subject} has Data that does not decode`);
-      }
-      this.Log.warn(`Session row with undecodable Data skipped in a subject lookup`);
-      data = new Map();
-    }
-
-    return new UserSession({
+  /** The session of a row, null without a readable Subject. A column that cannot be read makes it an expired one, so its owner can still end it. */
+  protected toSession(row: SessionRow): ISession | null {
+    return this.Reader.read({
       SessionId: row.SessionId,
-      Subject: subject,
-      Impersonator: refFromKey(row.ImpersonatorId),
-      State: row.State === 'active' ? 'active' : 'pending',
+      Subject: row.Subject,
+      Impersonator: row.ImpersonatorId,
+      State: row.State,
       Creation: row.CreatedAt,
-      Expiration: this.expirationOf(row),
-      Data: data,
-      ExternalKey: row.ExternalKey ?? undefined,
-      Tenant: row.Tenant ?? undefined,
+      // The converter reads a value it cannot use as null, too.
+      Expiration: row.Expiration ?? (row.ExpirationSet ? null : undefined),
+      Data: row.Data,
+      ExternalKey: row.ExternalKey,
+      Tenant: row.Tenant,
     });
-  }
-
-  /**
-   * Only NULL means "never": an Expiration no converter reads counts as passed. So does a
-   * present but unreadable column a revocation selects by, which that revocation's equality
-   * cannot match: the session must not outlive it.
-   */
-  private expirationOf(row: SessionRow): DateTime | undefined {
-    const column = unreadableRevocationColumn(row);
-    if (column === undefined && (row.ExpirationSet !== true || row.Expiration != null)) {
-      return row.Expiration ?? undefined;
-    }
-    // The session id is the storage key of a bearer credential: the warning names the subject only.
-    const what = column === undefined ? 'an Expiration that is not a datetime the store can read' : `an ${column} the store cannot read`;
-    this.Log.warn(`A session of ${row.Subject} has ${what}; it is treated as expired`);
-    return DateTime.fromMillis(0, { zone: 'utc' });
   }
 
   /** NULL is "never expires" in this table: only an absent Expiration may become NULL, any other value that is not a valid DateTime ends the session. */

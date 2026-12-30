@@ -33,6 +33,7 @@ export function configOf(session: Record<string, unknown> = {}, connection: Part
       rules: [
         { name: '*', level: 'trace', target: 'Empty' },
         { name: 'db-session-store', level: 'trace', target: 'Memory' },
+        { name: 'session-store', level: 'trace', target: 'Memory' },
       ],
     },
   };

@@ -42,22 +42,32 @@ describe('db session provider revocation', function () {
   });
 
   const LEFT_BY_COLUMN = ['impersonated', 'other'];
-  const REVOCATIONS: [name: string, revoke: () => Promise<number>, live: number, left: string[]][] = [
-    ['deleteBySubject', () => store.deleteBySubject(alice), 3, LEFT_BY_COLUMN],
-    ['deleteBySubject with impersonations', () => store.deleteBySubject(alice, { includeImpersonations: true }), 4, ['other']],
-    ['deleteBySubject except one', () => store.deleteBySubject(alice, { includeImpersonations: true, except: 'live' }), 3, ['live', 'other']],
+  const { Select, Delete } = QueryContext;
+  const REVOCATIONS: [name: string, revoke: () => Promise<number>, live: number, left: string[], statements?: QueryContext[]][] = [
+    ['deleteBySubject', () => store.deleteBySubject(alice), 3, LEFT_BY_COLUMN, [Select, Delete, Delete]],
+    ['deleteBySubject with impersonations', () => store.deleteBySubject(alice, { includeImpersonations: true }), 4, ['other'], [Select, Delete, Delete]],
+    ['deleteBySubject except one', () => store.deleteBySubject(alice, { includeImpersonations: true, except: 'live' }), 3, ['live', 'other'], [Select, Delete, Delete]],
     ['deleteByExternalKey', () => store.deleteByExternalKey('idp-1'), 3, LEFT_BY_COLUMN],
     ['deleteByTenant', () => store.deleteByTenant('acme'), 3, LEFT_BY_COLUMN],
   ];
 
-  for (const [name, revoke, live, left] of REVOCATIONS) {
-    it(`${name} deletes every session it selects, counts the live ones and reads no row`, async () => {
+  for (const [name, revoke, live, left, expected = [Delete, Delete]] of REVOCATIONS) {
+    it(`${name} deletes every session it selects and counts the live ones`, async () => {
       const statements = sinon.spy(SqliteOrmDriver.prototype, 'executeOnDb');
 
       expect(await revoke()).to.equal(live);
 
-      expect(statements.getCalls().map((c) => c.args[2])).to.deep.equal([QueryContext.Delete, QueryContext.Delete]);
+      expect(statements.getCalls().map((c) => c.args[2])).to.deep.equal(expected);
       expect((await storedKeys()).sort()).to.deep.equal(left);
+    });
+  }
+
+  for (const damage of [{ Data: '{not json' }, { Expiration: 'not a date' }, { ImpersonatorId: 'user:' }]) {
+    it(`a row with an unreadable ${Object.keys(damage)[0]} is deleted with its subject and not counted`, async () => {
+      await (await sessionConnection()).update().in('user_sessions').update(damage).where('SessionId', 'live');
+
+      expect(await store.deleteBySubject(alice)).to.equal(2);
+      expect((await storedKeys()).sort()).to.deep.equal(LEFT_BY_COLUMN);
     });
   }
 
