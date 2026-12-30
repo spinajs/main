@@ -1,13 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import { computeBackoff, isRetryable, type Clock, type DbClock, type FaultInjector, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
-import { parseDuration, tryStringify } from '@spinajs/util';
+import { tryStringify } from '@spinajs/util';
 import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
 import type { Log } from '@spinajs/log-common';
 import { QueueService, type QueueEvent, type QueueJob } from '@spinajs/queue';
 import { markSpanErrorType, SpinaAttr, withSpan } from '@spinajs/tracing';
 import { v5 as uuidv5 } from 'uuid';
 import type { CompensationContext, SerializedError, StepKind, StepMeta, StepStatus, WaitForEventOptions, WorkflowAllOptions, WorkflowContext, WorkflowEvent, WorkflowStepOptions } from './contract.js';
+import { wholeDuration } from './duration.js';
 import { LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowOutboxNotConfigured, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout, type AbortReason } from './errors.js';
 import { nextMacrotask, ReplayGate } from './gate.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
@@ -114,7 +115,7 @@ function waitMeta(name: string, opts: WaitForEventOptions, startedAt: number): S
   const resource = opts.resource === undefined ? undefined : tryStringify(opts.resource);
   if (opts.resource !== undefined && resource === undefined) throw new InvalidArgument(`waitForEvent('${name}') resource must be representable as JSON`);
   return {
-    timeoutAt: opts.timeout === undefined ? null : startedAt + parseDuration(opts.timeout, `waitForEvent('${name}') timeout`),
+    timeoutAt: opts.timeout === undefined ? null : startedAt + wholeDuration(opts.timeout, `waitForEvent('${name}') timeout`),
     ...(opts.permission !== undefined ? { permission: opts.permission } : {}),
     ...(resource !== undefined ? { resource: JSON.parse(resource) as Record<string, unknown> } : {}),
   };
@@ -223,14 +224,14 @@ export class ActivationContext implements WorkflowContext {
   }
 
   public sleep(duration: string | number, name = 'sleep'): Promise<void> {
-    return this.begin('sleep', name, (op) => this.runSleep(op, () => this.init.clock.now() + parseDuration(duration, `sleep('${name}')`)));
+    return this.begin('sleep', name, (op) => this.runSleep(op, () => this.init.clock.now() + wholeDuration(duration, `sleep('${name}')`)));
   }
 
   public sleepUntil(at: number | Date, name = 'sleep'): Promise<void> {
     return this.begin('sleep', name, (op) =>
       this.runSleep(op, () => {
-        const ms = at instanceof Date ? at.getTime() : at;
-        if (!Number.isFinite(ms)) throw new InvalidArgument(`sleepUntil('${name}') needs a valid instant`);
+        const ms = Math.ceil(at instanceof Date ? at.getTime() : at);
+        if (!Number.isSafeInteger(ms)) throw new InvalidArgument(`sleepUntil('${name}') needs a valid instant`);
         return ms;
       }),
     );
@@ -633,7 +634,7 @@ export class ActivationContext implements WorkflowContext {
     const error = serializeError(err, op.name);
     const again = isRetryable(retry, err) && attempt < retry.attempts;
     // the row carries its own wake time: a replay before it parks again instead of running the attempt early
-    const wakeAt = again ? this.init.clock.now() + computeBackoff(retry, attempt, () => unitHash(`${this.instanceId}:${op.key}:${attempt}`)) : null;
+    const wakeAt = again ? this.retryAt(op, retry, attempt) : null;
     try {
       await this.enqueueWrite(() => this.saveStep(op, { status: again ? 'retrying' : 'failed', attempt, startedAt, error, meta: wakeAt === null ? null : { wakeAt }, finished: true }));
     } catch (writeErr) {
@@ -644,6 +645,10 @@ export class ActivationContext implements WorkflowContext {
       return new WorkflowStepFailed(op.name, error, err);
     }
     return this.park({ status: 'running', wakeAt, waitingFor: null });
+  }
+
+  protected retryAt(op: Op, retry: NormalizedRetry, attempt: number): number {
+    return this.init.clock.now() + computeBackoff(retry, attempt, () => unitHash(`${this.instanceId}:${op.key}:${attempt}`));
   }
 
   /** The wake time is computed once, on the database clock; every replay reads it back from the row. */
@@ -711,7 +716,7 @@ export class ActivationContext implements WorkflowContext {
         await this.rejectEvent(e.Id);
         continue;
       }
-      const event: WorkflowEvent<T> = { name: e.Name, payload: e.Payload as T, receivedAt: Number(e.ReceivedAt), ...(e.Principal ? { principal: e.Principal } : {}) };
+      const event: WorkflowEvent<T> = { name: e.Name, payload: e.Payload as T, receivedAt: e.ReceivedAt, ...(e.Principal ? { principal: e.Principal } : {}) };
       const take = async (): Promise<boolean> => (await WorkflowEventModel.update({ State: 'consumed', ConsumedByKey: op.key }).where({ Id: e.Id, State: 'pending' })).RowsAffected === 1;
       if (await this.record(op, { status: 'succeeded', attempt: 1, startedAt, result: { value: event }, finished: true }, take)) return event;
     }
@@ -729,7 +734,7 @@ export class ActivationContext implements WorkflowContext {
   }
 
   /** Fenced and conditional on 'pending', like a consume. */
-  protected rejectEvent(eventId: number | string): Promise<unknown> {
+  protected rejectEvent(eventId: number): Promise<unknown> {
     const { store, clock, epoch } = this.init;
     const reject = async (): Promise<unknown> => await WorkflowEventModel.update({ State: 'rejected' }).where({ Id: eventId, State: 'pending' });
     return this.enqueueWrite(() => this.guarded(() => store.fenced(this.instanceId, epoch, clock.now(), reject))).catch((err: unknown) => {
@@ -837,7 +842,7 @@ export class ActivationContext implements WorkflowContext {
     }
     const error = serializeError(failure.err, op.name);
     const again = isRetryable(c.retry, failure.err) && attempt < c.retry.attempts;
-    const wakeAt = again ? this.init.clock.now() + computeBackoff(c.retry, attempt, () => unitHash(`${this.instanceId}:${op.key}:${attempt}`)) : null;
+    const wakeAt = again ? this.retryAt(op, c.retry, attempt) : null;
     await this.saveStep(op, { status: again ? 'retrying' : 'failed', attempt, startedAt, error, meta: wakeAt === null ? null : { wakeAt }, finished: true });
     return wakeAt === null ? { kind: 'failed', error } : { kind: 'park', wakeAt };
   }
@@ -850,7 +855,9 @@ export class ActivationContext implements WorkflowContext {
   }
 
   protected retryPolicy(own: RetryPolicyOptions | undefined): NormalizedRetry {
-    return normalizeRetry(own ?? this.init.definition.options.retry ?? this.init.config.retry, `workflow '${this.workflow}'`);
+    const where = `workflow '${this.workflow}'`;
+    const retry = normalizeRetry(own ?? this.init.definition.options.retry ?? this.init.config.retry, where);
+    return { ...retry, delayMs: wholeDuration(retry.delayMs, `${where} retry.delay`), maxDelayMs: wholeDuration(retry.maxDelayMs, `${where} retry.maxDelay`) };
   }
 
   protected stepWrite(op: Op, s: Save, now: number): StepWrite {

@@ -60,6 +60,6 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 
 ## Old patterns
 
-They break the rules of `using-di`. Do not copy or extend them: `DI.resolve()` in
-`context.ts`, `engine.ts`, `service.ts` and `worker.ts`; the functions that need the container in `sql.ts`, `health.ts`,
-`lifecycle.ts` and `tenant-rows.ts`; the module state in `registry.ts`; `@Int8()` instead of `@Int64('number')`.
+They break the rules of `using-di`. Do not copy or extend them: `DI.resolve()` in `context.ts`, `engine.ts`,
+`service.ts` and `worker.ts`; the functions that need the container in `sql.ts`, `health.ts`, `lifecycle.ts` and
+`tenant-rows.ts`; the module state in `registry.ts`.

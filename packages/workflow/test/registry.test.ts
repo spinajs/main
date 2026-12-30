@@ -131,6 +131,16 @@ describe('WorkflowRegistry', () => {
     }
   });
 
+  it('refuses a timeout that is too long to store', async () => {
+    defineWorkflow(Clash, 'reg-long', { timeout: '1000000000w' });
+    try {
+      const err = await rejects(registry());
+      expect([err.constructor, err.message]).to.deep.equal([InvalidArgument, "workflow 'reg-long' timeout is too long, at most 8640000000000000 ms"]);
+    } finally {
+      undefineWorkflow('reg-long');
+    }
+  });
+
   it('refuses a version that is not a positive integer', async () => {
     defineWorkflow(Clash, 'reg-bad', { version: 0 });
     try {

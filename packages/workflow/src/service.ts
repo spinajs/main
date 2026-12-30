@@ -188,8 +188,8 @@ export class DefaultWorkflowService extends WorkflowService {
     const events = await WorkflowEventModel.where({ InstanceId: instanceId, State: 'pending' }).onPrimary().orderBy('Id');
     return {
       ...view,
-      steps: steps.map((s) => ({ seq: s.Seq, key: s.Key, kind: s.Kind, status: s.Status, attempt: s.Attempt, error: s.Error ?? null, startedAt: Number(s.StartedAt), finishedAt: s.FinishedAt === null ? null : Number(s.FinishedAt) })),
-      pendingEvents: events.map((e) => ({ id: String(e.Id), name: e.Name, principal: e.Principal ?? null, receivedAt: Number(e.ReceivedAt) })),
+      steps: steps.map((s) => ({ seq: s.Seq, key: s.Key, kind: s.Kind, status: s.Status, attempt: s.Attempt, error: s.Error ?? null, startedAt: s.StartedAt, finishedAt: s.FinishedAt })),
+      pendingEvents: events.map((e) => ({ id: String(e.Id), name: e.Name, principal: e.Principal ?? null, receivedAt: e.ReceivedAt })),
     };
   }
 
