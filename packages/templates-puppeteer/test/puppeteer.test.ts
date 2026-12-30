@@ -28,6 +28,7 @@ class TestPuppeteerRenderer extends PuppeteerRenderer {
   protected Options: IPuppeteerRendererOptions;
 
   public loadedImages: unknown;
+  public assetBasePath: string | undefined;
 
   public get Type() {
     return 'puppeteer-test';
@@ -39,6 +40,11 @@ class TestPuppeteerRenderer extends PuppeteerRenderer {
 
   public get pool() {
     return this.browserPool;
+  }
+
+  protected renderContentToFile(...args: Parameters<PuppeteerRenderer['renderContentToFile']>): Promise<void> {
+    this.assetBasePath = args[1].assetBasePath;
+    return super.renderContentToFile(...args);
   }
 
   protected async performRender(page: Page, filePath: string): Promise<void> {
@@ -150,6 +156,34 @@ describe('PuppeteerRenderer engine', function () {
 
     await r.renderToFile(dir('templates/template.png'), { hello: 'world' }, out);
 
+    expect(fs.existsSync(out)).to.eq(true);
+  });
+
+  it('should render on a renderer resolved before Templates', async () => {
+    const r = await DI.resolve(TestPuppeteerRenderer);
+    const out = dir('templates/render-direct.png');
+    outputs.push(out);
+
+    await r.renderToFile(dir('templates/template.png'), { hello: 'world' }, out);
+
+    expect(fs.existsSync(out)).to.eq(true);
+  });
+
+  it('should compile the sibling .pug of an fs:// uri and serve no local folder', async () => {
+    const r = await renderer();
+    const templates = await DI.resolve(Templates);
+    const out = dir('templates/render-uri.png');
+    outputs.push(out);
+    const compiled: string[] = [];
+    templates.render = async (template) => {
+      compiled.push(template);
+      return '<h1>invoice</h1>';
+    };
+
+    await r.renderToFile('fs://mail/invoice/a4.png', {}, out);
+
+    expect(compiled).to.deep.equal(['fs://mail/invoice/a4.pug']);
+    expect(r.assetBasePath).to.eq(undefined);
     expect(fs.existsSync(out)).to.eq(true);
   });
 

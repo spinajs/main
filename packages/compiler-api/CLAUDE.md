@@ -18,7 +18,8 @@ Without `--no-config` the whole suite runs. The compiler's tests read `lib/` of 
 - **`API_STAMP` is compared by identity** (`pluginProblem`). Never clone it or compare versions: two copies of one
   version still have two TypeScript modules.
 - **Match by the declaring package** (`isDeclaredIn`, `declaringPackage`), never by the text of a name.
-- **A value that cannot be read gives `undefined` and `CMP001`** (`literalValue`), never a guess. Only a `const` counts.
+- **A value that cannot be read gives `undefined` and `CMP001`** (`literalValue`), never a guess. Only a `const`
+  counts, or a member whose type is one string.
 - **`packageList` tests the package name as well as the pattern:** `@acme/../evil` starts with the scope `@acme/`.
 - **Key order is output.** `SECTIONS` and `OBJECT_SECTIONS.*.empty()` give the order of a fragment's sections and keys.
 
