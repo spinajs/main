@@ -55,6 +55,18 @@ describe('RecentBumps', function () {
     });
   }
 
+  it('remembers the last 50,000 tags: a bump older than those no longer guards a read', async () => {
+    app = await bootCacheApp({ transport: 'InProcessTransport' });
+    const bus = await app.resolve(MessageBus);
+    await app.resolve(CacheService);
+    await bus.publish(ANN);
+    await bus.publish(Array.from({ length: 49_999 }, (_, i) => rowTag('invoice', String(i))));
+    const kept = recent().within(ANN, 60_000);
+    await bus.publish([rowTag('invoice', 'one more')]);
+
+    expect([kept, recent().within(ANN, 60_000)]).to.deep.eq([true, false]);
+  });
+
   it('starts empty in the next application of one process', async () => {
     app = await bootCacheApp();
     await seed();

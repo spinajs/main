@@ -4,6 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { CACHE_METRICS } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
+import { MessageBus } from '@spinajs/message-bus';
 import { ProcessBus } from '@spinajs/message-bus/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbMessageTransport } from '../src/index.js';
@@ -89,6 +90,17 @@ describe("the log in the writer's transaction", function () {
     expect(seen).to.deep.eq([['row:customer:1', 'any:customer']]);
     expect(count.calledWith('messageBus.publishFailed', 1)).to.eq(true);
     expect(count.calledWithMatch(CACHE_METRICS.error, 1, { op: 'publish' })).to.eq(false);
+  });
+
+  it('counts an invalidation whose transport cannot be found, and the write stands', async () => {
+    sinon.stub(await app.resolve(MessageBus), 'transport').rejects(new Error('no transport'));
+    const count = sinon.spy(Perf, 'count');
+    await Customer.update({ Name: 'x' }).where('Id', 1);
+    const ann: Customer = await Customer.where('Name', 'x').firstOrFail();
+
+    expect(ann.Id).to.eq(1);
+    expect(seen).to.deep.eq([]);
+    expect(count.calledWith(CACHE_METRICS.error, 1, { layer: 'orm', op: 'publish' })).to.eq(true);
   });
 
   it('fails a transaction whose invalidations it cannot append, naming the tag log', async () => {

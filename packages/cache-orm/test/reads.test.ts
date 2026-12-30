@@ -2,7 +2,9 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheKeys, CacheScope, NamedCache, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
+import { CacheKeys, CacheScope, CacheStore, MemoryCacheStore, NamedCache, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
+import type { CacheSettings } from '@spinajs/cache';
+import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Perf } from '@spinajs/log-common';
 import { ConnectionSessionSettings, QueryResultCache, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
@@ -19,6 +21,18 @@ const expect = chai.expect;
 class FailingScope extends CacheScope {
   public segments(): readonly string[] | null {
     throw new Error('scope down');
+  }
+}
+
+/** A store that several processes share; the test bumps it as another process does. */
+@NewInstance()
+@Injectable(CacheStore)
+class SharedStore extends MemoryCacheStore {
+  public static opened: SharedStore;
+
+  public override async configure(settings: CacheSettings): Promise<void> {
+    await super.configure(settings);
+    SharedStore.opened = this;
   }
 }
 
@@ -184,6 +198,20 @@ describe('.cache(): reads', function () {
     await cache().invalidate(['report:totals']);
     await totals();
 
+    expect(sql.selects()).to.have.length(2);
+  });
+
+  it("reads past the memory tier with consistency 'strict': it sees a write whose message has not arrived here", async () => {
+    await app.dispose();
+    await boot({ cache: { caches: { default: { store: 'TieredCacheStore', lower: SharedStore.name } } } });
+    const list = (consistency: 'eventual' | 'strict') => Invoice.where('customer_id', 1).cache({ ttl: '1m', consistency });
+    await list('eventual');
+    await SharedStore.opened.bump([partTag('invoice', 'customer_id', '1')]);
+    await list('eventual');
+    expect(sql.selects()).to.have.length(1);
+
+    await list('strict');
+    await list('strict');
     expect(sql.selects()).to.have.length(2);
   });
 

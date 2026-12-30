@@ -35,9 +35,32 @@ export class CacheOrmTestTables_2026_01_01_00_00_00 extends OrmMigration {
       table.int('Id').primaryKey().autoIncrement();
       table.text('Body');
     });
+    await connection.schema().createTable('stock', (table) => {
+      table.int('shop_id').primaryKey();
+      table.string('Sku', 32).primaryKey();
+      table.int('Amount').notNull();
+    });
+    await connection.schema().createTable('article', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('Title', 64).notNull();
+      table.dateTime('DeletedAt');
+    });
+    await connection.schema().createTable('label', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('Name', 64).notNull();
+    });
+    await connection.schema().createTable('article_label', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.int('article_id').notNull();
+      table.int('label_id').notNull();
+    });
   }
 
   public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('article_label').ifExists();
+    await connection.schema().dropTable('label').ifExists();
+    await connection.schema().dropTable('article').ifExists();
+    await connection.schema().dropTable('stock').ifExists();
     await connection.schema().dropTable('note_archive').ifExists();
     await connection.schema().dropTable('shop_note').ifExists();
     await connection.schema().dropTable('note').ifExists();

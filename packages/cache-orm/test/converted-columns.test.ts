@@ -1,6 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
+import sinon from 'sinon';
+import { CACHE_METRICS } from '@spinajs/cache';
 import { Injectable } from '@spinajs/di';
+import { Perf } from '@spinajs/log-common';
 import { Connection, Model, ModelBase, Primary, RawQuery, ValueConverter, extractDecoratorPropertyDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, IValueConverterDescriptor } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
@@ -10,7 +13,7 @@ import { bootCacheApp, heard, mainDriver } from './support/app.js';
 const STATUSES = ['open', 'void'];
 const BLIND = ['any:ticket', 'bulk:ticket'];
 
-/** 1 and 2 in the database, 'open' and 'void' on the model. */
+/** 1 and 2 in the database, 'open' and 'void' on the model; a status of 13 cannot be read at all. */
 @Injectable()
 class TicketStatusConverter extends ValueConverter {
   public toDB(value: unknown): unknown {
@@ -18,6 +21,7 @@ class TicketStatusConverter extends ValueConverter {
   }
 
   public fromDB(value: unknown): unknown {
+    if (Number(value) === 13) throw new Error('unreadable status');
     return STATUSES[Number(value) - 1] ?? null;
   }
 }
@@ -87,6 +91,7 @@ describe('tags of columns with a converter', function () {
   }
 
   afterEach(async () => {
+    sinon.restore();
     await app.dispose();
   });
 
@@ -130,6 +135,20 @@ describe('tags of columns with a converter', function () {
     await mainDriver().insert().into('ticket').values({ Id: 2, Status: RawQuery.create('1 + 1') });
 
     expect(seen).to.deep.eq([BLIND, BLIND]);
+  });
+
+  it('bumps the whole table and counts it when the tags of a write cannot be worked out, and the write stands', async () => {
+    await boot({ bulkWrites: 'capture' });
+    const count = sinon.spy(Perf, 'count');
+    const failures = (): number => count.getCalls().filter((call) => call.calledWith(CACHE_METRICS.error, 1, { layer: 'orm', op: 'publish' })).length;
+    await mainDriver().insert().into('ticket').values({ Id: 1, Status: 13 });
+    expect(failures()).to.eq(1);
+    await Ticket.update({ Status: 'void' }).where('Id', 't-1');
+    const tickets: Ticket[] = await Ticket.where('Id', 't-1');
+
+    expect(failures()).to.eq(2);
+    expect(seen).to.deep.eq([BLIND, BLIND]);
+    expect(tickets.map((ticket) => ticket.Status)).to.deep.eq(['void']);
   });
 
   it('drops a cached list that a select without a model read by the stored value', async () => {
