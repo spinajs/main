@@ -104,7 +104,7 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     const read = await store.get('k');
     expect([read?.valid, [...(read?.entry.value ?? [])]]).to.deep.eq([true, bytes]);
     await connection.client.script('FLUSH');
-    await elsewhere.bump([{ tag: 'b,c', version: 'x' }]);
+    await elsewhere.bump(['b,c']);
     expect((await store.get('k'))?.valid).to.eq(false);
     expect(await store.get('k')).to.eq(undefined);
   });
@@ -114,7 +114,7 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     const store = await openStore(app!, MINUTE);
     const [first] = await store.versions(['t']);
     expect(await connection.client.pttl(versionKey(keyPrefix, 't'))).to.be.within(1, MINUTE);
-    await store.bump([{ tag: 't', version: '1' }]);
+    await store.bump(['t']);
     const [second] = await store.versions(['t']);
     await connection.client.del(versionKey(keyPrefix, 't'));
     const [third] = await store.versions(['t']);
@@ -126,7 +126,7 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     const store = await openStore(app!, MINUTE);
     const elsewhere = await openStore(app!, MINUTE);
     await store.set('gone', { value: new Uint8Array([1]), tags: ['g'], versions: await store.versions(['g']), storedAt: Date.now(), ttlMs: 10_000, swrMs: 0 });
-    await elsewhere.bump([{ tag: 'g', version: 'x' }]);
+    await elsewhere.bump(['g']);
     await connection.client.del(versionKey(keyPrefix, 'g'));
     expect((await store.get('gone'))?.valid).to.not.eq(true);
   });

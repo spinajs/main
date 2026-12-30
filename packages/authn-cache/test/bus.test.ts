@@ -5,7 +5,7 @@ import { InProcessCredentialChangeBus } from '@spinajs/authn/bus';
 import { CredentialChangeBus } from '@spinajs/authn/contracts';
 import type { CredentialChange } from '@spinajs/authn/contracts';
 import { CacheService, CacheStore, MemoryCacheStore } from '@spinajs/cache';
-import type { CacheEntry, CacheStoreRead, TagBump } from '@spinajs/cache';
+import type { CacheEntry, CacheStoreRead } from '@spinajs/cache';
 import { AsyncService, Autoinject, Container, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
@@ -44,8 +44,8 @@ class SharedStore extends CacheStore {
     return SharedStore.entries.versions(tags);
   }
 
-  public bump(bumps: readonly TagBump[]): Promise<void> {
-    return SharedStore.entries.bump(bumps);
+  public bump(tags: readonly string[]): Promise<void> {
+    return SharedStore.entries.bump(tags);
   }
 }
 

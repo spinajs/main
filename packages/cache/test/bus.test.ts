@@ -58,6 +58,15 @@ describe('an invalidation between two processes', () => {
     expect(await cache('shared', b).get('k')).to.eq(undefined);
   });
 
+  it('gives a store each tag of a message once, however often it is repeated', async () => {
+    const a = await start({ default: { store: 'SharedTier' } });
+    await cache('default', a).get('warm-up');
+    const bump = sinon.spy(SharedTier.store, 'bump');
+    wire.send({ origin: 'elsewhere', tags: ['any:t', 'any:u', 'any:t'] });
+    await drain();
+    expect(bump.args).to.deep.eq([[['any:t', 'any:u']]]);
+  });
+
   // Fails when the invalidating process applies its own message twice: what it cached in between would be lost.
   it('bumps the stores of its own process once, and keeps what is cached right after it', async () => {
     const a = await start({ default: { store: 'SharedTier' } });
@@ -76,7 +85,7 @@ describe('an invalidation between two processes', () => {
     const a = await start({ shared: { store: 'SharedTier' } });
     const bump = sinon.spy(SharedTier.store, 'bump');
     await a.resolve(MessageBus).publish(['any:t']);
-    expect(bump.args.map(([bumps]) => bumps.map(({ tag }) => tag))).to.deep.eq([['any:t']]);
+    expect(bump.args.map(([tags]) => tags)).to.deep.eq([['any:t']]);
   });
 
   it('stops applying deliveries once its container is disposed, and leaves no timer behind', async () => {

@@ -156,6 +156,8 @@ See [Message bus and tiered stores](01-bus-and-tiers.md) for invalidation across
 See [Metrics and traces](02-metrics-and-traces.md) for what a cache counts, and for the breaker that skips a store
 that keeps failing.
 
+See [Write your own store](03-write-a-store.md) to keep the entries somewhere else than in memory or in Redis.
+
 See [Recipes](recipes/README.md) for task-first guides.
 
 ## Configuration
@@ -176,7 +178,7 @@ See [Recipes](recipes/README.md) for task-first guides.
 | `ttlJitter` | `0.1` | every `ttl` is shortened by a random fraction of itself up to this, 0 to 0.5 |
 | `breaker.failures` | `5` | store failures in a row after which the store is not called for `breaker.resetAfter` |
 | `breaker.resetAfter` | `'10s'` | how long that lasts before one call is tried |
-| `caches.<name>.store` | `MemoryCacheStore` | class name of the `CacheStore` |
+| `caches.<name>.store` | `MemoryCacheStore` | class name of the `CacheStore`, such as [your own](03-write-a-store.md) |
 | `caches.<name>.maxEntries` | `50000` | entries a memory store holds; the least recently used goes first, `0` holds nothing |
 | `caches.<name>.maxBytes` | `134217728` | bytes of values and keys a memory store holds; a value above it alone is not stored |
 | `caches.<name>.consistency` | `eventual` | `eventual` or `strict`, for a [tiered store](01-bus-and-tiers.md#tiered-store) |

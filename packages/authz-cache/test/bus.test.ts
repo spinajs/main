@@ -4,7 +4,7 @@ import sinon from 'sinon';
 import type { AuthzChange } from '@spinajs/authz';
 import { TestLog } from '@spinajs/authz-testing';
 import { CacheService, CacheStore, MemoryCacheStore, cache } from '@spinajs/cache';
-import type { CacheEntry, CacheStoreRead, TagBump } from '@spinajs/cache';
+import type { CacheEntry, CacheStoreRead } from '@spinajs/cache';
 import { AsyncService, DI, Singleton } from '@spinajs/di';
 import { Log, Perf } from '@spinajs/log-common';
 import { MessageBus, MessageTransport } from '@spinajs/message-bus';
@@ -265,8 +265,8 @@ describe('TagBusChangeBus', () => {
       public versions(tags: readonly string[]): Promise<readonly string[]> {
         return SharedStore.store.versions(tags);
       }
-      public bump(bumps: readonly TagBump[]): Promise<void> {
-        return SharedStore.store.bump(bumps);
+      public bump(tags: readonly string[]): Promise<void> {
+        return SharedStore.store.bump(tags);
       }
     }
 

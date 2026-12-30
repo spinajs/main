@@ -1,5 +1,5 @@
 export { Cache, CacheScope, CacheStore, DEFAULT_CACHE } from './contracts.js';
-export type { CacheConsistency, CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheMiss, CacheOptions, CacheReadOptions, CacheSettings, CacheStoreRead, CacheStoreReadOptions, TagBump } from './contracts.js';
+export type { CacheConsistency, CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheMiss, CacheOptions, CacheReadOptions, CacheSettings, CacheStoreRead, CacheStoreReadOptions } from './contracts.js';
 export { CacheConfigError, CacheValueNotSerializable } from './errors.js';
 export { CacheCodec } from './codec.js';
 export { CacheKeys } from './keys.js';
@@ -8,7 +8,6 @@ export { MemoryCacheStore } from './memory-store.js';
 export type { MemoryCacheStoreOptions } from './memory-store.js';
 export { TieredCacheStore } from './tiered-store.js';
 export { CACHE_CONFIGURATION_SCHEMA } from './schema.js';
-export { stampBumps } from './bumps.js';
 export { CACHE_METRICS } from './metrics.js';
 export { NamedCache } from './named-cache.js';
 export type { CacheHost } from './named-cache.js';

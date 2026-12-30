@@ -4,7 +4,7 @@ import sinon from 'sinon';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheConfigError, CacheScope, MemoryCacheStore, TieredCacheStore, cache } from '../src/index.js';
-import type { CacheEntry, CacheStoreRead, CacheStoreReadOptions, TagBump } from '../src/index.js';
+import type { CacheEntry, CacheStoreRead, CacheStoreReadOptions } from '../src/index.js';
 import { REFUSED_BUMPS_CAP } from '../src/refused-bumps.js';
 import { SharedTier, drain, startProcess, wire } from './support/processes.js';
 
@@ -29,7 +29,6 @@ function gate(): { held: Promise<void>; open: () => void } {
 }
 
 const valueOf = (read: CacheStoreRead | undefined): number | undefined => (read?.valid === true ? read.entry.value[0] : undefined);
-const bumps = (...tags: string[]): TagBump[] => tags.map((tag) => ({ tag, version: `stamp.${tag}` }));
 const EVENTUAL: CacheStoreReadOptions = { consistency: 'eventual' };
 const STRICT: CacheStoreReadOptions = { consistency: 'strict' };
 const TAGGED = { ttl: '1m', tags: ['any:t'] };
@@ -52,9 +51,9 @@ describe('TieredCacheStore', () => {
     const { a, b } = replicas();
     await put(a, 'k', ['any:t'], 7);
     expect(valueOf(await b.get('k', EVENTUAL))).to.eq(7);
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     expect([valueOf(await a.get('k', EVENTUAL)), valueOf(await b.get('k', EVENTUAL))]).to.deep.eq([undefined, 7]);
-    await b.bump(bumps('any:t'));
+    await b.bump(['any:t']);
     expect(valueOf(await b.get('k', EVENTUAL))).to.eq(undefined);
   });
 
@@ -62,7 +61,7 @@ describe('TieredCacheStore', () => {
     const { shared, a, b } = replicas();
     await put(a, 'k', ['any:t'], 7);
     expect(valueOf(await b.get('k', STRICT))).to.eq(7);
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     const lowerGet = sinon.spy(shared, 'get');
     expect([valueOf(await b.get('k', STRICT)), lowerGet.callCount]).to.deep.eq([undefined, 1]);
   });
@@ -73,7 +72,7 @@ describe('TieredCacheStore', () => {
     const read = shared.get.bind(shared);
     sinon.stub(shared, 'get').callsFake(async (key: string) => {
       const found = await read(key);
-      bUpper.bumpNow(bumps('any:other'));
+      bUpper.bumpNow(['any:other']);
       return found;
     });
     expect([valueOf(await b.get('k', EVENTUAL)), bUpper.read('k')]).to.deep.eq([7, undefined]);
@@ -154,7 +153,7 @@ describe('TieredCacheStore', () => {
     get.resolves(undefined);
     expect(valueOf(await b.get('k', EVENTUAL)), 'no entry').to.eq(7);
     get.restore();
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     expect(valueOf(await b.get('k', EVENTUAL)), 'invalid').to.eq(undefined);
   });
 
@@ -164,11 +163,11 @@ describe('TieredCacheStore', () => {
     await put(a, 'k', ['any:t'], 7);
     expect(valueOf(await b.get('k', EVENTUAL))).to.eq(7);
     const refused = sinon.stub(shared, 'bump').rejects(new Error('down'));
-    await b.bump(bumps('any:t'));
+    await b.bump(['any:t']);
     refused.restore();
     // B sends the refused bump before its own next read of the shared tier, so A misses too.
     expect([valueOf(await b.get('k', EVENTUAL)), valueOf(await b.get('k', STRICT)), valueOf(await a.get('k', STRICT))]).to.deep.eq([undefined, undefined, undefined]);
-    await b.bump(bumps('any:t'));
+    await b.bump(['any:t']);
     await put(a, 'k', ['any:t'], 8);
     expect(valueOf(await b.get('k', STRICT))).to.eq(8);
   });
@@ -178,11 +177,11 @@ describe('TieredCacheStore', () => {
     const { shared, a } = replicas();
     let ack = (): void => undefined;
     const bump = shared.bump.bind(shared);
-    const slow = sinon.stub(shared, 'bump').callsFake(async (applied: readonly TagBump[]) => bump(applied).then(() => new Promise<void>((resolve) => (ack = resolve))));
-    const first = a.bump(bumps('any:t'));
+    const slow = sinon.stub(shared, 'bump').callsFake(async (applied: readonly string[]) => bump(applied).then(() => new Promise<void>((resolve) => (ack = resolve))));
+    const first = a.bump(['any:t']);
     await put(a, 'k', ['any:t'], 7);
     slow.rejects(new Error('down'));
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     ack();
     await first;
     expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);
@@ -195,12 +194,12 @@ describe('TieredCacheStore', () => {
     let ack = (): void => undefined;
     const bump = shared.bump.bind(shared);
     const lower = sinon.stub(shared, 'bump').rejects(new Error('down'));
-    await a.bump(bumps('any:t'));
-    lower.callsFake(async (applied: readonly TagBump[]) => bump(applied).then(() => new Promise<void>((resolve) => (ack = resolve))));
+    await a.bump(['any:t']);
+    lower.callsFake(async (applied: readonly string[]) => bump(applied).then(() => new Promise<void>((resolve) => (ack = resolve))));
     // Sent with the bump kept before it, and acknowledged late.
-    const first = a.bump(bumps('any:t'));
+    const first = a.bump(['any:t']);
     lower.rejects(new Error('down'));
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     ack();
     await first;
     await put(b, 'k', ['any:t'], 7);
@@ -213,7 +212,7 @@ describe('TieredCacheStore', () => {
     const shared = new MemoryCacheStore();
     const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { maxTtlMs: 600_000 });
     const refuse = sinon.stub(shared, 'bump').rejects(new Error('down'));
-    await tier.bump(bumps(...Array.from({ length: REFUSED_BUMPS_CAP + 1 }, (_, i) => `t${i}`)));
+    await tier.bump(Array.from({ length: REFUSED_BUMPS_CAP + 1 }, (_, i) => `t${i}`));
     refuse.restore();
     clock.tick(599_999);
     shared.write('k', entryOf(7, ['any:t'], shared.versionsNow(['any:t'])));
@@ -226,7 +225,7 @@ describe('TieredCacheStore', () => {
   it('leaves neither tier serving a value whose tag was bumped before or between its two writes', async () => {
     const { shared, a } = replicas();
     const before = await a.versions(['any:t']);
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     await a.set('late', entryOf(7, ['any:t'], before));
     expect([valueOf(await a.get('late', EVENTUAL)), valueOf(await a.get('late', STRICT))]).to.deep.eq([undefined, undefined]);
     const versions = await a.versions(['any:t']);
@@ -235,7 +234,7 @@ describe('TieredCacheStore', () => {
     const write = shared.set.bind(shared);
     sinon.stub(shared, 'set').callsFake(async (key: string, entry: CacheEntry) => lowerWrite.then(() => write(key, entry)));
     const setting = a.set('k', entryOf(7, ['any:t'], versions));
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     open();
     await setting;
     expect([valueOf(await a.get('k', EVENTUAL)), valueOf(await a.get('k', STRICT))]).to.deep.eq([undefined, undefined]);
@@ -246,7 +245,7 @@ describe('TieredCacheStore', () => {
     sinon.stub(shared, 'set').rejects(new Error('down'));
     await put(a, 'k', ['any:t'], 7);
     expect([shared.read('k'), valueOf(await a.get('k', EVENTUAL)), valueOf(await a.get('k', STRICT))]).to.deep.eq([undefined, 7, undefined]);
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     expect(valueOf(await a.get('k', EVENTUAL))).to.eq(undefined);
   });
 
@@ -275,7 +274,7 @@ describe('TieredCacheStore', () => {
     const lowerGet = sinon.spy(shared, 'get');
     const lowerBump = sinon.stub(shared, 'bump').rejects(new Error('down'));
     expect([valueOf(await tier.get('k', STRICT)), valueOf(await tier.get('k', EVENTUAL))]).to.deep.eq([undefined, 7]);
-    await tier.bump(bumps('any:other'));
+    await tier.bump(['any:other']);
     clock.tick(999);
     expect([valueOf(await tier.get('k', STRICT)), lowerGet.callCount, lowerBump.callCount]).to.deep.eq([undefined, 0, 1]);
     lowerBump.restore();
@@ -323,7 +322,7 @@ describe('TieredCacheStore', () => {
     const { shared, a, b } = replicas();
     await put(b, 'k', ['any:t'], 7);
     const refuse = sinon.stub(shared, 'bump').rejects(new Error('down'));
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);
     refuse.restore();
     expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);

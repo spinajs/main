@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { AsyncService, Autoinject, Container, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CacheService, CacheStore, MemoryCacheStore, cache } from '@spinajs/cache';
-import type { CacheEntry, CacheStoreRead, TagBump } from '@spinajs/cache';
+import type { CacheEntry, CacheStoreRead } from '@spinajs/cache';
 import { MessageBus, MessageTransport } from '@spinajs/message-bus';
 import type { BusEnvelope } from '@spinajs/message-bus';
 import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
@@ -85,8 +85,8 @@ class SharedStore extends CacheStore {
     return SharedStore.tier.versions(tags);
   }
 
-  public bump(bumps: readonly TagBump[]): Promise<void> {
-    return SharedStore.tier.bump(bumps);
+  public bump(tags: readonly string[]): Promise<void> {
+    return SharedStore.tier.bump(tags);
   }
 }
 
