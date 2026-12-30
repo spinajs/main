@@ -13,7 +13,8 @@
   "inPlace": true,
   "mutate": [
     "src/due.ts",
-    "src/engine.ts:1-222"
+    "src/engine.ts",
+    "src/runner.ts:1-99"
   ],
   "reporters": [
     "json",

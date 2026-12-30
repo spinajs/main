@@ -18,7 +18,8 @@
     "src/journal.ts",
     "src/policy.ts",
     "src/engine.ts",
-    "src/due.ts"
+    "src/due.ts",
+    "src/runner.ts"
   ],
   "reporters": [
     "json",

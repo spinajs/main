@@ -24,8 +24,9 @@ export { WORKFLOW_STATUSES, isWorkflowStatus } from './contract.js';
 
 export { DefaultWorkflowService, WorkflowService } from './service.js';
 export type { ListFilter, MissingVersion, SignalOptions, SignalResult } from './service.js';
-export { WORKFLOW_ENGINE_REASONS, WorkflowEngine } from './engine.js';
+export { WorkflowEngine } from './engine.js';
 export type { WorkflowEngineOptions } from './engine.js';
+export { WORKFLOW_ENGINE_REASONS } from './runner.js';
 export { WorkflowWorker } from './worker.js';
 
 export { DenyAllSignalAuthorizer, SignalAuthorizer } from './signals.js';

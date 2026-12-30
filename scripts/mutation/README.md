@@ -18,7 +18,7 @@ Files: `targets.json` (targets, tolerance, CI concurrency, triage focus), `basel
 | `authz-rbac` | `src/model/**/*.ts`, `!src/model/memory.ts` | three shards, `authz-rbac-model-<shard>` (below) | none |
 | `authz-rebac` | `src/model/**/*.ts`, `src/namespace/compile.ts` | `authz-rebac-model` | none |
 | `authz-abac` | `src/model/**/*.ts`, `!src/model/stores/**`, `!src/model/schema.ts` | `authz-abac-model` | none |
-| `workflow` | `src/{context,lineage,gate,journal,policy,engine,due}.ts` | nine shards, `workflow-<shard>` (below) | `src/lineage.ts` |
+| `workflow` | `src/{context,lineage,gate,journal,policy,engine,due,runner}.ts` | nine shards, `workflow-<shard>` (below) | `src/lineage.ts` |
 
 Each package has a `stryker.config.json` (mocha runner, ts-node ESM loader in `testRunnerNodeArgs`, per-test coverage,
 `inPlace`, `ignoreStatic`, `timeoutMS` 10000) and a `.mocharc.stryker.json` with its test selection. Stryker's mocha
@@ -58,7 +58,7 @@ shard whose score dropped: record that run with `update-baseline.mjs --run <id> 
 shard, and say in the pull request that the drop is the re-cut. A new shard has no baseline entry and is recorded the
 same way ("The baseline").
 
-The workflow engine is cut inside two files: `context.ts` (1,006 mutants) and `engine.ts` (638) each take longer than the
+The workflow engine is cut inside two files: `context.ts` (1,006 mutants) and `runner.ts` (529) each take longer than the
 150-minute step alone, so their shards name line ranges (`src/context.ts:366-544`, Stryker's `<file>:<from>-<to>`).
 Stryker keeps a mutant only when its whole location lies inside a range, so a boundary must fall between statements
 that no mutant spans; the cuts below were chosen that way and balance the mutant counts.
@@ -69,16 +69,16 @@ that no mutant spans; the cuts below were chosen that way and balance the mutant
 | `workflow-context-2` | `context.ts:391-573` | 266 | ~86 |
 | `workflow-context-3` | `context.ts:574-777` | 259 | ~83 |
 | `workflow-context-4` | `context.ts:778-959` | 240 | ~78 |
-| `workflow-engine-1` | `due.ts`, `engine.ts:1-222` | 244 | ~79 |
-| `workflow-engine-2` | `engine.ts:223-400` | 247 | ~80 |
-| `workflow-engine-3` | `engine.ts:401-563` | 253 | ~82 |
+| `workflow-engine-1` | `due.ts`, `engine.ts`, `runner.ts:1-99` | 250 | ~81 |
+| `workflow-engine-2` | `runner.ts:100-286` | 258 | ~83 |
+| `workflow-engine-3` | `runner.ts:287-434` | 238 | ~77 |
 | `workflow-gate` | `gate.ts`, `policy.ts` | 208 | ~67 |
 | `workflow-lineage` | `lineage.ts`, `journal.ts` | 222 | ~71 |
 
 The projections use the rate of a complete local run of `lineage.ts` (about 58 s per mutant per worker, "Runtime"),
 plus 5 to 8 minutes of initial test run per shard.
 
-**Re-cut the ranges whenever `context.ts` or `engine.ts` changes.** Any edit moves lines, and
+**Re-cut the ranges whenever `context.ts` or `runner.ts` changes.** Any edit moves lines, and
 `mutation-shards.test.mjs` fails until the ranges match the file again: the ranges of a file must start at line 1, follow
 each other without a gap or an overlap, end at the file's last line, and together hold every mutant of the file (it
 counts them with Stryker's instrumenter, so a boundary through a statement fails it). To re-cut: count the mutants
