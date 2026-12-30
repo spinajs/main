@@ -24,7 +24,7 @@ From `packages/session-provider-dynamodb`, one file or one test:
 - **`touch` writes with a conditional `UpdateItem`, never `PutItem`.** Without its condition the write creates a missing
   item, so a renewal would bring back a session that was just logged out.
 - **`matching()` and `deleteMatching()` read leniently and keep expired items.** A strict read would let one item with
-  damaged `Data` escape a ban; the callers judge expiry.
+  damaged `Data` escape a ban; `listBySubject` and the revocation loop `deleteAll()` judge expiry.
 - **A new attribute that a revocation filters on goes into `unreadableRevocationAttribute`.** An item whose value the
   filter cannot match must read as expired, because the revocation cannot find it.
 - **`Expiration` is written in epoch seconds, today with a fraction, and never earlier than now** (`expirationTtl`; the
