@@ -1,3 +1,5 @@
+import { Config } from '@spinajs/configuration';
+import { Autoinject, Container, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
@@ -12,6 +14,7 @@ import { CACHE_METRICS } from './metrics.js';
 import type { CacheErrorOp, CacheMetric } from './metrics.js';
 import { RefusedBumps } from './refused-bumps.js';
 import { scopeSegments } from './scope.js';
+import { SingleFlight } from './single-flight.js';
 import { markCacheSpan } from './trace.js';
 
 export interface OpenedStore {
@@ -21,11 +24,8 @@ export interface OpenedStore {
 
 /** What a NamedCache needs from the CacheService that made it. */
 export interface CacheHost {
-  readonly Container: IContainer;
   /** cache.maxTtl in milliseconds. */
   readonly maxTtlMs: number;
-  readonly TtlJitter: number;
-  isConfigured(name: string): boolean;
   openStore(name: string): Promise<OpenedStore>;
   invalidate(tags: readonly string[]): Promise<void>;
 }
@@ -40,8 +40,9 @@ interface Lifetime {
   readonly swrMs: number;
 }
 
-/** The versions of a call's tags and when they were read. */
+/** The tags of a call, their versions and when these were read. */
 interface Reading {
+  readonly tags: readonly string[];
   readonly versions: readonly string[];
   readonly at: number;
 }
@@ -51,14 +52,7 @@ interface Produced<T> {
   readonly bytes: Uint8Array;
 }
 
-/** The running computation of a store key; `reading` names the tags and versions it read before it began. */
-interface Flight {
-  readonly reading: string;
-  readonly seq: number;
-  readonly done: Promise<{ readonly bytes: Uint8Array }>;
-}
-
-const readingKey = (tags: readonly string[], reading: Reading): string => JSON.stringify([tags, reading.versions]);
+const readingKey = ({ tags, versions }: Reading): string => JSON.stringify([tags, versions]);
 
 const NOTHING_TO_FILL = async (): Promise<void> => undefined;
 
@@ -66,26 +60,31 @@ const NOTHING_TO_FILL = async (): Promise<void> => undefined;
 const LAYERS: ReadonlySet<string> = new Set<CacheLayer>(['app', 'orm', 'http']);
 
 /** One named cache of a CacheService. A store failure is counted, logged and read as a miss; misuse is thrown. */
+@NewInstance()
 export class NamedCache extends Cache {
+  @Autoinject(Container)
+  protected Container: IContainer;
+
+  @Config('cache.ttlJitter')
+  protected TtlJitter: number;
+
   @Logger('cache')
   protected Log: Log;
 
   private opening: Promise<Opened> | undefined;
   private openFailureLogged = false;
-  private readonly inFlight = new Map<string, Flight>();
-  private flights = 0;
+  private readonly flights = new SingleFlight<Produced<unknown>>();
   // On the cache, not on its opened store: a bump that came while the store could not be opened is owed to the next one.
   private readonly refused: RefusedBumps;
-  private readonly label: string;
 
   constructor(
     public readonly name: string,
     private readonly host: CacheHost,
+    /** The `cache` label of its metrics; not the name when the configuration does not list it. */
+    private readonly label = name,
   ) {
     super();
     this.refused = new RefusedBumps(host.maxTtlMs);
-    // cache('<anything>') builds a NamedCache before its name is checked against the configuration.
-    this.label = host.isConfigured(name) ? name : 'unconfigured';
   }
 
   public async get<T>(key: string, options: CacheReadOptions = {}): Promise<T | undefined> {
@@ -100,9 +99,8 @@ export class NamedCache extends Cache {
     const bytes = encodeValue(value);
     const storeKey = await this.key(key, options);
     if (storeKey === null) return;
-    const tags = options.tags ?? [];
-    const reading = await this.versionsOf(tags, options);
-    if (reading !== undefined) await this.save(storeKey, bytes, tags, reading, life, options);
+    const reading = await this.versionsOf(options.tags ?? [], options);
+    if (reading !== undefined) await this.save(storeKey, bytes, reading, life, options);
   }
 
   public async wrap<T>(key: string, options: CacheOptions, compute: () => Promise<T>): Promise<T> {
@@ -126,7 +124,7 @@ export class NamedCache extends Cache {
     // Claims nothing: the stale entry stays, and whoever calls fill() stores under the versions read here.
     const fill = async (value: T): Promise<void> => {
       const bytes = encodeValue(value);
-      if (reading !== undefined) await this.save(storeKey, bytes, tags, reading, life, options);
+      if (reading !== undefined) await this.save(storeKey, bytes, reading, life, options);
     };
     return found === undefined ? { hit: false, fill } : { ...found, fill };
   }
@@ -196,18 +194,18 @@ export class NamedCache extends Cache {
   }
 
   private async key(key: string, options: CacheReadOptions): Promise<string | null> {
-    const segments = await scopeSegments(this.host.Container);
+    const segments = await scopeSegments(this.Container);
     if (segments !== null) return cacheKey(this.name, key, segments);
     this.count(CACHE_METRICS.skip, options, { reason: 'scope' });
     return null;
   }
 
   private lifetime(options: CacheOptions): Lifetime {
-    const { maxTtlMs, TtlJitter } = this.host;
+    const { maxTtlMs } = this.host;
     const ttl = parseDuration(options.ttl, 'ttl');
     if (!(ttl > 0)) throw new InvalidArgument(`ttl must be above 0, got ${String(options.ttl)}`, 'ttl');
     // Shortened, never lengthened, so maxTtl stays a hard cap of ttl + swr.
-    const ttlMs = Math.max(1, Math.round(Math.min(ttl, maxTtlMs) * (1 - Math.random() * TtlJitter)));
+    const ttlMs = Math.max(1, Math.round(Math.min(ttl, maxTtlMs) * (1 - Math.random() * this.TtlJitter)));
     return { ttlMs, swrMs: Math.min(parseDuration(options.swr ?? 0, 'swr'), maxTtlMs - ttlMs) };
   }
 
@@ -242,7 +240,7 @@ export class NamedCache extends Cache {
     const value = await Perf.measure(CACHE_METRICS.compute, compute, { labels: this.labels(options) });
     const bytes = encodeValue(value);
     // Only the key's running computation stores: an older one most often read versions a bump has moved since, and its entry would displace a valid one.
-    if (reading !== undefined && newest()) await this.save(storeKey, bytes, options.tags ?? [], reading, life, options);
+    if (reading !== undefined && newest()) await this.save(storeKey, bytes, reading, life, options);
     return { value, bytes };
   }
 
@@ -251,8 +249,8 @@ export class NamedCache extends Cache {
     const reading = await this.versionsOf(options.tags ?? [], options);
     // Without versions nobody can tell whether a running computation began before a bump.
     if (reading === undefined) return (await this.produce(storeKey, options, life, compute, undefined)).value;
-    const running = this.joinable(storeKey, options, reading);
-    if (running !== undefined) return decodeValue<T>((await running.done).bytes);
+    const running = this.flights.running(storeKey, readingKey(reading));
+    if (running !== undefined) return decodeValue<T>((await running).bytes);
     return (await this.launch(storeKey, options, life, compute, reading)).value;
   }
 
@@ -263,28 +261,12 @@ export class NamedCache extends Cache {
 
   private async refreshOnce<T>(storeKey: string, options: CacheOptions, life: Lifetime, compute: () => Promise<T>): Promise<void> {
     const reading = await this.versionsOf(options.tags ?? [], options);
-    if (reading === undefined || this.joinable(storeKey, options, reading) !== undefined) return;
+    if (reading === undefined || this.flights.running(storeKey, readingKey(reading)) !== undefined) return;
     await this.launch(storeKey, options, life, compute, reading);
   }
 
-  private joinable(storeKey: string, options: CacheOptions, reading: Reading): Flight | undefined {
-    const running = this.inFlight.get(storeKey);
-    return running?.reading === readingKey(options.tags ?? [], reading) ? running : undefined;
-  }
-
-  /** Makes this computation the key's running one, replacing an older one; only the running one stores its entry. */
   private launch<T>(storeKey: string, options: CacheOptions, life: Lifetime, compute: () => Promise<T>, reading: Reading): Promise<Produced<T>> {
-    this.flights += 1;
-    const seq = this.flights;
-    // newest() runs only after compute() settled, by which time the flight below is in the map unless it was replaced or freed.
-    const done = this.produce(storeKey, options, life, compute, reading, () => this.inFlight.get(storeKey)?.seq === seq);
-    const flight: Flight = { reading: readingKey(options.tags ?? [], reading), seq, done };
-    this.inFlight.set(storeKey, flight);
-    const free = (): void => {
-      if (this.inFlight.get(storeKey) === flight) this.inFlight.delete(storeKey);
-    };
-    void done.then(free, free);
-    return done;
+    return this.flights.start(storeKey, readingKey(reading), (newest) => this.produce(storeKey, options, life, compute, reading, newest));
   }
 
   private async versionsOf(tags: readonly string[], options: CacheReadOptions): Promise<Reading | undefined> {
@@ -292,10 +274,10 @@ export class NamedCache extends Cache {
     if (opened === undefined) return undefined;
     const at = Date.now();
     const versions = await opened.guarded.call('versions', this.labels(options), (store) => store.versions(tags));
-    return versions === undefined ? undefined : { versions, at };
+    return versions === undefined ? undefined : { tags, versions, at };
   }
 
-  private async save(storeKey: string, bytes: Uint8Array, tags: readonly string[], reading: Reading, life: Lifetime, options: CacheReadOptions): Promise<void> {
+  private async save(storeKey: string, bytes: Uint8Array, reading: Reading, life: Lifetime, options: CacheReadOptions): Promise<void> {
     const opened = await this.usable(options);
     if (opened === undefined) return;
     const now = Date.now();
@@ -303,7 +285,7 @@ export class NamedCache extends Cache {
     const left = this.host.maxTtlMs - (now - reading.at);
     if (left <= 0) return;
     const ttlMs = Math.min(life.ttlMs, left);
-    const entry: CacheEntry = { value: bytes, tags, versions: reading.versions, storedAt: now, ttlMs, swrMs: Math.min(life.swrMs, left - ttlMs) };
+    const entry: CacheEntry = { value: bytes, tags: reading.tags, versions: reading.versions, storedAt: now, ttlMs, swrMs: Math.min(life.swrMs, left - ttlMs) };
     const stored = await opened.guarded.call('set', this.labels(options), async (store) => {
       await store.set(storeKey, entry);
       return true;
