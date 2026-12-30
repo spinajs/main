@@ -33,6 +33,7 @@ export class DomainReplayService extends ReplayService {
    * @throws ReplayBusy when `concurrency` replays of the domain run in this process already
    * @throws InvalidOperation when the domain has no `RecordingSource` or `Replayer`, or one of them twice; when no `StateSource` is registered; when `options.maxChanges` is not a positive integer
    * @throws InvalidConfiguration when the schema refused the `replay` section (`replayLimits`)
+   * @throws InvalidOperation before a `Configuration` is resolved
    */
   async replay(domain: string, id: string, options: ReplayRunOptions = {}): Promise<ReplayReport | undefined> {
     options.signal?.throwIfAborted();

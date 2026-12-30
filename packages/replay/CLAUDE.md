@@ -28,7 +28,8 @@ No test needs a service. `MemoryChangeReader` (`src/testing.ts`, public) writes 
 - **A domain's slot is freed when the replayer's promise settles, not when the call ends.** The abandoned work still
   reads the database, and `concurrency` bounds the work.
 - **Schema: no defaults under `domains`**, they would hide `replay.*`, and a maximum on every key, because an integer
-  type lets `Infinity` through.
+  type lets `Infinity` through. It stays a literal of top-level constants, or the compiler records no `replay.*` key;
+  look for `CMP001` in the fragment (`node scripts/build-fragments.mjs --only replay`, from the root).
 - **The comparison of JSON text stays linear.** It runs on stored text of any length.
 - **No database and no domain in here**: `replay-orm` and `authz-replay` add them.
 
@@ -44,4 +45,4 @@ No test needs a service. `MemoryChangeReader` (`src/testing.ts`, public) writes 
 ## Old patterns
 
 They break the rules of `using-di` and `using-configuration`. Do not copy or extend them: the loose functions around
-`DomainReplayService` in `service.ts`, `replayLimits()` and the schema built by functions in `config.ts`.
+`DomainReplayService` in `service.ts`, `replayLimits()` in `config.ts`.
