@@ -27,6 +27,18 @@ describe('http configuration schema', () => {
     });
   });
 
+  describe('cookie.secret', () => {
+    it('refuses a value that is still a reference, in any case', async () => {
+      for (const secret of ['aws-secrets://prod/cookie-secret', 'AWS-Secrets://prod/cookie-secret']) {
+        expect(await bad({ cookie: { secret } }), secret).to.deep.eq(['http.cookie.secret']);
+      }
+    });
+
+    it('accepts a secret that holds :// further on', async () => {
+      expect(await bad({ cookie: { secret: 'a+b/c=://d' } })).to.deep.eq([]);
+    });
+  });
+
   describe('trustProxy', () => {
     it('accepts a hop count, 0, a list and a comma-separated string unchanged', async () => {
       for (const value of [0, 2, ['10.0.0.0/8', 'loopback'], '10.0.0.1, 10.0.0.2', null]) {

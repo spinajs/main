@@ -22,7 +22,7 @@ The package parses request cookies with `cookie-parser`, bound to `http.cookie.s
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `http.cookie.secret` | `string` | `'1234adreewD'` | non-empty string | Signs and verifies cookies. The default is public (exported as `HTTP_PUBLIC_COOKIE_SECRET`, tested by `isPublicCookieSecret`): set your own. |
+| `http.cookie.secret` | `string` | `'1234adreewD'` | non-empty string that does not begin like `name://` | Signs and verifies cookies. The default is public (exported as `HTTP_PUBLIC_COOKIE_SECRET`, tested by `isPublicCookieSecret`): set your own. |
 | `http.cookie.options` | `express.CookieOptions` | `{ maxAge: 900000, httpOnly: true }` | | Defaults for every cookie a response sets. `maxAge` is in ms (15 minutes). |
 
 ```ts
@@ -105,6 +105,7 @@ Responses keep signing with `http.cookie.secret`, so cookies migrate to the new 
 ## Important behaviour
 
 - The shipped secret `1234adreewD` is public. Anyone can forge a signed cookie until you set `http.cookie.secret`.
+- A secret that cannot be loaded is refused. When the value is still a reference such as `aws-secrets://prod/cookie-secret`, because its [protocol](../configuration/05-config-var-protocols.md) is not registered or the store did not answer, the boot stops with an `InvalidConfiguration` that names `http.cookie.secret`.
 - Cookies signed by responses carry the `s:` prefix, so `cookie-parser` moves them into `req.signedCookies` and removes them from `req.cookies`. Read them with `@Cookie(true)`: with the default parser, `@Cookie()` gives `null` for a signed cookie.
 - `@Cookie(true)` still accepts a cookie signed without the `s:` prefix, as responses signed them before, so sessions and other signed cookies already issued keep working.
 - `FromCookie` reads the secret once, when it is first resolved; changing the configuration later does not change it. `configuredCookieParser` likewise builds its parser on the first request.

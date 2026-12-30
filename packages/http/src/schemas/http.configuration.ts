@@ -33,7 +33,7 @@ export const HTTP_CONFIGURATION_SCHEMA = {
       type: 'object',
       properties: {
         // The public default ships in the package config, so there is no schema default; absence is refused by the session code.
-        secret: { ...nonEmpty, description: 'Signs cookies. The shipped value is public: set your own.' },
+        secret: { ...nonEmpty, not: { pattern: '^[a-zA-Z0-9-]+://' }, description: 'Signs cookies. The shipped value is public: set your own.' },
       },
     },
     // Not a type union: with coerceTypes, 0 (trust no proxy) would become null. The string branch refuses a string that is
