@@ -83,8 +83,12 @@ export function requestProxyTrust(req: { storage?: { proxyTrust?: ProxyTrust } }
   return req.storage?.proxyTrust ?? NO_PROXY;
 }
 
-/** Whether the immediate peer is a trusted proxy: any peer for a hop count >= 1, a listed peer for a list. */
+/**
+ * Whether the immediate peer is a trusted proxy: any peer for a hop count >= 1, a listed peer for a list. A Unix socket
+ * or pipe gives no peer address (undefined), so only a hop count can trust it.
+ */
 export function isTrustedPeer(trust: ProxyTrust, peer: string | undefined): boolean {
+  if (peer === undefined) return 'hops' in trust && trust.hops > 0;
   const ip = peerIpOf(peer);
   if (ip === undefined) return false;
   return 'hops' in trust ? trust.hops > 0 : trust.list.check(ip, familyOf(ip));
@@ -93,16 +97,17 @@ export function isTrustedPeer(trust: ProxyTrust, peer: string | undefined): bool
 /**
  * The client address: walk from the socket address over the X-Forwarded-For entries, right to left, while the
  * current address is a trusted proxy (a hop count trusts that many steps). An entry that is not an IP stops the walk;
- * the result is always an IP, or undefined without a socket address.
+ * the result is always an IP or undefined. A Unix socket or pipe has no address: it is the first hop of a hop count, and
+ * without one the client is undefined.
  */
 export function trustedClientAddress(socketAddress: string | undefined, forwardedFor: string | readonly string[] | undefined, trust: ProxyTrust): string | undefined {
   let client = peerIpOf(socketAddress);
-  if (client === undefined) return undefined;
+  if (client === undefined && socketAddress !== undefined) return undefined;
 
   const xff = typeof forwardedFor === 'string' ? forwardedFor : (forwardedFor ?? []).join(',');
   const entries = xff === '' ? [] : xff.split(',').reverse();
   for (let step = 0; step < entries.length; step++) {
-    if ('hops' in trust ? step >= trust.hops : !trust.list.check(client, familyOf(client))) break;
+    if ('hops' in trust ? step >= trust.hops : client === undefined || !trust.list.check(client, familyOf(client))) break;
     const next = ipOf(entries[step]);
     if (next === undefined) break;
     client = next;

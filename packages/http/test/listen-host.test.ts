@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import type { AddressInfo } from 'node:net';
 import { rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DI } from '@spinajs/di';
@@ -10,7 +11,8 @@ import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import _ from 'lodash';
 
 import { releaseHttpServer, TestConfiguration } from './common.js';
-import { HttpServer } from '../src/index.js';
+import { HttpServer, requestOrigin, requestProxyTrust, ServerMiddleware } from '../src/index.js';
+import type { Request } from '../src/index.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import { boot, disposeBooted, violationsOf } from './support/config-boot.js';
 
@@ -40,6 +42,43 @@ class PipeListen extends ListenConfiguration {
 
 class PipeWithHostListen extends ListenConfiguration {
   protected readonly http = { port: PIPE_PATH, host: '127.0.0.1' };
+}
+
+class PipeBehindProxyListen extends ListenConfiguration {
+  protected readonly http = { port: PIPE_PATH, trustProxy: 1 };
+}
+
+const seen: { ip?: string; origin: string }[] = [];
+
+/** Records the client as every middleware after RealIp sees it. */
+class ClientProbe extends ServerMiddleware {
+  constructor() {
+    super();
+    this.Order = 2;
+  }
+
+  public before() {
+    return (req: Request, _res: unknown, next: () => void) => {
+      seen.push({ ip: req.storage.realIp, origin: requestOrigin(req, requestProxyTrust(req)) });
+      next();
+    };
+  }
+
+  public after() {
+    return null;
+  }
+}
+
+/** The status of a request the proxy in front passes on over the pipe. */
+function proxied(client: string, method = 'GET'): Promise<number | undefined> {
+  const headers = { Host: 'app.example.test', Origin: 'https://app.example.test', 'X-Forwarded-For': client, 'X-Forwarded-Proto': 'https' };
+  return new Promise((resolve, reject) => {
+    request({ socketPath: PIPE_PATH, path: '/no-such-route', method, headers }, (res) => {
+      res.resume().once('end', () => resolve(res.statusCode));
+    })
+      .once('error', reject)
+      .end();
+  });
 }
 
 describe('HttpServer listen address', function () {
@@ -81,6 +120,28 @@ describe('HttpServer listen address', function () {
     await server.start();
     expect(server.Server.address()).to.eq(PIPE_PATH);
     await server.stop();
+  });
+
+  it('takes the client address and the origin from the proxy behind a pipe or socket path, with a hop count', async () => {
+    DI.register(ClientProbe).as(ServerMiddleware);
+    try {
+      const server = await serverWith(PipeBehindProxyListen);
+      await server.start();
+      seen.length = 0;
+
+      // 404: past the origin check, to a path that has no route
+      expect(await proxied('192.0.2.1', 'POST')).to.eq(404);
+      expect(await proxied('192.0.2.2')).to.eq(404);
+
+      const origin = 'https://app.example.test';
+      expect(seen).to.deep.eq([
+        { ip: '192.0.2.1', origin },
+        { ip: '192.0.2.2', origin },
+      ]);
+    } finally {
+      DI.unregister(ClientProbe);
+      DI.uncache(ClientProbe);
+    }
   });
 
   it('refuses http.host together with a pipe or socket path', async () => {

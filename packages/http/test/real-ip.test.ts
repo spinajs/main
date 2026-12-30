@@ -87,7 +87,17 @@ describe('trusted client address (RealIp)', () => {
       expect(trustedClientAddress(SOCKET, `${SPOOF}, , 192.0.2.2`, hops(3))).to.eq('192.0.2.2');
       expect(trustedClientAddress(SOCKET, '<script>', parseTrustProxy([SOCKET], 'k'))).to.eq(SOCKET);
       expect(trustedClientAddress('not-an-ip', SPOOF, hops(1))).to.eq(undefined);
-      expect(trustedClientAddress(undefined, SPOOF, hops(1))).to.eq(undefined);
+    });
+
+    it('a hop count counts a socket without an address (a Unix socket or pipe) as the first proxy', () => {
+      expect(trustedClientAddress(undefined, `${SPOOF}, 192.0.2.1`, hops(1))).to.eq('192.0.2.1');
+      expect(trustedClientAddress(undefined, `${SPOOF}, 192.0.2.1`, hops(2))).to.eq(SPOOF);
+      for (const xff of [undefined, '', 'not-an-ip']) expect(trustedClientAddress(undefined, xff, hops(1)), String(xff)).to.eq(undefined);
+    });
+
+    it('without a hop count a socket without an address has no client address', () => {
+      expect(trustedClientAddress(undefined, SPOOF, hops(0))).to.eq(undefined);
+      expect(trustedClientAddress(undefined, SPOOF, parseTrustProxy(['loopback', 'uniquelocal'], 'k'))).to.eq(undefined);
     });
 
     it('an empty header leaves the socket address', () => {
@@ -142,7 +152,13 @@ describe('trusted client address (RealIp)', () => {
       expect(isTrustedPeer(parseTrustProxy(1, 'k'), SOCKET)).to.eq(true);
       expect(isTrustedPeer(parseTrustProxy(['203.0.113.0/24'], 'k'), `::ffff:${SOCKET}`)).to.eq(true);
       expect(isTrustedPeer(parseTrustProxy(['10.0.0.0/8'], 'k'), SOCKET)).to.eq(false);
-      expect(isTrustedPeer(parseTrustProxy(1, 'k'), undefined)).to.eq(false);
+    });
+
+    it('a peer without an address (a Unix socket or pipe) is trusted by a hop count only', () => {
+      expect(isTrustedPeer(parseTrustProxy(1, 'k'), undefined)).to.eq(true);
+      expect(isTrustedPeer(parseTrustProxy(1, 'k'), 'not-an-ip')).to.eq(false);
+      expect(isTrustedPeer(parseTrustProxy(0, 'k'), undefined)).to.eq(false);
+      expect(isTrustedPeer(parseTrustProxy(['loopback'], 'k'), undefined)).to.eq(false);
     });
 
     it('takes X-Forwarded-Proto and -Host (first value) only from a trusted peer', () => {
