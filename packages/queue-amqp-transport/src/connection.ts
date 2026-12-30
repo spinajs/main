@@ -39,6 +39,8 @@ interface ISubscriptionDescriptor {
   /** Runtime state - refreshed on every (re)connect. */
   consumerTag?: string;
   queue?: string;
+  /** The last start of the consumer. Until it settles, `consumerTag` and `queue` are missing or of the previous connection. */
+  started?: Promise<void>;
 }
 
 interface IPendingEmit {
@@ -387,7 +389,8 @@ export class AmqpQueueClient extends QueueClient {
       };
       this.Subscriptions.set(key, descriptor);
 
-      await this.startConsumer(descriptor);
+      descriptor.started = this.startConsumer(descriptor);
+      await descriptor.started;
     }
   }
 
@@ -427,11 +430,12 @@ export class AmqpQueueClient extends QueueClient {
    * otherwise it keeps collecting messages while no consumer is attached ( same semantics as STOMP ).
    */
   protected stopConsumer(sub: ISubscriptionDescriptor, removeDurable: boolean) {
-    const ch = this.ConsumeChannel;
-    const cancelled = sub.consumerTag ? ch.cancel(sub.consumerTag) : Promise.resolve();
-
-    cancelled
+    Promise.resolve(sub.started)
+      // whoever started the consumer reports the failure
+      .catch(() => undefined)
       .then(async () => {
+        const ch = this.ConsumeChannel;
+        if (sub.consumerTag) await ch.cancel(sub.consumerTag);
         if (removeDurable && sub.durable && sub.queue && this.isTopic(sub.channel)) {
           await ch.deleteQueue(sub.queue);
         }
@@ -446,7 +450,8 @@ export class AmqpQueueClient extends QueueClient {
    */
   protected async replaySubscriptions() {
     for (const descriptor of this.Subscriptions.values()) {
-      await this.startConsumer(descriptor);
+      descriptor.started = this.startConsumer(descriptor);
+      await descriptor.started;
     }
   }
 
@@ -475,6 +480,14 @@ export class AmqpQueueClient extends QueueClient {
         } catch (err) {
           this.Log.error({ error: err, channel: c }, 'Cannot parse incoming message on channel ${channel}, dead-lettering it');
           this.deadLetterRaw(msg, this.Options.defaultQueueDeadLetterChannel, c, (err as Error)?.message ?? String(err), undefined, ch);
+          return;
+        }
+
+        // unsubscribed, but the broker delivers until it has confirmed the cancel
+        if (descriptor.handlers.length === 0) {
+          // a consumer started twice has a second tag that nobody kept, and would get the message back for ever
+          ch.cancel(msg.fields.consumerTag).catch(() => undefined);
+          this.requeueMessage(ch, msg);
           return;
         }
 
@@ -573,6 +586,15 @@ export class AmqpQueueClient extends QueueClient {
         this.Log.error({ error: dlqErr, deadLetterChannel: dlq }, 'Failed to route message to dead-letter ${deadLetterChannel}, nacking instead');
         this.settleMessage(consumeChannel, msg, false);
       });
+  }
+
+  /** A nack without requeue drops the message on a queue that has no dead-letter exchange, so a delivery that must come back is requeued. */
+  protected requeueMessage(channel: Channel, msg: ConsumeMessage) {
+    try {
+      channel.nack(msg, false, true);
+    } catch (err) {
+      this.Log.warn({ error: err, connection: this.Options.name }, 'Cannot requeue message on a closed AMQP channel for ${connection}, the broker redelivers it');
+    }
   }
 
   /**

@@ -12,6 +12,9 @@ import { AmqpQueueClient } from '../src/connection.js';
 
 chai.use(chaiAsPromised);
 
+// unique across channels, as a broker's are
+let consumerTags = 0;
+
 /**
  * Minimal in-memory fake of the amqplib parts AmqpQueueClient uses, so the retry / dead-letter /
  * confirm / reconnect logic can be tested deterministically with no broker.
@@ -24,7 +27,11 @@ class FakeChannel extends EventEmitter {
   public binds: { queue: string; exchange: string; key: string }[] = [];
   public published: { exchange: string; routingKey: string; content: Buffer; options: any }[] = [];
   public sent: { queue: string; content: Buffer; options: any }[] = [];
+  /** The last consumer of each queue; `consumersByTag` has them all. */
   public consumers = new Map<string, (m: any) => void>();
+  /** Holds every consume() until it resolves, as a slow round trip does. */
+  public consumeGate?: Promise<void>;
+  public consumersByTag = new Map<string, { queue: string; receive: (m: any) => void }>();
   public acked: any[] = [];
   public nacked: { msg: any; requeue?: boolean }[] = [];
   public prefetchValue?: number;
@@ -66,11 +73,22 @@ class FakeChannel extends EventEmitter {
     return true;
   }
   public async consume(queue: string, onMsg: (m: any) => void) {
-    this.consumers.set(queue, onMsg);
-    return { consumerTag: `ct-${++this.tag}` };
+    await this.consumeGate;
+    const consumerTag = `ct-${++consumerTags}`;
+    const receive = (m: { fields: object } | null) => onMsg(m && Object.assign(m, { fields: { ...m.fields, consumerTag } }));
+    this.consumers.set(queue, receive);
+    this.consumersByTag.set(consumerTag, { queue, receive });
+    return { consumerTag };
   }
-  public async cancel() {
-    /* noop */
+  /** Deliveries still arrive until the broker answers. A tag of an earlier channel is unknown here, and cancels nothing. */
+  public async cancel(consumerTag: string) {
+    await new Promise((resolve) => setImmediate(resolve));
+    const cancelled = this.consumersByTag.get(consumerTag);
+    if (!cancelled) return;
+    this.consumersByTag.delete(consumerTag);
+    const left = [...this.consumersByTag.values()].find((c) => c.queue === cancelled.queue);
+    if (left) this.consumers.set(left.queue, left.receive);
+    else this.consumers.delete(cancelled.queue);
   }
   public async deleteQueue(name: string) {
     this.deletedQueues.push(name);
@@ -95,6 +113,7 @@ class FakeConnection {
     this.handlers.set(ev, cb);
   }
   public nextChannelFailAsserts = 0;
+  public nextChannelConsumeGate?: Promise<void>;
   public async createConfirmChannel() {
     return this.confirmCh as any;
   }
@@ -103,6 +122,8 @@ class FakeConnection {
     this.plainCh = new FakeChannel();
     this.plainCh.failAssertTimes = this.nextChannelFailAsserts;
     this.nextChannelFailAsserts = 0;
+    this.plainCh.consumeGate = this.nextChannelConsumeGate;
+    this.nextChannelConsumeGate = undefined;
     return this.plainCh as any;
   }
   public async close() {
@@ -279,6 +300,120 @@ describe('amqp queue transport - unit', function () {
       await tick();
 
       expect(c.con.deletedQueues).to.deep.eq(['sub-1']);
+    });
+
+    describe('unsubscribe while messages are on their way', () => {
+      class OrderPlaced {}
+
+      function gate() {
+        let open!: () => void;
+        const opened = new Promise<void>((resolve) => (open = resolve));
+        return { opened, open };
+      }
+
+      it('gives a delivery that arrives before the cancel back to the queue', async () => {
+        const c = await connected();
+        const handler = sinon.stub().resolves();
+        await c.subscribe(OrderPlaced as any, handler, 'billing', true);
+
+        c.unsubscribe(OrderPlaced as any);
+        deliver(c.con, 'billing', qMessage());
+        await tick();
+
+        expect(handler.called).to.be.false;
+        expect(c.con.acked.length, 'acked without a handler').to.eq(0);
+        expect(c.con.nacked.map((n) => n.requeue)).to.deep.eq([true]);
+        expect(c.con.consumers.size).to.eq(0);
+      });
+
+      it('cancels a consumer whose start was still under way', async () => {
+        const c = await connected();
+        const { opened, open } = gate();
+        c.con.consumeGate = opened;
+        const subscribed = c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+        await tick();
+
+        c.unsubscribe(OrderPlaced as any);
+        open();
+        await subscribed;
+        await tick();
+
+        expect(c.con.consumers.size, 'consumers left on the broker').to.eq(0);
+      });
+
+      it('deletes the durable queue of a consumer whose start was still under way with removeDurable', async () => {
+        const c = await connected();
+        const { opened, open } = gate();
+        c.con.consumeGate = opened;
+        const subscribed = c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+
+        c.unsubscribe(OrderPlaced as any, true);
+        open();
+        await subscribed;
+        await tick();
+
+        expect(c.con.consumers.size, 'consumers left on the broker').to.eq(0);
+        expect(c.con.deletedQueues).to.deep.eq(['billing']);
+      });
+
+      it('cancels a consumer that a reconnect was starting again', async () => {
+        const c = await connected({ reconnectDelay: 10 });
+        const first = c.con;
+        await c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+        const { opened, open } = gate();
+        c.fake.nextChannelConsumeGate = opened;
+        c.fake.fire('close');
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        expect(c.con).to.not.eq(first);
+
+        c.unsubscribe(OrderPlaced as any);
+        open();
+        await tick();
+
+        expect(c.con.consumers.size, 'consumers left on the broker').to.eq(0);
+      });
+
+      it('cancels a second consumer of the subscription when it gets a message', async () => {
+        const c = await connected({ reconnectDelay: 10 });
+        await c.subscribe('/queue/work', sinon.stub().resolves());
+        const { opened, open } = gate();
+        c.fake.nextChannelConsumeGate = opened;
+        c.fake.fire('close');
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        // started by subscribe() and again by the replay that is under way
+        const subscribed = c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+        open();
+        await subscribed;
+        await tick();
+
+        c.unsubscribe(OrderPlaced as any);
+        await tick();
+        deliver(c.con, 'billing', qMessage());
+        await tick();
+
+        expect(c.con.acked.length, 'acked without a handler').to.eq(0);
+        expect(c.con.nacked.map((n) => n.requeue)).to.deep.eq([true]);
+        expect(c.con.consumers.has('billing'), 'a consumer that gets the message again').to.be.false;
+      });
+
+      it('keeps the consumer of a new subscription when the old one gets a message', async () => {
+        const c = await connected();
+        await c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+        const toOldConsumer = c.con.consumers.get('billing')!;
+        const handler = sinon.stub().resolves();
+
+        c.unsubscribe(OrderPlaced as any);
+        const subscribed = c.subscribe(OrderPlaced as any, handler, 'billing', true);
+        toOldConsumer({ content: Buffer.from(JSON.stringify(qMessage())), properties: { headers: {} }, fields: {} });
+        await subscribed;
+        await tick();
+
+        expect(c.con.nacked.map((n) => n.requeue)).to.deep.eq([true]);
+        expect(c.con.consumersByTag.size).to.eq(1);
+        deliver(c.con, 'billing', qMessage());
+        await tick();
+        expect(handler.calledOnce).to.be.true;
+      });
     });
 
     it('acks a delivery on the channel it came from after a reconnect', async () => {

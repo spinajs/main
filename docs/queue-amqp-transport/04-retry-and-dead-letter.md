@@ -99,6 +99,7 @@ export default {
 | Retry publish | `protected retryJob(msg, message, workQueue, nextAttempt, reason, consumeChannel?)` | confirmed publish to the TTL queue, then ack | | Override, eg. to add headers |
 | Dead-letter publish | `protected deadLetterRaw(msg, dlq, channel, reason, attempt?, consumeChannel?)` | confirmed publish to the queue, then ack; ack only when `dlq` is unset | send to an exchange, store in a DB | Override; always ack or nack `msg`, with `settleMessage(consumeChannel, msg, ack)` |
 | Ack / nack | `protected settleMessage(channel, msg, ack)` | ack, or nack without requeue, on the delivering channel; a closed channel is logged | | Override |
+| Requeue | `protected requeueMessage(channel, msg)` | nack with requeue on the delivering channel; a closed channel is logged | | Override |
 | Retry queue declaration | `protected assertRetryQueue(workQueue, delay): Promise<string>` | TTL queue per delay | | Override; keep `x-dead-letter-routing-key` pointing at `workQueue` |
 | Dead-letter channel lookup | `public getDeadLetterChannelForMessage(message)` (from `QueueClient`) | routed `deadLetterChannel`, else `defaultQueueDeadLetterChannel` | | Override |
 
