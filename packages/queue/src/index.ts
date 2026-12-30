@@ -29,6 +29,7 @@ export * from './connection-loop.js';
 export * from './outbox/index.js';
 export * from './bootstrap.js';
 export { QUEUE_OUTBOX_CONFIGURATION_SCHEMA } from './schemas/queue.outbox.configuration.js';
+export { QUEUE_CONNECTION_KEYS } from './schemas/queue.connection.js';
 export { QUEUE_CONFIGURATION_SCHEMA } from './schemas/queue.configuration.js';
 export { QUEUE_ROUTING_CONFIGURATION_SCHEMA } from './schemas/queue.routing.configuration.js';
 export { isScheduledDelivery, markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';

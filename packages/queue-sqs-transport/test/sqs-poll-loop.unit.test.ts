@@ -4,6 +4,7 @@ import type { IContainer } from '@spinajs/di';
 import { QueueMessageType, type IQueueMessage } from '@spinajs/queue';
 import { conformanceRouting, deadLetterBody, describeQueueTransportConformance, EVENT_FAN_OUT_CASE, type TransportHarness } from '@spinajs/queue/testing';
 import { DateTime } from 'luxon';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { readMessageAttributes } from '../src/index.js';
 import { fakedClient, VISIBILITY_SECONDS, type FakedSqsClient } from './support/fake-sqs.js';
 import { STANDARD } from './support/recording-client.js';
@@ -41,7 +42,7 @@ describeQueueTransportConformance('sqs standard (fake SQSClient)', () => harness
 describeQueueTransportConformance('sqs fifo (fake SQSClient)', () => harness('.fifo'), NO_FAN_OUT);
 
 describe('sqs transport: end of a poll loop', () => {
-  const message = (): IQueueMessage => ({ Name: 'OrderPlaced', Type: QueueMessageType.Job, CreatedAt: DateTime.now(), Persistent: true, Priority: 0 });
+  const message = (MessageId?: string): IQueueMessage => ({ Name: 'OrderPlaced', Type: QueueMessageType.Job, CreatedAt: DateTime.now(), Persistent: true, Priority: 0, MessageId });
   let client: FakedSqsClient;
   let container: IContainer;
 
@@ -62,24 +63,63 @@ describe('sqs transport: end of a poll loop', () => {
     expect(client.Fake.stored(STANDARD)).to.have.length(1);
   });
 
-  it('dispose() waits for the running handler and its delete', async () => {
+  /** Emits a message whose handler runs until `release` is called; resolves once it runs. */
+  const held = async (c: FakedSqsClient) => {
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    await client.subscribe(STANDARD, () => {
+    await c.subscribe(STANDARD, async () => {
       started.resolve();
-      return release.promise;
+      await release.promise;
     });
-    await client.emit(message());
+    await c.emit(message());
     await started.promise;
+    return { release: release.resolve };
+  };
+  const isPending = (p: Promise<unknown>) => Promise.race([p.then(() => false), nextTurn().then(() => true)]);
 
-    let disposed = false;
-    const disposing = client.dispose().then(() => (disposed = true));
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(disposed).to.be.false;
+  it('dispose() waits for the running handler and its delete', async () => {
+    const { release } = await held(client);
+    const disposed = client.dispose();
+    expect(await isPending(disposed)).to.be.true;
 
-    release.resolve();
-    await disposing;
+    release();
+    await disposed;
     expect(client.runningLoops).to.eq(0);
     expect(client.Fake.stored(STANDARD)).to.deep.eq([]);
+  });
+
+  it('a handler can emit on its connection while dispose() waits', async () => {
+    const started = Promise.withResolvers<void>();
+    await client.subscribe(STANDARD, async () => {
+      started.resolve();
+      await nextTurn();
+      await client.emit(message('second'));
+    });
+    await client.emit(message('first'));
+    await started.promise;
+
+    await client.dispose();
+    expect(client.Fake.stored(STANDARD).map((m) => (JSON.parse(m.MessageBody ?? '') as IQueueMessage).MessageId)).to.deep.eq(['second']);
+  });
+
+  it('dispose() stops waiting after shutdownTimeout and leaves the message in the queue', async () => {
+    const limited = await fakedClient({ defaultQueueChannel: STANDARD, shutdownTimeout: 30 });
+    const { release } = await held(limited.client);
+    const disposed = limited.client.dispose();
+    expect(await isPending(disposed)).to.be.true;
+
+    await disposed;
+    expect(limited.client.Fake.stored(STANDARD)).to.have.length(1);
+    expect(await isPending(limited.client.dispose()), 'a second dispose() waits again').to.be.false;
+    release();
+    await limited.container.dispose();
+  });
+
+  it('dispose() does not wait with a shutdownTimeout of 0', async () => {
+    const limited = await fakedClient({ defaultQueueChannel: STANDARD, shutdownTimeout: 0 });
+    const { release } = await held(limited.client);
+    expect(await isPending(limited.client.dispose())).to.be.false;
+    release();
+    await limited.container.dispose();
   });
 });

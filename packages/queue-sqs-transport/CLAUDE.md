@@ -31,6 +31,8 @@ plus `--timeout 60000`: the first test pays for ts-node.
   minutes and still answers with success.
 - **Nothing is awaited between `Subscriptions.add()` and the start of the loops, or between `remove()` and `stop()`.** The
   redrive check comes before `add()`: two overlapping `subscribe()` calls would otherwise both pass.
+- **A poll loop starts through `Loops.defer()`.** `dispose()` waits for `Loops`, up to `shutdownTimeout`: a handler outside
+  it is not waited for, and the process can exit before its delete.
 - **`redrive` mode carries out no decision**, not even for a body that does not parse: the redrive policy owns the
   message.
 - **`x-spinajs-not-before` comes from the transport only**, never from message headers, and is ignored past the timer

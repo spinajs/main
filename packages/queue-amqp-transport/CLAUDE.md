@@ -22,10 +22,9 @@ plus `--timeout 60000`: the first test pays for ts-node.
 
 - **Never nack without requeue.** Work queues have no dead-letter exchange, so RabbitMQ drops the message. A copy the
   broker refused is held and requeued through `requeueLater()`.
-- **A redelivery whose copy was refused replays the stored decision, not the handler** (`RefusedRetries`,
-  `PendingDeadLetters`). The attempt is already on the job row, so a second run would use up retries that never
-  happened (`refused-retry-job-row.test.ts`). The key holds the queue name: a topic hands one message id to every
-  subscriber.
+- **A redelivery whose copy was refused replays the stored decision, not the handler** (`RefusedCopies`).
+  The attempt is already on the job row, so a second run would use up retries that never happened
+  (`refused-retry-job-row.test.ts`). The key holds the queue name: a topic hands one message id to every subscriber.
 - **Settle on the channel that delivered**, passed along as `consumeChannel`. Delivery tags count per channel, so
   after a reconnect `this.ConsumeChannel` would settle another message.
 - **A new channel goes through `watchChannel()`, a new connection gets an `error` listener**, also one that is closed
@@ -45,6 +44,5 @@ plus `--timeout 60000`: the first test pays for ts-node.
 
 ## Old patterns
 
-They break the rules of `using-di` and the main rule. Do not copy or extend them: the loose functions
-about the broker address at the top of `connection.ts`; `PendingDeadLetters` and `RefusedRetries`, one mechanism
-written twice.
+They break the rules of `using-di` and the main rule. Do not copy or extend them: the loose functions about the broker
+address at the top of `connection.ts`.

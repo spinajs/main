@@ -81,6 +81,7 @@ describe('amqp transport - options schema', function () {
       reconnectDelay: 5000,
       receiptTimeout: 5000,
       retryDelay: 0,
+      shutdownTimeout: 10_000,
       options: { prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3 },
     });
   });
@@ -161,6 +162,7 @@ describe('amqp transport - options schema', function () {
       reconnectDelay: 1000,
       receiptTimeout: 1000,
       retryDelay: 1000,
+      shutdownTimeout: 1000,
       connectionTimeout: 1000,
       heartbeatIncoming: 0,
       heartbeatOutgoing: 0,

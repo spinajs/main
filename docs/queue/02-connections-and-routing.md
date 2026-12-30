@@ -45,6 +45,7 @@ Reading any other route option, in `QueueClient.getRouteOption(message, key)`: t
 | `queue.connections[].host`, `port`, `login`, `password`, `clientId`, `queue`, `options` | | | | Connection details, read by the transport |
 | `queue.connections[].reconnectDelay`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout`, `receiptTimeout` | `number` (ms) | | | Timing, read by the transports that support it |
 | `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base delay of the transport's retry backoff for failed jobs |
+| `queue.connections[].shutdownTimeout` | `number` (ms) | `10000` | integer `0`..`2147483647` | How long `dispose()` waits for handlers that are still running, on a transport that reads it. `0` does not wait |
 | `queue.connections[].debug` | `boolean` | | | Log transport protocol chatter at `debug` instead of `trace` |
 | `queue.connections[].credentialProvider` | `string` | | DI name of an `IQueueCredentialsProvider` | See [Credential providers](05-credential-providers.md) |
 | `queue.routing` | `IQueueMessageRoutingOptions` | `{}` | | Routes keyed by message class name |
