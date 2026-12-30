@@ -88,8 +88,6 @@ export interface ResponseCacheRequest {
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
 }
 
-export const responseCacheNamespace = (routeType: string, path: string): string => `http:${routeType.toUpperCase()} ${path}`;
-
 // hashKey of @spinajs/cache serializes with node:v8, which writes one string as other bytes when V8 holds it two-byte
 const digest = (parts: readonly unknown[]): string => sha256(JSON.stringify(parts), 'base64url');
 
