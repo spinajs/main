@@ -162,6 +162,36 @@ describe('redis session provider', function () {
       expect(await members('session:subject:user:9')).to.deep.equal(['r-live']);
     });
 
+    it('save removes ids whose rows Redis has dropped from the sets it writes to, and keeps the live ones', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const login = (id: string) => store.save(session({ SessionId: id, Subject: user('u-dead'), Tenant: 'acme' }));
+
+      await login('d-live');
+      for (let i = 0; i < 5; i++) {
+        await login(`d-dead-${i}`);
+        await rawClient().del(`session:d-dead-${i}`);
+      }
+      await login('d-new');
+      expect(await members('session:subject:user:u-dead')).to.deep.equal(['d-live', 'd-new']);
+      expect(await members('session:tenant:acme')).to.deep.equal(['d-live', 'd-new']);
+
+      await rawClient().del('session:d-new');
+      await login('d-new');
+      expect(await members('session:tenant:acme'), 'an id saved again keeps its memberships').to.deep.equal(['d-live', 'd-new']);
+      expect(await store.deleteByTenant('acme')).to.equal(2);
+    });
+
+    it('a set does not grow with every session that ended by expiry', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      for (let i = 0; i < 300; i++) {
+        await store.save(session({ SessionId: `g-${i}`, Subject: user('u-grow') }));
+        await rawClient().del(`session:g-${i}`);
+      }
+      expect((await members('session:subject:user:u-grow')).length).to.be.lessThan(20);
+    });
+
     it('save persists an already-set Expiration verbatim', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();

@@ -19,12 +19,13 @@
 
 1. When `session.Expiration` is `undefined`, `SessionProvider.applyInitialExpiration()` asks the configured `SessionExpirationProvider` for the initial expiration. A `pending` session without an expiration throws `InvalidOperation`: the issuer must set it from `authn.session.pendingTtlSeconds`.
 2. `GET session:<SessionId>` reads the previous row, so the store knows which index sets it was in.
-3. One `MULTI` writes:
+3. `SRANDMEMBER` takes up to 10 random ids from each index set of the session, all sets in one round trip, and one `MGET` reads their rows. An id whose row is gone is **dead**: its session ended by expiry.
+4. One `MULTI` writes:
    - `SET session:<SessionId>` with the [stored JSON](#session-key);
    - `PEXPIREAT` at `Expiration`, or `PERSIST` for a session that never expires;
    - `SADD` to `session:subject:<principalKey>` and, for a session that has one, to the set of its `Impersonator`, `ExternalKey` and `Tenant` (see [Schema](#schema));
-   - `SREM` from the sets of the previous row that the new row is no longer in (a changed `Subject`, for example).
-4. A failed command in the `MULTI` throws its error.
+   - `SREM` from the sets of the previous row that the new row is no longer in (a changed `Subject`, for example), and `SREM` of the dead ids.
+5. A failed command in the `MULTI` throws its error.
 
 ### Restore, `restore(sessionId)`
 
@@ -174,13 +175,13 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 - **`touch` never extends a pending row,** nor a row that turned `pending` after the caller read it: the stored `State` must equal `session.State`. A pending touch writes `Data` only and keeps the stored expiration and the key's TTL, even when the view carries no `Expiration`, a later one or an earlier one.
 - **`save` is an upsert without a compare.** It overwrites whatever the key holds. Only `touch` is guarded.
 - **Revocation catches races.** `deleteBySubject` repeats until a pass finds nothing new, so a rotation that saves a new id during a ban is ended too.
-- **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time a listing or a revocation reads that set. Nothing scans the sets in the background.
+- **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time a listing or a revocation reads that set. A `save` also removes ids whose row is gone, out of 10 random members of each set it writes to. So a set in use holds little more than its live sessions, and one that grew large under an older version shrinks with every login. Nothing scans the sets in the background: a set that gets no new session keeps its dead ids until it is read.
 - **One bad row does not break revocation.** In lookups, `save`, `delete` and `touch`, an unparseable value is skipped with a warning, and undecodable `Data` reads as an empty map with the row's own `Subject` kept and a warning that names the subject. No warning names the session id: it is the storage key of a bearer credential.
 - **`restore` is strict.** A value that is not JSON, or `Data` that does not decode, throws out of `restore`, and so out of the issuer's restore. The error keeps its class (`SyntaxError`, `TypeError`, or the decoder's `InvalidArgument`) but carries a fixed message: the parser's own would quote the stored value.
 - **A Redis outage fails requests, not the boot.** `resolve()` sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).
 - **Connection errors are logged.** `resolve()` attaches an `error` listener to the client that writes to the `redis-session-store` logger. Errors that leave the store keep ioredis's class and message, without the command arguments ioredis attaches (`err.command`), which hold session keys and stored values. The same holds for the queued errors in an `EXECABORT` error's `previousErrors`, and for the error the `error` listener logs: after a refused `AUTH`, ioredis's command arguments hold the Redis password.
 - **No Cluster.** `MULTI` spans keys in different hash slots, and `SCAN` reads one node.
-- **A revocation costs memory for the whole set.** An index set keeps one member for every session that ended by expiry, until a listing or a revocation reads the set; only `deleteByTenant` reads `session:tenant:<Tenant>`. A revocation holds all ids of the set in memory, but the sessions of 1,000 ids at a time.
+- **A revocation costs memory for the ids of the whole set.** It holds all ids of the set in memory, but the sessions of 1,000 ids at a time.
 - **A large revocation is not one transaction.** Each 1,000 ids end in a `MULTI` of their own. When Redis fails in between, the call throws, the sessions of the finished transactions stay ended, and the others are still in their sets: call it again.
 - **`truncate()` deletes every key matching the session-row and index-set patterns under the prefix (`session:*` by default).** With an empty `keyPrefix` it also deletes `session:*` keys another application wrote to the same database.
 
