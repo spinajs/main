@@ -1,6 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { RefreshingCache } from '@spinajs/util';
 
 import { DomainVerifier, UNKNOWN } from '../contracts.js';

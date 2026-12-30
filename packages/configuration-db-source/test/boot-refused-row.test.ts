@@ -20,7 +20,7 @@ const SCHEMAS = [
     $id: 'test-boot-refused-range',
     $configurationModule: 'bootRange',
     type: 'object',
-    properties: { min: { type: 'number' }, max: { type: 'number', minimum: { $data: '1/min' } } },
+    properties: { min: { type: 'number' }, max: { type: 'number', minimum: { $data: '1/min' } }, step: { type: 'number', minimum: 1 } },
   },
   {
     $id: 'test-boot-refused-late',
@@ -134,11 +134,9 @@ describe('boot with a stored row the configuration refuses', function () {
     expect(limit[0].violation).to.equal('bootRefused.limit must be <= 25');
   });
 
-  it('skips the first of two rows that are valid only together', () => {
-    expect(booted().get('bootRange.min')).to.equal(10);
+  it('takes two rows that are valid only together', () => {
+    expect(booted().get('bootRange.min')).to.equal(30);
     expect(config.get('bootRange.max')).to.equal(40);
-    expect(refusedSlugs()).to.include('bootRange.min');
-    expect(refusedSlugs()).to.not.include('bootRange.max');
   });
 
   it('does not refuse a row for a violation the configuration had without it', () => {
@@ -158,6 +156,91 @@ describe('boot with a stored row the configuration refuses', function () {
 
   it('refuses nothing else', () => {
     booted();
-    expect(refusedSlugs()).to.have.members(['bootRefused.limit', 'bootRange.min', 'bootUnreadable.list', 'bootUnreadable.list']);
+    expect(refusedSlugs()).to.have.members(['bootRefused.limit', 'bootUnreadable.list', 'bootUnreadable.list']);
+  });
+});
+
+describe('boot with stored rows of one section', function () {
+  this.timeout(10000);
+
+  let db: DbHandle;
+  const children: IContainer[] = [];
+
+  before(async () => {
+    await testHost.installHost();
+    db = await bootDb((path, value) => testHost.config().set([...path], value));
+  });
+
+  afterEach(async () => {
+    for (const c of children.splice(0)) await c.dispose();
+    await DbConfig.destroy().where('Group', 'test');
+  });
+
+  after(async () => {
+    await db.dispose();
+    testHost.config().reset();
+    await testHost.uninstallHost();
+  });
+
+  /** Boots over the files of FileLikeSource and the rows, inserted in this order. */
+  async function boot(rows: { Slug: string; Value: string; Type: string }[]) {
+    for (const r of rows) await DbConfig.insert({ ...r, Group: 'test', Exposed: true });
+
+    const child = DI.child();
+    children.push(child);
+    for (const s of SCHEMAS) child.register(s).asValue('__configurationSchema__');
+    child.register(BootConfiguration).as(Configuration);
+
+    const error = sinon.stub(InternalLogger, 'error');
+    try {
+      const config = await child.resolve(Configuration);
+      const refused = error.getCalls().filter((c) => c.args[2] === 'configuration-db-source');
+      return { config, refused: refused.map((c) => (c.args[0] as unknown as { slug: string }).slug) };
+    } finally {
+      error.restore();
+    }
+  }
+
+  const row = (Slug: string, value: number) => ({ Slug, Value: String(value), Type: 'number' });
+  const json = (Slug: string, value: object) => ({ Slug, Value: JSON.stringify(value), Type: 'json' });
+
+  for (const [order, rows] of [
+    ['min first', [row('bootRange.min', 30), row('bootRange.max', 40)]],
+    ['max first', [row('bootRange.max', 8), row('bootRange.min', 5)]],
+  ] as const) {
+    it(`takes rows that are valid only together (${order})`, async () => {
+      const { config, refused } = await boot([...rows]);
+
+      expect(refused).to.deep.equal([]);
+      for (const r of rows) expect(config.get(r.Slug)).to.equal(Number(r.Value));
+    });
+  }
+
+  it('drops a wrong row that no other row makes valid', async () => {
+    const { config, refused } = await boot([row('bootRange.min', 30)]);
+
+    expect(refused).to.deep.equal(['bootRange.min']);
+    expect(config.get('bootRange')).to.deep.equal({ min: 10, max: 20 });
+  });
+
+  it('checks the rows one by one when a third one of the section is wrong, and then loses such a pair', async () => {
+    const { config, refused } = await boot([row('bootRange.min', 30), row('bootRange.max', 40), row('bootRange.step', 0)]);
+
+    expect(refused).to.deep.equal(['bootRange.min', 'bootRange.step']);
+    expect(config.get('bootRange')).to.deep.equal({ min: 10, max: 40 });
+  });
+
+  it('drops a row on a key below a number, which would replace the number', async () => {
+    const { config, refused } = await boot([row('bootRange.step', 5), row('bootRange.step.size', 1)]);
+
+    expect(refused).to.deep.equal(['bootRange.step.size']);
+    expect(config.get('bootRange.step')).to.equal(5);
+  });
+
+  it('keeps a row of a whole section when a wrong row sits on a key inside it', async () => {
+    const { config, refused } = await boot([json('bootRange', { min: 12, max: 18 }), row('bootRange.max', 5)]);
+
+    expect(refused).to.deep.equal(['bootRange.max']);
+    expect(config.get('bootRange')).to.deep.equal({ min: 12, max: 18 });
   });
 });

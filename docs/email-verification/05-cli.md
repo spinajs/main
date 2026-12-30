@@ -22,6 +22,7 @@ Import the store package from a config module, which both the app and the CLI lo
 ```js
 // config/email-verification.js of your app
 import '@spinajs/email-verification-redis';
+import '@spinajs/log';
 
 export default {
   emailVerification: {
@@ -32,6 +33,8 @@ export default {
 };
 ```
 
+The commands write log lines only when a config module imports `@spinajs/log`, as above. Without it, `sync` prints that a source was `refused`, but not why.
+
 Run the CLI with the same `--app` and `--env` as the app, so it reads the same config. A config module that fails to import is logged and counts as empty, so a missing store package shows as the store failing to resolve. A module in a directory of your app's `system.dirs.cli` that imports the store package works as well, because the CLI imports every file there before it runs a command; it does not help the app itself.
 
 ## Output
@@ -39,7 +42,7 @@ Run the CLI with the same `--app` and `--env` as the app, so it reads the same c
 - `check` prints `domain <domain>` (or `domain (invalid)`), then one line per verifier: `<verifier> <result> [reason] [source] [error]`.
 - `sync` prints `<source> <status> [count] [error]` per source and sets exit code 1 when a source failed. `refused` and `unchanged` keep exit code 0.
 - `list` prints `<kind> <source> <domain>`, sorted, to stdout.
-- `block`, `allow` and `unlist` log the number of domains changed.
+- `block`, `allow` and `unlist` print the number of domains changed.
 
 ## Examples
 
