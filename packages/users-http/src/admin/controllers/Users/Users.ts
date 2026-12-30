@@ -11,9 +11,9 @@ import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
 import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, loadUserAsSystem, requestEmailChange, restoreUser, roleList, runAsSystem, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, userRef, voidMailedSecrets } from '@spinajs/users';
 import type { EmailChangeResult } from '@spinajs/users';
-import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN } from '@spinajs/authz';
+import { AuthzDomains, authzStorage, compileFieldGlobs, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
-import { Access, CurrentPrincipal } from '@spinajs/authz-http';
+import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { Schema } from '@spinajs/validation';
 
 import { UsersRateLimit } from '../../../rate-limits.js';
@@ -145,9 +145,15 @@ export class UpdateUserDto {
   }
 }
 
-function filtersOn(entries: IFilterEntry[], column: string): boolean {
-  return entries.some((entry) => (isFilterGroup(entry) ? filtersOn(entry.filters, column) : entry.Column === column));
+/** Every column a filter request names, those of nested groups included. */
+function filteredColumns(entries: IFilterEntry[]): string[] {
+  return entries.flatMap((entry) => (isFilterGroup(entry) ? filteredColumns(entry.filters) : [entry.Column]));
 }
+
+/** The answered field a filter column reads, where the two names differ. */
+const FILTERED_FIELD: Readonly<Record<string, string>> = { 'user:niceName': 'Metadata.Value' };
+
+const DEFAULT_SORT = 'CreatedAt';
 
 /**
  * User model filter
@@ -272,6 +278,12 @@ export class Users extends BaseController {
   @Logger('users-http')
   protected Log: Log;
 
+  @Config('authz')
+  protected Authz: unknown;
+
+  @Autoinject(AuthzDomains)
+  protected Domains: AuthzDomains;
+
   /**
    * List users (admin)
    * Returns a paginated, sortable, filterable list of all users. Supports optional inclusion
@@ -282,13 +294,15 @@ export class Users extends BaseController {
    * Role (eq, neq, in-set: holds any of the listed roles at GLOBAL, nin-set: holds none of them),
    * user:niceName metadata (eq, neq, like, b-like, e-like). Soft-deleted accounts are listed only when the
    * filter has a DeletedAt condition.
+   * A filter on a field the caller may not read is refused, and so is an `order` on one other than the default
+   * CreatedAt: `Role` needs the field `Role` in the grant, user:niceName needs `Metadata.Value`.
    * @security cookieAuth
    * @param pagination.page Page number (zero-based)
    * @param pagination.limit Number of users per page (default: 10, max: 100)
    * @param sort Query key `order`, JSON `{"column":"Login","order":"ASC"}`: a `@Sortable()` column of the user model, `User` or the subclass registered as `RBAC_USER_MODEL` (default: CreatedAt), ASC or DESC in any case (default: DESC)
    * @param include Relations to include: Metadata
    * @returns {User[]} Paginated list of user accounts, each with optional Metadata relation
-   * @response 400 Validation error — a sort column that is not sortable, a sort order other than ASC / DESC, or an unknown relation to include
+   * @response 400 Validation error — a sort column that is not sortable, a sort order other than ASC / DESC, an unknown relation to include, or a filter or sort on a field the caller may not read
    * @response 401 Unauthorized — no signed-in principal
    * @response 403 Forbidden — no `users:read` on every user (a conditional grant does not list)
    */
@@ -297,7 +311,7 @@ export class Users extends BaseController {
   @Access('users:read', { fields: 'filter' })
   public async list(
     @CurrentPrincipal() caller: Principal,
-    @Sort(User, { default: 'CreatedAt', order: SortOrder.DESC, resolve: userModel }) sort: Sort<User>,
+    @Sort(User, { default: DEFAULT_SORT, order: SortOrder.DESC, resolve: userModel }) sort: Sort<User>,
     @Include(User, ['Metadata']) include: RelationName<User>[],
     @Query() pagination?: PaginationDTO,
     @Filter(USER_FILTER)
@@ -306,6 +320,9 @@ export class Users extends BaseController {
     // The query cannot apply a residual, so a conditional grant is refused rather than listing everyone.
     await requireEveryUser(caller, 'users:read');
 
+    const filtered = filteredColumns(filter?.filters ?? []);
+    this.refuseHiddenFields(filtered, sort);
+
     // ONE limit for both take and skip. They used to disagree — take fell back
     // to 10 while skip fell back to 0 — so any request that sent a page but no
     // limit silently got page 0 whatever it asked for.
@@ -313,7 +330,7 @@ export class Users extends BaseController {
 
     // Soft-deleted accounts are hidden by every model query, so a DeletedAt
     // condition could otherwise only ever match nothing.
-    const withDeleted = filtersOn(filter?.filters ?? [], 'DeletedAt');
+    const withDeleted = filtered.includes('DeletedAt');
 
     // The '*' is explicit: the join callback's select() below joins the user's column list and would narrow it.
     const query = userModel()
@@ -364,6 +381,21 @@ export class Users extends BaseController {
         ],
       },
     );
+  }
+
+  /** Refuses with 400 a filter or a sort on a field that `fields: 'filter'` cuts from the answer. */
+  protected refuseHiddenFields(filtered: readonly string[], sort: Sort<User>): void {
+    const answered = compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read);
+
+    const hidden = filtered.find((column) => !answered.allows(FILTERED_FIELD[column] ?? column));
+    if (hidden !== undefined) {
+      throw new InvalidArgument(`Column '${hidden}' is not answered by this list, so it cannot be filtered on`, hidden);
+    }
+
+    // Every plain list already shows the default order, so sorting by its column reveals nothing.
+    if (sort.column !== DEFAULT_SORT && !answered.allows(sort.column)) {
+      throw new InvalidArgument(`Column '${sort.column}' is not answered by this list, so it cannot be sorted by`, sort.column);
+    }
   }
 
   /**
