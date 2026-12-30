@@ -152,6 +152,16 @@ A new code needs its page, `docs/compiler/diagnostics/<CODE>.md`, and a row in t
 - `Reported by` is the command, `` `spinajs doctor` `` or `` `spinajs build` ``, with the option it needs, such as `--config`.
 - The heading above a table is `<PREFIX> · <subject>`, short enough for the sidebar: up to 25 characters.
 
+The page of a code starts with one paragraph of this form. The site shows the bold text as the lead and the facts as chips; `check:docs` refuses any other form.
+
+```md
+**Dependency cycle between services.** Severity: error / warning. Reported by: `spinajs doctor`. A warning when an `optional` edge breaks the cycle.
+```
+
+- The bold text says what is wrong, without a verb where it reads well.
+- A few words after the severity become a chip too: `Severity: warning, an error from 5.0.`
+- When a severity depends on something, say so after the command. Severity and commands are the same as in the row of the index.
+
 ## Docs index
 
 `docs/README.md` is also the home page of the docs site. The site finds each part by its heading or by the first header of its table. `check:docs` does **not** notice a renamed one: the part disappears from the page or moves.
@@ -353,6 +363,7 @@ One package per row. Its text is one line of about 90 characters that says what 
 - A link to a missing page, heading or file.
 - An unknown alert marker; a `Status:` paragraph below a heading that matches none of the forms; a title that is not a safe relative path; a repeated title in one tab set; a `tree` fence that skips a level or indents with tabs; a package row with no or an unknown Kind.
 - In a package README: the order of sections, the columns and groups of the feature table, the length of the lead and of a row text, a page of the package without a row or with two. A subfolder needs one row, to its `README.md`.
+- On the page of a diagnostic code: a first paragraph of another form than in [Diagnostic codes](#diagnostic-codes).
 - In a What's new page: no topic under `## The tour`, a topic with two samples or without its last line `Read more:`, a bullet outside the tour that does not start in bold.
 - In `docs/README.md`: a `###` under "Start here" without a paragraph, or without a link to a page in `docs/`.
 

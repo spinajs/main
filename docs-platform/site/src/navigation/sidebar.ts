@@ -164,13 +164,18 @@ function sectionEntry({ label, url }: SidebarSection, entries: StarlightSidebar)
   return { type: 'link', label, href: url, isCurrent: false, badge, attrs: {} };
 }
 
+/** The section with the page, such as the prefix of a diagnostic code. */
+export function sectionOf({ groups }: Sidebar, current: string): SidebarSection | undefined {
+  return groups.flatMap(({ sections = [] }) => sections).find(({ pages }) => pages.some((page) => page.sourcePath === current));
+}
+
 /** Where the link above the list goes. */
-export function backLink({ package: owner, groups, order }: Sidebar, current: string): { label: string; url: string } | undefined {
+export function backLink(sidebar: Sidebar, current: string): { label: string; url: string } | undefined {
+  const { package: owner, groups, order } = sidebar;
   if (owner !== undefined) return { label: 'All packages', url: '/packages/' };
-  const sections = groups.flatMap((group) => group.sections ?? []);
-  const isCode = sections.some(({ pages }) => pages.some((page) => page.sourcePath === current));
+  const isCode = sectionOf(sidebar, current) !== undefined;
   const target = order.find((page) => (isCode ? page.sourcePath === DIAGNOSTICS_INDEX : folderOf(page) === ''));
-  return sections.length === 0 || target === undefined ? undefined : { label: target.title, url: target.url };
+  return groups.every(({ sections }) => sections === undefined) || target === undefined ? undefined : { label: target.title, url: target.url };
 }
 
 function link(page: DocFileInfo, label: string, current: string): Extract<StarlightSidebar[number], { type: 'link' }> {

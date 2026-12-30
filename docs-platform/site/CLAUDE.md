@@ -31,7 +31,7 @@ part is missing, add it to the file that owns it:
 | `src/pages/404.astro` | The page for every address without a page, see "Search" |
 | `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
 | `src/components/ui/` | The parts that pages are built from, see below |
-| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `HomePage.astro` the docs home, `DiagnosticsPage.astro` the index of the diagnostic codes, `WhatsNewPage.astro` the whole What's new page, `LandingPage.astro` the pages Tooling and Examples |
+| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `HomePage.astro` the docs home, `DiagnosticsPage.astro` the index of the diagnostic codes, `DiagnosticLead.astro` the top of the page of one code, `WhatsNewPage.astro` the whole What's new page, `LandingPage.astro` the pages Tooling and Examples |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `src/components/VersionLabel.astro` | The version in the header and the phone menu |
@@ -47,6 +47,7 @@ part is missing, add it to the file that owns it:
 | `Section` | A band of a landing page, with an H2. `small` for a title without a headline, slot `aside` for a link or a filter right of it | A heading inside an article |
 | `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
+| `Label` | The small line above a title. `Hero` and `Section` have it as `label` | A heading |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
 | `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, several values with commas between them, groups with `data-filter-group`, a number that follows the filter with `data-filter-count="<id of the group>"`. A `<details>` around items is open while the filter is in use. `small` for an article | Search over pages |
 | `SearchButton` | Opening the search from the home or 404 page | Filtering a list |
@@ -105,7 +106,8 @@ small title with its first paragraph as the lead; a link that ends this lead wit
 `data-filter` values gets the filter there. `remark-system-map.ts` draws the map on Examples. A titled code block stands right of the text up to the first list.
 
 The diagnostic codes: `src/markdown/remark-diagnostic-codes.ts` shapes the tables of `docs/compiler/diagnostics/README.md`, `DiagnosticsPage.astro` puts
-the filter above the first one. A severity is a chip, `dp-chip--<severity>` in `blocks.css`.
+the filter above the first one. A severity is a chip, `dp-chip--<severity>` in `blocks.css`. On the page of a code `parseDiagnostic` of the model reads the first
+paragraph, and `check:docs` fails when it has another form. The label above the title is the heading of the code in the index.
 
 The package page: `src/markdown/remark-package-sections.ts` titles the command under `## Install` and makes the green box from
 `## Not in this package`. The facts go after `## Install`, or above the first section of a README without it. The version is the label

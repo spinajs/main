@@ -7,7 +7,7 @@ import { buildSite, createFixture, readDesignTree, readDist, removeFixture, type
 const ORIGIN = 'https://docs.test';
 const PLAYWRIGHT = process.env.DOCS_TEST_PLAYWRIGHT === '1';
 // One of each kind. /parts/ has every variant of the shared parts.
-const PAGES = ['/', '/packages/', '/http/', '/http/02-controllers-and-routing/', '/http/recipes/', '/blocks/', '/whats-new-4.0/', '/examples/', '/tooling/', '/compiler/diagnostics/', '/integrations/', '/parts/', '/404.html'];
+const PAGES = ['/', '/packages/', '/http/', '/http/02-controllers-and-routing/', '/http/recipes/', '/blocks/', '/whats-new-4.0/', '/examples/', '/tooling/', '/compiler/diagnostics/', '/compiler/diagnostics/DI002/', '/integrations/', '/parts/', '/404.html'];
 
 describe('pages of the design fixture', () => {
   let fixture: SiteFixture;
@@ -65,6 +65,14 @@ describe('pages of the design fixture', () => {
     expect(index).toContain('<a href="/compiler/diagnostics/#di--dependency-injection"');
     expect(index).not.toContain('<a href="/compiler/diagnostics/DI002/" aria-current');
     expect(code).toMatch(/<details open[^>]*>\s*<summary[^>]*>\s*<span class="group-label[^>]*>\s*<span class="large[^>]*>DI · Dependency injection</);
+  });
+
+  it('shows the facts of a code as chips, and the text after them below', async () => {
+    const page = await readDist(fixture, 'compiler/diagnostics/DI002/index.html');
+    expect(page).toMatch(/<p class="label[^>]*>[\s\S]*?<\/svg>\s*DI · Dependency injection\s*<\/p>\s*<h1 id="_top" class="code"[^>]*>DI002<\/h1>/);
+    expect(page).toMatch(/<div class="dp-lead"[^>]*><p[^>]*>A <code>cycle<\/code> of services<\/p><\/div>/);
+    expect([...page.matchAll(/<span class="dp-chip([^"]*)"[^>]*>([^<]*)</g)].map(([, tone, text]) => [tone, text])).toEqual([[' dp-chip--error', 'error'], [' dp-chip--warning', 'warning'], ['', 'spinajs doctor'], ['', 'spinajs build'], ['', 'an error from 5.0']]);
+    expect(page).toContain('<p>A warning for an <code>optional</code> edge.</p>');
   });
 
   it.runIf(PLAYWRIGHT)('clears the filter for a link to a group that it hides', async () => {
