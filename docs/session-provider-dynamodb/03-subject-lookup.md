@@ -24,6 +24,8 @@
 
 `deleteByExternalKey` and `deleteByTenant` run the same loop through `deleteMatching(attribute, value, belongs)`, filtered on `ExternalKey` or `Tenant`.
 
+`deleteByExternalKey` and `deleteByTenant` run the same loop through `deleteMatching(attribute, value, belongs)`, filtered on `ExternalKey` or `Tenant`.
+
 ```mermaid
 sequenceDiagram
   participant Issuer as SessionIssuer.revokeAll

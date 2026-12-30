@@ -121,7 +121,8 @@ DI.register(TenantScope).as(CacheScope);
 
 A failing store is a miss: the error is logged on the logger `cache` and the value is computed and returned. A store
 whose `configure` fails (it cannot connect, say) is such a failure too, and is opened again on the next call. A cache
-or store the configuration does not name correctly throws `CacheConfigError`, and so does a `configure` that throws it.
+or store the configuration does not name correctly throws `CacheConfigError`, and so does a `configure` that throws it
+or an `InvalidOption`.
 
 An invalidation never throws. A store that refuses a bump is not read or written by this process until the bump was
 sent to it (see [Tag bus and tiered stores](01-bus-and-tiers.md)); the failure is logged with `op: 'bump'`. A bump that
@@ -163,4 +164,7 @@ See [Recipes](recipes/README.md) for task-first guides.
 Durations are text such as `'5m'` or milliseconds. The other keys of an entry belong to its store.
 
 The cache `default` exists without an entry; every other name must be listed under `cache.caches`. A name that is not
-listed throws `CacheConfigError` on use and is not kept, so a name built per call holds no memory afterwards.
+listed throws `CacheConfigError` on use and is not kept, so a name built per call holds no memory afterwards. A name with
+`.`, `[` or `]` is refused at start. The list of caches is read once, when the first cache is used, in the
+configuration branch of that moment. `CacheService.settings(name)` gives the settings of a listed cache and throws for
+another name, without opening the store.

@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
+import { ConfigurationBranchResolver } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
@@ -336,6 +337,43 @@ describe('cache()', () => {
     // The bump and the bus echo of it, which applies the bump again.
     await new Promise((resolve) => setImmediate(resolve));
     expect([await cache().get('k'), CountingStore.bumped]).to.deep.eq([undefined, ['any:t', 'any:t']]);
+  });
+
+  // Fails when the list of caches is read anew for each call: outside the branch it lacks the cache 'eu'.
+  it('invalidates a cache that only a configuration branch lists, also from outside that branch', async () => {
+    let branch: string | undefined = 'region:eu';
+    class RegionResolver extends ConfigurationBranchResolver {
+      public readonly priority = 50;
+
+      public current(): string | undefined {
+        return branch;
+      }
+    }
+    const child = await createTestApp({
+      scope: 'child',
+      config: { cache: { ttlJitter: 0 }, $branches: { 'region:eu': { cache: { caches: { eu: { store: 'MemoryCacheStore' } } } } } },
+      register: (container) => container.register(RegionResolver).as(ConfigurationBranchResolver),
+    });
+    try {
+      const service = await child.resolve(CacheService);
+      await service.cache('eu').set('k', 'old', { ttl: '1m', tags: ['any:t'] });
+      expect(await service.cache('eu').get('k')).to.eq('old');
+      branch = undefined;
+      await service.invalidate(['any:t']);
+      branch = 'region:eu';
+      expect(await service.cache('eu').get('k')).to.eq(undefined);
+    } finally {
+      await child.dispose();
+    }
+  });
+
+  it('checks a cache name without opening its store, and names the caches entry that is missing', async () => {
+    const service = await app.resolve(CacheService);
+    expect(service.settings('missing')).to.include({ name: 'missing', store: 'NoSuchStore', maxTtlMs: 600_000, breakerFailures: 5, breakerResetMs: 10_000 });
+    for (const name of ['nope', 'constructor']) expect(() => service.settings(name)).to.throw(CacheConfigError, `add it under cache.caches.${name}`);
+    const missing = await rejection(cache('missing').get('k'));
+    expect(missing).to.be.instanceOf(CacheConfigError);
+    expect((missing as Error).message).to.contain('cache \'missing\': cache.caches.missing.store "NoSuchStore": no CacheStore is registered under that name');
   });
 
   // Fails when a name the configuration does not list is kept (a name built per request then grows the service for

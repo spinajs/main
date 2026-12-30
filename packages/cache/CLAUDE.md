@@ -47,4 +47,4 @@ From `packages/cache`, one file or one test; none needs a live service:
 ## Old patterns
 
 They break the rules of `using-log`, `using-configuration` and `using-di`. Do not copy or extend them:
-the functions in `settings.ts`, `Breaker`, the counter in `bumps.ts`, the rank list in `bus.ts`.
+`Breaker`, the counter in `bumps.ts`, the rank list in `bus.ts`.
