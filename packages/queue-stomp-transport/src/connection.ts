@@ -41,23 +41,11 @@ interface ISubscriptionDescriptor {
   active?: Stomp.StompSubscription;
 }
 
-/**
- * A message emitted while the client was disconnected. It is buffered and
- * flushed once the connection is ( re )established.
- */
-interface IPendingEmit {
-  message: IQueueMessage;
-  resolve: () => void;
-  reject: (err: unknown) => void;
-}
-
 @PerInstanceCheck()
 @Injectable(QueueClient)
 @OptionsSchema(MESSAGING_OPTIONS_SCHEMA)
 export class StompQueueClient extends StompConnection {
   protected Subscriptions = new Map<string, ISubscriptionDescriptor>();
-
-  protected PendingEmits: IPendingEmit[] = [];
 
   protected PrefetchSize = this.TransportOptions.prefetch;
   protected VirtualTopics = this.TransportOptions.virtualTopics;
@@ -78,33 +66,20 @@ export class StompQueueClient extends StompConnection {
     for (const desc of this.Subscriptions.values()) {
       this.applySubscription(desc);
     }
-
-    this.flushPendingEmits();
   }
 
   protected onDisposing(): void {
-    // fail any still-buffered emits so callers awaiting them don't hang forever
-    const pending = this.PendingEmits;
-    this.PendingEmits = [];
-    for (const p of pending) {
-      p.reject(new UnexpectedServerError(`Queue connection ${this.Options.name} disposed before message could be sent`));
-    }
-
     // the live subscriptions end with the socket; deactivate() sends no UNSUBSCRIBE, so durable ones stay on the broker
     this.Subscriptions.clear();
   }
 
   public async emit(message: IQueueMessage): Promise<void> {
-    if (!this.Client?.connected) {
-      if (this.Disposing) {
-        throw new UnexpectedServerError(`Cannot emit message, queue connection ${this.Options.name} is disposing`);
-      }
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Cannot emit message, queue connection ${this.Options.name} is disposing`);
+    }
 
-      // not connected - buffer and flush on next ( re )connect
-      return new Promise<void>((resolve, reject) => {
-        this.PendingEmits.push({ message, resolve, reject });
-        this.Log.warn({ connection: this.Options.name, messageName: message.Name, pending: this.PendingEmits.length }, 'Queue ${connection} not connected, message ${messageName} buffered ( ${pending} pending )');
-      });
+    if (!this.Connected) {
+      this.Log.warn({ connection: this.Options.name, messageName: message.Name }, 'Queue ${connection} not connected, message ${messageName} waits for the reconnect');
     }
 
     return this.publishMessage(message);
@@ -436,9 +411,9 @@ export class StompQueueClient extends StompConnection {
    * publish with exponential backoff ( the per-attempt timeout lives in publishWithReceipt ).
    */
   protected buildEmitPipeline(): ResiliencePipeline<void> {
-    const { retryDelay } = this.Options;
+    const { emitRetries, emitRetryDelay } = this.TransportOptions;
 
-    return new ResiliencePipelineBuilder<void>().addRetry({ MaxRetryAttempts: this.TransportOptions.emitRetries, Delay: retryDelay > 0 ? retryDelay : 200, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true }).build();
+    return new ResiliencePipelineBuilder<void>().addRetry({ MaxRetryAttempts: emitRetries, Delay: emitRetryDelay, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true }).build();
   }
 
   /**
@@ -485,23 +460,16 @@ export class StompQueueClient extends StompConnection {
 
     const body = JSON.stringify(message);
 
-    await Promise.all(channels.map((c) => this.EmitPipeline.execute(() => this.publishWhenConnected(c, body, headers, message))));
+    await Promise.all(channels.map((c) => this.EmitPipeline.execute(() => this.publishWhenConnected(c, body, headers, message), { Signal: this.Loop.Signal })));
   }
 
   /**
    * A retry that runs after the socket dropped would otherwise hit stompjs' torn-down handler and fail the
    * emit in milliseconds, long before the broker is back.
    */
-  protected publishWhenConnected(channel: string, body: string, headers: Stomp.StompHeaders, message: IQueueMessage): Promise<void> {
-    if (this.Disposing) {
-      return Promise.reject(new UnexpectedServerError(`Queue connection ${this.Options.name} is disposing`));
-    }
-
-    if (this.Client?.connected) {
-      return this.publishWithReceipt(channel, body, headers, message);
-    }
-
-    return this.whenReady(this.EmitReconnectTimeout).then(() => this.publishWithReceipt(channel, body, headers, message));
+  protected async publishWhenConnected(channel: string, body: string, headers: Stomp.StompHeaders, message: IQueueMessage): Promise<void> {
+    await this.whenReady(this.EmitReconnectTimeout);
+    return this.publishWithReceipt(channel, body, headers, message);
   }
 
   /**
@@ -545,23 +513,5 @@ export class StompQueueClient extends StompConnection {
         reject(err);
       }
     });
-  }
-
-  /**
-   * Flushes messages buffered while disconnected. Called from `onConnect`.
-   */
-  protected flushPendingEmits() {
-    if (this.PendingEmits.length === 0) {
-      return;
-    }
-
-    const pending = this.PendingEmits;
-    this.PendingEmits = [];
-
-    this.Log.info({ count: pending.length, connection: this.Options.name }, 'Flushing ${count} buffered message(s) for queue ${connection}');
-
-    for (const p of pending) {
-      this.publishMessage(p.message).then(p.resolve).catch(p.reject);
-    }
   }
 }

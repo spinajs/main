@@ -45,7 +45,13 @@ class FakeStompClient {
   // when false, broker never confirms publishes ( to test receipt timeout )
   public autoReceipt = true;
 
-  constructor(public config: any) {}
+  public reconnectDelay: number | undefined;
+
+  constructor(public config: any) {
+    // as stompjs copies its config
+    const { reconnectDelay }: { reconnectDelay?: number } = config;
+    this.reconnectDelay = reconnectDelay;
+  }
 
   public activate() {
     this.active = true;
@@ -120,10 +126,6 @@ class TestableStompClient extends StompQueueClient {
   public get subs() {
     return this.Subscriptions;
   }
-
-  public get pending() {
-    return this.PendingEmits;
-  }
 }
 
 class ConnectionConf extends FrameworkConfiguration {
@@ -160,9 +162,12 @@ function options(extra: Record<string, unknown> = {}) {
   });
 }
 
+const built: TestableStompClient[] = [];
+
 /** Build a client and drive it to the connected state. */
 async function connected(extra: Record<string, unknown> = {}) {
   const c = new TestableStompClient(options(extra));
+  built.push(c);
   const p = c.resolve();
   c.fake.simulateConnect();
   await p;
@@ -239,6 +244,9 @@ describe('stomp queue transport - unit', function () {
     DI.register(ConnectionConf).as(Configuration);
     await DI.resolve(Configuration);
   });
+
+  // a client that was dropped redials until it is disposed
+  afterEach(() => Promise.all(built.splice(0).map((c) => c.dispose())));
 
   after(() => {
     DI.unregister(ConnectionConf);
@@ -640,33 +648,38 @@ describe('stomp queue transport - unit', function () {
       expect(h.receipt).to.be.a('string');
     });
 
-    it('buffers messages emitted while disconnected and flushes them on connect', async () => {
-      const c = new TestableStompClient(options());
+    it('sends what was emitted while the broker was away once it is back', async () => {
+      const c = await connected();
+      c.fake.simulateDrop();
+      const emits = Array.from({ length: 20 }, () => c.emit(qMessage()));
+      await tick();
+      expect(c.fake.published).to.have.length(0);
 
-      const emitP = c.emit(qMessage());
-      expect(c.pending).to.have.length(1);
-      expect(c.fake?.published ?? []).to.have.length(0);
-
-      const p = c.resolve();
       c.fake.simulateConnect();
-      await p;
-      await emitP;
+      await Promise.all(emits);
 
-      expect(c.pending).to.have.length(0);
-      expect(c.fake.published).to.have.length(1);
+      expect(c.fake.published).to.have.length(20);
     });
 
-    it('rejects only the buffered emit whose message has no JSON form and sends the others', async () => {
-      const c = new TestableStompClient(options());
+    it('rejects an emit whose message has no JSON form at once, also while the broker is away', async () => {
+      const c = await connected();
+      c.fake.simulateDrop();
 
-      const refused = expect(c.emit(qMessage({ Name: 'NoJson', Total: 10n } as Partial<IQueueMessage>))).to.be.rejectedWith(TypeError, /BigInt/);
-      const sent = c.emit(qMessage());
+      await expect(c.emit(qMessage({ Name: 'NoJson', Total: 10n } as Partial<IQueueMessage>))).to.be.rejectedWith(TypeError, /BigInt/);
+    });
 
-      const p = c.resolve();
-      c.fake.simulateConnect();
-      await Promise.all([p, refused, sent]);
+    it('rejects an emit when the broker stays away for longer than every attempt waits', async () => {
+      const c = await connected({ options: { emitReconnectTimeout: 20, emitRetries: 1, emitRetryDelay: 1 } });
+      c.fake.simulateDrop();
 
-      expect(c.fake.published.map((f) => (JSON.parse(f.body) as IQueueMessage).Name)).to.deep.eq(['TestEvent']);
+      await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /Timeout waiting for queue connection/);
+    });
+
+    it('rejects an emit when the connection is down and reconnect is off', async () => {
+      const c = await connected({ reconnectDelay: 0, options: { emitRetries: 1, emitRetryDelay: 1 } });
+      c.fake.simulateDrop();
+
+      await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /is down and does not reconnect/);
     });
 
     it('rejects when the broker never confirms the publish ( receipt timeout )', async () => {
@@ -677,7 +690,7 @@ describe('stomp queue transport - unit', function () {
     });
 
     it('re-sends an emit whose receipt was lost to a connection drop once reconnected', async () => {
-      const c = await connected({ retryDelay: 10, options: { receiptTimeout: 30, emitRetries: 2 } });
+      const c = await connected({ options: { receiptTimeout: 30, emitRetries: 2, emitRetryDelay: 10 } });
       c.fake.autoReceipt = false;
 
       const outcome = c.emit(qMessage()).then(
@@ -693,8 +706,18 @@ describe('stomp queue transport - unit', function () {
       expect(await outcome).to.eq('sent');
     });
 
+    it('waits options.emitRetryDelay before a publish retry, not the retryDelay of jobs', async () => {
+      const c = await connected({ retryDelay: 60000, options: { receiptTimeout: 5, emitRetries: 1, emitRetryDelay: 1 } });
+      c.fake.autoReceipt = false;
+
+      const err: unknown = await c.emit(qMessage()).catch((e: unknown) => e);
+
+      expect(err).to.be.instanceOf(UnexpectedServerError);
+      expect(c.fake.published).to.have.length(2);
+    });
+
     it('rejects an emit waiting for a reconnect when the client is disposed', async () => {
-      const c = await connected({ retryDelay: 10, options: { receiptTimeout: 30, emitRetries: 1 } });
+      const c = await connected({ options: { receiptTimeout: 30, emitRetries: 1, emitRetryDelay: 10 } });
       c.fake.autoReceipt = false;
 
       const outcome = c.emit(qMessage()).then(
@@ -1190,12 +1213,24 @@ describe('stomp queue transport - unit', function () {
       expect(c.fake.deactivated).to.be.true;
     });
 
-    it('rejects emits that are still buffered at dispose time', async () => {
-      const c = new TestableStompClient(options());
-      const emitP = c.emit(qMessage()); // buffered - never connected
+    it('rejects a waiting emit at once, without the retries that are left', async () => {
+      const c = await connected({ retryDelay: 5000 });
+      c.fake.simulateDrop();
+      const outcome = expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /is disposed/);
+      await tick();
+
+      const started = Date.now();
+      await c.dispose();
+      await outcome;
+
+      expect(Date.now() - started).to.be.lessThan(1000);
+    });
+
+    it('refuses an emit after dispose()', async () => {
+      const c = await connected();
       await c.dispose();
 
-      await expect(emitP).to.be.rejectedWith(UnexpectedServerError);
+      await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /is disposing/);
     });
 
     it('rejects whenReady() calls still waiting at dispose time', async () => {

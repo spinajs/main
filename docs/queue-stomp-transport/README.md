@@ -15,7 +15,7 @@ npm install @spinajs/queue-stomp-transport
 | Feature | What it does |
 | --- | --- |
 | [STOMP connection](01-stomp-connection.md) | Connection config, how `service: 'StompQueueClient'` selects the client, the first connect at boot, heartbeats, reconnect, readiness, raw `stompjs` options, dispose |
-| [Publishing messages](02-publishing-messages.md) | `emit()`: routing to channels, STOMP headers and ActiveMQ scheduling, broker receipts, the publish retry pipeline, buffering while disconnected |
+| [Publishing messages](02-publishing-messages.md) | `emit()`: routing to channels, STOMP headers and ActiveMQ scheduling, broker receipts, the publish retry pipeline, waiting while disconnected |
 | [Consuming, retries and dead letters](03-consuming-retries-and-dead-letters.md) | `subscribe()` and `unsubscribe()`, acks and prefetch, durable subscriptions, replay after reconnect, job retries with backoff, dead-letter routing |
 | [Credential providers](04-credential-providers.md) | `credentialProvider`: a named DI service asked for `login` and `passcode` before every connect, for rotating secrets and tokens |
 | [Client id](05-client-id.md) | How the STOMP `client-id` is built, how to change it, and what to do with durable topic subscriptions before an upgrade from 3.x |

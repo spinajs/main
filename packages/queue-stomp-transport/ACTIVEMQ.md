@@ -112,9 +112,9 @@ message that names `QUEUE_INSTANCE_ID`.
   `ScheduleDelay: 120000`. Re-emitting the old `JobId` is a no-op.
 - Events are non-persistent by default and are lost while nobody subscribes or the broker restarts. Use a job,
   or a durable subscription, for anything that must not be lost.
-- `emit()` resolves when the broker confirms the message ( RECEIPT ). While the broker is unreachable, emits are
-  held and sent after the reconnect. A drop mid-publish waits up to `options.emitReconnectTimeout` ( default
-  60 s ) per attempt.
+- `emit()` resolves when the broker confirms the message ( RECEIPT ). While the broker is unreachable, an emit
+  waits up to `options.emitReconnectTimeout` ( default 60 s ) for each attempt, about four minutes in all, and is sent
+  after the reconnect or rejects.
 - A failed job is acked only after the broker confirmed its retry ( or dead letter ). If that confirmation does
   not arrive within `receiptTimeout`, the original is NACKed instead ( see "Dead letters" ). After a late receipt
   the retry runs, and the NACKed original sits in the broker DLQ ( or is discarded if non-persistent ); it runs

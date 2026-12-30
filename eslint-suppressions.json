@@ -6904,11 +6904,6 @@
       "count": 3
     }
   },
-  "packages/queue-stomp-transport/src/stomp-connection.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
   "packages/queue-stomp-transport/src/websocket.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 2

@@ -59,7 +59,7 @@ export default {
 | Queue transport | `QueueClient`, selected by class name from `queue.connections[].service`; `@PerInstanceCheck()`, matched by `Options.name` | `StompQueueClient` | `BlackHoleQueueClient` (`@spinajs/queue`), `AmqpQueueClient`, `SqsQueueClient`, your subclass, your own `QueueClient` | Register a class `@Injectable(QueueClient)` and name it in `service` |
 | `StompQueueClient` key | the class itself, one instance per connection `name` | `StompQueueClient` | your subclass | `DI.register(MySubclass).as(StompQueueClient)` to swap the class for every `service: 'StompQueueClient'` entry |
 
-`StompQueueClient` extends `StompConnection`, which owns the `stompjs` client lifecycle and defines `resolve()`, `dispose()`, `closeConnection()`, `createClient()`, `createWebSocket()`, `connectOnce()`, `reconnect()`, `deactivateClient()`, `whenReady()` and `flushReadyWaiters()`; subscriptions, publishing and delivery stay on `StompQueueClient`.
+`StompQueueClient` extends `StompConnection`, which owns the `stompjs` client lifecycle and defines `resolve()`, `dispose()`, `closeConnection()`, `createClient()`, `createWebSocket()`, `connectOnce()`, `reconnect()`, `deactivateClient()` and `whenReady()`; subscriptions, publishing and delivery stay on `StompQueueClient`.
 
 Protected hooks, in the order they run:
 
@@ -77,18 +77,16 @@ Protected hooks, in the order they run:
 | `endSubscription(desc, removeDurable)` | on `unsubscribe()`, for a subscription left without handlers | UNSUBSCRIBE; with `removeDurable`, removes a durable subscription by name, or logs that a consumer queue stays | extra cleanup; call `super` |
 | `frameIdOf(desc)` | on `applySubscription()` and on `unsubscribe(…, true)` | `<subscriptionId>@<channel>`, or none without a `subscriptionId` | keep it unique per connection: `stompjs` routes MESSAGE frames by it |
 | `applySubscription(desc)` | on `subscribe()` while connected, and for every subscription on each connect | `client-individual` ack, prefetch `1`, STOMP id from `frameIdOf()`, ActiveMQ durable name | change subscription headers; it also wires parsing, ack and failure handling, so prefer the hooks below |
-| `publishMessage(message)` | on `emit()` and when flushing buffered emits | routing, header mapping, one pipeline run per channel | change the message or headers before `super` |
+| `publishMessage(message)` | on `emit()` | routing, header mapping, one pipeline run per channel | change the message or headers before `super` |
 | `publishWithReceipt(channel, body, headers, message)` | per channel and attempt | receipt watch with `ReceiptTimeout` | stamp headers on every frame; see [Publishing](02-publishing-messages.md#message-to-frame-custom-headers) |
 | `ReceiptTimeout` (getter) | per attempt | `receiptTimeout`, else `options.receiptTimeout` | compute it per connection |
 | `handleFailedMessage(message, qMessage, desc, err)` | handler rejected | leave a crash unsettled, otherwise `decideDelivery()` | change the error the decision sees; see [Consuming](03-consuming-retries-and-dead-letters.md#failure-policy-custom-implementation) |
 | `executeDecision(message, qMessage, desc, decision)` | after every decision | ack, republish to the retry target, or `deadLetter()` | observe or count decisions; call `super` |
 | `handleUnparseableMessage(message, desc, err)` | body is not a JSON object | dead-letter to `defaultQueueDeadLetterChannel` | quarantine elsewhere |
 | `deadLetter(message, dlq, headers)` | retries exhausted, a non-retryable error, or a poison body | publish with the decision headers and `x-original-destination`, ack | alert, store, add headers; call `super` |
-| `onConnected()` | on each connect, before `flushReadyWaiters()` | replays every subscription, then `flushPendingEmits()` | run your own step on reconnect; call `super` |
-| `flushPendingEmits()` | on each connect | publish every buffered emit | add ordering or a buffer limit |
-| `flushReadyWaiters()` | on each connect | resolve `whenReady()` callers | |
+| `onConnected()` | on each connect, before `whenReady()` callers and waiting emits go on | replays every subscription | run your own step on reconnect; call `super` |
 | `reconnect()` | when a live connection drops | starts the reconnect loop through the `@spinajs/util` retry pipeline, unless one is running; with `reconnectDelay: 0` it only logs that reconnect is off | observe drops; call `super` |
-| `onDisposing()` | in `dispose()`, once `Disposing` is set | rejects buffered emits, forgets subscriptions | release your own resources; call `super` |
+| `onDisposing()` | in `dispose()`, once `Disposing` is set | forgets subscriptions | release your own resources; call `super` |
 | `deactivateClient()` | when an attempt fails, before an attempt on a client still active, and in `dispose()` | calls `Client.deactivate()` in the same turn and resolves once every deactivate of the current client has finished | call `Client.deactivate()` in the same turn, not after an `await`: after `dispose()` the transport reads `Client.active` at once |
 | `getChannelForMessage(message)`, `getDeadLetterChannelForMessage(message)` (public, from `QueueClient`) | on emit, subscribe and failure | `queue.routing`, then connection defaults | tenant prefixes, computed routes |
 
@@ -99,10 +97,8 @@ Protected state a subclass can read:
 | `Options` | `StompConnection` (public) | The checked connection entry, `IStompConnectionOptions`: defaults filled in, custom keys included. Its `options` key is typed `IStompTransportOptions` |
 | `Client` | `StompConnection` (the base of `StompQueueClient`) | The `stompjs` client, set in `resolve()` |
 | `Subscriptions` | `StompQueueClient` | Tracked subscriptions by `subscriptionKey()`, each with the handlers of every message class on it, replayed on connect, cleared by `dispose()` |
-| `PendingEmits` | `StompQueueClient` | Emits buffered while disconnected |
-| `ReadyWaiters` | `StompConnection` | Pending `whenReady()` settlers: called with no argument on connect, with an error on `dispose()` |
 | `Attempt` | `StompConnection` | Settles the connect in flight: the boot, or one reconnect attempt |
-| `Lifetime` | `StompConnection` | The `AbortController` that `dispose()` aborts; it ends the boot, an attempt and the wait between two attempts |
+| `Loop` | `StompConnection` | The [`ConnectionLoop`](../queue/04-transports.md#keeping-a-connection) behind `whenReady()`. `dispose()` ends it; its `Signal` stops the boot, an attempt, the wait between two attempts and a waiting emit |
 | `Resolving` | `StompConnection` | The promise the last `resolve()` returned; unless the boot failed, a second `resolve()` returns it instead of building a second client |
 | `ConnectWatcher` | `StompConnection` | The unref'd timer that closes a socket whose connect has not finished in `connectionTimeout`; armed before each socket, cleared on connect, when the first connect settles and in `dispose()` |
 | `Disposing` | `QueueClient` | `true` once `dispose()` has started |
@@ -212,7 +208,7 @@ DI.register(MeteredStompClient).as(StompQueueClient);
 - `createClient()` runs in `resolve()` before the handlers are installed; anything you set on the client's `onConnect`, `onStompError`, `onWebSocketError`, `onWebSocketClose`, `onDisconnect`, `onUnhandledMessage` or `debug` there is overwritten. Wrap them after `super.resolve()` instead, keeping the original handler. A `beforeConnect` set there is kept and wrapped like `options.beforeConnect` (a throw before the first connect rejects `resolve()`), unless a `credentialProvider` replaces it. `config.connectionTimeout` holds the configured value; once `createClient()` returns, `resolve()` takes the client's `connectionTimeout` for its own watcher and sets it to `0`, so code that reads `client.connectionTimeout` later sees `0`. Set the timeout through `connectionTimeout` (options) or on the client `createClient()` returns; a value written to `client.connectionTimeout` after `resolve()` is honoured by `stompjs`'s own watcher again, which keeps a process alive for that long after `dispose()`. The client's `reconnectDelay` is taken the same way, as the base of the transport's reconnect backoff, and set to `0`. An `onChangeState` set there is kept and still called.
 - `createWebSocket()` is called inside the `stompjs` connect loop. An exception there before the first connect rejects `resolve()` with `InvalidArgument` naming the connection and the broker, with the exception's name and message as the reason and the broker's userinfo, query and secret path parts masked in it. On a reconnect it is logged at `error`, and the attempt fails and the next one follows the backoff. Your own error class does not reach the caller: check options with `@OptionsSchema`.
 - A `Client.deactivate()` of your own during the boot rejects `resolve()` with `UnexpectedServerError("Queue connection <name> was deactivated before it connected")`; during a reconnect attempt it ends the loop; between two attempts it is not seen. Use `dispose()` to stop a connection.
-- Overriding `subscribe()`, `emit()` or `dispose()` without calling `super` drops reconnect replay, buffering or the rejection of buffered emits. `dispose()` runs twice, for the queue service and for the container: put work that must run once into `onDisposing()`.
+- Overriding `subscribe()`, `emit()` or `dispose()` without calling `super` drops reconnect replay, the wait for the connection or the rejection of waiting emits. `dispose()` runs twice, for the queue service and for the container: put work that must run once into `onDisposing()`.
 
 ## Best practices
 

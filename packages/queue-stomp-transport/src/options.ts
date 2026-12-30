@@ -7,6 +7,7 @@ export interface IStompTransportOptions {
   receiptTimeout: number;
   emitReconnectTimeout: number;
   emitRetries: number;
+  emitRetryDelay: number;
   maxReconnectDelay: number;
   prefetch: number;
   virtualTopics: boolean;
@@ -83,7 +84,7 @@ export const MESSAGING_OPTIONS_SCHEMA = {
     defaultQueueChannel: optionalText,
     defaultTopicChannel: optionalText,
     defaultQueueDeadLetterChannel: optionalText,
-    retryDelay: { type: 'integer', minimum: 0, default: 0, description: 'Base delay of job retries; publish retries use 200 when it is 0' },
+    retryDelay: { type: 'integer', minimum: 0, default: 0, description: 'Base delay of job retries' },
     receiptTimeout: { ...timeout, description: 'Unset: options.receiptTimeout' },
 
     options: {
@@ -93,6 +94,7 @@ export const MESSAGING_OPTIONS_SCHEMA = {
         receiptTimeout: { ...timeout, default: 5000 },
         emitReconnectTimeout: { ...interval, default: 60000, description: '0 waits without a limit' },
         emitRetries: { type: 'integer', minimum: 0, default: 3 },
+        emitRetryDelay: { ...interval, default: 200, description: 'Milliseconds before the first publish retry, doubled for each further one up to 30000' },
         prefetch: { type: 'integer', minimum: 1, default: 1 },
         virtualTopics: { type: 'boolean', default: false },
       },

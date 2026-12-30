@@ -48,7 +48,7 @@ The entry is checked when the connection is built: a missing `host` or a value o
 | `options.virtualTopics` | A named subscription of `/topic/VirtualTopic.<name>` consumes `/queue/Consumer.<subscriptionId>.VirtualTopic.<name>`, so failed events can be retried for that subscriber only. | `false` |
 | `options.clientIdSuffix` | Appended to the STOMP client-id ( `<clientId>-<suffix>` ). ActiveMQ refuses two connections with one client-id, so every replica needs a stable unique suffix. Falls back to env `QUEUE_INSTANCE_ID`. | unset |
 | `clientId` | Base client-id. Unset: `<app.name>-<APP_ENV>-<name>`. Set it to the old id before an upgrade from 3.x when you consume topics durably: [Client id](../../docs/queue-stomp-transport/05-client-id.md#upgrading-from-3x). | derived |
-| `options.emitReconnectTimeout` | How long ( ms ) an emit attempt caught by a dropped connection waits for the reconnect. | `60000` |
+| `options.emitReconnectTimeout` | How long ( ms ) one emit attempt waits for the reconnect while the connection is down. `0`: no limit. | `60000` |
 | `options.receiptTimeout` | How long ( ms ) to wait for the broker RECEIPT of a publish, retry or dead letter. | `5000` |
 | `options.emitRetries` | Publish retries ( exponential backoff ) before an emit rejects. | `3` |
 | `reconnectDelay` | Base delay ( ms ) of the reconnect after a dropped connection: the first attempt starts at once, unless the connection had lived less than `reconnectDelay`: then the loop waits one backoff first. Attempt n+1 waits `reconnectDelay * 2^(n-1)` ±50 % jitter. `0` turns reconnect off. | `5000` |

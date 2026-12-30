@@ -16,7 +16,7 @@ Boot, when `DefaultQueueService` from `@spinajs/queue` resolves:
 4. It sets `client.debug` to log `stompjs` output at `trace`, or at `debug` when `entry.debug` is `true`.
 5. When `entry.credentialProvider` is set, it installs `beforeConnect`, which asks the [credential provider](04-credential-providers.md) for fresh credentials before every connect. A provider that fails before the first connect deactivates the client and rejects `resolve()` with `UnexpectedServerError`; after it, the reconnect goes ahead with the previous credentials.
 6. It installs `onConnect`, `onStompError`, `onWebSocketError`, `onWebSocketClose`, `onChangeState`, `onDisconnect` and `onUnhandledMessage`, then calls `client.activate()`.
-7. `onConnect` replays all tracked subscriptions, flushes emits buffered while disconnected and resolves `whenReady()` callers. The first `onConnect` resolves `resolve()`.
+7. `onConnect` replays all tracked subscriptions and resolves `whenReady()` callers, a waiting `emit()` among them. The first `onConnect` resolves `resolve()`.
 8. A broker `ERROR` frame (`onStompError`, eg. a bad login) or a WebSocket error (`onWebSocketError`) **before** the first connect deactivates the client and rejects `resolve()` with `UnexpectedServerError`, and the boot fails. The one failure that is retried is a first socket that closes with no error before `CONNECTED`: it is dialled again on the reconnect backoff, or, with `reconnectDelay: 0`, rejects `resolve()` too.
 9. `DefaultQueueService` stores the client in its connection map under `entry.name`.
 
@@ -37,7 +37,7 @@ sequenceDiagram
   S->>B: WebSocket via createWebSocket(), CONNECT (login, passcode, client-id)
   alt CONNECTED
     B-->>S: CONNECTED
-    S->>C: onConnect: replay subscriptions, flush emits
+    S->>C: onConnect: replay subscriptions, release waiting emits
     C-->>DI: resolve() fulfilled
     DI-->>QS: Connections.set(entry.name, client)
   else ERROR frame or socket error
@@ -65,13 +65,14 @@ Each entry of `queue.connections` that uses this transport:
 | `queue.connections[].heartbeatOutgoing` | `number` (ms) | `4000` | `>= 0`; `0` turns it off | Heartbeat the client sends. |
 | `queue.connections[].connectionTimeout` | `number` (ms) | `10000` | `>= 0`; `0` turns it off | Close a socket whose STOMP connect has not finished in time. At boot this rejects `resolve()`. |
 | `queue.connections[].receiptTimeout` | `number` (ms) | `options.receiptTimeout`, else `5000` | `> 0` | Wait for a broker receipt per publish; see [Publishing](02-publishing-messages.md). |
-| `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base delay for job retry backoff and for the publish retry pipeline; see [Consuming](03-consuming-retries-and-dead-letters.md). |
+| `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base delay of the job retry backoff; see [Consuming](03-consuming-retries-and-dead-letters.md). |
 | `queue.connections[].debug` | `boolean` | `false` | | Log `stompjs` frames at `debug` instead of `trace`. |
 | `queue.connections[].defaultQueueChannel` | `string` | `undefined` | STOMP destination | Channel for jobs with no `queue.routing` entry. |
 | `queue.connections[].defaultTopicChannel` | `string` | `undefined` | STOMP destination | Channel for events with no `queue.routing` entry. |
 | `queue.connections[].defaultQueueDeadLetterChannel` | `string` | `undefined` | STOMP destination | Dead-letter channel when the route has none. |
 | `queue.connections[].options` | `object` | `{}` | any `stompjs` `StompConfig` key, plus the keys below | Spread into the `stompjs` config, so it overrides every value above. A `webSocketFactory` function is wrapped, not replaced; see step 3. |
 | `queue.connections[].options.emitRetries` | `number` | `3` | integer `>= 0` | Publish retries after the first attempt; see [Publishing](02-publishing-messages.md). |
+| `queue.connections[].options.emitRetryDelay` | `number` (ms) | `200` | integer `0`..`2147483647` | Delay before the first publish retry, doubled for each further one up to `30000`; see [Publishing](02-publishing-messages.md). |
 | `queue.connections[].options.emitReconnectTimeout` | `number` (ms) | `60000` | `>= 0`; `0` waits without a limit | How long a publish attempt that finds the connection down waits for the reconnect; see [Publishing](02-publishing-messages.md). |
 | `queue.connections[].options.maxReconnectDelay` | `number` (ms) | `60000` | `> 0` | Upper bound of the wait between two reconnect attempts. A value below `reconnectDelay` is raised to `reconnectDelay`. |
 | `queue.connections[].options.prefetch` | `number` | `1` | integer `>= 1` | `activemq.prefetchSize` of every subscription on the connection; see [Consuming](03-consuming-retries-and-dead-letters.md). |
@@ -167,10 +168,10 @@ export const config = {
 | Member | Returns | Meaning |
 | --- | --- | --- |
 | `Connected` | `boolean` | `true` while the `stompjs` client is connected. |
-| `whenReady(timeoutMs?)` | `Promise<void>` | Resolves at once when connected, else on the next connect. With `timeoutMs`, rejects with `UnexpectedServerError` after that time. Rejects with `UnexpectedServerError` once `dispose()` has started. |
+| `whenReady(timeoutMs?)` | `Promise<void>` | Resolves at once when connected, else on the next connect. With `timeoutMs`, rejects with `UnexpectedServerError` after that time. Rejects with `UnexpectedServerError` once `dispose()` has started, and at once when the connection is down and nothing reconnects it. |
 | `ClientId` | `string` | The `client-id` sent to the broker: `clientId`, else `<app.name>-<APP_ENV>-<name>`, plus `-<options.clientIdSuffix>` or `-<QUEUE_INSTANCE_ID>` when one is set. |
 | `Name`, `ServiceName` | `string` | The connection `name`. |
-| `dispose()` | `Promise<void>` | Rejects every buffered emit, every pending `whenReady()` and a `resolve()` that has not connected yet with `UnexpectedServerError`, refuses new emits, forgets every tracked subscription, then deactivates the client and waits until its socket has closed. Durable subscriptions stay on the broker. A second call returns the promise of the first. |
+| `dispose()` | `Promise<void>` | Rejects every `emit()` that waits for the connection, every pending `whenReady()` and a `resolve()` that has not connected yet with `UnexpectedServerError`, refuses new emits, forgets every tracked subscription, then deactivates the client and waits until its socket has closed. Durable subscriptions stay on the broker. A second call returns the promise of the first. |
 | `describeWebSocketError(err)` | `string` | Exported helper: a one-line reason for a WebSocket error event, safe on circular socket objects. |
 
 `describeWebSocketError()` prefers the wrapped error's message and code (`connect ECONNREFUSED 127.0.0.1:61614 ( ECONNREFUSED )`), then the event's message, then `event '<type>'`, then `'unknown error'`. For `ws`'s `closed before the connection was established` it adds a hint that the WebSocket handshake never completed, which points at the URL or the network path rather than the broker.
@@ -178,7 +179,7 @@ export const config = {
 ## Important behaviour
 
 - The first connect fails on its first error. A broker that is down at boot fails `QueueService` resolution; the client is deactivated and does not retry. The one exception is a first socket that closes with no error before `CONNECTED`: it is dialled again on the reconnect backoff, or, with `reconnectDelay: 0`, rejects `resolve()` too. Reconnects after a drop happen only after one successful connect.
-- `reconnectDelay: 0` turns auto-reconnect off: after a drop the client stays disconnected, logs `Reconnect is off` at `warn`, and emits buffer forever. At boot, a first socket that closes with no error then rejects `resolve()`.
+- `reconnectDelay: 0` turns auto-reconnect off: after a drop the client stays disconnected, logs `Reconnect is off` at `warn`, and an `emit()` or a `whenReady()` rejects with `Queue connection <name> is down and does not reconnect`. At boot, a first socket that closes with no error then rejects `resolve()`.
 - The transport, not `stompjs`, reconnects: it hands `stompjs` `reconnectDelay: 0` and restarts the client for every attempt. `dispose()` ends the loop at any point. An extender's `Client.deactivate()` ends it while an attempt is running; between two attempts it is not seen, so use `dispose()`.
 - The default heartbeats (4 s both ways) suit ActiveMQ. RabbitMQ Web-STOMP does not support heartbeats over WebSocket; set `heartbeatIncoming` and `heartbeatOutgoing` to `0` there, or the broker drops the connection.
 - `@PerInstanceCheck()` matches instances by `name`: every resolve of an entry with that `name` gives the same client, whatever else the entry says. A child container that does not isolate its singletons gets the client of the root container.
