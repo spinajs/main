@@ -111,7 +111,7 @@ that block there is no band. The page is not in the search index. Its sections k
 Cards come from tables in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns
 `Feature | What it does`, and on any page a table with the columns of an entry in `LAYOUTS`, which says what each column is on the card.
 A table with other columns stays a table. The markup is that of `Card.astro`, except that the title is no heading, so it takes no anchor
-from a real one. Change both together. Cards of another page are a new entry there. A component does not read cards out of HTML.
+from a real one, and has the chip on its right. Change both together. Cards of another page are a new entry there. A component does not read cards out of HTML.
 
 ## Search
 

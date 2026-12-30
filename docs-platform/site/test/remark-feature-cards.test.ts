@@ -54,11 +54,13 @@ describe('remarkFeatureCards', () => {
   it('makes a card with one place to go a link, and lists several places at the bottom', async () => {
     const page = await html('## Data', '', '| Tool | How | What it does | Where |', '| --- | --- | --- | --- |', '| Prisma | Recipe | A client | [Use Prisma](prisma.md) |', '| PGlite | Package | In process | [`orm-pglite`](pglite.md) |', '| Redis | Package | Stores | [`a`](a.md), [`b`](b.md) |');
     const [, prisma, pglite, redis] = page.split('<li class="dp-card">');
-    expect(prisma).toContain('<span class="dp-chip">Recipe</span></div><p class="dp-card__title"><a href="prisma.md">Prisma</a></p>');
+    expect(prisma).toContain('<p class="dp-card__title"><a href="prisma.md">Prisma</a><span class="dp-chip">Recipe</span></p>');
     expect(prisma).not.toContain('Use Prisma');
-    expect(pglite).toContain('<span class="dp-chip dp-chip--accent">Package</span></div><p class="dp-card__title"><a href="pglite.md">PGlite</a></p>');
+    expect(prisma).toContain('<span class="dp-card__action" aria-hidden="true">Read the guide</span>');
+    expect(pglite).toContain('<p class="dp-card__title"><a href="pglite.md">PGlite</a><span class="dp-chip dp-chip--accent">Package</span></p>');
+    for (const card of [pglite, redis]) expect(card).not.toContain('dp-card__action');
     expect(pglite).toContain('<span class="dp-card__note"><code>orm-pglite</code></span>');
-    expect(redis).toContain('<p class="dp-card__title">Redis</p>');
+    expect(redis).toContain('<p class="dp-card__title">Redis<span class="dp-chip dp-chip--accent">Package</span></p>');
     expect(redis).toContain('<span class="dp-card__note"><a href="a.md"><code>a</code></a>, <a href="b.md"><code>b</code></a></span>');
   });
 });
