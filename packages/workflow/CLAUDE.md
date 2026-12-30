@@ -48,7 +48,8 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 - Lines moved in `context.ts` or `engine.ts`: re-cut the ranges in `stryker.*.config.json` and in
   `scripts/mutation/README.md`. Check from the root: `node --test scripts/__tests__/mutation-shards.test.mjs`.
 - A new field of `WorkflowInstanceView` or `WorkflowStepView` is shown to everybody with `workflow:read`, unless
-  `packages/workflow-http/src/views.ts` leaves it out. A new error needs a status in `errors.ts` there.
+  `packages/workflow-http/src/views.ts` leaves it out. An error of `WorkflowService` gets its HTTP status from the class of
+  `@spinajs/exceptions` it extends.
 - A name rule: `dto.ts` of `workflow-http` and `packages/compiler/src/extractors/workflows.ts`. The extractor also
   lists the `ctx` methods with a journaled callback.
 - A lifecycle event or step kind: `packages/audit-workflow/src/schema.ts`. An engine `Reason` that is missing in
