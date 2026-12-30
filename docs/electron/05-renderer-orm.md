@@ -6,12 +6,12 @@ It does **not** run query builders: `RendererOrmDriverBridge.execute(builder)` r
 
 ## How it works
 
-1. `await DI.resolve(Orm)` in the renderer creates `ElectronRendererOrm`, a plain subclass of `Orm` from [`@spinajs/orm`](../orm/README.md), and runs its full `resolve()`.
+1. `await DI.resolve(Orm)` in the renderer creates `ElectronRendererOrm`, a subclass of `Orm` from [`@spinajs/orm`](../orm/README.md) that turns the migration check off, then runs the full `resolve()` of `Orm`.
 2. `Orm` reads `db.Connections` through the renderer `Configuration` proxy, so it sees the main configuration.
 3. For each connection it resolves `connection.Driver` (eg. `orm-driver-sqlite`) and gets a `RendererOrmDriverBridge` built with that connection's options.
 4. `connect()`, `disconnect()` and `ping()` resolve at once without IPC.
 5. `executeOnDb(stmt, params, context)` calls `callOnOrmConnection(Options.Name, 'executeOnDb', stmt, params, context)`.
-6. The bridge registers `RendererSchemaQueryBuilder` in its container, so `driver.schema()` returns it: `schemaExists(name)`, `tablesIn(name?)` and `tableInfo(name, schema?)` call `callOnOrmSchema(Options.Name, 'schemaExists' | 'tablesIn' | 'tableInfo', ...)`, and main answers with `connection.schema()`, see [Main process IPC bridge](01-main-process-bridge.md#schema-builder-call-callonormschema). Every other schema builder call runs nothing in the renderer, as before.
+6. The bridge registers `RendererSchemaQueryBuilder` in its container, so `driver.schema()` returns it: `schemaExists(name)`, `tablesIn(name?)` and `tableInfo(name, schema?)` call `callOnOrmSchema(Options.Name, 'schemaExists' | 'tablesIn' | 'tableInfo', ...)`, and main answers with `connection.schema()`, see [Main process IPC bridge](01-main-process-bridge.md#schema-builder-call-callonormschema). Every other schema builder call runs nothing in the renderer.
 7. In main, `callOnOrmConnection()` runs the method on `Orm.Connections.get(name)` as `SYSTEM`, see [Main process IPC bridge](01-main-process-bridge.md#orm-connection-call-callonormconnection).
 
 ```mermaid
@@ -41,7 +41,7 @@ The bridge uses the main ORM configuration, read over IPC. See [`@spinajs/orm` c
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Renderer ORM | `Orm` and `ElectronRendererOrm`; singleton; `@Injectable(Orm)` | `ElectronRendererOrm` (no members of its own) | | Subclass `ElectronRendererOrm` and `DI.register(MyOrm).as(Orm)` before the first `DI.resolve(Orm)`. |
+| Renderer ORM | `Orm` and `ElectronRendererOrm`; singleton; `@Injectable(Orm)` | `ElectronRendererOrm` (overrides `resolve()` only) | | Subclass `ElectronRendererOrm` and `DI.register(MyOrm).as(Orm)` before the first `DI.resolve(Orm)`. |
 | Driver bridge | `orm-driver-sqlite`, `orm-driver-mysql`, `orm-driver-mssql`, `orm-driver-postgres`, `orm-driver-mysql-ssh`; resolved with the connection options on each connection open | `RendererOrmDriverBridge` | | Register it (or a subclass) under more tokens for a custom driver; or replace a token with your subclass. |
 
 ### `RendererOrmDriverBridge` members
@@ -82,7 +82,7 @@ Register before the first `DI.resolve(Orm)` in the renderer; connections are cre
 
 ### Renderer ORM: custom implementation
 
-`ElectronRendererOrm` runs the same `resolve()` as the main `Orm`, which applies no migrations. Subclass it to add to what the renderer `Orm` does on boot. This one fails the renderer boot when a configured connection has no counterpart in main:
+`ElectronRendererOrm.resolve()` disables the migration check, then runs the `resolve()` of the main `Orm`, which applies no migrations. Subclass it to add to what the renderer `Orm` does on boot. This one fails the renderer boot when a configured connection has no counterpart in main:
 
 ```ts
 import { DI } from '@spinajs/di';
