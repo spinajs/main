@@ -166,7 +166,8 @@ export class FileTarget extends LogTarget<IFileTargetOptions> {
         return target.activePath();
       },
       archiveDir: this.ArchiveDir,
-      options: o,
+      // retention treats a placeholder as any text, so the target name is filled in to tell two targets apart
+      options: { ...o, path: o.path.replaceAll("${logger}", () => this.Options.name) },
       get logger() {
         return target.Log;
       },
