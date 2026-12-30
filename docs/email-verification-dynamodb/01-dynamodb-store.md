@@ -71,7 +71,12 @@ If a chunk is missing while the manifest has not changed, the data is damaged (f
 email domain list S#block#disposable-email-domains is damaged (chunk 2 of generation <id> is missing); delete that item to reset the source
 ```
 
-To recover, run `email-verification:sync` for the source (`replaceSource` writes a fresh generation), or delete the manifest item named in the message. A missing chunk found while the manifest *did* change is a race with another writer, not damage; it is retried silently.
+How to recover depends on where the source comes from:
+
+- **A source of `emailVerification.lists.sources`:** delete the item `M#sync:<source>:origin` and run `email-verification:sync <source>`. The sync downloads the list in full and writes a fresh generation. Leave the manifest in place: deleting it, as the message advises, does not help here, because the sync goes on answering `unchanged` while the URL answers `304`. This one run does not apply `lists.minKeepRatio`.
+- **The `admin` source:** copy the `Domains` of the chunk items `C#<kind>#admin#<gen>#<n>` that are left, delete the manifest item named in the message, then add the entries again with `email-verification:block` or `email-verification:allow`. Deleting the manifest drops every entry of that kind, not only those of the missing chunk.
+
+A missing chunk found while the manifest *did* change is a race with another writer, not damage; it is retried silently.
 
 ## Important behaviour
 

@@ -48,7 +48,7 @@ Keep passwords and API keys in AWS Secrets Manager and shared settings in Parame
    };
    ```
 
-3. Import the package once in your entry file, before the configuration is resolved. The import registers both protocols in DI.
+3. Import the package once in a config file, so that the `spinajs` commands see it too. The import registers both protocols in DI.
 
 4. Read the values. `@Config` properties and `Configuration.get()` return the values fetched from AWS.
 
@@ -117,7 +117,7 @@ The full flow is in [Secrets Manager protocol](../01-secrets-manager-protocol.md
 - **Expecting numbers.** Every value is a string, except a `StringList` read by name. `batchSize` is `'25'` until you convert it or a [schema](../../configuration/06-schema-validation.md) coerces it.
 - **JSON without `#key`.** A secret holding JSON comes back as one string. Add `#key` (`#replica.host` for nesting) to get a single value.
 - **Protocol strings inside `aws.*`.** The client options are read from the tree while other values are still loading, so `region: 'aws-parameters://...'` reaches the SDK unresolved. Keep `aws.secretsManager` and `aws.parameterStore` literal.
-- **A failed fetch is not a startup error.** The error is logged and the `aws-*` string stays in the config. See [Run locally without AWS and fail fast in production](02-fallbacks-and-startup-check.md).
+- **A failed fetch stops the boot.** The load throws `InvalidConfiguration` naming the key, unless the reference has `?optional=true` or `?default=`. See [Run locally without AWS and fail fast in production](02-fallbacks-and-startup-check.md).
 
 ## See also
 

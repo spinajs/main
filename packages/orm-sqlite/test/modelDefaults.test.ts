@@ -1,7 +1,8 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Connection, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
+import { Connection, DateTime as DateTimeColumn, Model, ModelBase, Orm, Primary, QueryContext, UpdatedAt } from '@spinajs/orm';
 import { expect } from 'chai';
+import { DateTime } from 'luxon';
 import 'mocha';
 import '@spinajs/log';
 import { SqliteOrmDriver } from '../src/index.js';
@@ -18,6 +19,27 @@ class DefaultsRow extends ModelBase {
   public Seen: string;
 }
 
+@Connection('sqlite')
+@Model('defaults_page')
+class DefaultsPage extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Slug: string;
+
+  @DateTimeColumn()
+  public PublishedAt: DateTime;
+
+  @UpdatedAt()
+  public ModifiedAt: DateTime;
+}
+
+const errorOf = (run: () => Promise<unknown>): Promise<unknown> =>
+  run().then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+
 describe('sqlite column defaults on a new model', function () {
   this.timeout(10000);
 
@@ -29,6 +51,11 @@ describe('sqlite column defaults on a new model', function () {
   beforeEach(async () => {
     await DI.resolve(Orm);
     await (db().Connections.get('sqlite') as SqliteOrmDriver).executeOnDb("CREATE TABLE defaults_row (Id INTEGER PRIMARY KEY, Code TEXT DEFAULT 'abc', Seen TEXT DEFAULT CURRENT_TIMESTAMP)", [], QueryContext.Schema);
+    await (db().Connections.get('sqlite') as SqliteOrmDriver).executeOnDb(
+      "CREATE TABLE defaults_page (Id INTEGER PRIMARY KEY, Slug TEXT NOT NULL, PublishedAt DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ModifiedAt DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))",
+      [],
+      QueryContext.Schema,
+    );
     await db().reloadTableInfo();
   });
 
@@ -53,5 +80,46 @@ describe('sqlite column defaults on a new model', function () {
       (e: unknown) => e,
     );
     expect((error as Error | undefined)?.message).to.contain('sqlite has no DEFAULT inside VALUES');
+  });
+
+  it('leaves an unset NOT NULL column to its expression default', async () => {
+    const page = await DefaultsPage.create({ Slug: 'home' });
+
+    expect(page.IsDirty).to.equal(false);
+    expect(page.toJSON()).to.include({ Slug: 'home' }).and.not.have.any.keys('PublishedAt', 'ModifiedAt');
+
+    page.Slug = 'start';
+    await page.update();
+    await page.refresh();
+    expect(page.Slug).to.equal('start');
+    expect(page.PublishedAt.isValid).to.equal(true);
+    expect(page.ModifiedAt.isValid).to.equal(true);
+  });
+
+  it('leaves the column to the default for every row of a multi-row insert that sets it in none', async () => {
+    await DefaultsPage.insert([new DefaultsPage({ Slug: 'a' }), new DefaultsPage({ Slug: 'b' })]);
+
+    const pages = await DefaultsPage.query().orderBy('Slug');
+    expect(pages.map((p) => [p.Slug, p.PublishedAt.isValid])).to.deep.equal([
+      ['a', true],
+      ['b', true],
+    ]);
+  });
+
+  it('refuses a multi-row insert that sets a NOT NULL expression-defaulted column in some rows only', async () => {
+    const stored = await DefaultsPage.create({ Slug: 'a' });
+    await stored.refresh();
+
+    const error = await errorOf(() => DefaultsPage.insert([new DefaultsPage({ Slug: 'b', PublishedAt: stored.PublishedAt }), new DefaultsPage({ Slug: 'c' })]));
+
+    expect((error as Error | undefined)?.message).to.contain('sqlite has no DEFAULT inside VALUES');
+  });
+
+  it('still refuses null for that column and no value for one without a default', async () => {
+    const page = new DefaultsPage({ Slug: 'home' });
+    Reflect.set(page, 'PublishedAt', null);
+
+    expect(await errorOf(() => page.insert())).to.have.property('message', 'Field PublishedAt cannot be null');
+    expect(await errorOf(() => new DefaultsPage().insert())).to.have.property('message', 'Field Slug cannot be null');
   });
 });

@@ -445,7 +445,7 @@ export class StompQueueClient extends StompConnection {
    * Publishes a message to all of its routed channels and resolves only once the
    * broker has acknowledged each publish with a RECEIPT frame.
    */
-  protected publishMessage(message: IQueueMessage): Promise<void> {
+  protected async publishMessage(message: IQueueMessage): Promise<void> {
     const channels = this.getChannelForMessage(message);
     // application headers first, so every header set below wins over them
     const headers: Stomp.StompHeaders = { ..._.omitBy(withoutTransportHeaders(message.Headers), (_value, name) => FRAME_HEADERS.has(name.toLowerCase())), 'content-type': 'application/json' };
@@ -485,7 +485,7 @@ export class StompQueueClient extends StompConnection {
 
     const body = JSON.stringify(message);
 
-    return Promise.all(channels.map((c) => this.EmitPipeline.execute(() => this.publishWhenConnected(c, body, headers, message)))).then(() => undefined);
+    await Promise.all(channels.map((c) => this.EmitPipeline.execute(() => this.publishWhenConnected(c, body, headers, message))));
   }
 
   /**
