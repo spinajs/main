@@ -39,6 +39,8 @@ Without `--no-config` the whole suite runs. Nothing needs a live service.
 - **A new endpoint** needs its key in three places of `schema.ts` (`auth.policies`, `auth.permissions`, `endpoints`),
   `@TelemetryAccess('<key>')`, a DTO with `@Schema`, and the tables in `docs/telemetry` 01, 09 and 10. `http-swagger`
   finds the DTO by the class name in the JSDoc `@returns {Name}`; a wrong name gives an untyped answer, not an error.
+  An action whose returns differ in their fields declares its return type; otherwise the manifest publishes only the
+  common fields.
 - **A field of `IRequestStatsSnapshot`** is repeated in `schemas/RequestStatsSnapshot.schema.ts`.
 - **`Metrics` belongs to `telemetry-common`**, and the major version of `prom-client` must match its `package.json`.
 - **The slot rules live in `authz-http`** (`SlotAccessPolicy`, `SlotAccessContributor`). A rule for every slot goes

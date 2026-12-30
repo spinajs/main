@@ -60,6 +60,7 @@ sequenceDiagram
 | `IHealthResult` | `{ status, message?, data? }`, what `check()` returns |
 | `IHealthCheckReport` | `IHealthResult` plus `name` and `durationMs` |
 | `IReadyReport` | `{ status, checks: IHealthCheckReport[] }`, the `/ready` body |
+| `IHealthReport` | `{ status: 'up', manifest, startedAt?, uptimeMs?, pid?, node?, version? }`, the `/health` body |
 
 ## Configuration
 
