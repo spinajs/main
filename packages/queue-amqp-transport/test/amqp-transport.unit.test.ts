@@ -296,6 +296,118 @@ describe('amqp queue transport - unit', function () {
     });
   });
 
+  describe('dispose with a running handler', () => {
+    /** A handler that ends when the test says so. */
+    const heldHandler = () => {
+      let finish!: () => void;
+      let fail!: (err: Error) => void;
+      const ended = new Promise<void>((resolve, reject) => {
+        finish = resolve;
+        fail = reject;
+      });
+      return { handler: sinon.stub().returns(ended), finish, fail };
+    };
+    /** What the consume channel had settled when it was closed. */
+    const settledAtClose = (ch: FakeChannel) => {
+      const seen: { acked?: number; nacked?: number } = {};
+      ch.close = () => {
+        Object.assign(seen, { acked: ch.acked.length, nacked: ch.nacked.length });
+        return Promise.resolve();
+      };
+      return seen;
+    };
+    const isPending = (p: Promise<unknown>) => Promise.race([p.then(() => false), tick().then(() => true)]);
+
+    it('cancels the consumer, waits for the handler and acks before the channel closes', async () => {
+      const c = await connected();
+      const { handler, finish } = heldHandler();
+      await c.subscribe('/queue/work', handler);
+      const atClose = settledAtClose(c.con);
+      deliver(c.con, '/queue/work', jobMessage());
+
+      const disposed = c.dispose();
+      expect(await isPending(disposed)).to.equal(true);
+      expect(c.con.consumers.has('/queue/work')).to.equal(false);
+      expect(atClose).to.deep.equal({});
+
+      finish();
+      await disposed;
+      expect(atClose).to.deep.equal({ acked: 1, nacked: 0 });
+    });
+
+    it('publishes the retry copy of a handler that fails meanwhile', async () => {
+      const c = await connected({ retryDelay: 100 });
+      const { handler, fail } = heldHandler();
+      await c.subscribe('/queue/work', handler);
+      const atClose = settledAtClose(c.con);
+      deliver(c.con, '/queue/work', failingJob({ RetryCount: 1 }));
+
+      const disposed = c.dispose();
+      fail(new Error('boom'));
+      await disposed;
+      expect(c.pub.published.map((p) => p.routingKey)).to.deep.equal(['/queue/work.retry.100']);
+      expect(atClose).to.deep.equal({ acked: 1, nacked: 0 });
+    });
+
+    it('lets the handler emit until it ends, and refuses emits after that', async () => {
+      const c = await connected();
+      await c.subscribe('/queue/work', async () => {
+        await tick();
+        await c.emit(jobMessage());
+      });
+      const atClose = settledAtClose(c.con);
+      deliver(c.con, '/queue/work', jobMessage());
+
+      await c.dispose();
+      expect(c.pub.published).to.have.length(1);
+      expect(atClose).to.deep.equal({ acked: 1, nacked: 0 });
+      await expect(c.emit(jobMessage())).to.be.rejectedWith(/disposed/);
+    });
+
+    it('requeues a delivery that arrives while it waits', async () => {
+      const c = await connected();
+      const { handler, finish } = heldHandler();
+      await c.subscribe('/queue/work', handler);
+      deliver(c.con, '/queue/work', jobMessage());
+
+      const disposed = c.dispose();
+      deliver(c.con, '/queue/work', jobMessage());
+      expect(handler.callCount).to.equal(1);
+      expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal([true]);
+      finish();
+      await disposed;
+      expect(c.con.acked).to.have.length(1);
+    });
+
+    it('closes after shutdownTimeout and leaves the delivery to the broker', async () => {
+      const c = await connected({ shutdownTimeout: 30 });
+      await c.subscribe('/queue/work', heldHandler().handler);
+      const atClose = settledAtClose(c.con);
+      deliver(c.con, '/queue/work', jobMessage());
+
+      const disposed = c.dispose();
+      expect(await isPending(disposed)).to.equal(true);
+      await disposed;
+      expect(atClose).to.deep.equal({ acked: 0, nacked: 0 });
+    });
+
+    it('does not wait a second time when it is called again', async () => {
+      const c = await connected({ shutdownTimeout: 30 });
+      await c.subscribe('/queue/work', heldHandler().handler);
+      deliver(c.con, '/queue/work', jobMessage());
+
+      await c.dispose();
+      expect(await isPending(c.dispose())).to.equal(false);
+    });
+
+    it('does not wait with a shutdownTimeout of 0', async () => {
+      const c = await connected({ shutdownTimeout: 0 });
+      await c.subscribe('/queue/work', heldHandler().handler);
+      deliver(c.con, '/queue/work', jobMessage());
+      expect(await isPending(c.dispose())).to.equal(false);
+    });
+  });
+
   describe('subscriptions', () => {
     it('runs the handler of every message class consuming the same channel', async () => {
       class EventA {}
@@ -1409,7 +1521,7 @@ describe('amqp queue transport - unit', function () {
         expect(consume.acked).to.have.length(0);
       });
 
-      it('leaves no timer behind when dispose() closes the channel of a copy that waits for its confirm', async () => {
+      it('leaves no timer behind when the limit of dispose() ends while a copy waits for its confirm', async () => {
         const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
         await c.subscribe('/queue/work', sinon.stub().rejects(NON_RETRYABLE()));
         clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -1419,7 +1531,9 @@ describe('amqp queue transport - unit', function () {
         deliver(consume, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
         await settle();
         expect(c.pub.unconfirmed).to.have.length(1);
-        await c.dispose();
+        const disposed = c.dispose();
+        await clock.tickAsync(10_000);
+        await disposed;
         expect(clock.countTimers()).to.equal(0);
         expect(consume.nacked).to.have.length(0);
         expect(consume.acked).to.have.length(0);

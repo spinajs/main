@@ -44,7 +44,13 @@ sequenceDiagram
 
 ### Dispose
 
-`dispose()` sets the disposing flag, clears the reconnect timer, rejects emits still buffered in `PendingEmits` with `UnexpectedServerError`, closes both channels and the connection (errors are logged as warnings), sets `IsConnected` to `false` and forgets all subscriptions. `DefaultQueueService.dispose()` calls it for every connection.
+1. It clears the reconnect timer, rejects emits still buffered in `PendingEmits` with `UnexpectedServerError`, and forgets all subscriptions. A delivery that still arrives is requeued.
+2. When handlers are running it cancels the consumers and waits, at most `shutdownTimeout` ms, until each handler has ended and its message is acked, or its retry copy or dead letter is published. A running handler can still emit on the same connection; another connection that has no running handler is closed by then, and an emit to it fails. With `shutdownTimeout: 0` it does not wait.
+3. It closes both channels and the connection (errors are logged as warnings) and sets `IsConnected` to `false`. The broker delivers the messages of handlers that did not end in time again; a warning says how many there are. Such a handler keeps running, and its ack is lost.
+
+`DefaultQueueService.dispose()` calls it for every connection, all at the same time; a second call returns the promise of the first. The time adds to `http.shutdownTimeout`. Keep the sum below the time after which your platform kills the process (by default 10 s for `docker stop`, 30 s for Kubernetes), or lower `shutdownTimeout`. A handler that awaits `dispose()` of its own connection, eg. through `DI.dispose()`, waits for itself until the limit.
+
+The container disposes in reverse order of resolution, and `consume()` of a job resolves the `Orm`. A worker that runs jobs resolves the `Orm` before the `QueueService`, so that the database is still there while the last jobs end.
 
 A connection that is still opening when `dispose()` runs, on the first connect or on a reconnect, is closed as soon as it opens (a close error is logged as a warning), and a pending `resolve()` rejects with `UnexpectedServerError('Queue connection <name> was disposed before it connected')`. A `resolve()` called after `dispose()` rejects at once with `UnexpectedServerError('Queue connection <name> is disposed')` and opens no connection. The DI container never resolves a disposed instance again (the factory builds a new one), so this concerns code that calls `resolve()` itself.
 
@@ -86,6 +92,7 @@ An entry with a missing `name`, or a value of the wrong type or out of range, is
 | `queue.connections[].password` | `string` | none (amqplib uses `guest`) | | Password, unless the `host` URL carries credentials. |
 | `queue.connections[].clientId` | `string` | `<app.name>-<APP_ENV>-<name>` | | Broker connection name. When unset, the [client factory](06-client-factory.md) builds the default; a subclass resolved without the factory falls back to `name`. |
 | `queue.connections[].reconnectDelay` | `number` (ms) | `5000` | integer `0`..`2147483647` | Fixed delay before each reconnect attempt. |
+| `queue.connections[].shutdownTimeout` | `number` (ms) | `10000` | integer `0`..`2147483647` | How long `dispose()` waits for running handlers; `0` does not wait. See [Dispose](#dispose). |
 | `queue.connections[].options` | `object` | `{}` | | Spread into the amqplib socket options; also holds the transport keys below. |
 | `queue.connections[].options.vhost` | `string` | `/` | vhost name | Virtual host when `host` is not a URL. Ignored for a URL host. |
 | `queue.connections[].options.heartbeat` | `number` (s) | none (heartbeats off) | integer `0`..`65535` | Heartbeat interval negotiated with the broker. A `?heartbeat=` in a URL `host` wins. `options.frameMax` and `options.locale` work the same way. |

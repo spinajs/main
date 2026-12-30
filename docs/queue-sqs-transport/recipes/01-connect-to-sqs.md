@@ -26,6 +26,7 @@ Send jobs and events of `@spinajs/queue` to Amazon SQS queues and consume them i
 ```ts sample
 import '@spinajs/queue-sqs-transport';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, QueueJob, QueueService } from '@spinajs/queue';
 
 // unset in AWS; http://localhost:4566 with LocalStack
@@ -70,6 +71,8 @@ export async function requestResize(imageId: string) {
 }
 
 export async function startWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(ResizeImageJob);
 
