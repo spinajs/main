@@ -43,6 +43,36 @@ describe('idempotency principal scope', () => {
   });
 });
 
+describe('idempotency principal vectors', () => {
+  it('keeps the stored text of every restriction, alone and together', () => {
+    const everything = user({
+      ceiling: { roles: ['b', 'a', 'a'], permissions: [], resources: [{ type: 'file', id: '1' }, { type: 'file' }], expiresAt: new Date(5), reason: 'scope' },
+      onBehalfOf: user({ id: 'u2', ceiling: { permissions: ['file:read'] } }),
+      delegation: 'inherit',
+      authn: authn({ type: 'user', id: 'admin' }),
+      companions: [{ type: 'user', id: 'y' }, { type: 'a:b', id: 'x' }],
+    });
+    const vectors: [Principal, string][] = [
+      [user(), 'user:u1'],
+      [user({ type: 'a:b%' }), 'a%3Ab%25:u1'],
+      [user({ authn: authn(), companions: [], delegation: 'inherit' }), 'user:u1'],
+      [user({ authn: { ...authn(), tenant: 'acme', assurance: 'aal2', mfa: ['totp'] } }), 'user:u1'],
+      [user({ ceiling: {} }), '["user:u1","[null,null,null,null,null]",null,null,null,null]'],
+      [user({ ceiling: { permissions: ['file:read'] } }), '["user:u1","[null,[\\"file:read\\"],null,null,null]",null,null,null,null]'],
+      [user({ onBehalfOf: user({ id: 'u2' }) }), '["user:u1","","user:u2","intersect",null,null]'],
+      [user({ onBehalfOf: user({ id: 'u2' }), delegation: 'inherit' }), '["user:u1","","user:u2","inherit",null,null]'],
+      [user({ authn: authn({ type: 'user', id: 'admin' }) }), '["user:u1","",null,null,"user:admin",null]'],
+      [user({ companions: [{ type: 'user', id: 'y' }, { type: 'user', id: 'x' }] }), '["user:u1","",null,null,null,["user:x","user:y"]]'],
+      [user({ type: 'link', id: 'L1' }), '["link:L1","",null,null,null,null]'],
+      [
+        everything,
+        '["user:u1","[[\\"a\\",\\"b\\"],[],[\\"[\\\\\\"file\\\\\\",\\\\\\"1\\\\\\"]\\",\\"[\\\\\\"file\\\\\\",null]\\"],5,\\"scope\\"]","[\\"user:u2\\",\\"[null,[\\\\\\"file:read\\\\\\"],null,null,null]\\",null,null,null,null]","inherit","user:admin",["a%3Ab:x","user:y"]]',
+      ],
+    ];
+    for (const [principal, text] of vectors) expect(idempotencyPrincipal(principal)).to.eq(text);
+  });
+});
+
 describe('isSharedScope', () => {
   const link = (extra: Partial<Principal> = {}): Principal => ({ type: 'link', id: 'L1', authenticated: true, source: 'link', attributes: {}, ceiling: { resources: [{ type: 'item' }] }, ...extra });
 

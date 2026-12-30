@@ -2,8 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import { BaseController, BasePath, Body, Get, Ok, Req } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
+import { sleep } from '@spinajs/util';
 import { ResponseCache } from '../src/index.js';
-import { eventually, settle } from './support/reads.js';
+import { until } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 import type { Answer } from './support/server.js';
 
@@ -78,7 +79,7 @@ describe('@ResponseCache and a request with a body', function () {
   it('answers no 304 before the action to a request with a body, and keeps no ETag of its reply', async () => {
     const path = '/bodies/validated';
     const etag = String((await get(path, { 'x-user': 'dee' })).headers.etag);
-    await eventually(async () => {
+    await until(async () => {
       const before = runs.get('validated');
       return (await get(path, { 'x-user': 'dee', 'if-none-match': etag })).status === 304 && runs.get('validated') === before;
     });
@@ -87,7 +88,7 @@ describe('@ResponseCache and a request with a body', function () {
     expect([paid.status, paid.body]).to.deep.eq([200, { status: 'paid' }]);
 
     const open = await ask(send, path, 'eli', 'open');
-    await settle(200);
+    await sleep(200);
     const plain = await get(path, { 'x-user': 'eli', 'if-none-match': String(open.headers.etag) });
     expect([plain.status, plain.body]).to.deep.eq([200, { status: 'all' }]);
   });

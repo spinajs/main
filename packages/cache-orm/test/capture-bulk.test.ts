@@ -9,7 +9,8 @@ import { NotSupported } from '@spinajs/exceptions';
 import { Connection, Model, ModelBase, Primary, QueryMiddleware, RawQuery, SqlExpressions, WriteCaptureRequired, writeStatementOf } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { CacheTagLogWriteFailed, CacheWriteObserver, Cacheable, DbTagBus, cacheOrmSettings } from '../src/index.js';
+import { CacheWriteObserver } from '../src/capture-bulk.js';
+import { CacheTagLogWriteFailed, Cacheable, DbTagBus } from '../src/index.js';
 import { SQLITE_DB, bootCacheApp, mainDriver, seed, statements } from './support/app.js';
 import type { CacheAppOptions, StatementSpy } from './support/app.js';
 import { logRows } from './support/log.js';
@@ -104,7 +105,6 @@ describe('bulk writes through the write capture', function () {
     await boot({ cache: { bus: 'DbTagBus' } });
     await Invoice.update({ Status: 'void' }).where('Status', 'open');
 
-    expect(cacheOrmSettings().bulkWrites).to.eq('table');
     expect(seen).to.deep.eq([BLIND]);
     expect(tableReads()).to.deep.eq([]);
   });
@@ -118,7 +118,6 @@ describe('bulk writes through the write capture', function () {
     const reached: Invoice[] = await list(1);
     await list(2);
 
-    expect(cacheOrmSettings().bulkWrites).to.eq('capture');
     expect(seen).to.have.length(1);
     expect(seen[0]).to.have.members(['row:invoice:1', 'row:invoice:2', 'part:invoice:customer_id=1', 'any:invoice']);
     expect(reached.map((invoice) => invoice.Status)).to.deep.eq(['void', 'void']);

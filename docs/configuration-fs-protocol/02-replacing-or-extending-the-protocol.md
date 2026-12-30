@@ -10,7 +10,7 @@
 4. For each matching value it awaits `protocol.getVar(rest, rawConfig)`:
    - a plain value (string, number, object) replaces the config string at once;
    - a `ConfigVar` replaces it and is dereferenced on each read until it returns a truthy value;
-   - a thrown error or rejected promise is logged as `Error loading configuration var for key ...` and the key keeps the raw `fs-path://...` string.
+   - a thrown error or rejected promise is logged as `Error loading configuration var for key ...`, and the load fails with `InvalidConfiguration`.
 
 ## Services and extension points
 
@@ -74,7 +74,7 @@ export class FsDirProtocol extends ConfigurationFsPathProtocol {
 
 - **Last registration wins.** A subclass that keeps `'fs-path://'` without `DI.unregister(ConfigurationFsPathProtocol)` still works, because a subclass module registers after the base it imports. The default instance is created anyway, and the outcome depends on import order. Unregister the default.
 - **`getVar()` runs once per value per `load()`.** The second argument is the raw config. Values of other protocols are not resolved yet, and there is no proxy.
-- **Throwing keeps the raw string.** A rejection from `getVar()` is logged at error level and does not fail the boot. Readers then get `'fs-path://...'`, not `null`.
+- **Throwing refuses the load.** A rejection from `getVar()` is logged at error level, and `load()` throws `InvalidConfiguration` naming the key. The boot stops; a reload keeps the values it had.
 - **`ConfigVar` caches truthy values only.** Return `null` (or `''`) for "not ready yet"; return a string only when it is final.
 - **The resolver runs on the reading code path.** Keep it synchronous and cheap: `ConfigVar.get()` cannot await, and it runs on every read until it succeeds.
 
@@ -88,7 +88,7 @@ export class FsDirProtocol extends ConfigurationFsPathProtocol {
 
 ```ts
 // Don't: getVar() runs during Configuration.load(), before fsService registered providers;
-// getFs() throws and the key keeps the raw 'fs-path://...' string
+// getFs() throws and the load is refused
 public async getVar(path: string) {
   return getFs(path.split('/')[0]).resolvePath(path.split('/')[1]);
 }
@@ -109,7 +109,7 @@ public async getVar(path: string) {
 
 ### Report a misspelled provider name at boot
 
-The second `getVar()` argument is the merged config, so the provider list is already there. A rejected `getVar()` logs an error naming the key, and the key keeps the raw string.
+The second `getVar()` argument is the merged config, so the provider list is already there. A rejected `getVar()` stops the boot with an `InvalidConfiguration` that names the key.
 
 ```ts sample
 import { ConfigVar, ConfigVarProtocol } from '@spinajs/configuration';

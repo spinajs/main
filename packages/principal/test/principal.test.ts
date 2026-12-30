@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 import * as authnContracts from '@spinajs/authn/contracts';
 import * as principal from '@spinajs/principal';
-import { SYSTEM, UNATTENDED, ceilingHash, parsePrincipalKey, principalKey, sameRef } from '../src/index.js';
-import type { Ceiling, IAuthnPrincipalStorage, PrincipalRef } from '../src/index.js';
+import { SYSTEM, UNATTENDED, ceilingHash, parsePrincipalKey, principalAuthority, principalKey, principalRestrictions, sameRef } from '../src/index.js';
+import type { AuthnFacts, Ceiling, IAuthnPrincipalStorage, Principal, PrincipalRef } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -146,5 +146,37 @@ describe('parsePrincipalKey', () => {
 
   it('refuses an empty type or id and strings principalKey cannot have produced', () => {
     for (const key of ['', 'user', ':u1', 'user:', 'us%2er:u1']) expect(parsePrincipalKey(key)).to.equal(undefined);
+  });
+});
+
+describe('the restrictions of a principal', () => {
+  const user = (more: Partial<Principal> = {}): Principal => ({ type: 'user', id: 'u1', authenticated: true, source: 'test', attributes: {}, ...more });
+  const authn: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date(0) };
+  const RESTRICTED = {
+    ceiling: { ceiling: {} },
+    delegation: { onBehalfOf: user({ id: 'u2' }) },
+    impersonation: { authn: { ...authn, impersonator: { type: 'user', id: 'admin' } } },
+    companions: { companions: [{ type: 'user', id: 'x' }] },
+  };
+  const partsOf = (principal: Principal): unknown[] => principalAuthority(principal, principalKey);
+
+  it('names each one that is present, and all of them together', () => {
+    for (const [name, fields] of Object.entries(RESTRICTED)) expect(principalRestrictions(user(fields))).to.deep.eq([name]);
+    const all = user({ ...RESTRICTED.ceiling, ...RESTRICTED.delegation, ...RESTRICTED.impersonation, ...RESTRICTED.companions });
+    expect(principalRestrictions(all)).to.deep.eq(Object.keys(RESTRICTED));
+  });
+
+  it('names none for a plain sign-in, an empty companion list, a field that is null, or delegation without a delegate', () => {
+    const read = JSON.parse('{"ceiling":null,"onBehalfOf":null,"companions":null}') as Partial<Principal>;
+    for (const plain of [user(), user({ authn }), user({ companions: [] }), user(read), user({ delegation: 'inherit' })]) {
+      expect(principalRestrictions(plain)).to.deep.eq([]);
+      expect(partsOf(plain)).to.deep.eq(['user:u1', '', null, null, null, null]);
+    }
+  });
+
+  it('puts every one it names into the parts of a key', () => {
+    const texts = [{}, ...Object.values(RESTRICTED)].map((fields) => JSON.stringify(partsOf(user(fields))));
+    expect(new Set(texts).size).to.eq(texts.length);
+    expect(partsOf(user({ ...RESTRICTED.delegation, companions: [{ type: 'user', id: 'y' }, { type: 'user', id: 'x' }] }))).to.deep.eq(['user:u1', '', 'user:u2', 'intersect', null, ['user:x', 'user:y']]);
   });
 });

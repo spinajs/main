@@ -15,7 +15,7 @@ export declare function isPrincipalRef(v: unknown): v is PrincipalRef;
 export declare function isCeiling(v: unknown): v is Ceiling;
 /**
  * Checks the method, the strategy, the assurance, the MFA steps and the impersonator. Not checked: the sign-in time,
- * the session handle and the external login.
+ * the session handle, the external login and the tenant.
  */
 export declare function isAuthnFacts(v: unknown): v is AuthnFacts;
 /**
@@ -108,6 +108,20 @@ export declare const principalKey: (p: PrincipalRef) => string;
 export declare function parsePrincipalKey(key: string): PrincipalRef | undefined;
 export declare const sameRef: (a: PrincipalRef, b: PrincipalRef) => boolean;
 export declare const ceilingHash: (c: Ceiling | undefined) => string;
+/** `delegation`: it acts on behalf of another principal. `companions`: other identities speak in the same request. */
+export type PrincipalRestriction = "ceiling" | "delegation" | "impersonation" | "companions";
+/**
+ * What makes a principal speak with other authority than its type and id alone; empty for a plain one. A caller that
+ * cannot carry one of them must refuse the principal, not drop the field. A restriction added here goes into
+ * `principalAuthority` too.
+ */
+export declare function principalRestrictions(p: Principal): PrincipalRestriction[];
+/**
+ * The parts of a key that must not be shared between two authorities of one identity: the principal's key, then every
+ * restriction, null or '' where it has none. `delegateKey` writes the principal it acts for. Stored keys are made of
+ * these parts, so their order and text must not change.
+ */
+export declare function principalAuthority(p: Principal, delegateKey: (delegate: Principal) => string): unknown[];
 
 // values
 const SYSTEM = Object.freeze({

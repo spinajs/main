@@ -142,8 +142,8 @@ writes a `PrincipalRead` under its own name into `query.Context.principalReads`:
 | `'uncached'` | `UndescribedRead` | `reason` | This run cannot be described; run it without the cache. |
 
 A name in `principalScopes` without an entry in `principalReads` did not describe its filter. The ORM does not copy
-`principalReads` to a statement that embeds the builder: the cache combines the reads of a statement and its
-sub-queries itself.
+`principalReads` to a statement that embeds the builder: a cache that keeps such rows per principal must combine the
+reads of a statement and its sub-queries itself. `@spinajs/cache-orm` does not, it refuses the statement.
 
 A query merged into another (`mergeBuilder()`, a to-one populate, a join callback) passes no marks: a package marks the
 query that runs (authz-orm refuses its marks on a merged query). A filter that reaches the database through session

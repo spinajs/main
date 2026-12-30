@@ -10,7 +10,8 @@ From `packages/cache-orm`, one file or one test: `npx mocha --no-config --extens
 --node-option experimental-specifier-resolution=node --node-option loader=ts-node/esm test/<file>.test.ts
 --grep "<name>" --bail`.
 Boot with `bootCacheApp()` and `seed()` from `test/support/app.ts`; `test/fixture.ts` serves the read-set tests.
-`otherProcess()` gives the `DbTagBus` of a second process: never `new DbTagBus()`, its fields are injected.
+`otherProcess()` gives the `DbTagBus` of a second process, `otherTransport()` its `DbMessageTransport`: never `new`, their
+fields are injected.
 `bootCacheApp()` makes the tag log poll once an hour: call `DbTagBus.poll()` to read what another process wrote.
 `test/servers` needs live MySQL and Postgres. `test/transparency/*.prop.ts` and `test/faults` run many seeds: run one
 test of them by name.
@@ -40,7 +41,6 @@ test of them by name.
   the one of its base connection.
 - **`RecentBumps` starts with `CacheService`** (the `di.resolved` listener in `recent.ts`). Started at its first use, it
   misses the bumps before it, and a miss right after them may store the rows of a lagging replica.
-- **`src/config/cache-orm.ts` repeats the schema defaults.** Change both.
 
 ## Where a change reaches further
 
@@ -50,8 +50,3 @@ test of them by name.
   `cache-queries.ts` of the compiler read them.
 - **`DbTagBus` or the tag log**: `authz-cache` sends its own changes over the same bus (`TagBusChangeBus`).
 - **`CacheTagLog`** is used by a test of `authz-cache`; **`OrmQueryResultCache`** has a subclass in `cache-http`.
-
-## Old patterns
-
-They break the rules of `using-configuration` and `using-di`. Do not copy or extend them: `cacheOrmSettings()`, and the
-functions of `invalidate.ts`, which look services up.

@@ -5,8 +5,9 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { anyTag, bulkTag, partTag, rowTag } from '@spinajs/cache';
 import { ConnectionSessionSettings, RawQuery, SelectQueryBuilder, SelectQueryExtension, UpdateQueryBuilder } from '@spinajs/orm';
 import type { SessionSettings } from '@spinajs/orm';
-import { CacheSelectExtension } from '../src/index.js';
-import { bootFixture, CoClient, CoOrder, sqlite } from './fixture.js';
+import { CacheSelectExtension } from '../src/extension.js';
+import type { TestApp } from '@spinajs/testing';
+import { bootFixture, CoClient, CoOrder, fixtureDriver } from './fixture.js';
 
 let tenantSettings: SessionSettings | undefined;
 
@@ -19,11 +20,13 @@ class TenantSettings extends ConnectionSessionSettings {
 describe('cache-orm select builder methods', function () {
   this.timeout(10000);
 
+  let app: TestApp;
+
   beforeEach(async () => {
-    await bootFixture();
+    app = await bootFixture();
   });
 
-  afterEach(() => DI.clearCache());
+  afterEach(() => app.dispose());
 
   it('are installed on the select builder only, by the extension the package registers', async () => {
     const extensions = await DI.resolve(Array.ofType(SelectQueryExtension));
@@ -57,7 +60,7 @@ describe('cache-orm select builder methods', function () {
     });
 
     it('spells the table in lower case, as the tags a write bumps', () => {
-      expect(sqlite().select().from('CO_ORDER').where('Total', '>', 1).cacheTags()).to.deep.equal([anyTag('co_order')]);
+      expect(fixtureDriver().select().from('CO_ORDER').where('Total', '>', 1).cacheTags()).to.deep.equal([anyTag('co_order')]);
     });
   });
 
@@ -84,7 +87,7 @@ describe('cache-orm select builder methods', function () {
     });
 
     it('describes a select only', () => {
-      const update = sqlite().update().in('co_order').update({ Total: 1 });
+      const update = fixtureDriver().update().in('co_order').update({ Total: 1 });
 
       expect(() => SelectQueryBuilder.prototype.readSet.call(update)).to.throw(InvalidOperation, /describes a select/);
     });
