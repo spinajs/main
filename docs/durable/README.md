@@ -102,7 +102,7 @@ import { inRootContext, type Clock, type TimerHandle } from '@spinajs/durable';
 export const startLoop = (clock: Clock, pass: () => void): TimerHandle => clock.setInterval(() => inRootContext(pass), 60_000);
 ```
 
-Wrap the callback, not the call that sets the timer: a `FakeClock` runs the callback in the context of the code that advances it. The outbox and the job retention of `@spinajs/queue` and the `WorkflowWorker` of `@spinajs/workflow` do the same.
+Wrap the callback, not the call that sets the timer: a `FakeClock` runs the callback in the context of the code that advances it. The outbox and the job retention of `@spinajs/queue`, the `WorkflowWorker` of `@spinajs/workflow` and the loop of `@spinajs/scheduler` run outside the caller's context in the same way.
 
 ## Retry
 
