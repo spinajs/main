@@ -1,9 +1,7 @@
-import { randomBytes } from 'node:crypto';
-import { hostname } from 'node:os';
 import { SpanStatusCode } from '@opentelemetry/api';
 import { Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, DI, Injectable, PerInstanceCheck, type IInstanceCheck } from '@spinajs/di';
-import { Clock, DbClock, FaultInjector, Heartbeat, RowLease } from '@spinajs/durable';
+import { Clock, DbClock, FaultInjector, Heartbeat, PROCESS_REPLICA_ID, RowLease } from '@spinajs/durable';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { concat, Orm, outer, type ISelectQueryBuilder, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
@@ -55,14 +53,6 @@ const STOPS_COMPENSATION = new Set<AbortReason>(['lease-lost', 'crashed', 'journ
 const UNCOMPENSATED = new Set<string>([INTERRUPTION_REASON.nondeterminism, 'compensation-failed']);
 /** Every instance `Reason` the engine writes itself; any other is the text a caller gave `WorkflowService.cancel()`. */
 export const WORKFLOW_ENGINE_REASONS: ReadonlySet<string> = new Set([...Object.values(INTERRUPTION_REASON), 'error', 'compensation-failed', 'cancelled']);
-
-let processReplicaId: string | undefined;
-
-/** Fits `ClaimedBy` (64 characters): the host name is cut to 40. */
-export function defaultReplicaId(): string {
-  processReplicaId ??= `${hostname().trim().slice(0, 40)}:${process.pid}:${randomBytes(3).toString('hex')}`;
-  return processReplicaId;
-}
 
 function registeredVersions(defs: RegisteredWorkflow[]) {
   return function (this: IWhereBuilder<unknown>) {
@@ -129,14 +119,14 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   constructor(public readonly Options: WorkflowEngineOptions = {}) {
     super();
-    this.replicaId = Options.replicaId ?? defaultReplicaId();
+    this.replicaId = Options.replicaId ?? PROCESS_REPLICA_ID;
     const problem = identifierProblem(this.replicaId, MAX_REPLICA_ID);
     if (problem) throw new InvalidArgument(`workflow replicaId ${problem}`);
   }
 
   public __checkInstance__(creationOptions: unknown[]): boolean {
     const other = (creationOptions?.[0] ?? {}) as WorkflowEngineOptions;
-    return (other.replicaId ?? defaultReplicaId()) === this.replicaId;
+    return (other.replicaId ?? PROCESS_REPLICA_ID) === this.replicaId;
   }
 
   public async resolve(): Promise<void> {

@@ -1,9 +1,7 @@
-import { randomBytes } from 'node:crypto';
-import { hostname } from 'node:os';
 import { Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import type { IInstanceCheck } from '@spinajs/di';
-import { Clock, computeBackoff, DbClock, FaultInjector, inRootContext, type NormalizedRetry, type TimerHandle } from '@spinajs/durable';
+import { Clock, computeBackoff, DbClock, FaultInjector, inRootContext, PROCESS_REPLICA_ID, type NormalizedRetry, type TimerHandle } from '@spinajs/durable';
 import { parseDuration } from '@spinajs/util';
 import { Log, Logger } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
@@ -23,9 +21,6 @@ export interface OutboxRelayOptions {
   /** Backoff jitter; the simulation passes its seeded stream. */
   random?: () => number;
 }
-
-let processRelayId: string | undefined;
-const defaultRelayId = (): string => (processRelayId ??= `${hostname().slice(0, 40)}:${process.pid}:${randomBytes(3).toString('hex')}`);
 
 /** DI hands `__checkInstance__` the creation options as `unknown[]`. */
 function replicaIdOf(options: unknown): string | undefined {
@@ -71,11 +66,11 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
 
   constructor(public readonly Options: OutboxRelayOptions = {}) {
     super();
-    this.replicaId = Options.replicaId ?? defaultRelayId();
+    this.replicaId = Options.replicaId ?? PROCESS_REPLICA_ID;
   }
 
   public __checkInstance__(creationOptions: unknown[] | undefined): boolean {
-    return (replicaIdOf(creationOptions?.[0]) ?? defaultRelayId()) === this.replicaId;
+    return (replicaIdOf(creationOptions?.[0]) ?? PROCESS_REPLICA_ID) === this.replicaId;
   }
 
   public async resolve(): Promise<void> {

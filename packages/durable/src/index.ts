@@ -7,3 +7,4 @@ export * from './faults.js';
 export * from './replay.js';
 export * from './row-lease.js';
 export * from './root-context.js';
+export * from './replica.js';

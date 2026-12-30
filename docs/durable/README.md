@@ -30,9 +30,9 @@ Claim a row, write the result only while you still hold it, and release it. The 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
-import { DbClock, RowLease } from '@spinajs/durable';
+import { DbClock, PROCESS_REPLICA_ID, RowLease } from '@spinajs/durable';
 
-export async function finishJob(id: string, replicaId: string): Promise<boolean> {
+export async function finishJob(id: string, replicaId = PROCESS_REPLICA_ID): Promise<boolean> {
   const driver = (await DI.resolve(Orm)).Connections.get('default')!;
   const lease = new RowLease(driver);
   const target = { table: 'jobs', key: { Id: id } };
@@ -159,6 +159,8 @@ A row is claimable when its owner column is `NULL` or its expiry is in the past.
 - `release(target, owner, epoch)` clears the owner and the expiry and keeps the epoch.
 - `fenced(target, owner, epoch)` returns the equality conditions (key, owner, epoch) for a write that must commit only while this owner holds this epoch. After another owner's claim such a write affects 0 rows.
 
+`owner` is a name of your own for the replica, or `PROCESS_REPLICA_ID`: host name (cut to 40 characters), process id and a random part, the same for the whole process and at most 64 characters. The scheduler, the workflow engine and the outbox relay use it when they get no `replicaId`.
+
 `target` is a `RowLeaseTarget`: `{ table, key }`, where `key` holds the primary key columns and their values. `renew()` still works after the expiry, as long as nobody else claimed the row.
 
 The default columns are `ClaimedBy`, `ClaimedUntil` and `ClaimEpoch`; pass a `RowLeaseColumns` (`{ owner, until, epoch }`) as the second constructor argument to use others. The epoch column must be `NOT NULL` with a default of `0`. Pass `now` from `DbClock`, never from the replica's own clock. On MySQL the connection must report found rows (mysql2's default): otherwise a renewal that writes identical values reads as a lost lease.
@@ -206,7 +208,7 @@ export async function skewedDbClock(): Promise<number> {
 
 ## The scheduler
 
-`@spinajs/scheduler` re-exports the clock, retry and heartbeat symbols, `FakeClock` and `FakeDbTimeSource` included, so a scheduler app does not need this package as a dependency. `DurableSystemClock` is named `SchedulerSystemClock` there. `RowLease`, `buildReplayMap()`, `defaultSqlDriver()` and the fault points come only from here.
+`@spinajs/scheduler` re-exports the clock, retry and heartbeat symbols, `FakeClock` and `FakeDbTimeSource` included, so a scheduler app does not need this package as a dependency. `DurableSystemClock` is named `SchedulerSystemClock` there. `RowLease`, `PROCESS_REPLICA_ID`, `buildReplayMap()`, `defaultSqlDriver()` and the fault points come only from here.
 
 ## Related packages
 

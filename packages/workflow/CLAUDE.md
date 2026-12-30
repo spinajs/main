@@ -60,5 +60,5 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 
 They break the rules of `using-di`, `using-configuration` and `using-log`. Do not copy or extend them: `DI.resolve()` in
 `context.ts`, `engine.ts`, `service.ts` and `worker.ts`; the functions that need the container in `sql.ts`, `health.ts`,
-`lifecycle.ts` and `tenant-rows.ts`; the module state in `registry.ts` and `defaultReplicaId()`;
+`lifecycle.ts` and `tenant-rows.ts`; the module state in `registry.ts`;
 `resolveWorkflowConfig()`; `@Int8()` instead of `@Int64('number')`; ids in the text of a log line.
