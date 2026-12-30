@@ -30,7 +30,8 @@ test of them by name.
 - **The tag versions are read before the select runs** (`OrmQueryResultCache.read`). Read later, an entry with old rows
   counts as valid.
 - **Tags are appended in the writer's transaction and delivered after its commit.** An append that fails there fails the
-  transaction. Outside a transaction it is counted only: the write has committed.
+  transaction. Outside a transaction it is counted only: the write has committed. `WriteTagPublisher` takes the bus from
+  `driver.Container` and sends with `publishThrough()`, or a write on a second connection would be logged on `tagLog.connection`.
 - **`CacheInvalidationMiddleware` stays first of the after hooks** (`order = -1000`): a hook that throws before it
   leaves a committed write without its bump.
 - **Replace `query.Context.cache` and `cacheCapture`, never edit them**: a clone shares the object.

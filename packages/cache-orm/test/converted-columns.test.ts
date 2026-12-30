@@ -1,12 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
-import { CacheService } from '@spinajs/cache';
 import { Injectable } from '@spinajs/di';
 import { Connection, Model, ModelBase, Primary, RawQuery, ValueConverter, extractDecoratorPropertyDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, IValueConverterDescriptor } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { Cacheable } from '../src/index.js';
-import { bootCacheApp, mainDriver } from './support/app.js';
+import { bootCacheApp, heard, mainDriver } from './support/app.js';
 
 const STATUSES = ['open', 'void'];
 const BLIND = ['any:ticket', 'bulk:ticket'];
@@ -81,16 +80,13 @@ describe('tags of columns with a converter', function () {
 
   let app: TestApp;
   let seen: string[][];
-  let stop: () => void;
 
   async function boot(orm: Record<string, unknown> = {}): Promise<void> {
     app = await bootCacheApp({ cache: { orm } });
-    seen = [];
-    stop = (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+    seen = await heard(app);
   }
 
   afterEach(async () => {
-    stop();
     await app.dispose();
   });
 

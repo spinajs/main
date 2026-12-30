@@ -5,7 +5,7 @@ import { stampBumps } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
 import { createTestDatabase } from '@spinajs/testing-orm';
 import type { TestDatabase } from '@spinajs/testing-orm';
-import { addRuntimeConnection, bootCacheApp, driverNamed, otherProcess } from './support/app.js';
+import { addRuntimeConnection, bootCacheApp, driverNamed, otherProcess, otherTransport } from './support/app.js';
 import { Customer } from './support/models.js';
 
 describe('the tag log on PGlite', function () {
@@ -25,9 +25,9 @@ describe('the tag log on PGlite', function () {
   });
 
   it('appends inside a Postgres transaction and another engine reads it back in one poll', async () => {
-    const other = otherProcess();
+    const other = await otherTransport();
     const got: string[] = [];
-    const stop = other.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
+    const stop = await other.listen(({ tags }) => got.push(...tags));
     try {
       await Customer.insert({ Id: 1, Name: 'ann' });
       await driverNamed('main').transaction(async () => {

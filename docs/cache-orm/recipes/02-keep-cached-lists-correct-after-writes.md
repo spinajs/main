@@ -10,7 +10,7 @@ Cached reads are only useful when a write drops exactly the entries it made wron
 
 ## What you need
 
-- Packages: `@spinajs/cache-orm`, `@spinajs/cache`, `@spinajs/orm` and a driver
+- Packages: `@spinajs/cache-orm`, `@spinajs/cache`, `@spinajs/message-bus`, `@spinajs/orm` and a driver
 - Models declared `@Cacheable()` and lists cached with `.cache()` (see [Cache model lookups and lists](01-cache-lookups-and-lists.md))
 
 ## Steps
@@ -22,9 +22,9 @@ Cached reads are only useful when a write drops exactly the entries it made wron
 
 ```ts sample
 import '@spinajs/cache-orm';
-import { CacheService } from '@spinajs/cache';
 import { Cacheable } from '@spinajs/cache-orm';
 import { DI } from '@spinajs/di';
+import { MessageBus } from '@spinajs/message-bus';
 import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
 
 @Connection('default')
@@ -62,9 +62,9 @@ export async function payAllOf(customerId: number): Promise<void> {
 }
 
 /** Calls `onBumps` with the tags of every invalidation this process sees; returns the unsubscribe function. */
-export async function watchBumps(onBumps: (tags: string[]) => void): Promise<() => void> {
-  const service = await DI.resolve(CacheService);
-  return service.bus.subscribe((bumps) => onBumps(bumps.map((bump) => bump.tag)));
+export function watchBumps(onBumps: (tags: readonly string[]) => void): () => void {
+  const bus = DI.resolve(MessageBus);
+  return bus.subscribe(({ tags }) => onBumps(tags), () => undefined);
 }
 ```
 
@@ -81,13 +81,13 @@ A query middleware of the package runs after every write. It derives the tags fr
 
 Every `row:` and `part:` entry also carries `bulk:<table>`, and every other cached read carries `any:<table>`. So a narrow write drops the lists that are not partitioned (`any:`) and keeps the other partitions; a blind write drops everything of the table.
 
-Inside a transaction the bumps are queued with the driver's `Transactions.afterCommit()` and applied when the outermost transaction commits, before `transaction()` returns. A rollback drops them, and so does the rollback of a savepoint they were queued in. A failing cache is counted (`cache.error`, `op: 'publish'`) and never fails the write. Full table and rules: [Invalidation](../02-invalidation.md).
+Inside a transaction the bumps are written to the tag log, queued with the driver's `Transactions.afterCommit()` and applied when the outermost transaction commits, before `transaction()` returns. A rollback drops them, and so does the rollback of a savepoint they were queued in. A message that cannot be sent is counted (`messageBus.publishFailed`) and does not fail the write, except inside a transaction whose tag log cannot be written. Full table and rules: [Invalidation](../02-invalidation.md).
 
 ## Variations
 
 - **Several partition columns.** `partitionBy: ['tenant_id', 'customer_id']` lets a list be cached by either column. The first `column = value` or `column IN (...)` term at the top level of the `WHERE` that names a declared column wins.
 - **Tags of your own on top.** `.cache({ ttl: '5m', tags: ['report:monthly'] })` adds a tag you can bump yourself with `cache().invalidate(['report:monthly'])` from `@spinajs/cache`, for example when an import job finishes.
-- **Several processes.** The default bus of this package, `DbTagBus`, writes the tags to the `cache_tag_log` table and every process reads it. A write in one process drops the entries of the others within one poll (`cache.orm.tagLog.pollMs`, one second by default). Every connection with cacheable models needs that table; see [The tag log](../03-tag-log.md).
+- **Several processes.** The transport of this package, `DbMessageTransport`, writes the tags to the `cache_tag_log` table and every process reads it. A write in one process drops the entries of the others within one poll (`cache.orm.tagLog.pollMs`, one second by default). Every connection with cacheable models needs that table; see [The tag log](../03-tag-log.md).
 
 ## Pitfalls
 

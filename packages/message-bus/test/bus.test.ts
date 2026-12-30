@@ -7,8 +7,9 @@ import { Perf } from '@spinajs/log-common';
 import type { Log } from '@spinajs/log-common';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
+import { ListenerSet } from '@spinajs/util';
 import { InProcessTransport, MessageBus, MessageTransport } from '../src/index.js';
-import type { BusMessage } from '../src/index.js';
+import type { BusChannel, BusEnvelope, BusMessage } from '../src/index.js';
 import { FakeTransport, FakeWire, ProcessBus } from '../src/testing/index.js';
 
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -75,6 +76,52 @@ describe('MessageBus', () => {
     expect(heard).to.have.length(1);
     await commit();
     expect(heard).to.have.length(2);
+  });
+
+  it('sends on the given connection, and this process hears it only after the commit of that connection', async () => {
+    const bus = over(new FakeTransport(wire));
+    const { heard } = new Seen(bus);
+    const committed = new ListenerSet<void>();
+    const sent: BusEnvelope[] = [];
+    const channel: BusChannel = {
+      send: async (message) => void sent.push(message),
+      afterCommit: async (work) => void committed.add(work),
+    };
+
+    await bus.publishThrough(channel, ['t:1']);
+    expect([heard, wire.sent, sent.map(({ tags }) => tags)]).to.deep.eq([[], [], [['t:1']]]);
+    await committed.emitAndWait();
+    expect(heard).to.deep.eq([{ tags: ['t:1'] }]);
+  });
+
+  it('still sends on the given connection and tells this process after its end', async () => {
+    const bus = over(new FakeTransport(wire));
+    const { heard } = new Seen(bus);
+    const sent: BusEnvelope[] = [];
+    await bus.dispose();
+    await bus.publishThrough({ send: async (message) => void sent.push(message), afterCommit: (work) => work() }, ['t:1']);
+
+    expect([sent.map(({ tags }) => tags), heard]).to.deep.eq([[['t:1']], [{ tags: ['t:1'] }]]);
+  });
+
+  it('a message the given connection refuses rejects and is counted; this process is told after the sending', async () => {
+    const bus = over(new FakeTransport(wire));
+    const { heard } = new Seen(bus);
+    const count = sinon.spy(Perf, 'count');
+    const order: string[] = [];
+    const channel: BusChannel = {
+      send: async () => {
+        order.push('send');
+        throw new Error('log full');
+      },
+      afterCommit: async (work) => {
+        order.push('tell');
+        await work();
+      },
+    };
+
+    expect(await outcome(bus.publishThrough(channel, ['t:1']))).to.contain('log full');
+    expect([order, heard.length, count.calledWith('messageBus.publishFailed', 1)]).to.deep.eq([['send', 'tell'], 1, true]);
   });
 
   it('publish waits for the listeners of this process, the message does not', async () => {

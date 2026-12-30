@@ -16,7 +16,8 @@ mechanism comes with such a test, and one that no test needs is deleted.
 - **The message is sent before the listeners of this process are awaited, members included.** A cache that hangs would
   otherwise keep the message from the other processes.
 - **Inside a transaction the listeners hear a message twice.** At once, because the change may be committed on another
-  connection and the transaction in scope may roll back; after the commit, because a value read in between is old.
+  connection and the transaction in scope may roll back; after the commit, because a value read in between is old. In
+  `publishThrough()` the caller names the connection of the change, so once, after its commit, is enough.
 - **Whatever the bus starts runs in `DETACHED`.** The first publisher may be in a transaction or a request; a poll timer
   or a socket that keeps its context would use an ended transaction.
 - **A listener gets its own first gap.** It may join long after the bus listens, with values from before.
@@ -27,6 +28,8 @@ mechanism comes with such a test, and one that no test needs is deleted.
   application that never publishes, and the Orm is not there yet. Ending the bus on `di.dispose` instead would leave it
   running in tests: `container.restore()` does not emit that event.
 - **After `dispose()` nothing starts:** no transport, no timer, no subscription; what answers late is left again.
+  `publish()` rejects then. `publishThrough()` does not: the message belongs to a transaction that may still commit, and
+  refusing it would let the write commit without telling anybody.
 
 ## Where a change reaches further
 

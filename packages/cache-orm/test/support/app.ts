@@ -51,7 +51,7 @@ export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestA
       logger: SILENT_LOGGER,
       db: withReports(options.db ?? SQLITE_DB),
       // The tail's own selects pass the result cache port and the statement spy; a test that wants polls asks for them.
-      cache: { ttlJitter: 0, ...(options.transport === 'InProcessTransport' ? { bus: 'InProcessTagBus' } : {}), ...own, orm: { tagLog: { pollMs: 3_600_000 }, ...(typeof orm === 'object' && orm !== null ? orm : {}) } },
+      cache: { ttlJitter: 0, ...own, orm: { tagLog: { pollMs: 3_600_000 }, ...(typeof orm === 'object' && orm !== null ? orm : {}) } },
       ...(options.transport === undefined ? {} : { messageBus: { transport: options.transport } }),
     },
     register: options.register,

@@ -19,16 +19,19 @@ already held.
 ## After the commit
 
 Inside a transaction the bumps wait for the outermost commit. A rollback drops them; a savepoint that rolls back drops
-the ones queued inside it. Outside a transaction they apply when the statement returns. A failure of the cache is
-counted (`cache.error`, `op: 'publish'`) and never fails the write, with one exception: with `DbTagBus`,
-an invalidation that cannot be appended to the tag log inside the write's transaction fails it ([The tag log](03-tag-log.md)).
+the ones queued inside it. Outside a transaction they apply when the statement returns.
+
+The tags are a message on the [message bus](../message-bus/README.md); `messageBus.transport` decides how it reaches the
+other processes. With `DbMessageTransport`, the default while this package is the only one with a transport, the message
+is a part of the write's transaction ([The tag log](03-tag-log.md)). With any other transport it is sent after the commit.
+
+A message that cannot be sent is counted (`messageBus.publishFailed`), and tags that cannot be worked out are counted as
+`cache.error` with `op: 'publish'`. Neither fails the write, with one exception: a message that `DbMessageTransport`
+cannot write inside the write's transaction fails that transaction.
 
 `Transactions.afterCommit()` callbacks run in the order they were queued, outside the transaction. A cached read in a callback you
 queued before the write runs before the write's bumps and may get the old entry: queue it after the write, or call
 `onPrimary()` on it.
-
-A bus that extends `TransactionalTagBus` carries the bumps inside the write's transaction instead (`publishIn`), and
-this process applies them after the commit. The caches and the replica guard subscribe to it like to any other bus.
 
 ## Writes the ORM cannot see
 
@@ -46,8 +49,8 @@ protected Invalidator: CachedModelInvalidator;
 | `Invalidator.row(Customer, 1)` | the row (a model without `partitionBy`) |
 | `Invalidator.row(Invoice, 1, { customer_id: 5 })` | the row and its partition; without the partition values, the whole table |
 
-Both publish like a write: inside a transaction, after its commit, and with `DbTagBus` a failed append to the tag log
-fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
+Both publish like a write: inside a transaction, after its commit, and with `DbMessageTransport` a failed append to the
+tag log fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
 `InvalidArgument`. Every entry also has a TTL, capped by `cache.maxTtl`.
 
 ## Bulk writes through the write capture

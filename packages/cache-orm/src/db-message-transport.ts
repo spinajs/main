@@ -1,6 +1,7 @@
 import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { MessageTransport } from '@spinajs/message-bus';
-import type { BusEnvelope } from '@spinajs/message-bus';
+import type { BusChannel, BusEnvelope } from '@spinajs/message-bus';
+import type { OrmDriver } from '@spinajs/orm';
 import { CacheTagLog } from './tag-log.js';
 import { TagLogTail } from './tag-log-tail.js';
 
@@ -19,9 +20,17 @@ export class DbMessageTransport extends MessageTransport {
   protected Tail: TagLogTail;
 
   /** Written on cache.orm.tagLog.connection; without an Orm the message stays in this process. */
-  public async send({ origin, tags }: BusEnvelope): Promise<void> {
+  public async send(message: BusEnvelope): Promise<void> {
     const driver = this.TagLog.connection();
-    if (driver !== undefined) await this.TagLog.append(driver, tags.map((tag) => ({ tag, version: MESSAGE_STAMP })), origin);
+    if (driver !== undefined) await this.on(driver).send(message);
+  }
+
+  /** Sends on the connection of a write, for MessageBus.publishThrough(). */
+  public on(driver: OrmDriver): BusChannel {
+    return {
+      send: ({ origin, tags }) => this.TagLog.append(driver, tags.map((tag) => ({ tag, version: MESSAGE_STAMP })), origin),
+      afterCommit: (work) => driver.Transactions.afterCommit(work),
+    };
   }
 
   public override async afterCommit(work: () => Promise<void>): Promise<void> {
