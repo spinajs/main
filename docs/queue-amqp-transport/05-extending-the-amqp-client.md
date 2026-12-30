@@ -68,7 +68,7 @@ Protected state a subclass can read:
 | `Connection` | amqplib `ChannelModel` | The current connection |
 | `PublishChannel` | amqplib `ConfirmChannel` | Channel for publishing with confirms |
 | `ConsumeChannel` | amqplib `Channel` | Channel for consumers and acks |
-| `Subscriptions` | `Map<string, descriptor>` | Subscriptions by channel (by channel and `subscriptionId` for a topic with one), each with the callbacks of every message class on it; replayed on reconnect |
+| `Subscriptions` | [`QueueSubscriptions<AmqpSubscription>`](../queue/04-transports.md#keeping-the-subscriptions) | Subscriptions by channel (by channel and `subscriptionId` for a topic with one), each with the callbacks of every message class on it; started again on reconnect |
 | `AssertedQueues`, `AssertedExchanges`, `AssertedRetryQueues` | `Set<string>` | Names declared on the current connection |
 | `PendingEmits` | array | Emits waiting for a connection |
 | `EmitPipeline` | `ResiliencePipeline<void>` | The publish pipeline |
@@ -157,18 +157,17 @@ export const config = {
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { DeliveryDecision, IQueueMessage, QueueClient } from '@spinajs/queue';
-import { AmqpQueueClient } from '@spinajs/queue-amqp-transport';
+import { AmqpQueueClient, AmqpSubscription } from '@spinajs/queue-amqp-transport';
 import { Channel, ConsumeMessage } from 'amqplib';
 
 const RETRY_SCHEDULE_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000];
 
-type Subscription = Parameters<AmqpQueueClient['retryJob']>[2];
 type RetryDecision = Extract<DeliveryDecision, { action: 'retry' }>;
 
 @NewInstance()
 @Injectable(QueueClient)
 export class ScheduledRetryAmqpQueueClient extends AmqpQueueClient {
-  protected retryJob(msg: ConsumeMessage, message: IQueueMessage, descriptor: Subscription, decision: RetryDecision, consumeChannel?: Channel): Promise<void> {
+  protected retryJob(msg: ConsumeMessage, message: IQueueMessage, descriptor: AmqpSubscription, decision: RetryDecision, consumeChannel?: Channel): Promise<void> {
     const delayMs = decision.forced ? decision.delayMs : RETRY_SCHEDULE_MS[Math.min(decision.attempt, RETRY_SCHEDULE_MS.length) - 1];
     return super.retryJob(msg, message, descriptor, { ...decision, delayMs }, consumeChannel);
   }
@@ -204,9 +203,9 @@ DI.register(SlowReconnectAmqpQueueClient).as(AmqpQueueClient);
 - The class holds no defaults of its own. A client built outside `queue.connections`, with `new` or `DI.resolve(MySubclass, [entry])`, needs `checkOptions(MySubclass, entry)` from `@spinajs/configuration` around the entry.
 - A subclass schema adds keys and may change a default. It cannot relax a rule of `AmqpQueueClient`.
 - `buildEmitPipeline()` runs from a field initializer of `AmqpQueueClient`, before the subclass's own fields are set. Read only `this.Options` in it.
-- `ISubscriptionDescriptor`, the type of `Subscriptions` values and of the `startConsumer()` argument, is not exported. Use `Parameters<AmqpQueueClient['startConsumer']>[0]` to name it.
+- `AmqpSubscription` is the type of the stored subscriptions and of the `descriptor` argument of `startConsumer()` and the failure hooks. It is a `QueueSubscription` of `@spinajs/queue` with `queue`, `consumerTag` and `started`.
 - Overrides of the `assert*` methods must keep adding names to the `Asserted*` sets, or every publish declares again (one broker round trip each). The exception is `assertRetryQueue()` for a non-durable queue, which declares again on purpose to renew the queue's `x-expires`.
-- The failure hooks take the subscription descriptor, not the channel name: `descriptor.channel` is the subscribed channel and `descriptor.queue` the broker queue it consumes. `retryJob()` takes the retry decision of `decideDelivery()`, and `deadLetterRaw()` the full header map of the dead letter.
+- The failure hooks take the subscription, not the channel name: `descriptor.channel` is the subscribed channel and `descriptor.queue` the broker queue it consumes. `retryJob()` takes the retry decision of `decideDelivery()`, and `deadLetterRaw()` the full header map of the dead letter.
 
 ## Best practices
 

@@ -138,15 +138,13 @@ Override `handleFailedMessage()` to change what happens after a handler fails. T
 import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IQueueMessage, QueueClient, QueueHeaders, retryCountOf } from '@spinajs/queue';
-import { AmqpQueueClient } from '@spinajs/queue-amqp-transport';
+import { AmqpQueueClient, AmqpSubscription } from '@spinajs/queue-amqp-transport';
 import { Channel, ConsumeMessage } from 'amqplib';
-
-type Subscription = Parameters<AmqpQueueClient['startConsumer']>[0];
 
 @NewInstance()
 @Injectable(QueueClient)
 export class StrictAmqpQueueClient extends AmqpQueueClient {
-  protected handleFailedMessage(msg: ConsumeMessage, message: IQueueMessage, descriptor: Subscription, err: unknown, consumeChannel?: Channel): void {
+  protected handleFailedMessage(msg: ConsumeMessage, message: IQueueMessage, descriptor: AmqpSubscription, err: unknown, consumeChannel?: Channel): void {
     if (!(err instanceof InvalidArgument)) {
       super.handleFailedMessage(msg, message, descriptor, err, consumeChannel);
       return;

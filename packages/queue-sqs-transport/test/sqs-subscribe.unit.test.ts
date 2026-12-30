@@ -64,7 +64,7 @@ describe('sqs transport: a second handler for one class or queue', () => {
     const second = sinon.stub().resolves();
     await c.subscribe(asMessage(OrderPlaced), first);
     await c.subscribe(asMessage(OrderPlaced), first);
-    await expect(c.subscribe(asMessage(OrderPlaced), second)).to.be.rejectedWith(InvalidArgument, /already has a handler for OrderPlaced/);
+    await expect(c.subscribe(asMessage(OrderPlaced), second)).to.be.rejectedWith(InvalidArgument, /already has a handler/);
 
     await c.receiveSubscribed(STANDARD, event('OrderPlaced'));
     expect(first.calledOnce).to.be.true;
@@ -91,6 +91,28 @@ describe('sqs transport: a second handler for one class or queue', () => {
     await expect(c.subscribe(asMessage(OrderAudited), sinon.stub().resolves())).to.be.rejectedWith(InvalidArgument, /already has a handler/);
 
     expect(c.subscribedUrls).to.deep.eq([DLQ]);
+  });
+
+  it('refuses the second of two subscribes that check the redrive policy at the same time', async () => {
+    const c = await recordingClient({ queue: FIFO, options: { retryMode: 'transport' } });
+    const first = sinon.stub().resolves();
+    const second = sinon.stub().resolves();
+    const results = await Promise.allSettled([c.subscribe(asMessage(OrderPlaced), first), c.subscribe(asMessage(OrderPlaced), second)]);
+    expect(results.map((r) => r.status)).to.deep.eq(['fulfilled', 'rejected']);
+
+    await c.receiveSubscribed(FIFO, event('OrderPlaced'));
+    expect(first.calledOnce).to.be.true;
+    expect(second.called).to.be.false;
+  });
+
+  it('leaves a message in the queue when its last handler is unsubscribed before it runs', async () => {
+    const c = await recordingClient({ queue: STANDARD, options: { retryMode: 'transport' } });
+    const handler = sinon.stub().resolves();
+    await c.subscribe(asMessage(OrderPlaced), handler);
+    await c.receiveSubscribed(STANDARD, event('OrderPlaced'), () => c.unsubscribe(asMessage(OrderPlaced)));
+
+    expect(handler.called).to.be.false;
+    expect(c.deleted).to.deep.eq([]);
   });
 
   it('accepts another handler for a class once the first one is unsubscribed', async () => {

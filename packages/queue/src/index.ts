@@ -24,6 +24,7 @@ export { SystemTask, systemTaskOf } from '@spinajs/util';
 export * from './interfaces.js';
 export * from './headers.js';
 export * from './delivery.js';
+export * from './subscriptions.js';
 export * from './connection-loop.js';
 export * from './outbox/index.js';
 export * from './bootstrap.js';

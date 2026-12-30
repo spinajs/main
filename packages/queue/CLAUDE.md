@@ -43,7 +43,8 @@ tracing files then fail through shared state, although each passes alone. Judge 
 
 - **`QueueHeaders`, `decideDelivery` or a `QueueClient` member**: the AMQP, SQS and STOMP transports,
   `MemoryQueueClient`, the conformance cases, and docs pages 04, 11 and 13.
-- **Subscribe and unsubscribe rules are written in each transport** (AMQP, SQS, STOMP). Change the three together.
+- **`QueueSubscriptions` holds the subscribe and unsubscribe rules** of AMQP and SQS. STOMP still has a copy of its
+  own: change that with it.
 - **A `protected` member of a transport is extension API**: keep it in the member table of its "Extending" docs page.
 - **A new abstract member on `QueueClient` or `QueueService`** also breaks the subclasses in `authz-queue`, `scheduler`,
   `upload` and applications. Give it a default.

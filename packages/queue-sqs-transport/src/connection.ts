@@ -1,4 +1,4 @@
-import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, QueueMessage, withoutTransportHeaders, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, type DeliveryDecision, type DeliveryPolicy } from '@spinajs/queue';
+import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, QueueMessage, QueueSubscription, QueueSubscriptions, withoutTransportHeaders, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, type DeliveryDecision, type DeliveryPolicy } from '@spinajs/queue';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument, isCrash, UnexpectedServerError } from '@spinajs/exceptions';
@@ -83,32 +83,13 @@ export interface SqsSendOptions {
   dedupId?: string;
 }
 
-/**
- * Tracks a live subscription. Unlike STOMP there is no broker-side subscription
- * object - a subscription here is a detached long-poll loop over one queue URL.
- * The descriptor is the loop's control block: `running` gates the loop and the
- * `AbortController` interrupts an in-flight ( up to WaitTimeSeconds ) ReceiveMessage
- * so unsubscribe / dispose return promptly instead of blocking on the poll.
- */
-export interface ISqsSubscriptionDescriptor {
-  url: string;
-  /**
-   * Runs every entry of {@link handlers} in turn. Several message types can share one
-   * queue URL, so one poll loop serves all of them.
-   */
-  callback: (e: IQueueMessage) => Promise<void>;
-  /**
-   * Subscribers of this URL keyed by message class name, or by the URL for a raw string subscribe.
-   */
-  handlers: Map<string, (e: IQueueMessage) => Promise<void>>;
-  running: boolean;
-  controller: AbortController;
-  /**
-   * Set to true by {@link pollLoop} right before it returns, regardless of how it
-   * exits ( normal stop, abort or a swallowed error ). Lets callers / tests
-   * observe that the detached loop has actually wound down.
-   */
-  exited: boolean;
+/** One detached long-poll loop over a queue URL, which is the `channel`. */
+export class SqsSubscription extends QueueSubscription {
+  /** The loop ends once this is false; the abort cuts a receive that waits for messages. */
+  public running = false;
+  public readonly controller = new AbortController();
+  /** Set when {@link SqsQueueClient.pollLoop} returns, for whatever reason. */
+  public exited = false;
 }
 
 @PerInstanceCheck()
@@ -122,10 +103,7 @@ export class SqsQueueClient extends QueueClient {
    */
   protected Sqs: SQSClient;
 
-  /**
-   * Active subscriptions keyed by queue URL. Each entry owns a detached poll loop.
-   */
-  protected Subscriptions = new Map<string, ISqsSubscriptionDescriptor>();
+  protected Subscriptions = new QueueSubscriptions(SqsSubscription, (url) => url);
 
   /**
    * Poll loops still running, including ones already stopped by {@link unsubscribe}.
@@ -257,17 +235,17 @@ export class SqsQueueClient extends QueueClient {
    * cannot hold it, the message is decided with the most retries that policy holds, so the transport dead-letters
    * it with its headers one receive before AWS would do it without them.
    */
-  protected withinReceiveLimit(desc: ISqsSubscriptionDescriptor, message: IQueueMessage, policy: DeliveryPolicy): DeliveryPolicy {
-    const limit = this.FifoReceiveLimits.get(desc.url);
+  protected withinReceiveLimit(desc: SqsSubscription, message: IQueueMessage, policy: DeliveryPolicy): DeliveryPolicy {
+    const limit = this.FifoReceiveLimits.get(desc.channel);
     if (limit === undefined || limit > policy.maxRetries + 1) return policy;
 
     // a stored limit passed the subscribe check, so it is at least 2
     const maxRetries = limit - 2;
-    const key = `${desc.url} ${message.Name}`;
+    const key = `${desc.channel} ${message.Name}`;
     if (!this.WarnedRetryCaps.has(key)) {
       this.WarnedRetryCaps.add(key);
       this.Log.error(
-        { messageName: message.Name, queueUrl: desc.url, asked: policy.maxRetries, maxReceiveCount: limit, maxRetries },
+        { messageName: message.Name, queueUrl: desc.channel, asked: policy.maxRetries, maxReceiveCount: limit, maxRetries },
         '${messageName} asks for ${asked} retries, but the redrive policy of FIFO queue ${queueUrl} has maxReceiveCount ${maxReceiveCount}: the transport dead-letters it after ${maxRetries}. Raise maxReceiveCount above ${asked} + 1 or lower the RetryCount',
       );
     }
@@ -318,24 +296,11 @@ export class SqsQueueClient extends QueueClient {
   }
 
   public async subscribe(channelOrMessage: string | Constructor<QueueMessage>, callback: (e: IQueueMessage) => Promise<void>, _subscriptionId?: string, _durable?: boolean): Promise<void> {
-    // mirror STOMP's overload handling: a raw string is the queue URL itself,
-    // a message class is resolved through the routing table.
     const urls = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
     const key = _.isString(channelOrMessage) ? channelOrMessage : channelOrMessage.name;
 
     if (urls.length === 0 || urls.some((url) => !url)) {
       throw new InvalidArgument(`No SQS queue URL for ${key} on connection ${this.Options.name}: set a queue.routing entry, defaultQueueChannel or defaultTopicChannel`);
-    }
-
-    // every URL is checked before any is registered, so a refused class leaves no handler behind
-    for (const url of urls) {
-      const registered = this.Subscriptions.get(url)?.handlers.get(key);
-      if (registered && registered !== callback) {
-        throw new InvalidArgument(
-          `${url} already has a handler for ${key} on this connection, and an SQS queue has one poll loop: its consumers share the messages, they do not each get a copy. ` +
-            `Call both from one handler`,
-        );
-      }
     }
 
     // before any poll loop starts, so a refused subscription leaves nothing behind
@@ -351,48 +316,27 @@ export class SqsQueueClient extends QueueClient {
       throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
     }
 
-    urls.forEach((url) => {
-      const existing = this.Subscriptions.get(url);
-
-      if (existing) {
-        if (!existing.handlers.has(key)) {
-          existing.handlers.set(key, callback);
-          this.Log.success({ queueUrl: url, key }, 'SQS queue ${queueUrl} subscribed for ${key} on the existing poll loop !');
-        }
-        return;
+    // also after that await: of two calls that overlap in it, the second sees the handler of the first
+    for (const desc of this.Subscriptions.add(channelOrMessage, urls, callback)) {
+      if (desc.running) {
+        this.Log.success({ queueUrl: desc.channel, key }, 'SQS queue ${queueUrl} subscribed for ${key} on the existing poll loop !');
+        continue;
       }
 
-      const handlers = new Map([[key, callback]]);
-      const desc: ISqsSubscriptionDescriptor = {
-        url,
-        handlers,
-        callback: async (e) => {
-          for (const h of [...handlers.values()]) {
-            await h(e);
-          }
-        },
-        running: true,
-        controller: new AbortController(),
-        exited: false,
-      };
-
-      this.Subscriptions.set(url, desc);
-
-      // detached loop - subscribe returns as soon as the poll loop is started,
-      // it is NOT awaited. Errors inside the loop must never escape ( there is no
-      // caller to catch them ), so pollLoop swallows/logs everything itself.
+      desc.running = true;
+      // detached: pollLoop() logs every error itself, because nobody is there to catch one
       const loop = this.pollLoop(desc).finally(() => this.Loops.delete(loop));
       this.Loops.add(loop);
 
-      this.Log.success({ queueUrl: url }, 'SQS queue ${queueUrl} subscribed and polling for messages !');
-    });
+      this.Log.success({ queueUrl: desc.channel }, 'SQS queue ${queueUrl} subscribed and polling for messages !');
+    }
   }
 
   /**
    * Long-poll loop for a single subscription. Runs until `desc.running` is cleared
    * ( by unsubscribe / dispose ). Each received message goes to {@link handleMessage}.
    */
-  protected async pollLoop(desc: ISqsSubscriptionDescriptor): Promise<void> {
+  protected async pollLoop(desc: SqsSubscription): Promise<void> {
     const o = this.Options.options as CheckedSqsOptions;
 
     // Escalating backoff for the receive-error branch. Starts at the base delay,
@@ -412,7 +356,7 @@ export class SqsQueueClient extends QueueClient {
         try {
           res = await this.Sqs.send(
             new ReceiveMessageCommand({
-              QueueUrl: desc.url,
+              QueueUrl: desc.channel,
               WaitTimeSeconds: o.waitTimeSeconds,
               MaxNumberOfMessages: o.maxMessages,
               VisibilityTimeout: o.visibilityTimeout,
@@ -436,7 +380,7 @@ export class SqsQueueClient extends QueueClient {
           // consumption. Back off before retrying so a *persistent* fault can't
           // hot-loop the receive; the sleep is abortable so unsubscribe / dispose
           // still tears the loop down promptly instead of waiting out the delay.
-          this.Log.warn({ error: err, queueUrl: desc.url, connection: this.Options.name, backoff }, 'SQS receive error on ${queueUrl} ( ${connection} ), backing off ${backoff}ms');
+          this.Log.warn({ error: err, queueUrl: desc.channel, connection: this.Options.name, backoff }, 'SQS receive error on ${queueUrl} ( ${connection} ), backing off ${backoff}ms');
           await this.backoffSleep(backoff, desc.controller.signal);
           backoff = Math.min(backoff * 2, maxBackoff);
           continue;
@@ -455,17 +399,17 @@ export class SqsQueueClient extends QueueClient {
           try {
             await this.handleMessage(desc, m);
           } catch (err) {
-            this.Log.error({ error: err, queueUrl: desc.url, connection: this.Options.name }, 'Unexpected error handling SQS message on ${queueUrl} ( ${connection} ), skipping');
+            this.Log.error({ error: err, queueUrl: desc.channel, connection: this.Options.name }, 'Unexpected error handling SQS message on ${queueUrl} ( ${connection} ), skipping');
           }
         }
       }
     } catch (err) {
       // last-resort guard: even the loop scaffolding ( e.g. an unexpected throw from
       // the receive-error branch ) must not reject the detached promise.
-      this.Log.error({ error: err, queueUrl: desc.url, connection: this.Options.name }, 'SQS poll loop for ${queueUrl} ( ${connection} ) crashed unexpectedly');
+      this.Log.error({ error: err, queueUrl: desc.channel, connection: this.Options.name }, 'SQS poll loop for ${queueUrl} ( ${connection} ) crashed unexpectedly');
     } finally {
       desc.exited = true;
-      this.Log.trace({ queueUrl: desc.url, connection: this.Options.name }, 'SQS poll loop for ${queueUrl} ( ${connection} ) stopped');
+      this.Log.trace({ queueUrl: desc.channel, connection: this.Options.name }, 'SQS poll loop for ${queueUrl} ( ${connection} ) stopped');
     }
   }
 
@@ -474,7 +418,7 @@ export class SqsQueueClient extends QueueClient {
    * A handler failure or an unparseable body is left for the visibility timeout and the redrive policy
    * in 'redrive' mode, and decided by {@link executeDecision} in 'transport' mode. A crash is never decided.
    */
-  protected async handleMessage(desc: ISqsSubscriptionDescriptor, m: SqsReceived): Promise<void> {
+  protected async handleMessage(desc: SqsSubscription, m: SqsReceived): Promise<void> {
     const attributes = readMessageAttributes(m.MessageAttributes);
     let message: IQueueMessage;
 
@@ -490,14 +434,17 @@ export class SqsQueueClient extends QueueClient {
     const notBefore = Number(attributes[NOT_BEFORE_ATTRIBUTE]);
     const now = this.now();
     // the transport never writes a deadline past the timer limit; a later one would be re-sent every 15 minutes for ever
-    if (!this.isFifo(desc.url) && Number.isFinite(notBefore) && notBefore > now && notBefore <= now + MAX_TIMER_MS) {
-      await this.sendMessage(this.sendParams(desc.url, message, { notBefore }));
-      await this.deleteMessage(desc.url, m.ReceiptHandle);
+    if (!this.isFifo(desc.channel) && Number.isFinite(notBefore) && notBefore > now && notBefore <= now + MAX_TIMER_MS) {
+      await this.sendMessage(this.sendParams(desc.channel, message, { notBefore }));
+      await this.deleteMessage(desc.channel, m.ReceiptHandle);
       return;
     }
 
+    // unsubscribed while an override of this method waited: the message comes back after its visibility timeout
+    if (desc.handlers.size === 0) return;
+
     try {
-      await desc.callback(message);
+      await desc.run(message);
     } catch (err) {
       await this.handleFailure(desc, m, message, attempt, err);
       return;
@@ -507,10 +454,10 @@ export class SqsQueueClient extends QueueClient {
     // non-fatal ( at-least-once: SQS will simply redeliver ) and is logged
     // distinctly so it is never mistaken for a handler failure.
     try {
-      await this.deleteMessage(desc.url, m.ReceiptHandle);
-      this.Log.trace({ messageType: message.Type, messageName: message.Name, queueUrl: desc.url, connection: this.Options.name }, 'Processed and acked ${messageType} Name: ${messageName} from ${queueUrl} ( ${connection} )');
+      await this.deleteMessage(desc.channel, m.ReceiptHandle);
+      this.Log.trace({ messageType: message.Type, messageName: message.Name, queueUrl: desc.channel, connection: this.Options.name }, 'Processed and acked ${messageType} Name: ${messageName} from ${queueUrl} ( ${connection} )');
     } catch (err) {
-      this.Log.error({ error: err, messageName: message.Name, queueUrl: desc.url, connection: this.Options.name }, 'ack/delete failed for message ${messageName} on ${queueUrl} ( ${connection} ), it will redeliver');
+      this.Log.error({ error: err, messageName: message.Name, queueUrl: desc.channel, connection: this.Options.name }, 'ack/delete failed for message ${messageName} on ${queueUrl} ( ${connection} ), it will redeliver');
     }
   }
 
@@ -518,8 +465,8 @@ export class SqsQueueClient extends QueueClient {
    * The received copy's attempt. On FIFO in transport mode the receive count is the only attempt counter:
    * it is also written to the message's `x-retry-count`, so the handler sees it as on the other transports.
    */
-  protected attemptOf(desc: ISqsSubscriptionDescriptor, m: SqsReceived, message: IQueueMessage): number {
-    if (!this.isFifo(desc.url) || this.RetryMode !== 'transport') return retryCountOf(message.Headers);
+  protected attemptOf(desc: SqsSubscription, m: SqsReceived, message: IQueueMessage): number {
+    if (!this.isFifo(desc.channel) || this.RetryMode !== 'transport') return retryCountOf(message.Headers);
 
     const attempt = this.receiveCountOf(m) - 1;
     if (attempt > 0) {
@@ -531,19 +478,19 @@ export class SqsQueueClient extends QueueClient {
     return attempt;
   }
 
-  protected async handleFailure(desc: ISqsSubscriptionDescriptor, m: SqsReceived, message: IQueueMessage, attempt: number, error: unknown): Promise<void> {
+  protected async handleFailure(desc: SqsSubscription, m: SqsReceived, message: IQueueMessage, attempt: number, error: unknown): Promise<void> {
     if (isCrash(error)) {
-      this.Log.error({ error, messageName: message.Name, queueUrl: desc.url }, 'The consumer of ${messageName} on ${queueUrl} crashed; the message stays as it is until its visibility timeout ends');
+      this.Log.error({ error, messageName: message.Name, queueUrl: desc.channel }, 'The consumer of ${messageName} on ${queueUrl} crashed; the message stays as it is until its visibility timeout ends');
       return;
     }
 
     if (this.RetryMode === 'redrive') {
-      this.Log.error({ error, messageName: message.Name, queueUrl: desc.url }, 'Handler failed for ${messageName} on ${queueUrl}, leaving message for redelivery');
+      this.Log.error({ error, messageName: message.Name, queueUrl: desc.channel }, 'Handler failed for ${messageName} on ${queueUrl}, leaving message for redelivery');
       return;
     }
 
     const policy = resolveDeliveryPolicy(this, message);
-    await this.executeDecision(desc, m, message, decideDelivery(message, attempt, error, this.isFifo(desc.url) ? this.withinReceiveLimit(desc, message, policy) : policy));
+    await this.executeDecision(desc, m, message, decideDelivery(message, attempt, error, this.isFifo(desc.channel) ? this.withinReceiveLimit(desc, message, policy) : policy));
   }
 
   protected receiveCountOf(m: SqsReceived): number {
@@ -552,9 +499,9 @@ export class SqsQueueClient extends QueueClient {
   }
 
   /** A body that is not a JSON object has no type and no route. Redrive mode leaves it to AWS; transport mode dead-letters it. */
-  protected async handleUnparseable(desc: ISqsSubscriptionDescriptor, m: SqsReceived, cause: unknown): Promise<void> {
+  protected async handleUnparseable(desc: SqsSubscription, m: SqsReceived, cause: unknown): Promise<void> {
     if (this.RetryMode === 'redrive') {
-      this.Log.error({ error: cause, queueUrl: desc.url, connection: this.Options.name }, 'Unparseable SQS message on ${queueUrl} ( ${connection} ), leaving for redelivery / DLQ');
+      this.Log.error({ error: cause, queueUrl: desc.channel, connection: this.Options.name }, 'Unparseable SQS message on ${queueUrl} ( ${connection} ), leaving for redelivery / DLQ');
       return;
     }
 
@@ -568,63 +515,46 @@ export class SqsQueueClient extends QueueClient {
    * A failed send, delete or visibility change propagates to the poll loop, which logs it, and the message comes
    * back after its visibility timeout. A delete that fails after a copy was sent leaves two copies: at least once.
    */
-  protected async executeDecision(desc: ISqsSubscriptionDescriptor, m: SqsReceived, message: IQueueMessage, decision: DeliveryDecision): Promise<void> {
+  protected async executeDecision(desc: SqsSubscription, m: SqsReceived, message: IQueueMessage, decision: DeliveryDecision): Promise<void> {
     if (decision.action === 'ack') {
       if (decision.dropped) {
-        this.Log.warn({ messageName: message.Name, queueUrl: desc.url, reason: decision.reason }, 'Handler failed for ${messageName} on ${queueUrl}, dropping it. ${reason}');
+        this.Log.warn({ messageName: message.Name, queueUrl: desc.channel, reason: decision.reason }, 'Handler failed for ${messageName} on ${queueUrl}, dropping it. ${reason}');
       }
-      await this.deleteMessage(desc.url, m.ReceiptHandle);
+      await this.deleteMessage(desc.channel, m.ReceiptHandle);
       return;
     }
 
     if (decision.action === 'dead-letter') {
       if (decision.channel) {
-        const headers = { ...decision.headers, [QueueHeaders.OriginalDestination]: desc.url };
+        const headers = { ...decision.headers, [QueueHeaders.OriginalDestination]: desc.channel };
         // a FIFO dead letter keeps the group it was received in and needs a dedup id of its own
         const input = this.sendParams(decision.channel, message, { headers, groupId: m.Attributes?.MessageGroupId, dedupId: `${message.MessageId ?? m.MessageId ?? ''}:dead` });
         await this.sendMessage({ ...input, MessageBody: m.Body ?? '' });
       } else {
-        this.Log.warn({ messageName: message.Name, queueUrl: desc.url, reason: decision.headers[QueueHeaders.Error] }, '${messageName} failed on ${queueUrl} and no dead-letter queue is configured - dropping. ${reason}');
+        this.Log.warn({ messageName: message.Name, queueUrl: desc.channel, reason: decision.headers[QueueHeaders.Error] }, '${messageName} failed on ${queueUrl} and no dead-letter queue is configured - dropping. ${reason}');
       }
-      await this.deleteMessage(desc.url, m.ReceiptHandle);
+      await this.deleteMessage(desc.channel, m.ReceiptHandle);
       return;
     }
 
     // a FIFO re-send would lose its place in the group, and SQS drops one whose dedup id it saw in the last 5 minutes
-    if (this.isFifo(desc.url)) {
-      await this.changeVisibility(desc.url, m.ReceiptHandle, Math.min(Math.ceil(decision.delayMs / 1000), MAX_FIFO_RETRY_SECONDS));
+    if (this.isFifo(desc.channel)) {
+      await this.changeVisibility(desc.channel, m.ReceiptHandle, Math.min(Math.ceil(decision.delayMs / 1000), MAX_FIFO_RETRY_SECONDS));
       return;
     }
 
     const copy = { ...message, Headers: { ...message.Headers, ...decision.headers } };
-    await this.sendMessage(this.sendParams(desc.url, copy, { delayMs: decision.delayMs, headers: decision.headers }));
-    await this.deleteMessage(desc.url, m.ReceiptHandle);
+    await this.sendMessage(this.sendParams(desc.channel, copy, { delayMs: decision.delayMs, headers: decision.headers }));
+    await this.deleteMessage(desc.channel, m.ReceiptHandle);
   }
 
   public unsubscribe(channelOrMessage: string | Constructor<QueueMessage>, _removeDurable?: boolean): void {
     const urls = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
 
-    urls.forEach((url) => {
-      const desc = this.Subscriptions.get(url);
-
-      if (!desc) {
-        return;
-      }
-
-      // a message class leaves the loop to the other types still subscribed on the URL
-      if (!_.isString(channelOrMessage)) {
-        desc.handlers.delete(channelOrMessage.name);
-
-        if (desc.handlers.size !== 0) {
-          return;
-        }
-      }
-
+    for (const desc of this.Subscriptions.remove(channelOrMessage, urls)) {
       this.stop(desc);
-      this.Subscriptions.delete(url);
-
-      this.Log.info({ queueUrl: url, connection: this.Options.name }, 'Unsubscribed from SQS queue ${queueUrl} ( ${connection} )');
-    });
+      this.Log.info({ queueUrl: desc.channel, connection: this.Options.name }, 'Unsubscribed from SQS queue ${queueUrl} ( ${connection} )');
+    }
   }
 
   public async dispose(): Promise<void> {
@@ -632,11 +562,7 @@ export class SqsQueueClient extends QueueClient {
 
     // stop every poll loop and interrupt any in-flight long poll so this returns
     // promptly instead of waiting up to WaitTimeSeconds for the last receive.
-    for (const desc of this.Subscriptions.values()) {
-      this.stop(desc);
-    }
-
-    this.Subscriptions.clear();
+    this.Subscriptions.clear().forEach((desc) => this.stop(desc));
 
     // the abort reaches only ReceiveMessage: a handler already running still
     // finishes and needs the SQSClient for its DeleteMessage
@@ -677,7 +603,7 @@ export class SqsQueueClient extends QueueClient {
    * Stops a subscription's poll loop: clears the running flag and aborts any
    * in-flight ReceiveMessage. The loop observes both and exits.
    */
-  protected stop(desc: ISqsSubscriptionDescriptor): void {
+  protected stop(desc: SqsSubscription): void {
     desc.running = false;
     desc.controller.abort();
   }

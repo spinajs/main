@@ -5,7 +5,7 @@ import { AutoinjectService, checkOptions, Configuration, FrameworkConfiguration,
 import { DI, Injectable, NewInstance, PerInstanceCheck } from '@spinajs/di';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { QueueClient, type IQueueConnectionOptions } from '@spinajs/queue';
-import { SqsQueueClient } from '../src/index.js';
+import { SqsQueueClient, SqsSubscription } from '../src/index.js';
 import { resolveSqsClient } from './support/client.js';
 import { STANDARD } from './support/recording-client.js';
 
@@ -40,7 +40,8 @@ class FailingSqsClient extends SqsQueueClient {
 
   public async failReceives(times: number): Promise<number[]> {
     sinon.stub(this.Sqs, 'send').rejects(new Error('no such queue'));
-    const desc = { url: STANDARD, callback: () => Promise.resolve(), handlers: new Map(), running: true, controller: new AbortController(), exited: false };
+    const desc = new SqsSubscription(STANDARD, STANDARD, undefined, false);
+    desc.running = true;
     this.onSleep = () => {
       if (this.sleeps.length === times) this.stop(desc);
     };
