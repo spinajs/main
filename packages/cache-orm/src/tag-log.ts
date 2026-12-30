@@ -9,6 +9,7 @@ import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 import { chunk, isDefined } from '@spinajs/util';
 import { CacheableModels } from './cacheable-models.js';
 import { CacheTagLogWriteFailed } from './errors.js';
+import './config.js';
 
 export const CACHE_TAG_LOG_TABLE = 'cache_tag_log';
 

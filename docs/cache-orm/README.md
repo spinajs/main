@@ -31,7 +31,7 @@ const key = await Invoice.where('customer_id', 5).cacheKey();
 | Page | What it covers |
 |---|---|
 | [Reads](01-reads.md) | `@Cacheable`, `.cache()`, keys and tags, what a select reads, what is refused, transactions, replicas, populate, staleness; `readSet()`, `cacheTags()`, `cacheKey()`; the text of a value in a tag |
-| [Invalidation](02-invalidation.md) | which writes bump which tags, after the commit; `invalidateModel`, `invalidateRow` |
+| [Invalidation](02-invalidation.md) | which writes bump which tags, after the commit; `CachedModelInvalidator` for writes the ORM cannot see |
 | [The tag log](03-tag-log.md) | `DbTagBus`, `cache_tag_log`, its migration per connection, late commits, retention, cost |
 | [Guarantees under faults](04-guarantees.md) | how long a stale answer can live, per fault and transport |
 | [Recipes](recipes/README.md) | task-sized guides: cached lookups and lists, narrow invalidation, outside writes, opaque statements |

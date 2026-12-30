@@ -10,7 +10,7 @@ const cacheable = (className: string): CacheModelEntry => ({ model: `app:${class
 const query = (text: string, line: number, extra: Partial<ModelSqlQuery> = {}): ModelSqlQuery => ({ id: `src/jobs.ts:${line}:1`, text, placeholders: 0, dynamic: false, source: src('src/jobs.ts', line), ...extra });
 const found = (m: Manifest): unknown[][] => rawWriteOnCachedTable.run(m, ctx).map((d) => [d.code, d.severity, d.message, d.source?.line]);
 const stale = (table: string, className: string): string =>
-  `This sql template writes table '${table}' of ${className}, a model declared cacheable, and the cache does not see raw SQL: cached reads of the table stay stale until their TTL. Call invalidateModel(${className}) of @spinajs/cache-orm after the write, then mark the template with the comment -- spinajs-cache-invalidated.`;
+  `This sql template writes table '${table}' of ${className}, a model declared cacheable, and the cache does not see raw SQL: cached reads of the table stay stale until their TTL. Call model(${className}) of the service CachedModelInvalidator (@spinajs/cache-orm) after the write, then mark the template with the comment -- spinajs-cache-invalidated.`;
 
 const models = [model('Invoice', 'invoices'), model('Customer', 'customers', 'reports'), model('Order', 'orders')];
 

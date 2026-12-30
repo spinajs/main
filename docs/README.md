@@ -103,6 +103,7 @@ The container, configuration, and the services other packages build on.
 | [`@spinajs/intl`](intl/README.md) | Translates phrases and plurals from JSON and JS files | Core |
 | [`@spinajs/hooks`](hooks/README.md) | Code that runs before, after or on failure of a named action | Core |
 | [`@spinajs/util`](util/README.md) | Argument checks, async helpers, time spans, retries and other small building blocks | Core |
+| [`@spinajs/redis`](redis/README.md) | Base class for a package that keeps its own Redis connection, and a fake server for its tests | Core |
 | [`@spinajs/message-bus`](message-bus/README.md) | Tells every process of an application that something changed, over a transport you choose | Core |
 | [`@spinajs/threading`](threading/README.md) | Named mutex (needs a backend such as `@spinajs/orm-threading`), critical section, rate limit | Core |
 | [`@spinajs/idempotency`](idempotency/README.md) | Answers a repeated call with the stored reply of its key, for as long as it is kept | Core |

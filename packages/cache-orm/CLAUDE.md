@@ -41,7 +41,6 @@ test of them by name.
   the one of its base connection.
 - **`RecentBumps` starts with `CacheService`** (the `di.resolved` listener in `recent.ts`). Started at its first use, it
   misses the bumps before it, and a miss right after them may store the rows of a lagging replica.
-- **`src/config/cache-orm.ts` repeats the schema defaults.** Change both.
 
 ## Where a change reaches further
 
@@ -51,8 +50,3 @@ test of them by name.
   `cache-queries.ts` of the compiler read them.
 - **`DbTagBus` or the tag log**: `authz-cache` sends its own changes over the same bus (`TagBusChangeBus`).
 - **`CacheTagLog`** is used by a test of `authz-cache`; **`OrmQueryResultCache`** has a subclass in `cache-http`.
-
-## Old patterns
-
-They break the rules of `using-configuration` and `using-di`. Do not copy or extend them: `cacheOrmSettings()`, and the
-functions of `invalidate.ts`, which look services up.

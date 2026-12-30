@@ -36,7 +36,8 @@ Invalidate the model after the write, then mark the template with the comment `-
 
 ```ts sample
 // src/services/products.ts
-import { Cacheable, invalidateModel } from '@spinajs/cache-orm';
+import { Cacheable, CachedModelInvalidator } from '@spinajs/cache-orm';
+import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { Model, ModelBase, Primary, executeSql, sql } from '@spinajs/orm';
 
 @Model('products')
@@ -47,11 +48,18 @@ export class Product extends ModelBase<Product> {
   public Price: number;
 }
 
-export async function raisePrices() {
-  await executeSql(sql`
-    -- spinajs-cache-invalidated
-    UPDATE products SET Price = Price + 1`);
-  await invalidateModel(Product);
+@Injectable()
+@Singleton()
+export class Prices {
+  @Autoinject(CachedModelInvalidator)
+  protected Invalidator: CachedModelInvalidator;
+
+  public async raise() {
+    await executeSql(sql`
+      -- spinajs-cache-invalidated
+      UPDATE products SET Price = Price + 1`);
+    await this.Invalidator.model(Product);
+  }
 }
 ```
 
@@ -62,7 +70,7 @@ A write through the ORM (`Product.update(...)`) needs neither.
 ## Output
 
 ```text
-warning CACHE003 src/services/products.ts:13:20  This sql template writes table 'products' of Product, a model declared cacheable, and the cache does not see raw SQL: cached reads of the table stay stale until their TTL. Call invalidateModel(Product) of @spinajs/cache-orm after the write, then mark the template with the comment -- spinajs-cache-invalidated.
+warning CACHE003 src/services/products.ts:13:20  This sql template writes table 'products' of Product, a model declared cacheable, and the cache does not see raw SQL: cached reads of the table stay stale until their TTL. Call model(Product) of the service CachedModelInvalidator (@spinajs/cache-orm) after the write, then mark the template with the comment -- spinajs-cache-invalidated.
 ```
 
 ## Related
