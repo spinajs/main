@@ -1,7 +1,7 @@
 import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { _check_arg, _is_string, _between } from '@spinajs/util';
+import { _try_check_arg, _is_string, _between } from '@spinajs/util';
 import { appendVary, ServerMiddleware, Request as sRequest, Route, Parameter, RouteArgs, IRouteCall, IRouteParameter } from '@spinajs/http';
 import type { IMiddlewareContext, IReplyContext } from '@spinajs/http';
 
@@ -79,13 +79,17 @@ export class IntlHttpMiddleware extends ServerMiddleware {
   }
 
   /**
-   * The language of the request: query, cookie, then `x-<name>` header, else `intl.defaultLocale`. Throws
-   * InvalidArgument for an explicit value that is not 2 to 5 characters.
+   * The language of the request: query, cookie, then `x-<name>` header, else `intl.defaultLocale`. A value
+   * that is not 2 to 5 characters throws InvalidArgument in the query and the header, and is ignored in the cookie.
    */
   protected detectLanguage(req: sRequest): string {
     const name = this.LangQueryParameter;
-    const lang: unknown = req.query[name] || req.cookies?.[name] || req.headers[`x-${name}`.toLowerCase()];
-    return lang ? _check_arg(_is_string(), _between(2, 5))(lang, 'lang parameter') : this.defaultLocale;
+    const language = _is_string(_between(2, 5));
+    const cookie: unknown = req.cookies?.[name];
+    // another application on the domain may use the name for a cookie of its own
+    const remembered = cookie && _try_check_arg(language)(cookie)[0] ? cookie : undefined;
+    const lang: unknown = req.query[name] || remembered || req.headers[`x-${name}`.toLowerCase()];
+    return lang ? language(lang, 'lang parameter') : this.defaultLocale;
   }
 
   /** The language as a `Content-Language` value, or undefined when it is no language tag (a header must never fail). */

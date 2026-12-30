@@ -11,7 +11,7 @@
    1. query string: `req.query[<name>]`, eg. `?lang=pl`;
    2. cookie: `req.cookies[<name>]`, eg. `lang=pl`;
    3. header: `req.headers['x-<name>']`, eg. `x-lang: pl`.
-5. A value found is validated: it must be a string of 2 to 5 characters. Otherwise it throws `InvalidArgument` and `@spinajs/http` answers `400 Bad Request` through its global error answer.
+5. A language is a string of 2 to 5 characters. A cookie that is none is ignored, because another application on the same domain may use the name, and the header is read next. Any other value in the query string or the header throws `InvalidArgument`, and `@spinajs/http` answers `400 Bad Request` through its global error answer.
 6. It returns the value found, or `intl.defaultLocale` when there is none; `onBefore` writes it to `req.storage.language`.
 7. The controller action runs inside `AsyncLocalStorage.run(req.storage, ...)`. Code called from it reads the language back:
    - `guessLanguage()` from `@spinajs/intl` returns `storage.language`;
@@ -30,7 +30,7 @@ sequenceDiagram
   S->>S: req.storage = {}
   S->>M: onBefore() (Order 1)
   M->>M: query, then cookie, then x-lang header
-  alt invalid value
+  alt invalid query or header value
     M-->>C: 400 InvalidArgument
   else valid or missing
     M-->>S: req.storage.language = 'pl' or intl.defaultLocale
@@ -77,7 +77,7 @@ export default {
 | `LangQueryParameter` | `@Config('intl.queryParameter')` | Name looked up in query, cookies and `x-` header. |
 | `defaultLocale` | `@Config('intl.defaultLocale')` | Fallback language. |
 | `Order` | constructor, `1` | Position among server middlewares. |
-| `detectLanguage(req)` | method | The language of the request; throws `InvalidArgument` for a malformed explicit value. Override it to change the rules and keep the stored value and the validation in one place. |
+| `detectLanguage(req)` | method | The language of the request; throws `InvalidArgument` for a malformed value in the query string or the header. Override it to change the rules and keep the stored value and the validation in one place. |
 | `varyHeaders()` | method | The request headers `detectLanguage(req)` reads, added to `Vary` on every reply: `['Cookie', 'X-<Name>']`. Override it together with `detectLanguage(req)` when the detection reads another header. |
 
 ### IntlHttpMiddleware: custom implementation
@@ -103,7 +103,7 @@ export class AcceptLanguageMiddleware extends IntlHttpMiddleware {
     // Validates an explicit choice and falls back to intl.defaultLocale.
     const detected = super.detectLanguage(req);
     const name = this.LangQueryParameter;
-    const explicit = req.query[name] || req.cookies?.[name] || req.headers[`x-${name}`];
+    const explicit = [req.query[name], req.cookies?.[name], req.headers[`x-${name}`]].includes(detected);
 
     return explicit ? detected : req.acceptsLanguages(...this.Locales) || detected;
   }
@@ -121,12 +121,12 @@ DI.unregister(IntlHttpMiddleware);
 ## Important behaviour
 
 - **Lookup order:** query string, then cookie, then `x-<name>` header. An empty value (`?lang=`) counts as missing and falls through to the next source.
-- **No locale check:** any string of 2 to 5 characters passes, eg. `?lang=xx`. `@spinajs/intl` has no `xx` table and falls back to the default locale's translations.
-- **Length limit:** `en-US` and `pt_BR` pass; `zh-Hans` (7 characters) fails with `400`.
+- **No locale check:** any string of 2 to 5 characters passes, eg. `?lang=xx`. `@spinajs/intl` has no `xx` table and falls back to the default locale's translations. `@spinajs/intl-orm` saves an update made in such a request [under `xx`](../intl-orm/01-translatable-models.md#important-behaviour).
+- **Length limit:** `en-US` and `pt_BR` pass; `zh-Hans` (7 characters) fails with `400`, or is ignored in the cookie.
 - **Repeated parameter:** `?lang=en&lang=pl` parses to an array, fails the string check and answers `400`.
 - **Every request is checked:** the middleware runs before static files and before routing, so `GET /static/logo.png?lang=toolong` also answers `400`.
 - **Header name is lower-cased:** the lookup uses `x-<name>` lower-cased, because Node lower-cases incoming header names. Query and cookie names keep the configured case.
-- **Plain cookies only:** the middleware reads `req.cookies`, not `req.signedCookies`. A signed language cookie is ignored or rejected.
+- **Plain cookies only:** the middleware reads `req.cookies`, not `req.signedCookies`. A signed language cookie is ignored.
 - **Cookie parser optional:** with `http.bodyParsers.cookies.enabled: false` and no parser of your own, the cookie source is skipped and the header is read next.
 - **Per request only:** the language is not written back to a cookie or session.
 - **`Vary` names what is read:** the default detection reads the query string, the cookie and the `x-<name>` header, never `Accept-Language`, so `Vary` lists `Cookie` and `X-<name>` (the query string is part of the URL a cache keys on). A `Vary` the answer set itself is kept: the fields join it.

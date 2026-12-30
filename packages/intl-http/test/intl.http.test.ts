@@ -90,6 +90,25 @@ describe('http & controller tests', function () {
     expect(response.text).to.contain('<p>hello world</p>');
   });
 
+  it('ignores a cookie of the same name that is no language, and reads the header next', async () => {
+    const get = () => req().get('responses/testLangFromParam').set('Accept', 'application/json').set('Cookie', 'lang=english');
+
+    const fallback = await get().send();
+    expect(fallback).to.have.status(200);
+    expect(fallback.body).to.deep.eq({ lang: 'pl' });
+
+    const fromHeader = await get().set('X-Lang', 'en').send();
+    expect(fromHeader.body).to.deep.eq({ lang: 'en' });
+  });
+
+  it('answers 400 for a query or a header that is no language', async () => {
+    const query = await req().get('responses/testLangFromParam?lang=english').set('Accept', 'application/json').set('Cookie', 'lang=en').send();
+    expect(query).to.have.status(400);
+
+    const header = await req().get('responses/testLangFromParam').set('Accept', 'application/json').set('Cookie', 'lang=english').set('X-Lang', 'english').send();
+    expect(header).to.have.status(400);
+  });
+
   it('Query param should be ok with allowed languages', async () => {
     const s = sinon.spy(TestResponses.prototype, 'testLangAllowedLanguages');
 

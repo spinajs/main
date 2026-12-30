@@ -43,11 +43,11 @@ export class BrowserLanguageMiddleware extends IntlHttpMiddleware {
   protected Locales!: string[];
 
   protected detectLanguage(req: Request): string {
-    // Throws InvalidArgument (400) for a malformed explicit value before anything else runs.
+    // Throws InvalidArgument (400) for a malformed query or header value before anything else runs.
     const detected = super.detectLanguage(req);
 
     const name = this.LangQueryParameter;
-    const explicit = req.query[name] || req.cookies?.[name] || req.headers[`x-${name}`];
+    const explicit = [req.query[name], req.cookies?.[name], req.headers[`x-${name}`]].includes(detected);
     if (explicit && this.Locales.includes(detected)) {
       return detected;
     }
@@ -80,6 +80,7 @@ DI.unregister(IntlHttpMiddleware);
 | `Cookie: lang=pl`, `Accept-Language: de` | `pl` | the cookie beats the browser |
 | `Accept-Language: pl-PL,pl;q=0.9,en;q=0.8` | `pl` | `pl` is the best match among `intl.locales` |
 | `Cookie: lang=xx`, `Accept-Language: de-DE` | `de` | `xx` has no phrase table, so the browser decides |
+| `Cookie: lang=english`, `Accept-Language: de-DE` | `de` | a cookie that is no language is ignored |
 | `Accept-Language: fr-FR` | `en` | no match, `intl.defaultLocale` |
 | no language at all | `en` | `intl.defaultLocale` |
 | `GET /?lang=english` | `400 Bad Request` | longer than 5 characters, rejected by `super.detectLanguage()` |

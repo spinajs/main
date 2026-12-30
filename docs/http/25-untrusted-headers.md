@@ -65,7 +65,7 @@ The framework never turns on Express's `trust proxy`, so `req.ip` is the socket 
 | `http-socket` | `X-Forwarded-For` | Through the same `RealIp` as HTTP. |
 | `tenancy-http` | `tenancy.http.header`, `Host`, `X-Forwarded-Host` | The tenant header is an untrusted proposal. `X-Forwarded-Host` counts only from a trusted peer. See [Tenant resolvers](../tenancy-http/01-tenant-resolvers.md). |
 | `cache-http` | `If-None-Match`, `Cache-Control`, the `vary` headers | Compared with the stored tag, or part of the cache key. See [`cache-http`](../cache-http/README.md). |
-| `intl-http` | `x-<intl.queryParameter>` | Only a string of 2 to 5 characters is a language. |
+| `intl-http` | `x-<intl.queryParameter>`, `Cookie` | Only a string of 2 to 5 characters is a language. Another header value answers 400, another cookie value is ignored. |
 | `orm-http` | The headers `@AsModel` and `@FromModel` name | JSON that goes through the model's validation, or a bound query parameter. |
 | `scheduler-http` | `Last-Event-ID` | 1 to 15 digits, else 400. |
 | `upload`, `audit-http` | `Content-Length` | Only compared with a size limit. |

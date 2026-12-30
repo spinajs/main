@@ -52,7 +52,7 @@ export class DomainLanguageMiddleware extends ServerMiddleware {
 
   public onBefore({ req, storage }: IMiddlewareContext): void {
     const name = this.LangQueryParameter;
-    const explicit = req.query[name] || req.cookies?.[name] || req.headers[`x-${name}`];
+    const explicit = [req.query[name], req.cookies?.[name], req.headers[`x-${name}`]].includes(storage.language);
     const domainLanguage = DOMAIN_LANGUAGE[req.hostname];
 
     if (!explicit && domainLanguage) {
@@ -104,7 +104,7 @@ export class InvoicesController extends BaseController {
 ## Best practices
 
 - Refine with a second middleware rather than replacing `IntlHttpMiddleware`; the explicit-choice rules and validation stay in one place.
-- Re-check the explicit sources (`query`, `cookies`, `x-<name>`) before overwriting, so a user's choice always beats a derived default.
+- Look for the stored language in the explicit sources (`query`, `cookies`, `x-<name>`) before overwriting, so a user's choice always beats a derived default. Do not test whether a source has a value: a cookie that is no language is ignored.
 - Store the language in queued job payloads and pass it to `guessLanguage(language)` in the worker.
 
 ## Patterns and antipatterns

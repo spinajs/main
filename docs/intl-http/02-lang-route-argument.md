@@ -80,7 +80,7 @@ export class TermsController extends BaseController {
 - **Same language as the rest of the request:** a subclass of `IntlHttpMiddleware` and a middleware with a higher `Order` change `@Lang()` too. The allow-list checks the language they store.
 - **It needs a middleware:** an application that unregisters `IntlHttpMiddleware` without a replacement that sets `req.storage.language` gets `undefined` here, or `400` with an allow-list.
 - **Case-sensitive allow-list:** `?lang=EN` fails `@Lang(['en'])` with `400`.
-- **Input limits are the middleware's:** 2 to 5 characters, one value, plain cookie only. See [Request language](01-request-language.md#important-behaviour).
+- **Input limits are the middleware's:** 2 to 5 characters, one value, plain cookie only; a cookie that is no language is ignored. See [Request language](01-request-language.md#important-behaviour).
 - **Unregistered handler:** when `'LangArgument'` resolves to nothing, the call fails with `UnexpectedServerError` ("Route parameter not registered"). Importing `@spinajs/intl-http` registers it.
 
 ## Best practices
