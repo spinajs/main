@@ -12,11 +12,11 @@
 6. Otherwise `Connect()` checks the driver is registered (`DI.check(Driver)`), resolves it with the connection options and calls `connect()`. On failure it calls `disconnect()` and throws. `Load()` closes this connection again once it has read the rows.
 7. `CheckTable()` looks for the table in the connection's `Database`, where `DbConfig` reads and writes: `schema().tableInfo(table, Database)` when `Database` is set (on SQLite, an attached database of that name), `schema().tableExists(table)` when it is not. A missing table logs a warning: run the migration first. On SQLite with `Database` naming an attached database, attach it on every handle or use `Pool.Max: 1`: read handles do not see an attachment made on the writer, so with a file database and the default pool the source finds no table and loads nothing.
 8. `Load()` selects every row of the table, qualified with the connection's `Database` when it is set, and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage. It also drops, with a warning, a row whose `Scope` is not valid or whose `Slug` starts with `$branches`.
-9. `DbConfigValueConverter.fromDB()` converts each `Value` according to the row's `Type` column. See [Entry types](04-entry-types-and-converter.md).
+9. `DbConfigValueConverter.fromDB()` converts each `Value` according to the row's `Type` column. See [Entry types](04-entry-types-and-converter.md). A row whose text cannot be converted, such as a `json` row that is not valid JSON, is logged and skipped.
 10. `Load()` checks each shared row, in `Id` order, against the configuration schemas of its module, and skips a row they refuse. See [Important behaviour](#important-behaviour).
 11. `Load()` returns an object built with `_.set(result, row.Slug, row.Value)` for each shared row it kept, and `_.set(result, ['$branches', row.Scope, ...path of row.Slug], row.Value)` for a row of a branch. `FrameworkConfiguration` merges it into the config.
 
-Every failure in steps 3 to 8 is logged on the `configuration-db-source` channel and the source returns `{}`. `Load()` throws only in step 2, in step 9 when the `Value` of a `json` or `manyOf` row is not valid JSON (`JSON.parse()` fails), and in step 10 when a configuration schema of a row's module fails to compile, for example one with a `default` at its root in strict mode. Each fails the `Configuration` resolve; such a schema would fail it later anyway.
+Every failure in steps 3 to 8 is logged on the `configuration-db-source` channel and the source returns `{}`. `Load()` throws only in step 2 and in step 10 when a configuration schema of a row's module fails to compile, for example one with a `default` at its root in strict mode. Each fails the `Configuration` resolve; such a schema would fail it later anyway.
 
 ```mermaid
 sequenceDiagram
@@ -32,7 +32,7 @@ sequenceDiagram
   S->>DB: schema().tableInfo(table, Database), or tableExists(table) without Database
   S->>DB: SELECT * FROM [Database.]table
   DB-->>S: rows
-  S->>S: keep Exposed rows, fromDB(Value, Type)
+  S->>S: keep Exposed rows, fromDB(Value, Type), skip and log an unreadable one
   S->>C: violationsAdded(Slug, Value, rows kept so far)
   C-->>S: violations, a refused row is skipped and logged
   S-->>C: { [Slug]: Value }
@@ -124,6 +124,8 @@ Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` th
 - **Database wins.** The source loads last, and a later source overrides earlier ones for the same key.
 - **A refused row is skipped, not fatal.** A row whose value the registered configuration schemas refuse does not reach the configuration, so the boot goes on with the value from the config files, or the schema default. The source logs `configuration row <Slug> refused: <violation>`, for example `configuration row heatpump.limit refused: heatpump.limit must be <= 25`, on the `configuration-db-source` channel. Correct the row in the database and restart, or call `Configuration.load()`.
 - **Rows are checked one at a time.** Each shared row is checked, in `Id` order, against the configuration the earlier sources loaded plus the rows already kept. A row is refused only for a violation it adds: a module that is incomplete until `onLoad()` fills it does not get its rows refused. Two rows that are valid only together can lose the first one: with `min: 10, max: 20` in a file and a schema that wants `max >= min`, the rows `min = 30` and then `max = 40` load as `min: 10, max: 40`, because `min = 30` is checked while `max` is still `20`. A row no schema covers is merged unchecked.
+- **An unreadable row is skipped too.** When the text of a row cannot be read as its `Type`, the source logs `configuration row <Slug> (<Scope>) cannot be read as <Type>, skipped` with the error, and the other rows load. A shared row leaves the value of the config files or the schema default, a row of a branch leaves the shared value. When code exposes that option, each start also logs `Failed to persist exposed config options to db` until the row is corrected.
+- **A reference is loaded after the rows.** A `string` row with a `Value` such as `aws-secrets://prod/mail` is text to this source. `Configuration` loads it, like the references in config files, once every source ran, and [refuses the whole load](../configuration/05-config-var-protocols.md), so the boot, when that fails. Skipping covers what the source reads, not what a reference points to. The schemas check a row with the text of the reference, so a key whose schema refuses references cannot take one from a row; put it in a config file.
 - **`Group` is not a path segment.** A row with `Slug: 'mailer.from'` and `Group: 'mailer'` is read at `mailer.from`, never at `mailer.mailer.from`.
 - **Hidden rows stay hidden.** A row with `Exposed` = `0` is never loaded, even when its `Slug` matches a `@Config` option.
 - **Reload rereads.** `Configuration.load()` runs every source again, this one included.
