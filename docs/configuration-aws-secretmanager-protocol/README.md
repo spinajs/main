@@ -8,7 +8,7 @@ Reads configuration values from AWS Secrets Manager and AWS Systems Manager Para
 npm install @spinajs/configuration-aws-secretmanager-protocol
 ```
 
-Import the package once, before `Configuration` is resolved. The import registers both protocols in DI.
+Import the package once in a config file, so that the `spinajs` commands see it too. The import registers both protocols in DI.
 
 ## Features
 

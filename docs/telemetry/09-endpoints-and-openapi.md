@@ -39,7 +39,7 @@ Two controllers serve the telemetry HTTP API: `MetricsController` at `/metrics` 
 | Prometheus response | none; `new PrometheusResponse(metrics)` | `PrometheusResponse` | any `Response` | Return it from your own action to expose the registry at another path |
 | 503 response | none; `new ServiceUnavailable(body)` | `ServiceUnavailable` | any `Response` | Return it from any action that must answer 503 with a body |
 | Response DTOs | `@Schema()` registrations in the `'__schemas__'` map, by class name | `StatsResponse`, `TimelineResponse`, `RoutesResponse`, `PerfResponse`, `HealthResponse`, `ReadyResponse` | your DTOs | Reference them in `@returns {Name}` JSDoc of your actions |
-| Bare handlers | functions, no DI | `metricsHandler(metrics)`, `statsHandler(store)` | your handler | Mount them on any router that passes `(req, res)` with `setHeader()` and `end()` |
+| Bare handlers | functions, no DI | `metricsHandler(metrics)`, `statsHandler(store)` | your handler | Mount them on any router that passes `(req, res)` with `setHeader()` and `end()` (the types `MinimalRequest` and `IMinimalResponse`) |
 
 ### `PrometheusResponse`: expose the registry on an internal path
 
@@ -93,7 +93,6 @@ export class MaintenanceController extends BaseController {
 
 - The handlers `metricsHandler()` and `statsHandler()` are unguarded. The access check lives on the controllers; an app that mounts the handlers owns its own auth.
 - `statsHandler()` writes `{ all, timeline }` like `/telemetry/stats` and refreshes the lifetime rates the same way.
-- `new Ok(body, { StatusCode: 503 })` answers 200: `Response.execute()` overwrites the status with the class's own code. Use `ServiceUnavailable`.
 - The DTO classes are never instantiated. They exist so `@Schema()` registers each schema under the class name.
 - A slot that cannot be honoured makes the whole controller fail to register, probes included. The app does not start with an open route.
 - A turned-off endpoint needs no slot and stays in the OpenAPI document; only its answer changes. The switch is read when http registers the routes, so a change needs a restart.
@@ -107,7 +106,7 @@ export class MaintenanceController extends BaseController {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the status option is overwritten; this answers 200
+// Don't: a 503 that reads as a success
 return new Ok(report, { StatusCode: 503 });
 
 // Do
