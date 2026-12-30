@@ -37,10 +37,12 @@ to the lower one, each under the versions read before the value was computed, so
 
 When the lower tier fails, what only it holds is a miss and new entries stay in the upper tier. After
 `cache.breaker.failures` failures in a row (default 5, at least 1) it is not called for `cache.breaker.resetAfter`
-(default `'10s'`, above 0), then one call at a time until one succeeds. A wrong value fails the boot and names the key.
+(default `'10s'`, above 0), then one call per such period tries it until one succeeds. A wrong value fails the boot and
+names the key.
 
 Bumps are always sent to it, open breaker or not. A bump it refuses is kept, and the lower tier is not read or written
-by this process until every kept bump was sent: meanwhile `strict` reads are misses, `eventual` reads answer from the
+by this process until every kept bump was sent (the next call sends them first, and a second refusal then counts as one
+of the failures): meanwhile `strict` reads are misses, `eventual` reads answer from the
 upper tier (which took the bump), and new entries stay in the upper tier. A cache whose store is a shared store itself
 is treated the same way. At most 10,000 tags are kept per store; past that the store is not used for `cache.maxTtl`
 after the last bump that could not be kept, the time after which every entry built before it is gone. The kept bumps

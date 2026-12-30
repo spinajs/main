@@ -124,6 +124,9 @@ whose `configure` fails (it cannot connect, say) is such a failure too, and is o
 or store the configuration does not name correctly throws `CacheConfigError`, and so does a `configure` that throws it
 or an `InvalidOption`.
 
+The cache sets no time limit of its own: a `CacheStore` ends a call that takes too long and rejects it, as
+`RedisCacheStore` does after `cache.redis.commandTimeout`. A call that never ends holds its caller.
+
 An invalidation never throws. A store that refuses a bump is not read or written by this process until the bump was
 sent to it (see [Tag bus and tiered stores](01-bus-and-tiers.md)); the failure is logged with `op: 'bump'`. A bump that
 comes while the store cannot be opened is sent to it the same way once it opens. A configured cache whose

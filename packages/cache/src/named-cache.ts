@@ -2,14 +2,14 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import { parseDuration } from '@spinajs/util';
-import { Breaker } from './breaker.js';
 import { decodeValue, encodeValue } from './codec.js';
 import { Cache } from './contracts.js';
-import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, CacheStoreRead, TagBump } from './contracts.js';
+import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
+import { GuardedStore } from './guarded-store.js';
 import { cacheKey } from './keys.js';
 import { CACHE_METRICS } from './metrics.js';
-import type { CacheErrorOp, CacheMetric, CacheSkipReason } from './metrics.js';
+import type { CacheErrorOp, CacheMetric } from './metrics.js';
 import { RefusedBumps } from './refused-bumps.js';
 import { scopeSegments } from './scope.js';
 import { markCacheSpan } from './trace.js';
@@ -30,8 +30,9 @@ export interface CacheHost {
   invalidate(tags: readonly string[]): Promise<void>;
 }
 
-interface Opened extends OpenedStore {
-  readonly breaker: Breaker;
+interface Opened {
+  readonly guarded: GuardedStore;
+  readonly settings: CacheSettings;
 }
 
 interface Lifetime {
@@ -155,19 +156,7 @@ export class NamedCache extends Cache {
       this.refused.keep(bumps);
       return this.failed('bump', {}, error);
     }
-    // Not through guard(): a bump skipped by an open breaker would leave entries valid that are not.
-    if (this.refused.pending) {
-      this.refused.keep(bumps);
-      await this.replayed(opened, {});
-      return;
-    }
-    // Kept only once refused: reads while this bump is on its way still use the store.
-    try {
-      await opened.store.bump(bumps);
-    } catch (error) {
-      this.refused.keep(bumps);
-      this.failed('bump', {}, error, opened);
-    }
+    await opened.guarded.bump(bumps, this.labels({}));
   }
 
   /** Drops what this cache's store holds in this process's memory, once the store is open. Never throws. */
@@ -176,7 +165,7 @@ export class NamedCache extends Cache {
     const opened = await this.opening.catch(() => undefined);
     if (opened === undefined) return;
     try {
-      await opened.store.clearLocal();
+      await opened.guarded.store.clearLocal();
     } catch (error) {
       this.report({ error }, `cache ${this.name}: dropping its entries in memory failed`);
     }
@@ -197,7 +186,7 @@ export class NamedCache extends Cache {
   }
 
   private open(): Promise<Opened> {
-    const opening = this.host.openStore(this.name).then(({ store, settings }): Opened => ({ store, settings, breaker: new Breaker(settings.breakerFailures, settings.breakerResetMs) }));
+    const opening = this.host.openStore(this.name).then(({ store, settings }): Opened => ({ guarded: new GuardedStore(store, settings, this.refused, `cache ${this.name}`), settings }));
     this.opening = opening;
     // A failed opening is not kept: the next call opens again.
     void opening.catch(() => {
@@ -209,7 +198,7 @@ export class NamedCache extends Cache {
   private async key(key: string, options: CacheReadOptions): Promise<string | null> {
     const segments = await scopeSegments(this.host.Container);
     if (segments !== null) return cacheKey(this.name, key, segments);
-    this.skipped('scope', options);
+    this.count(CACHE_METRICS.skip, options, { reason: 'scope' });
     return null;
   }
 
@@ -226,9 +215,8 @@ export class NamedCache extends Cache {
   private async read<T>(storeKey: string, options: CacheReadOptions): Promise<CacheHit<T> | undefined> {
     const opened = await this.usable(options);
     if (opened === undefined) return undefined;
-    const { store, settings } = opened;
-    const consistency = options.consistency ?? settings.consistency;
-    const found = await this.guard<CacheStoreRead | undefined>(opened, 'get', options, undefined, () => store.get(storeKey, { consistency }));
+    const consistency = options.consistency ?? opened.settings.consistency;
+    const found = await opened.guarded.call('get', this.labels(options), (store) => store.get(storeKey, { consistency }));
     if (found === undefined || !found.valid) return undefined;
     const age = Date.now() - found.entry.storedAt;
     if (age >= found.entry.ttlMs + found.entry.swrMs) return undefined;
@@ -303,7 +291,7 @@ export class NamedCache extends Cache {
     const opened = await this.usable(options);
     if (opened === undefined) return undefined;
     const at = Date.now();
-    const versions = await this.guard<readonly string[] | undefined>(opened, 'versions', options, undefined, () => opened.store.versions(tags));
+    const versions = await opened.guarded.call('versions', this.labels(options), (store) => store.versions(tags));
     return versions === undefined ? undefined : { versions, at };
   }
 
@@ -316,58 +304,22 @@ export class NamedCache extends Cache {
     if (left <= 0) return;
     const ttlMs = Math.min(life.ttlMs, left);
     const entry: CacheEntry = { value: bytes, tags, versions: reading.versions, storedAt: now, ttlMs, swrMs: Math.min(life.swrMs, left - ttlMs) };
-    const stored = await this.guard(opened, 'set', options, false, async () => {
-      await opened.store.set(storeKey, entry);
+    const stored = await opened.guarded.call('set', this.labels(options), async (store) => {
+      await store.set(storeKey, entry);
       return true;
     });
-    if (stored) this.count(CACHE_METRICS.store, options);
+    if (stored === true) this.count(CACHE_METRICS.store, options);
   }
 
   private async remove(storeKey: string, options: CacheReadOptions): Promise<void> {
     const opened = await this.usable(options);
-    if (opened !== undefined) await this.guard(opened, 'delete', options, undefined, () => opened.store.delete(storeKey));
+    await opened?.guarded.call('delete', this.labels(options), (store) => store.delete(storeKey));
   }
 
-  private async guard<R>(opened: Opened, op: CacheErrorOp, options: CacheReadOptions, fallback: R, call: () => Promise<R>): Promise<R> {
-    if (!opened.breaker.allows()) {
-      this.skipped('breaker', options);
-      return fallback;
-    }
-    if (this.refused.pending && !(await this.replayed(opened, options))) {
-      this.skipped('refused', options);
-      return fallback;
-    }
-    try {
-      const result = await call();
-      opened.breaker.succeeded();
-      return result;
-    } catch (error) {
-      this.failed(op, options, error, opened);
-      return fallback;
-    }
-  }
-
-  /** True once every bump the store refused was sent; until then the store is neither read nor written. */
-  private async replayed(opened: Opened, options: CacheReadOptions): Promise<boolean> {
-    try {
-      return await this.refused.replay((bumps) => opened.store.bump(bumps));
-    } catch (error) {
-      this.failed('bump', options, error, opened);
-      return false;
-    }
-  }
-
-  /** `opened` is given for a failure of the store itself, which counts towards its breaker. */
-  private failed(op: CacheErrorOp, options: CacheReadOptions, error: unknown, opened?: Opened): undefined {
+  private failed(op: CacheErrorOp, options: CacheReadOptions, error: unknown): undefined {
     this.count(CACHE_METRICS.error, options, { op });
-    const opening = opened?.breaker.failed() === true;
-    const outcome = op === 'bump' ? 'kept; this store is not used until it is sent' : opening ? 'its store keeps failing and is skipped for a while' : 'read as a miss';
-    this.report({ op, error }, `cache ${this.name}: ${op} failed; ${outcome}`);
+    this.report({ op, error }, `cache ${this.name}: ${op} failed; ${op === 'bump' ? 'kept; the store is not used until it is sent' : 'read as a miss'}`);
     return undefined;
-  }
-
-  private skipped(reason: CacheSkipReason, options: CacheReadOptions): void {
-    this.count(CACHE_METRICS.skip, options, { reason });
   }
 
   /** A store this process cannot open (its package is not imported here) misses every invalidation; said once. */

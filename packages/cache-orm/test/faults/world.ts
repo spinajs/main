@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { Breaker, DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
+import { DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -281,7 +281,7 @@ export class FaultWorld {
     if (this.options.tiering === 'memory') return new MemoryCacheStore();
     // Date moves only when a test expires entries, so a breaker with a reset period would stay open until then and send
     // every read to the database, past the shared tier a fault left behind.
-    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, new Breaker(5, 0));
+    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { breakerResetMs: 0 });
   }
 
   public host(store: CacheStore): CacheHost {
