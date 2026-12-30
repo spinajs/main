@@ -72,6 +72,8 @@ interface ISubscriptionHandler {
   /** Message class the handler was subscribed for; undefined for a raw channel subscription. */
   owner?: Constructor<QueueMessage>;
   callback: (e: IQueueMessage) => Promise<void>;
+  /** Every topic of the `subscribe()` call the handler came with. */
+  topics: string[];
 }
 
 /**
@@ -504,6 +506,9 @@ export class AmqpQueueClient extends QueueClient {
       throw new InvalidArgument('subscriptionId cannot be empty if using durable subscriptions');
     }
 
+    const topics = channels.filter((c) => this.isTopic(c));
+    if (subscriptionId && topics.length > 0) this.checkQueueTopics(subscriptionId, topics);
+
     // every channel is checked before any is registered, so a refused class leaves no handler behind
     for (const c of channels) {
       const registered = this.Subscriptions.get(this.subscriptionKey(c, subscriptionId))?.handlers.find((h) => h.owner === owner);
@@ -524,14 +529,14 @@ export class AmqpQueueClient extends QueueClient {
       // and drop the ones meant for the other class, so all handlers share one consumer instead.
       if (existing) {
         if (!existing.handlers.some((h) => h.owner === owner)) {
-          existing.handlers.push({ owner, callback });
+          existing.handlers.push({ owner, callback, topics });
         }
         continue;
       }
 
       const descriptor: ISubscriptionDescriptor = {
         channel: c,
-        handlers: [{ owner, callback }],
+        handlers: [{ owner, callback, topics }],
         callback: async (e) => {
           for (const h of [...descriptor.handlers]) {
             await h.callback(e);
@@ -566,6 +571,17 @@ export class AmqpQueueClient extends QueueClient {
         this.Subscriptions.delete(key);
         this.stopConsumer(sub, !!removeDurable);
       }
+    }
+  }
+
+  /**
+   * A subscription id names one broker queue. With other topics, the consumers of that queue would not know the same
+   * classes, and each would ack the messages of a class it does not know.
+   */
+  private checkQueueTopics(subscriptionId: string, topics: string[]) {
+    const other = [...this.Subscriptions.values()].find((s) => s.subscriptionId === subscriptionId && this.isTopic(s.channel) && s.handlers.some((h) => _.xor(h.topics, topics).length > 0));
+    if (other) {
+      throw new InvalidArgument(`subscriptionId ${subscriptionId} already names the queue of ${other.channel} on this connection, so ${topics.join(', ')} cannot use it: use one subscriptionId per topic`);
     }
   }
 
