@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `check(email)` returns `{ allowed: true, domain }` at once when `emailVerification.enabled` is `false`. `ListVerifier` then loads no lists and does not poll the store.
+1. `check(email)` returns `{ allowed: true, domain }` at once when `emailVerification.enabled` is `false`. No lists are loaded then and the store is not polled.
 2. `emailDomain(email)` takes the part after the last `@`, trims it, strips one trailing dot and converts it to lower-case ASCII (punycode). It gives `null` for an empty part, an IP literal (`[...]`), fewer than two labels, an invalid label or a numeric TLD. `null` is refused with reason `invalid_domain` and source `address`.
 3. Concurrent checks of the same domain share one run (single flight per domain).
 4. For each verifier in `emailVerification.verifiers` order, `verdictOf()`:
@@ -44,6 +44,7 @@ type EmailCheckResult =
 | --- | --- | --- | --- | --- |
 | `EmailVerification` | `@Injectable()`, singleton | This package | Your subclass | Subclass and override the protected `decide()`, `verdictOf()`, `readStore()`, `writeStore()` or `refused()` |
 | Verifiers | `DomainVerifier`, resolved by class name from `emailVerification.verifiers` | `ListVerifier`, `DnsVerifier` | `RdapVerifier`, `HttpDomainVerifier`, your own | [Custom verifiers](07-custom-verifiers-and-stores.md#custom-domainverifier) |
+| Lists in memory | `DomainLists`, `@Injectable()`, singleton | This package | Your subclass | [Verifiers](03-verifiers.md#domainlists) |
 | Store | `EmailVerificationStore`, resolved by class name from `emailVerification.store` | `MemoryEmailVerificationStore` | ORM, Redis, DynamoDB | [Choosing a store](06-choosing-a-store.md) |
 
 Resolving `EmailVerification` fails with `ServiceNotFound` when `emailVerification.verifiers` or `emailVerification.store` names a class that is not registered.

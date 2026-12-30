@@ -33,6 +33,7 @@ Import the module that holds your class before `EmailVerification` is first reso
 | `normalizeDomain(raw)` | Lower-case punycode host name, or `null` when it is not a usable domain |
 | `domainListed(domain, set)` | `true` when the set holds the domain or one of its parents |
 | `suffixes(domain)` | Yields the domain, then each parent |
+| `DomainLists.match(kind, domain)` | The source of the stored list entry for the domain or one of its parents, or `undefined`. A service: `@Autoinject(DomainLists)` |
 | `SafeFetch.get(url, { timeoutMs, maxBytes, headers? })` | Answers `{ status, headers, body }`. Throws `InvalidArgument` for a URL or header it does not send, `ResponseTooLarge` for a body over `maxBytes` |
 | `UNKNOWN`, `ADMIN_SOURCE`, `LIST_KINDS` | The undecided verdict, the source of CLI entries (`admin`), the three list kinds |
 

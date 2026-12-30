@@ -23,7 +23,7 @@ file needs a network or a server.
 - **An answer that came from a failure is `UNKNOWN`, without a `reason`.** That is what keeps it out of the caches;
   `rate_limited` of RDAP is the one exception. A new reason in `DnsVerifier` is cached for 24 h unless it is added to
   `NEGATIVE`.
-- **`ListVerifier.reload()` reads the version before the lists.** The other way round, a write between the two reads is
+- **`DomainLists.reload()` reads the version before the lists.** The other way round, a write between the two reads is
   missed until the next write.
 - **`DomainListSync` clears `origin` before it writes and sets it last.** A crash in between then leads to a full
   download. With the origin still set, the next `304` would keep a half-applied change.
@@ -58,5 +58,4 @@ They hold for the ORM, Redis and DynamoDB packages and for stores in application
 
 They break the rules of `using-di` and `using-configuration`. Do not copy or extend them: the schema values built by
 `integer()` and `ttlPair()` in `schema.ts`, which the manifest leaves out; the resolver that `DnsVerifier` creates
-itself and its tests patch; `DnsVerifier` injecting the concrete `ListVerifier`; `@AutoinjectService` for
-`emailVerification.store`.
+itself and its tests patch; `@AutoinjectService` for `emailVerification.store`.
