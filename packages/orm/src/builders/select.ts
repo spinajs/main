@@ -823,8 +823,13 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     if (refused !== undefined) return Promise.reject(refused);
     const a = as ?? 'count';
 
+    this.count(column, as);
+    // The one row that comes back has no order, and an offset would skip it.
+    this._sorts = [];
+    this._limit.offset = -1;
+
     // postgres returns COUNT(*) as a bigint string
-    return this.count(column, as).takeFirst()
+    return this.takeFirst()
       .asRaw<{ [key: string]: number | string }>()
       .then((x) => Number(x?.[a] ?? 0));
   }
