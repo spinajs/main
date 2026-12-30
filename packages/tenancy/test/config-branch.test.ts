@@ -3,11 +3,12 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { Configuration, ConfigurationBranchProvider, InvalidConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import type { TenantRecord } from '../src/index.js';
-import { MemoryTenantRegistry, TENANT_STATES, TenantRegistry, TenantSettings, TenantSettingsUnavailable, TenantUnavailable, admitTenant, checkTenantSettings, forEachTenant, loadTenantSettings, runAcrossTenants, runInTenant, tenantRegistry } from '../src/index.js';
+import { MemoryTenantRegistry, TENANT_STATES, TenancyServices, TenantRegistry, TenantSettings, TenantSettingsUnavailable, TenantUnavailable, admitTenant, checkTenantSettings, forEachTenant, loadTenantSettings, runAcrossTenants, runInTenant, tenantRegistry } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -172,6 +173,20 @@ describe('tenant configuration overrides', () => {
 
       await loadTenantSettings('fresh');
       expect(await runInTenant('fresh', async () => config.get('mail.from'))).to.equal('x@fresh.test');
+    });
+
+    it('loadTenantSettings after a write loads the new settings, also while a read started before the write still runs', async () => {
+      const inner = await memory();
+      inner.add({ id: 'racing', settings: { mail: { from: 'old@racing.test' } } });
+      const { registry, settings } = await DI.resolve(TenancyServices);
+      const running = settings.load('racing');
+      inner.set('racing', { settings: { mail: { from: 'new@racing.test' } } });
+      registry.invalidate('racing');
+
+      await loadTenantSettings('racing');
+
+      expect(await runInTenant('racing', async () => config.get('mail.from'))).to.equal('new@racing.test');
+      expect(await running).to.deep.equal({ mail: { from: 'old@racing.test' } });
     });
 
     // plan h's lifecycle steps run inside tenants that admission refuses
