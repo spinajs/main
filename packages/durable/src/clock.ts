@@ -72,10 +72,10 @@ export class DbClock {
   }
 
   public async sync(): Promise<number> {
-    const local = this.Local.now();
     const db = await this.Source.read();
-    this.offsetMs = db - local;
-    this.syncedAt = local;
+    // after the read: a wait for a connection must not put now() ahead, where a live lease of another replica looks expired
+    this.syncedAt = this.Local.now();
+    this.offsetMs = db - this.syncedAt;
     return db;
   }
 

@@ -75,6 +75,8 @@ Replicas compare lease times with each other, so those times must come from one 
 
 Call `sync()` at the start of each pass over your table. `now()` is then cheap enough for every row.
 
+`now()` can be behind the database by the time the answer took to come back. A replica that cannot renew may therefore work on for that time, and up to one heartbeat interval more, after another one took its lease.
+
 A service that writes a time now and then, and has no such pass, calls `fresh()`. The background read runs outside the caller's context, because a failed read inside the caller's transaction would abort that transaction on PostgreSQL. Its error goes to `onRefreshError`, so log it there; the stored difference stays in use, and a call after another minute tries again.
 
 `SqlDbTimeSource` is the registered default. It reads the ORM connection named `default` with `driver.clock().epochMillis()`, on SQLite, PGlite, PostgreSQL, MySQL and MSSQL, so the application sets `db.DefaultConnection`. To read another database, register your own `DbTimeSource`:

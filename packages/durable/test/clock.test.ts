@@ -55,6 +55,34 @@ describe('DbClock', () => {
     expect(db.offset).to.eq(45_000);
   });
 
+  it('does not count the wait before the database reads its clock as a difference', async () => {
+    const clock = new FakeClock(1_000_000);
+    const read = async () => {
+      await clock.advance(1500);
+      return clock.now() + 45_000;
+    };
+    DI.register(() => clock).as(Clock);
+    DI.register(() => ({ read })).as(DbTimeSource);
+    const db = DI.resolve(DbClock);
+    const time = await db.sync();
+    expect(db.offset).to.eq(45_000);
+    expect(db.now()).to.eq(time);
+  });
+
+  it('stays behind the database by the way back of the answer, never ahead', async () => {
+    const clock = new FakeClock(1_000_000);
+    const read = async () => {
+      const time = clock.now() + 45_000;
+      await clock.advance(20);
+      return time;
+    };
+    DI.register(() => clock).as(Clock);
+    DI.register(() => ({ read })).as(DbTimeSource);
+    const db = DI.resolve(DbClock);
+    await db.sync();
+    expect(db.offset).to.eq(44_980);
+  });
+
   describe('fresh', () => {
     const T = 1_000_000;
     const request = new AsyncLocalStorage<string>();
