@@ -6,7 +6,7 @@ Every module can register a JSON schema for its config section. The configuratio
 
 At boot, in `FrameworkConfiguration.resolve()`:
 
-1. **`initValidator()`** creates one Ajv 8 instance with `allErrors`, `removeAdditional: true`, `useDefaults: true`, `coerceTypes: true` and `$data: true`, adds `ajv-formats`, and declares the `$configurationModule` keyword. `ajv-merge-patch` (`$merge`, `$patch`) and `ajv-keywords` are installed when the first schema that names one of their keywords is checked; `addKeywordPluginsOnUse(ajv)` does the same for any Ajv instance: call it after adding your own formats and keywords. A `macro` or `code` keyword, a vocabulary, or a plugin keyword name defined or removed after it, and a schema or keyword given to the Ajv constructor, install the plugins first, as an eager install would have. A plugin keyword the instance already defines is kept; a failed install is retried on the next schema.
+1. **`initValidator()`** creates one Ajv 8 instance with `allErrors`, `removeAdditional: true`, `useDefaults: true`, `coerceTypes: true` and `$data: true`, adds `ajv-formats`, and declares the keywords `$configurationModule` and `$nameIn`. `ajv-merge-patch` (`$merge`, `$patch`) and `ajv-keywords` are installed when the first schema that names one of their keywords is checked; `addKeywordPluginsOnUse(ajv)` does the same for any Ajv instance: call it after adding your own formats and keywords. A `macro` or `code` keyword, a vocabulary, or a plugin keyword name defined or removed after it, and a schema or keyword given to the Ajv constructor, install the plugins first, as an eager install would have. A plugin keyword the instance already defines is kept; a failed install is retried on the next schema.
 2. **`validate()`** collects the `__configurationSchema__` values of the configuration's container and of every ancestor, nearest first. Schemas that are the same object, or share an `$id`, count once.
 3. For each schema, **`checkModule()`** reads the value at `$configurationModule`:
    - `undefined`: validates `{}`. When that passes, `{}` with the schema defaults is stored at the path, unless no default filled it and another schema over that path refuses an empty section: that schema would judge a section nobody set. When `{}` fails, a warning is logged and the path stays unset.
@@ -51,11 +51,12 @@ A path that no schema covers is written unchecked. Nothing is checked during `re
 
 ## Configuration
 
-A schema is a JSON Schema (draft-07, as Ajv 8 reads it) with one extra keyword:
+A schema is a JSON Schema (draft-07, as Ajv 8 reads it) with two extra keywords, `$configurationModule` and `$nameIn`:
 
 | Keyword | Type | Meaning |
 | --- | --- | --- |
 | `$configurationModule` | `string` | Dotted path of the section the schema checks: `'mailer'`, `'authn.audit'`. |
+| `$nameIn` | `string` | On a property: its value, or each item of its value, is the `name` of an entry in this list of the section. The list is a key at the root of the section, and its default counts. |
 | `$id` | `string` | Recommended. Names the schema in violations and deduplicates registrations. Must be unique. |
 
 ```ts
@@ -71,6 +72,14 @@ export const MAILER_SCHEMA = {
   required: ['fromAddress'],
 };
 ```
+
+`$nameIn` refuses a reference to an entry that does not exist. The schema of `logger` uses it for the target of a rule:
+
+```ts
+rules: { type: 'array', items: { type: 'object', properties: { target: { $nameIn: 'targets' } } } },
+```
+
+A rule `audit.*` with the target `Audti` gives `logger.rules.1.target names Audti, but targets has no entry of that name (in audit.*)`. A runtime change is checked as one step, so set the entry before the reference, or both in one `set()`.
 
 ## Services and extension points
 

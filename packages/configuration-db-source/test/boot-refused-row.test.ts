@@ -51,6 +51,7 @@ class FileLikeSource extends ConfigurationSource {
   public Load(): Promise<IConfigLike> {
     return Promise.resolve({
       db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }] },
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       bootRefused: { limit: 20, title: 'from file' },
       bootRange: { min: 10, max: 20 },
       bootUnreadable: { list: ['from file'] },
@@ -215,6 +216,29 @@ describe('boot with stored rows of one section', function () {
       for (const r of rows) expect(config.get(r.Slug)).to.equal(Number(r.Value));
     });
   }
+
+  const targets = json('logger.targets', [{ name: 'Audit', type: 'BlackHoleTarget' }]);
+  const rules = json('logger.rules', [{ name: '*', level: 'info', target: 'Audit' }]);
+
+  for (const [order, rows] of [
+    ['targets first', [targets, rules]],
+    ['rules first', [rules, targets]],
+  ] as const) {
+    it(`replaces the log targets and the rules that name them (${order})`, async () => {
+      const { config, refused } = await boot([...rows]);
+
+      expect(refused).to.deep.equal([]);
+      expect(config.get('logger.targets')).to.deep.equal([{ name: 'Audit', type: 'BlackHoleTarget' }]);
+      expect(config.get('logger.rules')).to.deep.equal([{ name: '*', level: 'info', target: 'Audit' }]);
+    });
+  }
+
+  it('drops a log rule that names no target', async () => {
+    const { config, refused } = await boot([rules]);
+
+    expect(refused).to.deep.equal(['logger.rules']);
+    expect(config.get('logger.rules')).to.deep.equal([{ name: '*', level: 'trace', target: 'Empty' }]);
+  });
 
   it('drops a wrong row that no other row makes valid', async () => {
     const { config, refused } = await boot([row('bootRange.min', 30)]);
