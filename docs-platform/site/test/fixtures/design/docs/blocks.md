@@ -126,6 +126,15 @@ export default { http: { port: 3000 } };
 { "type": "module", "scripts": { "start": "node lib/index.js" } }
 ```
 
+Commands, one on two lines:
+
+```sh
+# from the folder of the app
+SPINAJS_MANIFEST_MODE=require \
+  node lib/index.js
+npx spinajs doctor
+```
+
 A diff:
 
 ```diff

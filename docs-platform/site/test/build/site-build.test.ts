@@ -247,6 +247,7 @@ describe('site build over a fixture repository', () => {
 
   it("prints the What's new page as a landing page with every heading id, the topics as a list and only computed numbers", async () => {
     const html = await readDist(fixture, 'whats-new-4.0/index.html');
+    expect(html).toMatch(/<figcaption class="header" data-label="terminal"><\/figcaption><pre data-language="sh"[^>]*><code><div class="ec-line dp-command">/);
     expect(html).toMatch(/What's new · v4\.0 \(next\)|What&#39;s new · v4\.0 \(next\)/);
     for (const id of ['the-tour', 'doctor--build', 'no-sample', 'known-limits-in-40']) expect(html.match(new RegExp(`<h[23][^>]* id="${id}"`, 'g')), id).toHaveLength(1);
     const list = /<starlight-toc[\s\S]*?<\/starlight-toc>/.exec(html)?.[0] ?? '';

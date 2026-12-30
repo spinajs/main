@@ -19,7 +19,7 @@ Point a named `fs` provider at one drive: a SharePoint document library shared b
 
 1. Keep the three credentials outside the config file. Read them from the environment, one variable each:
 
-```sh
+```dotenv
 ONEDRIVE_TENANT_ID=<tenant-id>
 ONEDRIVE_CLIENT_ID=<application-client-id>
 ONEDRIVE_CLIENT_SECRET=<client-secret-value>

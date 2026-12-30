@@ -23,7 +23,7 @@ part is missing, add it to the file that owns it:
 | `src/theme/index.ts` | Fonts, logos, the list of style sheets and of replaced components |
 | `src/styles/blocks.css` | Every Markdown block, the page title and lead, badges, previous and next, cards and chips |
 | `src/styles/mermaid.css` | The box around a diagram |
-| `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order |
+| `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order; `code-bar.ts` is a plugin of Expressive Code and loaded by `ec.config.mjs` |
 | `src/scripts/` | Code tabs, the boxes that scroll sideways, the filter, the search window and the 404 page |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, the landing page of each tab, and the scopes and hit labels of the search |
 | `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
