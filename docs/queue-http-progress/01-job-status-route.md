@@ -9,7 +9,7 @@
    1. it stores the route's authz domain in `req.storage.AuthzHttpRoute` (`root` by default);
    2. without `req.storage.Principal`, or with an unauthenticated principal, it answers 401;
    3. it checks `job:read` on the type `{ type: 'job' }`. A principal that holds `job:read` on no job at all gets 403. A conditional grant (`job:read` on `owner`) passes; the row check comes later.
-3. `JobsController.getStatus(jobId, req)` calls `authzOf(req)`: the root `AuthzService` for the `root` domain, else `AuthzDomains.service(domain)`.
+3. `JobsController.getStatus(jobId, req)` calls `authzOf(req)`, which answers `AuthzDomains.service(domain)` for that domain.
 4. It loads the row with `JobModel.select().where('JobId', jobId).first()` inside `authz.runAs(SYSTEM, 'job-status:load', ...)`, so the ORM's authz scope does not filter the lookup.
 5. `canRead(req, row)` calls `authz.can(principal, 'job:read', { type: 'job', id: String(row.Id) }, row)`. The resource id is the integer `Id`, not the `JobId` UUID, and the loaded row is the subject, so the `owner` relation is evaluated without a second load.
 6. An unknown `JobId` and a row the principal may not read both throw `ResourceNotFound`, which answers 404.
