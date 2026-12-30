@@ -1,9 +1,9 @@
 import { v4 as uuidv4 } from 'uuid';
-import { DI } from '@spinajs/di';
+import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import type { OrmDriver } from '@spinajs/orm';
 import '@spinajs/queue';
 import { defineSchedule, isTerminalStatus, RunModel, ScheduledTask, Scheduler, TERMINAL_RUN_STATUSES, undefineSchedule, type RunContext, type RunStatus } from '@spinajs/scheduler';
-import { currentReplicaId, ensure, invariant, overLimit, runInContext, WriteOnceLedger, type FaultRule, type SimActor, type SimEnv, type SimInvariant, type SimSuite, type SimSystem } from '../src/index.js';
+import { currentContext, currentReplicaId, ensure, invariant, overLimit, runInContext, WriteOnceLedger, type FaultRule, type SimActor, type SimEnv, type SimInvariant, type SimSuite, type SimSystem } from '../src/index.js';
 
 const SCHEDULE = 'sim-every-10s';
 const LEASE_TTL = 30_000;
@@ -61,6 +61,21 @@ export interface SchedulerSuiteOptions {
   faults?: FaultRule[];
   /** Receives the stats of each seed when it is disposed. */
   observe?: (stats: SchedulerSeedStats) => void;
+}
+
+/** The loop leaves the async context of its caller, which here names the replica: each tick enters it again. */
+@Injectable()
+@PerInstanceCheck()
+class SimScheduler extends Scheduler {
+  protected readonly replica = currentContext()!;
+
+  protected override doTick(): Promise<void> {
+    return runInContext(this.replica, () => super.doTick());
+  }
+
+  protected override timerTick(): Promise<void> {
+    return runInContext(this.replica, () => super.timerTick());
+  }
 }
 
 let current: { env: SimEnv; stats: SchedulerSeedStats } | undefined;
@@ -172,7 +187,7 @@ async function buildScheduler(env: SimEnv, o: SchedulerSuiteOptions): Promise<Si
 
   const schedulers = new Map<string, Scheduler>();
   const start = async (replica: string): Promise<void> => {
-    schedulers.set(replica, await DI.resolve(Scheduler, [{ replicaId: currentReplicaId(), autoStart: false }]));
+    schedulers.set(replica, await DI.resolve(SimScheduler, [{ replicaId: currentReplicaId(), autoStart: false }]));
   };
   for (const replica of REPLICAS) await runInContext(env.replicas.context(replica), () => start(replica));
 
