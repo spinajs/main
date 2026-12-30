@@ -145,6 +145,42 @@ describe('cache()', () => {
     expect(await cache().get('other')).to.eq(undefined);
   });
 
+  // Fails when a decoded Buffer or typed array is a view of the stored bytes.
+  it('keeps its bytes when a reader or the caller of set() changes theirs, also inside an object', async () => {
+    const make = () => ({ blob: Buffer.from('secret'), nested: { numbers: new Float64Array([1, 2]) }, list: [new Map([['k', new Uint8Array([7])]])] });
+    const given = make();
+    await cache().set('bare', given.blob, { ttl: '1m' });
+    await cache().set('object', given, { ttl: '1m' });
+    given.blob.fill('*');
+    given.nested.numbers.fill(0);
+
+    const bare = await cache().get<Buffer>('bare');
+    expect(bare).to.deep.eq(Buffer.from('secret'));
+    bare?.fill('*');
+    expect(await cache().get('bare')).to.deep.eq(Buffer.from('secret'));
+
+    const read = await cache().get<ReturnType<typeof make>>('object');
+    expect(read).to.deep.eq(make());
+    read?.blob.fill('*');
+    read?.nested.numbers.fill(0);
+    read?.list[0].get('k')?.fill(0);
+    expect(await cache().get('object')).to.deep.eq(make());
+  });
+
+  it('keeps its bytes when the caller of lookup() changes what it filled or was given', async () => {
+    const options = { ttl: '1m' };
+    const filled = Buffer.from('secret');
+    const missed = await cache().lookup<Buffer>('k', options);
+    if (missed.hit) throw new Error('expected a miss');
+    await missed.fill(filled);
+    filled.fill('*');
+    const found = await cache().lookup<Buffer>('k', options);
+    if (!found.hit) throw new Error('expected a hit');
+    expect(found.value).to.deep.eq(Buffer.from('secret'));
+    found.value.fill('*');
+    expect(await cache().get('k')).to.deep.eq(Buffer.from('secret'));
+  });
+
   it('drops an entry once one of its tags is invalidated, in every cache', async () => {
     await cache().set('a', 1, { ttl: '1m', tags: ['row:invoice:1'] });
     await cache('reports').set('b', 2, { ttl: '1m', tags: ['row:invoice:1', 'any:invoice'] });

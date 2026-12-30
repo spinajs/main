@@ -98,6 +98,23 @@ describe('cache().wrap', () => {
     expect(b).to.not.eq(c);
   });
 
+  // Fails when callers that joined the computation decode views of the same bytes.
+  it('shares no bytes between the caller that computed, the callers that joined, a hit and the entry', async () => {
+    const value = gate<{ blob: Buffer }>();
+    const slow = gated(value);
+    const callers = [1, 2, 3].map(() => cache().wrap('k', STALE, slow.compute));
+    await drain();
+    value.open({ blob: Buffer.from('secret') });
+    const held = await Promise.all(callers);
+    expect(slow.runs()).to.eq(1);
+    held.push(await cache().wrap('k', STALE, slow.compute));
+    clock.tick(60_000);
+    held.push(await cache().wrap('k', STALE, () => gate<{ blob: Buffer }>().promise));
+    held.forEach(({ blob }, i) => blob.fill(String(i)));
+    expect(held.map(({ blob }) => blob.toString())).to.deep.eq(['000000', '111111', '222222', '333333', '444444']);
+    expect(await cache().lookup<{ blob: Buffer }>('k', STALE)).to.deep.include({ hit: true, stale: true, value: { blob: Buffer.from('secret') } });
+  });
+
   // Fails when a rejected computation stays the key's running one: the next call would get the same error.
   it('rejects every waiting caller with the error of the computation, stores nothing, and computes again on the next call', async () => {
     const value = gate<number>();
