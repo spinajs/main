@@ -39,12 +39,17 @@ describe('authn.session.redis schema', function () {
   });
 
   it('keeps options it does not type, and coerces a port given as text', async () => {
-    const redis = (await configured({ authn: { session: { redis: { port: '6380', sentinels: [{ host: 'a', port: 26379 }] } } } })).get('authn.session.redis');
-    expect(redis).to.deep.eq({ port: 6380, sentinels: [{ host: 'a', port: 26379 }] });
+    const redis = (await configured({ authn: { session: { redis: { port: '6380', connectionName: 'sessions' } } } })).get('authn.session.redis');
+    expect(redis).to.deep.eq({ port: 6380, connectionName: 'sessions' });
   });
 
-  it('refuses a port outside 1..65535, a negative db, an empty host and a url that is not redis:// or rediss://', async () => {
-    for (const redis of [{ port: 0 }, { port: 65536 }, { db: -1 }, { host: '' }, { url: 'aws-secret://prod/redis' }]) {
+  it('takes a Sentinel group, and coerces a port in it given as text', async () => {
+    const redis = (await configured({ authn: { session: { redis: { sentinels: [{ host: 'a', port: '26379' }, { host: 'b' }], name: 'sessions' } } } })).get('authn.session.redis');
+    expect(redis).to.deep.eq({ sentinels: [{ host: 'a', port: 26379 }, { host: 'b' }], name: 'sessions' });
+  });
+
+  it('refuses a port outside 1..65535, a negative db, an empty host, a url that is not redis:// or rediss://, and a Sentinel group with no node, port 0 or an empty name', async () => {
+    for (const redis of [{ port: 0 }, { port: 65536 }, { db: -1 }, { host: '' }, { url: 'aws-secret://prod/redis' }, { sentinels: [] }, { sentinels: [{ host: 'a', port: 0 }] }, { name: '' }]) {
       const err = await configured({ authn: { session: { redis } } }).then(
         () => undefined,
         (e: unknown) => e,

@@ -262,10 +262,17 @@ export class RedisSessionStore extends SessionProvider {
 
   public truncate(): Promise<void> {
     return this.run(async () => {
-      // Only keys this store owns (session rows and index sets); never a blind FLUSHDB.
-      await this.scanSessionKeys(async (keys) => {
-        await this.Client.del(...keys);
-      }, this.keyPatterns());
+      const prefix = this.Client.options.keyPrefix ?? '';
+      // ioredis prefixes neither the pattern nor the keys of a SCAN; glob characters in the prefix must match literally.
+      const literal = prefix.replace(/[\\*?[\]]/g, '\\$&');
+      for (const pattern of this.keyPatterns()) {
+        const batches: AsyncIterable<string[]> = this.Client.scanStream({ match: `${literal}${pattern}`, count: 500 });
+        for await (const keys of batches) {
+          if (keys.length > 0) {
+            await this.Client.del(keys.map((key) => key.slice(prefix.length)));
+          }
+        }
+      }
     });
   }
 
@@ -401,26 +408,6 @@ export class RedisSessionStore extends SessionProvider {
   protected keyPatterns(): string[] {
     const any: IdentityRef = { type: '*', id: '*' };
     return [...new Set([this.sessionKey('*'), this.indexKey('subject', any), this.indexKey('impersonator', any), this.externalIndexKey('*'), this.tenantIndexKey('*')])];
-  }
-
-  /** Runs `each` on every batch of keys matching `patterns`, with the connection keyPrefix stripped (the client adds it back). */
-  protected async scanSessionKeys(each: (keys: string[]) => Promise<void>, patterns: string[] = this.keyPatterns()): Promise<void> {
-    const prefix = this.Client.options.keyPrefix ?? '';
-    // SCAN patterns and replies are not prefixed by ioredis; glob characters in the prefix must match literally.
-    const escapedPrefix = prefix.replace(/[\\*?[\]]/g, '\\$&');
-    const seen = new Set<string>();
-    for (const pattern of patterns) {
-      let cursor = '0';
-      do {
-        const [next, keys] = await this.Client.scan(cursor, 'MATCH', `${escapedPrefix}${pattern}`, 'COUNT', 500);
-        cursor = next;
-        const fresh = keys.filter((k) => !seen.has(k));
-        fresh.forEach((k) => seen.add(k));
-        if (fresh.length > 0) {
-          await each(fresh.map((k) => (prefix && k.startsWith(prefix) ? k.slice(prefix.length) : k)));
-        }
-      } while (cursor !== '0');
-    }
   }
 
   /**
