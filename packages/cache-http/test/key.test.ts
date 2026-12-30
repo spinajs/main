@@ -78,7 +78,7 @@ describe('response cache key', () => {
     expect(keyOf({ url: `ā${url}`.slice(1) })).to.eq(keyOf({ url }));
   });
 
-  it('keeps principals apart: type, id, restriction, delegation, impersonation and the strength of the sign-in', () => {
+  it('keeps principals apart: type, id, restriction, delegation, impersonation, and the strength and the tenant of the sign-in', () => {
     const principals: Principal[] = [
       ALICE,
       user('Alice'),
@@ -96,6 +96,8 @@ describe('response cache key', () => {
       user('alice', { authn: SIGNED_IN }),
       user('alice', { authn: { ...SIGNED_IN, assurance: 'aal2', mfa: ['totp'] } }),
       user('alice', { authn: { ...SIGNED_IN, strategy: 'oidc:google' } }),
+      user('alice', { authn: { ...SIGNED_IN, tenant: 'acme' } }),
+      user('alice', { authn: { ...SIGNED_IN, tenant: '*' } }),
       user('alice', { companions: [{ type: 'user', id: 'bob' }] }),
       user('link-1', { type: 'link', companions: [{ type: 'user', id: 'alice' }] }),
     ];

@@ -1,7 +1,7 @@
 import { Injectable } from '@spinajs/di';
 import { idempotencyScopeParts } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IdempotencyScopePart } from '@spinajs/http';
-import { ceilingHash, isPrincipal, principalKey } from '@spinajs/principal';
+import { isPrincipal, principalAuthority } from '@spinajs/principal';
 import type { AuthnFacts, Principal } from '@spinajs/principal';
 import { sha256 } from '@spinajs/util/crypto';
 import type { ResponseCacheScope } from './options.js';
@@ -41,27 +41,19 @@ export function principalIn(storage: IActionLocalStoregeContext): Principal | un
   return isPrincipal(principal) ? principal : undefined;
 }
 
-// policy conditions may read principal.authn.*, so a step-up sign-in may see more than the same identity without it
-const signIn = (authn: AuthnFacts | undefined): unknown[] | null => (authn ? [authn.method, authn.strategy, authn.assurance, [...authn.mfa].sort()] : null);
+// policy conditions may read principal.authn.*: a step-up sign-in may see more than the same identity without it, and a
+// sign-in bound to a tenant other rows than one bound to another
+const signIn = (authn: AuthnFacts | undefined): unknown[] | null => (authn ? [authn.method, authn.strategy, authn.assurance, [...authn.mfa].sort(), authn.tenant ?? null] : null);
 
 /**
- * The principal part of a reply's key: the identity (type and id) with its ceiling, delegation, impersonator,
- * companions and sign-in strength (method, strategy, assurance, MFA steps), so a reply stored for one of them never
- * reaches a narrower ceiling, delegation, impersonation or sign-in strength. Not in it: the sign-in time, the session
- * handle, the attributes, the source, the external login and the identity object; a reply that depends on one of them
- * must not be cached, or must add it through `vary` or a `ResponseCacheKeyPart`. The restriction rule of
- * `idempotencyPrincipal` of `@spinajs/idempotency` (not a dependency), plus the sign-in facts policies read.
+ * The principal part of a reply's key: the identity with every restriction (`principalAuthority` of
+ * `@spinajs/principal`) and the sign-in (method, strategy, assurance, MFA steps, tenant), so a reply stored for one of
+ * them never reaches another. Not in it: the sign-in time, the session handle, the attributes, the source, the external
+ * login and the identity object; a reply that depends on one of them must not be cached, or must add it through `vary`
+ * or a `ResponseCacheKeyPart`.
  */
 export function responsePrincipal(principal: Principal): string {
-  return JSON.stringify([
-    principalKey(principal),
-    ceilingHash(principal.ceiling),
-    principal.onBehalfOf ? responsePrincipal(principal.onBehalfOf) : null,
-    principal.onBehalfOf ? (principal.delegation ?? 'intersect') : null,
-    principal.authn?.impersonator ? principalKey(principal.authn.impersonator) : null,
-    principal.companions?.length ? principal.companions.map(principalKey).sort() : null,
-    signIn(principal.authn),
-  ]);
+  return JSON.stringify([...principalAuthority(principal, responsePrincipal), signIn(principal.authn)]);
 }
 
 /** '' on a wider scope; undefined when a per-principal request has no authenticated principal and so has no key. */
@@ -73,7 +65,7 @@ function principalPart(scope: ResponseCacheScope, storage: IActionLocalStoregeCo
 }
 
 export interface ResponseCacheRoute {
-  /** `responseCacheNamespace(route type, mounted path)` */
+  /** `routeChainName(route, mounted path)` of `@spinajs/http` */
   readonly namespace: string;
   readonly scope: ResponseCacheScope;
   /** The request headers the route names in `vary`. */

@@ -40,8 +40,9 @@ From `packages/cache-http`, one file or one test:
 ## Where a change reaches further
 
 - **A new request input in the key**: the key lists in `docs/cache-http/README.md` and recipes 01 and 04.
-- **A new security field of `Principal`**: `responsePrincipal()` here and `idempotencyPrincipal()` in
-  `packages/idempotency/src/principal-scope.ts`.
+- **A new restriction of `Principal`**: `principalRestrictions()` and `principalAuthority()` in
+  `packages/principal/src/principal.ts`, for this package and `@spinajs/idempotency` alike. A new sign-in fact:
+  `signIn()` in `key.ts`.
 - **A renamed `ResponseCache` or its middleware**: `packages/compiler/src/extractors/policies.ts`.
 - **`static PerPrincipalReply`**: `packages/authz-http/src/fields.ts` and `docs/http/14-route-middlewares.md`.
 
