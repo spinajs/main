@@ -40,7 +40,8 @@ They hold for the ORM, Redis and DynamoDB packages and for stores in application
 - **Write the list first, the version after it** (or both in one transaction). A node that reads the new version with
   the old list keeps the old list until the next write.
 - **`loadLists()` returns the old or the new set of a source, never a mix.** The ORM and DynamoDB stores fill a new
-  generation and move a pointer to it. The two `mutateSource()` are twins: check a fix in one against the other.
+  generation and move a pointer to it. The write loop is `GenerationListStore` (`src/stores/`): a change there needs the
+  tests of both. It repeats a lost race, never a step that threw: that write may have landed.
 - **`setMeta()` must not reach the version.** The ORM store breaks this rule: there it is the meta key `listVersion`.
 - **A new rule needs a case in `src/testing/store-contract.ts`.** The store packages run that suite from `lib/`: build
   this package, then run their tests.

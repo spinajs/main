@@ -13,8 +13,8 @@
    2. moves the source pointer with a compare-and-set on the old generation;
    3. bumps `listVersion` (a new UUID in the meta table);
    4. deletes the old generation's rows.
-6. If another writer moved the pointer first, the write drops its own generation and retries, up to 5 attempts, then throws `InvalidOperation`.
-7. `loadLists()` reads the pointers, the entries, and the pointers again. If any pointer moved it retries, up to 5 attempts, then throws `InvalidOperation`. A reader therefore never returns a half-replaced source. No transaction is used.
+6. If another writer moved the pointer first, the write drops its own generation, waits a random 10 to 120 ms and retries, up to 5 attempts, then throws `InvalidOperation`.
+7. `loadLists()` reads the pointers, the entries, and the pointers again. If any pointer moved it retries with the same pauses, up to 5 attempts, then throws `InvalidOperation`. A reader therefore never returns a half-replaced source. No transaction is used.
 
 ## Migration
 

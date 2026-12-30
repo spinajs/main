@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { EmailVerificationStore } from '@spinajs/email-verification';
+import { EmailVerificationStore, GenerationListStore } from '@spinajs/email-verification';
 import type { CachedVerdict, ListEntry, ListKind, OrmStoreOptions, VerdictResult } from '@spinajs/email-verification';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
@@ -26,7 +26,6 @@ interface SourceRow {
 }
 
 const CONNECTION = 'email-verification-connection';
-const MAX_ATTEMPTS = 5;
 // 200 rows x 4 columns stays under the bound-parameter limits of sqlite (999) and MSSQL (2100).
 const INSERT_CHUNK = 200;
 const CLEANUP_BATCH = 500;
@@ -35,19 +34,13 @@ const CLEANUP_BATCH = 500;
 const DEAD_GENERATION_GRACE_MS = 60 * 60 * 1000;
 const LIST_VERSION = 'listVersion';
 
-const sourceKey = (kind: ListKind, source: string) => `${kind}|${source}`;
-const splitSourceKey = (key: string): [ListKind, string] => {
-  const at = key.indexOf('|');
-  return [key.slice(0, at) as ListKind, key.slice(at + 1)];
-};
-
 /**
  * Each list source points at a generation of entry rows. A write fills a new generation,
  * moves the pointer with a compare-and-set, then drops the old rows. A read checks that
  * no pointer moved while it read, so it never returns a half-replaced source.
  */
 @Injectable(EmailVerificationStore)
-export class OrmEmailVerificationStore extends EmailVerificationStore {
+export class OrmEmailVerificationStore extends GenerationListStore<SourceRow> {
   @Config('emailVerification.orm')
   protected Options: OrmStoreOptions;
 
@@ -60,6 +53,8 @@ export class OrmEmailVerificationStore extends EmailVerificationStore {
   protected CleanupTimer: ReturnType<typeof setInterval> | undefined;
 
   protected CleanupRunning = false;
+
+  private readonly Reads = this.retryRace<ListEntry[] | null>(null);
 
   /** Looked up at each query, not in `resolve()`: there a missing connection would make every check fail. */
   protected get Driver(): OrmDriver {
@@ -168,56 +163,38 @@ export class OrmEmailVerificationStore extends EmailVerificationStore {
   }
 
   public async loadLists(): Promise<ListEntry[]> {
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const lists = await this.Reads.execute(async () => {
       const before = await this.sourceRows();
       const entries: ListEntry[] = [];
       for (const row of before) {
-        const [kind, source] = splitSourceKey(row.key);
+        const [kind, source] = this.splitSourceKey(row.key);
         for (const domain of await this.domainsOf(row.gen)) entries.push({ domain, kind, source });
       }
-      const after = await this.sourceRows();
-      if (samePointers(before, after)) return entries;
-    }
-    throw new InvalidOperation(`email domain lists kept changing during ${MAX_ATTEMPTS} reads`);
-  }
-
-  public async upsertEntries(entries: readonly ListEntry[]): Promise<void> {
-    for (const [key, domains] of groupBySource(entries)) {
-      const [kind, source] = splitSourceKey(key);
-      await this.mutateSource(kind, source, (current) => new Set([...current, ...domains]));
-    }
-  }
-
-  public async removeEntries(kind: ListKind, domains: readonly string[], source: string): Promise<void> {
-    await this.mutateSource(kind, source, (current) => {
-      domains.forEach((d) => current.delete(d));
-      return current;
+      return this.samePointers(before, await this.sourceRows()) ? entries : null;
     });
+    if (lists === null) throw new InvalidOperation(`email domain lists kept changing during ${this.MaxAttempts} reads`);
+    return lists;
   }
 
-  public async replaceSource(source: string, kind: ListKind, domains: readonly string[]): Promise<void> {
-    await this.mutateSource(kind, source, () => new Set(domains), false);
+  protected async pointer(kind: ListKind, source: string): Promise<SourceRow | undefined> {
+    return this.sourceRow(this.sourceKey(kind, source));
   }
 
-  protected async mutateSource(kind: ListKind, source: string, change: (current: Set<string>) => Set<string>, readCurrent = true): Promise<void> {
-    const key = sourceKey(kind, source);
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-      const old = await this.sourceRow(key);
-      const current = new Set(old && readCurrent ? await this.domainsOf(old.gen) : []);
-      if (await this.swap(key, old?.gen, [...change(current)])) {
-        try {
-          await this.setMeta(LIST_VERSION, randomUUID());
-        } finally {
-          if (old) await this.dropGeneration(old.gen, 'Cannot drop an old email domain list generation; the cleanup will reclaim it');
-        }
-        return;
-      }
+  protected async domainsAt(_kind: ListKind, _source: string, pointer: SourceRow): Promise<string[]> {
+    return this.domainsOf(pointer.gen);
+  }
+
+  protected async settle(_kind: ListKind, _source: string, old: SourceRow | undefined): Promise<void> {
+    try {
+      await this.setMeta(LIST_VERSION, randomUUID());
+    } finally {
+      if (old) await this.dropGeneration(old.gen, 'Cannot drop an old email domain list generation; the cleanup will reclaim it');
     }
-    throw new InvalidOperation(`email domain list ${key} kept changing during ${MAX_ATTEMPTS} writes`);
   }
 
-  /** Points `key` at a new generation holding `domains`; false when another writer moved it first. */
-  protected async swap(key: string, oldGen: string | undefined, domains: string[]): Promise<boolean> {
+  protected async swap(kind: ListKind, source: string, old: SourceRow | undefined, domains: string[]): Promise<boolean> {
+    const key = this.sourceKey(kind, source);
+    const oldGen = old?.gen;
     if (domains.length === 0) {
       if (oldGen === undefined) return true;
       try {
@@ -296,19 +273,19 @@ export class OrmEmailVerificationStore extends EmailVerificationStore {
   protected async domainsOf(gen: string): Promise<string[]> {
     return ((await this.Driver.select().from(ENTRIES_TABLE).where({ gen })) as { domain: string }[]).map((r) => r.domain);
   }
-}
 
-function samePointers(a: SourceRow[], b: SourceRow[]): boolean {
-  if (a.length !== b.length) return false;
-  const gens = new Map(a.map((r) => [r.key, r.gen]));
-  return b.every((r) => gens.get(r.key) === r.gen);
-}
-
-function groupBySource(entries: readonly ListEntry[]): Map<string, string[]> {
-  const groups = new Map<string, string[]>();
-  for (const e of entries) {
-    const key = sourceKey(e.kind, e.source);
-    groups.set(key, [...(groups.get(key) ?? []), e.domain]);
+  private sourceKey(kind: ListKind, source: string): string {
+    return `${kind}|${source}`;
   }
-  return groups;
+
+  private splitSourceKey(key: string): [ListKind, string] {
+    const at = key.indexOf('|');
+    return [key.slice(0, at) as ListKind, key.slice(at + 1)];
+  }
+
+  private samePointers(a: SourceRow[], b: SourceRow[]): boolean {
+    if (a.length !== b.length) return false;
+    const gens = new Map(a.map((r) => [r.key, r.gen]));
+    return b.every((r) => gens.get(r.key) === r.gen);
+  }
 }
