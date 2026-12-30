@@ -7,7 +7,7 @@ import { DynamoDbTables } from '@spinajs/dynamodb';
 import { EmailVerificationStore } from '@spinajs/email-verification';
 import type { CachedVerdict, DynamoDbStoreOptions, ListEntry, ListKind } from '@spinajs/email-verification';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { BackoffType, PredicateBuilder, ResiliencePipelineBuilder } from '@spinajs/util';
 import type { ResiliencePipeline } from '@spinajs/util';
 
