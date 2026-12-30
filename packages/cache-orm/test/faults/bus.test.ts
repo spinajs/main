@@ -145,7 +145,7 @@ for (const transport of ['db', 'pubsub'] as const) {
       });
 
       it('P9 on M9: fails for a cache that keeps entries past their TTL', async () => {
-        const outcome = await crashBeforeLogRow(open('memory', 3, APPEND_CRASH, { cache: (name, host) => new IgnoresTtlCache(name, host) }));
+        const outcome = await crashBeforeLogRow(open('memory', 3, APPEND_CRASH, { cache: IgnoresTtlCache }));
 
         expect(outcome.afterTtl).not.to.deep.equal(outcome.fresh);
       });

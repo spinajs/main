@@ -13,7 +13,7 @@ import { ResponseReads } from '../src/index.js';
 import { ResponseReadCollector } from '../src/orm/index.js';
 import { bootOrmApp, mainDriver, seed, TagCustomer, TagInvoice, TagNote } from './support/orm.js';
 
-async function collecting(action: () => Promise<unknown>, reads = new ResponseReads(cache(), 'response', [])): Promise<ResponseReads> {
+async function collecting(action: () => Promise<unknown>, reads = new ResponseReads(cache(), 'response', [], 250)): Promise<ResponseReads> {
   const storage: IActionLocalStoregeContext = { requestId: 'r', responseStart: new Date(0), responseEnd: new Date(0), responseTime: 0, realIp: undefined, responseReads: reads };
   await DI.resolve<AsyncLocalStorage<IActionLocalStoregeContext>>(AsyncLocalStorage).run(storage, action);
   return reads;
@@ -48,7 +48,7 @@ describe('ResponseReadCollector', function () {
   });
 
   it('records nothing for a select outside a collecting request, also while one is open and has read', async () => {
-    const reads = new ResponseReads(cache(), 'response', []);
+    const reads = new ResponseReads(cache(), 'response', [], 250);
     let release: () => void = () => undefined;
     let readInside: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -113,7 +113,7 @@ describe('ResponseReadCollector', function () {
       const query = TagInvoice.where('customer_id', 1).onPrimary();
       query.Context.principalScopes = ['test'];
       await query;
-    }, new ResponseReads(cache(), 'response', ['any:tag_invoice']));
+    }, new ResponseReads(cache(), 'response', ['any:tag_invoice'], 250));
 
     expect(reads.refusal()).to.eq('principal');
   });
@@ -123,7 +123,7 @@ describe('ResponseReadCollector', function () {
       const query = TagInvoice.where('customer_id', 1).forUpdate();
       query.Context.principalScopes = ['test'];
       await query;
-    }, new ResponseReads(cache(), 'response', ['any:tag_invoice']));
+    }, new ResponseReads(cache(), 'response', ['any:tag_invoice'], 250));
 
     expect(reads.refusal()).to.eq('principal');
   });

@@ -3,11 +3,11 @@ import { expect } from 'chai';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { CacheScope, CacheStore, cache } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
-import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware, RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRoute, Request } from '@spinajs/http';
-import { ResponseCache, ResponseCacheKeyPart, responseCacheKey, responseCacheNamespace } from '../src/index.js';
+import { sleep } from '@spinajs/util';
+import { ResponseCache, ResponseCacheKeyPart, ResponseCacheKeys } from '../src/index.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 const PUBLIC = 'the test reply is the same for every caller';
@@ -129,7 +129,7 @@ class Items extends BaseController {
   @ResponseCache({ ttl: '1m', cache: 'hung' })
   public async stalled() {
     const n = run('stalled');
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sleep(500);
     return new Ok({ run: n });
   }
 
@@ -139,6 +139,29 @@ class Items extends BaseController {
   @Policy(DenyOnHeader)
   public list() {
     return new Ok({ run: run('list') });
+  }
+
+  @Get('polled')
+  @ResponseCache({ ttl: '1s' })
+  @Middleware(CacheControl, 60)
+  public polled() {
+    run('polled');
+    return new Ok({ id: 1 }, { Headers: [{ Name: 'Content-Type', Value: 'application/vnd.api+json' }] });
+  }
+
+  @Get('job')
+  @ResponseCache({ ttl: '1m' })
+  @Middleware(CacheControl, 60)
+  public job() {
+    run('job');
+    return new Ok({ state: 'running' }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
+  }
+
+  @Get('own-304')
+  @ResponseCache({ ttl: '1m' })
+  public own304() {
+    run('own-304');
+    return new Ok(null, { StatusCode: HTTP_STATUS_CODE.NOT_MODIFIED });
   }
 
   @Get('shared')
@@ -202,9 +225,8 @@ class Items extends BaseController {
 describe('@ResponseCache', function () {
   this.timeout(60000);
 
-  const { server, send, get } = useServer(
-    [Items],
-    (c: IContainer) => {
+  const { server, send, get } = useServer([Items], {
+    register: (c) => {
       c.register(HeaderTenantPart).as(IdempotencyScopePart);
       c.register(FailingKeyPart).as(ResponseCacheKeyPart);
       c.register(FlagScope).as(CacheScope);
@@ -212,8 +234,8 @@ describe('@ResponseCache', function () {
       c.register(GlobalShaper).as(RouteMiddleware);
       c.register(HangingStore).as(CacheStore);
     },
-    ['GlobalShaper'],
-  );
+    routeMiddlewares: ['GlobalShaper'],
+  });
 
   it('answers a repeated GET from the store; the policy and CacheControl still run on the hit', async () => {
     const first = await get('/items/list', { 'x-user': 'ann' });
@@ -328,6 +350,36 @@ describe('@ResponseCache', function () {
     expect((await get('/items/list', { 'x-user': 'fay' })).body).to.deep.eq({ run: 2 });
   });
 
+  it('stores the reply again when a client that polls with its ETag got a 304 after the action', async () => {
+    const as = { 'x-user': 'gil' };
+    const first = await get('/items/polled', as);
+    await sleep(1100);
+    const poll = { ...as, 'if-none-match': String(first.headers.etag) };
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      statuses.push((await get('/items/polled', poll)).status);
+      await sleep(50);
+    }
+    expect([statuses, runs.get('polled')]).to.deep.eq([[304, 304, 304], 2]);
+
+    const stored = await get('/items/polled', as);
+    expect([stored.status, stored.body, stored.headers['content-type'], runs.get('polled')]).to.deep.eq([200, { id: 1 }, first.headers['content-type'], 2]);
+    expect(stored.headers['content-type']).to.contain('application/vnd.api+json');
+  });
+
+  it('stores nothing of a 202 Express answered 304: the next request gets the 202 of the action', async () => {
+    const as = { 'x-user': 'gen' };
+    const first = await get('/items/job', as);
+    const poll = await get('/items/job', { ...as, 'if-none-match': String(first.headers.etag) });
+    await sleep(50);
+    expect([first.status, poll.status, (await get('/items/job', as)).status, runs.get('job')]).to.deep.eq([202, 304, 202, 3]);
+  });
+
+  it('stores nothing of a 304 the action answered itself', async () => {
+    await get('/items/own-304', { 'x-user': 'gia' });
+    expect([(await get('/items/own-304', { 'x-user': 'gia' })).status, runs.get('own-304')]).to.deep.eq([304, 2]);
+  });
+
   it('answers HEAD from a stored GET reply, without a body', async () => {
     await get('/items/list', { 'x-user': 'gus' });
     const head = await send('HEAD', '/items/list', { 'x-user': 'gus' });
@@ -345,10 +397,10 @@ describe('@ResponseCache', function () {
     const replies = cache('default', server.app!.container);
     // the key the middleware computes for GET /items/list of this user; a wrong form fails the first expectation
     const plant = async (user: string, value: unknown): Promise<void> => {
-      const route = { namespace: responseCacheNamespace('get', '/items/list'), scope: 'principal' as const, vary: [] };
-      const key = responseCacheKey(route, { originalUrl: '/items/list', headers: { accept: 'application/json' } }, signedIn(user), [], []);
-      if (key === undefined) throw new Error('no key for a signed-in user');
-      await (await replies.lookup<unknown>(key, { ttl: '1m', layer: 'http' })).fill?.(value);
+      const route = { namespace: routeChainName({ Type: RouteType.GET }, '/items/list'), scope: 'principal' as const, vary: [] };
+      const answer = await server.app!.container.resolve(ResponseCacheKeys).keyOf(route, { originalUrl: '/items/list', headers: { accept: 'application/json' } }, signedIn(user));
+      if (!('key' in answer)) throw new Error(answer.uncached);
+      await (await replies.lookup<unknown>(answer.key, { ttl: '1m', layer: 'http' })).fill?.(value);
     };
 
     await plant('zoe', { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' }, body: '{"planted":1}' });

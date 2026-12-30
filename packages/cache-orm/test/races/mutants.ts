@@ -1,5 +1,5 @@
 import sinon from 'sinon';
-import { Cache, CacheService, CacheStore, MemoryCacheStore, NamedCache, decodeValue, encodeValue } from '@spinajs/cache';
+import { Cache, CacheCodec, CacheService, CacheStore, MemoryCacheStore, NamedCache } from '@spinajs/cache';
 import { parseDuration } from '@spinajs/util';
 import type { CacheLookup, CacheOptions, CacheReadOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
@@ -125,15 +125,17 @@ export class FillAtFillTimeCache extends ForwardingCache {
 
 /** M3: single flight by key alone: a caller joins whatever computation of the key runs, begun before a bump or not (BET8-A-F1). */
 export class KeyOnlyFlightCache extends ForwardingCache {
+  private readonly codec = new CacheCodec();
+
   private readonly running = new Map<string, Promise<Uint8Array>>();
 
   public override async wrap<T>(key: string, options: CacheOptions, compute: () => Promise<T>): Promise<T> {
     const joined = this.running.get(key);
-    if (joined !== undefined) return decodeValue<T>(await joined);
-    const done = this.inner.wrap(key, options, compute).then((value) => encodeValue(value));
+    if (joined !== undefined) return this.codec.decode<T>(await joined);
+    const done = this.inner.wrap(key, options, compute).then((value) => this.codec.encode(value));
     this.running.set(key, done);
     try {
-      return decodeValue<T>(await done);
+      return this.codec.decode<T>(await done);
     } finally {
       this.running.delete(key);
     }

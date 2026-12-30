@@ -118,3 +118,37 @@ export const ceilingHash = (c: Ceiling | undefined): string => {
     c.reason ?? null,
   ]);
 };
+
+/** `delegation`: it acts on behalf of another principal. `companions`: other identities speak in the same request. */
+export type PrincipalRestriction = 'ceiling' | 'delegation' | 'impersonation' | 'companions';
+
+/**
+ * What makes a principal speak with other authority than its type and id alone; empty for a plain one. A caller that
+ * cannot carry one of them must refuse the principal, not drop the field. A restriction added here goes into
+ * `principalAuthority` too.
+ */
+export function principalRestrictions(p: Principal): PrincipalRestriction[] {
+  const present: PrincipalRestriction[] = [];
+  if (p.ceiling != null) present.push('ceiling');
+  if (p.onBehalfOf != null) present.push('delegation');
+  if (p.authn?.impersonator != null) present.push('impersonation');
+  if (p.companions?.length) present.push('companions');
+  return present;
+}
+
+/**
+ * The parts of a key that must not be shared between two authorities of one identity: the principal's key, then every
+ * restriction, null or '' where it has none. `delegateKey` writes the principal it acts for. Stored keys are made of
+ * these parts, so their order and text must not change.
+ */
+export function principalAuthority(p: Principal, delegateKey: (delegate: Principal) => string): unknown[] {
+  const impersonator = p.authn?.impersonator;
+  return [
+    principalKey(p),
+    ceilingHash(p.ceiling),
+    p.onBehalfOf ? delegateKey(p.onBehalfOf) : null,
+    p.onBehalfOf ? (p.delegation ?? 'intersect') : null,
+    impersonator ? principalKey(impersonator) : null,
+    p.companions?.length ? p.companions.map(principalKey).sort() : null,
+  ];
+}

@@ -82,7 +82,7 @@ See [What is stored](../README.md#what-is-stored) for the full rules.
 
 ## Variations
 
-- **A failing Redis is a miss, not an error.** A Redis that is down, or slower than `cache.redis.commandTimeout` (default `500` ms), makes `wrap` compute and return the value. The failure is counted as `cache.error` and logged once per outage; after `cache.breaker.failures` failures in a row (default 5) the store is not called for `cache.breaker.resetAfter` (default `'10s'`). Lower `commandTimeout` when a slow cache is worse than no cache:
+- **A failing Redis is a miss, not an error.** A Redis that is down, or slower than `cache.redis.commandTimeout` (default `500` ms per command), makes `wrap` compute and return the value. The failure is counted as `cache.error` and logged; after `cache.breaker.failures` failures in a row (default 5) the store is not called for `cache.breaker.resetAfter` (default `'10s'`). Lower `commandTimeout` when a slow cache is worse than no cache:
 
 ```json
 { "cache": { "redis": { "url": "redis://127.0.0.1:6379/0", "commandTimeout": 100 }, "breaker": { "failures": 3, "resetAfter": "30s" } } }
@@ -142,6 +142,7 @@ export async function cachedOnce(): Promise<number> {
 
 ## Pitfalls
 
+- **An invalidation during shutdown is lost** when the connection was opened by a cache call: it closes before the HTTP server has finished its requests. Resolve `RedisCacheConnection` before the server, see [Shutdown](../README.md#shutdown).
 - **A process that does not import the package** throws `CacheConfigError` on its first call of the cache: no `CacheStore` is registered under `RedisCacheStore`. Import `@spinajs/cache-redis` in the entry file of every process, workers and CLI commands included.
 - **Redis Cluster and sharding proxies are not supported.** The read script reads version keys it is not passed. On a cluster node the store logs a warning and every call is a miss; behind a sharding proxy invalidations may not be seen. The Redis user must be allowed to run `INFO`, which the store asks once to detect a cluster.
 - **A failover can bring old values back.** A replica that had not received the last bumps, or a restore from an older snapshot, brings back the old versions with the entries that hold them, for at most `cache.maxTtl` after the write. Delete the `<keyPrefix>*` keys after a restore, and keep `cache.maxTtl` short for data where that matters.

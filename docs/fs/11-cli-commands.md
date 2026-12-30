@@ -50,7 +50,7 @@ spinajs fs-hash uploads incoming/video.mp4 --algo sha512
 
 Provider configuration is the same as for the application: see [Providers and configuration](01-providers-and-configuration.md#configuration).
 
-The `spinajs` binary loads your config files, not your application. When nothing loads `@spinajs/log`, a command ends with `this.Logger.info is not a function`. A module that only has imports is enough:
+The `spinajs` binary loads your config files, not your application. When nothing loads `@spinajs/log`, a command does its work but prints no result, because it writes the result with its logger. A module that only has imports is enough:
 
 ```ts title="src/files.ts"
 import '@spinajs/log';

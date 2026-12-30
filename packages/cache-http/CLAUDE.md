@@ -9,17 +9,19 @@ another, or keeps an old reply after a write.
 From `packages/cache-http`, one file or one test:
 `npx mocha --no-config --extension ts --timeout 30000 --node-option experimental-specifier-resolution=node --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
-- No file needs a live service. Boot with `useServer()` from `test/support/server.ts`. Its configuration skips the
-  schema, so write the default of a new `cache.http` key there too, or it is `undefined`.
-- A reply is stored after it was sent. Wait with `eventually()` or `settle()` from `test/support/reads.ts` before you
-  expect a hit.
-- `stale.test.ts` reads the private fields `inFlight`, `refreshing`, `Waits` and `pending` by name and counts the routes
-  of its controller: rename or add one and its `after` hook fails.
+- No file needs a live service. Boot with `useServer()` from `test/support/server.ts`.
+- A reply is stored after it was sent. Before you expect a hit, wait with `until()` from `test/support/reads.ts`, or with
+  `sleep()` of `@spinajs/util` when nothing shows that it was stored.
 
 ## Invariants
 
-- **What a reply can depend on is in the key, or the route is refused.** `KEYED_ARGUMENTS` lists the argument types a
-  `'tenant'` or `'shared'` route may take; an unknown type is refused. Never turn it into a list of forbidden types.
+- **What a reply can depend on is in the key, or the route is refused.** `KEYED_ARGUMENTS` in `rules.ts` lists the
+  argument types a `'tenant'` or `'shared'` route may take; an unknown type is refused. Never turn it into a list of
+  forbidden types.
+- **A request with a body gets no key.** `keyOf()` of `ResponseCacheKeys` checks the request, not the arguments of
+  the route: do not add a list of body arguments.
+- **The lists of key parts and transformers are taken with `Array.chainOf()`.** `Array.ofType()` in a child container
+  that registers one of its own drops those of the parent, such as the tenant.
 - **`key-vectors.test.ts` pins the digests.** A changed digest makes every stored reply a miss.
 - **Every cache call runs inside `Storage.run(storage, …)`**, through `inStore()`. `onAround` runs outside the request's
   `AsyncLocalStorage`; without it a `CacheScope` sees no tenant, and tenants can share entries.
@@ -27,20 +29,22 @@ From `packages/cache-http`, one file or one test:
   version read later makes old rows look current.
 - **A waiter never takes the reply of the run it waited for.** It looks the key up again in its own scope, because the
   key in `inFlight` does not hold the `CacheScope` segments.
+- **No `await` between the look at `inFlight` in `onAround()` and the `set` in `runOnce()`.** A store can answer many
+  lookups at once, and each would run the action.
 - **A cache failure is a miss, never a failed request**, also when a `ResponseCacheKeyPart` throws.
-- **A stored value is untrusted.** It passes `replayableReply()` or `etagIn()` before it is sent: another application or
+- **A stored value is untrusted.** It passes `CachedResponse.from()` or `etagIn()` before it is sent: another application or
   version may have written it.
-- **Mounted middlewares are checked at the first request** (`servesFromStore`), not in `onRegister`: there the global
-  ones are missing, and `@Header()` arguments have no name yet.
+- **Mounted middlewares are checked at the first request** (`refusalToServe()` of `ResponseCacheRules`), not at
+  the registration (`checkRoute()`): there the global ones are missing, and `@Header()` arguments have no name yet.
 - **Only `src/orm/` imports `@spinajs/orm` and `@spinajs/cache-orm`.** They are optional peers; an import from
   `src/index.ts` breaks every app without them.
 
 ## Where a change reaches further
 
 - **A new request input in the key**: the key lists in `docs/cache-http/README.md` and recipes 01 and 04.
-- **A new security field of `Principal`**: `responsePrincipal()` here and `idempotencyPrincipal()` in
-  `packages/idempotency/src/principal-scope.ts`.
-- **A new body argument in `@spinajs/http`**: `BODY_ARGUMENTS` in `middleware.ts`, or a per-principal route accepts it.
+- **A new restriction of `Principal`**: `principalRestrictions()` and `principalAuthority()` in
+  `packages/principal/src/principal.ts`, for this package and `@spinajs/idempotency` alike. A new sign-in fact:
+  `signIn()` of `ResponseCacheKeys`.
 - **A renamed `ResponseCache` or its middleware**: `packages/compiler/src/extractors/policies.ts`.
 - **`static PerPrincipalReply`**: `packages/authz-http/src/fields.ts` and `docs/http/14-route-middlewares.md`.
 
