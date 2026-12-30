@@ -18,7 +18,7 @@ Subclass `OtelTracing` and register the subclass under the `OtelTracing` key to 
 | `tracer(name)` | public | Hand out other tracers, eg. always the OTel global |
 | `withSpan(name, attrs, fn)` | public | Change span creation, eg. make the span active |
 | `flush()`, `dispose()` | public | Flush or release what your subclass adds; call `super.dispose()` |
-| `resolve()` | public, from `AsyncService` | Run setup when DI builds the service, eg. `start()` |
+| `resolve()` | public, from `AsyncService` | Run setup when DI builds the service; `super.resolve()` calls `start()` |
 | `enabled`, `endpoint` | protected `@Config` getters | Read the `otel.*` values |
 | `cfg` | protected `@Autoinject(Configuration)` | Read any other key, eg. `tracing.*` |
 | `log` | protected `@Logger('otel')` | Log under the `otel` logger |
@@ -75,31 +75,6 @@ public start(processorOverride?: SpanProcessor): void {
 ```
 
 ## Examples
-
-### Start tracing when DI resolves the service
-
-```ts sample
-import { DI, Injectable, Singleton } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { LongSpanRegistry, OtelTracing } from '@spinajs/telemetry-otel';
-
-@Singleton()
-@Injectable(OtelTracing)
-export class AutoStartOtelTracing extends OtelTracing {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.start();
-  }
-}
-
-export async function boot(): Promise<void> {
-  await DI.resolve(Configuration);
-
-  // Resolving the registry builds AutoStartOtelTracing through @Autoinject, which starts tracing.
-  const registry = await DI.resolve(LongSpanRegistry);
-  registry.open('import-2026-10-17', 'catalog.import');
-}
-```
 
 ### Send traces with an auth header from config
 

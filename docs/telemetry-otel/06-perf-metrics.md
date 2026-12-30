@@ -27,12 +27,12 @@ Importing the package registers the sink; it does nothing until:
 | `otel.metrics.endpoint` | `string` | not set: the `OTEL_EXPORTER_OTLP_*` variables, then `http://localhost:4318/v1/metrics` | Full OTLP/HTTP metrics URL, path included: an `http:` or `https:` URL | `url` of the `OTLPMetricExporter`. Credentials go in `OTEL_EXPORTER_OTLP_METRICS_HEADERS` (for example `authorization=Bearer …`); userinfo and a query string in the URL are not sent, and the logs show the endpoint without them, with a path segment that may be a token printed as `***`. When it is not set, the exporter takes `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` (a full URL), then `OTEL_EXPORTER_OTLP_ENDPOINT` (a base URL to which it adds `/v1/metrics`), then localhost |
 | `otel.metrics.exportIntervalMs` | `integer` | `60000` | Milliseconds, at least `1000` | Interval of the `PeriodicExportingMetricReader`; one export, its retries included, ends after 5 s |
 
-The schema `otel.metrics` checks the three keys at boot. The switch is `otel.metrics.enabled` alone: metrics are
+The schema `otel.metrics` (`METRICS_CONFIGURATION_SCHEMA`) checks the three keys at boot. The switch is `otel.metrics.enabled` alone: metrics are
 exported also when `otel.enabled` or `tracing.enabled` is `false`. The sink reads the keys once, at the first metric
 after the configuration resolved; changing them later has no effect. A disabled sink then costs one property read per
 measurement.
 
-The metrics carry the resource of the traces: `tracing.serviceName` and `tracing.resourceAttributes` of
+The metrics have the instrumentation scope `@spinajs/perf` (`PERF_METER_NAME`) and carry the resource of the traces: `tracing.serviceName` and `tracing.resourceAttributes` of
 `@spinajs/tracing`, so one service name covers both signals. `otel.serviceName` and `otel.resourceAttributes` are not
 read.
 
