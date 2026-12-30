@@ -23,6 +23,38 @@ const splitMember = (m: string): [ListKind, string] => {
 };
 
 /**
+ * ioredis copies the arguments of a failed command onto its error, AUTH included; Redis quotes them in its reply to a
+ * command it does not know; Node repeats a URL it cannot read or resolve. The waiting commands reject with the error
+ * object that the listener gets first, so cleaning it there also covers what the store throws.
+ */
+function withoutPassword<T>(err: T): T {
+  if (err instanceof Error) {
+    Reflect.deleteProperty(err, 'command');
+    Reflect.deleteProperty(err, 'input');
+    const { message, stack } = err;
+    for (const key of Object.getOwnPropertyNames(err)) {
+      const text: unknown = Reflect.get(err, key);
+      if (typeof text === 'string' && key !== 'stack') {
+        Reflect.set(
+          err,
+          key,
+          text
+            .replace(/(with args beginning with: ).*/g, '$1<redacted>')
+            .replace(/(rediss?:\/\/).*@/gi, '$1<redacted>@')
+            .replace(/(?<!\S)[^\s:]*:\S*@/g, '<redacted>@')
+            .replace(/(password=)[^&\s]*/gi, '$1<redacted>'),
+        );
+      }
+    }
+    // Not cleaned by the rules above: they would also eat file paths such as node_modules/@spinajs.
+    if (stack !== undefined) {
+      Reflect.set(err, 'stack', stack.split(message).join(err.message));
+    }
+  }
+  return err;
+}
+
+/**
  * Redis-backed store (ioredis). One set per list source, plus an index set of sources.
  * replaceSource builds a temporary set and RENAMEs it over the live one, so a reader
  * sees the old set or the new set.
@@ -38,8 +70,12 @@ export class RedisEmailVerificationStore extends EmailVerificationStore {
   protected Client: Redis;
 
   public async resolve(): Promise<void> {
-    this.Client = this.createClient();
-    this.Client.on('error', (err: Error) => this.Log.error(err, 'Redis connection error'));
+    try {
+      this.Client = this.createClient();
+    } catch (err) {
+      throw withoutPassword(err);
+    }
+    this.Client.on('error', (err: Error) => this.Log.error(withoutPassword(err), 'Redis connection error'));
     await super.resolve();
   }
 

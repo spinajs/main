@@ -53,6 +53,38 @@ function refOf(key: unknown): IdentityRef | undefined {
 }
 
 /**
+ * ioredis copies the arguments of a failed command onto its error, AUTH included; Redis quotes them in its reply to a
+ * command it does not know; Node repeats a URL it cannot read or resolve. The waiting commands reject with the error
+ * object that the listener gets first, so cleaning it there also covers what the store throws.
+ */
+function withoutPassword<T>(err: T): T {
+  if (err instanceof Error) {
+    Reflect.deleteProperty(err, 'command');
+    Reflect.deleteProperty(err, 'input');
+    const { message, stack } = err;
+    for (const key of Object.getOwnPropertyNames(err)) {
+      const text: unknown = Reflect.get(err, key);
+      if (typeof text === 'string' && key !== 'stack') {
+        Reflect.set(
+          err,
+          key,
+          text
+            .replace(/(with args beginning with: ).*/g, '$1<redacted>')
+            .replace(/(rediss?:\/\/).*@/gi, '$1<redacted>@')
+            .replace(/(?<!\S)[^\s:]*:\S*@/g, '<redacted>@')
+            .replace(/(password=)[^&\s]*/gi, '$1<redacted>'),
+        );
+      }
+    }
+    // Not cleaned by the rules above: they would also eat file paths such as node_modules/@spinajs.
+    if (stack !== undefined) {
+      Reflect.set(err, 'stack', stack.split(message).join(err.message));
+    }
+  }
+  return err;
+}
+
+/**
  * Redis-backed session store (ioredis).
  *
  * Keys (under the connection `keyPrefix`):
@@ -77,8 +109,12 @@ export class RedisSessionStore extends SessionProvider {
   protected Client: Redis;
 
   public async resolve() {
-    this.Client = this.createClient();
-    this.Client.on('error', (err: Error) => this.Log.error(err, 'Redis connection error'));
+    try {
+      this.Client = this.createClient();
+    } catch (err) {
+      throw withoutPassword(err);
+    }
+    this.Client.on('error', (err: Error) => this.Log.error(withoutPassword(err), 'Redis connection error'));
   }
 
   public async dispose() {
