@@ -35,6 +35,11 @@ class ProbeClient extends StompQueueClient {
     });
   }
 
+  /** What stompjs does with every frame it sends. */
+  public printFrame(text: string): void {
+    this.Client.debug(text);
+  }
+
   public logged(level: string): Call[] {
     return this.calls.filter(([at]) => at === level);
   }
@@ -215,9 +220,22 @@ describe('stomp transport - reasons mask the configured credentials', function (
       await settledWithin(client.dispose(), 1000);
 
       expect({ state: outcome.state, unhandled: unhandled.length, leaked: leaked(outcome, client) }).to.deep.equal({ state: 'rejected', unhandled: 0, leaked: [] });
-      expect(messageOf(outcome)).to.contain(': a thrown value that cannot be printed');
+      expect(messageOf(outcome)).to.contain(': [object Object]');
     });
   }
+
+  it('the passcode header of a printed CONNECT frame is masked, also one whose value carries a CR', async () => {
+    const client = new ProbeClient(options(await closedPort()));
+    await settledWithin(client.resolve(), 2000);
+
+    client.printFrame('>>> CONNECT\npasscode:of-a-provider\rrest\nhost:broker\n\n');
+    await settledWithin(client.dispose(), 1000);
+
+    const lines = fullText(client.logged('trace'));
+    expect(lines).to.contain('passcode:***');
+    expect(lines).to.contain('host:broker');
+    expect(lines).to.not.match(/of-a-provider|rest/);
+  });
 
   it('a websocket error and a close reason quoting the credentials: neither is in the rejection or the log', async () => {
     const socket: Stomp.IStompSocket = { binaryType: 'arraybuffer', readyState: Stomp.StompSocketState.CONNECTING, onclose: null, onerror: null, onmessage: null, onopen: null, close: () => undefined, send: () => undefined };

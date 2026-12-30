@@ -38,6 +38,8 @@ const ROWS = [
   { Slug: 'bootRange.min', Value: '30', Type: 'number' },
   { Slug: 'bootRange.max', Value: '40', Type: 'number' },
   { Slug: 'bootLate.extra', Value: '5', Type: 'number' },
+  { Slug: 'bootUnreadable.list', Value: '{broken', Type: 'json' },
+  { Slug: 'bootUnreadable.list', Value: '{broken', Type: 'json', Scope: 'region:eu' },
   { Slug: 'bootFree.anything', Value: '99', Type: 'number' },
 ];
 
@@ -51,6 +53,7 @@ class FileLikeSource extends ConfigurationSource {
       db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }] },
       bootRefused: { limit: 20, title: 'from file' },
       bootRange: { min: 10, max: 20 },
+      bootUnreadable: { list: ['from file'] },
     } as IConfigLike);
   }
 }
@@ -72,7 +75,7 @@ describe('boot with a stored row the configuration refuses', function () {
   let db: DbHandle;
   let child: IContainer;
   let config: Configuration;
-  let refusals: { slug: string; violation: string; message: string }[];
+  let refusals: { slug: string; scope?: string; violation: string; message: string }[];
   let bootError: Error | undefined;
 
   before(async () => {
@@ -103,7 +106,7 @@ describe('boot with a stored row the configuration refuses', function () {
     refusals = error
       .getCalls()
       .filter((c) => c.args[2] === 'configuration-db-source')
-      .map((c) => ({ ...(c.args[0] as { slug: string; violation: string }), message: c.args[1] }));
+      .map((c) => ({ ...(c.args[0] as { slug: string; scope?: string; violation: string }), message: c.args[1] }));
   });
 
   after(async () => {
@@ -144,8 +147,17 @@ describe('boot with a stored row the configuration refuses', function () {
     expect(refusedSlugs()).to.not.include('bootLate.extra');
   });
 
+  it('skips a row whose text cannot be read as its type, names it and applies the rows after it', () => {
+    expect(booted().get('bootUnreadable.list')).to.deep.equal(['from file']);
+    expect(config.get('bootFree.anything')).to.equal(99);
+
+    const unreadable = refusals.filter((r) => r.slug === 'bootUnreadable.list');
+    expect(unreadable.map((r) => r.scope)).to.have.members(['shared', 'region:eu']);
+    expect(unreadable[0].message).to.equal('configuration row ${slug} (${scope}) cannot be read as ${type}, skipped');
+  });
+
   it('refuses nothing else', () => {
     booted();
-    expect(refusedSlugs()).to.have.members(['bootRefused.limit', 'bootRange.min']);
+    expect(refusedSlugs()).to.have.members(['bootRefused.limit', 'bootRange.min', 'bootUnreadable.list', 'bootUnreadable.list']);
   });
 });
