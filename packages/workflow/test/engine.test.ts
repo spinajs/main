@@ -3,9 +3,8 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { FaultInjector } from '@spinajs/durable';
 import { Log } from '@spinajs/log';
-import type { ICompilerOutput } from '@spinajs/orm';
 import type { FakeClock } from '@spinajs/durable/testing';
-import { Workflow, WorkflowDefinition, WorkflowEngine, WorkflowInstanceModel, WorkflowService, type WorkflowContext } from '../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService, type WorkflowContext } from '../src/index.js';
 import { ActivationContext } from '../src/context.js';
 import { InstanceStore } from '../src/store.js';
 import { engine } from './support/engine.js';
@@ -78,12 +77,6 @@ export class EngAbortable extends WorkflowDefinition<null, string> {
       started.resolve();
       return new Promise<string>((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true }));
     });
-  }
-}
-
-class SignalledQueryEngine extends WorkflowEngine {
-  public compiled(now: number, workflow: string, limit: number): ICompilerOutput {
-    return this.signalledQuery(now, [this.Registry.find(workflow, 1)!], limit).toDB() as ICompilerOutput;
   }
 }
 
@@ -205,19 +198,6 @@ describe('WorkflowEngine.tick', () => {
     await seedEvent('b-reg', 'go');
     await (await engine()).tick();
     expect([(await instance('a-unreg')).Status, (await instance('b-reg')).Status]).to.deep.equal(['waiting', 'completed']);
-  });
-
-  it("correlates the signalled-wait EXISTS with the outer instance row, and a '*' wait's key range with its event", async () => {
-    await boot();
-    const probe = await DI.resolve(SignalledQueryEngine, [{ replicaId: 'r1' }]);
-    const { expression, bindings } = probe.compiled(T0, 'eng-noop', 3);
-    expect(expression).to.contain(
-      'AND ( EXISTS ( SELECT * FROM `__workflow_event` WHERE `State` = ? AND `__workflow_event`.`InstanceId` = `__workflow`.`Id` AND `__workflow_event`.`Name` = `__workflow`.`WaitingFor` ) ' +
-        'OR ( `WaitingFor` = ? AND EXISTS ( SELECT * FROM `__workflow_event` WHERE `State` = ? AND `__workflow_event`.`InstanceId` = `__workflow`.`Id` ' +
-        'AND EXISTS ( SELECT * FROM `__workflow_step` WHERE `__workflow_step`.`InstanceId` = `__workflow`.`Id` AND `Kind` = ? AND `Status` = ? ' +
-        'AND `__workflow_step`.`Key` >= ? || `__workflow_event`.`Name` || ? AND `__workflow_step`.`Key` < ? || `__workflow_event`.`Name` || ? ) ) ) ) AND `Tenant` IS NULL ORDER BY `UpdatedAt` ASC LIMIT ?',
-    );
-    expect(bindings).to.deep.equal(['waiting', T0, 'eng-noop', 1, 'pending', '*', 'pending', 'wait', 'pending', 'wait:', '#', 'wait:', '$', 3]);
   });
 
   it('leaves an instance alone while another replica holds a valid lease', async () => {

@@ -4,19 +4,18 @@ import { AsyncService, Autoinject, Container, Injectable, LazyInject, PerInstanc
 import { Clock, DbClock, FaultInjector, Heartbeat, PROCESS_REPLICA_ID } from '@spinajs/durable';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
-import { concat, outer, type ISelectQueryBuilder, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 import { outboxConfig, outboxTargets, type IQueueOutboxConfig } from '@spinajs/queue';
 import { WorkflowConnection } from './connection.js';
 import { ActivationContext, type ActivationInit, type CompensationResult, type Park } from './context.js';
 import { isTerminal, type SerializedError, type WorkflowStatus } from './contract.js';
+import { DueInstances } from './due.js';
 import { LeaseLostError, NonDeterminismError, serializeError, WorkflowOutboxNotConfigured, type AbortReason } from './errors.js';
 import { identifierProblem } from './identifier.js';
 import { Journal } from './journal.js';
 import { instanceSnapshot, WorkflowLifecycle } from './lifecycle.js';
 import { tryStringify } from '@spinajs/util';
-import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
-import { WorkflowStepModel } from './models/WorkflowStepModel.js';
 import { WorkflowRegistry, type RegisteredWorkflow } from './registry.js';
 import { InstanceStore } from './store.js';
 import { instanceRef, WorkflowTenancy } from './tenancy.js';
@@ -44,7 +43,6 @@ interface Activation {
 }
 
 const MAX_REPLICA_ID = 64;
-const DUE_STATUSES = ['running', 'sleeping', 'waiting', 'compensating'];
 const PARKED = new Set(['running', 'sleeping', 'waiting']);
 const INTERRUPTION_REASON = { fail: 'fail', timeout: 'timeout', nondeterminism: 'non-determinism' } as const;
 const STOPS_COMPENSATION = new Set<AbortReason>(['lease-lost', 'crashed', 'journal-failed', 'shutdown']);
@@ -52,27 +50,6 @@ const STOPS_COMPENSATION = new Set<AbortReason>(['lease-lost', 'crashed', 'journ
 const UNCOMPENSATED = new Set<string>([INTERRUPTION_REASON.nondeterminism, 'compensation-failed']);
 /** Every instance `Reason` the engine writes itself; any other is the text a caller gave `WorkflowService.cancel()`. */
 export const WORKFLOW_ENGINE_REASONS: ReadonlySet<string> = new Set([...Object.values(INTERRUPTION_REASON), 'error', 'compensation-failed', 'cancelled']);
-
-function registeredVersions(defs: RegisteredWorkflow[]) {
-  return function (this: IWhereBuilder<unknown>) {
-    defs.forEach((d, i) => {
-      const pair = function (this: IWhereBuilder<unknown>) {
-        this.where('Workflow', d.name).where('Version', d.version);
-      };
-      if (i === 0) this.where(pair);
-      else this.orWhere(pair);
-    });
-  };
-}
-
-/** Semantic 1: running or compensating with no wake time, or any of the due statuses whose wake time has come. */
-function dueNow(now: number) {
-  return function (this: IWhereBuilder<unknown>) {
-    this.where(function (this: IWhereBuilder<unknown>) {
-      this.whereIn('Status', ['running', 'compensating']).whereNull('WakeAt');
-    }).orWhere('WakeAt', '<=', now);
-  };
-}
 
 /**
  * One replica's engine. `claimDue()` claims due instances with a fenced row lease and starts their activations; when
@@ -121,13 +98,12 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   /** A copy taken once: an activation may outlive the container, whose `@Config` then throws. */
   protected config: WorkflowConfig;
   protected store: InstanceStore;
+  protected due: DueInstances;
   protected active = new Map<string, Activation>();
   /** Set by a crash: no further claims until the next `tick()`. */
   protected crashed = false;
   protected stopping = false;
   protected stopped?: Promise<void>;
-  /** When each missing `workflow#version` was last reported. */
-  protected warnedAt = new Map<string, number>();
 
   constructor(public readonly Options: WorkflowEngineOptions = {}) {
     super();
@@ -145,6 +121,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     const driver = this.Connection.root;
     this.config = this.clampConcurrency({ ...this.Section }, driver);
     this.store = this.Container.resolve(InstanceStore, [this.replicaId]);
+    this.due = await this.Container.resolve(DueInstances, [this.store.lease, this.config.leaseTtl]);
     this.outboxReady = this.outboxCovers(driver);
     if (!this.outboxReady && this.config.outbox === 'required') throw new WorkflowOutboxNotConfigured();
     await this.Clock.sync();
@@ -186,10 +163,8 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     const launched: Promise<void>[] = [];
     if (this.stopping || this.crashed || this.active.size >= this.config.concurrency) return launched;
     const now = await this.Clock.sync();
-    await this.warnMissingVersions(now);
-    const defs = this.Registry.all();
-    if (defs.length === 0) return launched;
-    for (const row of await this.dueInstances(now, defs, this.config.concurrency - this.active.size)) {
+    await this.due.warnMissingVersions(now);
+    for (const row of await this.due.find(now, this.config.concurrency - this.active.size)) {
       if (this.stopping || this.crashed || this.active.size >= this.config.concurrency) break;
       if (this.active.has(row.Id)) continue;
       const claim = await this.store.lease.claim(this.store.target(row.Id), this.replicaId, this.config.leaseTtl, now, { Status: row.Status, WakeAt: row.WakeAt });
@@ -223,67 +198,6 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   public async dispose(): Promise<void> {
     await this.stop();
-  }
-
-  /** D5: an instance of an unregistered version stays untouched, so it is reported again once per `leaseTtl`. */
-  protected async warnMissingVersions(now: number): Promise<void> {
-    for (const m of await this.Registry.missing()) {
-      const key = `${m.workflow}#${m.version}`;
-      const last = this.warnedAt.get(key);
-      if (last !== undefined && now - last < this.config.leaseTtl) continue;
-      this.warnedAt.set(key, now);
-      this.Log.warn({ ...m }, "workflow '${workflow}' version ${version} is not registered; ${instances} unfinished instance(s) stay untouched");
-    }
-  }
-
-  /**
-   * The signalled-wait query gets a reserved share of the slots and goes first: a flood of due timers must not
-   * starve an instance whose signal landed while it was being parked (D7). Both reads go to the primary.
-   */
-  protected async dueInstances(now: number, defs: RegisteredWorkflow[], limit: number): Promise<WorkflowInstanceModel[]> {
-    const signalled = await this.signalledInstances(now, defs, Math.max(1, Math.floor(limit / 4)));
-    const seen = new Set(signalled.map((r) => r.Id));
-    const timed = WorkflowInstanceModel.query().onPrimary().whereIn('Status', DUE_STATUSES).where(this.store.lease.free(now)).where(registeredVersions(defs)).where(dueNow(now));
-    // in SQL, not skipped after the read: due instances of a tenant would otherwise take every slot of the limit
-    if (!this.entersTenants()) timed.whereNull('Tenant');
-    const rows = await timed.orderBy('UpdatedAt').take(limit);
-    return [...signalled, ...rows.filter((r) => !seen.has(r.Id))].slice(0, limit);
-  }
-
-  /** Waiting instances with a pending event of the name they wait for: the signal landed while they were being parked. */
-  protected async signalledInstances(now: number, defs: RegisteredWorkflow[], limit: number): Promise<WorkflowInstanceModel[]> {
-    return await this.signalledQuery(now, defs, limit);
-  }
-
-  protected signalledQuery(now: number, defs: RegisteredWorkflow[], limit: number): ISelectQueryBuilder<WorkflowInstanceModel[]> {
-    const named = WorkflowEventModel.query().where('State', 'pending').whereColumn('InstanceId', '=', outer('Id')).whereColumn('Name', '=', outer('WaitingFor'));
-    // '*' waits for several names: an event counts only if a wait of its name is pending (the exact-collation key range)
-    const anyName = WorkflowEventModel.query().where('State', 'pending').whereColumn('InstanceId', '=', outer('Id'));
-    const pendingWait = WorkflowStepModel.query()
-      .whereColumn('InstanceId', '=', outer('Id', 2))
-      .where('Kind', 'wait')
-      .where('Status', 'pending')
-      .whereColumn('Key', '>=', concat('wait:', outer('Name'), '#'))
-      .whereColumn('Key', '<', concat('wait:', outer('Name'), '$'));
-    anyName.whereExist(pendingWait);
-    // filtered before the LIMIT: unregistered versions must not take the reserved slots
-    const query = WorkflowInstanceModel.query()
-      .onPrimary()
-      .where('Status', 'waiting')
-      .where(this.store.lease.free(now))
-      .where(registeredVersions(defs))
-      .where(function () {
-        this.whereExist(named).orWhere(function () {
-          this.where('WaitingFor', '*').whereExist(anyName);
-        });
-      });
-    if (!this.entersTenants()) query.whereNull('Tenant');
-    return query.orderBy('UpdatedAt').take(limit);
-  }
-
-  /** False in a process without `@spinajs/tenancy/workflow`: an instance of a tenant waits for a replica that can enter it. */
-  protected entersTenants(): boolean {
-    return this.Tenancy.entersActivations();
   }
 
   /** Rejects only with a crash; any other error of the engine's own is logged. */

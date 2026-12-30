@@ -12,7 +12,8 @@
   "ignoreStatic": true,
   "inPlace": true,
   "mutate": [
-    "src/engine.ts:1-308"
+    "src/due.ts",
+    "src/engine.ts:1-222"
   ],
   "reporters": [
     "json",

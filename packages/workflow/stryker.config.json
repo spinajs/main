@@ -17,7 +17,8 @@
     "src/gate.ts",
     "src/journal.ts",
     "src/policy.ts",
-    "src/engine.ts"
+    "src/engine.ts",
+    "src/due.ts"
   ],
   "reporters": [
     "json",
