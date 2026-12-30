@@ -88,7 +88,7 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | `distinct()` | `SELECT DISTINCT`. Throws `InvalidOperation` when the column list is empty or starts with `*`. A belongs-to populate or a join callback added after it keeps it. On a recursive query (`withRecursive()`) MySQL and SQL Server refuse it with `NotSupported` before anything is sent, because both forbid `DISTINCT` in the recursive member; remove duplicate rows in code. |
 | `min` / `max` / `sum` / `avg(column, as?)` | Adds an aggregate column. On an aliased query the column is qualified with the alias (``SUM(`u`.`age`)``). |
 | `count(column = '*', as = 'count')` | Replaces the column list with `COUNT(column) AS as`. A belongs-to populate stays as its LEFT JOIN, so its callback conditions narrow the count as they narrow the rows; other populated relations (one-to-many, many-to-many) load in selects of their own and are dropped, so their callback conditions do not narrow it. Use `whereExist()` to count owners that have a matching child. |
-| `selectCount(column?, as?)` | Runs `count()` + `takeFirst()` + `asRaw()` and resolves with the count as a `number` on every driver, or `0`. |
+| `selectCount(column?, as?)` | Runs `count()` + `takeFirst()` + `asRaw()` and resolves with the count as a `number` on every driver, or `0`. It ignores the order, `take()` and `skip()` of the query: a paged query answers with the total of all pages. With `groupBy()` it answers with the count of one group, and no order chooses which; use `count()` there, which keeps the order. `distinct()` does not change the number: duplicates are counted. It changes the builder, so ask a clone when the page itself still has to run: `query.clone().selectCount()`. |
 | `asRaw<T>()` | Executes and resolves with the driver rows, skipping the middlewares' result hooks and hydration. |
 | `getColumns()` | The column statements. |
 
@@ -270,7 +270,7 @@ The hooks, the registration for some queries, conditions on joined tables and th
 
 - Pass user-supplied sort input through `order({ column, order })`: `sortOrderOf()` rejects bad directions and `toDB()` rejects unknown columns with `InvalidArgument`, not a driver error.
 - Append a primary key fallback when paging: `order([requested, { column: 'Id', order: SortOrder.DESC }])` or `orderByPk()`.
-- Use `selectCount()` for counts; it skips hydration and returns `0` for no rows.
+- Use `selectCount()` for counts; it skips hydration and returns `0` for no rows. For the total of a list page, call it on a `clone()` of the page's query.
 - Use `toDB()` in unit tests to assert on SQL and bindings without a database.
 
 ## Patterns and antipatterns
