@@ -1,5 +1,7 @@
 # Using the docs with AI agents
 
+**Docs your agent can read.**
+
 The SpinaJS documentation is published in three forms that coding agents (Claude Code, VS Code Copilot, Cursor and others) can read directly. For the MCP server, run `npm install --save-dev @spinajs/docs-mcp` and add `.mcp.json` to your project.
 
 | Form | Where | Best for |

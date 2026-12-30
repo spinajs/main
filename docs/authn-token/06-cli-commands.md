@@ -96,7 +96,7 @@ export class RevokeUserTokens extends CliCommand {
 
 ### Nightly sweep in a crontab
 
-```sh
+```text
 # m h dom mon dow  command
 15 3 * * *  cd /srv/orders-api && npx spinajs authn:token-delete-expired >> /var/log/orders-api/token-sweep.log 2>&1
 ```

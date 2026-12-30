@@ -1,6 +1,6 @@
 import { routeOf } from '@docs-platform/model/content-rules';
 import { describe, expect, it } from 'vitest';
-import { tabOf, visibleTabs } from '../src/navigation/tabs.ts';
+import { scopeOf, tabOf, visibleTabs } from '../src/navigation/tabs.ts';
 
 const GUIDES = new Set(['manifest/deploying.md']);
 
@@ -25,6 +25,18 @@ describe('tabOf', () => {
   ])('puts %s under %s', (sourcePath, tab) => {
     expect(tabOf(routeOf(sourcePath), GUIDES)).toBe(tab);
   });
+});
+
+it.each([
+  ['http/README.md', 'package', 'packages'],
+  ['http/13-policies.md', 'article', 'docs'],
+  ['recipes/11-ship-to-production.md', 'article', 'examples'],
+  ['tooling.md', 'landing', 'docs'],
+  ['compiler/doctor.md', 'article', 'docs'],
+  ['compiler/diagnostics/README.md', 'diagnostics', 'diagnostics'],
+  ['whats-new-4.0.md', 'whats-new', 'docs'],
+] as const)('finds %s in the scope of its kind', (sourcePath, pageTemplate, scope) => {
+  expect(scopeOf({ sourcePath, pageTemplate }, tabOf(routeOf(sourcePath), GUIDES))).toBe(scope);
 });
 
 describe('visibleTabs', () => {

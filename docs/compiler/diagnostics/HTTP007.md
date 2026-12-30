@@ -1,6 +1,6 @@
 # HTTP007
 
-**Page reply without a page parameter.** Severity: warning. Reported by: `spinajs doctor`, and by `spinajs build` for a page inside a union reply.
+**Page reply without a page parameter.** Severity: warning. Reported by: `spinajs doctor`, `spinajs build`. The build reports a page inside a union reply.
 
 ## What it finds
 

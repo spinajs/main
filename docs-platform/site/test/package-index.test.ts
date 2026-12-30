@@ -1,6 +1,6 @@
 import { parseIndexGroups } from '@docs-platform/model/index-groups';
 import { describe, expect, it } from 'vitest';
-import { kindCounts, packageAreas } from '../src/content/package-index.ts';
+import { kindCounts, packageAreas, toolsLast } from '../src/content/package-index.ts';
 
 const areas = packageAreas(
   parseIndexGroups(`# Docs
@@ -37,6 +37,12 @@ describe('packageAreas', () => {
     ]);
     expect(areas[0]?.packages.map(({ name }) => name)).toEqual(['orm-mssql', 'orm']);
   });
+});
+
+it('puts the areas of tools after the others', () => {
+  const [data, mail] = areas;
+  const tools = packageAreas(parseIndexGroups('## Tools\n\n| Package | What | Kind |\n| --- | --- | --- |\n| [`@spinajs/cli`](cli/README.md) | Bin | Tooling |\n| [`@spinajs/di`](di/README.md) | Container | Core |\n'));
+  expect(toolsLast([...tools, ...areas])).toEqual([data, mail, ...tools]);
 });
 
 it('counts the kinds that exist, in their fixed order', () => {

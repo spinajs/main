@@ -1,6 +1,7 @@
 import { featureCardTables } from '@docs-platform/model/package-readme';
-import type { Blockquote, Code, Emphasis, List, ListItem, Paragraph, PhrasingContent, Root, Table, TableRow } from 'mdast';
+import type { Code, List, ListItem, PhrasingContent, Root, Table, TableRow } from 'mdast';
 import { toString } from 'mdast-util-to-string';
+import { box, paragraph, span } from './elements.ts';
 
 /** What a column of the table is on the card. `where` holds links: a single one makes the whole card a link. */
 type Part = 'title' | 'text' | 'label' | 'chip' | 'command' | 'note' | 'where';
@@ -8,7 +9,7 @@ type Part = 'title' | 'text' | 'label' | 'chip' | 'command' | 'note' | 'where';
 interface Layout {
   parts: readonly Part[];
   large?: boolean;
-  /** For the last line of a card. The value of `label` is then what a FilterRow compares. */
+  /** The last line of a card that is a link. A card with a chip has it only when it names no package there. */
   action?: string;
 }
 
@@ -16,7 +17,7 @@ const FEATURES: Layout = { parts: ['title', 'text'] };
 const LAYOUTS: ReadonlyMap<string, Layout> = new Map<string, Layout>([
   ['Tool | What you get | Command | Packages', { parts: ['title', 'text', 'command', 'note'], large: true }],
   ['Example | What it shows | Part | Packages', { parts: ['title', 'text', 'label', 'note'], large: true, action: 'Open example' }],
-  ['Tool | How | What it does | Where', { parts: ['title', 'chip', 'text', 'where'] }],
+  ['Tool | How | What it does | Where', { parts: ['title', 'chip', 'text', 'where'], action: 'Read the guide' }],
 ]);
 const SAMPLES = 'The code at a glance';
 
@@ -51,13 +52,11 @@ function card(row: TableRow, { parts, action }: Layout, tree: Root): ListItem {
   // The name of a page says the same as the title of its card; the name of a package does not.
   const note = single ? single.children.filter((node) => node.type === 'inlineCode') : [...cell('note'), ...where];
 
-  const head = [
-    ...(chip.length > 0 ? [span(['dp-chip', ...(toString(chip) === 'Package' ? ['dp-chip--accent'] : [])], chip)] : []),
-    ...(label.length > 0 ? [span(['dp-card__label'], label)] : []),
-  ];
+  const badge = chip.length > 0 ? [span(['dp-chip', ...(toString(chip) === 'Package' ? ['dp-chip--accent'] : [])], chip)] : [];
+  const hasAction = action !== undefined && url !== undefined && (chip.length === 0 || note.length === 0);
   const foot = [
     ...(note.length > 0 ? [span(['dp-card__note'], note)] : []),
-    ...(action === undefined ? [] : [span(['dp-card__action'], [{ type: 'text', value: action }], { ariaHidden: 'true' })]),
+    ...(!hasAction ? [] : [span(['dp-card__action'], [{ type: 'text', value: action }], { ariaHidden: 'true' })]),
   ];
   return {
     type: 'listItem',
@@ -65,11 +64,11 @@ function card(row: TableRow, { parts, action }: Layout, tree: Root): ListItem {
     spread: true,
     data: { hProperties: { className: ['dp-card'], ...(label.length > 0 ? { dataFilter: toString(label) } : {}) } },
     children: [
-      ...(head.length > 0 ? [paragraph('dp-card__head', head, 'div')] : []),
+      ...(label.length > 0 ? [paragraph('dp-card__head', [span(['dp-card__label'], label)], 'div')] : []),
       // The title is no heading: it would take the id of a real heading below it, and links from GitHub would break.
-      paragraph('dp-card__title', title),
+      paragraph('dp-card__title', [...title, ...badge]),
       paragraph('dp-card__text', cell('text')),
-      ...(sample ? [codeBox(sample)] : []),
+      ...(sample ? [box(['dp-card__code'], [sample])] : []),
       ...(cell('command').length > 0 ? [paragraph('dp-card__command', cell('command'))] : []),
       ...(foot.length > 0 ? [paragraph('dp-card__foot', foot, 'div')] : []),
     ],
@@ -89,16 +88,4 @@ function dropEmptySamples({ children }: Root): void {
   const at = children.findIndex((node) => node.type === 'heading' && node.depth === 2 && toString(node) === SAMPLES);
   const next = children.slice(at + 1).find((node) => node.type === 'heading');
   if (at !== -1 && next?.depth !== 3) children.splice(at, 1);
-}
-
-function paragraph(className: string, children: PhrasingContent[], hName = 'p'): Paragraph {
-  return { type: 'paragraph', data: { hName, hProperties: { className: [className] } }, children };
-}
-
-function span(className: string[], children: PhrasingContent[], properties: { ariaHidden?: 'true' } = {}): Emphasis {
-  return { type: 'emphasis', data: { hName: 'span', hProperties: { className, ...properties } }, children };
-}
-
-function codeBox(code: Code): Blockquote {
-  return { type: 'blockquote', data: { hName: 'div', hProperties: { className: ['dp-card__code'] } }, children: [code] };
 }

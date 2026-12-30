@@ -22,6 +22,28 @@ Plain, direct, scannable. A reader finds the answer in seconds.
 - Execution flows are numbered steps; each step names the class or method that runs it. A flow with several actors also gets a ` ```mermaid ` `sequenceDiagram`.
 - Link with relative paths (`../authz/README.md#anchor`). Link another package's docs instead of restating them.
 
+## Headline
+
+A paragraph below a heading that is bold and nothing else is a headline of the site. Plain text only: no links, no `code`.
+
+```markdown
+# Examples
+
+**The framework at a glance. Then one sample per part.**
+
+<The lead.>
+```
+
+| Where | The site shows |
+| --- | --- |
+| Below the H1 or an H2 of the home page (`## Start here` only), Tooling, Examples and What's new | The headline large, its first sentence in the strong tone and the rest in a soft one. The heading becomes the small label above it |
+| Below the H1 of `docs/ai-agents.md` | The headline of the band for AI agents on the home page, and the second sentence of the title |
+| Below the H1 of a guide | The second sentence of the title, in the soft tone: "Getting started. From an empty folder to a tested API." |
+
+- One or two sentences, at most about 60 characters. The lead follows it and does not repeat it.
+- Only for pages that people land on. Packages, features and recipes have none.
+- Menus, breadcrumbs, links and search keep the text of the heading.
+
 ## Package page
 
 `docs/<pkg>/README.md` has one shape for all packages. Start from [templates/package-readme.md](templates/package-readme.md).
@@ -64,6 +86,8 @@ The text of a row:
 ````markdown
 # What is new in <major>.<minor>
 
+**SpinaJS <major>.<minor>. <What the release is about, in a few words.>**
+
 <The lead: what the release is about, in two or three sentences.>
 
 ## The tour
@@ -102,7 +126,41 @@ The site shows a table with exactly these columns as cards, one card per row. Wi
 
 - The first cell of a tool or an example is one link and nothing else: it covers the card. An integration has its links under `Where`.
 - `Part` makes the filter above the examples. Use a part that is there; a new one adds a button.
-- The code of an example card stands under `## The code at a glance`: an H3 that is the same link as in the table, then one short `ts` block. Copy it from the example; lines up to about 50 characters show without scrolling. A row without one is a card without code.
+- `What it shows` of an example is one line of up to 50 characters, and `Packages` names its main package, `@spinajs/<pkg>`.
+- The code of an example card stands under `## The code at a glance`: an H3 that is the same link as in the table, then one `ts` block of up to 8 lines and 50 characters per line. Copy it from the example and put `// …` where you leave code out. A row without one is a card without code.
+
+### The map of the framework
+
+Below `## How SpinaJS fits together` in `docs/examples/README.md` the site draws each `###` with a list.
+
+| Markdown | Drawn as |
+| --- | --- |
+| `1. **Name**: text` | A box, with an arrow to the next one |
+| A bullet below a box, `- a · b` | Chips below it: what comes out of this step |
+| `- **Name**: a · b` | A box with a chip for each name |
+| A numbered list of names without bold | A row of steps |
+| `***Name***` in place of the bold name | The green box. One per drawing |
+
+The numbers are the real order. What each step does is on [Core concepts](../../../docs/core-concepts.md), not in the map.
+
+## Diagnostic codes
+
+A new code needs its page, `docs/compiler/diagnostics/<CODE>.md`, and a row in the `README.md` there. The order of the rows is the order of the sidebar.
+
+- A table has the columns `Code`, `Severity`, `Reported by`, `What it finds`. With other columns it gets no filter.
+- `Severity` is `error`, `warning` or `info`; two with ` / ` between them, the usual one first.
+- `Reported by` is the command, `` `spinajs doctor` `` or `` `spinajs build` ``, with the option it needs, such as `--config`.
+- The heading above a table is `<PREFIX> · <subject>`, short enough for the sidebar: up to 25 characters.
+
+The page of a code starts with one paragraph of this form. The site shows the bold text as the lead and the facts as chips; `check:docs` refuses any other form.
+
+```md
+**Dependency cycle between services.** Severity: error / warning. Reported by: `spinajs doctor`. A warning when an `optional` edge breaks the cycle.
+```
+
+- The bold text says what is wrong, without a verb where it reads well.
+- A few words after the severity become a chip too: `Severity: warning, an error from 5.0.`
+- When a severity depends on something, say so after the command. Severity and commands are the same as in the row of the index.
 
 ## Docs index
 
@@ -110,15 +168,17 @@ The site shows a table with exactly these columns as cards, one card per row. Wi
 
 | Part | Keep | On the home page |
 | --- | --- | --- |
-| First paragraph | Before the first `##` | The lead, and the description for search engines |
-| `## Start here` | The exact heading | The start links and cards |
+| [Headline](#headline) | Right below the H1 | The headline |
+| First paragraph after it | Before the first `##` | The lead, and the description for search engines |
+| `## Start here` | The exact heading | The start links and cards, with a headline of its own |
 | The table in it | First header `Page` | A link per row, below the search button |
 | Each `###` in it | One paragraph, then a list of links | A card. Paragraphs of about 85 characters keep the links of the cards in line |
 | Any other `##` with a table | First header `Page` | A card per row, after the areas |
 | An area: `##` with a table | First header `Package`, column [`Kind`](#package-kind) | A cell with the number of packages and the first names |
 
 - Under "Start here", link only to pages outside the package folders. `[Doctor](compiler/doctor.md)` there takes `compiler` out of its area and drops its kind. Only `## Guides` and `## What's new` may link into a package folder.
-- The band for AI agents comes from `docs/ai-agents.md`: its title, its first paragraph and the code block titled `.mcp.json`. Without that block there is no band.
+- On `/packages/` the first three areas show their first eight rows and the rest on demand, so put the packages that an app starts with first. An area whose first package is `Tooling` goes last there.
+- The band for AI agents comes from `docs/ai-agents.md`: its [headline](#headline), its lead and the code block titled `.mcp.json`. Without that block there is no band.
 
 ## Tables
 
@@ -179,7 +239,10 @@ The label of the box is the marker's word.
 
 - The title is a relative path: `/` separators, no `..`, no leading `/` or drive letter. Double or single quotes.
 - On a ` ```ts sample ` the title also names a `.ts` file, has no spaces and no `./` segment, and is unique on the page.
-- GitHub hides it; the site shows it in a bar above the code. A block without a title has no bar. The sample checker writes titled samples of one page into one project folder, so they import each other (`../models/invoice.js`).
+- Commands that belong to one place can name it: ` ```sh title="ci" `.
+- GitHub hides it; the site shows it in a bar above the code. The bar of a block without a title names its language, or `terminal` for ` ```sh ` and ` ```bash `.
+- ` ```sh ` holds commands only: the site draws a `$` in front of each one, so do not write it. Environment files are ` ```dotenv `, output and crontab lines ` ```text `.
+- The sample checker writes titled samples of one page into one project folder, so they import each other (`../models/invoice.js`).
 - A page that shows two versions of one file uses untitled fences with a first-line comment (`// src/index.ts`): two equal titles clash.
 
 ### Tabs
@@ -221,6 +284,17 @@ A heading whose text is exactly `Steps`, followed by a numbered list, renders as
 - Code and paragraphs between items belong to the step above. Continue the numbering after a code block (`2.`).
 - A block after the last item stays below the list, for example the complete sample of a recipe. Indent it to make it part of the last step.
 - A `Steps` section that does not start with a numbered list stays a plain section.
+
+### Checklists
+
+A task list below a heading whose items all have this shape becomes rows that a reader can tick. The site adds the progress above the first list, the number of checks per heading and the path of the linked page. The ticks stay in the browser of the reader.
+
+```markdown
+- [ ] **Probes are wired.** The liveness probe calls `/telemetry/health`. [Why](deploying.md#health-and-readiness)
+```
+
+- The bold title comes first and is unique on the page: the browser finds the tick by it. The link comes last.
+- Write `[ ]`, never `[x]`. A list with one item in another shape stays a plain task list.
 
 ### File trees
 
@@ -289,6 +363,7 @@ One package per row. Its text is one line of about 90 characters that says what 
 - A link to a missing page, heading or file.
 - An unknown alert marker; a `Status:` paragraph below a heading that matches none of the forms; a title that is not a safe relative path; a repeated title in one tab set; a `tree` fence that skips a level or indents with tabs; a package row with no or an unknown Kind.
 - In a package README: the order of sections, the columns and groups of the feature table, the length of the lead and of a row text, a page of the package without a row or with two. A subfolder needs one row, to its `README.md`.
+- On the page of a diagnostic code: a first paragraph of another form than in [Diagnostic codes](#diagnostic-codes).
 - In a What's new page: no topic under `## The tour`, a topic with two samples or without its last line `Read more:`, a bullet outside the tour that does not start in bold.
 - In `docs/README.md`: a `###` under "Start here" without a paragraph, or without a link to a page in `docs/`.
 

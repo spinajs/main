@@ -7,8 +7,8 @@ import { buildSite, createFixture, readDist, removeFixture, type SiteFixture } f
 
 const ORIGIN = 'https://docs.test';
 const DOCS = {
-  'docs/getting-started.md': '# Getting started\n\nWhere a teapot begins.\n',
-  'docs/examples/README.md': '# Examples\n\nA teapot to copy.\n',
+  'docs/getting-started.md': '# Getting started\n\n**From leaf to cup.**\n\nWhere a teapot begins.\n',
+  'docs/examples/README.md': '# Examples\n\n**One cup. Then the next.**\n\nA teapot to copy.\n',
   'docs/gamma/README.md': '# `@spinajs/gamma`\n\nMakes a teapot.\n',
   'docs/beta/01-tea.md': '# Tea\n\nThe teapot of a pkg takes `<img src=x onerror="document.title = 1">` as text.\n',
   'docs/beta/02-gamma.md': '# Gamma\n\nGamma, a spoon.\n',
@@ -53,6 +53,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
   const field = () => dialog().getByRole('searchbox');
   const hits = () => dialog().getByRole('listitem').getByRole('link');
   const status = () => dialog().getByRole('status').textContent();
+  const groups = (): Promise<string[]> => dialog().locator('.group:visible').allTextContents();
   const focused = (): Promise<string> => page.evaluate(() => document.activeElement?.textContent.trim() ?? '');
 
   async function search(query: string, path = '/alpha/'): Promise<void> {
@@ -130,12 +131,13 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
     expect(await opener.evaluate((button) => button === document.activeElement)).toBe(true);
   });
 
-  it('limits the hits to the tab of the chosen scope', async () => {
+  it('groups the hits and limits them to the chosen scope', async () => {
     await search('teapot');
     await expect.poll(async () => (await hits().allTextContents()).sort()).toEqual(['Doc Getting started Docs', 'Doc Tea Packages / @spinajs/beta', 'Ex Examples Examples', 'Pkg @spinajs/gamma Packages / Data & storage']);
+    expect((await groups()).sort()).toEqual(['Docs', 'Examples', 'Packages']);
     const scope = dialog().getByRole('button', { name: 'Packages' });
     await scope.click();
-    await expect.poll(async () => (await hits().allTextContents()).sort()).toEqual(['Doc Tea Packages / @spinajs/beta', 'Pkg @spinajs/gamma Packages / Data & storage']);
+    await expect.poll(async () => (await hits().allTextContents()).sort()).toEqual(['Pkg @spinajs/gamma Packages / Data & storage']);
     expect(await scope.getAttribute('aria-pressed')).toBe('true');
     expect(await dialog().locator('[aria-pressed="true"]').count()).toBe(1);
   });
@@ -149,11 +151,15 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
     expect(await dialog().locator('img').count()).toBe(0);
   });
 
-  it('loads more hits when the reader comes to them', async () => {
+  it('shows the best hits of a group, then all, and loads them when the reader comes to them', async () => {
     await search('saucer');
-    await hits().first().waitFor();
+    await expect.poll(() => hits().count()).toBe(4);
+    await dialog().getByRole('button', { name: 'Show all 30' }).click();
+    expect(await focused()).toBe('Docs');
+    await expect.poll(() => hits().count()).toBeGreaterThan(4);
     expect(await status()).toBe('30 results for saucer');
     expect(await hits().count()).toBeLessThan(30);
+    await field().focus();
     for (let step = 0; step < 30; step += 1) {
       await page.keyboard.press('ArrowDown');
       await expect.poll(() => hits().count()).toBeGreaterThan(Math.min(step + 1, 29));
@@ -163,9 +169,26 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
 
   it('says so when nothing is found', async () => {
     await search('qqzzyx');
-    await dialog().getByText('No results', { exact: true }).waitFor();
-    expect(await status()).toBe('No results for qqzzyx');
-    expect(await dialog().getByRole('link', { name: 'Examples' }).getAttribute('href')).toBe('/examples/');
+    await dialog().getByText('No results for “qqzzyx”').waitFor();
+    expect(await status()).toBe('0 results for qqzzyx');
+    await page.keyboard.press('ArrowDown');
+    expect(await focused()).toContain('Browse all packages');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(`${ORIGIN}/packages/`);
+  });
+
+  it('offers the pages opened last and the start pages before a query', async () => {
+    await search('gamma');
+    await expect.poll(() => hits().first().getAttribute('href')).toBe('/gamma/');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(`${ORIGIN}/gamma/`);
+    await page.locator('site-search button[data-open-modal]:enabled').waitFor();
+    await page.keyboard.press('Control+k');
+    await field().waitFor();
+    expect(await groups()).toEqual(['Recent', 'Start here']);
+    expect(await hits().evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(['/gamma/', '/upgrading/4.0/']);
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown']) await page.keyboard.press(key);
+    expect(await focused()).toContain('Upgrading');
   });
 
   it.each(['pagefind-component-ui.js', 'pagefind.js'])('says so when %s does not load', async (file) => {
