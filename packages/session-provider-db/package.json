@@ -1,12 +1,23 @@
 {
   "name": "@spinajs/session-provider-db",
   "version": "3.0.23",
-  "description": "Simple session provider based on relational db. Usefull for testing or small projects",
+  "description": "SQL session store for @spinajs/authn-session",
   "main": "./lib/index.js",
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./scheduler": {
+      "types": "./lib/scheduler.d.ts",
+      "import": "./lib/scheduler.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "scheduler": [
+        "lib/scheduler.d.ts"
+      ]
     }
   },
   "type": "module",
@@ -35,7 +46,8 @@
   },
   "keywords": [
     "spinajs",
-    "rbac"
+    "session",
+    "orm"
   ],
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/main)",
   "license": "MIT",
@@ -50,13 +62,24 @@
     "@spinajs/di": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm": "3.0.23",
-    "@spinajs/reflection": "3.0.23",
     "@spinajs/util": "3.0.23",
     "luxon": "^3.6.1"
   },
   "devDependencies": {
     "@spinajs/authn-testing": "3.0.23",
-    "@spinajs/orm-sqlite": "3.0.23"
+    "@spinajs/compiler": "3.0.23",
+    "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/scheduler": "3.0.23",
+    "@spinajs/testing": "3.0.23",
+    "@spinajs/testing-orm": "3.0.23"
+  },
+  "peerDependencies": {
+    "@spinajs/scheduler": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/scheduler": {
+      "optional": true
+    }
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

@@ -29,11 +29,12 @@ When no connection or alias has the name, `Orm` logs `Cannot find connection ses
 | `@Connection('session-provider-connection')` | `DbSession` | connection name | Binds the model to that connection or alias. |
 | `@Model('user_sessions')` | `DbSession` | table name | Maps the model to the table. |
 | `@Primary()` | `DbSession.SessionId` | | Primary key; `destroy()` deletes by it. |
-| `@CreatedAt()` | `DbSession.CreatedAt` | | Creation timestamp column. |
-| `@DateTime()` | `DbSession.Expiration` | | Converts the column to a luxon `DateTime`. |
+| `@DateTime()` | `DbSession.CreatedAt` | | Converts the column to a luxon `DateTime`. The ORM does not fill it: the store writes `ISession.Creation`. |
+| `@DateTime({ nullable: true })` | `DbSession.Expiration` | | As above, for a column that can be `NULL`. |
+| `@Column({ family: 'json' })` | `DbSession.Data` | SQL type | States the type of the column for the manifest and `migrate-diff`. It converts nothing. |
 | `@Migration('session-provider-connection')` | the four migrations | connection name | Registers the migration for that connection. |
 
-`DbSession.Data` has **no** `@Json()` decorator: the store writes the string from `encodeSessionData()`, and `@Json()` would encode it a second time.
+`DbSession.Data` has **no** `@Json()` decorator, only `@Column({ family: 'json' })`: the store writes the string from `encodeSessionData()`, and `@Json()` would encode it a second time.
 
 ## Configuration
 
@@ -75,14 +76,28 @@ this.Config = _.merge(this.Config, {
 | --- | --- | --- |
 | `SessionId` | `string` | `SessionId` |
 | `CreatedAt` | `DateTime` | `CreatedAt` |
-| `Expiration` | `DateTime` | `Expiration` (`null` when the column is `NULL` or holds no readable datetime) |
-| `ExpirationSet` | `boolean \| undefined` | none: on the rows the store reads, whether `Expiration` is not `NULL` |
+| `Expiration` | `DateTime \| null` | `Expiration` (`null` when the column is `NULL` or holds no readable datetime) |
 | `Data` | `string` | `Data`. A MySQL `json` column reads back as a parsed object, SQLite as text. |
 | `Subject` | `string \| null` | `Subject` |
 | `ImpersonatorId` | `string \| null` | `ImpersonatorId` |
 | `State` | `string \| null` | `State` |
 | `ExternalKey` | `string \| null` | `ExternalKey` |
 | `Tenant` | `string \| null` | `Tenant` |
+
+### Query scopes
+
+`DbSession` has [query scopes](../orm/16-scopes-and-builder-extensions.md#query-scopes), `DbSessionScopes`, on `query()`, `update()` and `destroy()`:
+
+| Scope | Rows |
+| --- | --- |
+| `ofSubject(key, impersonations?)` | `Subject` is this principal key; with `impersonations` also `ImpersonatorId`. |
+| `live(now)` | `Expiration` after `now`, or `NULL` on an `active` row. |
+| `passed(now)` | `Expiration` at or before `now`. |
+| `pendingForever()` | `Expiration` `NULL` on a row that is not `active`; counts as expired. |
+
+```ts
+const live = await DbSession.query().onPrimary().ofSubject('user:u-1').live(DateTime.now());
+```
 
 ## Services and extension points
 
@@ -109,7 +124,8 @@ this.Config = _.merge(this.Config, {
 @Json()
 public Data: string;
 
-// Do: leave Data undecorated and decode with decodeSessionData() from @spinajs/authn-session.
+// Do: state only the column type and decode with decodeSessionData() from @spinajs/authn-session.
+@Column({ family: 'json' })
 public Data: string;
 ```
 

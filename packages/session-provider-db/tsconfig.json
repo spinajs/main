@@ -33,7 +33,7 @@
       "path": "../authn-session/tsconfig.json"
     },
     {
-      "path": "../reflection/tsconfig.json"
+      "path": "../scheduler/tsconfig.json"
     },
     {
       "path": "../util/tsconfig.json"

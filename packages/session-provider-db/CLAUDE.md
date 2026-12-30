@@ -6,14 +6,17 @@ alive after a logout or a ban, or lets a login skip its second factor.
 
 ## Test
 
-From `packages/session-provider-db`, one file or one test, in-memory SQLite, no server:
+From `packages/session-provider-db`, one file or one test, in-memory SQLite or PGlite, no server:
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
-- Boot with `bootStore()` from `test/support.ts`. Its sweep runs every second: a test that seeds expired rows passes
-  `{ db: { cleanupInterval: 3_600_000 } }`, or the timer can delete them first.
+- Boot with `bootStore()` from `test/support.ts`. It migrates the database and keeps the sweep timer from ticking.
+- Check log lines with `logged()` from the same file: the level and the whole entry, so a session id in a field fails too.
 - The contract suite comes from the source of `packages/authn-session/test/conformance`, the base class from its `lib/`:
   after a contract change rebuild `authn-session`. The Redis and DynamoDB stores run the same suite.
-- No suite runs on MySQL or PostgreSQL, whose drivers return `Data` as a parsed object; the `row()` fixture stands in.
+- `kit-conformance.test.ts` runs the session issuer suite of `@spinajs/authn-testing` over this store: rotation, second
+  factor, revocation.
+- `pglite.test.ts` runs both suites on PGlite, whose driver returns `Data` as a parsed object. Nothing runs on MySQL or on a
+  PostgreSQL server.
 
 ## Invariants
 
@@ -26,8 +29,8 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite, no 
   unreadable value, so the session has to count as expired.
 - **The `UPDATE` of `touch()` repeats the checks on `State`, expiry and impersonator**, because the read takes no lock.
   It renews the stored row, not the caller's view, and never writes the `Expiration` of a pending row.
-- **A revocation ends with a `DELETE` by its condition**, not only by the keys it read: a rotation can save a new row
-  in between.
+- **A revocation ends with a `DELETE` by its condition alone**, without `live()`: it takes the damaged and expired rows and
+  a row a rotation saved after the first `DELETE`.
 - **The sweep's `DELETE` repeats the expiry condition**, or it removes a row renewed or activated after the select. Its
   two conditions stay two queries: one `OR` scans the whole `Expiration` index.
 - **Log lines and errors name the subject, never the session id or stored `Data`.** The id is the key of a bearer
@@ -38,6 +41,7 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite, no 
 - **A new column** also needs a field of `ISession` in `authn-session` and in the Redis and DynamoDB stores. Docs page
   `02-session-table-and-migrations.md` and `recipes/01-keep-sessions-in-a-sql-database.md` list migrations and indexes.
 - **`toSession()`, `matching()`, `cleanupExpired()`, `resolve()` and `CleanupInterval`** are documented override points.
-  Recipe 02 leaves `resolve()` out, so it may only start the timer.
+  An override of `resolve()` may leave `super` out, so it may only start the timer.
+- **`authn.session.db.sweep`**, the schedule name, is a key in `scheduler.schedules` of applications.
 - **`DbSessionStore` and `session-provider-connection`** are values in the configuration of applications and in
   `packages/create-spinajs/templates/full/src/config`.
