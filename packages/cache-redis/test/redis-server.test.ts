@@ -5,8 +5,9 @@ import sinon from 'sinon';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
+import { MessageBus, MessageTransport } from '@spinajs/message-bus';
 import type { Redis } from 'ioredis';
-import { RedisCacheConnection, RedisCacheStore, RedisTagBus } from '../src/index.js';
+import { RedisCacheConnection, RedisCacheStore, RedisMessageTransport, RedisTagBus } from '../src/index.js';
 import { versionKey } from '../src/keys.js';
 import { openStore, until } from './support.js';
 
@@ -170,5 +171,41 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     await b.publish([{ tag: 'after', version: 'v2' }]);
     await until(() => toA.includes('after') && toB.includes('after'), 5000);
     expect(toA).to.deep.eq(['any:t', 'after']);
+  });
+
+  it('carries messages of the message bus between two applications, and reports a gap after the server cut the subscribers', async () => {
+    const heard: string[][] = [[], []];
+    const apps: TestApp[] = [];
+    try {
+      const buses: MessageBus[] = [];
+      for (const seen of heard) {
+        const one = await createTestApp({
+          scope: 'child',
+          config: { cache: { redis: { url: URL, keyPrefix } } },
+          register: (container) => container.register(RedisMessageTransport).as(MessageTransport),
+        });
+        apps.push(one);
+        const bus = await one.resolve(MessageBus);
+        await new Promise<void>((resolve) => {
+          bus.subscribe(
+            ({ tags }) => seen.push(...tags),
+            () => resolve(void seen.push('gap')),
+          );
+        });
+        buses.push(bus);
+      }
+      await buses[0].publish(['a']);
+      await until(() => heard[1].includes('a'), 5000);
+      await connection.client.client('KILL', 'TYPE', 'pubsub');
+      await until(() => heard.every((seen) => seen.filter((what) => what === 'gap').length === 2), 15_000);
+      await buses[1].publish(['b']);
+      await until(() => heard[0].includes('b'), 5000);
+      expect(heard).to.deep.eq([
+        ['gap', 'a', 'gap', 'b'],
+        ['gap', 'a', 'gap', 'b'],
+      ]);
+    } finally {
+      for (const one of apps) await one.dispose();
+    }
   });
 });

@@ -9,12 +9,12 @@ import type { Redis } from 'ioredis';
 import { RedisCacheConnection } from './connection.js';
 import { bumpChannel } from './keys.js';
 
-export function encodeBumps(bumps: readonly TagBump[]): string {
+function encodeBumps(bumps: readonly TagBump[]): string {
   return JSON.stringify(bumps.map(({ tag, version }) => [tag, version]));
 }
 
 /** undefined for a message that is not a list of [tag, version] pairs. */
-export function decodeBumps(message: string): TagBump[] | undefined {
+function decodeBumps(message: string): TagBump[] | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(message);

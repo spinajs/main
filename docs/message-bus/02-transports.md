@@ -10,6 +10,8 @@ A `MessageTransport` carries messages between the processes of an application. T
 
 Without the key the bus takes the only registered transport that leaves the process. With none, it takes `InProcessTransport`, and messages stay in the process. With two or more, the first use fails and the error names them: set the key.
 
+[`RedisMessageTransport`](../cache-redis/02-message-transport.md) of `@spinajs/cache-redis` sends the messages over Redis pub/sub.
+
 ```ts
 export default {
   messageBus: { transport: 'WorkerTransport' },

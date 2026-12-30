@@ -147,8 +147,8 @@ describe('RedisCacheStore (ioredis-mock)', () => {
   it('refuses to work on a Redis Cluster node, so the cache reads a miss for every call', async () => {
     sinon.stub(connection.client, 'info').resolves('# Cluster\r\ncluster_enabled:1\r\n');
     const onCluster = await openStore(app);
-    const refused = await Promise.allSettled([onCluster.get('k'), onCluster.versions(['a']), onCluster.bump(bump('a'))]);
-    expect(refused.map((result) => result.status === 'rejected' && result.reason instanceof CacheConfigError)).to.deep.eq([true, true, true]);
+    const refused = await Promise.allSettled([onCluster.get('k'), onCluster.set('k', await entry([])), onCluster.delete('k'), onCluster.versions(['a']), onCluster.bump(bump('a'))]);
+    expect(refused.map((result) => result.status === 'rejected' && result.reason instanceof CacheConfigError)).to.deep.eq([true, true, true, true, true]);
   });
 
   // Fails for a check that keeps an INFO failure (the second call rejects) and for one that asks on every call (3).
@@ -184,8 +184,16 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     await store.delete('k');
     await store.delete('missing');
     expect(await store.get('k')).to.eq(undefined);
-    await connection.client.set(entryKey(connection.keyPrefix, 'bad'), 'not an entry');
-    expect(await store.get('bad')).to.eq(undefined);
-    expect(await connection.client.exists(entryKey(connection.keyPrefix, 'bad'))).to.eq(0);
+    // The script finds the first one malformed; the second passes it, and only decodeEntry() sees the wrong third line.
+    for (const bad of ['not an entry', '\n\nnot three times\nAQ==']) {
+      await connection.client.set(entryKey(connection.keyPrefix, 'bad'), bad);
+      expect(await store.get('bad')).to.eq(undefined);
+      expect(await connection.client.exists(entryKey(connection.keyPrefix, 'bad'))).to.eq(0);
+    }
+  });
+
+  it('rejects when Redis answers another number of versions than it was asked for', async () => {
+    sinon.stub(connection.client, 'evalsha').resolves('only-one');
+    expect(await store.versions(['a', 'b']).catch(String)).to.contain('1 versions for 2 tags');
   });
 });

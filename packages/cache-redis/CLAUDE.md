@@ -1,8 +1,9 @@
 # @spinajs/cache-redis
 
 For editing this package. Behaviour and API: [docs/cache-redis/README.md](../../docs/cache-redis/README.md); the
-contracts it implements, `CacheStore` and `TagBus`, are in `packages/cache/src`. A mistake here serves an invalidated
-value to every process that shares the Redis, for up to `cache.maxTtl`.
+contracts it implements are `CacheStore` and `TagBus` in `packages/cache/src`, `MessageTransport` in
+`packages/message-bus/src`. A mistake here serves an invalidated value to every process that shares the Redis, for up to
+`cache.maxTtl`.
 
 ## Test
 
@@ -29,6 +30,9 @@ From `packages/cache-redis`, one file or one test:
   the password of `AUTH`), and `@spinajs/cache` logs it.
 - **Redis errors leave the store.** `@spinajs/cache` counts them and keeps a refused bump; a caught one is a lost
   invalidation.
+- **`RedisMessageTransport` reports a gap only after Redis confirmed a later `SUBSCRIBE`.** An earlier gap would lose what is
+  sent in between; the first one comes from the bus. It is not registered: an application chooses it.
+- **Its channel is not the one of `RedisTagBus`.** Both run at the same time, and neither reads the format of the other.
 - **No `preferTagBus` call.** `RedisTagBus` is the bus only where `cache.bus` names it.
 
 ## Where a change reaches further

@@ -16,7 +16,7 @@ export const CACHE_REDIS_CONFIGURATION_SCHEMA = {
     password: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } },
     db: { type: 'integer', minimum: 0 },
     tls: { type: 'object' },
-    keyPrefix: { type: 'string', minLength: 1, default: 'cache:', description: 'Prefix of every key and of the bump channel' },
+    keyPrefix: { type: 'string', minLength: 1, default: 'cache:', description: 'Prefix of every key and of the channels `bumps` (RedisTagBus) and `messages` (RedisMessageTransport)' },
     commandTimeout: { type: 'integer', minimum: 1, default: 500, description: 'Milliseconds one Redis command waits, also while ioredis reconnects, before it fails; a cache call can send two' },
     maxRetriesPerRequest: { type: 'integer', minimum: 0, default: 1, description: 'Retries of one command while ioredis reconnects' },
   },
