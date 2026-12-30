@@ -28,7 +28,9 @@ export class MjmlRenderer extends TemplateRenderer {
   public async render(templateName: string, model: unknown, language?: string, options?: IRenderOptions): Promise<string> {
     this.Log.trace({ templateName }, 'Rendering mjml template ${templateName}');
 
-    const mjmTemplate = await this.Templates.compile(templateName, 'handlebars', model, language, options);
+    // an async service reads as a promise until it is resolved
+    const templates = await this.Templates;
+    const mjmTemplate = await templates.compile(templateName, 'handlebars', model, language, options);
     const html = await mjml2html(mjmTemplate, this.mjmlOptions(templateName));
 
     html.errors.forEach((error) => {

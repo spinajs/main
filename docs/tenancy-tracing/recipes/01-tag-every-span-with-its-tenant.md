@@ -34,11 +34,11 @@ export default {
 3. Run your work in a tenant scope. Every span started inside it gets the tenant id; inside `runAcrossTenants` it gets `*`.
 
 ```ts sample
+import '@spinajs/telemetry-otel';
 import '@spinajs/tenancy-tracing';
 import { Configuration } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
-import { OtelTracing } from '@spinajs/telemetry-otel';
 import { withSpan } from '@spinajs/tracing';
 
 async function rebuildSearchIndex(tenantId: string): Promise<number> {
@@ -60,7 +60,6 @@ export async function main(): Promise<void> {
     await bootstrapper.bootstrap();
   }
   await DI.resolve(Configuration);
-  (await DI.resolve(OtelTracing)).start();
 
   await rebuildSearchIndex('t7f3k9q2');
   await purgeExpiredSessions();
