@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
-import { CACHE_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { CACHE_CONFIGURATION_SCHEMA, CacheService, MemoryCacheStore } from '../src/index.js';
 
 const shipped = {
   cache: {
@@ -29,6 +29,18 @@ describe('cache config defaults', () => {
         default: shipped.cache.caches.default,
         reports: { store: 'TieredCacheStore', lower: 'X', maxEntries: 50_000, maxBytes: 134_217_728, consistency: 'eventual' },
       });
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it('gives a MemoryCacheStore made without options the bounds of the default cache', async () => {
+    const app = await createTestApp({ config: {}, scope: 'child', bootstrap: false });
+    try {
+      const configured = new MemoryCacheStore();
+      await configured.configure((await app.resolve(CacheService)).settings('default'));
+      const bounds = (store: MemoryCacheStore): unknown[] => ['entries', 'maxTags', 'maxTtlMs'].map((key): unknown => Reflect.get(store, key));
+      expect(bounds(new MemoryCacheStore())).to.deep.eq(bounds(configured));
     } finally {
       await app.dispose();
     }

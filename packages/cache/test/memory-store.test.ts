@@ -118,6 +118,16 @@ describe('MemoryCacheStore', () => {
     expect(store.versionsNow(['a'])).to.not.deep.eq(kept.versions);
   });
 
+  // Fails when the oldest version is pushed out instead of the one not used for longest.
+  it('pushes out the version of the tag it was not asked for longest', async () => {
+    const { store, entry } = setup({ maxTags: 2 });
+    await store.set('used', entry(['a']));
+    await store.set('unused', entry(['b']));
+    store.versionsNow(['a']);
+    store.versionsNow(['c']);
+    expect([(await store.get('used'))?.valid, (await store.get('unused'))?.valid]).to.deep.eq([true, false]);
+  });
+
   // Fails when a bump leaves a version for a tag no entry has: enough of them push out the version of an entry.
   it('keeps an entry while many tags are bumped that no entry has', async () => {
     const { store, entry } = setup({ maxEntries: 10 });

@@ -1,12 +1,20 @@
 import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
+import type { Log } from '@spinajs/log-common';
 import { GuardedStore } from '../src/guarded-store.js';
-import { MemoryCacheStore } from '../src/index.js';
+import { CacheConfigError, MemoryCacheStore } from '../src/index.js';
 import type { CacheStore } from '../src/index.js';
 import { REFUSED_BUMPS_CAP } from '../src/refused-bumps.js';
 
 const LABELS = { cache: 'c' };
+const SETTINGS = { name: 'c', maxTtlMs: 60_000, breakerFailures: 2, breakerResetMs: 1000 };
+
+class WatchedStore extends GuardedStore {
+  public get log(): Log {
+    return this.Log;
+  }
+}
 
 describe('GuardedStore', () => {
   let store: MemoryCacheStore;
@@ -16,7 +24,7 @@ describe('GuardedStore', () => {
   beforeEach(() => {
     sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     store = new MemoryCacheStore();
-    guarded = new GuardedStore(() => Promise.resolve(store), { name: 'c', maxTtlMs: 60_000, breakerFailures: 2, breakerResetMs: 1000 }, 'cache c');
+    guarded = new GuardedStore(() => Promise.resolve(store), SETTINGS, 'cache c');
     calls = 0;
   });
 
@@ -63,13 +71,27 @@ describe('GuardedStore', () => {
   // Fails when a failed opening is kept, when each call opens a store of its own, and when a bump of that time is lost.
   it('opens the store once for all calls, again after an opening that failed, and then first sends the bump it missed', async () => {
     const open = sinon.stub<[], Promise<CacheStore>>().rejects(new Error('unreachable'));
-    guarded = new GuardedStore(open, { name: 'c', maxTtlMs: 60_000, breakerFailures: 2, breakerResetMs: 1000 }, 'cache c');
+    guarded = new GuardedStore(open, SETTINGS, 'cache c');
     await guarded.bump(['any:t'], LABELS);
     expect([await ask(up), calls, open.callCount]).to.deep.eq([undefined, 0, 2]);
     open.resolves(store);
     const bump = sinon.spy(store, 'bump');
     expect([await Promise.all([ask(up), ask(up)]), open.callCount]).to.deep.eq([[7, 7], 3]);
     expect(bump.firstCall.args[0]).to.deep.eq(['any:t']);
+  });
+
+  // A process that never imports the package of a store would else write this line on every invalidation.
+  it('says once that its store cannot be built here, however many bumps come', async () => {
+    const watched = new WatchedStore(() => Promise.reject(new CacheConfigError('no such store')), SETTINGS, 'cache c');
+    const warn = sinon.stub(watched.log, 'warn');
+    for (let i = 0; i < 2; i += 1) await watched.bump(['any:t'], LABELS);
+    expect(warn.callCount).to.eq(1);
+  });
+
+  it('does not open a store to clear it', async () => {
+    const open = sinon.stub<[], Promise<CacheStore>>().resolves(store);
+    await new GuardedStore(open, SETTINGS, 'cache c').clearLocal();
+    expect(open.callCount).to.eq(0);
   });
 
   it('sends a bump while the breaker is open', async () => {

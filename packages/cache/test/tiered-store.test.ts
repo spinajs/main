@@ -78,10 +78,11 @@ describe('TieredCacheStore', () => {
     expect([valueOf(await b.get('k', EVENTUAL)), bUpper.read('k')]).to.deep.eq([7, undefined]);
   });
 
+  // In the last case the clock of the process that stored 7 is ahead, so 7 looks newer than the 8 set after it.
   it('does not put back an entry that was deleted, or replace one that was set, while it read the shared tier', async () => {
-    for (const change of ['delete', 'set']) {
+    for (const [change, ahead] of [['delete', 0], ['set', 0], ['set', 1000]] as const) {
       const { shared, bUpper, a, b } = replicas();
-      await put(a, 'k', ['any:t'], 7);
+      await a.set('k', { ...entryOf(7, ['any:t'], await a.versions(['any:t'])), storedAt: Date.now() + ahead });
       const { held, open } = gate();
       const get = sinon.stub(shared, 'get');
       get.callsFake(async (key: string) => {
@@ -93,7 +94,21 @@ describe('TieredCacheStore', () => {
       await (change === 'delete' ? b.delete('k') : put(b, 'k', ['any:t'], 8));
       open();
       await reading;
-      expect(valueOf(bUpper.read('k')), change).to.eq(change === 'delete' ? undefined : 8);
+      expect(valueOf(bUpper.read('k')), `${change}, ${ahead} ms ahead`).to.eq(change === 'delete' ? undefined : 8);
+    }
+  });
+
+  // Fails when a tier is cleared only after the shared one: eventual reads would serve the entry for as long as that takes.
+  it('drops its own entry at once on a delete or a bump, before the shared tier answers', async () => {
+    for (const change of ['delete', 'bump'] as const) {
+      const { shared, aUpper, a } = replicas();
+      await put(a, 'k', ['any:t'], 7);
+      const { held, open } = gate();
+      sinon.stub(shared, change).returns(held);
+      const changing = change === 'delete' ? a.delete('k') : a.bump(['any:t']);
+      expect(valueOf(aUpper.read('k')), change).to.eq(undefined);
+      open();
+      await changing;
     }
   });
 
@@ -356,6 +371,7 @@ describe('TieredCacheStore between two processes', () => {
     wire.dropping = true;
     await cache('eventual', a).invalidate(['any:t']);
     expect([await cache('strict', b).get('k'), await cache('eventual', b).get('k')]).to.deep.eq([undefined, 'old']);
+    expect(await cache('eventual', b).get('k', { consistency: 'strict' }), 'strict for one call').to.eq(undefined);
     clock.tick(29_999);
     expect(await cache('eventual', b).get('k')).to.eq('old');
     clock.tick(1);

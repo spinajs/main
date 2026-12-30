@@ -133,6 +133,7 @@ describe('cache()', () => {
   });
 
   afterEach(async () => {
+    sinon.restore();
     clock.restore();
     await app.dispose();
   });
@@ -236,6 +237,15 @@ describe('cache()', () => {
     await cache().wrap('w', { ttl: '1m' }, compute);
     expect(runs).to.eq(2);
     expect(await cache().get('k')).to.eq(undefined);
+
+    const writes = [sinon.spy(MemoryCacheStore.prototype, 'set'), sinon.spy(MemoryCacheStore.prototype, 'delete')];
+    await cache().set('k', 'unscoped', { ttl: '1m' });
+    const missed = await cache().lookup<string>('k', { ttl: '1m' });
+    if (!missed.hit) await missed.fill('unscoped');
+    await cache().delete('k');
+    expect([missed.hit, ...writes.map((write) => write.callCount)]).to.deep.eq([false, 0, 0]);
+    TenantScope.current = ['t1'];
+    expect(await cache().get('k')).to.eq('t1');
   });
 
   it('reads a store failure as a miss and still returns the computed value', async () => {
@@ -289,6 +299,10 @@ describe('cache()', () => {
     expect(await cache().get('k')).to.eq(1);
     clock.tick(60_000);
     expect(await cache().get('k')).to.eq(undefined);
+
+    const set = sinon.spy(MemoryCacheStore.prototype, 'set');
+    await cache().wrap('j', { ttl: '10m' }, async () => clock.tick(600_000));
+    expect(set.callCount, 'a value whose lifetime ended before it was computed').to.eq(0);
   });
 
   // Fails when a stale hit has no fill, when its fill reads the versions at fill time, or when the lookup deletes the entry.
@@ -383,6 +397,9 @@ describe('cache()', () => {
   it('checks a cache name without opening its store, and names the caches entry that is missing', async () => {
     const service = await app.resolve(CacheService);
     expect(service.settings('missing')).to.include({ name: 'missing', store: 'NoSuchStore', maxTtlMs: 600_000, breakerFailures: 5, breakerResetMs: 10_000 });
+    // Its open stores forget versions after the value of the start.
+    app.config.set(['cache', 'maxTtl'], '1h');
+    expect(service.settings('default').maxTtlMs).to.eq(600_000);
     for (const name of ['nope', 'constructor']) expect(() => service.settings(name)).to.throw(CacheConfigError, `add it under cache.caches.${name}`);
     const missing = await rejection(cache('missing').get('k'));
     expect(missing).to.be.instanceOf(CacheConfigError);
