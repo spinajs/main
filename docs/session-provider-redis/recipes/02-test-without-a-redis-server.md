@@ -1,6 +1,6 @@
 # Test session code without a Redis server
 
-Code that lists or revokes sessions through `RedisSessionStore` needs a Redis to run against. Give the store an in-memory client from `ioredis-mock` in your tests: the real store code runs, with its `MULTI`s, Lua script and index sets, and no server or container has to be up.
+Code that lists or revokes sessions through `RedisSessionStore` needs a Redis to run against. Give the store's connection an in-memory client from `ioredis-mock` in your tests: the real store code runs, with its `MULTI`s, Lua script and index sets, and no server or container has to be up.
 
 ## When to use
 
@@ -17,9 +17,9 @@ When a test only needs some `SessionIssuer` and does not care where sessions are
 
 ## Steps
 
-1. Subclass `RedisSessionStore` in your test and override `createClient()` to return an `ioredis-mock` client. The mock takes the same options, so `keyPrefix` still applies.
+1. Subclass `RedisSessionConnection` in your test and override `createClient()` to return an `ioredis-mock` client. The mock takes the same options, so `keyPrefix` still applies.
 2. Boot a test app with `useTestApp`. Its `config` is the whole configuration: give the store an expiration strategy, and route the logs to a `BlackHoleTarget`.
-3. In `register`, register the subclass as `RedisSessionStore`. Code that calls `DI.resolve(RedisSessionStore)` now gets the in-memory store.
+3. In `register`, register the subclass as `RedisSessionConnection`. Every `RedisSessionStore` of the app now runs on the in-memory Redis.
 4. Empty the store in `beforeEach` with `truncate()`. `ioredis-mock` clients share their data within the process, so keys outlive the test app.
 5. Save the sessions the test needs with `save(new UserSession(...))`, call your code, and assert on the store.
 
@@ -28,9 +28,9 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { UserSession } from '@spinajs/authn-session';
-import { RedisSessionStore } from '@spinajs/session-provider-redis';
+import { RedisSessionConnection, RedisSessionStore } from '@spinajs/session-provider-redis';
 import { useTestApp } from '@spinajs/testing';
-import type { Redis } from 'ioredis';
+import type { Redis, RedisOptions } from 'ioredis';
 import RedisMock from 'ioredis-mock';
 
 /** The code under test: ends every session of a user, and the ones they started while impersonating. */
@@ -39,9 +39,9 @@ export async function signOutEverywhere(userUuid: string): Promise<number> {
   return store.deleteBySubject({ type: 'user', id: userUuid }, { includeImpersonations: true });
 }
 
-class InMemoryRedisSessionStore extends RedisSessionStore {
-  protected createClient(): Redis {
-    return new RedisMock(this.RedisConfig ?? {});
+class InMemorySessionConnection extends RedisSessionConnection {
+  protected createClient(_url: string | undefined, options: RedisOptions): Redis {
+    return new RedisMock(options);
   }
 }
 
@@ -60,7 +60,7 @@ describe('signOutEverywhere', () => {
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
     },
-    register: (container) => container.register(InMemoryRedisSessionStore).as(RedisSessionStore),
+    register: (container) => container.register(InMemorySessionConnection).as(RedisSessionConnection),
   });
 
   beforeEach(async () => {
@@ -85,16 +85,16 @@ describe('signOutEverywhere', () => {
 
 ## How it works
 
-- `createClient()` is the one place the store builds its connection. `resolve()` calls it once and every operation then uses `this.Client`, so the override swaps the backend and keeps the store logic.
-- `RedisSessionStore` is registered by its import with `@Injectable(SessionProvider)`. The registration in `register` is newer, so resolving `RedisSessionStore` builds the subclass. `useTestApp` restores the container after each test, and the next test starts from a new instance.
+- `createClient()` is the one place the connection builds its client, and every operation of the store uses that client. So the override swaps the backend and keeps the store logic.
+- The store gets its connection by injection. The registration in `register` is newer than the one of the package, so the store gets the subclass. `useTestApp` restores the container after each test, and the next test starts from a new instance.
 - `save` gives a session without an `Expiration` its first expiration from the configured strategy, here `SlidingExpiration` with 60 minutes.
 - `truncate()` deletes only the keys under the store's patterns and `keyPrefix`. It never runs `FLUSHDB`.
 
-See [Extending the Redis store](../03-extending-the-redis-store.md#redis-connection-createclient) for the `createClient()` hook and [Redis session store](../01-redis-session-store.md) for what each operation writes.
+See [Extending the Redis store](../03-extending-the-redis-store.md#redis-connection-redissessionconnection) for the connection and [Redis session store](../01-redis-session-store.md) for what each operation writes.
 
 ## Variations
 
-- **Through the session issuer.** Register the subclass as `SessionProvider` (`container.register(InMemoryRedisSessionStore).as(SessionProvider)`), set `authn.session.service` to `'InMemoryRedisSessionStore'`, and resolve `SessionIssuer` from `@spinajs/authn/contracts`. `issue`, `restore` and `revokeAll` then run on the in-memory Redis.
+- **Through the session issuer.** Resolve `SessionIssuer` from `@spinajs/authn/contracts`. `issue`, `restore` and `revokeAll` then run on the in-memory Redis.
 - **Look at the raw keys.** A second `new RedisMock()` without `keyPrefix` sees the same data. Read `test:session:<id>` or `SMEMBERS test:session:subject:user:ann` to check what the store wrote.
 - **Check a store subclass against the contract.** `runSessionIssuerConformance` from `@spinajs/authn-testing` runs the session rules (A07, A08, A09, A34) against an issuer over your store. This package runs it over `ioredis-mock`. See [Conformance suites](../../authn-testing/03-conformance-suites.md).
 

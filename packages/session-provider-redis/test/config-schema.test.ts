@@ -43,8 +43,8 @@ describe('authn.session.redis schema', function () {
     expect(redis).to.deep.eq({ port: 6380, sentinels: [{ host: 'a', port: 26379 }] });
   });
 
-  it('refuses a port outside 1..65535, a negative db and an empty host', async () => {
-    for (const redis of [{ port: 0 }, { port: 65536 }, { db: -1 }, { host: '' }]) {
+  it('refuses a port outside 1..65535, a negative db, an empty host and a url that is not redis:// or rediss://', async () => {
+    for (const redis of [{ port: 0 }, { port: 65536 }, { db: -1 }, { host: '' }, { url: 'aws-secret://prod/redis' }]) {
       const err = await configured({ authn: { session: { redis } } }).then(
         () => undefined,
         (e: unknown) => e,

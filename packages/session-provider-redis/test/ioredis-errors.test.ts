@@ -1,4 +1,5 @@
 import { randomBytes } from 'crypto';
+import { once } from 'events';
 import { inspect } from 'util';
 import * as chai from 'chai';
 import { Redis, ReplyError } from 'ioredis';
@@ -6,23 +7,33 @@ import { DateTime } from 'luxon';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { UserSession as Session, encodeSessionData } from '@spinajs/authn-session';
-import { RedisSessionStore } from '../src/index.js';
-import { FakeRedis, array, bulk, error, nil, ok } from './fake-redis.js';
-import type { Reply, Rule } from './fake-redis.js';
-import { bootStore, disposeStore } from './support.js';
+import { FakeRedis, array, bulk, error, nil, ok } from '@spinajs/redis/testing';
+import type { Reply, Rule } from '@spinajs/redis/testing';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+import { RedisSessionConnection, RedisSessionStore } from '../src/index.js';
 
 const expect = chai.expect;
 
 const fake = new FakeRedis();
 
-/** The store over real ioredis, pointed at the fake server. */
-class IoredisStore extends RedisSessionStore {
+/** Real ioredis, pointed at the fake server. */
+class IoredisConnection extends RedisSessionConnection {
   public password: string | undefined;
 
   protected createClient(): Redis {
     return new Redis({ host: '127.0.0.1', port: fake.port, keyPrefix: 'app:', password: this.password, lazyConnect: true, retryStrategy: () => null });
   }
 }
+
+const boot = () =>
+  createTestApp({
+    config: {
+      authn: { session: { service: 'RedisSessionStore', expiration: { service: 'SlidingExpiration', ttl: 60 }, redis: {} } },
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+    },
+    register: (container) => container.register(IoredisConnection).as(RedisSessionConnection),
+  });
 
 const KEY = randomBytes(32).toString('hex');
 const OTHER = randomBytes(32).toString('hex');
@@ -49,6 +60,7 @@ const EXECABORT = 'EXECABORT Transaction discarded because of previous errors.';
 const MASTERDOWN = "MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to 'no'.";
 const LOADING = 'LOADING Redis is loading the dataset in memory';
 const WRONGPASS = 'WRONGPASS invalid username-password pair or user is disabled.';
+const UNKNOWN_AUTH = "ERR unknown command 'AUTH', with args beginning with: ";
 const ABORTED = 'Command aborted due to connection close';
 
 type Override = Record<string, Reply | ((args: string[]) => Reply | undefined)>;
@@ -168,29 +180,31 @@ const CELLS: ICell[] = [
   { op: 'truncate', fails: 'SCAN: LOADING', over: { scan: error(LOADING) }, run: op('truncate'), type: 'ReplyError', message: LOADING },
   { op: 'truncate', fails: 'DEL: READONLY', over: { del: error(READONLY) }, run: op('truncate'), type: 'ReplyError', message: READONLY },
   ...OPS.map(([name, run]): ICell => ({ op: name, fails: 'AUTH: WRONGPASS', over: { auth: error(WRONGPASS) }, run, type: 'ReplyError', message: WRONGPASS, password: true })),
+  { op: 'restore', fails: 'AUTH: unknown command', over: { auth: ([password]) => error(`${UNKNOWN_AUTH}'${password}' `) }, run: op('restore'), type: 'ReplyError', message: `${UNKNOWN_AUTH}<redacted>`, password: true },
 ];
 
 describe('errors that leave the redis session store carry none of the command arguments ioredis attaches', function () {
   this.timeout(30000);
 
-  let store: IoredisStore;
+  let app: TestApp;
+  let store: RedisSessionStore;
+  let connection: IoredisConnection;
 
   before(async () => {
     await fake.open();
-    await bootStore();
-    store = await DI.resolve(IoredisStore);
+    app = await boot();
+    store = await app.resolve(RedisSessionStore);
+    connection = (await app.resolve(RedisSessionConnection)) as IoredisConnection;
   });
 
   after(async () => {
-    await store.dispose();
-    DI.uncache(IoredisStore);
-    await disposeStore();
+    await app.dispose();
     await fake.close();
   });
 
   afterEach(async () => {
-    await store.dispose();
-    store.password = undefined;
+    await connection.dispose();
+    connection.password = undefined;
     fake.rule = () => undefined;
   });
 
@@ -217,8 +231,8 @@ describe('errors that leave the redis session store carry none of the command ar
   for (const cell of CELLS) {
     it(`${cell.op}, ${cell.fails}: ${cell.type} "${cell.message}" without command`, async () => {
       fake.rule = replies(cell.over);
-      store.password = cell.password ? PASSWORD : undefined;
-      await store.resolve();
+      connection.password = cell.password ? PASSWORD : undefined;
+      await connection.resolve();
 
       const [err, lines] = await logged(() => cell.run(store));
 
@@ -244,4 +258,24 @@ describe('errors that leave the redis session store carry none of the command ar
       expect(lines.flatMap(leaks), 'in a log line').to.deep.equal([]);
     });
   }
+});
+
+describe('the connection of the redis session store', () => {
+  it('closes with the app within a second, also when Redis no longer answers', async function () {
+    this.timeout(15000);
+    await fake.open();
+    fake.rule = replies({ quit: '' });
+    const app = await boot();
+    await (await app.resolve(RedisSessionStore)).restore(KEY);
+    const { client } = await app.resolve(RedisSessionConnection);
+    expect(client.status).to.equal('ready');
+
+    const ended = once(client, 'end');
+    const started = Date.now();
+    await app.dispose();
+    expect(Date.now() - started).to.be.lessThan(3000);
+
+    await fake.close();
+    await ended;
+  });
 });

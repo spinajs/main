@@ -9,9 +9,9 @@ alive after a logout or a ban, or signs everybody out.
 From `packages/session-provider-redis`, one file or one test (none needs a live Redis):
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
-- `bootStore()` in `test/support.ts` puts `ioredis-mock` behind every `RedisSessionStore`. All mock clients share one
-  keyspace: call `truncate()` first. For what real `ioredis` throws, subclass the store over `FakeRedis`, as
-  `test/ioredis-errors.test.ts` does.
+- `bootStore()` in `test/support.ts` registers a `RedisSessionConnection` over `ioredis-mock`. All mock clients share one
+  keyspace: call `truncate()` first. For what real `ioredis` throws, point a `RedisSessionConnection` at `FakeRedis` of
+  `@spinajs/redis/testing`, as `test/ioredis-errors.test.ts` does.
 
 ## Invariants
 
@@ -34,4 +34,4 @@ From `packages/session-provider-redis`, one file or one test (none needs a live 
   every user is signed out.
 - **A rule of `SessionProvider`** also holds for `MemorySessionStore`, `session-provider-db` and
   `session-provider-dynamodb`; its test goes into `packages/authn-session/test/conformance`.
-- **`withoutCommand` and `test/fake-redis.ts`** have copies in `packages/email-verification-redis`.
+- **Connecting, closing, the log line of an outage and the cleaning of errors** are in `packages/redis`.
