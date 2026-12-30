@@ -39,7 +39,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `telemetry.auth.token` | `string` | `''` | any string | Scrape token; a non-empty value becomes the principal `service:telemetry`. Read once, at bootstrap |
+| `telemetry.auth.token` | `string` | `''` | any string that does not begin like `name://` | Scrape token; a non-empty value becomes the principal `service:telemetry`. Read once, at bootstrap |
 | `telemetry.auth.policies.<endpoint>` | `string` | see below | `'AccessPolicy'` or the class name of a registered `BasePolicy` | How each endpoint is guarded |
 | `telemetry.auth.permissions.<endpoint>` | `string \| string[]` | `'telemetry:read'` for the data endpoints | permission names (`PERMISSION_PATTERN`), a list needs at least one | Permission an `'AccessPolicy'` slot checks; any one of a list admits |
 | `telemetry.auth.domain` | `string` | `'root'` | a non-empty authz domain name | Domain the `'AccessPolicy'` slots check in |

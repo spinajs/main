@@ -31,7 +31,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `telemetry.auth.token` | `string` | `''` | any string; empty disables the bridge | The shared scrape token |
+| `telemetry.auth.token` | `string` | `''` | any string that does not begin like `name://`; empty disables the bridge | The shared scrape token |
 | `authz.http.services` | array | `[]` | entries `{ name, header, token, authenticated? }` | An entry named `telemetry` here wins over `telemetry.auth.token`; give it `authenticated: false` |
 | `authz.rbac.roles.telemetry` | object | `{ grants: ['telemetry:read'] }` | role definition | Set by the package config |
 | `authz.rbac.serviceRoles['service:telemetry']` | `string[]` | `['telemetry']` | role names | Set by the package config |
@@ -93,6 +93,7 @@ export default {
 ## Important behaviour
 
 - The token is read once, at bootstrap. A change needs a restart; a configuration reload drops the bridged entries, so the token gets 401 until the restart.
+- A token that cannot be loaded is refused. When the value is still a reference such as `aws-secrets://prod/metrics-token`, because its [protocol](../configuration/05-config-var-protocols.md) is not registered or the store did not answer, the boot stops with an `InvalidConfiguration` that names `telemetry.auth.token`.
 - The bridge runs only when the app loads the package barrel (`import '@spinajs/telemetry'`). Without it the token grants nothing.
 - The bridged `service:telemetry` is not authenticated. `IsAuthenticated`, and any check that asks for an authenticated principal, answers 401 to it; only the telemetry `'AccessPolicy'` slots let it through to the permission check. A slot that names another policy decides by that policy's rules, so `IsAuthenticated` there refuses the token too.
 - The Bearer form exists because stock Prometheus and OTel collector scrape configs send only `Authorization: Bearer <token>`. The header value must match exactly, `Bearer ` prefix included.

@@ -15,7 +15,7 @@ export const TELEMETRY_CONFIGURATION_SCHEMA = {
       type: 'object',
       default: {},
       properties: {
-        token: { type: 'string' },
+        token: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } },
         skipInDevelopment: { type: 'boolean', default: false },
         domain: { ...name, default: 'root' },
         policies: { type: 'object', additionalProperties: name },
