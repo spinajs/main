@@ -11,7 +11,7 @@ function isPublic(route: RouteEntry, controller: ControllerEntry): boolean {
 
 /**
  * The permissions of the route's `@Access`, else of its controller's; undefined without a rule. `[]` is a rule whose
- * permissions the build could not read (an unread spread): the guard still runs.
+ * permissions the build could not read (a call or an unread spread): the guard still runs.
  */
 export function ruleOf(route: RouteEntry, controller: ControllerEntry): string[] | undefined {
   return route.access ?? controller.access;
