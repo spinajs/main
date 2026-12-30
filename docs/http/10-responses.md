@@ -80,7 +80,7 @@ Every class except `Redirect`, `FileResponse`, `ZipResponse`, `JsonFileResponse`
 
 ## File responses
 
-`FileResponse` checks the file on its provider, then sends it with Express' `res.sendFile` (the `send` module). For a remote provider it downloads a temporary copy and deletes it after sending; a local file is sent in place.
+`FileResponse` checks the file on its provider, then sends it with Express' `res.sendFile` (the `send` module). For a remote provider it downloads a temporary copy and deletes it after sending; a local file is sent in place and kept, also through `fsTemp` over a local provider.
 
 1. `getFs(provider)`: a missing provider throws `IOFail` (500).
 2. `provider.exists(path)`: `false` throws `ResourceNotFound` (404).

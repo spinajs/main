@@ -8,6 +8,7 @@ import type { OutgoingHttpHeaders } from 'http';
 import { basename, resolve as resolvePath } from 'path';
 import { IFileResponseOptions, IResponseOptions, Response } from './../interfaces.js';
 import { getFs } from '@spinajs/fs';
+import type { fs } from '@spinajs/fs';
 // import from the defining module, not the package barrel - '../index.js' pulls
 // the whole export graph back through interfaces.js and re-forms an import cycle
 import { sendFileAt } from './send-file.js';
@@ -51,7 +52,7 @@ export class ZipResponse extends Response {
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodedFilename}`);
 
       sendFileAt(res, zippedFile.fs.resolvePath(fPath), (err) => {
-        zippedFile.fs.rm(fPath).finally(() => {
+        void zippedFile.fs.rm(fPath).catch(() => undefined).finally(() => {
           if (!_.isNil(err)) {
             reject(err);
           } else {
@@ -103,10 +104,8 @@ export class FileResponse extends Response {
 
     // A local provider returns the real on-disk file (must NOT be deleted); a
     // remote provider downloads to a throwaway temp copy that must be cleaned
-    // up after sending. Detect the local case by the file living under the
-    // provider's own base path.
-    const basePath = (provider as any).Options?.basePath as string | undefined;
-    const isLocalRealFile = !!basePath && resolvePath(file).startsWith(resolvePath(basePath));
+    // up after sending.
+    const isLocalRealFile = this.isOwnFile(provider, file);
 
     // wholeFileForLongSuffix rewrites the header for send; later middleware and logs must still see the client's.
     const clientRange = req.headers.range;
@@ -148,6 +147,19 @@ export class FileResponse extends Response {
         });
       }, { headers: this.fileHeaders() });
     });
+  }
+
+  /**
+   * Whether `file` is the provider's own file. Asked by its root, not by the requested path: an action reads `/x` as
+   * `x`, resolvePath() of a provider without a base path does not.
+   */
+  private isOwnFile(provider: fs, file: string): boolean {
+    try {
+      return resolvePath(file).startsWith(resolvePath(provider.resolvePath('')));
+    } catch {
+      // A provider of remote files resolves no local path.
+      return false;
+    }
   }
 
   protected fileHeaders(): Record<string, unknown> {
@@ -250,7 +262,7 @@ export class JsonFileResponse extends Response {
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodedFilename}`);
 
       sendFileAt(res, tmpPath, (err) => {
-        provider.rm(tmpPath).finally(() => {
+        void provider.rm(tmpPath).catch(() => undefined).finally(() => {
           if (err) {
             reject(err);
           } else {
