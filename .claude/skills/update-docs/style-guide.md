@@ -126,7 +126,22 @@ The site shows a table with exactly these columns as cards, one card per row. Wi
 
 - The first cell of a tool or an example is one link and nothing else: it covers the card. An integration has its links under `Where`.
 - `Part` makes the filter above the examples. Use a part that is there; a new one adds a button.
-- The code of an example card stands under `## The code at a glance`: an H3 that is the same link as in the table, then one short `ts` block. Copy it from the example; lines up to about 50 characters show without scrolling. A row without one is a card without code.
+- `What it shows` of an example is one line of up to 50 characters, and `Packages` names its main package, `@spinajs/<pkg>`.
+- The code of an example card stands under `## The code at a glance`: an H3 that is the same link as in the table, then one `ts` block of up to 8 lines and 50 characters per line. Copy it from the example and put `// …` where you leave code out. A row without one is a card without code.
+
+### The map of the framework
+
+Below `## How SpinaJS fits together` in `docs/examples/README.md` the site draws each `###` with a list.
+
+| Markdown | Drawn as |
+| --- | --- |
+| `1. **Name**: text` | A box, with an arrow to the next one |
+| A bullet below a box, `- a · b` | Chips below it: what comes out of this step |
+| `- **Name**: a · b` | A box with a chip for each name |
+| A numbered list of names without bold | A row of steps |
+| `***Name***` in place of the bold name | The green box. One per drawing |
+
+The numbers are the real order. What each step does is on [Core concepts](../../../docs/core-concepts.md), not in the map.
 
 ## Docs index
 

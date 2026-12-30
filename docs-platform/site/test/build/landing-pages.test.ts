@@ -39,16 +39,22 @@ describe('pages of the design fixture', () => {
     expect(current(await readDist(fixture, 'integrations/index.html'))).toEqual(['/getting-started/']);
   });
 
-  it('makes a band of each H2 and links them from the top', () => {
+  it('makes a band of each H2 and links those of Tooling from the top', () => {
     for (const [html, ids] of [[examples, ['how-spinajs-fits-together', 'examples-by-part', 'recipes']], [tooling, ['build-and-check', 'generators', 'in-ci', 'related']]] as const) {
       expect([...html.matchAll(/<h2[^>]* id="([^"]+)"/g)].map(([, id]) => id).filter((id) => id !== 'starlight__on-this-page')).toEqual(ids);
-      expect([...html.matchAll(/<a href="#([^"]+)" class="dp-chip"/g)].map(([, id]) => id)).toEqual(ids);
     }
+    expect([...tooling.matchAll(/<a href="#([^"]+)" class="dp-chip"/g)].map(([, id]) => id)).toEqual(['build-and-check', 'generators', 'in-ci', 'related']);
+  });
+
+  it('draws the map with its headings, and puts the link that ends the lead beside the title', () => {
+    expect(examples.match(/<li class="dp-map__main">/g)).toHaveLength(2);
+    expect(examples).toMatch(/<div class="dp-map__stage">.*id="run-time"/s);
+    expect(examples).toMatch(/One container holds it all\.<\/p>\s*<\/div>\s*<a class="dp-card__action" href="\/getting-started\/">Read the core concepts<\/a>/);
   });
 
   it('offers a filter for each part and shows every example without JavaScript', () => {
-    const buttons = [...examples.matchAll(/<button[^>]* data-value="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*?(\d+)<\/span>/g)].map(([, value, count]) => [value, count]);
-    expect(buttons).toEqual([['HTTP', '2'], ['Mail', '1']]);
+    const buttons = [...examples.slice(examples.indexOf('data-param="part"')).matchAll(/<button[^>]* data-value="([^"]+)"[^>]*>/g)].map(([, value]) => value);
+    expect(buttons).toEqual(['HTTP', 'Mail']);
     expect(examples.match(/<li class="dp-card" data-filter="(HTTP|Mail)">/g)).toHaveLength(3);
     expect(tooling).not.toContain('data-param');
   });

@@ -151,6 +151,16 @@ You describe an app with decorators and types: `@Get('/')` makes a method a rout
 
 More: [`@spinajs/manifest`](manifest/README.md), [What the build records](compiler/02-extracted-sections.md), [spinajs doctor](compiler/doctor.md), [DTO constraints with JSDoc tags](validation/09-dto-constraints-jsdoc.md).
 
+## A request, end to end
+
+1. **Server middlewares** run on every request, ordered by their `Order`: cookie parser, client address, body parsers, CSRF guard, authentication.
+2. **The route** is matched; its policies and `@Access` rules run. A refusal answers 401 or 403 and the action does not run.
+3. **Arguments** are read from the path, query, headers and body, converted to the parameter types and validated against the schemas derived from them.
+4. **Your action** runs, with the services the container injected into the controller.
+5. **The answer** is the response object the action returns (`Ok`, `Created`, `NotFound`, …), or, for a thrown error, an `application/problem+json` body.
+
+More: [Server middlewares](http/15-server-middlewares.md), [Policies](http/13-policies.md), [Route arguments](http/04-route-arguments.md), [Responses](http/10-responses.md).
+
 ## Errors and problem+json
 
 Throw an exception that says what went wrong. Services need no HTTP code; the HTTP server turns the exception's class into a status:

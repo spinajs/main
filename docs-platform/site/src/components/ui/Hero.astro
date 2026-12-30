@@ -85,8 +85,17 @@ const { label, title, soft, art } = Astro.props;
       padding-block: 5.5rem;
     }
 
+    .hero:not(:has(> .art)) {
+      padding-bottom: 4rem;
+    }
+
     .text {
       gap: 1.75rem;
+    }
+
+    .hero:not(.home, .release) .text,
+    .hero:not(.home, .release) .text > :global(.head) {
+      gap: 1.5rem;
     }
   }
 

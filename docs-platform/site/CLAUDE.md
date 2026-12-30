@@ -44,7 +44,7 @@ part is missing, add it to the file that owns it:
 | Part in `src/components/ui/` | Use it for | Not for |
 | --- | --- | --- |
 | `Hero` | The top of a landing page. It holds the H1, which a `splash` page does not have | Package and guide pages |
-| `Section` | A band of a landing page, with an H2 | A heading inside an article |
+| `Section` | A band of a landing page, with an H2. `small` for a title without a headline, slot `aside` for a link or a filter right of it | A heading inside an article |
 | `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
@@ -98,8 +98,9 @@ HTML; CSS puts its code block right of the text. `docs/README.md` lists the page
 A headline is a bold paragraph below a heading, see "Headline" in the style guide. `src/content/headline.ts` cuts it off the HTML and splits it
 into the two tones; `PageTitle.astro` puts it behind the title of an article.
 
-Tooling and Examples: `LandingPage.astro` makes a band of each H2 and a link to it at the top. A section with `data-filter` values gets the
-filter. A titled code block stands right of the text up to the first list.
+Tooling and Examples: `LandingPage.astro` makes a band of each H2, and on Tooling a link to it at the top. A section without a headline gets a
+small title with its first paragraph as the lead; a link that ends this lead without a full stop stands at the right. A section with
+`data-filter` values gets the filter there. `remark-system-map.ts` draws the map on Examples. A titled code block stands right of the text up to the first list.
 
 The package page: `src/markdown/remark-package-sections.ts` titles the command under `## Install` and makes the green box from
 `## Not in this package`. The facts go after `## Install`, or above the first section of a README without it. The version is the label

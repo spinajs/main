@@ -286,7 +286,7 @@ nav + .dp-page-title h1 {
   background-color: var(--docs-danger-bg);
 }
 
-/* Code: the copy button is a word in the bar. A sample on a card has no bar: there it shows on hover, on focus and on touch screens. */
+/* Code: the copy button is a word in the bar. A sample on a card has neither. */
 .sl-markdown-content {
   /* As high as the title bar, which gets its height from the paddings in theme/code-theme.ts. */
   --dp-code-bar: 2.5rem;
@@ -355,26 +355,19 @@ nav + .dp-page-title h1 {
   mask: none;
 }
 
-/* The button covers the end of the first line and the top of the second one. */
-.sl-markdown-content .dp-card__code .ec-line:nth-child(-n + 2) .code {
-  padding-inline-end: 4.5rem;
-}
-
-/* Expressive Code shows the button at 0.75, and the code below shines through the word. */
-.sl-markdown-content .frame:hover .copy button,
-.sl-markdown-content .frame :focus-visible ~ .copy button {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .sl-markdown-content .copy button {
-    opacity: 1;
-  }
-}
-
-.sl-markdown-content .frame:not(.dp-card__code *) .copy button {
+.sl-markdown-content .frame .copy button {
   background: none;
   opacity: 1;
+}
+
+/* An extract on a card is there to read. The page of the card has the whole file. */
+.dp-card__code .copy {
+  display: none;
+}
+
+/* Expressive Code keeps room for the button on the first line. */
+.sl-markdown-content .dp-card__code .ec-line .code {
+  padding-inline-end: var(--ec-codePadInl);
 }
 
 .sl-markdown-content .expressive-code .copy button:hover {
@@ -897,6 +890,214 @@ nav + .dp-page-title h1 {
   }
 }
 
+/* The map of the framework: stages side by side with boxes in them, and a row of steps. From markdown/remark-system-map.ts. */
+:is(.dp-map, .dp-map__flow) {
+  --dp-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5'%3E%3Cpath d='M3 8h10M9 4l4 4-4 4'/%3E%3C/svg%3E");
+}
+
+.dp-map {
+  display: grid;
+  gap: 2.625rem;
+  counter-reset: dp-stage;
+}
+
+.dp-map__stage {
+  position: relative;
+  min-width: 0;
+  counter-increment: dp-stage;
+}
+
+:is(.dp-map__stage, .dp-map__flow) :is(h3, ol, ul, li, p) {
+  margin: 0;
+}
+
+:is(.dp-map__stage, .dp-map__flow) :is(.sl-heading-wrapper, h3) {
+  color: var(--docs-text-muted);
+  font: var(--docs-type-label);
+  letter-spacing: var(--docs-tracking-label);
+  line-height: 1rem;
+  text-transform: uppercase;
+}
+
+.dp-map__stage h3::before {
+  content: counter(dp-stage, decimal-leading-zero) / '';
+  margin-inline-end: 0.625rem;
+  color: var(--docs-link);
+}
+
+.sl-markdown-content :is(.dp-map__stage, .dp-map__flow) > :is(ol, ul) {
+  display: grid;
+  padding: 0;
+  list-style: none;
+}
+
+.sl-markdown-content :is(.dp-map__stage, .dp-map__flow) li {
+  position: relative;
+}
+
+.sl-markdown-content .dp-map__stage > ul > li::before {
+  content: none;
+}
+
+.dp-map__stage > :is(ol, ul) {
+  margin-top: 0.75rem;
+}
+
+.dp-map__stage > ol {
+  gap: 2.625rem;
+}
+
+.dp-map__stage > ul {
+  gap: 0.75rem;
+}
+
+/* The arrows stand in the middle of the gaps. */
+.dp-map__stage + .dp-map__stage::before,
+.dp-map__stage > ol > li + li::before,
+.dp-map__flow li + li::before {
+  content: '';
+  position: absolute;
+  width: 1rem;
+  height: 1rem;
+  background-color: var(--docs-text-soft);
+  mask: var(--dp-arrow);
+}
+
+.dp-map__stage + .dp-map__stage::before,
+.dp-map__stage > ol > li + li::before {
+  inset-block-start: -1.8125rem;
+  inset-inline-start: calc(50% - 0.5rem);
+  rotate: 90deg;
+}
+
+.dp-map__card,
+.dp-map__flow li {
+  border: var(--docs-border);
+  border-radius: var(--docs-radius);
+  background-color: var(--dp-card-bg, var(--docs-surface));
+}
+
+.dp-map__card {
+  padding: 0.875rem 1rem;
+}
+
+.dp-map__name {
+  color: var(--docs-text);
+  font: var(--docs-type-small-link);
+}
+
+.sl-markdown-content .dp-map__name code {
+  font-size: 0.8125rem;
+}
+
+.dp-map__text {
+  color: var(--docs-text-muted);
+  font: var(--docs-type-chip);
+}
+
+.dp-map__stage .dp-map__text {
+  margin-top: 0.25rem;
+}
+
+.sl-markdown-content .dp-map__text code {
+  color: inherit;
+  font-size: inherit;
+}
+
+.dp-map li:has(> .dp-chips) > .dp-map__card,
+.dp-map__main > .dp-map__card,
+.dp-map__flow > ol > .dp-map__main {
+  border-color: var(--docs-accent);
+}
+
+.dp-map__main > .dp-map__card,
+.dp-map__flow > ol > .dp-map__main {
+  background-color: var(--docs-note-bg);
+}
+
+.dp-map .dp-chips {
+  gap: 0.375rem;
+}
+
+.dp-map__stage li > .dp-chips {
+  margin-top: 0.75rem;
+}
+
+/* A group of names. */
+.dp-map ul > li > .dp-map__card {
+  padding: 0.75rem 0.875rem;
+}
+
+.dp-map ul > li > .dp-map__card > .dp-map__name {
+  color: var(--docs-text-soft);
+  font: var(--docs-type-label);
+  letter-spacing: var(--docs-tracking-label);
+  text-transform: uppercase;
+}
+
+.dp-map ul > li > .dp-map__card > .dp-chips {
+  margin-top: 0.5rem;
+}
+
+.dp-map ul .dp-map__card .dp-chip {
+  color: var(--docs-text);
+  font: var(--docs-type-small);
+}
+
+.dp-map__flow {
+  margin-top: 2.5rem;
+}
+
+.dp-map__flow > ol {
+  gap: 2rem;
+  margin-top: 1rem;
+}
+
+.dp-map__flow li {
+  padding: 0.625rem 0.75rem;
+  color: var(--docs-text);
+  font: var(--docs-type-small);
+  text-align: center;
+}
+
+.dp-map__flow li + li::before {
+  inset-block-start: calc(-1.5rem - 1px);
+  inset-inline-start: calc(50% - 0.5rem);
+  rotate: 90deg;
+}
+
+@media (min-width: 50rem) {
+  .sl-markdown-content .dp-map__flow > ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+  }
+
+  .dp-map__flow li {
+    flex: 1 1 auto;
+  }
+
+  .dp-map__flow li + li::before {
+    inset-block-start: calc(50% - 0.5rem);
+    inset-inline-start: calc(-1.25rem - 1px);
+    rotate: none;
+  }
+}
+
+@media (min-width: 72rem) {
+  .dp-map {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: 3.5rem;
+  }
+
+  .dp-map__stage + .dp-map__stage::before {
+    inset-block-start: calc(50% - 0.5rem);
+    inset-inline-start: -2.25rem;
+    rotate: none;
+  }
+}
+
 /* Cards and chips. The markup comes from Markdown tables or from components/ui/. */
 .dp-cards {
   display: grid;
@@ -1135,6 +1336,21 @@ nav + .dp-page-title h1 {
   font: var(--docs-type-title);
 }
 
+/* A card with a sample: the text, the code and the last line have lines of their own from edge to edge. */
+.dp-cards--large > .dp-card:has(> .dp-card__code) {
+  gap: 0.5rem;
+  padding-block-end: 0;
+
+  > .dp-card__code {
+    margin-block: 1.5rem 0.25rem;
+  }
+
+  > .dp-card__foot {
+    margin-inline: calc(-1 * var(--dp-card-pad));
+    padding: 0.9375rem var(--dp-card-pad) 0.875rem;
+  }
+}
+
 /* On a phone the small cards join into one list. */
 @media not (min-width: 50rem) {
   .dp-cards:not(.dp-cards--large) > .dp-card {
@@ -1165,6 +1381,14 @@ nav + .dp-page-title h1 {
 
   .dp-cards--large > .dp-card {
     --dp-card-pad: 1.75rem;
+  }
+
+  .dp-cards--large:has(> .dp-card > .dp-card__code) {
+    row-gap: 2rem;
+
+    > .dp-card {
+      --dp-card-pad: 1.5rem;
+    }
   }
 
   .dp-card__links > li + li {

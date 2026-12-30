@@ -22,6 +22,7 @@ import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
 import { remarkPackageSections } from './src/markdown/remark-package-sections.ts';
 import { remarkStatus } from './src/markdown/remark-status.ts';
 import { remarkSteps } from './src/markdown/remark-steps.ts';
+import { remarkSystemMap } from './src/markdown/remark-system-map.ts';
 import { codeBlocks } from './src/theme/code-theme.ts';
 import { SITE_TITLE, themeComponents, themeCss, themeFonts, themeLogo } from './src/theme/index.ts';
 
@@ -32,7 +33,7 @@ const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join
 const pages = await loadDocsTree(settings.repoRoot);
 const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
 const sources = new Map(pages.map((page) => [page.url, page.sourcePath]));
-const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree, remarkFeatureCards, remarkPackageSections];
+const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree, remarkFeatureCards, remarkPackageSections, remarkSystemMap];
 if (settings.mermaid === 'svg') remarkPlugins.push([remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]);
 
 export default defineConfig({
