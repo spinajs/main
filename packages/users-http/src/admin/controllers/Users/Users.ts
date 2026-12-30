@@ -7,9 +7,9 @@ import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, isFilterGroup, OrderDTO, PaginationDTO } from '@spinajs/orm-http';
 import { assertLoginNotReserved, assertUserUnique, create, deleteUser, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel } from '@spinajs/users';
-import { AuthzDomains, AuthzService, authzStorage, compileFieldGlobs, GLOBAL, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
-import type { AuthzCommand, FieldMatcher, Principal } from '@spinajs/authz';
-import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
+import { AuthzDomains, AuthzService, GLOBAL, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
+import type { AuthzCommand, Principal } from '@spinajs/authz';
+import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { AUTHZ_ASSIGNMENT_TABLE } from '@spinajs/authz-rbac';
 import { Schema } from '@spinajs/validation';
 
@@ -21,7 +21,7 @@ import { asHttpRefusal, userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
 import { freshAuthRefusal } from '../../../services/fresh-auth.js';
 import { assignableRoles, executeAsActor, globalRolesOf, replacementCommands } from '../../../services/user-roles.js';
-import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
+import { answeredFields, everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
 
 /**
  * Columns a client may sort by.
@@ -385,17 +385,12 @@ export class Users extends BaseController {
     );
   }
 
-  /** The fields `fields: 'filter'` leaves in the answer to this request. */
-  protected answeredFields(): FieldMatcher {
-    return compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read);
-  }
-
   /**
    * Refuses with 400 a filter or a sort on a field that `fields: 'filter'` cuts from the answer. `sorted` is undefined
    * for the default sort column: every plain list already shows that order.
    */
   protected refuseHiddenFields(filtered: readonly string[], sorted: string | undefined): void {
-    const answered = this.answeredFields();
+    const answered = answeredFields(this.Authz, this.Domains);
 
     const hidden = filtered.find((column) => !answered.allows(FILTERED_FIELD[column] ?? column));
     if (hidden !== undefined) {
@@ -479,7 +474,7 @@ export class Users extends BaseController {
     include?: string[],
   ) {
     // The answer of a missing login, before any look-up: it must not tell whether the account exists.
-    if (!this.answeredFields().allows('Login')) {
+    if (!answeredFields(this.Authz, this.Domains).allows('Login')) {
       throw new ResourceNotFound('User not found');
     }
 

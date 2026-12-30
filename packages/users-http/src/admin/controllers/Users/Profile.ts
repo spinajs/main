@@ -1,10 +1,12 @@
-import { AutoinjectService } from '@spinajs/configuration';
+import { AutoinjectService, Config } from '@spinajs/configuration';
+import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Get, Ok, Param } from '@spinajs/http';
 import { UserProfileProvider, userModel } from '@spinajs/users';
+import { AuthzDomains } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 
-import { userRowFor } from '../../../services/users-access.js';
+import { answeredFields, userRowFor } from '../../../services/users-access.js';
 
 /**
  * User profile management (admin).
@@ -22,10 +24,18 @@ export class Profile extends BaseController {
   @AutoinjectService('users.user.profile')
   protected ProfileService: UserProfileProvider;
 
+  @Config('authz')
+  protected Authz: unknown;
+
+  @Autoinject(AuthzDomains)
+  protected Domains: AuthzDomains;
+
   /**
    * Get user profile by login (admin)
    * Retrieves extended profile data for the specified user via the configured UserProfileProvider.
    * The shape of the returned profile depends on the active provider implementation.
+   * A login or an email address finds a user only when the caller's `users:read` grant reads that field (`Login` or
+   * `User.Login`, `Email` or `User.Email`); otherwise the answer is the one for a missing user.
    * @security cookieAuth
    * @param login User login name (a uuid or an email address is accepted too)
    * @returns {IUserProfile} User profile data as returned by the configured UserProfileProvider
@@ -36,11 +46,16 @@ export class Profile extends BaseController {
   @Get(':login')
   @Access('users:read', { fields: 'filter' })
   public async getUserProfile(@CurrentPrincipal() caller: Principal, @Param() login: string) {
+    const answered = answeredFields(this.Authz, this.Domains);
+    // The profile holds the user's fields under `User`, so a grant may name either path. A uuid is always taken, as
+    // `GET /users/:user` takes it from the same callers.
+    const columns = (['Uuid', 'Login', 'Email'] as const).filter((c) => c === 'Uuid' || answered.allows(c) || answered.allows(`User.${c}`));
+
     // The provider gets the row the decision was made on, not the identifier, so it cannot read another one.
     // Looked up column by column (never by internal Id), so an all-digit login stays reachable and
     // an account whose login equals another's email resolves the same way on every request.
     const user = await userRowFor(caller, 'users:read', async () => {
-      for (const column of ['Uuid', 'Login', 'Email'] as const) {
+      for (const column of columns) {
         const found = await userModel().query().where(column, login).populate('Metadata').first();
         if (found && !found.DeletedAt) {
           return found;
