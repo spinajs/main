@@ -27,11 +27,13 @@ import '@spinajs/cache-redis';
 
 `cache.redis` is this package's own connection: the session and email-verification packages keep theirs. Every key
 except `url` and `keyPrefix` is an [ioredis option](https://github.com/redis/ioredis) (`host`, `port`, `password`,
-`db`, `tls`, `sentinels`, ...).
+`db`, `tls`, `sentinels`, ...). A `url` with another scheme, a `port` outside 1 to 65535, a negative `db` and a `tls`
+that is not an object stop the app at boot. So does a [secret](../configuration/recipes/03-keep-secrets-out-of-files.md)
+for `url` that could not be read. For a Unix socket set `path`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `url` | none | `redis://[user:password@]host:port/db`; what it names wins over the key of the same name (`host`, `port`, `password`, `db`) |
+| `url` | none | `redis://[user:password@]host:port/db`, `rediss://` for TLS; what it names wins over the key of the same name (`host`, `port`, `password`, `db`) |
 | `keyPrefix` | `cache:` | prefix of every key this package writes; give each application and environment its own: on one prefix they read each other's values |
 | `commandTimeout` | `500` | milliseconds one Redis command waits before it fails. `wrap` on a Redis that hangs sends two commands before it computes, so it waits twice as long, until the breaker opens |
 | `maxRetriesPerRequest` | `1` | reconnect attempts a command waits for |
