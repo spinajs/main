@@ -1,17 +1,20 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { EmailVerificationStore } from '@spinajs/email-verification';
 import '@spinajs/email-verification/register-schema';
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { FakeDynamo } from '@spinajs/dynamodb/testing';
 import { DynamoDbEmailVerificationStore } from '../src/index.js';
 
+// A store that gets a real client by mistake must fail here, not reach the developer's own AWS project.
+Object.assign(process.env, { AWS_ACCESS_KEY_ID: 'test', AWS_SECRET_ACCESS_KEY: 'test', AWS_PROFILE: '', AWS_REGION: 'us-east-1', AWS_ENDPOINT_URL: 'http://127.0.0.1:9' });
+
 let dynamodbOptions: Record<string, unknown> = {};
 
 export class DynamoStoreTestConfiguration extends FrameworkConfiguration {
   protected onLoad(): unknown {
     return {
-      emailVerification: { enabled: true, store: 'DynamoDbEmailVerificationStore', dynamodb: { table: 'ev-test', ...dynamodbOptions } },
+      emailVerification: { enabled: true, store: 'FakeDynamoEmailVerificationStore', dynamodb: { table: 'ev-test', ...dynamodbOptions } },
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
     };
   }
@@ -19,9 +22,14 @@ export class DynamoStoreTestConfiguration extends FrameworkConfiguration {
 
 export let fake = new FakeDynamo('pk');
 
-(DynamoDbEmailVerificationStore.prototype as unknown as { createClient: () => DynamoDBClient }).createClient = () => fake;
+@Injectable(EmailVerificationStore)
+class FakeDynamoEmailVerificationStore extends DynamoDbEmailVerificationStore {
+  protected override createClient(): DynamoDBClient {
+    return fake;
+  }
+}
 
-const OWNED: unknown[] = [Configuration, DynamoStoreTestConfiguration, EmailVerificationStore, DynamoDbEmailVerificationStore];
+const OWNED: unknown[] = [Configuration, DynamoStoreTestConfiguration, EmailVerificationStore, FakeDynamoEmailVerificationStore];
 let registered = false;
 let current: DynamoDbEmailVerificationStore | undefined;
 
@@ -42,7 +50,7 @@ export async function bootStore(options: Record<string, unknown> = {}, prepare?:
   }
   dynamodbOptions = options;
   await DI.resolve(Configuration);
-  current = await DI.resolve(DynamoDbEmailVerificationStore);
+  current = await DI.resolve(FakeDynamoEmailVerificationStore);
   return current;
 }
 

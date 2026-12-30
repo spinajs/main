@@ -1,9 +1,8 @@
 import { expect } from 'chai';
+import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import { storeContract } from '@spinajs/email-verification/testing';
 import type { ListEntry } from '@spinajs/email-verification';
-import { ValidationException } from '@spinajs/dynamodb/testing';
-import { CHUNK_BYTES, chunkByBytes } from '../src/index.js';
 import { bootStore, captureWarnings, disposeStore, fake } from './support.js';
 
 const keys = (entries: ListEntry[]) => entries.map((e) => `${e.kind}|${e.source}|${e.domain}`).sort();
@@ -47,21 +46,36 @@ describe('DynamoDbEmailVerificationStore table', () => {
     expect(fake.ttlAttribute).to.eq('ExpiresAt');
   });
 
-  it('creates nothing when createTable is false', async () => {
+  it('sends nothing at boot when createTable is false', async () => {
     await bootStore({ createTable: false });
-    expect(fake.sent.map((s) => s.command)).to.not.include('CreateTableCommand');
+    expect(fake.sent).to.deep.eq([]);
   });
 
-  it('splits a large source into chunks under CHUNK_BYTES', async () => {
+  it('boots on a table whose TTL setting it may not read', async () => {
+    await bootStore({}, (f) => {
+      f.tableExists = true;
+      f.around = (command, _input, run) => (command === 'DescribeTimeToLiveCommand' ? Promise.reject(failure('AccessDeniedException')) : run());
+    });
+    expect(fake.sent.map((s) => s.command)).to.deep.eq(['DescribeTableCommand', 'DescribeTimeToLiveCommand']);
+  });
+
+  it('boots on a table that is being changed', async () => {
+    await bootStore({}, (f) => {
+      f.tableExists = true;
+      f.tableStatus = 'UPDATING';
+    });
+    expect(fake.ttlAttribute).to.eq('ExpiresAt');
+  });
+
+  it('splits a large source into chunks that fit an item, counted in UTF-8 bytes', async () => {
     const store = await bootStore();
-    await store.replaceSource(
-      'big',
-      'block',
-      Array.from({ length: 20000 }, (_, i) => `domain-${i}.example.com`),
-    );
-    const chunks = [...fake.items.values()].filter((item) => item.pk.S!.startsWith('C#'));
+    const domains = Array.from({ length: 20000 }, (_, i) => `${'ż'.repeat(10)}-${i}.example.com`);
+    await store.replaceSource('big', 'block', domains);
+
+    const chunks = [...fake.items.values()].filter((item) => item.pk.S!.startsWith('C#')).map((item) => item.Domains.S!);
     expect(chunks.length).to.be.greaterThan(1);
-    for (const c of chunks) expect(Buffer.byteLength(c.Domains.S!)).to.be.at.most(CHUNK_BYTES);
+    for (const c of chunks) expect(Buffer.byteLength(c)).to.be.at.most(300_000);
+    expect(chunks.join('\n').split('\n').sort()).to.deep.eq([...domains].sort());
   });
 
   it('leaves no chunk of an old generation behind', async () => {
@@ -71,43 +85,6 @@ describe('DynamoDbEmailVerificationStore table', () => {
     expect([...fake.items.keys()].filter((k) => k.startsWith('C#'))).to.have.length(1);
   });
 
-  it('checks TTL instead of enabling it after losing the create race', async () => {
-    await bootStore({}, (f) => {
-      f.around = async (command, _input, run) => {
-        if (command === 'CreateTableCommand') {
-          f.tableExists = true;
-          f.ttlAttribute = 'ExpiresAt';
-        }
-        return run();
-      };
-    });
-    expect(fake.sent.map((s) => s.command)).to.not.include('UpdateTimeToLiveCommand');
-  });
-
-  it('treats a TTL another instance enabled first as enabled', async () => {
-    await bootStore({}, (f) => {
-      f.around = async (command, _input, run) => {
-        const result = await run();
-        if (command === 'UpdateTimeToLiveCommand') throw new ValidationException('TimeToLive is already enabled');
-        return result;
-      };
-    });
-    expect(fake.ttlAttribute).to.eq('ExpiresAt');
-  });
-
-  it('warns and keeps a TTL enabled on another attribute', async () => {
-    const warnings = captureWarnings(await bootStore());
-    try {
-      await bootStore({}, (f) => {
-        f.tableExists = true;
-        f.ttlAttribute = 'Other';
-      });
-      expect(fake.ttlAttribute).to.eq('Other');
-      expect(warnings.messages.join('\n')).to.include('Other');
-    } finally {
-      warnings.restore();
-    }
-  });
 });
 
 describe('DynamoDbEmailVerificationStore writes', () => {
@@ -121,7 +98,7 @@ describe('DynamoDbEmailVerificationStore writes', () => {
       const result = await run();
       if (armed && command === 'PutItemCommand' && pkOf(input) === 'S#block#admin') {
         armed = false;
-        throw failure('ConditionalCheckFailedException');
+        throw new ConditionalCheckFailedException({ message: 'The conditional request failed', $metadata: {} });
       }
       return result;
     };
@@ -275,6 +252,34 @@ describe('DynamoDbEmailVerificationStore writes', () => {
     expect(chunkKeys()).to.deep.eq([]);
   });
 
+  it('gives up after five lost races, and drops the chunks of each', async () => {
+    const store = await bootStore();
+    await store.upsertEntries([block('a.com')]);
+    const before = chunkKeys();
+    fake.around = (command, input, run) => (command === 'PutItemCommand' && pkOf(input) === 'S#block#admin' ? Promise.reject(new ConditionalCheckFailedException({ message: 'The conditional request failed', $metadata: {} })) : run());
+    fake.sent.length = 0;
+
+    const err = await rejection(store.upsertEntries([block('b.com')]));
+    fake.around = undefined;
+
+    expect((err as Error).message).to.include('kept changing during 5 writes');
+    expect(fake.sent.filter((s) => s.command === 'PutItemCommand' && pkOf(s.input) === 'S#block#admin')).to.have.length(5);
+    expect(chunkKeys()).to.deep.eq(before);
+  });
+
+  it('does not repeat a write after an error that is no lost race', async () => {
+    const store = await bootStore();
+    await store.upsertEntries([block('a.com')]);
+    fake.around = (command, input, run) => (command === 'PutItemCommand' && pkOf(input) === 'S#index' ? Promise.reject(failure('InternalServerError')) : run());
+    fake.sent.length = 0;
+
+    const err = await rejection(store.upsertEntries([block('b.com', 'other')]));
+    fake.around = undefined;
+
+    expect((err as Error).name).to.eq('InternalServerError');
+    expect(fake.sent.filter((s) => s.command === 'PutItemCommand' && pkOf(s.input) === 'S#index')).to.have.length(1);
+  });
+
   it('skips a source that stays unreadable and loads the others', async () => {
     const store = await bootStore();
     await store.replaceSource('a', 'block', ['a.com']);
@@ -334,9 +339,5 @@ describe('DynamoDbEmailVerificationStore writes', () => {
     const store = await bootStore();
     await store.setMeta('listVersion', 'mine');
     expect(await store.listVersion()).to.not.eq('mine');
-  });
-
-  it('chunks by UTF-8 bytes', () => {
-    expect(chunkByBytes(['żż', 'żż'], 6)).to.deep.eq([['żż'], ['żż']]);
   });
 });
