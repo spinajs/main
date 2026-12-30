@@ -8,9 +8,8 @@ import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { Config } from '@spinajs/configuration';
-import { sameInstant } from '@spinajs/util';
+import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
@@ -294,15 +293,14 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items carrying `externalKey`. */
-  public deleteByExternalKey(externalKey: string): Promise<number> {
+  public async deleteByExternalKey(externalKey: string): Promise<number> {
+    _check_arg(_is_string())(externalKey, 'externalKey');
     return this.deleteMatching('ExternalKey', externalKey, (s) => s.ExternalKey === externalKey);
   }
 
   /** As deleteBySubject, over the items carrying `tenant`. */
-  public override deleteByTenant(tenant: string): Promise<number> {
-    if (typeof tenant !== 'string') {
-      return Promise.reject(new InvalidArgument(`DynamoDbSessionProvider: the tenant of deleteByTenant must be text, got ${String(tenant)}`));
-    }
+  public override async deleteByTenant(tenant: string): Promise<number> {
+    _check_arg(_is_string())(tenant, 'tenant');
     return this.deleteMatching('Tenant', tenant, (s) => s.Tenant === tenant);
   }
 
