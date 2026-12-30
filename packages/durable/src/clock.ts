@@ -23,6 +23,13 @@ export abstract class Clock {
       signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
+
+  /** Waits until `work` settles, but at most `ms`. Never rejects: an error of `work` is for whoever else awaits it. */
+  public async settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
+    const ac = new AbortController();
+    await Promise.race([work.catch(() => undefined), this.sleep(ms, ac.signal)]);
+    ac.abort();
+  }
 }
 
 /** Not `SystemClock`: DI caches by class name, and the authz package registers a `SystemClock` of its own. */

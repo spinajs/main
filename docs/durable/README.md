@@ -59,6 +59,7 @@ Take time and timers from an injected `Clock` instead of `Date.now()` and `setTi
 | `setTimeout(fn, ms)`, `clearTimeout(handle)` | A one-time timer. The handle is a `TimerHandle`: keep it, do not look inside |
 | `setInterval(fn, ms)`, `clearInterval(handle)` | A repeating timer |
 | `sleep(ms, signal?)` | Resolves after `ms`, or at once when `signal` aborts. It never rejects, so check `signal.aborted` afterwards |
+| `settleWithin(work, ms)` | Waits until the promise `work` settles, but at most `ms`. For a shutdown that must not hang. It never rejects and does not say which came first; `work` itself goes on |
 
 `DurableSystemClock` cannot wait longer than 2^31 - 1 ms, about 24.8 days: a longer `setTimeout()` or `sleep()` ends after that time. So a schedule run with a longer `timeout` is timed out after 24.8 days. The `timeout` of a workflow may be longer: the engine counts what is left of it each time the instance wakes up, and only an instance that works for 24.8 days without a pause is timed out too early.
 

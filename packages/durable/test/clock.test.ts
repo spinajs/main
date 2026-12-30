@@ -32,6 +32,53 @@ describe('FakeClock', () => {
     expect(clock.pendingTimers).to.eq(0);
   });
 
+  describe('settleWithin', () => {
+    const settled = (p: Promise<unknown>) => {
+      const seen = { done: false };
+      void p.then(() => (seen.done = true));
+      return seen;
+    };
+
+    for (const [what, work] of [
+      ['resolves', () => Promise.resolve('value')],
+      ['rejects', () => Promise.reject(new Error('failed'))],
+    ] as const) {
+      it(`ends without an error as soon as the work ${what}, and leaves no timer`, async () => {
+        const clock = new FakeClock(0);
+        expect(await clock.settleWithin(work(), 10_000)).to.eq(undefined);
+        expect(clock.pendingTimers).to.eq(0);
+      });
+    }
+
+    it('ends at the limit while the work still runs', async () => {
+      const clock = new FakeClock(0);
+      const wait = settled(clock.settleWithin(new Promise(() => undefined), 10_000));
+      await clock.advance(9_999);
+      expect(wait.done).to.eq(false);
+      await clock.advance(1);
+      expect(wait.done).to.eq(true);
+    });
+
+    it('takes a rejection that comes after the limit', async () => {
+      const clock = new FakeClock(0);
+      let fail!: (err: Error) => void;
+      const work = new Promise((_resolve, reject) => (fail = reject));
+      const wait = settled(clock.settleWithin(work, 1000));
+      await clock.advance(1000);
+      expect(wait.done).to.eq(true);
+      const unhandled: unknown[] = [];
+      const listen = (err: unknown) => unhandled.push(err);
+      process.on('unhandledRejection', listen);
+      try {
+        fail(new Error('late'));
+        await new Promise((resolve) => setImmediate(resolve));
+      } finally {
+        process.off('unhandledRejection', listen);
+      }
+      expect(unhandled).to.deep.eq([]);
+    });
+  });
+
   it('db source reports local time plus skew', async () => {
     const clock = new FakeClock(1_000_000);
     clock.dbSkewMs = -30_000;
