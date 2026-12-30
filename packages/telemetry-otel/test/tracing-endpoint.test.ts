@@ -17,24 +17,25 @@ const plantedEndpoint = (port: number): string => `http://user:${SECRET}@127.0.0
 interface Collector {
   server: Server;
   port: number;
+  /** The status of the next answers. */
+  status: number;
   requests: Array<Pick<IncomingMessage, 'method' | 'url' | 'headers'>>;
 }
 
 /** `statusMessage` gets the collector's own port, so a status text can quote the endpoint it was sent to. */
 async function collector(status: number, statusMessage?: (port: number) => string): Promise<Collector> {
-  const requests: Collector['requests'] = [];
-  let port = 0;
   const server = createServer((req, res) => {
-    requests.push({ method: req.method, url: req.url, headers: req.headers });
+    target.requests.push({ method: req.method, url: req.url, headers: req.headers });
     req.resume();
     const headers = { 'content-type': 'application/json' };
-    req.on('end', () => (statusMessage ? res.writeHead(status, statusMessage(port), headers) : res.writeHead(status, headers)).end('{}'));
+    req.on('end', () => (statusMessage ? res.writeHead(target.status, statusMessage(target.port), headers) : res.writeHead(target.status, headers)).end('{}'));
   });
+  const target: Collector = { server, port: 0, status, requests: [] };
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('the collector is not listening on a TCP port');
-  port = address.port;
-  return { server, port, requests };
+  target.port = address.port;
+  return target;
 }
 
 async function closedPort(): Promise<number> {
@@ -167,6 +168,26 @@ describe('OtelTracing endpoint in logs', () => {
         await tracing.dispose();
         await stop(target);
       }
+    }
+  });
+
+  it('logs the first failed export of an outage once, and again after an export succeeded', async () => {
+    const target = await collector(400, (port) => `refused ${plantedEndpoint(port)}`);
+    const { tracing, calls, text } = startTracing(plantedEndpoint(target.port));
+    const exportOne = async (status: number): Promise<number> => {
+      target.status = status;
+      await tracing.withSpan('unit.op', {}, async () => 'ok');
+      await flushError(tracing);
+      return calls.filter(([level]) => level === 'warn').length;
+    };
+    try {
+      expect([await exportOne(400), await exportOne(400), await exportOne(200), await exportOne(400), await exportOne(400)]).to.deep.eq([1, 1, 1, 2, 2]);
+      const endpoint = `http://127.0.0.1:${target.port}/v1/traces`;
+      expect(calls[1]).to.deep.eq(['warn', { endpoint, reason: `OTLPExporterError: refused ${endpoint}` }, 'otel export to ${endpoint} failed (${reason}); further failures are not logged until an export succeeds']);
+      expectNoCredential(text());
+    } finally {
+      await tracing.dispose();
+      await stop(target);
     }
   });
 

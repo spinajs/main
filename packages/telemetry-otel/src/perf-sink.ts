@@ -6,15 +6,15 @@ import { Log, Logger, PerfSink } from '@spinajs/log';
 import type { IPerfMetric } from '@spinajs/log';
 import { readTracingOptions } from '@spinajs/tracing';
 import type { Attributes, Counter, Gauge, Histogram, Meter } from '@opentelemetry/api';
-import { ExportResultCode } from '@opentelemetry/core';
 import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
-import type { MetricReader, PushMetricExporter, ResourceMetrics } from '@opentelemetry/sdk-metrics';
+import type { MetricReader } from '@opentelemetry/sdk-metrics';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
 import { exportEndpoint } from './export-endpoint.js';
+import { onFailedExport } from './exporter.js';
 
 export const PERF_METER_NAME = '@spinajs/perf';
 
@@ -140,7 +140,7 @@ export class OtelPerfSink extends PerfSink {
       await provider?.shutdown({ timeoutMillis: EXPORT_TIMEOUT_MS });
     } catch (err) {
       // A collector that is down or slow fails the last export; the app's shutdown must go on.
-      this.log.warn({ error: err }, 'otel metrics export: the metrics of the last interval were not exported');
+      this.log.warn({ reason: loggableReason(err, this.exportEndpoint) }, 'otel metrics export: the metrics of the last interval were not exported (${reason})');
     }
     await super.dispose();
   }
@@ -167,13 +167,15 @@ export class OtelPerfSink extends PerfSink {
   private otlpReader(): MetricReader | undefined {
     try {
       const exportIntervalMillis = this.exportIntervalMs;
-      return new PeriodicExportingMetricReader({
-        exporter: new FailureLoggingExporter(new OTLPMetricExporter({ url: this.endpoint, timeoutMillis: EXPORT_TIMEOUT_MS }), (error) =>
-          this.log.warn(
-            { endpoint: loggableEndpoint(this.exportEndpoint), reason: error === undefined ? undefined : loggableReason(error, this.exportEndpoint) },
-            'otel metrics export to ${endpoint} failed (${reason}); further failures are not logged until an export succeeds',
-          ),
+      const exporter = new OTLPMetricExporter({ url: this.endpoint, timeoutMillis: EXPORT_TIMEOUT_MS });
+      onFailedExport(exporter, (error) =>
+        this.log.warn(
+          { endpoint: loggableEndpoint(this.exportEndpoint), reason: loggableReason(error, this.exportEndpoint) },
+          'otel metrics export to ${endpoint} failed (${reason}); further failures are not logged until an export succeeds',
         ),
+      );
+      return new PeriodicExportingMetricReader({
+        exporter,
         exportIntervalMillis,
         exportTimeoutMillis: Math.min(EXPORT_TIMEOUT_MS, exportIntervalMillis),
       });
@@ -205,43 +207,6 @@ export class OtelPerfSink extends PerfSink {
 
   private drop(reason: 'instruments' | 'value'): void {
     this.dropped?.add(1, { reason });
-  }
-}
-
-type ExportDone = Parameters<PushMetricExporter['export']>[1];
-
-/** The SDK reports a failed export to the OpenTelemetry diagnostic logger only, which is silent unless an app installs one. */
-class FailureLoggingExporter implements PushMetricExporter {
-  public readonly selectAggregationTemporality?: PushMetricExporter['selectAggregationTemporality'];
-  public readonly selectAggregation?: PushMetricExporter['selectAggregation'];
-  private failing = false;
-
-  constructor(
-    private readonly inner: PushMetricExporter,
-    private readonly onFirstFailure: (error: Error | undefined) => void,
-  ) {
-    this.selectAggregationTemporality = inner.selectAggregationTemporality?.bind(inner);
-    this.selectAggregation = inner.selectAggregation?.bind(inner);
-  }
-
-  public export(metrics: ResourceMetrics, done: ExportDone): void {
-    this.inner.export(metrics, (result) => {
-      if (result.code === ExportResultCode.SUCCESS) {
-        this.failing = false;
-      } else if (!this.failing) {
-        this.failing = true;
-        this.onFirstFailure(result.error);
-      }
-      done(result);
-    });
-  }
-
-  public forceFlush(): Promise<void> {
-    return this.inner.forceFlush();
-  }
-
-  public shutdown(): Promise<void> {
-    return this.inner.shutdown();
   }
 }
 

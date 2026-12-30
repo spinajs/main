@@ -9,6 +9,7 @@ import { ensureTracing, readTracingOptions, tracingState } from '@spinajs/tracin
 import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
 import { exportEndpoint } from './export-endpoint.js';
+import { onFailedExport } from './exporter.js';
 import { OTEL_CONFIGURATION_SCHEMA } from './schemas/otel.configuration.js';
 
 const REMOVED_KEYS = ['otel.serviceName', 'otel.resourceAttributes'];
@@ -90,7 +91,14 @@ export class OtelTracing extends AsyncService {
   // must not fail the resolve of this service, and with it every service that injects it.
   private otlpProcessor(): SpanProcessor | undefined {
     try {
-      return new BatchSpanProcessor(new OTLPTraceExporter({ url: this.endpoint }));
+      const exporter = new OTLPTraceExporter({ url: this.endpoint });
+      onFailedExport(exporter, (error) =>
+        this.log.warn(
+          { endpoint: loggableEndpoint(this.exportEndpoint), reason: loggableReason(error, this.exportEndpoint) },
+          'otel export to ${endpoint} failed (${reason}); further failures are not logged until an export succeeds',
+        ),
+      );
+      return new BatchSpanProcessor(exporter);
     } catch (err) {
       // Not the error object: its message can repeat the endpoint as configured.
       this.log.error({ endpoint: loggableEndpoint(this.exportEndpoint), reason: loggableReason(err, this.exportEndpoint) }, 'otel export not started: no OTLP exporter for ${endpoint} (${reason})');

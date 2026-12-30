@@ -457,6 +457,18 @@ describe('OtelPerfSink', () => {
     }
   });
 
+  it('logs why the last export failed at dispose without the credentials of the endpoint', async () => {
+    const endpoint = 'http://user:pw-secret@127.0.0.1:9/v1/metrics?token=q-secret';
+    const exporter = new BrokenExporter('fail');
+    exporter.shutdown = () => Promise.reject(new Error(`no answer from ${endpoint}`));
+    const sink = new OtelPerfSink();
+    const logged = configure(sink, true, { 'otel.metrics.endpoint': endpoint }, new PeriodicExportingMetricReader({ exporter, exportIntervalMillis: 60_000 }));
+    await sink.dispose();
+    expect(logged.warnings).to.deep.eq([{ reason: 'Error: no answer from http://127.0.0.1:9/v1/metrics' }]);
+    expect(logged.text()).to.not.contain('pw-secret');
+    expect(logged.text()).to.not.contain('q-secret');
+  });
+
   it('stops exporting on dispose, and a second dispose is harmless', async () => {
     const sink = new OtelPerfSink();
     const exporter = new BrokenExporter('fail');

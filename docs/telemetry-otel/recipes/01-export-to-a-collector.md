@@ -125,7 +125,7 @@ OTEL_EXPORTER_OTLP_METRICS_HEADERS="authorization=Bearer <your-ingest-token>"
 - **An external SDK.** When your own OpenTelemetry SDK registered the global provider first, `start()` logs `otel export not started` and stays inactive. Add the OTLP exporter to that SDK instead.
 - **A job that exits at once.** Spans wait up to 5 s in the batch, metrics up to `exportIntervalMs`. Without `DI.dispose()` (or `tracing.flush()`) they are lost.
 - **Ids in `Perf` labels.** Each metric keeps at most 100 label sets; the rest fold into one overflow series. Label with a source, a driver or a domain, never a user or order id.
-- **A silent collector outage.** Failed span batches are reported only through the OpenTelemetry `diag` logger. Call `diag.setLogger(...)` from `@opentelemetry/api` to see them; see [When the collector is down or slow](../01-tracing-service.md#when-the-collector-is-down-or-slow).
+- **One line per outage.** The `otel` logger warns once when the collector stops answering, for traces and for metrics, and stays quiet until an export succeeds. The spans of the outage are lost; see [When the collector is down or slow](../01-tracing-service.md#when-the-collector-is-down-or-slow).
 
 ## See also
 

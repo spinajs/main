@@ -211,7 +211,8 @@ describe('OtelTracing export to an OTLP collector', () => {
 
     // One batch in flight plus a full queue; the other spans were dropped, not buffered.
     expect(exportedSpans(collector.requests).length).to.be.within(1, 30);
-    expect(warnings.filter((w) => 'reason' in w)).to.have.length(1);
+    // The failed export, then the spans lost at shutdown.
+    expect(warnings.map((w) => Object.keys(w))).to.deep.equal([['endpoint', 'reason'], ['reason']]);
     expect(tracing.active).to.equal(false);
     await collector.close();
   });
@@ -224,7 +225,8 @@ describe('OtelTracing export to an OTLP collector', () => {
     await withSpan('GET /invoices', {}, () => undefined);
     await tracing.dispose();
 
-    expect(warnings.filter((w) => 'reason' in w)).to.have.length(1);
+    // The failed export, then the spans lost at shutdown.
+    expect(warnings.map((w) => Object.keys(w))).to.deep.equal([['endpoint', 'reason'], ['reason']]);
     expect(tracing.active).to.equal(false);
   });
 
