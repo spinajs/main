@@ -396,6 +396,53 @@ describe('amqp queue transport - unit', function () {
         expect(c.con.consumers.size).to.eq(2);
       });
 
+      describe('one subscription id on two topics', () => {
+        class OrderPlaced {}
+        class InvoicePaid {}
+        const routed = async (routes: Record<string, string[]>) => {
+          const c = await connected();
+          sinon.stub(c, 'getChannelForMessage').callsFake((event) => routes[(event as { name: string }).name]);
+          return c;
+        };
+
+        it('refuses a second class on another topic, and keeps the first subscription', async () => {
+          const c = await routed({ OrderPlaced: ['/topic/orders'], InvoicePaid: ['/topic/invoices'] });
+          await c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+
+          await expect(c.subscribe(InvoicePaid as any, sinon.stub().resolves(), 'billing', true)).to.be.rejectedWith(InvalidArgument, /one subscriptionId per topic/);
+
+          expect([...c.subsMap.keys()]).to.deep.eq(['/topic/orders#billing']);
+          expect(c.con.binds.map((b) => b.exchange)).to.deep.eq(['/topic/orders']);
+        });
+
+        it('refuses a second topic by name', async () => {
+          const c = await connected();
+          await c.subscribe('/topic/orders', sinon.stub().resolves(), 'billing');
+          await expect(c.subscribe('/topic/invoices', sinon.stub().resolves(), 'billing')).to.be.rejectedWith(InvalidArgument, /one subscriptionId per topic/);
+        });
+
+        it('refuses a class that shares only one of its topics with the first', async () => {
+          const c = await routed({ OrderPlaced: ['/topic/orders', '/topic/audit'], InvoicePaid: ['/topic/audit'] });
+          await c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+          await expect(c.subscribe(InvoicePaid as any, sinon.stub().resolves(), 'billing', true)).to.be.rejectedWith(InvalidArgument, /one subscriptionId per topic/);
+        });
+
+        it('accepts classes that are all routed to the same two topics', async () => {
+          const both = ['/topic/orders', '/topic/audit'];
+          const c = await routed({ OrderPlaced: both, InvoicePaid: both });
+          await c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+          await c.subscribe(InvoicePaid as any, sinon.stub().resolves(), 'billing', true);
+          expect([...c.subsMap.values()].map((s) => s.handlers.length)).to.deep.eq([2, 2]);
+        });
+
+        it('accepts one id on a topic and on a work queue', async () => {
+          const c = await connected();
+          await c.subscribe('/queue/work', sinon.stub().resolves(), 'billing');
+          await c.subscribe('/topic/orders', sinon.stub().resolves(), 'billing', true);
+          expect([...c.con.consumers.keys()]).to.deep.eq(['/queue/work', 'billing']);
+        });
+      });
+
       it('refuses a class whose later channel holds another handler, and registers nothing on the earlier one', async () => {
         class TwoQueues {}
         const c = await connected();
