@@ -46,7 +46,7 @@ The queue relies on these rules. The [conformance suite](11-delivery-contract.md
 | Publish | Send the whole message as JSON to every channel. Resolve after the broker confirmed, reject when it did not. The [outbox](10-outbox.md) marks a row as published only on this promise | `getChannelForMessage()` |
 | Publish headers | Copy `MessageId` and `Headers` to the broker's metadata, without the headers a transport writes itself | `QueueHeaders`, `withoutTransportHeaders()` |
 | Subscribe | Give each `subscriptionId` on a topic its own copy, and keep it while the consumer is away when `durable` is `true`. Consumers of a queue channel share the messages | |
-| Several handlers | Two classes on one queue channel share one stream: call every handler for each message, because a handler skips a message of another class and the message would be lost. Call them one after another and stop at the first that rejects; a retry starts again with the first, so a handler after one that always fails never runs. The AMQP, SQS and STOMP transports do this. Refuse a second, different handler of the same class | `InvalidArgument` |
+| Several handlers | Two classes on one queue channel share one stream: call every handler for each message, because a handler skips a message of another class and the message would be lost. Call them one after another and stop at the first that rejects; a retry starts again with the first, so a handler after one that always fails never runs. The AMQP, SQS and STOMP transports do this. Refuse a second, different handler of the same class | [`QueueSubscriptions`](#keeping-the-subscriptions) |
 | Receive | Parse the JSON, make `CreatedAt` a luxon `DateTime` again, take `MessageId` from the metadata when the body has none, and let the broker's standard headers win over the body's | `parseQueueMessage()` |
 | Bad body | A body that is not JSON, or not a JSON object (`null`, `5`, `[]`), never reaches the handler. `parseQueueMessage()` throws an `UnparseableMessageError` for it; decide it like a failure | `unparseableMessage()` |
 | Success | Acknowledge after the callback resolved, never before | |
@@ -72,6 +72,26 @@ For a retry and a dead letter, publish the copy first and acknowledge the origin
 
 `forced` marks a redelivery the queue itself asked for; it does not raise the retry count. The rules behind each decision are in [Delivery contract](11-delivery-contract.md#the-decision).
 
+### Keeping the subscriptions
+
+`QueueSubscriptions` holds the subscriptions of one connection and the handlers on each. It does not talk to the broker: your transport starts the consumer of an entry and stops it.
+
+```ts
+protected Subscriptions = new QueueSubscriptions(QueueSubscription, (channel, id) => (isTopic(channel) && id ? `${channel}#${id}` : channel));
+```
+
+The second argument builds the key: subscriptions with one key share one consumer. The first is the class of the entries. To keep a consumer tag or a poll loop on the entry, pass a subclass of `QueueSubscription` with that property.
+
+| Member | What it does |
+| --- | --- |
+| `add(target, channels, handler, { subscriptionId?, durable? })` | Adds the handler to every channel and returns the entries that got it. Start the ones that have no consumer yet. A target that has another handler on one of the channels throws `InvalidArgument`, and nothing is stored. The same handler again returns nothing |
+| `remove(target, channels)` | Removes a message class from its channels, or everything on a channel given by name. Returns the entries nobody handles any more: stop those |
+| `drop(target, entries)` | Undoes an `add()` whose consumer did not start. Returns the entries to stop, as `remove()` does |
+| `all()`, `clear()` | A copy of the entries, for a reconnect. `clear()` also forgets them |
+| `entry.run(message)` | Calls the handlers one after another and rejects with the first failure |
+
+`run()` also rejects when the entry has no handler left, so such a message is never acked as handled. When your broker can deliver after an unsubscribe, look at `entry.handlers.size` first and give the message back to the broker: the failure path would drop an event.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
@@ -87,26 +107,18 @@ Implement `emit()`, both `subscribe()` overloads and both `unsubscribe()` overlo
 This transport keeps messages in the memory of one process. A channel under `/topic/` gives every subscription a copy; any other channel is a queue. A restart loses every message, so use it for work you can afford to lose.
 
 ```ts sample
-import { Autoinject, Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Autoinject, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Clock, TimerHandle } from '@spinajs/durable';
-import { InvalidArgument, isCrash } from '@spinajs/exceptions';
+import { isCrash } from '@spinajs/exceptions';
 import {
-  IQueueMessage, QueueClient, QueueHeaders, QueueMessage,
+  IQueueMessage, QueueClient, QueueHandler, QueueHeaders, QueueSubscription, QueueSubscriptions, QueueSubscriptionTarget,
   decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders,
 } from '@spinajs/queue';
-
-type Target = string | Constructor<QueueMessage>;
-type Handler = (message: IQueueMessage) => Promise<void>;
 
 /** What this broker stores: the wire body and the headers of one copy. */
 interface Delivery {
   body: string;
   headers: Record<string, string>;
-}
-
-interface Subscription {
-  channel: string;
-  handlers: Map<Target, Handler>;
 }
 
 const isTopic = (channel: string) => channel.startsWith('/topic/');
@@ -117,7 +129,8 @@ export class InProcessQueueClient extends QueueClient {
   @Autoinject(Clock)
   protected Timers: Clock;
 
-  protected Subscriptions = new Map<string, Subscription>();
+  // a named topic subscription gets its own copies; everything else on a channel shares one stream
+  protected Subscriptions = new QueueSubscriptions(QueueSubscription, (channel, id) => (isTopic(channel) && id ? `${channel}#${id}` : channel));
   protected Scheduled = new Set<TimerHandle>();
 
   /** Copies on a queue channel nobody consumes yet; dead letters wait here too. */
@@ -130,26 +143,16 @@ export class InProcessQueueClient extends QueueClient {
     for (const channel of this.getChannelForMessage(message)) this.schedule(channel, delivery, message.ScheduleDelay ?? 0);
   }
 
-  public async subscribe(target: Target, handler: Handler, subscriptionId?: string): Promise<void> {
-    for (const channel of this.channelsOf(target)) {
-      // a named topic subscription gets its own copies; everything else on a channel shares one stream
-      const key = isTopic(channel) && subscriptionId ? `${channel}#${subscriptionId}` : channel;
-      const subscription = this.Subscriptions.get(key) ?? { channel, handlers: new Map<Target, Handler>() };
-      if (subscription.handlers.has(target)) throw new InvalidArgument(`${key} already has a handler for this message`);
-      subscription.handlers.set(target, handler);
-      this.Subscriptions.set(key, subscription);
-
+  public async subscribe(target: QueueSubscriptionTarget, handler: QueueHandler, subscriptionId?: string): Promise<void> {
+    for (const { channel } of this.Subscriptions.add(target, this.channelsOf(target), handler, { subscriptionId })) {
       const waiting = this.Waiting.get(channel) ?? [];
       this.Waiting.delete(channel);
       for (const delivery of waiting) this.schedule(channel, delivery, 0);
     }
   }
 
-  public unsubscribe(target: Target): void {
-    for (const [key, subscription] of this.Subscriptions) {
-      subscription.handlers.delete(target);
-      if (subscription.handlers.size === 0) this.Subscriptions.delete(key);
-    }
+  public unsubscribe(target: QueueSubscriptionTarget): void {
+    this.Subscriptions.remove(target, this.channelsOf(target));
   }
 
   public async dispose(): Promise<void> {
@@ -158,11 +161,11 @@ export class InProcessQueueClient extends QueueClient {
     this.Subscriptions.clear();
   }
 
-  protected channelsOf(target: Target): string[] {
+  protected channelsOf(target: QueueSubscriptionTarget): string[] {
     return typeof target === 'string' ? [target] : this.getChannelForMessage(target);
   }
 
-  protected schedule(channel: string, delivery: Delivery, delayMs: number, only?: Subscription): void {
+  protected schedule(channel: string, delivery: Delivery, delayMs: number, only?: QueueSubscription): void {
     const timer = this.Timers.setTimeout(() => {
       this.Scheduled.delete(timer);
       void this.dispatch(channel, delivery, only);
@@ -170,8 +173,8 @@ export class InProcessQueueClient extends QueueClient {
     this.Scheduled.add(timer);
   }
 
-  protected async dispatch(channel: string, delivery: Delivery, only?: Subscription): Promise<void> {
-    const subscriptions = only ? [only] : [...this.Subscriptions.values()].filter((s) => s.channel === channel);
+  protected async dispatch(channel: string, delivery: Delivery, only?: QueueSubscription): Promise<void> {
+    const subscriptions = only ? [only] : this.Subscriptions.all().filter((s) => s.channel === channel);
     if (subscriptions.length === 0 && !isTopic(channel)) {
       this.Waiting.set(channel, [...(this.Waiting.get(channel) ?? []), delivery]);
       return;
@@ -179,7 +182,7 @@ export class InProcessQueueClient extends QueueClient {
     await Promise.all(subscriptions.map((s) => this.deliver(s, delivery)));
   }
 
-  protected async deliver(subscription: Subscription, delivery: Delivery): Promise<void> {
+  protected async deliver(subscription: QueueSubscription, delivery: Delivery): Promise<void> {
     let message: IQueueMessage;
     try {
       message = parseQueueMessage(delivery.body, delivery.headers);
@@ -190,13 +193,13 @@ export class InProcessQueueClient extends QueueClient {
 
     try {
       // each handler skips the messages of another class
-      for (const handler of [...subscription.handlers.values()]) await handler(message);
+      await subscription.run(message);
     } catch (error) {
       this.onFailure(subscription, delivery, message, error);
     }
   }
 
-  protected onFailure(subscription: Subscription, delivery: Delivery, message: IQueueMessage, error: unknown): void {
+  protected onFailure(subscription: QueueSubscription, delivery: Delivery, message: IQueueMessage, error: unknown): void {
     const { channel } = subscription;
     if (isCrash(error)) {
       this.Log.error({ error, channel }, 'The consumer on ${channel} crashed, the delivery stays unsettled');

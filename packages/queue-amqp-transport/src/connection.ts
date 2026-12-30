@@ -1,5 +1,5 @@
 import { InvalidArgument, UnexpectedServerError, isCrash } from '@spinajs/exceptions';
-import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
+import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, QueueSubscription, QueueSubscriptions, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
 import _ from 'lodash';
 import { OptionsSchema } from '@spinajs/configuration';
@@ -68,30 +68,13 @@ function loggableConnectError(err: unknown, host: string | undefined, password: 
   return typeof code === 'string' || typeof code === 'number' ? Object.assign(error, { code }) : error;
 }
 
-interface ISubscriptionHandler {
-  /** Message class the handler was subscribed for; undefined for a raw channel subscription. */
-  owner?: Constructor<QueueMessage>;
-  callback: (e: IQueueMessage) => Promise<void>;
-  /** Every topic of the `subscribe()` call the handler came with. */
-  topics: string[];
-}
-
-/**
- * Everything needed to re-establish a subscription after a reconnect. amqplib consumers do not
- * survive a dropped connection, so we keep descriptors and replay them on every (re)connect.
- */
-interface ISubscriptionDescriptor {
-  channel: string;
-  /** Runs every handler of the subscription; one broker consumer serves all of them. */
-  callback: (e: IQueueMessage) => Promise<void>;
-  handlers: ISubscriptionHandler[];
-  subscriptionId?: string;
-  durable: boolean;
-  /** Runtime state - refreshed on every (re)connect. */
-  consumerTag?: string;
-  queue?: string;
+/** amqplib consumers end with their connection, so every (re)connect starts the consumer of each stored subscription again. */
+export class AmqpSubscription extends QueueSubscription {
   /** The last start of the consumer. Until it settles, `consumerTag` and `queue` are missing or of the previous connection. */
-  started?: Promise<void>;
+  public started?: Promise<void>;
+  public consumerTag?: string;
+  /** The broker queue the consumer reads. */
+  public queue?: string;
 }
 
 interface IPendingEmit {
@@ -127,7 +110,7 @@ export class AmqpQueueClient extends QueueClient {
   /** Separate channel for consumers so publisher back-pressure cannot stall consumer acks. */
   protected ConsumeChannel: Channel;
 
-  protected Subscriptions = new Map<string, ISubscriptionDescriptor>();
+  protected Subscriptions = new QueueSubscriptions(AmqpSubscription, (channel, subscriptionId) => this.subscriptionKey(channel, subscriptionId));
 
   // destinations already declared on the broker, so we assert each one only once per connection
   // ( assert is a network round-trip ). Cleared on reconnect because channels are recreated.
@@ -499,82 +482,36 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   public async subscribe(channelOrMessage: string | Constructor<QueueMessage>, callback: (e: IQueueMessage) => Promise<void>, subscriptionId?: string, durable?: boolean): Promise<void> {
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
+    }
+
     const channels = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
+    const topics = channels.filter((c) => this.isTopic(c));
 
-    const owner = _.isString(channelOrMessage) ? undefined : channelOrMessage;
-
-    // refused before it is stored: every reconnect replays the stored subscriptions and would fail on this one
-    if (durable && !subscriptionId && channels.some((c) => this.isTopic(c))) {
+    // refused before it is stored: every reconnect starts the stored subscriptions and would fail on this one
+    if (durable && !subscriptionId && topics.length > 0) {
       throw new InvalidArgument('subscriptionId cannot be empty if using durable subscriptions');
     }
-
-    const topics = channels.filter((c) => this.isTopic(c));
     if (subscriptionId && topics.length > 0) this.checkQueueTopics(subscriptionId, topics);
 
-    // every channel is checked before any is registered, so a refused class leaves no handler behind
-    for (const c of channels) {
-      const registered = this.Subscriptions.get(this.subscriptionKey(c, subscriptionId))?.handlers.find((h) => h.owner === owner);
-      if (registered && registered.callback !== callback) {
-        throw new InvalidArgument(
-          `${c} already has a handler on this connection, and a queue channel has one subscription: its consumers share the messages, they do not each get a copy. ` +
-            `Use a topic with one subscriptionId per handler, or call both from one handler`,
-        );
-      }
-    }
+    const added = this.Subscriptions.add(channelOrMessage, channels, callback, { subscriptionId, durable });
 
-    for (const c of channels) {
-      const key = this.subscriptionKey(c, subscriptionId);
-      const existing = this.Subscriptions.get(key);
+    // the next connect starts whatever is stored
+    if (!this.Connected) return;
 
-      // several message classes can share a channel ( eg. unrouted events on defaultTopicChannel ).
-      // A second broker consumer on the same queue would get a round-robin share of the deliveries
-      // and drop the ones meant for the other class, so all handlers share one consumer instead.
-      if (existing) {
-        if (!existing.handlers.some((h) => h.owner === owner)) {
-          existing.handlers.push({ owner, callback, topics });
-        }
-        continue;
-      }
-
-      const descriptor: ISubscriptionDescriptor = {
-        channel: c,
-        handlers: [{ owner, callback, topics }],
-        callback: async (e) => {
-          for (const h of [...descriptor.handlers]) {
-            await h.callback(e);
-          }
-        },
-        subscriptionId,
-        durable: !!durable,
-      };
-      this.Subscriptions.set(key, descriptor);
-
-      descriptor.started = this.startConsumer(descriptor);
-      await descriptor.started;
+    try {
+      // while connected only a new subscription has no start yet; a handler that joins one waits for the start under way
+      await Promise.all(added.map((s) => s.started ?? this.start(s)));
+    } catch (err) {
+      this.Subscriptions.drop(channelOrMessage, added).forEach((s) => this.stopConsumer(s, false));
+      throw err;
     }
   }
 
   public unsubscribe(channelOrMessage: string | Constructor<QueueMessage>, removeDurable?: boolean): void {
     const channels = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
-    const owner = _.isString(channelOrMessage) ? undefined : channelOrMessage;
-
-    for (const c of channels) {
-      for (const [key, sub] of this.Subscriptions) {
-        if (sub.channel !== c) {
-          continue;
-        }
-
-        if (owner) {
-          sub.handlers = sub.handlers.filter((h) => h.owner !== owner);
-          if (sub.handlers.length > 0) {
-            continue;
-          }
-        }
-
-        this.Subscriptions.delete(key);
-        this.stopConsumer(sub, !!removeDurable);
-      }
-    }
+    this.Subscriptions.remove(channelOrMessage, channels).forEach((s) => this.stopConsumer(s, !!removeDurable));
   }
 
   /**
@@ -582,9 +519,11 @@ export class AmqpQueueClient extends QueueClient {
    * classes, and each would ack the messages of a class it does not know.
    */
   private checkQueueTopics(subscriptionId: string, topics: string[]) {
-    const other = [...this.Subscriptions.values()].find((s) => s.subscriptionId === subscriptionId && this.isTopic(s.channel) && s.handlers.some((h) => _.xor(h.topics, topics).length > 0));
-    if (other) {
-      throw new InvalidArgument(`subscriptionId ${subscriptionId} already names the queue of ${other.channel} on this connection, so ${topics.join(', ')} cannot use it: use one subscriptionId per topic`);
+    const named = this.Subscriptions.all()
+      .filter((s) => s.subscriptionId === subscriptionId && this.isTopic(s.channel))
+      .map((s) => s.channel);
+    if (named.length > 0 && _.xor(named, topics).length > 0) {
+      throw new InvalidArgument(`subscriptionId ${subscriptionId} already names the queue of ${named.join(', ')} on this connection, so ${topics.join(', ')} cannot use it: use one subscriptionId per topic`);
     }
   }
 
@@ -600,7 +539,7 @@ export class AmqpQueueClient extends QueueClient {
    * Cancels the consumer. The durable subscription queue is deleted only with `removeDurable`;
    * otherwise it keeps collecting messages while no consumer is attached ( same semantics as STOMP ).
    */
-  protected stopConsumer(sub: ISubscriptionDescriptor, removeDurable: boolean) {
+  protected stopConsumer(sub: AmqpSubscription, removeDurable: boolean) {
     Promise.resolve(sub.started)
       // whoever started the consumer reports the failure
       .catch(() => undefined)
@@ -617,19 +556,22 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   /**
-   * Re-establishes every known subscription. Called after a (re)connect.
+   * Starts the consumer of every stored subscription. Called after a (re)connect. All starts begin in this tick, so a
+   * `subscribe()` that runs meanwhile never starts one of them a second time.
    */
   protected async replaySubscriptions() {
-    for (const descriptor of this.Subscriptions.values()) {
-      descriptor.started = this.startConsumer(descriptor);
-      await descriptor.started;
-    }
+    await Promise.all(this.Subscriptions.all().map((s) => this.start(s)));
+  }
+
+  private start(subscription: AmqpSubscription): Promise<void> {
+    subscription.started = this.startConsumer(subscription);
+    return subscription.started;
   }
 
   /**
    * Declares the queue for a subscription and starts consuming, wiring ack/nack + retry/dead-letter.
    */
-  protected async startConsumer(descriptor: ISubscriptionDescriptor) {
+  protected async startConsumer(descriptor: AmqpSubscription) {
     const c = descriptor.channel;
     // delivery tags are per channel, so a delivery is settled on the channel it came from even
     // after a reconnect has replaced this.ConsumeChannel
@@ -669,14 +611,12 @@ export class AmqpQueueClient extends QueueClient {
         }
 
         // unsubscribed, but the broker delivers until it has confirmed the cancel
-        if (descriptor.handlers.length === 0) {
-          // a consumer started twice has a second tag that nobody kept, and would get the message back for ever
-          ch.cancel(msg.fields.consumerTag).catch(() => undefined);
+        if (descriptor.handlers.size === 0) {
           this.requeueMessage(ch, msg);
           return;
         }
 
-        descriptor.callback(qMessage).then(
+        descriptor.run(qMessage).then(
           () => this.settleMessage(ch, msg, true),
           (err) => this.handleFailedMessage(msg, qMessage, descriptor, err, ch),
         );
@@ -689,7 +629,7 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   /** A crash stands for a dead consumer: nothing is settled, and the broker redelivers when the channel closes. */
-  protected handleFailedMessage(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: ISubscriptionDescriptor, err: unknown, consumeChannel: Channel = this.ConsumeChannel) {
+  protected handleFailedMessage(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, err: unknown, consumeChannel: Channel = this.ConsumeChannel) {
     if (isCrash(err)) {
       this.Log.error({ error: err, channel: descriptor.channel, messageName: qMessage.Name }, 'The consumer of ${messageName} on ${channel} crashed; the delivery stays unsettled until the channel closes');
       return;
@@ -700,7 +640,7 @@ export class AmqpQueueClient extends QueueClient {
     this.executeDecision(msg, qMessage, descriptor, decision, consumeChannel);
   }
 
-  protected executeDecision(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: ISubscriptionDescriptor, decision: DeliveryDecision, consumeChannel: Channel = this.ConsumeChannel) {
+  protected executeDecision(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, decision: DeliveryDecision, consumeChannel: Channel = this.ConsumeChannel) {
     switch (decision.action) {
       case 'ack':
         if (decision.dropped) this.Log.warn({ channel: descriptor.channel, messageName: qMessage.Name, reason: decision.reason }, 'Handler failed on channel ${channel}, dropping message ${messageName}. ${reason}');
@@ -716,7 +656,7 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   /** Into a TTL queue that dead-letters back into the subscriber's own queue; acks the original once the broker confirmed. */
-  protected async retryJob(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: ISubscriptionDescriptor, decision: Extract<DeliveryDecision, { action: 'retry' }>, consumeChannel: Channel = this.ConsumeChannel) {
+  protected async retryJob(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, decision: Extract<DeliveryDecision, { action: 'retry' }>, consumeChannel: Channel = this.ConsumeChannel) {
     const workQueue = descriptor.queue ?? descriptor.channel;
     const durable = descriptor.durable || !this.isTopic(descriptor.channel);
     const delay = decision.forced ? forcedDelayBucket(decision.delayMs) : decision.delayMs;
@@ -795,7 +735,7 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   /** Publishes the retry copy; a refused copy is held, and its redelivery replays this decision. */
-  protected executeRetry(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: ISubscriptionDescriptor, decision: RetryDecision, consumeChannel: Channel = this.ConsumeChannel) {
+  protected executeRetry(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, decision: RetryDecision, consumeChannel: Channel = this.ConsumeChannel) {
     this.retryJob(msg, qMessage, descriptor, decision, consumeChannel)
       .then(() => this.forgetRefusedRetry(descriptor, msg))
       .catch((retryErr) => {
@@ -806,7 +746,7 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   /** 1 s, 2 s, 4 s ... at most 60 s for each refused retry copy of the delivery in a row; forgotten like a refused dead letter. */
-  protected refusedRetryHold(descriptor: ISubscriptionDescriptor, msg: ConsumeMessage, decision: RetryDecision): number {
+  protected refusedRetryHold(descriptor: AmqpSubscription, msg: ConsumeMessage, decision: RetryDecision): number {
     const key = this.pendingDeadLetterKey(descriptor.queue ?? descriptor.channel, msg);
     const refusals = (key !== undefined ? (this.RefusedRetries.get(key)?.refusals ?? 0) : 0) + 1;
     const delay = Math.min(REFUSED_COPY_HOLD_MIN_MS * 2 ** (refusals - 1), REFUSED_COPY_HOLD_MAX_MS);
@@ -820,7 +760,7 @@ export class AmqpQueueClient extends QueueClient {
     return delay;
   }
 
-  protected forgetRefusedRetry(descriptor: ISubscriptionDescriptor, msg: ConsumeMessage) {
+  protected forgetRefusedRetry(descriptor: AmqpSubscription, msg: ConsumeMessage) {
     const key = this.pendingDeadLetterKey(descriptor.queue ?? descriptor.channel, msg);
     if (key !== undefined) this.RefusedRetries.delete(key);
   }

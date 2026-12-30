@@ -155,8 +155,8 @@ class TestableAmqpClient extends AmqpQueueClient {
   public get con() {
     return this.fake.plainCh;
   }
-  public get subsMap() {
-    return this.Subscriptions;
+  public get stored() {
+    return this.Subscriptions.all();
   }
   public get pendingDeadLetters() {
     return this.PendingDeadLetters;
@@ -395,27 +395,34 @@ describe('amqp queue transport - unit', function () {
         expect(c.con.consumers.size, 'consumers left on the broker').to.eq(0);
       });
 
-      it('cancels a second consumer of the subscription when it gets a message', async () => {
-        const c = await connected({ reconnectDelay: 10 });
-        await c.subscribe('/queue/work', sinon.stub().resolves());
+      it('gives a delivery of a channel subscribed by name back to the queue', async () => {
+        const c = await connected();
+        const handler = sinon.stub().resolves();
+        await c.subscribe('/queue/work', handler);
+
+        c.unsubscribe('/queue/work');
+        deliver(c.con, '/queue/work', jobMessage());
+        await tick();
+
+        expect(handler.called).to.be.false;
+        expect(c.con.acked.length).to.eq(0);
+        expect(c.con.nacked.map((n) => n.requeue)).to.deep.eq([true]);
+      });
+
+      it('cancels every consumer of a class whose first channel was still starting', async () => {
+        const c = await connected();
+        sinon.stub(c, 'getChannelForMessage').returns(['/queue/a', '/queue/b']);
         const { opened, open } = gate();
-        c.fake.nextChannelConsumeGate = opened;
-        c.fake.fire('close');
-        await new Promise((resolve) => setTimeout(resolve, 40));
-        // started by subscribe() and again by the replay that is under way
-        const subscribed = c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+        c.con.consumeGate = opened;
+        const subscribed = c.subscribe(OrderPlaced as any, sinon.stub().resolves());
+        await tick();
+
+        c.unsubscribe(OrderPlaced as any);
         open();
         await subscribed;
         await tick();
 
-        c.unsubscribe(OrderPlaced as any);
-        await tick();
-        deliver(c.con, 'billing', qMessage());
-        await tick();
-
-        expect(c.con.acked.length, 'acked without a handler').to.eq(0);
-        expect(c.con.nacked.map((n) => n.requeue)).to.deep.eq([true]);
-        expect(c.con.consumers.has('billing'), 'a consumer that gets the message again').to.be.false;
+        expect(c.con.consumersByTag.size, 'consumers left on the broker').to.eq(0);
       });
 
       it('keeps the consumer of a new subscription when the old one gets a message', async () => {
@@ -435,6 +442,102 @@ describe('amqp queue transport - unit', function () {
         deliver(c.con, 'billing', qMessage());
         await tick();
         expect(handler.calledOnce).to.be.true;
+      });
+    });
+
+    describe('a consumer that cannot be started', () => {
+      class OrderPlaced {}
+      class InvoicePaid {}
+      const work = { reconnectDelay: 10 };
+
+      it('is not stored, so the next reconnect succeeds and the subscribe can be repeated', async () => {
+        const c = await connected(work);
+        c.con.failAssertTimes = 1;
+        await expect(c.subscribe('/queue/work', sinon.stub().resolves())).to.be.rejectedWith(/assert failed/);
+        expect(c.stored).to.deep.eq([]);
+
+        c.fake.nextChannelFailAsserts = 1;
+        c.fake.fire('close');
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        expect(c.IsConnected).to.be.true;
+
+        c.con.failAssertTimes = 0;
+        await c.subscribe('/queue/work', sinon.stub().resolves());
+        expect(c.con.consumersByTag.size).to.eq(1);
+      });
+
+      it('leaves no consumer on the other channels of the class', async () => {
+        const c = await connected(work);
+        sinon.stub(c, 'getChannelForMessage').returns(['/queue/a', '/queue/b']);
+        c.con.failAssertTimes = 1;
+
+        await expect(c.subscribe(OrderPlaced as any, sinon.stub().resolves())).to.be.rejectedWith(/assert failed/);
+        await tick();
+
+        expect(c.stored).to.deep.eq([]);
+        expect(c.con.consumersByTag.size).to.eq(0);
+      });
+
+      it('keeps the other subscriptions of the topic', async () => {
+        const c = await connected(work);
+        await c.subscribe('/topic/orders', sinon.stub().resolves(), 'ledger');
+        c.con.failAssertTimes = 1;
+
+        await expect(c.subscribe('/topic/orders', sinon.stub().resolves(), 'receipts')).to.be.rejectedWith(/assert failed/);
+
+        expect(c.stored.map((x) => x.key)).to.deep.eq(['/topic/orders#ledger']);
+      });
+
+      it('rejects the subscribe of a second class that joined it meanwhile', async () => {
+        const c = await connected(work);
+        c.con.failAssertTimes = 1;
+        const outcomes = await Promise.allSettled([c.subscribe(OrderPlaced as any, sinon.stub().resolves()), c.subscribe(InvoicePaid as any, sinon.stub().resolves())]);
+
+        expect(outcomes.map((o) => o.status)).to.deep.eq(['rejected', 'rejected']);
+        expect(c.stored).to.deep.eq([]);
+      });
+    });
+
+    describe('subscribe without a connection', () => {
+      class OrderPlaced {}
+
+      it('starts the consumer with the next connect', async () => {
+        const c = await connected({ reconnectDelay: 10 });
+        const handler = sinon.stub().resolves();
+        c.fake.fire('close');
+        await c.subscribe('/queue/work', handler);
+
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        deliver(c.con, '/queue/work', jobMessage());
+        await tick();
+
+        expect(c.con.consumersByTag.size).to.eq(1);
+        expect(handler.calledOnce).to.be.true;
+      });
+
+      it('starts one consumer when it runs while a reconnect starts the others', async () => {
+        const c = await connected({ reconnectDelay: 10 });
+        await c.subscribe('/queue/work', sinon.stub().resolves());
+        let open!: () => void;
+        c.fake.nextChannelConsumeGate = new Promise<void>((resolve) => (open = resolve));
+        c.fake.fire('close');
+        await new Promise((resolve) => setTimeout(resolve, 40));
+
+        const subscribed = c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
+        open();
+        await subscribed;
+        await tick();
+        expect([...c.con.consumersByTag.values()].map((x) => x.queue)).to.deep.eq(['/queue/work', 'billing']);
+
+        c.unsubscribe(OrderPlaced as any);
+        await tick();
+        expect([...c.con.consumersByTag.values()].map((x) => x.queue)).to.deep.eq(['/queue/work']);
+      });
+
+      it('is refused after dispose', async () => {
+        const c = await connected();
+        await c.dispose();
+        await expect(c.subscribe('/queue/work', sinon.stub().resolves())).to.be.rejectedWith(/is disposed/);
       });
     });
 
@@ -546,7 +649,7 @@ describe('amqp queue transport - unit', function () {
 
           await expect(c.subscribe(InvoicePaid as any, sinon.stub().resolves(), 'billing', true)).to.be.rejectedWith(InvalidArgument, /one subscriptionId per topic/);
 
-          expect([...c.subsMap.keys()]).to.deep.eq(['/topic/orders#billing']);
+          expect(c.stored.map((x) => x.key)).to.deep.eq(['/topic/orders#billing']);
           expect(c.con.binds.map((b) => b.exchange)).to.deep.eq(['/topic/orders']);
         });
 
@@ -567,7 +670,7 @@ describe('amqp queue transport - unit', function () {
           const c = await routed({ OrderPlaced: both, InvoicePaid: both });
           await c.subscribe(OrderPlaced as any, sinon.stub().resolves(), 'billing', true);
           await c.subscribe(InvoicePaid as any, sinon.stub().resolves(), 'billing', true);
-          expect([...c.subsMap.values()].map((s) => s.handlers.length)).to.deep.eq([2, 2]);
+          expect(c.stored.map((x) => x.handlers.size)).to.deep.eq([2, 2]);
         });
 
         it('accepts one id on a topic and on a work queue', async () => {
@@ -585,7 +688,7 @@ describe('amqp queue transport - unit', function () {
         await c.subscribe(TwoQueues as any, sinon.stub().resolves());
         c.unsubscribe('/queue/a');
         await expect(c.subscribe(TwoQueues as any, sinon.stub().resolves())).to.be.rejectedWith(InvalidArgument, /already has a handler/);
-        expect(c.subsMap.has('/queue/a')).to.equal(false);
+        expect(c.stored.map((x) => x.key)).to.deep.eq(['/queue/b']);
       });
 
       it('runs every handler once after two reconnects, and the same subscribe while disconnected is a no-op', async () => {
