@@ -1,6 +1,5 @@
 import { Config } from '@spinajs/configuration';
-import { Autoinject, Container, NewInstance } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import { parseDuration } from '@spinajs/util';
@@ -9,11 +8,10 @@ import { Cache } from './contracts.js';
 import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { GuardedStore } from './guarded-store.js';
-import { cacheKey } from './keys.js';
+import { CacheKeys } from './keys.js';
 import { CACHE_METRICS } from './metrics.js';
 import type { CacheErrorOp, CacheMetric } from './metrics.js';
 import { RefusedBumps } from './refused-bumps.js';
-import { scopeSegments } from './scope.js';
 import { SingleFlight } from './single-flight.js';
 import { markCacheSpan } from './trace.js';
 
@@ -62,8 +60,8 @@ const LAYERS: ReadonlySet<string> = new Set<CacheLayer>(['app', 'orm', 'http']);
 /** One named cache of a CacheService. A store failure is counted, logged and read as a miss; misuse is thrown. */
 @NewInstance()
 export class NamedCache extends Cache {
-  @Autoinject(Container)
-  protected Container: IContainer;
+  @Autoinject()
+  protected Keys: CacheKeys;
 
   @Autoinject()
   protected Codec: CacheCodec;
@@ -201,10 +199,9 @@ export class NamedCache extends Cache {
   }
 
   private async key(key: string, options: CacheReadOptions): Promise<string | null> {
-    const segments = await scopeSegments(this.Container);
-    if (segments !== null) return cacheKey(this.name, key, segments);
-    this.count(CACHE_METRICS.skip, options, { reason: 'scope' });
-    return null;
+    const storeKey = await this.Keys.storeKey(this.name, key);
+    if (storeKey === null) this.count(CACHE_METRICS.skip, options, { reason: 'scope' });
+    return storeKey;
   }
 
   private lifetime(options: CacheOptions): Lifetime {

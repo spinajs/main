@@ -39,8 +39,8 @@ From `packages/cache`, one file or one test; none needs a live service:
 
 ## Where a change reaches further
 
-- **`cacheKey`, `scopeSegments`, `hashKey`**: every stored key changes and shared stores miss once. `hash-key.test.ts`
-  locks the format; `docs/tenancy-cache/README.md` prints a key.
+- **`CacheKeys`, and `stableEncode` and `sha256` of `@spinajs/util` behind it**: every stored key changes and
+  shared stores miss once. `hash-key.test.ts` locks the format; `docs/tenancy-cache/README.md` prints a key.
 - **A member of `CacheStore`, `CacheEntry` or `TagBus`**: `cache-redis` (`entry.ts` is a stored format), `DbTagBus` of
   `cache-orm`, and stores and buses of applications. Give a new member a default.
 - **Methods of `NamedCache` and `CacheService`**: `cache-orm/test/faults` and `test/races` override them by name. The
