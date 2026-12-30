@@ -153,6 +153,7 @@ graphify-out/
 !/docs/create-spinajs/
 !/docs/di/
 !/docs/durable/
+!/docs/dynamodb/
 !/docs/electron/
 !/docs/email/
 !/docs/email-smtp-transport/

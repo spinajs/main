@@ -11,7 +11,7 @@
    - with `includeImpersonations: true`, also `OR #impersonator = :key` on `ImpersonatorId`.
 
    `:key` is `principalKey(subject)`, for example `user:6f1c...`.
-2. `scan(input)` sends `ScanCommand` with `ConsistentRead: true` and follows `LastEvaluatedKey` until the last page.
+2. `scan(input)` reads every page of a `Scan` with `ConsistentRead: true` (`paginateScan` of the AWS SDK).
 3. `matching` turns each item into a session with `toSession(item, true)`. Undecodable `Data` gives an empty `Data` and a `warn` log instead of an error. An item without a readable `Subject` is dropped.
 4. `matching` keeps only sessions whose `Subject` (or, with `includeImpersonations`, `Impersonator`) equals the subject, compared as `IdentityRef` after parsing the principal keys.
 5. `listBySubject` drops expired sessions.
@@ -54,7 +54,7 @@ Replace the scan with a `Query` on two global secondary indexes: one on `Subject
 
 - **GSI reads are eventually consistent.** `ConsistentRead` is not allowed on a GSI. A session saved a moment before a ban can be missed. The default scan sees every write that completed before it began.
 
-The sample creates the indexes on a new table (`createSessionTable`) and queries them (`matching`):
+Add the two indexes to the table with your infrastructure code: `Subject-index` with the hash key `Subject` and `ImpersonatorId-index` with the hash key `ImpersonatorId`, both of type `S` and with the projection `ALL`. The store never creates an index. The sample queries them:
 
 ```ts sample
 import { DynamoDbSessionProvider } from '@spinajs/session-provider-dynamodb';
@@ -63,7 +63,7 @@ import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
-import { CreateTableCommand, QueryCommand } from '@aws-sdk/client-dynamodb';
+import { paginateQuery } from '@aws-sdk/client-dynamodb';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 
 const BY_SUBJECT = 'Subject-index';
@@ -72,28 +72,6 @@ const BY_IMPERSONATOR = 'ImpersonatorId-index';
 // Config: authn.session.service = 'IndexedDynamoSessionStore'
 @Injectable(SessionProvider)
 export class IndexedDynamoSessionStore extends DynamoDbSessionProvider {
-  protected createSessionTable() {
-    const index = (name: string, attribute: string) => ({
-      IndexName: name,
-      KeySchema: [{ AttributeName: attribute, KeyType: 'HASH' as const }],
-      Projection: { ProjectionType: 'ALL' as const },
-    });
-
-    return this.DynamoDb.send(
-      new CreateTableCommand({
-        TableName: this.Table,
-        BillingMode: 'PAY_PER_REQUEST',
-        AttributeDefinitions: [
-          { AttributeName: 'SessionId', AttributeType: 'S' },
-          { AttributeName: 'Subject', AttributeType: 'S' },
-          { AttributeName: 'ImpersonatorId', AttributeType: 'S' },
-        ],
-        KeySchema: [{ AttributeName: 'SessionId', KeyType: 'HASH' }],
-        GlobalSecondaryIndexes: [index(BY_SUBJECT, 'Subject'), index(BY_IMPERSONATOR, 'ImpersonatorId')],
-      }),
-    );
-  }
-
   protected async matching(subject: IdentityRef, includeImpersonations?: boolean): Promise<ISession[]> {
     const key = principalKey(subject);
     const items = await this.queryIndex(BY_SUBJECT, 'Subject', key);
@@ -113,27 +91,20 @@ export class IndexedDynamoSessionStore extends DynamoDbSessionProvider {
 
   private async queryIndex(index: string, attribute: string, key: string): Promise<Record<string, AttributeValue>[]> {
     const items: Record<string, AttributeValue>[] = [];
-    let start: Record<string, AttributeValue> | undefined;
-    do {
-      const page = await this.DynamoDb.send(
-        new QueryCommand({
-          TableName: this.Table,
-          IndexName: index,
-          KeyConditionExpression: '#attr = :key',
-          ExpressionAttributeNames: { '#attr': attribute },
-          ExpressionAttributeValues: { ':key': { S: key } },
-          ExclusiveStartKey: start,
-        }),
-      );
+    const query = {
+      TableName: this.Table,
+      IndexName: index,
+      KeyConditionExpression: '#attr = :key',
+      ExpressionAttributeNames: { '#attr': attribute },
+      ExpressionAttributeValues: { ':key': { S: key } },
+    };
+    for await (const page of paginateQuery({ client: this.DynamoDb }, query)) {
       items.push(...(page.Items ?? []));
-      start = page.LastEvaluatedKey;
-    } while (start);
+    }
     return items;
   }
 }
 ```
-
-For an existing table, add the two indexes with `UpdateTable` or your infrastructure code; `createSessionTable` runs only for a missing table.
 
 **`matching` covers the subject lookups only.** `deleteByExternalKey` and `deleteByTenant` still scan; override `deleteMatching` to query an index for them.
 
@@ -191,5 +162,5 @@ export class MeteredDynamoSessionStore extends DynamoDbSessionProvider {
 ## Related
 
 - [DynamoDB session store](01-dynamodb-session-store.md): the other store operations and the item layout.
-- [Client and table provisioning](02-client-and-table-provisioning.md): where the table and its indexes are created.
+- [Client and table provisioning](02-client-and-table-provisioning.md): how the table is created.
 - [`@spinajs/authn` sessions](../authn-session/README.md): `revokeAll` and session listing on top of these calls.
