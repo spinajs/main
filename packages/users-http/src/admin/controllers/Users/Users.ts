@@ -3,7 +3,7 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests, withProblemFields } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { errorClassOf, InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
@@ -696,22 +696,9 @@ export class Users extends BaseController {
   }
 
   /**
-   * Runs `work`, turning rbac's duplicate-account refusal into the 409 this API
-   * has always answered.
+   * Runs `work`, answering rbac's {@link UserAlreadyExists} as a 409.
    *
-   * rbac throws a transport-agnostic {@link UserAlreadyExists} — it has no business
-   * knowing about status codes — so the translation belongs here. `__handle_error__`
-   * looks the response up by `err.constructor.name`, which is why this rethrows a
-   * plain {@link ResourceDuplicated} rather than a subclass: a subclass would miss
-   * the 409 mapping entirely and answer 500.
-   *
-   * The 409 carries WHICH field clashed, not only that something did. The error
-   * body is built by spreading the thrown exception's own enumerable properties
-   * (`__handle_error__`, @spinajs/http), so `parameter` reaches the client
-   * alongside `message` in the shape {@link ValidationFailed} already uses for
-   * schema rejections — an ajv-style entry per offending field. A form can then
-   * mark the Email input rather than showing "something is already in use"
-   * somewhere off to the side.
+   * `parameter` names the taken fields, one ajv-style entry each, so that a form can mark the input.
    */
   protected async asDuplicateResponse<T>(work: () => Promise<T>): Promise<T> {
     try {
@@ -721,22 +708,16 @@ export class Users extends BaseController {
         throw err;
       }
 
-      const clashes = ((err.data as { fields?: string[] })?.fields ?? []).slice();
-      const duplicated = new ResourceDuplicated(err.message);
+      const clashes = (err.data as { fields?: string[] })?.fields ?? [];
 
-      Object.assign(duplicated, {
+      throw withProblemFields(new ResourceDuplicated(err.message), {
         parameter: clashes.map((field) => ({
-          // JSON Pointer into the request body, exactly as ajv reports one — a
-          // client maps it to its own field name with the same code path it
-          // already uses for a 400.
           instancePath: `/${field}`,
           keyword: 'duplicate',
           params: { field },
           message: `${field} already in use`,
         })),
       });
-
-      throw duplicated;
     }
   }
 }
