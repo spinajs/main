@@ -142,7 +142,7 @@ export function useServer(controllers: readonly (typeof BaseController)[], regis
 
   beforeEach(() => runs.clear());
 
-  const send = (method: string, path: string, headers: Record<string, string> = {}): Promise<Answer> =>
+  const send = (method: string, path: string, headers: Record<string, string> = {}, body?: string): Promise<Answer> =>
     new Promise((resolve, reject) => {
       const req = request({ method, host: '127.0.0.1', port: server.port, path, headers: { accept: 'application/json', ...headers } }, (res) => {
         let text = '';
@@ -151,7 +151,7 @@ export function useServer(controllers: readonly (typeof BaseController)[], regis
         res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text === '' ? null : (JSON.parse(text) as unknown) }));
       });
       req.on('error', reject);
-      req.end();
+      req.end(body);
     });
   const get = (path: string, headers: Record<string, string> = {}): Promise<Answer> => send('GET', path, headers);
 

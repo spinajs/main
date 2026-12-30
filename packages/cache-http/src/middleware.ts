@@ -36,19 +36,6 @@ const HEADER_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
 const REQUEST_OBJECTS: ReadonlySet<string> = new Set([ParameterType.Req, ParameterType.Res]);
 const REQ: string = ParameterType.Req;
 const FAILURE_LOG_INTERVAL_MS = 60_000;
-const BODY_ARGUMENTS: ReadonlySet<string> = new Set([
-  ParameterType.FromBody,
-  ParameterType.BodyField,
-  ParameterType.FromForm,
-  ParameterType.FormField,
-  ParameterType.FromFile,
-  ParameterType.FromCSV,
-  ParameterType.FromJSONFile,
-  ParameterType.FromXml,
-  ParameterType.RawBody,
-  'ContentDigestArg',
-  'RequestStreamArg',
-]);
 const DECLARE = 'or take what it reads as @Query, @Param or @Header arguments';
 const FROM_HEADER: string = ParameterType.FromHeader;
 
@@ -215,6 +202,10 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   /** undefined: the request runs uncached. A key part that throws is a cache failure (R8), never a failed request. */
   protected keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): string | undefined {
     try {
+      // checked on the request, not on the route's arguments: any argument, and an action given req, may read the body
+      if (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0) {
+        return this.uncached('a request with a body runs uncached, because the body is not in the key');
+      }
       // on every scope: a stored reply is replayed without its transformer, so it would keep the view of its first caller
       // (tenant, shared) or of its caller's decision at store time (principal)
       if (this.transformedPerPrincipal(req)) {
@@ -325,12 +316,8 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     return shaper === undefined ? undefined : `${shaper.constructor.name} shapes the reply per principal, which scope '${this.options.scope}' would share`;
   }
 
-  /** A request body on every scope (a GET body is in no key); on a wider scope any input of one caller the key does not hold. */
+  /** On a wider scope: any input of one caller the key does not hold. */
   private refuseUnkeyedArguments(route: IRoute, at: string, controller: IController): void {
-    const body = [...route.Parameters.values()].find((param) => BODY_ARGUMENTS.has(param.Type));
-    if (body !== undefined) {
-      throw new InvalidArgument(`${at}: @ResponseCache keys no request body, but the route reads the argument ${nameOf(body)} of type '${body.Type}': a route that reads a body is not cached`);
-    }
     const unkeyed = this.options.scope === 'principal' ? undefined : this.unkeyedArgument(route, controller);
     if (unkeyed !== undefined) {
       throw new InvalidArgument(`${at}: @ResponseCache scope '${this.options.scope}' would give one caller's reply to others, but the route reads ${unkeyed[0]}: cache it with scope 'principal', ${unkeyed[1]}`);
