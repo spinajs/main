@@ -75,6 +75,14 @@ the step's transaction: it writes an outbox row when the outbox covers the workf
 `OutboxConnectionNotCovered` when the outbox is on but covers another connection. In a plain step it publishes at
 once, and a crash before the journal row commits publishes again under a new `MessageId`.
 
+## Log lines
+
+Every line logged during an activation carries `instanceId`, `workflow` and `version` as fields: `ctx.log`, the log of a
+compensation, the engine's own lines and those of any service a step calls. The fields come from the
+[log context](../log/12-async-context-and-tracing.md), so filter by them and leave the id out of the text. `ctx.log`
+writes to the logger `WORKFLOW`. Wrap a listener or callback that something outside the activation calls in
+`LogContext.bind()`. Code of `run()` outside a step runs again on every replay, and so do its log lines.
+
 ## Tracing
 
 Activations and step attempts run under OpenTelemetry spans on the provider `@spinajs/tracing` owns.

@@ -3,6 +3,7 @@ import { Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, Container, Injectable, LazyInject, PerInstanceCheck, type IContainer, type IInstanceCheck } from '@spinajs/di';
 import { Clock, DbClock, FaultInjector, Heartbeat, PROCESS_REPLICA_ID } from '@spinajs/durable';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
+import { LogContext } from '@spinajs/log';
 import { Log, Logger } from '@spinajs/log-common';
 import { concat, outer, type ISelectQueryBuilder, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
 import { outboxConfig, outboxTargets, type IQueueOutboxConfig } from '@spinajs/queue';
@@ -320,7 +321,9 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       await this.store.release(instanceId, epoch);
       return;
     }
-    return this.Tenancy.aroundActivation(instanceRef(row), () => this.activateRow(instanceId, row, definition, epoch, claimedAt, signals, abort));
+    const run = () => this.activateRow(instanceId, row, definition, epoch, claimedAt, signals, abort);
+    // inside aroundActivation(), which may start an empty store
+    return this.Tenancy.aroundActivation(instanceRef(row), () => LogContext.with({ instanceId, workflow: row.Workflow, version: row.Version }, run));
   }
 
   /** One activation of a loaded instance, inside its tenant: the span, the run pass and every compensation. */

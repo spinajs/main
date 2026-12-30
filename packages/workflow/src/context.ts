@@ -217,7 +217,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
 
   public resolve(): void {
     this.gate = new ReplayGate(this.init.journal.rows(), (error) => this.interrupt({ kind: 'nondeterminism', error }), { timers: this.Timers, ms: this.init.config.leaseTtl });
-    this.log = this.Log.child('WORKFLOW', { instanceId: this.instanceId, workflow: this.workflow, version: this.version });
+    this.log = this.Log;
     super.resolve();
   }
 
