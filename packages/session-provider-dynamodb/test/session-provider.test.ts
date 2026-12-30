@@ -825,6 +825,36 @@ describe('dynamodb session provider', function () {
       expect(fake.items.has('d-rotated')).to.be.false;
     });
 
+    const ENDS_MOVED: [string, (store: DynamoDbSessionProvider) => Promise<number>][] = [
+      ['deleteBySubject', (store) => store.deleteBySubject(user('banned'))],
+      ['deleteByExternalKey', (store) => store.deleteByExternalKey('ek-banned')],
+      ['deleteByTenant', (store) => store.deleteByTenant('acme')],
+    ];
+
+    for (const [name, revoke] of ENDS_MOVED) {
+      it(`${name} also ends a session that gets a new id while a scan reads its pages`, async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+        fake.pageSize = 1;
+        await store.save(session({ SessionId: 'm-1-other', Subject: user('other') }));
+        await store.save(session({ SessionId: 'm-2-old', Subject: user('banned'), ExternalKey: 'ek-banned', Tenant: 'acme' }));
+
+        let scans = 0;
+        fake.around = async (command, _input, run) => {
+          const result = await run();
+          if (command === 'ScanCommand' && scans++ === 0) {
+            // The new id sorts before the page just read, the old one is gone before its page: this scan sees neither.
+            fake.items.set('m-0-new', { ...item('m-2-old'), SessionId: { S: 'm-0-new' } });
+            fake.items.delete('m-2-old');
+          }
+          return result;
+        };
+
+        expect(await revoke(store)).to.equal(1);
+        expect([...fake.items.keys()]).to.deep.equal(['m-1-other']);
+      });
+    }
+
     it('deleteBySubject does not count an item that a concurrent logout deleted first', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();

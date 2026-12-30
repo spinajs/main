@@ -3,11 +3,10 @@ import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
 import { InsertBehaviour, Orm, rowsAffected } from '@spinajs/orm';
-import { sameInstant } from '@spinajs/util';
+import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
 import type { WhereFunction } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
@@ -254,6 +253,8 @@ export class DbSessionStore extends SessionProvider {
 
   /** As deleteBySubject: live rows by key for an exact count, then a DELETE by ExternalKey for rows saved since the read. */
   public async deleteByExternalKey(externalKey: string): Promise<number> {
+    // where('ExternalKey', null) would select every row without an external key.
+    _check_arg(_is_string())(externalKey, 'externalKey');
     const rows = (await this.rows().where('ExternalKey', externalKey)).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
     const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
     const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;
@@ -264,9 +265,7 @@ export class DbSessionStore extends SessionProvider {
   /** As deleteByExternalKey, by the Tenant column. */
   public override async deleteByTenant(tenant: string): Promise<number> {
     // where('Tenant', null) would select every row bound to no tenant.
-    if (typeof tenant !== 'string') {
-      throw new InvalidArgument(`DbSessionStore: the tenant of deleteByTenant must be text, got ${String(tenant)}`);
-    }
+    _check_arg(_is_string())(tenant, 'tenant');
     const rows = (await this.rows().where('Tenant', tenant)).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
     const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
     const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;

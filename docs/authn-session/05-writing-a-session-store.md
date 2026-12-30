@@ -20,7 +20,7 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
 | `deleteBySubject(subject, opts)` | Match with `belongsTo(session, subject, opts?.includeImpersonations)`: `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted |
 | `listBySubject(subject, opts)` | The same matching; live rows only |
-| `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout); answer the number of live rows deleted. Persist `ExternalKey` in `save` and give it back in `restore` |
+| `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout); answer the number of live rows deleted. Reject an `externalKey` that is not text with `InvalidArgument`: a missing value would match every row without an external key. Persist `ExternalKey` in `save` and give it back in `restore` |
 | `deleteByTenant(tenant)` | Not abstract: the base class rejects with `NotSupported`, which stops `DefaultSessionIssuer.revokeTenant`. Override it to delete every row whose `Tenant` equals it and answer the number of live rows deleted. Reject a `tenant` that is not text with `InvalidArgument`: a `null` handed to a query builder selects every row bound to no tenant. Persist `Tenant` in `save` and give it back in `restore` |
 | `truncate()` | Delete every row |
 | `checkConfiguration(booting)` | Optional. Throw to fail the boot when the store cannot run in this deployment; `DefaultSessionIssuer` forwards its own `checkConfiguration` here, and `DefaultAuthnService` calls it when it resolves |
@@ -56,6 +56,7 @@ A store over a key-value service. `KvClient` stands for your platform's client; 
 ```ts sample
 import { DateTime } from 'luxon';
 import { Autoinject, Injectable } from '@spinajs/di';
+import { _check_arg, _is_string } from '@spinajs/util';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { SessionProvider, UserSession, belongsTo, decodeSessionData, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
@@ -139,6 +140,7 @@ export class KvSessionStore extends SessionProvider {
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
+    _check_arg(_is_string())(externalKey, 'externalKey');
     let count = 0;
     for (const key of await this.Kv.keys(PREFIX)) {
       const raw = await this.Kv.get(key);
