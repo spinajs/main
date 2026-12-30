@@ -156,7 +156,8 @@ export class ManagedTableDynamoSessionStore extends DynamoDbSessionProvider {
 
 ## Important behaviour
 
-- **Concurrent first boots are tolerated.** The instance whose `CreateTable` gets `ResourceInUseException` waits for the table instead of failing.
+- **Concurrent first boots are tolerated only up to the table.** The instance whose `CreateTable` gets `ResourceInUseException` waits for the table. TTL is not covered: DynamoDB refuses a second `UpdateTimeToLive` with a `ValidationException`, and an instance that finds the table still `CREATING` does not wait for it. Such an instance can fail its boot; a restart succeeds. Create the table before the first deploy of several instances.
+- **TTL on another attribute counts as on.** `isTimeToLiveEnabled()` checks the status, not the attribute name. Sessions still end on time, but DynamoDB never deletes their items.
 - **`resolve()` can block boot up to 120 seconds** while a new table becomes `ACTIVE`.
 - **`configPath` is read synchronously and parsed as plain JSON.** A missing file or invalid JSON fails the boot.
 - **Capacity keys apply only at creation.** Changing `readCapacityUnits` later does not update an existing table.

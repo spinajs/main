@@ -35,10 +35,10 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Session store | `SessionProvider`, singleton, chosen by class name from `authn.session.service` | `MemorySessionStore` | `RedisSessionStore`, `DbSessionStore`, `DynamoDbSessionProvider` | Name another store in config; subclass `RedisSessionStore`; or extend `SessionProvider` and implement its seven abstract methods |
+| Session store | `SessionProvider`, singleton, chosen by class name from `authn.session.service` | `MemorySessionStore` | `RedisSessionStore`, `DbSessionStore`, `DynamoDbSessionProvider` | Name another store in config; subclass `RedisSessionStore`; or extend `SessionProvider` and implement its abstract methods (see [Writing a session store](../authn-session/05-writing-a-session-store.md)) |
 | Store behaviour | Methods of `RedisSessionStore` | This package | Your subclass | Override public and protected methods; call `super` to keep the guarantees |
-| Redis connection | `createClient(): Redis`, called once in `resolve()` | `new Redis(this.RedisConfig ?? {})` | Your override | Override `createClient()`; override `dispose()` too when the client is shared |
-| Key layout | `sessionKey(id)`, `indexKey(role, ref)` | `session:<id>`, `session:<role>:<principalKey>` | `authn.session.redis.keyPrefix` | Prefer `keyPrefix`; overriding the methods is [limited](#key-layout-sessionkey-and-indexkey) |
+| Redis connection | `createClient(): Redis`, called once in `resolve()` | `new Redis(this.RedisConfig)` | Your override | Override `createClient()`; override `dispose()` too when the client is shared |
+| Key layout | `sessionKey(id)`, `indexKey(role, ref)`, `externalIndexKey(key)`, `tenantIndexKey(tenant)` | `session:<id>`, `session:<role>:<principalKey>`, `session:external:<key>`, `session:tenant:<tenant>` | `authn.session.redis.keyPrefix` | Prefer `keyPrefix`; overriding the methods is [limited](#key-layout-sessionkey-and-indexkey) |
 | Expiration strategy | `SessionExpirationProvider`, resolved by name from `authn.session.expiration.service` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | Register a class with `@Injectable(SessionExpirationProvider)` and name it in config |
 
 ### Session store: subclass `RedisSessionStore`
@@ -50,11 +50,11 @@ Overridable members:
 | Member | Visibility | Use it to |
 | --- | --- | --- |
 | `resolve()`, `dispose()` | public | Add boot or shutdown steps; call `super` |
-| `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling |
+| `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling |
 | `createClient()` | protected | Build the connection |
-| `sessionKey()`, `indexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
-| `toSession()`, `expirationOf()`, `instant()` | protected | Read another stored shape; keep returning `null` for a value without a readable `Subject`, and an expired session for one whose `Impersonator` or `ExternalKey` cannot be read |
-| `lookup()`, `prune()`, `scanSessionKeys()`, `expireAt()`, `exec()`, `expirationEquals()` | protected | Low-level helpers the operations share |
+| `sessionKey()`, `indexKey()`, `externalIndexKey()`, `tenantIndexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
+| `toSession()`, `expirationOf()`, `instant()`, `creationOf()`, `hasReadableCreation()` | protected | Read another stored shape; keep returning `null` for a value without a readable `Subject`, and an expired session for one whose `Impersonator`, `ExternalKey` or `Tenant` cannot be read |
+| `lookup()`, `deleteIndexed()`, `prune()`, `scanSessionKeys()`, `expireAt()`, `exec()`, `expirationEquals()` | protected | Low-level helpers the operations share |
 | `run()` | protected | Run the body of a method you add that calls `this.Client`: `return this.run(async () => { … })`. It removes ioredis's `command` (session keys, stored values, the `AUTH` password) from the error it rethrows |
 | `Log`, `RedisConfig`, `Client`, `Expiration` | protected fields | The logger, the raw config, the ioredis client, the expiration strategy |
 
@@ -117,7 +117,7 @@ The return type is `Redis`; an ioredis `Cluster` does not fit, and the store's `
 
 Use `authn.session.redis.keyPrefix` to separate applications, tenants or environments in one Redis. It applies to every command, the Lua script, `SCAN` and `truncate()`.
 
-`truncate()` runs `scanSessionKeys()` over `keyPatterns()`: `sessionKey('*')` and `indexKey(role, { type: '*', id: '*' })` for both roles. Overriding `sessionKey()` and `indexKey()` is safe as long as those are valid glob patterns for your layout; override `keyPatterns()` when they are not. `scanSessionKeys(each, patterns)` escapes the glob characters of `keyPrefix` and visits each key once across the patterns.
+`truncate()` runs `scanSessionKeys()` over `keyPatterns()`, which calls each key method with `*` in place of the id, `{ type: '*', id: '*' }` for `indexKey()`. Overriding the key methods is safe as long as those are valid glob patterns for your layout; override `keyPatterns()` when they are not. `scanSessionKeys(each, patterns)` escapes the glob characters of `keyPrefix` and visits each key once across the patterns.
 
 ```ts
 // Works with truncate(), but a prefix is simpler:
