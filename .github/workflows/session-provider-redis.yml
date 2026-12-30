@@ -51,8 +51,9 @@ jobs:
       - name: install
         run: npm ci
 
-      - name: build session-provider-redis + deps
-        run: node node_modules/typescript-7/lib/tsc.js -b packages/session-provider-redis/tsconfig.build.json
+      # The suite imports @spinajs/testing, which the reference graph of session-provider-redis does not build.
+      - name: build session-provider-redis + testing + deps
+        run: node node_modules/typescript-7/lib/tsc.js -b packages/session-provider-redis/tsconfig.build.json packages/testing/tsconfig.build.json
 
       # --no-config: the spec glob of .mocharc.json would add the ioredis-mock suites.
       - name: session-provider-redis server suite
