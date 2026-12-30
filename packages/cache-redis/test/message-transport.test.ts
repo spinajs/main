@@ -7,7 +7,7 @@ import { ReplyError } from 'ioredis';
 import type { Redis } from 'ioredis';
 import sinon from 'sinon';
 import { Perf } from '@spinajs/log-common';
-import { InProcessTransport, MessageBus, MessageTransport } from '@spinajs/message-bus';
+import { MessageBus } from '@spinajs/message-bus';
 import type { BusEnvelope } from '@spinajs/message-bus';
 import { ProcessBus } from '@spinajs/message-bus/testing';
 import { FakeRedis, array, bulk, error, int } from '@spinajs/redis/testing';
@@ -179,13 +179,8 @@ describe('RedisMessageTransport', () => {
     });
   });
 
-  it('is the transport only where the application registers it', async () => {
+  it('is the transport of the bus without a setting', async () => {
     app = await mockApp();
-    expect(await (await app.resolve(MessageBus)).transport()).to.be.instanceOf(InProcessTransport);
-    await app.dispose();
-
-    app = await mockApp();
-    app.container.register(RedisMessageTransport).as(MessageTransport);
     const bus = await app.resolve(MessageBus);
     await new Promise<void>((resolve) => void bus.subscribe(nothing, resolve));
     expect(await bus.transport()).to.be.instanceOf(RedisMessageTransport);

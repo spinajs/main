@@ -15,9 +15,9 @@ const isEnvelope = (value: unknown): value is BusEnvelope => {
   return typeof origin === 'string' && Array.isArray(tags) && tags.every((tag) => typeof tag === 'string');
 };
 
-/** Messages over Redis pub/sub: only a process that listens at that moment hears one. An application registers it as its `MessageTransport`. */
+/** Messages over Redis pub/sub: only a process that listens at that moment hears one. */
 @Singleton()
-@Injectable()
+@Injectable(MessageTransport)
 export class RedisMessageTransport extends MessageTransport {
   @Autoinject(RedisCacheConnection)
   protected Connection: RedisCacheConnection;

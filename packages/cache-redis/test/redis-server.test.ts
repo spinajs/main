@@ -5,9 +5,9 @@ import sinon from 'sinon';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { MessageBus, MessageTransport } from '@spinajs/message-bus';
+import { MessageBus } from '@spinajs/message-bus';
 import type { Redis } from 'ioredis';
-import { RedisCacheConnection, RedisCacheStore, RedisMessageTransport, RedisTagBus } from '../src/index.js';
+import { RedisCacheConnection, RedisCacheStore, RedisTagBus } from '../src/index.js';
 import { versionKey } from '../src/keys.js';
 import { openStore, until } from './support.js';
 
@@ -179,11 +179,7 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     try {
       const buses: MessageBus[] = [];
       for (const seen of heard) {
-        const one = await createTestApp({
-          scope: 'child',
-          config: { cache: { redis: { url: URL, keyPrefix } } },
-          register: (container) => container.register(RedisMessageTransport).as(MessageTransport),
-        });
+        const one = await createTestApp({ scope: 'child', config: { cache: { redis: { url: URL, keyPrefix } } } });
         apps.push(one);
         const bus = await one.resolve(MessageBus);
         await new Promise<void>((resolve) => {

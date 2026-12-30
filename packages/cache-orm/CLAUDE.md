@@ -39,6 +39,7 @@ test of them by name.
 - **The tail and `CacheTagLog.prune()` leave out connections added at run time** (`Lifecycle.Deferred`), unless a cacheable
   model or `tagLog.connection` names one: a tenant's connection refuses a statement without its tenant, and its log is
   the one of its base connection.
+- **A row with `MESSAGE_STAMP` is a message, any other a bump**, and each reader skips the rows of the other.
 - **`RecentBumps` starts with `CacheService`** (the `di.resolved` listener in `recent.ts`). Started at its first use, it
   misses the bumps before it, and a miss right after them may store the rows of a lagging replica.
 

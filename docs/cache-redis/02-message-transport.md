@@ -2,17 +2,9 @@
 
 `RedisMessageTransport` carries the messages of [`@spinajs/message-bus`](../message-bus/README.md) over Redis pub/sub. The other processes hear a message within milliseconds. It uses the connection settings in `cache.redis`.
 
-Register it once, before the bus is used:
+The bus uses it once this package is imported.
 
-```ts sample title="src/message-transport.ts"
-import { RedisMessageTransport } from '@spinajs/cache-redis';
-import { DI } from '@spinajs/di';
-import { MessageTransport } from '@spinajs/message-bus';
-
-DI.register(RedisMessageTransport).as(MessageTransport);
-```
-
-With a second transport registered, such as `DbMessageTransport`, name the one to use:
+With a second transport package installed, such as `@spinajs/cache-orm`, name the one to use. Without the name the first use of the bus fails:
 
 ```json
 { "messageBus": { "transport": "RedisMessageTransport" } }

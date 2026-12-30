@@ -1,18 +1,18 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { MessageBus, MessageTransport } from '@spinajs/message-bus';
+import type { TagBump } from '@spinajs/cache';
+import { MessageBus } from '@spinajs/message-bus';
 import { ProcessBus } from '@spinajs/message-bus/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, DbMessageTransport } from '../src/index.js';
-import { SILENT_LOGGER, bootCacheApp, driverNamed, mainDriver, otherTransport } from './support/app.js';
+import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, DbMessageTransport, DbTagBus } from '../src/index.js';
+import { SILENT_LOGGER, bootCacheApp, driverNamed, mainDriver, otherProcess, otherTransport } from './support/app.js';
 import { logRows } from './support/log.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-const register = (container: TestApp['container']): unknown => container.register(DbMessageTransport).as(MessageTransport);
 const dropLog = (): PromiseLike<unknown> => mainDriver().schema().dropTable(CACHE_TAG_LOG_TABLE);
 
 describe('DbMessageTransport', function () {
@@ -28,7 +28,7 @@ describe('DbMessageTransport', function () {
   const hear = (on: MessageBus, heard: string[][]): Promise<void> => new Promise((resolve) => void on.subscribe(({ tags }) => heard.push([...tags]), resolve));
 
   beforeEach(async () => {
-    app = await bootCacheApp({ register });
+    app = await bootCacheApp();
     bus = await app.resolve(MessageBus);
     transport = await otherTransport();
     other = new ProcessBus(transport);
@@ -84,13 +84,18 @@ describe('DbMessageTransport', function () {
     expect([here, there]).to.deep.eq([[['a']], [['a']]]);
   });
 
-  it('gives every tag a version of its own, which a DbTagBus on the same log reads', async () => {
-    await bus.publish(['a']);
-    await bus.publish(['a']);
-    const stamps = (await logRows()).map((row) => row.stamp);
+  it('shares the log with DbTagBus, and each reads its own rows only', async () => {
+    const bumps: TagBump[] = [];
+    const tagBus = otherProcess();
+    const stop = tagBus.subscribe((heard) => bumps.push(...heard));
+    await tagBus.poll();
+    await (await app.resolve(DbTagBus)).publish([{ tag: 'bump', version: '1' }]);
+    await bus.publish(['message']);
+    await tagBus.poll();
+    await transport.poll();
+    stop();
 
-    expect(new Set(stamps).size).to.eq(2);
-    expect(stamps).to.not.include('');
+    expect([bumps, there]).to.deep.eq([[{ tag: 'bump', version: '1' }], [['message']]]);
   });
 
   it('names the tag log when the message of a transaction cannot be written, and the plain error outside one', async () => {
@@ -120,7 +125,7 @@ describe('DbMessageTransport', function () {
   it('keeps the messages in the process when the application has no Orm', async () => {
     await other.dispose();
     await app.dispose();
-    app = await createTestApp({ config: { logger: SILENT_LOGGER }, register });
+    app = await createTestApp({ config: { logger: SILENT_LOGGER } });
     bus = await app.resolve(MessageBus);
     here = [];
     await hear(bus, here);
