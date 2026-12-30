@@ -61,7 +61,7 @@ class UnwritableLog extends Log {
 }
 
 const FAILING_LOGS = {
-  // A log rule that names an unknown target fails here.
+  // A log target that cannot be built fails here.
   'when the logger is resolved': (_container: IContainer, name: string): Log => {
     refused.push(name);
     throw new Error('no such log target');

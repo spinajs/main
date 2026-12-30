@@ -100,7 +100,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
       const refusal = this.Rules.refusalToServe(this, mounted, this.options.scope);
       this.servable = refusal === undefined;
       if (refusal !== undefined) {
-        this.write((log) => log.error({ route: this.namespace, refusal }, 'Response cache of ${route} never answers from the store: ${refusal}'));
+        this.Log.error({ route: this.namespace, refusal }, 'Response cache of ${route} never answers from the store: ${refusal}');
       }
     }
     return this.servable;
@@ -112,7 +112,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
       const answer = await this.ReplyKeys.keyOf({ namespace: this.namespace, scope: this.options.scope, vary: this.options.vary }, req, storage);
       return 'key' in answer ? answer.key : this.uncached(answer.uncached);
     } catch (error) {
-      this.write((log) => log.warn({ error, route: this.namespace }, 'Response cache of ${route}: the key could not be computed, the request runs uncached'));
+      this.Log.warn({ error, route: this.namespace }, 'Response cache of ${route}: the key could not be computed, the request runs uncached');
       return undefined;
     }
   }
@@ -175,22 +175,13 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
     if (last === undefined || now - last >= FAILURE_LOG_INTERVAL_MS) {
       this.failedAt.set(what, now);
       // what and outcome are this class's own texts, written into the template so the logger does not quote them
-      this.write((log) => log.warn({ error, route: this.namespace, what }, `Response cache of \${route}: ${what} ${outcome}`));
+      this.Log.warn({ error, route: this.namespace, what }, `Response cache of \${route}: ${what} ${outcome}`);
     }
   }
 
   /** One warning per reason and route. */
   protected uncached(reason: string): undefined {
-    this.write((log) => log.warnOnce(`response cache of ${this.namespace}: ${reason}`, { route: this.namespace, reason }, 'Response cache of ${route}: ${reason}'));
+    this.Log.warnOnce(`response cache of ${this.namespace}: ${reason}`, { route: this.namespace, reason }, 'Response cache of ${route}: ${reason}');
     return undefined;
-  }
-
-  /** `@Logger` throws at each read when the configuration names an unknown target. */
-  private write(line: (log: Log) => void): void {
-    try {
-      line(this.Log);
-    } catch {
-      // A logger that cannot write must not fail the request.
-    }
   }
 }

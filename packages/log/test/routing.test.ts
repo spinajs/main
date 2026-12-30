@@ -188,6 +188,9 @@ describe("routing - BUG 2 negative ( distinct targets not over-collapsed )", () 
 // BUG 3: a rule referencing a non-existent target fails fast.
 // ---------------------------------------------------------------------------
 class MissingTargetConfiguration extends NoSourcesConfiguration {
+  // as in the browser, whose configuration checks no schema
+  protected validate(): void {}
+
   protected onLoad() {
     return {
       system: { dirs: { schemas: [dir("./../src/schemas")] } },

@@ -1,8 +1,22 @@
-import Ajv, { type Options } from 'ajv';
+import Ajv, { _, str, type FuncKeywordDefinition, type Options } from 'ajv';
 import { default as ajvFormats } from 'ajv-formats';
 import { InternalLogger } from '@spinajs/internal-logger';
 
 import { addKeywordPluginsOnUse } from './ajv-plugins.js';
+
+/** `$nameIn: 'targets'`: the value, or each item of it, is the `name` of an entry of that list at the root of the section. */
+const NAME_IN: FuncKeywordDefinition = {
+  keyword: '$nameIn',
+  schemaType: 'string',
+  error: {
+    message: ({ data, schema, it }) =>
+      str`names ${data}, but ${schema} has no entry ${_`(Array.isArray(${data}) ? "for each of them" : "of that name")`} (in ${_`(${it.parentData}.name ?? "an entry without a name")`})`,
+  },
+  validate: (list: string, names: unknown, _schema: unknown, context?: { rootData: object }) => {
+    const entries: unknown = Reflect.get(context?.rootData ?? {}, list);
+    return Array.isArray(entries) && [names].flat().every((name) => entries.some((entry: { name?: unknown } | null) => entry?.name === name));
+  },
+};
 
 /** The Ajv instance configuration values are checked with; `overrides` replaces single options. */
 export function createValidator(overrides: Options = {}) {
@@ -38,6 +52,7 @@ export function createValidator(overrides: Options = {}) {
   // we use $configurationModule keyword to identify
   // to match config module with config schema
   validator.addKeyword('$configurationModule');
+  validator.addKeyword(NAME_IN);
 
   // Last: the keywords added above would otherwise install the plugins at once.
   return addKeywordPluginsOnUse(validator);

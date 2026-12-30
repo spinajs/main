@@ -32,6 +32,7 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
   object that only copies configuration.
 - **The schema owns type, bounds and default.** Read the value as it is: no `defaultValue`, no `?? 3`, no range check
   in code. Code keeps only what a schema cannot say, such as "names a registered service".
+  A name from a list in the same section is `$nameIn: '<list>'`, as in the `logger` schema.
 - **A new default goes into the schema, on each key.** A default on a whole object is lost when the app sets one of its
   keys. A shipped file holds only what the schema cannot: a joined list (`system.dirs.*`, permissions, providers), a
   value that depends on the environment, a value read without the schema.
@@ -45,5 +46,6 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 - **Arrays:** the app's array replaces yours, except at the paths in `COMPOSED_CONFIG_ARRAYS`.
 - **Read in `resolve()` or later, not in a constructor or field initializer.** A `@Config` field has no initializer. A
   source or protocol uses the configuration it is given; resolving `Configuration` there never ends.
-- **A protocol that fails leaves its `proto://` string as the value** and only logs. Refuse it with a schema
-  `pattern`.
+- **A protocol whose look-up fails refuses the load** with `InvalidConfiguration`. A `proto://` string whose protocol
+  is not registered stays as the value: the schema of a secret refuses it with
+  `not: { pattern: '^[a-zA-Z0-9-]+://' }`. Never on a key that may hold a URL.

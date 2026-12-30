@@ -25,6 +25,7 @@ Members meant for subclasses:
 | `Connect()` | protected method | finds the connection in `db.Connections`, reuses the ORM's or opens a driver connection; sets `this.Connection` | Use another connection lookup, or close what you open. |
 | `CheckTable()` | protected method | `this.Connection.schema().tableInfo(this.Options.table, Database) !== null` when the connection sets `Database`, else `this.Connection.schema().tableExists(this.Options.table)` | Check a view, a schema-qualified name, or skip the check. |
 | `Connection` | protected `OrmDriver` | set by `Connect()` | Read for your own queries. |
+| `OwnsConnection` | protected `boolean` | `true` when `Connect()` opened a driver connection of its own | An overridden `Load()` must close `Connection` then; the ORM's own connection stays open. |
 | `Options` | protected `IConfiguratioDbSourceConfig` | `{ connection, table }` | Read or extend with keys of your own. |
 | `Configuration` | protected `Configuration` | the configuration being loaded | Read keys loaded by earlier sources. |
 | `Converter` | protected `DbConfigValueConverter`, `@Autoinject` | the DI singleton | Convert `Value` text the same way the default source does. |
@@ -37,7 +38,7 @@ The `Environment` column exists in the table but the default source ignores it. 
 import _ from 'lodash';
 import { DI, Injectable } from '@spinajs/di';
 import { Configuration, ConfigurationSource, IConfigLike } from '@spinajs/configuration';
-import { ConfiguratioDbSource, IConfigurationEntry } from '@spinajs/configuration-db-source';
+import { ConfiguratioDbSource, IConfigurationEntry, isBranchRow } from '@spinajs/configuration-db-source';
 
 interface IEnvironmentEntry extends IConfigurationEntry {
   Exposed: unknown;
@@ -51,16 +52,19 @@ export class EnvironmentDbSource extends ConfiguratioDbSource {
     this.Options = configuration.get('configuration_db_source', { connection: 'default', table: 'configuration' });
 
     await this.Connect();
-    if (!this.Connection || !(await this.CheckTable())) {
-      return {} as IConfigLike;
+    try {
+      return (await this.CheckTable()) ? await this.loadRows(configuration.get<string>('process.env.APP_ENV')) : ({} as IConfigLike);
+    } finally {
+      if (this.OwnsConnection) await this.Connection.disconnect();
     }
+  }
 
-    const env = configuration.get<string>('process.env.APP_ENV');
+  private async loadRows(env: string): Promise<IConfigLike> {
     const rows = await this.Connection.select<IEnvironmentEntry[]>().from(this.Options.table);
 
     const result = {} as IConfigLike;
     rows
-      .filter((row) => Boolean(row.Exposed))
+      .filter((row) => Boolean(row.Exposed) && !isBranchRow(row))
       .filter((row) => !row.Environment || row.Environment === env)
       // rows bound to an environment override the shared ones
       .sort((a, b) => Number(Boolean(a.Environment)) - Number(Boolean(b.Environment)))
@@ -75,7 +79,9 @@ export class EnvironmentDbSource extends ConfiguratioDbSource {
 DI.unregister(ConfiguratioDbSource);
 ```
 
-Two rows cannot share a `Slug` because of the unique index `configuration_unique_slug`. To keep a shared and a per-environment row of the same setting, drop that index in your own migration, or use a slug convention such as `mailer.from@production` and strip the suffix in `Load()`.
+`isBranchRow(row)` is true for a row whose `Scope` names a configuration branch; without that filter the value of one branch would become the shared one. This source therefore loads no [rows of a branch](01-database-source.md#rows-of-a-branch).
+
+Two rows of one `Scope` cannot share a `Slug` because of the unique index `configuration_unique_slug_scope`. To keep a shared and a per-environment row of the same setting, drop that index in your own migration, or use a slug convention such as `mailer.from@production` and strip the suffix in `Load()`.
 
 ## Important behaviour
 

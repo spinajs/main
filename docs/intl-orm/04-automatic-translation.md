@@ -65,7 +65,7 @@ Members of `IntlQueryMiddleware`:
 
 ### `IntlQueryMiddleware`: custom implementation
 
-Replace it when you need another skip rule, eg. to leave alone every query of a model without `@Translate` columns, populated relations included. The stock middleware calls `translate()` on every model select; for a model without `@Translate` columns that only translates its relations. Call the setup function after `@spinajs/intl-orm` is imported and before the first query: `@Injectable` registers the stock class at import time, and the cached singleton keeps coming back until the list is uncached.
+Replace it when you need another skip rule, eg. to leave alone every query of a model without `@Translate` columns, populated relations included. The stock middleware calls `translate()` on every select of a model with a `@Translate()` column or a relation; without such a column that only translates the relations. Call the setup function after `@spinajs/intl-orm` is imported and before the first query: `@Injectable` registers the stock class at import time, and the cached singleton keeps coming back until the list is uncached.
 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';

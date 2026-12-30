@@ -9,7 +9,7 @@ The `logger` configuration declares **targets** (where entries go) and **rules**
 3. It resolves the logger filters of `logger.filters`. See [Filters](09-filters.md).
 4. `matchRulesToLogger()` walks `logger.rules` in config order. It validates `name` (must be a string), `level` and `maxLevel` (must be level names) and throws `InvalidOption` otherwise. Every rule whose glob matches the logger name applies. A matched rule with `final: true` stops the walk.
 5. `resolveLogTargets()` maps each applied rule to its target names:
-   - a name with no definition at all throws `InvalidOption('No target matching rule ...')`;
+   - a name with no definition at all throws `InvalidOption('No target matching rule ...')`. On Node the [schema](#schema-validation) has refused such a rule before; the browser configuration checks no schema;
    - a definition with `enabled: false` is skipped and never constructed;
    - each remaining definition is resolved once, by its `type`, with the definition as the constructor argument (`DI.resolve(def.type, [def])`).
 6. A target reached by several rules gets the **union** of their level windows `[level, maxLevel ?? 'security']`.
@@ -65,6 +65,7 @@ The package registers the JSON schema `spinajs/log.configuration.schema.json` fo
 
 - `targets` and `rules`, when present, need at least one item and unique items;
 - a target needs `name` and `type`; a rule needs `name`, `level` and `target`;
+- every name in a rule's `target` is the `name` of a target. An unknown one fails the start: `logger.rules.1.target names Audti, but targets has no entry of that name (in audit.*)`. This holds for a rule no logger uses too, and for `targets` without a `Console` when no `rules` are set, because the default rule names `Console`;
 - every filter item needs `type`;
 - numeric `options` of file targets are integers of at least `1`.
 
@@ -108,7 +109,10 @@ rules: [
 
 - Targets are resolved by `type` through DI, so a target's lifetime decides sharing. `ConsoleTarget`, `JsonTarget`, `MemoryTarget`, `BlackHoleTarget` and the wrappers are singletons: two definitions with the same `type` share one instance built from the **first** definition's options, and a logger routed to both writes each entry twice.
 - `maxLevel` does not raise the fast gate: a call above every window still builds an entry, then no target takes it.
-- A rule that names only disabled targets routes nowhere and raises no error. A typo in a target name throws on the first resolve of every logger the rule matches.
+- A rule that names only disabled targets routes nowhere and raises no error. A typo in a target name fails the start.
+- `Configuration.set()` checks each change by itself. Add a target before the rule that names it, and remove the rule before its target. Replacing the name of a target works only in one call: `config.set('logger', { ...config.get('logger'), targets, rules })`. Keep the spread: without it the call resets `filters`, `exitOnUncaught` and every other key of `logger` to its default.
+- Rows of [`@spinajs/configuration-db-source`](../configuration-db-source/03-watching-options.md#important-behaviour) for targets and rules belong in one `json` row with the slug `logger`: the watch poll applies rows one by one. The poll replaces the whole section, so the row must hold the other `logger` keys you set too.
+- A target that cannot be built (an unregistered `type`, a `FileTarget` without `path`, a constructor that throws, an unregistered filter) is not found by the schema. Every logger its rules match throws at each log call, and with it the code that logs. The start fails only when a rule matches a logger that writes during it, as `*` does.
 - Rules and targets are fixed per logger after its first resolve. Use [runtime targets](13-runtime-targets-and-levels.md) for changes at run time.
 - `logger.rules` order matters only for `final`. Without `final`, order has no effect.
 

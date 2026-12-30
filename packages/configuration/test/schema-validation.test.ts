@@ -27,6 +27,16 @@ const REQUIRES_HOST = {
   properties: { host: { type: 'string' } },
 };
 
+const ROUTED = {
+  $id: 'test-routed',
+  $configurationModule: 'routed',
+  type: 'object',
+  properties: {
+    sinks: { type: 'array', default: [{ name: 'console' }] },
+    routes: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, to: { $nameIn: 'sinks' } } } },
+  },
+};
+
 const RANGE = {
   $id: 'test-range',
   $configurationModule: 'range',
@@ -104,6 +114,28 @@ describe('configuration schema validation', () => {
   it('treats only undefined as not configured', async () => {
     const violations = await violationsOf({ withDefaults: null }, WITH_DEFAULTS);
     expect(violations.map((v) => v.path)).to.deep.equal(['withDefaults']);
+  });
+
+  describe('$nameIn', () => {
+    const SINKS = [{ name: 'file' }, { name: 'mail' }];
+    const refusals = async (routed: object) => (await violationsOf({ routed }, ROUTED)).map((v) => `${v.path} ${v.message}`);
+
+    it('takes a name, or a list of names, that the list of the section holds, also one of its default', async () => {
+      await boot({ routed: { sinks: SINKS, routes: [{ to: 'file' }, { to: ['file', 'mail'] }] } }, ROUTED);
+      await boot({ routed: { routes: [{ to: 'console' }] } }, ROUTED);
+    });
+
+    it('refuses any other name and says which entry holds it', async () => {
+      expect(await refusals({ sinks: SINKS, routes: [{ to: 'file' }, { name: 'late', to: 'fax' }, { to: ['mail', 'fax'] }] })).to.deep.equal([
+        'routed.routes.1.to names fax, but sinks has no entry of that name (in late)',
+        'routed.routes.2.to names mail,fax, but sinks has no entry for each of them (in an entry without a name)',
+      ]);
+    });
+
+    it('refuses a name when the list is not one, or holds something else than named entries', async () => {
+      expect(await refusals({ sinks: [null, {}], routes: [{ to: 'file' }] })).to.have.length(1);
+      expect(await refusals({ sinks: 'file', routes: [{ to: 'file' }] })).to.have.length(2);
+    });
   });
 
   describe('lineage', () => {
@@ -477,6 +509,11 @@ describe('configuration schema validation', () => {
         expect(e, path).to.be.instanceOf(InvalidConfiguration);
         expect((e as InvalidConfiguration).violations.map((v) => v.path)).to.deep.equal([path]);
       }
+    });
+
+    it('reads a lazy name in a list that $nameIn refers to', async () => {
+      const { config } = await bootRaw(() => ({ routed: { sinks: [{ name: new ConfigVar(() => 'file') }], routes: [{ to: 'file' }] } }), ROUTED);
+      expect(config.get('routed.sinks[0].name')).to.equal('file');
     });
 
     it('keeps a ConfigVar that is not ready at boot under a key typed string', async () => {
