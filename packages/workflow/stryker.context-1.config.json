@@ -13,7 +13,7 @@
   "inPlace": true,
   "mutate": [
     "src/journal-writer.ts",
-    "src/context.ts:1-177"
+    "src/context.ts:1-163"
   ],
   "reporters": [
     "json",

@@ -4,7 +4,8 @@ import { Clock, DbClock, FaultInjector, Heartbeat } from '@spinajs/durable';
 import { isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { tryStringify } from '@spinajs/util';
-import { ActivationContext, type ActivationInit, type CompensationResult, type Park } from './context.js';
+import type { CompensationResult } from './compensation-pass.js';
+import { ActivationContext, type ActivationInit, type Park } from './context.js';
 import { isTerminal, type SerializedError, type WorkflowStatus } from './contract.js';
 import { LeaseLostError, NonDeterminismError, serializeError, type AbortReason } from './errors.js';
 import { Journal } from './journal.js';
@@ -200,7 +201,7 @@ export class ActivationRunner extends AsyncService {
    * outside the workflow must not hold the instance, and the pass then refuses the incomplete set.
    */
   protected async collect(ctx: ActivationContext, definition: RegisteredWorkflow, signal: AbortSignal): Promise<void> {
-    if (ctx.missingCompensations().length === 0) return;
+    if (ctx.compensations.missing().length === 0) return;
     const handle = this.Timers.setTimeout(() => ctx.endCollect(), Math.max(this.config.leaseTtl, this.config.shutdownGrace));
     try {
       await this.execute(ctx, definition, signal);
@@ -237,12 +238,12 @@ export class ActivationRunner extends AsyncService {
     if (ctx.mode === 'run' && signals.run.aborted) await this.bounded(ctx.drain(), this.config.compensationTimeout);
     ctx.writer.seal();
     if (signals.compensation.aborted) return { kind: 'release' };
-    const missing = ctx.missingCompensations();
+    const missing = ctx.compensations.missing();
     if (missing.length > 0) {
       const message = `the run did not reach the compensable steps '${missing.slice(0, 3).join("', '")}' again; compensating the others alone would leave them in place`;
       return this.compensationFailed({ name: 'WorkflowCompensationIncomplete', message }, original, this.Clock.now());
     }
-    if (ctx.compensations.length === 0) return { kind: 'write', patch: original };
+    if (ctx.compensations.registered.length === 0) return { kind: 'write', patch: original };
     if (row.Status !== 'compensating') {
       try {
         const patch: Patch = { Status: 'compensating', Reason: original.Reason ?? null, Error: original.Error ?? null, CancelRequested: original.Status === 'cancelled' };
@@ -252,7 +253,7 @@ export class ActivationRunner extends AsyncService {
         throw err;
       }
     }
-    return this.passed(await ctx.compensate(signals.compensation), original);
+    return this.passed(await ctx.compensations.run(signals.compensation), original);
   }
 
   protected passed(result: CompensationResult, original: Patch): Decision {

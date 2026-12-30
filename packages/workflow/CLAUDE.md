@@ -32,7 +32,7 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 - **`Meta.order` is taken inside the fence**, under the row lock, so it is the commit order the gate replays.
 - **A failed journal write is not a step failure.** It goes through `journalWriteFailed()` and abandons the activation.
 - **After a crash (`isCrash`) no activation of the replica writes or releases anything.** The leases expire.
-- **Compensation is all or nothing**: `missingCompensations()` is checked before the pass starts.
+- **Compensation is all or nothing**: `CompensationPass.missing()` is checked before the pass starts.
 - **The engine reads `ctx.interruption`, not what `run()` threw**: user code may catch the park.
 - **Claims, heartbeats and releases use `WorkflowConnection.root`; a transaction with models in it uses
   `WorkflowConnection.scoped`.** Under a connection router the models are on the tenant's connection.

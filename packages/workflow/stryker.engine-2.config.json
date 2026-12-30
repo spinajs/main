@@ -12,7 +12,7 @@
   "ignoreStatic": true,
   "inPlace": true,
   "mutate": [
-    "src/runner.ts:100-286"
+    "src/runner.ts:101-287"
   ],
   "reporters": [
     "json",

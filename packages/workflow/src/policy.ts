@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { NormalizedRetry, RetryPolicyOptions } from '@spinajs/durable';
+import { computeBackoff, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
 import { parseDuration } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 
@@ -14,4 +14,9 @@ export function normalizeRetry(o: RetryPolicyOptions, where: string): Normalized
 /** A number in [0, 1) derived from `seed`: replays and simulation seeds see the same value, `Math.random` would not. */
 export function unitHash(seed: string): number {
   return createHash('sha256').update(seed).digest().readUInt32BE(0) / 0x1_0000_0000;
+}
+
+/** The wait after failed attempt `attempt` of the operation `key`; the same on every replay. */
+export function retryDelay(retry: NormalizedRetry, attempt: number, instanceId: string, key: string): number {
+  return computeBackoff(retry, attempt, () => unitHash(`${instanceId}:${key}:${attempt}`));
 }

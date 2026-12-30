@@ -20,7 +20,8 @@
     "src/engine.ts",
     "src/due.ts",
     "src/runner.ts",
-    "src/journal-writer.ts"
+    "src/journal-writer.ts",
+    "src/compensation-pass.ts"
   ],
   "reporters": [
     "json",

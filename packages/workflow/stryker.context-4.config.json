@@ -12,7 +12,8 @@
   "ignoreStatic": true,
   "inPlace": true,
   "mutate": [
-    "src/context.ts:590-764"
+    "src/context.ts:579-652",
+    "src/compensation-pass.ts"
   ],
   "reporters": [
     "json",

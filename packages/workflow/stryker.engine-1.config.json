@@ -14,7 +14,7 @@
   "mutate": [
     "src/due.ts",
     "src/engine.ts",
-    "src/runner.ts:1-99"
+    "src/runner.ts:1-100"
   ],
   "reporters": [
     "json",
