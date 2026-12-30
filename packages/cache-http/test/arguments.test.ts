@@ -81,7 +81,7 @@ class TrailingRequest extends BaseController {
 describe('@ResponseCache on a booted server', function () {
   this.timeout(60000);
 
-  const { get } = useServer([Args], (c) => c.register(IntlHttpMiddleware).as(ServerMiddleware));
+  const { get } = useServer([Args], { register: (c) => c.register(IntlHttpMiddleware).as(ServerMiddleware) });
 
   it('shares a route whose @Header names a header in vary, keyed by that header', async () => {
     expect((await get('/args/region', { 'x-region': 'eu' })).body).to.deep.eq({ run: 1, region: 'eu' });

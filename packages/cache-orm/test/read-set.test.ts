@@ -1,12 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
-import { Container, DI, Inject, NewInstance } from '@spinajs/di';
+import { Container, Inject, NewInstance } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { Lazy } from '@spinajs/util';
 import { BelongsToRelation, extractModelDescriptor, ManyToManyRelation, OrmRelation, QueryRelation, QueryStatement, RawQuery, SelectQueryBuilder, VirtualRelation } from '@spinajs/orm';
 import type { IOrmRelation, IQueryStatement, IQueryStatementResult, IRelationDescriptor } from '@spinajs/orm';
 import type { ReadSet, ReadSetOptions } from '../src/index.js';
-import { bootFixture, CoClient, CoNode, CoOrder, sqlite } from './fixture.js';
+import type { TestApp } from '@spinajs/testing';
+import { bootFixture, CoClient, CoNode, CoOrder, fixtureDriver } from './fixture.js';
 
 class CustomStatement extends QueryStatement {
   public build(): IQueryStatementResult {
@@ -61,11 +62,21 @@ function tablesOf(query: object, options?: ReadSetOptions): ReadSet['tables'] {
 }
 
 describe('readSet', function () {
+  let app: TestApp;
+
   beforeEach(async () => {
-    await bootFixture();
+    app = await bootFixture();
   });
 
-  afterEach(() => DI.clearCache());
+  afterEach(() => app.dispose());
+
+  it('leaves out the statements named by ignore', () => {
+    const query = sel(CoOrder.query()).where('client_id', 1);
+    query.where(RawQuery.create('Total > ?', [0]));
+
+    expect(query.readSet().opaque).to.eq(true);
+    expect(tablesOf(query, { ...orderPartition, ignore: query.Statements.slice(-1) })).to.deep.equal([{ table: 'co_order', kind: 'part', column: 'client_id', values: ['1'] }]);
+  });
 
   it('reads one row for a lookup by primary key', () => {
     expect(tablesOf(CoOrder.where('Id', 1))).to.deep.equal([{ table: 'co_order', kind: 'row', keys: ['1'] }]);
@@ -217,7 +228,7 @@ describe('readSet', function () {
   });
 
   it('has no primary key to read by on a builder without a model', () => {
-    const query = sqlite().select().from('co_order').where('Id', 1);
+    const query = fixtureDriver().select().from('co_order').where('Id', 1);
 
     expect(tablesOf(query)).to.deep.equal([{ table: 'co_order', kind: 'part', column: 'Id', values: ['1'] }]);
   });

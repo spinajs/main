@@ -7,7 +7,7 @@ Importing `@spinajs/queue-stomp-transport` registers a factory under the `StompQ
 1. `connection-factory.ts` runs `DI.register(async (container, options) => { ... }).as(StompQueueClient)` when the package is imported.
 2. `@AutoinjectService('queue.connections', QueueClient)` matches `service: 'StompQueueClient'` to the class, then resolves the `StompQueueClient` key with the entry as options. The factory is the last registration under that key, so DI calls it instead of the constructor. `DI.resolve(StompQueueClient, [entry])` does the same.
 3. The factory reads `Configuration` with `container.get(Configuration)` from the resolving container. No resolved `Configuration` throws `InvalidOperation('Configuration service is not available, cannot resolve STOMP queue connection')`.
-4. It uses `entry.clientId` when set, else builds the client id `<app.name>-<APP_ENV>-<entry.name>`:
+4. It uses `entry.clientId` when set, else builds the client id `<app.name>-<APP_ENV>-<entry.name>`. The exported `defaultClientId(options, appName, env)` returns the same string, for a factory of your own:
    - `app.name` defaults to `'spinajs'` (from `@spinajs/configuration`);
    - `APP_ENV` is the config value `process.env.APP_ENV`, which `Configuration` fills from `--env`, the `APP_ENV` variable, `NODE_ENV`, or `'development'`, and defaults to `'development'` here.
 5. It checks the options against the schema of `StompQueueClient`, which changes nothing for an entry of `queue.connections` and refuses a bad object given to `DI.resolve()` with `InvalidConfiguration`. Then it calls `new StompQueueClient({ ...entry, clientId })`. The client appends `-<options.clientIdSuffix>`, else `-<QUEUE_INSTANCE_ID>` from the environment, when either is a non-empty string.

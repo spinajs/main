@@ -20,7 +20,7 @@ All keys sit under `keyPrefix` (default `ev:`).
 | --- | --- | --- |
 | `verdict:<verifier>:<domain>` | string (JSON) | A cached verdict; expires by `PX` |
 | `list:<kind>:<source>` | set | Domains of one list source |
-| `lists` | set | Index of `<kind>:<source>` members that exist |
+| `lists` | set | Index of `<kind>:<source>` members. A source emptied by `removeEntries()` keeps its member |
 | `internal:listVersion` | string | Counter bumped by `INCR` on every list write |
 | `meta:<key>` | string | Sync state and other meta values |
 | `list:<kind>:<source>:tmp:<uuid>` | set | Temporary build of a replace; expires after 1 hour, deleted on failure |
