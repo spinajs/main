@@ -1,5 +1,4 @@
 import { DI } from "@spinajs/di";
-import { Orm } from "@spinajs/orm";
 import { Log } from "@spinajs/log-common";
 import { AuthzConfigError, SYSTEM, authz } from "@spinajs/authz";
 
@@ -15,80 +14,6 @@ function asSystem<T>(fn: () => Promise<T>): Promise<T> {
     }
     throw err;
   }
-}
-
-async function ormConnectionOf(connection: string, method: string) {
-  const _s = await DI.get(Orm);
-  if (!_s) {
-    const msg = `call on __spinajsIpcBridge::callOnOrmConnection() failed, method: ${method}`;
-    const error = new Error(msg);
-    log().error({ method }, "call on __spinajsIpcBridge::callOnOrmConnection() failed, method: ${method}");
-
-    // inform render process
-    throw error;
-  }
-
-  const _conn = _s.Connections.get(connection);
-  if (!_conn) {
-    const msg = `call on __spinajsIpcBridge::callOnOrmConnection() failed, method: ${method}, connection: ${connection}"`;
-    const error = new Error(msg);
-    log().error({ method, connection }, "call on __spinajsIpcBridge::callOnOrmConnection() failed, method: ${method}, connection: ${connection}");
-
-    // inform render process
-    throw error;
-  }
-
-  return _conn;
-}
-
-export function callOnOrmConnection(connection: string, method: string, ...args: any[]): Promise<any> {
-  return asSystem(async () => {
-    log().trace({ method }, "call on __spinajsIpcBridge::callOnOrmConnection(), method: ${method}");
-
-    const _conn = await ormConnectionOf(connection, method);
-
-    return (_conn as any)
-      [method](...args)
-      .then((result: any) => {
-        return result;
-      })
-      .catch((err: unknown) => {
-        const msg = `call on __spinajsIpcBridge::callOnOrmConnection() failed, method: ${method}, connection: ${connection}`;
-        const error = new Error(msg, {
-          cause: err,
-        });
-        log().error({ method, connection }, "call on __spinajsIpcBridge::callOnOrmConnection() failed, method: ${method}, connection: ${connection}");
-
-        // inform render process
-        throw error;
-      });
-  });
-}
-
-/** Calls `connection.schema()[method](...args)`; only a method that returns a promise. */
-export function callOnOrmSchema(connection: string, method: string, ...args: unknown[]): Promise<unknown> {
-  return asSystem(async () => {
-    log().trace({ method }, "call on __spinajsIpcBridge::callOnOrmSchema(), method: ${method}");
-
-    const conn = await ormConnectionOf(connection, method);
-    const failed = (reason: string, cause?: unknown) => {
-      log().error({ method, connection }, "call on __spinajsIpcBridge::callOnOrmSchema() failed");
-      return new Error(`call on __spinajsIpcBridge::callOnOrmSchema() failed, method: ${method}, connection: ${connection}${reason}`, { cause });
-    };
-
-    const builder: unknown = conn.schema();
-    const fn: unknown = builder !== null && typeof builder === "object" ? Reflect.get(builder, method) : undefined;
-    const result: unknown = typeof fn === "function" ? Reflect.apply(fn, builder, args) : undefined;
-    // a builder is a thenable, not a Promise: awaiting one here would run a statement the renderer only named
-    if (!(result instanceof Promise)) {
-      throw failed(`: ${method} is not an asynchronous method of the schema builder`);
-    }
-
-    const answer: Promise<unknown> = result;
-    return answer.catch((err: unknown) => {
-      throw failed("", err);
-    });
-  });
 }
 
 export function callService(method: string, service: string, resolveArgs: any[], ...args: any[]): Promise<any> {

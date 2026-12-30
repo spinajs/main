@@ -1,6 +1,6 @@
 # Main process IPC bridge
 
-Importing `@spinajs/electron` in the main process registers four `ipcMain` channels. Each one takes a service name (or an ORM connection name) and a method name, looks the target up in the root DI container and calls the method with the renderer's arguments. Use it to reach any main-process service from a renderer without writing IPC handlers by hand.
+Importing `@spinajs/electron` in the main process registers two `ipcMain` channels. Each one takes a service name and a method name, looks the service up in the root DI container and calls the method with the renderer's arguments. Use it to reach any main-process service from a renderer without writing IPC handlers by hand.
 
 ## How it works
 
@@ -10,8 +10,6 @@ Importing `@spinajs/electron` in the main process registers four `ipcMain` chann
 | --- | --- | --- | --- |
 | `__spinajsIpcBridge:call` | `ipcMain.handle` | `callService(method, service, resolveArgs, ...args)` | `call(method, service, resolveArgs, ...args)` |
 | `__spinajsIpcBridge:callSync` | `ipcMain.on` | `callServiceSync(event, method, service, ...args)` | `callSync(method, service, ...args)` |
-| `__spinajsIpcBridge:callOnOrmConnection` | `ipcMain.handle` | `callOnOrmConnection(connection, method, ...args)` | `callOnOrmConnection(connection, method, ...args)` |
-| `__spinajsIpcBridge:callOnOrmSchema` | `ipcMain.handle` | `callOnOrmSchema(connection, method, ...args)` | `callOnOrmSchema(connection, method, ...args)` |
 
 ### Async service call (`call`)
 
@@ -33,15 +31,6 @@ Importing `@spinajs/electron` in the main process registers four `ipcMain` chann
 
 `callSync` does **not** run as `SYSTEM`: it cannot await `runAs`, so it runs unattended. An authz check or a scoped ORM query inside it is denied.
 
-### ORM connection call (`callOnOrmConnection`)
-
-1. The renderer calls `callOnOrmConnection(connection, method, ...args)`.
-2. `callOnOrmConnection()` runs as `SYSTEM`, takes the resolved `Orm` with `DI.get(Orm)` and reads `Orm.Connections.get(connection)`.
-3. The method runs on that `OrmDriver` and its result goes back.
-4. Errors:
-   - `Orm` not resolved yet, or no connection under that name: the call rejects.
-   - The driver method rejects: the call rejects with a new `Error` (`callOnOrmConnection() failed, method: <method>, connection: <connection>`) whose `cause` is the driver error.
-
 ```mermaid
 sequenceDiagram
   participant R as Renderer proxy
@@ -60,23 +49,13 @@ sequenceDiagram
   P-->>R: html
 ```
 
-### Schema builder call (`callOnOrmSchema`)
-
-1. The renderer calls `callOnOrmSchema(connection, method, ...args)`; the renderer ORM bridge does it for `driver.schema().schemaExists()`, `tablesIn()` and `tableInfo()`.
-2. `callOnOrmSchema()` runs as `SYSTEM` and finds the connection as `callOnOrmConnection()` does.
-3. It runs `connection.schema()[method](...args)` on that connection and sends the result back. Only a method that returns a promise is called: `schemaExists`, `tablesIn`, `tableExists`, `tableInfo`, `schemaComment`.
-4. Errors:
-   - `Orm` not resolved yet, or no connection under that name: the call rejects, with the same errors as `callOnOrmConnection()`.
-   - A member that does not exist or returns no promise (a method that returns a builder, such as `dropTable`): the call rejects with `callOnOrmSchema() failed, method: <method>, connection: <connection>: <method> is not an asynchronous method of the schema builder`. The builder is not awaited, so its statement never runs.
-   - The method rejects: the call rejects with a new `Error` (`callOnOrmSchema() failed, method: <method>, connection: <connection>`) whose `cause` is the original error.
-
 ## Configuration
 
 The bridge reads no configuration keys. Its behaviour depends on keys of other packages:
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.audit.runAs` | `boolean` | see [`@spinajs/authz`](../authz/04-host-boot-and-configuration.md#configuration) | | When on, every `call`, `callOnOrmConnection` and `callOnOrmSchema` (except calls to `Log`) writes one `runAs` audit entry with reason `electron-ipc`. |
+| `authz.audit.runAs` | `boolean` | see [`@spinajs/authz`](../authz/04-host-boot-and-configuration.md#configuration) | | When on, every `call` (except calls to `Log`) writes one `runAs` audit entry with reason `electron-ipc`. |
 
 ## Services and extension points
 
@@ -157,13 +136,14 @@ Giving the renderer proxy the same class name as the main service keeps the call
 
 ## Important behaviour
 
-- **No access control.** Any renderer with the bridge can call any method of any service in the main root container, and any method of any ORM connection, including `executeOnDb()` with raw SQL. Load only trusted content in such windows, or expose a restricted bridge from your preload.
-- **Calls run as `SYSTEM`.** `call`, `callOnOrmConnection` and `callOnOrmSchema` run inside `authz().runAs(SYSTEM, 'electron-ipc', ...)`, so authz checks and scoped queries in them pass. An app that never booted authz gets `AuthzConfigError` from `authz()`, and the call then runs without `runAs`.
+- **No access control.** Any renderer with the bridge can call any method of any service in the main root container. Load only trusted content in such windows, or expose a restricted bridge from your preload.
+- **Calls run as `SYSTEM`.** `call` runs inside `authz().runAs(SYSTEM, 'electron-ipc', ...)`, so authz checks and scoped queries in it pass. An app that never booted authz gets `AuthzConfigError` from `authz()`, and the call then runs without `runAs`.
+- **No channel for the ORM.** The renderer has no `Orm` and cannot address a connection. Put the queries into a main-process service and call that, see [Keep app data in a SQLite file](recipes/03-sqlite-in-the-user-data-folder.md).
 - **`Log` calls skip `runAs`.** Renderer log lines would otherwise write one audit entry each.
 - **`callSync` runs unattended.** Authz checks and scoped ORM queries inside it are denied.
 - **`callSync` never creates services.** It uses `DI.get()`. A service nobody resolved yet gives `no service named: <service> exists in DI container`.
 - **`callSync` needs a cloneable return value.** A method that returns a promise cannot answer a sync call. <!-- TODO(docs-hook): verify what the renderer receives when event.returnValue is set to a Promise -->
-- **Error shapes differ per channel.** Every failure on `call`, `callOnOrmConnection` and `callOnOrmSchema` rejects. On `callSync` main answers with an `Error` value, which the preload throws.
+- **Error shapes differ per channel.** Every failure on `call` rejects. On `callSync` main answers with an `Error` value, which the preload throws.
 - **Root container only.** Services are resolved with `DI.resolve()` / `DI.get()` on the root container, never a child container.
 - **Import order.** The bridge resolves the `ipc` logger at import. Import `@spinajs/log` before `@spinajs/electron`, so `Log` has its factory registered.
 - **Main process only.** The main entry imports `ipcMain` and `app`. Importing it anywhere else fails.
@@ -185,8 +165,8 @@ const html = await window.ipc.__spinaJsIpcBridge.call<string>('render', 'Templat
 ```
 
 ```ts
-// Don't: raw SQL from the renderer runs as SYSTEM with no checks.
-await window.ipc.__spinaJsIpcBridge.callOnOrmConnection('default', 'executeOnDb', `DELETE FROM invoices WHERE id = ${id}`, [], QueryContext.Delete);
+// Don't: a facade method that takes SQL from the renderer runs it as SYSTEM with no checks.
+await window.ipc.__spinaJsIpcBridge.call('run', 'DatabaseService', [], `DELETE FROM invoices WHERE id = ${id}`);
 
 // Do: a main-process service that owns the rule.
 await window.ipc.__spinaJsIpcBridge.call('cancel', 'InvoiceService', [], id);

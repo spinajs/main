@@ -5,12 +5,12 @@ Run your SpinaJS services in the Electron main process and give the window rende
 ## When to use
 
 - You start a desktop app on Electron and want SpinaJS services (config, logging, ORM, your own) in it.
-- Renderer code should read configuration and write to the same log targets as the main process, without Node access.
+- Renderer code should read configuration and write to the same log targets as the main process.
 
 ## What you need
 
 - Packages: `@spinajs/electron`, `@spinajs/di`, `@spinajs/configuration`, `@spinajs/log`, and `electron` in your app
-- A bundler for the renderer and the preload (esbuild, webpack, Vite). The renderer bundle must use the `browser` export condition; see [TypeScript setup for renderer code](../README.md#typescript-setup-for-renderer-code).
+- A bundler for the renderer and the preload (esbuild, webpack, Vite). The renderer bundle must use the `browser` export condition and supply browser versions of `node:path`, `node:url` and `node:net`; see [TypeScript setup for renderer code](../README.md#typescript-setup-for-renderer-code).
 
 ## Steps
 
@@ -79,7 +79,7 @@ app.on('window-all-closed', () => {
 });
 ```
 
-4. Write the preload. It is the only code that touches `ipcRenderer`; it exposes `window.ipc.__spinaJsIpcBridge` with the four functions the renderer proxies call, and forwards only the services and methods you list. Bundle it into one CommonJS file, `dist/preload.js`: a sandboxed preload cannot load other modules.
+4. Write the preload. It is the only code that touches `ipcRenderer`; it exposes `window.ipc.__spinaJsIpcBridge` with the two functions the renderer proxies call, and forwards only the services and methods you list. Bundle it into one CommonJS file, `dist/preload.js`: a sandboxed preload cannot load other modules.
 
 ```ts sample
 import { contextBridge, ipcRenderer } from 'electron';
@@ -110,9 +110,6 @@ contextBridge.exposeInMainWorld('ipc', {
       }
       return result;
     },
-
-    callOnOrmConnection: () => Promise.reject(new Error('Database access is not allowed from this window')),
-    callOnOrmSchema: () => Promise.reject(new Error('Database access is not allowed from this window')),
   },
 });
 ```
@@ -151,8 +148,8 @@ sequenceDiagram
   P-->>R: 'system'
 ```
 
-1. `import '@spinajs/electron'` in main runs `exposeIpcBridge()`: it registers `__spinajsIpcBridge:call`, `:callSync`, `:callOnOrmConnection` and `:callOnOrmSchema` on `ipcMain`. Each handler finds a service by its DI name in the root container and calls the method. See [Main process IPC bridge](../01-main-process-bridge.md).
-2. Your preload exposes four functions through `contextBridge`. Page scripts see only those functions, never `ipcRenderer`, so the allowlist cannot be bypassed from the page. See [Preload script](../02-preload-script.md).
+1. `import '@spinajs/electron'` in main runs `exposeIpcBridge()`: it registers `__spinajsIpcBridge:call` and `:callSync` on `ipcMain`. Each handler finds a service by its DI name in the root container and calls the method. See [Main process IPC bridge](../01-main-process-bridge.md).
+2. Your preload exposes two functions through `contextBridge`. Page scripts see only those functions, never `ipcRenderer`, so the allowlist cannot be bypassed from the page. See [Preload script](../02-preload-script.md).
 3. The renderer entry registers `ElectronRendererConfiguration` under `Configuration` and a `Log` factory that returns `ElectronRendererLogger`. `Configuration.get()` uses `callSync`; log calls use `call` and are not awaited. See [Renderer service proxies](../03-renderer-services.md) and [Renderer logging](../04-renderer-logging.md).
 4. `DI.dispose()` calls `dispose()` on every cached service in main, so the `Orm` closes its connections before `app.quit()`.
 

@@ -3235,15 +3235,12 @@
   },
   "packages/electron/src/ipc-calls.ts": {
     "@typescript-eslint/no-unsafe-call": {
-      "count": 5
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 7
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 3
-    },
-    "no-unexpected-multiline": {
       "count": 1
     }
   },
