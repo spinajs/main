@@ -4,7 +4,7 @@ import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage, Options } 
 import _ from 'lodash';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TaskTracker, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableReason, redactSecrets, settleWithin } from '@spinajs/util';
 import { isIPv6 } from 'net';
 import { AMQP_CONNECTION_OPTIONS_SCHEMA, type IAmqpConnectionOptions } from './options.js';
 import { RefusedCopies, type CopyDecision } from './refused-copies.js';
@@ -114,6 +114,9 @@ export class AmqpQueueClient extends QueueClient {
   protected ReconnectTimer?: ReturnType<typeof setTimeout>;
 
   protected RefusedCopies = new RefusedCopies();
+
+  /** Deliveries whose handler runs or whose copy is being published. */
+  protected Running = new TaskTracker((err) => this.Log.error({ error: err, connection: this.Options.name }, 'Cannot settle a message of ${connection}'));
 
   /** Publisher-side resilience: time-bound + retry each publish so transient broker hiccups
    * don't lose an emit. Safe against the resulting duplicates because consumers dedupe by JobId. */
@@ -269,6 +272,12 @@ export class AmqpQueueClient extends QueueClient {
     this.PendingEmits = [];
     pending.forEach((p) => p.reject(this.disposedError()));
 
+    const stopped = this.Subscriptions.clear();
+    // without a handler, a delivery that still arrives is requeued
+    stopped.forEach((s) => s.handlers.clear());
+    await this.waitForRunning(stopped);
+    this.Connected = false;
+
     await this.closeChannel(this.PublishChannel);
     await this.closeChannel(this.ConsumeChannel);
 
@@ -280,12 +289,23 @@ export class AmqpQueueClient extends QueueClient {
       this.Log.warn({ error: err, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
     }
 
-    this.Connected = false;
     // last: closing the publish channel refuses the copies that still wait for a confirm
     this.RefusedCopies.clear();
-    this.Subscriptions.clear();
 
     this.Log.success({ connection: this.Options.name }, 'AMQP connection ${connection} disposed');
+  }
+
+  /** Waits up to `shutdownTimeout` for the running handlers and their ack, retry copy or dead letter. */
+  protected async waitForRunning(stopped: AmqpSubscription[]) {
+    const { shutdownTimeout } = this.Options;
+    if (shutdownTimeout === 0 || this.Running.size === 0) return;
+
+    if (this.Connected) stopped.forEach((s) => this.stopConsumer(s, false));
+
+    const { status } = await settleWithin(this.Running.drain(), shutdownTimeout);
+    if (status === 'timeout') {
+      this.Log.warn({ connection: this.Options.name, running: this.Running.size, shutdownTimeout }, '${running} messages of ${connection} still in progress after ${shutdownTimeout} ms, closing: the broker delivers them again');
+    }
   }
 
   /**
@@ -433,7 +453,8 @@ export class AmqpQueueClient extends QueueClient {
   public async emit(message: IQueueMessage) {
     this.warnOnUnsupportedScheduling(message);
 
-    if (this.Disposing) {
+    // a buffered emit would wait for a reconnect that never comes
+    if (this.Disposing && !this.Connected) {
       throw this.disposedError();
     }
 
@@ -575,10 +596,11 @@ export class AmqpQueueClient extends QueueClient {
           return;
         }
 
-        descriptor.run(qMessage).then(
+        const handled = descriptor.run(qMessage).then(
           () => this.settleMessage(ch, msg, true),
           (err) => this.handleFailedMessage(msg, qMessage, descriptor, err, ch),
         );
+        this.Running.defer(() => handled);
       },
       { noAck: false },
     );
@@ -624,7 +646,7 @@ export class AmqpQueueClient extends QueueClient {
         ? this.retryJob(msg, qMessage, descriptor, decision, consumeChannel)
         : this.deadLetterRaw(msg, decision.channel, channel, { ...decision.headers, [QueueHeaders.OriginalDestination]: channel }, consumeChannel);
 
-    published
+    const settled = published
       .then(() => this.RefusedCopies.forget(key))
       .catch((err) => {
         const delay = this.RefusedCopies.refuse(key, decision);
@@ -632,6 +654,7 @@ export class AmqpQueueClient extends QueueClient {
         this.Log.error({ error: err, action: decision.action, messageName: qMessage.Name, channel, deadLetterChannel, delay }, 'Failed to publish the ${action} copy of ${messageName} from ${channel}, requeueing it in ${delay} ms');
         this.requeueLater(consumeChannel, msg, delay);
       });
+    this.Running.defer(() => settled);
   }
 
   /** Into a TTL queue that dead-letters back into the subscriber's own queue; acks the original once the broker confirmed. */

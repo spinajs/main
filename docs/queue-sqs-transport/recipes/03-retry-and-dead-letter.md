@@ -37,6 +37,7 @@ A handler that throws must run again later, and a message that keeps failing mus
 ```ts sample
 import '@spinajs/queue-sqs-transport';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, PermanentJobFailure, QueueJob, QueueService } from '@spinajs/queue';
 
 const SQS = 'https://sqs.eu-central-1.amazonaws.com/123456789012';
@@ -79,6 +80,8 @@ export class SyncInvoiceJob extends QueueJob {
 }
 
 export async function startInvoiceWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(SyncInvoiceJob);
 }

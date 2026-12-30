@@ -73,6 +73,7 @@ Protected state a subclass can read:
 | `PendingEmits` | array | Emits waiting for a connection |
 | `EmitPipeline` | `ResiliencePipeline<void>` | The publish pipeline |
 | `RefusedCopies` | `RefusedCopies` | Retry copies and dead letters the broker refused, by queue and message id; a redelivery replays the decision without running the handler. Also holds the timers of the deliveries waiting for a requeue; `dispose()` clears both |
+| `Running` | `TaskTracker` | Deliveries whose handler runs or whose copy is being published; `dispose()` waits for them through `waitForRunning()` |
 | `Routing` | `IQueueMessageRoutingOptions` | `queue.routing` (from `QueueClient`) |
 
 ### Queue transport: custom implementation

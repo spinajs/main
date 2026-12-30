@@ -27,6 +27,8 @@ plus `--timeout 60000`: the first test pays for ts-node.
   (`refused-retry-job-row.test.ts`). The key holds the queue name: a topic hands one message id to every subscriber.
 - **Settle on the channel that delivered**, passed along as `consumeChannel`. Delivery tags count per channel, so
   after a reconnect `this.ConsumeChannel` would settle another message.
+- **Work that settles a delivery is tracked in `Running`.** `dispose()` closes the channels when it is empty, so an ack or
+  a copy outside it is lost.
 - **A new channel goes through `watchChannel()`, a new connection gets an `error` listener**, also one that is closed
   at once. An unheard amqplib `error` event ends the process.
 - **Refuse a bad subscription before it is stored, and drop one whose consumer did not start.** Every reconnect starts

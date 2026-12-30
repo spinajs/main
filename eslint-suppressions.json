@@ -6821,9 +6821,6 @@
     },
     "promise/always-return": {
       "count": 1
-    },
-    "promise/catch-or-return": {
-      "count": 1
     }
   },
   "packages/queue-amqp-transport/test/amqp-transport.unit.test.ts": {
