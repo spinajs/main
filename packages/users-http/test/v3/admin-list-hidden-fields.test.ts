@@ -11,8 +11,8 @@ import type { HttpClient, Res, RoleDefs, UsersHttpApp } from '../support/http-ap
 
 const reader = (...read: string[]) => ({ grants: [{ permission: 'users:read', fields: { read } }] });
 
-/** `GET /users` for callers whose `users:read` grant reads only some fields: what the answer hides, the query refuses. */
-describe('users-http v3: filter and sort of the user list on fields the caller may not read', function () {
+/** Callers whose `users:read` grant reads only some fields: what the answer hides, no query of theirs may tell either. */
+describe('users-http v3: user look-ups on fields the caller may not read', function () {
   this.timeout(120000);
 
   let app: UsersHttpApp;
@@ -26,6 +26,8 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
       roles: (shipped: RoleDefs): RoleDefs => ({
         ...shipped,
         'login-reader': reader('Login', 'Uuid'),
+        'uuid-reader': reader('Uuid'),
+        'self-uuid-reader': { grants: [{ permission: 'users:read', relation: 'self', fields: { read: ['Uuid'] } }] },
         'role-reader': reader('Login', 'Role'),
         'metadata-key-reader': reader('Login', 'Metadata.Key'),
         'metadata-reader': reader('Login', 'Metadata'),
@@ -33,7 +35,7 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
     });
 
     target = await app.seedUser({ login: 'target', email: 'target@hidden.test', roles: ['user'], metadata: { 'user:niceName': 'Nice Target' } });
-    for (const role of ['admin', 'login-reader', 'role-reader', 'metadata-key-reader', 'metadata-reader']) {
+    for (const role of ['admin', 'login-reader', 'uuid-reader', 'self-uuid-reader', 'role-reader', 'metadata-key-reader', 'metadata-reader']) {
       clients[role] = await app.signIn((await app.seedUser({ login: `the-${role}`, roles: [role] })).Uuid);
     }
   });
@@ -128,5 +130,33 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
       const res = await list('admin', { filter: all(condition), order: { column: 'Email', order: 'ASC' } });
       expect(res.status, `${condition.Column}: ${res.text}`).to.eq(200);
     }
+  });
+
+  describe('GET /users/byLogin/:login', () => {
+    const byLogin = (role: string, login: string, query = '') => clients[role].get(`/users/byLogin/${login}${query}`);
+
+    /** Differ between any two requests; `x-access-epoch` between any two callers. */
+    const VARYING = ['date', 'server-timing', 'traceparent', 'x-access-epoch', 'x-request-id', 'x-response-time'];
+    const seen = ({ status, text, headers }: Res) => ({ status, text, headers: Object.entries(headers).filter(([name]) => !VARYING.includes(name)) });
+
+    for (const role of ['uuid-reader', 'self-uuid-reader']) {
+      it(`answers ${role}, who may not read Login, as for a login nobody has`, async () => {
+        const missing = await byLogin('admin', 'nobody');
+        expect(missing.status, missing.text).to.eq(404);
+
+        for (const login of ['target', `the-${role}`, 'nobody']) {
+          expect(seen(await byLogin(role, login)), login).to.deep.eq(seen(missing));
+        }
+        expect((await byLogin(role, 'target', '?include=Metadata')).status).to.eq(404);
+      });
+    }
+
+    it('answers the account to a caller who may read Login', async () => {
+      const res = await byLogin('login-reader', 'target');
+
+      expect(res.status, res.text).to.eq(200);
+      expect(res.body).to.deep.eq({ Uuid: target.Uuid, Login: 'target' });
+      expect((await byLogin('login-reader', 'nobody')).status).to.eq(404);
+    });
   });
 });

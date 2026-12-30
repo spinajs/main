@@ -128,7 +128,7 @@ export async function adminCapabilities(api: Api): Promise<AdminCapabilities> {
 
 ## Pitfalls
 
-- **A field set limits the filter and the sort of the list too.** A support agent who may not read `Email` gets `400` for a filter or an `order` on it. To let staff filter by role or by nice name, add `Role` or `Metadata.Value` to the read fields.
+- **A field set limits the filter and the sort of the list too.** A support agent who may not read `Email` gets `400` for a filter or an `order` on it. To let staff filter by role or by nice name, add `Role` or `Metadata.Value` to the read fields. `GET /users/byLogin/:login` needs `Login` in them, and answers `404` without it.
 - **One plain grant undoes the field set.** The fields of unconditional grants are unioned: a person holding `support` and any role with a plain `users:read` (users' `admin.users`, `users:*`) reads every field.
 - **Ban and delete share a permission.** `users:delete` covers ban, deactivate, delete and restore; there is no finer grant. Give it only to people trusted with all four.
 - **`users:delete` alone answers `403 forbidden`.** The credential admin rule wants `users:credentials` too.
