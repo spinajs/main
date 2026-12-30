@@ -1,19 +1,18 @@
 # Compiled template renderer
 
-`CompiledTemplateRenderer<TDelegate>` is the base for engines that compile a template file into a function and call it with locals: `HandlebarsRenderer` and `PugRenderer` extend it. A subclass supplies two methods, `compile()` and `buildContext()`; the base handles validation, caching, language, timing and writing files.
+`CompiledTemplateRenderer<TDelegate>` is the base for engines that compile a template file into a function and call it with locals: `HandlebarsRenderer` and `PugRenderer` extend it. A subclass supplies two methods, `compile()` and `buildContext()`; the base handles validation, caching and language.
 
 ## How it works
 
 `render(templateName, model, language?)`:
 
 1. An empty `templateName` throws `InvalidArgument` `template parameter cannot be null or empty`.
-2. `Log.trace` and `Log.timeStart('<ClassName>.render.<templateName>.<n>')` start the timing.
+2. `Log.trace` writes `Rendering template ...`.
 3. `withCache(templateName, () => this.compile(templateName))` returns the cached delegate or compiles one ([Compiled-template cache](03-compiled-template-cache.md)).
 4. `resolveLanguage(language)` picks the language: the argument, else `guessLanguage()` (the language of the current request), else `defaultLanguage()` (`intl.defaultLocale`).
-5. `buildContext(model, language)` builds the locals; the delegate is called with them.
-6. `Log.timeEnd()` and a `trace` entry `Rendering template ... ended, (<ms> ms)` close the timing; the string is returned.
+5. `buildContext(model, language)` builds the locals; the delegate is called with them and its string is returned.
 
-`renderToFile(template, model, filePath, language?)` calls `render()`, then `ensureParentDir(filePath)` and `fs.writeFileSync(filePath, content)`.
+`renderToFile()` comes from [`TemplateRenderer`](06-custom-renderers.md#contract): it calls `render()`, creates the output folder and writes the string. `Templates` measures the time, see [Performance measurement](../log/15-performance-measurement.md).
 
 ## Contract
 
@@ -23,7 +22,7 @@
 | `compile(template)` | abstract, protected | Compile a bare path or `fs://` URI into a delegate. Runs only on a cache miss |
 | `buildContext(model, language)` | abstract, protected | The locals passed to the delegate: the model merged with engine helpers |
 | `resolveLanguage(language?)` | protected | Overridable language fallback |
-| `render()`, `renderToFile()` | public | Implemented as above; override `renderToFile()` when output is not a string written as is |
+| `render()` | public | Implemented as above |
 | `Type`, `Extension` | abstract | Inherited from [`TemplateRenderer`](06-custom-renderers.md#contract) |
 
 | Shipped subclass | `compile()` reads the source with | `buildContext()` adds |
@@ -114,9 +113,7 @@ The model's own `appName` or `year` wins, because `super.buildContext()` is spre
 
 ## Important behaviour
 
-- `render()` and `renderToFile()` of this base take no `options` argument: `onProgress` is ignored. `redact` still applies, since `Templates` redacts around the renderer.
-- `renderToFile()` writes synchronously with `fs.writeFileSync` after rendering the whole string.
-- The timer label carries a per-render sequence number, so concurrent renders of one template are timed separately.
+- `render()` of this base takes no `options` argument: `onProgress` is ignored. `redact` still applies, since `Templates` redacts around the renderer.
 - Locals come from `buildContext()` only. The shipped engines merge into a fresh object, so the caller's model is never mutated; keep that in your override.
 - A compile error is not cached: the next render compiles again.
 

@@ -36,7 +36,7 @@ describe('framework packages mark their declarations', () => {
   const runAsCall = (name: string): ts.CallExpression => calls(name).find((c) => ts.isPropertyAccessExpression(c.expression) && c.expression.name.text === 'runAs')!;
 
   it('orm: every builder class and interface, and a subclass, names its query kind, and clone() is a copy', () => {
-    expect(['iSelect', 'select', 'selectC', 'iUpdate', 'update', 'iDelete', 'del', 'insert'].map(kind)).to.deep.equal(['select', 'select', 'select', 'update', 'update', 'delete', 'delete', 'insert']);
+    expect(['iSelect', 'select', 'paged', 'iUpdate', 'update', 'iDelete', 'del', 'insert'].map(kind)).to.deep.equal(['select', 'select', 'select', 'update', 'update', 'delete', 'delete', 'insert']);
     expect(calls('copied').map((c) => markers.symbol(member(c), 'copy'))).to.deep.equal(['', '']);
   });
 

@@ -1,6 +1,6 @@
 # The 4.0 transforms
 
-`V4_TRANSFORMS` holds four transforms. Two rewrite code, two only write a comment where a 4.0 change needs your decision.
+`V4_TRANSFORMS` holds five transforms. Two rewrite code, three only write a comment where a 4.0 change needs your decision.
 
 | Transform | Changes | Leaves for you |
 | --- | --- | --- |
@@ -8,6 +8,7 @@
 | [`esm-module-support`](#esm-module-support) | `DI.setESMModuleSupport()` and the `typeof module` switch | A switch inside a template string or a concatenation: warning only |
 | [`problem-json-note`](#problem-json-note) | Nothing | TODO above every `@HandleException` |
 | [`http-middleware-hooks`](#http-middleware-hooks) | Nothing | TODO above each middleware hook that was removed or changed |
+| [`removed-names`](#removed-names) | Nothing | TODO and warning for each import of a name listed on [Removed names](04-removed-names.md) |
 
 Every comment starts with `// TODO(spinajs-4):`.
 
@@ -137,7 +138,23 @@ export class Stamp extends ServerMiddleware {
 - Static members are not marked.
 - The note goes above the JSDoc of the member.
 
+## `removed-names`
+
+4.0 removed names that Node, a library or another SpinaJS function replaces. The transform writes a TODO above each import of one that [Removed names](04-removed-names.md) lists. The warning of the run gives the names of the import:
+
+```ts
+// Warning: "not in @spinajs/util any more: groupBy, nextTick; see docs/codemods/04-removed-names.md"
+// TODO(spinajs-4): imports a name @spinajs/util no longer has, see docs/codemods/04-removed-names.md
+import { groupBy, nextTick, sleep } from '@spinajs/util';
+```
+
+The code stays as it is, because many replacements have other arguments. The page says what to write instead. Delete the TODO when the import is right.
+
+- It reads `import { ... } from '@spinajs/<package>'`. `import * as util`, `import()`, `require()` and a re-export (`export { groupBy } from '@spinajs/util'`) are not marked; the compiler finds those.
+- A removed method or a name in a configuration file is not marked either: see [Members](04-removed-names.md#members) and [Names in configuration files](04-removed-names.md#names-in-configuration-files).
+
 ## Related
 
 - [Run the upgrade](01-run-the-upgrade.md)
+- [Removed names](04-removed-names.md)
 - [What's new in 4.0](../whats-new-4.0.md)

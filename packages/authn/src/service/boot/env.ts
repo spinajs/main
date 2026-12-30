@@ -55,13 +55,13 @@ const refuse = (path: string, rule: string): never => {
 function checkBackoff(p: unknown, at: string): void {
   if (typeof p !== 'object' || p === null) refuse(at, 'must be { free, baseDelayMs, maxDelayMs }');
   const b = p as Record<string, unknown>;
-  for (const [key, min] of [['free', 0], ['baseDelayMs', 0], ['maxDelayMs', 1]] as const) {
+  for (const [key, min] of [['free', 0], ['baseDelayMs', 1], ['maxDelayMs', 1]] as const) {
     if (!atLeast(b[key], min)) refuse(`${at}.${key}`, `must be an integer of at least ${min}`);
   }
 }
 
 /**
- * The schema's throttle ranges, for limits that never go through it (constructor params): a NaN delay, a zero
+ * The schema's throttle ranges, for limits that never go through it (constructor params): a zero or NaN delay, a zero
  * maxDelayMs or a zero resetAfterSeconds switches the backoff off. Throws InvalidOption naming the key.
  */
 export function checkThrottleParams(params: ThrottleParams): void {

@@ -16,5 +16,4 @@ export * as DI from './root.js';
 // imperative-first entry points, also available under the DI namespace
 export { resolve, get, getRegisteredTypes, check, hasImplementation } from './root.js';
 export * from './exceptions.js';
-export * from './fp.js';
 export * from './descriptor-inheritance.js';

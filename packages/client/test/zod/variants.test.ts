@@ -21,7 +21,7 @@ describe('ZodBuilder variants', () => {
   async function build(variant: Variant): Promise<{ code: string; hoisted: string[] }> {
     const model = buildClientModel(manifestWith(await appBasicManifest(), { Reply: schema }));
     const builder = new ZodBuilder(new SchemaGraph(model.ctx, [...model.ctx.used]), model.ctx, new Diagnostics('warning'));
-    const code = new Printer(false).print(builder.root(schema, { at: { schema: 'test/Reply', pointer: '' }, variant }));
+    const code = new Printer(false).print(builder.node(schema, { at: { schema: 'test/Reply', pointer: '' }, variant }));
     return { code, hoisted: builder.takeHoisted().map((h) => h.name) };
   }
 

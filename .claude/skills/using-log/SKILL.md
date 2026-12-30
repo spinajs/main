@@ -28,6 +28,7 @@ For editing the logging packages, read `packages/log/CLAUDE.md` instead. First p
 
 ## Rules
 
+- A class that logs has its own `@Logger` property. No wrapper function around the logger, no `DI.resolve(Log)` by hand.
 - Fields or the error come first: `log.warn({ id }, "job ${id} is late")`, `log.error(err, "save failed")`. With fields,
   the error goes under the key `error`; under `err`, or in `%s`, its message and stack are lost.
 - User input goes into fields, never into the message, a printf argument or a bare `log.error(err)`: only fields are

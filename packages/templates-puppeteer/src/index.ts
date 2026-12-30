@@ -1,6 +1,6 @@
 import { Page, LaunchOptions, ConsoleMessage, HTTPRequest, HTTPResponse } from 'puppeteer';
 import { errorMessage, NotSupported } from '@spinajs/exceptions';
-import { TemplateRenderer, Templates, IRenderOptions, RenderPhase, RenderProgressCallback } from '@spinajs/templates';
+import { ensureParentDir, TemplateRenderer, Templates, IRenderOptions, RenderPhase, RenderProgressCallback } from '@spinajs/templates';
 import { IInstanceCheck, LazyInject } from '@spinajs/di';
 import { basename, dirname, extname, join } from 'path';
 import { Log, Logger } from '@spinajs/log';
@@ -309,6 +309,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
       this.Log.timeStart(timerLabel);
       this.Log.trace({ filePath }, 'Rendering to file ${filePath}');
       progress.phase(RenderPhase.Starting);
+      ensureParentDir(filePath);
 
       // fire up local http server for serving images etc, because chromium
       // prevents reading local files when not using the file:// protocol
@@ -344,9 +345,6 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
         await this.performRender(page, filePath);
 
         progress.phase(RenderPhase.Done);
-      } catch (renderError) {
-        this.Log.error({ error: loggableError(renderError), filePath }, 'Error during rendering for ${filePath}');
-        throw renderError;
       } finally {
         cancelWatchdog();
         removeListeners();
@@ -401,10 +399,24 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
     const handle = setTimeout(() => {
       this.Log.warn({ timeoutMs }, 'Render timeout (${timeoutMs}ms) - closing page');
-      page.close().catch(() => { /* page may already be closing */ });
+      void this.closeHungPage(page);
     }, timeoutMs);
 
     return () => clearTimeout(handle);
+  }
+
+  /**
+   * Closes a page that answers no call; the call that waits rejects. page.close() would first wait for a running
+   * page.screenshot(), and the Page.close command for a `beforeunload` handler that a hung page never runs.
+   */
+  private async closeHungPage(page: Page): Promise<void> {
+    try {
+      const session = await page.createCDPSession();
+      const { targetInfo } = await session.send('Target.getTargetInfo');
+      await session.send('Target.closeTarget', { targetId: targetInfo.targetId });
+    } catch {
+      // the page may already be closing
+    }
   }
 
   /** Warn if a render took longer than the configured warning threshold. */
@@ -468,11 +480,9 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
         const stack = error instanceof Error && error.stack !== undefined ? loggableText(error.stack) : undefined;
         this.Log.error({ reason, stack }, 'Page error: ${reason}');
       },
-      // A crashed page answers no call: closing it rejects the one that waits. page.close() would first wait for a
-      // running page.screenshot(), so the page is closed over a session of its own.
       error: () => {
         this.Log.error('Page crashed - closing it');
-        page.createCDPSession().then((session) => session.send('Page.close')).catch(noop);
+        void this.closeHungPage(page);
       },
       response: (response: HTTPResponse) => this.Log.trace({ status: response.status(), url: loggableEndpoint(response.url()) }, '${status} ${url}'),
       requestfailed: (request: HTTPRequest) => {

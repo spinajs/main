@@ -27,8 +27,8 @@ Without `--no-config` the `spec` glob in `.mocharc.json` is added and the whole 
   check must be made on the targets of the outer action. `before`, `after` and `failed` run outside that frame: they
   use `ctx.exists`, `ctx.isDir` and `ctx.hasEntries`; a call on `ctx.fs` starts a new checked action and can recurse.
 - **`resolvePath()`, `tmppath()` and the local `srcPath` of `upload()` are not normalised** by the action. A provider
-  checks containment itself with `path.relative`, never `startsWith` (`fsNative.resolvePath`): `/data-old` starts with
-  `/data`.
+  checks containment itself with `isWithin` (`archive.ts`), never `startsWith`: `/data-old` starts with `/data`, and the
+  folder `..data` starts with `..`.
 - **Unzip checks before it writes.** Every entry passes `archiveEntryTarget` before the first write, the file goes to
   the path that call returned, and `assertNoLinkOnDisk` runs before each entry. Do not use `unzipper.Extract`.
 - **A write stream emits `'close'` only when the file is stored.** Callers and `after` hooks wait for `'close'`; a
@@ -45,7 +45,7 @@ Without `--no-config` the `spec` glob in `.mocharc.json` is added and the whole 
   - a default implementation, as `doHasEntries`, or an optional hook, as `doSignedUrl`: an abstract one breaks `fs-s3`,
     `fs-ftp`, `fs-onedrive` and every provider in an application;
   - `fsWrapper` and, when it writes, `fsReadOnly` and the `WRITES` table in `test/fs.read-only.test.ts`;
-  - where it fits, the copies of the API in `helpers.ts`, `fp.ts` and the static `fs.*` methods;
+  - where it fits, the copies of the API in `helpers.ts` and the static `fs.*` methods;
   - the tables in `docs/fs/07-middlewares.md` and `13-wrapping-providers.md`.
 - **A new `FsAccess` kind** is a new `fs:<kind>` permission in `authz-fs`, and must be added to `KINDS` in
   `packages/audit-fs/src/rules.ts` and the enum in its `schema.ts`; otherwise audit skips it.

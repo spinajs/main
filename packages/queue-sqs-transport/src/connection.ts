@@ -1,10 +1,9 @@
-import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, QueueMessage, readQueueHeaders, withoutTransportHeaders, decideDelivery, resolveDeliveryPolicy, retryCountOf, unparseableMessage, UnparseableMessageError, type DeliveryDecision, type DeliveryPolicy } from '@spinajs/queue';
+import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, QueueMessage, withoutTransportHeaders, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, type DeliveryDecision, type DeliveryPolicy } from '@spinajs/queue';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { sha256 } from '@spinajs/util/crypto';
 import { SQSClient, SendMessageCommand, ReceiveMessageCommand, DeleteMessageCommand, ChangeMessageVisibilityCommand, GetQueueAttributesCommand, type Message, type SendMessageCommandInput } from '@aws-sdk/client-sqs';
-import { DateTime } from 'luxon';
 import _ from 'lodash';
 import { MAX_SQS_DELAY_MS, NOT_BEFORE_ATTRIBUTE, readMessageAttributes, toMessageAttributes } from './attributes.js';
 import { MAX_TIMER_MS, SQS_CONNECTION_OPTIONS_SCHEMA } from './connection.schema.js';
@@ -466,37 +465,20 @@ export class SqsQueueClient extends QueueClient {
   }
 
   /**
-   * Processes a single received SQS message: parse -> rehydrate -> handler -> ack.
+   * Processes a single received SQS message: parse -> handler -> ack.
    * A handler failure or an unparseable body is left for the visibility timeout and the redrive policy
    * in 'redrive' mode, and decided by {@link executeDecision} in 'transport' mode. A crash is never decided.
    */
   protected async handleMessage(desc: ISqsSubscriptionDescriptor, m: SqsReceived): Promise<void> {
-    let parsed: unknown;
+    const attributes = readMessageAttributes(m.MessageAttributes);
+    let message: IQueueMessage;
 
     try {
-      parsed = JSON.parse(m.Body!);
+      message = parseQueueMessage(m.Body ?? '', attributes);
     } catch (e) {
       await this.handleUnparseable(desc, m, e);
       return;
     }
-
-    // JSON.parse also yields null, numbers, strings and booleans, which carry no message
-    if (!parsed || typeof parsed !== 'object') {
-      await this.handleUnparseable(desc, m, new TypeError('the body is not a JSON object'));
-      return;
-    }
-
-    const message = parsed as IQueueMessage;
-
-    // luxon DateTime serializes to an ISO string over the wire - rehydrate it
-    if (typeof (message.CreatedAt as unknown) === 'string') {
-      message.CreatedAt = DateTime.fromISO(message.CreatedAt as unknown as string);
-    }
-
-    const attributes = readMessageAttributes(m.MessageAttributes);
-    message.MessageId = message.MessageId ?? attributes[QueueHeaders.MessageId];
-    const standard = readQueueHeaders(attributes);
-    if (message.Headers || Object.keys(standard).length > 0) message.Headers = { ...message.Headers, ...standard };
 
     const attempt = this.attemptOf(desc, m, message);
 
@@ -573,7 +555,7 @@ export class SqsQueueClient extends QueueClient {
 
     const stand = unparseableMessage();
     const messageId = readMessageAttributes(m.MessageAttributes)[QueueHeaders.MessageId];
-    const decision = decideDelivery(messageId ? { ...stand, MessageId: messageId } : stand, 0, new UnparseableMessageError(cause), resolveDeliveryPolicy(this, stand));
+    const decision = decideDelivery(messageId ? { ...stand, MessageId: messageId } : stand, 0, cause, resolveDeliveryPolicy(this, stand));
     await this.executeDecision(desc, m, stand, decision);
   }
 

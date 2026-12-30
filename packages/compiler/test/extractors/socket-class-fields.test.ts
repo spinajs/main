@@ -127,6 +127,8 @@ describe('inherited and redeclared socket commands, against the run time', funct
     ['I5Socket', 'g', 'filter', ['doc:read', 'doc:update']],
     ['I5Socket', 'p', 'none', ['doc:read', 'doc:update']],
     ['I5Socket', 'own', 'filter', ['doc:read']],
+    ['I6Socket', 'a', 'none', ['doc:list']],
+    ['I6Socket', 'g', 'filter', ['doc:list', 'doc:update']],
   ];
 
   it('records the fields and the permissions the run time applies, command by command', () => {
@@ -136,6 +138,12 @@ describe('inherited and redeclared socket commands, against the run time', funct
       return [className, handler, effective(controller, handler), [...(controller.access ?? []), ...(command.access ?? [])]];
     });
     expect(build).to.deep.equal(RUN_TIME);
+  });
+
+  it('records the policies, also under an import alias, and the middlewares of an abstract class that declares no handler', () => {
+    const controller = (className: string) => fragment.socketControllers.find((c) => c.className === className)!;
+    expect([controller('PolicySocket').policies, controller('GroupSocket').policies]).to.deep.equal([[[{ type: 'OwnerPolicy', options: [] }]], [[{ type: 'OwnerPolicy', options: [] }]]]);
+    expect(controller('MiddlewareSocket').middlewares).to.deep.equal([{ type: 'AuditMiddleware', options: [] }]);
   });
 });
 
@@ -147,7 +155,7 @@ describe('a manifest without class-level socket fields', function () {
     const committed = readFileSync('test/__snapshots__/pkg-basic.fragment.json', 'utf8');
     const hashOf = (f: ManifestFragment) => hashManifest(mergeFragments(f, [], { app: { name: 'pkg-basic', version: '1.0.0', root: '.', outDir: 'lib' }, packages: [], generatedAt: '2026-01-01T00:00:00.000Z' }));
     expect(`${JSON.stringify(fragment, null, 2)}\n`).to.equal(committed);
-    // Unchanged by `fields`; it changed since when socket events kept their `handler`, and when an unguarded bootstrap() registration lost its condition.
-    expect(hashOf(fragment)).to.equal('c77ba842a70be684fd2fa79714ec9f1fce1dda11cdb2bc1277d013fa3dece8dc');
+    // Unchanged by `fields`; it changed since when socket events kept their `handler`, when an unguarded bootstrap() registration lost its condition, and when the fixture's `MainTag` became a `belongsTo`.
+    expect(hashOf(fragment)).to.equal('7225d602618853a19493c4aaef13c2cd40fd7c9f7de6cb917363f58ecf4d6fa6');
   });
 });

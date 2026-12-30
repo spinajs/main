@@ -15,9 +15,10 @@ import { Lazy, isNullOrWhitespace } from '@spinajs/util';
 import { ExistsRelationHandler } from '../existsRelationHandlers.js';
 import { RawQuery } from './raw.js';
 import type { QueryBuilder } from './base.js';
-import { isSelectQuery } from './internal.js';
+import { cloneStatement, isSelectQuery } from './internal.js';
 import { bindScopes } from './scopes.js';
 import { extractModelDescriptor } from '../descriptor.js';
+import { findRelation } from '../relation-registry.js';
 
 const OPERATORS: readonly string[] = Object.values(SqlOperator);
 
@@ -29,17 +30,9 @@ function isWhereFunction<T>(value: unknown): value is WhereFunction<T> {
   return typeof value === 'function';
 }
 
-const isAggregate = (statement: IQueryStatement): boolean => 'IsAggregate' in statement && statement.IsAggregate === true;
-
 /** The select a where call was made on directly, where a relation column can populate: not a group, an update or a delete. */
 function selectOf(builder: unknown): ISelectQueryBuilder | undefined {
   return isSelectQuery(builder) ? builder : undefined;
-}
-
-/** Looks a relation up the way `getRelationDescriptor()` does, ignoring letter case. */
-function findRelation(model: Constructor<ModelBase> | undefined, name: string): IRelationDescriptor | undefined {
-  const relations = model ? extractModelDescriptor(model)?.Relations : undefined;
-  return relations ? [...relations.values()].find((r) => r.Name.toLowerCase() === name.toLowerCase()) : undefined;
 }
 
 /**
@@ -151,11 +144,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
     builder._statements = this._statements.map((s) => {
       const adopted = this._adopted?.has(s) === true;
-      const cloned = adopted ? s.clone() : s.clone(builder);
-      // preserve the per-statement boolean connector (clone() rebuilds the
-      // statement from scratch and would otherwise reset it to the AND default)
-      cloned.Boolean = s.Boolean;
-      cloned.Scope = s.Scope;
+      const cloned = cloneStatement(s, adopted ? undefined : builder);
       if (adopted) {
         builder.adopted().add(cloned);
       }
@@ -205,7 +194,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
    */
   protected pushStatement(statement: IQueryStatement, connector: WhereBoolean = WhereBoolean.AND): this {
     const previous = this._statements.at(-1);
-    if (connector === WhereBoolean.OR && previous !== undefined && isAggregate(previous) !== isAggregate(statement)) {
+    if (connector === WhereBoolean.OR && previous !== undefined && (previous.IsAggregate === true) !== (statement.IsAggregate === true)) {
       throw new InvalidArgument('an OR between a WHERE condition and an aggregate (HAVING) condition cannot be compiled: SQL ANDs the two clauses; write both conditions on aggregate columns, or neither');
     }
 
@@ -368,6 +357,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this.addComparison(connector, column, rest);
   }
 
+  /** Decides whether a key is a relation or a column, so it matches the exact name, unlike `findRelation()`. */
   private relationNamed(name: string): IRelationDescriptor | undefined {
     return this._model ? extractModelDescriptor(this._model)?.Relations.get(name) : undefined;
   }
@@ -407,7 +397,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     const tables = new Set<string>();
     let model: Constructor<ModelBase> | undefined = this._model;
     hops.forEach((name, i) => {
-      const relation = findRelation(model, name);
+      const relation = findRelation(extractModelDescriptor(model), name);
       if (relation === undefined) {
         throw new InvalidArgument(`relation column ${column}: ${name} is not a relation of ${model?.name ?? 'the query'}`);
       }

@@ -1,3 +1,18 @@
+## Use what the framework has
+
+The main rule. Put it in every subagent brief that writes, plans or reviews code.
+
+Before you use or write a function, service, decorator or helper, find out whether SpinaJS already has it, and read how it
+is meant to be used. Do not work from memory or copy the code next to it. Search in this order:
+
+1. `graphify query "<what it does>"`.
+2. The skill for the topic, from the list in "Package guides". Its rules are binding.
+3. `docs/<package>/`: the README, the page on the topic, and `recipes/`.
+4. `packages/<name>/CLAUDE.md` of the package that owns it, when it exists. Required before you edit that package.
+
+Then: it fits, so use it as documented. It almost fits, so extend it where it lives. Nothing fits, so write it, and say in
+the PR body what you searched for and why the closest match does not work.
+
 ## Simplicity
 
 Take the simplest solution that covers the real case. Put this section in every subagent brief that writes, plans or
@@ -5,7 +20,6 @@ reviews code.
 
 - Start from a case that exists: name the file and line, config key or caller that hits the problem. No code for a
   case nobody has.
-- Use what is already there first: the library's own option, then an existing framework mechanism, then new code.
 - A rare edge case becomes a documented limit, not a new code path.
 - Stop and look for a simpler design when a fix needs module-level mutable state, mode flags, an extra pass over the
   same data or a new wrapper layer. If it still needs one, say in the PR body which simpler option was tried and why
@@ -13,6 +27,10 @@ reviews code.
 - A fix that grows past about 100 lines of `src/` goes back to its design.
 - Reviewers answer "what can be deleted, is there a simpler way?" before they check correctness. Passing tests do not
   justify the code.
+- One class, one job. The same infrastructure in two packages (bus, transport, connection, retry) becomes one shared
+  abstraction: propose it with a design.
+- Audits and reviews report every break of the main rule or of a skill's rules as a finding, also when nothing fails.
+  "A matter of taste" and "the reason is in a comment" do not reject one. The owner decides.
 
 ## Pull request size
 
@@ -20,23 +38,24 @@ One PR has at most 500 to 1000 changed lines of code, tests included: aim for 50
 change into stacked PRs. Lockfiles, generated files and pure moves do not count; name them in the PR body. The limit is
 not a target: a small fix stays small.
 
-## Shared helpers
-
-Before writing a small helper (type guard, string, array, object, date, crypto, async or error helper), or when
-replacing a local copy with a shared one, use the `shared-helpers` skill.
-
 ## Package guides
 
-When a package has a `CLAUDE.md`, read it before editing that package. When another package needs one of these, use the skill first:
+To edit a package, read its own `CLAUDE.md`; when it has none, its `docs/<package>/`. To use a feature from another
+package, read the skill first. These are all of them, in `.claude/skills/`:
 
 - `using-di`: a replaceable service, plugin list, choice by name, instance per scope, startup or shutdown work, or before
-  writing a registry, factory map or module-level singleton.
-- `using-configuration`: configuration keys, defaults, a schema, secrets, an implementation chosen by config.
-- `using-log`: log lines, a log target or filter, log context, measuring time.
+  writing a registry, factory map, module-level state or a function that calls `DI.get()`.
+- `shared-helpers`: a small helper (type guard, string, array, object, date, crypto, async, error), or a local copy to
+  replace with a shared one.
+- `using-configuration`: a class that reads a config value (`@Config`, no wrapper), configuration keys, defaults, a schema,
+  secrets, an implementation chosen by config.
+- `using-log`: a class that logs (`@Logger`, no wrapper), a log target or filter, log context, measuring time.
 - `using-http`: a controller, route argument, validation of a request, policy, middleware, reply, error mapping, upload.
 - `using-orm`: models, migrations, relations, builder methods, query filters, transactions, SQL that differs per engine.
 - `using-queue`: background work, events, jobs, retries, schedules, a message sent with a transaction.
 - `using-testing`: any test: booting a container or server, fakes, a test database, a request, a manifest.
+- `update-docs`: pages in `docs/<package>/`, new or after a code change.
+- `release-docs`: the docs before a minor or major release.
 
 ## Commands
 
@@ -69,9 +88,7 @@ brief that writes or runs tests, with the exact command for one file of that pac
 
 - Add a changeset when `packages/*/src` changes. All packages share one version.
 - Check DI lifecycle and configuration functions before adding public API.
-- Read `docs/<package>/`, when it exists, before changing a package or using its API in another one.
 - Read `docs-platform/site/CLAUDE.md` before changing the docs site: a page, block or style.
-- Before a minor or major release, prepare the docs with the `release-docs` skill.
 - A change that makes a line in a `CLAUDE.md`, skill or docs page false corrects it in the same PR.
 
 ## Architecture

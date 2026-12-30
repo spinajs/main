@@ -60,6 +60,14 @@ describe('queue outbox: failures and retention', function () {
     expect(broker.sent).to.have.length(1);
   });
 
+  it('records a failure that cannot be turned into text', async () => {
+    const env = await bootOutbox({ outbox: FIXED });
+    await env.orders.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: '1' })));
+    broker.failures.set('bus-a', [Object.create(null)]);
+    await (await relay()).tick();
+    expect((await outboxRows(env.orders))[0]).to.include({ Status: 'pending', Attempts: 1, LastError: '[object Object]', ClaimedBy: null });
+  });
+
   it('keeps retrying through a broker outage shorter than maxAge, whatever the number of attempts', async () => {
     const env = await bootOutbox({ outbox: FIXED });
     await env.orders.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: '1' })));

@@ -7,6 +7,7 @@ const tenancyOrm = {
   },
   // tenancy.orm.rlsBypassRole and pool.AcquireTimeout are left out: unset is their default.
   tenancy: {
+    // The schema has the same defaults; the Build command of @spinajs/cli reads tenancy.orm without loading it.
     orm: {
       isolation: 'row',
       column: 'tenant_id',
@@ -18,13 +19,6 @@ const tenancyOrm = {
         Max: 2,
         IdleTimeout: 10000,
       },
-    },
-    lifecycle: {
-      drainMs: 900000,
-    },
-    migrations: {
-      onPending: 'reject',
-      concurrency: 4,
     },
   },
 };

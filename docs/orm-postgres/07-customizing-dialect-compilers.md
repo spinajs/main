@@ -16,9 +16,9 @@ Every PostgreSQL compiler this package ships is exported, so you can subclass th
 | --- | --- | --- | --- | --- |
 | Column DDL | `ColumnQueryCompiler`, `@NewInstance()`, resolved with `[columnBuilder]` | `PostgresColumnQueryCompiler` | `SqlColumnQueryCompiler` | Override `typeExpression()`, `_defaultCompiler()` or `compile()`. Must stay a `PostgresColumnQueryCompiler` subclass: `modify()` calls `typeExpression()` and `defaultExpression()` on it. |
 | Alter column | `AlterColumnQueryCompiler`, `@NewInstance()`, `@Inject(Container)`, resolved with `[columnBuilder]` | `PostgresAlterColumnQueryCompiler` | `SqlAlterColumnQueryCompiler` | Override `_add(definition)`, `_modify(definition)`, `_rename()`, `_columnDefinition()`; set `IsStandaloneStatement` to emit a statement without the `ALTER TABLE` prefix. |
-| Insert | `InsertQueryCompiler`, `@NewInstance()`, `@Inject(Container)`, resolved with `[builder]` | `PostgresInsertQueryCompiler` | `SqlInsertQueryCompiler` | Override `into()`, `ignore()`, `returning()`, `autoIncrementPlaceholder()`, `values()`, `columns()`, `upsort()` or `compile()`. |
-| Upsert | `OnDuplicateQueryCompiler`, `@NewInstance()`, resolved with `[duplicateBuilder]` | `PostgresOnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` | Override `compile()`; `this._builder` gives `getColumn()`, `getColumnsToUpdate()`, `getReturning()`, `getParent()`. |
-| Limit | `LimitQueryCompiler`, `@NewInstance()`, resolved with `[builder]` | `PostgresLimitQueryCompiler` | `SqlLimitQueryCompiler` | Override `compile()`; `this._builder.getLimits()` gives `{ limit, offset }`. |
+| Insert | `InsertQueryCompiler`, `@NewInstance()`, `@Inject(Container)`, resolved with `[builder]` | `PostgresInsertQueryCompiler` | `SqlInsertQueryCompiler` | Override `into()`, `ignore()`, `returning()`, `autoIncrementPlaceholder()`, `omittedValue()`, `values()`, `columns()`, `upsort()` or `compile()`. |
+| Upsert | `OnDuplicateQueryCompiler`, `@NewInstance()`, resolved with `[duplicateBuilder]` | `SqlOnConflictQueryCompiler` (`@spinajs/orm-sql`) | `SqlOnDuplicateQueryCompiler` | Override `compile()`; `this._builder` gives `getColumn()`, `getColumnsToUpdate()`, `getReturning()`, `getParent()`. |
+| Limit | `LimitQueryCompiler`, `@NewInstance()`, resolved with `[builder]` | `PostgresLimitQueryCompiler` | `SqlLimitQueryCompiler` | Override `offsetWithoutLimit()` or `compile()`; `this._builder.getLimits()` gives `{ limit, offset }`. |
 | Table reference | `TableAliasCompiler`, `@NewInstance()`, resolved with no arguments; `compile(builder, tbl?)` is called per table | `PostgresTableAliasCompiler` | `SqlTableAliasCompiler` | Implement `compile(builder, tbl?)`. |
 | Table exists | `TableExistsCompiler`, `@NewInstance()`, resolved with `[builder]` | `PostgresTableExistsCompiler` | | Override `compile()`; `this.builder.Table` and `this.builder.Database` (the schema). |
 | Create database | `CreateDatabaseCompiler`, `@NewInstance()`, `@Inject(Container)`, resolved with `[builder]` | `PostgresCreateDatabaseQueryCompiler` | `SqlCreateDatabaseQueryCompiler` | Override `compile()`; `this.builder.Name`, `Charset`, `Collation`, `Exists`. |
@@ -32,7 +32,7 @@ Every PostgreSQL compiler this package ships is exported, so you can subclass th
 | Drop database, alter table | `DropDatabaseCompiler`, `AlterTableQueryCompiler` | `SqlDropDatabaseQueryCompiler`, `SqlAlterTableQueryCompiler` | | Subclass the shared class and override `compile()`. |
 | Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` | | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register it `.as(SelectQueryCompiler)`. |
 | Events | `EventQueryCompiler`, `DropEventQueryCompiler`, `@NewInstance()`, `@Inject(Container)`, resolved with `[builder]` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (throw `MethodNotImplemented`) | | Extend the abstract token and implement `compile()`; also return `events: true` from `supportedFeatures()`. |
-| Table clone | `TableCloneQueryCompiler` | `PostgresTableCloneQueryCompiler` (throws `MethodNotImplemented`) | | Implement the abstract token and register it in its place. |
+| Table clone | `TableCloneQueryCompiler` | `UnsupportedTableCloneCompiler` (throws `MethodNotImplemented`) | | Implement the abstract token and register it in its place. |
 
 ### `PostgresInsertQueryCompiler`
 
@@ -46,7 +46,8 @@ Every PostgreSQL compiler this package ships is exported, so you can subclass th
 | `autoIncrementPlaceholder()` | SQL for an unsupplied identity key | `DEFAULT` |
 | `ignore()` | conflict-skip clause | ` ON CONFLICT DO NOTHING` when `orIgnore()` and no upsert |
 | `upsort()` | `{ expression, bindings }` of the upsert | `OnDuplicateQueryCompiler` output |
-| `returning()` | ` RETURNING ...` | only without an upsert |
+| `omittedValue(column)` | SQL for a column a row has no value for | inherited: `DEFAULT` |
+| `returning()` | ` RETURNING ...` | inherited; only without an upsert |
 
 ### `PostgresColumnQueryCompiler`
 

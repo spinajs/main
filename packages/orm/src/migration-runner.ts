@@ -15,13 +15,6 @@ import { recordSchemaTouches, runAsMigration, touchAllTables } from './schema-to
 import type { SchemaTouches } from './schema-touches.js';
 
 /**
- * Re-exported from `./symbols.js` ( a leaf module ) rather than defined here, so this module can
- * sit in `Orm`'s require cycle without closing it one hop earlier. This is still the import path
- * the rest of the package - and `@spinajs/orm-cli` - use, and stays that way.
- */
-export { MIGRATION_FILE_REGEXP } from './symbols.js';
-
-/**
  * Timestamp first, then name: two migrations generated in the same second are otherwise ordered
  * by whatever the registry happened to hold, which differs between a file-scan boot and a
  * programmatic registration. Equal on both = 0, so a sort stays stable.
@@ -111,9 +104,6 @@ export interface IMigrationUpOptions {
    * Needs `connection`. The placement keeps a tracking table and a lock of its own.
    */
   placement?: string;
-
-  /** Set by a caller already holding `withRunLock()`; the run then takes no lock of its own. */
-  locked?: boolean;
 }
 
 export interface IMigrationRunnerStatusOptions {
@@ -165,12 +155,12 @@ export class MigrationRunner {
   /**
    * Holds one migration lock per connection that has registered migrations ( or only `connection`,
    * or only the one `name` runs on ) while `fn` runs, so several runner calls - `up()`, then the
-   * seeds - form one run. Locks already held by an enclosing call are reused. An unknown `name`
-   * throws before any lock is taken.
+   * seeds - form one run. With `placement`, the lock of that placement of `connection` instead.
+   * Locks already held by an enclosing call are reused. An unknown `name` throws before any lock is taken.
    */
-  public async withRunLock<R>(connection: string | undefined, fn: () => Promise<R>, name?: string): Promise<R> {
+  public async withRunLock<R>(connection: string | undefined, fn: () => Promise<R>, name?: string, placement?: string): Promise<R> {
     return await this.holdRunLocks(
-      this.plan(name, connection, true).map(([driver]) => driver),
+      this.plan(name, connection, true, placement).map(([driver]) => driver),
       fn,
     );
   }
@@ -225,7 +215,7 @@ export class MigrationRunner {
   }
 
   /** What a service is told about the run lock held for `driver`, checked first; nothing when none is held. */
-  protected async runLockOptions(driver: OrmDriver): Promise<Pick<IMigrationRunOptions, 'locked' | 'lock'>> {
+  protected async runLockOptions(driver: OrmDriver): Promise<Pick<IMigrationRunOptions, 'lock'>> {
     const lock = this.RunLocks.getStore()?.get(driver);
 
     if (!lock) {
@@ -233,11 +223,7 @@ export class MigrationRunner {
     }
 
     await lock.assertHeld();
-    return { locked: true, lock };
-  }
-
-  protected async locking<R>(groups: Array<[OrmDriver, IMigrationUnit[]]>, options: IMigrationUpOptions | undefined, fn: () => Promise<R>): Promise<R> {
-    return options?.locked ? await fn() : await this.holdRunLocks(groups.map(([driver]) => driver), fn);
+    return { lock };
   }
 
   /**
@@ -263,7 +249,8 @@ export class MigrationRunner {
   public up(name?: string, options?: IMigrationUpOptions): Promise<IMigrationUpResult> {
     return runAsMigration(async () => {
       const groups = this.plan(name, options?.connection, false, options?.placement);
-      return await this.locking(groups, options, async () => {
+      const drivers = groups.map(([driver]) => driver);
+      return await this.holdRunLocks(drivers, async () => {
         const result = await this.applyUp(groups, options);
         // since a missing table refuses the model's writes, a model of a table up() created stays unusable until then;
         // wireRelations() reads no column info, so the relations wired by the Orm's resolve stay valid
@@ -397,28 +384,20 @@ export class MigrationRunner {
 
   /**
    * Rolls the last applied batch back on every configured connection, or every batch with
-   * `{ all: true }`. `name` narrows the run to a single migration and - exactly like `up` - throws
-   * when the registry carries nothing by that name.
-   *
-   * KNOWN SHARP EDGE, `down(name)`: the service is handed a one-element unit list, and it treats
-   * every applied row in the target batch that has no matching unit as an orphan. So a named
-   * rollback warns that perfectly healthy, merely-unrequested migrations are "recorded as applied
-   * but no registered migration matches them (file deleted or renamed)" and advises restoring the
-   * file or removing the row by hand - guidance that is destructive if followed here, because
-   * nothing is actually wrong with those rows. The rollback itself is correct; only the warning
-   * lies. Fixing it means giving `IMigrationDownOptions` an "only these" notion, i.e. reshaping the
-   * service contract, so it is deliberately not done inside this facade.
+   * `{ all: true }`. `name` narrows the run to a single migration, whatever batch it is in, and -
+   * exactly like `up` - throws when the registry carries nothing by that name.
    */
   public down(name?: string, options?: IMigrationDownFacadeOptions): Promise<OrmMigration[]> {
     return runAsMigration(async () => {
       const groups = this.plan(name, options?.connection, false, options?.placement);
+      const drivers = groups.map(([driver]) => driver);
 
-      return await this.locking(groups, options, async () => {
+      return await this.holdRunLocks(drivers, async () => {
         const executed: OrmMigration[] = [];
 
         for (const [driver, units] of groups) {
           const service = await this.service(driver);
-          executed.push(...(await service.down(units, { fake: options?.fake, all: options?.all, ...(await this.runLockOptions(driver)) })));
+          executed.push(...(await service.down(units, { fake: options?.fake, all: options?.all, named: !!name, ...(await this.runLockOptions(driver)) })));
         }
 
         return executed;

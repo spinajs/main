@@ -27,7 +27,7 @@ Refusals raised before routing reach the handler as mapped exceptions:
 3. It logs the error with method, URL and `status`: the path of the matched route (`/reset/:token`, not the token) and the query with every value replaced by `[redacted]`. The level follows the status of the answer the lookup (step 4) picks: 401 and 404 at `debug`, any other 4xx at `warn`, everything else at `error`; a `CodedHttpException` counts with the 4xx or 5xx status it carries.
 4. **Lookup.** It walks from the exception's class up its prototype chain and takes the first class **name** found in the map. No match: it logs a warning and uses `ServerError` (500).
 5. It runs `new ResponseClass(body).execute(req, res)`: JSON, HTML or XML by [content negotiation](10-responses.md#content-negotiation).
-6. **Last resort.** When that fails, it logs at `fatal`, answers 500 with `http.FatalTemplate` (HTML clients, when HTML is enabled) or the JSON error body.
+6. **Last resort.** When that fails, it logs at `fatal` with a random 7-character ticket, answers 500 with `http.FatalTemplate`, which shows that ticket (HTML clients, when HTML is enabled), or the JSON error body.
 
 ```mermaid
 sequenceDiagram
@@ -74,14 +74,13 @@ The building blocks of the route error handlers are exported for custom route ch
 
 | Export | What it does |
 | --- | --- |
-| `markStage(res, stage)` | Records the `ErrorStage` the chain is in on `res.locals`; the policy gate, middleware wrappers and action handler call it. A `res` without `locals` is ignored. |
 | `stageOf(res)` | The stage last recorded on `res`; `'action'` when none was. |
 | `createOnErrorHandler(descriptors, route, controller, container, log)` | The Express error handler that runs the descriptors in order, as described in [Order](#order). With no descriptors, or once headers are sent, it passes the error on. |
 | `resolveConfigErrorHandlers(cfg, container)` | Resolves the `http.errors.handlers` entries into descriptors, in config order; `[]` when the list is empty. Throws `InvalidOption`, naming the key and the entry, for an entry that names no `ErrorHandlerService` (a type registered as `ErrorHandlerService`, or a subclass registered under its own name). |
 | `runErrorHandlers(descriptors, err, ctx, log)` | Runs the handlers without Express and resolves to an `IHandledError`: the `response` when a handler answered, and the `error` that is left or that the response answers. |
-| `noteRouteError(res, err)`, `routeErrorOf(res)` | Store and read the error the reply of the route answers. An `onAround` middleware gets it from its `proceed()`. A stored error with `crash: true` is kept. |
-| `toErrorDescriptor(service)` | Turns an `ErrorHandlerService` into an `IOnErrorDescriptor` (`On`, `Handler`, `Stages`). |
 | `answeredAsServerError(err)` | `true` when the error handler answers `err` with the generic 500: no response is mapped for its class chain, or the mapped one is `ServerError` or a subclass. Outside production such a body carries the error's message, which can reveal internals; in production its `detail` is `Internal server error`. A body-parser failure that answers 400 gives `false`. Use it in an `@OnError` handler to replace the body of an unexpected error. |
+
+`createPolicyGate()`, `createActionHandler()` and the chain of `buildRouteHandlers()` record the stage on `res`. For an error of your own Express handler, `createOnErrorHandler()` sees the stage recorded last, or `action` when there is none. To pass another stage, call `runErrorHandlers()` with `stage` in its context.
 
 ### Error map: custom implementation
 

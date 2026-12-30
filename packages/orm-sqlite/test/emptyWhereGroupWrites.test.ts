@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Connection, Model, ModelBase, OrmException, Primary, QueryContext, SoftDelete } from '@spinajs/orm';
+import { Connection, DeleteQueryBuilder, Model, ModelBase, OrmException, Primary, QueryContext, SoftDelete } from '@spinajs/orm';
 import type { IWhereBuilder, OrmDriver } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -148,8 +148,28 @@ describe('a write whose where group adds no condition', function () {
   it('keeps the rules for a write written without where()', async () => {
     await expect(UowOrder.destroy()).to.be.rejectedWith(OrmException, 'Refusing an unbounded DELETE on uow_order');
     await expect(UowOrder.update({ Total: 9 })).to.be.rejectedWith(InvalidArgument, 'has no where clause');
-    await sqlite().del().from('uow_order');
+    await expect(sqlite().del().from('uow_order')).to.be.rejectedWith(InvalidArgument, 'delete of uow_order has no where clause; add .where(true) to delete every row, or call truncate()');
+    await expect(sqlite().del().from('uow_order').take(1), 'a limit says how many rows, not which').to.be.rejectedWith(InvalidArgument, 'delete of uow_order has no where clause');
+    expect(await totals()).to.deep.equal([1, 2, 3]);
+  });
+
+  it('empties a table with where(true) and with truncate()', async () => {
+    await sqlite().del().from('uow_order').where(true);
     expect(await totals()).to.deep.equal([]);
+
+    await sqlite().truncate('ew_note');
+    expect(await notesLeft()).to.deep.equal([]);
+  });
+
+  it('runs a delete whose only condition comes from a query middleware', async () => {
+    const scoped = sqlite().del().from('uow_order');
+    scoped.attachMiddleware({
+      beforeQueryExecution: (query) => {
+        if (query instanceof DeleteQueryBuilder) query.where('Total', 2);
+      },
+    });
+    await scoped;
+    expect(await totals()).to.deep.equal([1, 3]);
   });
 
   it('still writes the rows of a group that adds a condition', async () => {

@@ -1,10 +1,9 @@
 import * as chai from 'chai';
 import 'mocha';
-import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { createTestApp } from '@spinajs/testing';
 
-import { AUDIT_WORKFLOW_CONFIGURATION_SCHEMA, WORKFLOW_AUDIT_EVENTS, AuditWorkflowConfigBootstrapper } from '../src/index.js';
+import { WORKFLOW_AUDIT_EVENTS } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -27,23 +26,5 @@ describe('audit-workflow schema defaults', function () {
 
   it('leave an unset section unset, so nothing is recorded', async () => {
     expect(await auditWorkflowOf({})).to.eq(undefined);
-  });
-});
-
-describe('AuditWorkflowConfigBootstrapper', () => {
-  const SCHEMAS = '__configurationSchema__';
-  const schemas = (): object[] => DI.get(Array.ofType<object>(SCHEMAS)) ?? [];
-
-  it('registers the schema again after the import-time registration is gone', () => {
-    const saved = [...schemas()];
-    DI.uncache(SCHEMAS);
-    try {
-      expect(schemas()).to.not.include(AUDIT_WORKFLOW_CONFIGURATION_SCHEMA);
-      new AuditWorkflowConfigBootstrapper().bootstrap();
-      expect(schemas()).to.include(AUDIT_WORKFLOW_CONFIGURATION_SCHEMA);
-    } finally {
-      DI.uncache(SCHEMAS);
-      for (const other of saved) DI.register(other).asValue(SCHEMAS);
-    }
   });
 });

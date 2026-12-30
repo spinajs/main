@@ -10,7 +10,7 @@ Look for the helper before writing it: `graphify query "<what it does>"`, then `
 
 | Kind | Import |
 | --- | --- |
-| Guards, objects, strings, arrays, JSON, dates, durations, IP/CIDR, env, async, `sleep`, `TimeSpan`, `filePathOfUrl`, `@SystemTask` | `@spinajs/util` |
+| Guards, objects, strings, arrays, JSON, dates, durations, IP/CIDR, env, async, `sleep`, `TimeSpan`, `filePathOfUrl`, `importIfInstalled`, `@SystemTask` | `@spinajs/util` |
 | Hashes, HMAC, base64url, random tokens, constant-time compare, `signWebhook` | `@spinajs/util/crypto` (Node only) |
 | Error message, class, code, crash checks | `@spinajs/exceptions` |
 | `isModelClass`, `rowsAffected`, `toSingleLine` | `@spinajs/orm` |
@@ -20,6 +20,8 @@ Look for the helper before writing it: `graphify query "<what it does>"`, then `
 
 Needed by two or more packages and free of one package's domain: add it to util (error helpers to exceptions, model
 helpers to orm), in the module of its kind, in its own PR with tests, a `docs/util/` section and a changeset.
+An export that no other package uses stays only when a guide or a recipe shows it in use and neither Node, nor the
+library below, nor another SpinaJS export does the same.
 Never export a private helper from a feature package for another to import. A package without util gets it in
 `dependencies` at the pinned version plus a tsconfig `references` entry.
 

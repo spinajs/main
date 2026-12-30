@@ -16,6 +16,8 @@ The stored hash is replaced by the marker `!expired` (`EXPIRED_PASSWORD_MARKER`)
 | 4 | A `password.change` event with `data: { cause: 'admin', expired: true }` and the `actor` | A `password.change` event with `data: { cause: 'aged', expired: true }` |
 | 5 | With `sendReset: true`, a reset mail | Always a reset mail |
 
+When the process cannot end what the table names, `expire()` throws `InvalidOperation` and the stored password stays. See [Sessions and tokens that cannot be ended](11-password-service.md#sessions-and-tokens-that-cannot-be-ended).
+
 The reset mail goes only to an identity that could redeem it: existing, not deleted, not banned, active or invite-pending. A mail failure is logged by error name; the expiry holds and the call does not fail.
 
 `@spinajs/users`' `expirePassword()` calls `expire()` with `cause: 'admin'`.

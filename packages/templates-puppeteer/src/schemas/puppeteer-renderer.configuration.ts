@@ -18,12 +18,12 @@ export function puppeteerRendererSchema(section: string, properties: Record<stri
         type: 'object',
         default: {},
         properties: {
-          // The last two items are the range; an empty list lets the OS pick the port, never one Chromium refuses (eg. 3659).
+          // [min, max]; an empty list lets the OS pick the port, never one Chromium refuses (eg. 3659).
           portRange: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 65535 }, default: [] },
         },
       },
       // puppeteer LaunchOptions, passed to puppeteer.launch() as is
-      args: { type: 'object', default: { headless: true } },
+      args: { type: 'object', default: {}, properties: { headless: { default: true } } },
       executablePath: { type: 'string' },
       renderDurationWarning: { ...TIMEOUT_MS, default: 5000 },
       navigationTimeout: { ...TIMEOUT_MS, default: 30000 },

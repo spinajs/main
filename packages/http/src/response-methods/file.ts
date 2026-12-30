@@ -10,6 +10,7 @@ import { IFileResponseOptions, IResponseOptions, Response } from './../interface
 import { getFs } from '@spinajs/fs';
 // import from the defining module, not the package barrel - '../index.js' pulls
 // the whole export graph back through interfaces.js and re-forms an import cycle
+import { Json } from './json.js';
 import { sendFileAt } from './send-file.js';
 import { _setCoockies, _setHeaders } from '../responses.js';
 import { strictHeader } from '../headers.js';
@@ -32,7 +33,7 @@ export class ZipResponse extends Response {
   }
 
   public async execute(_req: express.Request, res: express.Response): Promise<void> {
-    const provider = await getFs(this.Options.provider!);
+    const provider = getFs(this.Options.provider!);
     const exists = await provider.exists(this.Options.path);
 
     if (!exists) {
@@ -84,12 +85,12 @@ export class FileResponse extends Response {
     // let res.sendFile derive it from the actual file, which yields the correct
     // charset for text types (e.g. `text/plain; charset=utf-8`) and the right
     // type for binaries — deriving it from the filename dropped the charset.
-    this.Options.mimeType = Options.mimeType;
+
     this.Options.provider = Options.provider ?? 'local';
   }
 
   public async execute(req: express.Request, res: express.Response): Promise<void> {
-    const provider = await getFs(this.Options.provider!);
+    const provider = getFs(this.Options.provider!);
     if (!provider) {
       throw new IOFail(`Provider ${this.Options.provider} not registered in configuration. Use default or check configuration.`);
     }
@@ -229,36 +230,9 @@ export class FileResponse extends Response {
   }
 }
 
-export class JsonFileResponse extends Response {
-  constructor(data: any, protected filename: string, responseOptions?: IResponseOptions) {
-    super(data, responseOptions);
-  }
-
-  public async execute(_req: express.Request, res: express.Response): Promise<void> {
-    const provider = await getFs('fs-temp');
-    const tmpPath = provider.tmppath();
-    // Must await: sendFile below races the write otherwise and can hit the
-    // path before it exists, producing an intermittent ENOENT / 500.
-    await provider.write(tmpPath, JSON.stringify(await this.prepareResponse()));
-
-    return new Promise((resolve, reject) => {
-      const encodedFilename = encodeURIComponent(this.filename);
-
-      _setCoockies(res, this.options);
-      _setHeaders(res, this.options);
-
-      res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodedFilename}`);
-
-      sendFileAt(res, tmpPath, (err) => {
-        provider.rm(tmpPath).finally(() => {
-          if (err) {
-            reject(err);
-          } else {
-            resolve();
-          }
-        });
-      });
-    });
+export class JsonFileResponse extends Json {
+  constructor(data: any, protected filename: string, options?: IResponseOptions) {
+    const Value = `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`;
+    super(data, { ...options, Headers: [...(options?.Headers ?? []), { Name: 'Content-Disposition', Value }] });
   }
 }

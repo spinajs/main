@@ -132,7 +132,7 @@ await newestBy(User.query(), 'CreatedAt');
 await newestBy(User.query(), 'CreatedAtt'); // error in strict mode
 ```
 
-The data shapes (`ModelData`, `PartialModel`, `PickRelations`, ...) are on [Model API](./03-model-api.md).
+The data shapes (`ModelData`, `PickRelations`, ...) are on [Model API](./03-model-api.md).
 
 ## Important behaviour
 

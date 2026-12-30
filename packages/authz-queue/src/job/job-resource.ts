@@ -4,6 +4,7 @@ import { registerAccessResource } from '@spinajs/authz-orm';
 import { AuthzDomains, SYSTEM } from '@spinajs/authz';
 import { JobModel, QueueTrackingHook } from '@spinajs/queue';
 
+import '../schema.js';
 import './job-grant.js';
 
 // The initiator may be any principal type, so the owner relation compares the type column too.

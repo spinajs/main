@@ -72,7 +72,7 @@ export default billing;
 - **Every file is imported.** Module-level code in each file under the directories runs on every `spinajs` call, for every command. Keep imports and top-level code of command files cheap.
 - **Commands are not instantiated during discovery.** Only the invoked command and its parents are resolved; see [Commands](02-commands.md#how-it-works).
 - **Base classes in the directory.** An abstract, undecorated base class in a scanned directory is listed and skipped with the `not marked as command` warning. Keep it outside the directory to keep the log clean.
-- `@Command` also registers the class under `CLI_COMMAND`, but discovery does not use that registration: importing a command module without listing its directory does not make the command available.
+- Importing a command module without listing its directory does not make the command available.
 
 ## Best practices
 

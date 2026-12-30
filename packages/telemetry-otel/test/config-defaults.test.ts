@@ -4,8 +4,16 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
 
-import shipped from '../src/config/otel.js';
 import { METRICS_CONFIGURATION_SCHEMA, OTEL_CONFIGURATION_SCHEMA } from '../src/index.js';
+
+const DEFAULTS = {
+  otel: {
+    enabled: false,
+    endpoint: 'https://otel.highlight.io:4318/v1/traces',
+    longSpan: { maxAgeMs: 1800000, sweepIntervalMs: 60000 },
+    metrics: { enabled: false, endpoint: 'https://otel.highlight.io:4318/v1/metrics', exportIntervalMs: 60000 },
+  },
+};
 
 const booted: IContainer[] = [];
 
@@ -46,14 +54,14 @@ describe('otel configuration', () => {
     for (const c of booted.splice(0).reverse()) await c.dispose();
   });
 
-  it('defaults an unconfigured app to the values of the shipped config file', async () => {
+  it('has defaults for an app that sets nothing', async () => {
     const config = await boot({});
-    expect(config.get('otel')).to.deep.eq(shipped.otel);
+    expect(config.get('otel')).to.deep.eq(DEFAULTS.otel);
   });
 
-  it('accepts the shipped config file unchanged', async () => {
-    const config = await boot({ otel: structuredClone(shipped.otel) });
-    expect(config.get('otel')).to.deep.eq(shipped.otel);
+  it('accepts the defaults unchanged', async () => {
+    const config = await boot(structuredClone(DEFAULTS));
+    expect(config.get('otel')).to.deep.eq(DEFAULTS.otel);
   });
 
   it('refuses an endpoint that is not http: or https:, which the exporter would send as HTTPS', async () => {

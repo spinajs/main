@@ -5,7 +5,7 @@ Every `tenancy.http.*` key: which resolvers run and in what order, what they rea
 ## How it works
 
 1. `@spinajs/tenancy` registers the `tenancy.*` configuration schema (`TENANCY_CONFIGURATION_SCHEMA`) when it is imported, so the configuration is validated at boot.
-2. The schema holds the defaults of `tenancy.http.*`, and the `tenancy` config file of `@spinajs/tenancy` ships the same values; each service reads its keys with `@Config(key)`, always set after boot.
+2. The schema of `@spinajs/tenancy` holds the defaults of `tenancy.http.*`; each service reads its keys with `@Config(key)`, always set after boot.
 3. The resolver chain is read when it is built: per route at startup for HTTP, at the first handshake for sockets.
 
 ## Configuration

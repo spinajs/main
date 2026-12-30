@@ -1,5 +1,6 @@
 import { ILogEntry, ILogFilterOptions, LogFilter, LogLevel, StrToLogLevel } from "@spinajs/log-common";
 import { Injectable, NewInstance } from "@spinajs/di";
+import { levelOf } from "../levelOf.js";
 
 type LevelName = keyof typeof StrToLogLevel;
 
@@ -26,8 +27,8 @@ export class LevelFilter extends LogFilter {
 
   constructor(options?: ILevelFilterOptions) {
     super(options);
-    this.min = options?.min !== undefined ? StrToLogLevel[options.min] : LogLevel.Trace;
-    this.max = options?.max !== undefined ? StrToLogLevel[options.max] : LogLevel.Security;
+    this.min = levelOf("LevelFilter", options?.min, LogLevel.Trace, "min");
+    this.max = levelOf("LevelFilter", options?.max, LogLevel.Security, "max");
   }
 
   public apply(entry: ILogEntry): ILogEntry | null {

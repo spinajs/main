@@ -72,6 +72,8 @@ export interface IJunctionDelta {
  */
 export interface IOrphanDelta {
   Descriptor: IRelationDescriptor;
+  /** The loaded and the current key of the owner (the database may cascade a changed one). A row with another foreign key has moved and is not an orphan. */
+  OwnerKeys: unknown[];
   TargetDescriptor: IModelDescriptor;
   Policy: OrphanPolicy;
   PrimaryKeys: unknown[];
@@ -149,10 +151,5 @@ export class SubjectSet {
 
   public find(model: ModelBase): Subject | undefined {
     return this._byModel.get(model);
-  }
-
-  /** True when this set would emit no statements at all. */
-  public get IsEmpty(): boolean {
-    return this.Junctions.length === 0 && this.Orphans.length === 0 && this.Subjects.every((s) => s.Operation === SubjectOperation.None);
   }
 }

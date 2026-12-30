@@ -13,10 +13,6 @@ import { SelectQueryBuilder } from './select.js';
 import { DeleteQueryBuilder } from './delete.js';
 import { UpdateQueryBuilder } from './update.js';
 
-export function _descriptor(model: Class<any>) {
-  return extractModelDescriptor(model);
-}
-
 /**
  * Helper function to create query based on model
  *
@@ -29,7 +25,7 @@ export function _descriptor(model: Class<any>) {
  * @returns
  */
 export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Class<T>, injectModel = true, via?: OrmDriver) {
-  const dsc = _descriptor(model);
+  const dsc = extractModelDescriptor(model);
 
   if (!dsc) {
     throw new Error(`model ${model.name} does not have model descriptor. Use @model decorator on class`);

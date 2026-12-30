@@ -1,8 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import fragment from '../src/config/telemetry.js';
 import { TELEMETRY_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { TELEMETRY_AUTH } from './common.js';
+import { startApp, stopApp } from './support/app.js';
 import { bootChild, disposeChildren, violationPaths } from './support/child-config.js';
 
 const auth = (value: Record<string, unknown>) => ({ telemetry: { auth: value } });
@@ -10,14 +11,25 @@ const auth = (value: Record<string, unknown>) => ({ telemetry: { auth: value } }
 describe('telemetry.auth configuration', () => {
   afterEach(disposeChildren);
 
-  it('gives an unconfigured app the auth block of the shipped config file', async () => {
+  it('has defaults for an app that sets nothing', async () => {
     const { config } = await bootChild({}, TELEMETRY_CONFIGURATION_SCHEMA);
 
-    expect(config.get('telemetry.auth')).to.deep.equal(fragment.telemetry.auth);
+    expect(config.get('telemetry.auth')).to.deep.equal(TELEMETRY_AUTH);
   });
 
-  it('accepts the shipped telemetry configuration', async () => {
-    await bootChild({ telemetry: fragment.telemetry }, TELEMETRY_CONFIGURATION_SCHEMA);
+  it('keeps the policies and permissions an app does not set: health stays public, stats closed', async function () {
+    this.timeout(15000);
+    const { config } = await bootChild(auth({ policies: { metrics: 'AccessPolicy' }, permissions: { metrics: ['telemetry:read'] } }), TELEMETRY_CONFIGURATION_SCHEMA);
+    expect(config.get('telemetry.auth.policies')).to.deep.equal(TELEMETRY_AUTH.policies);
+    expect(config.get('telemetry.auth.permissions')).to.deep.equal({ ...TELEMETRY_AUTH.permissions, metrics: ['telemetry:read'] });
+
+    const app = await startApp({ config: { 'telemetry.auth': config.get('telemetry.auth') } });
+    try {
+      expect(await app.request().get('/telemetry/health')).to.have.status(200);
+      expect(await app.request().get('/telemetry/stats')).to.have.status(401);
+    } finally {
+      await stopApp();
+    }
   });
 
   it('accepts a permission or a list of them per endpoint', async () => {

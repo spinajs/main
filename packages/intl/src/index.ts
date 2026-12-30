@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { Injectable, AsyncService, Autoinject, DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration-common';
-import { Log, Logger } from '@spinajs/log-common';
+import { Configuration } from '@spinajs/configuration';
+import { Log, Logger } from '@spinajs/log';
 import { InvalidArgument } from '@spinajs/exceptions';
 import _ from 'lodash';
 import * as util from 'util';
@@ -10,7 +10,6 @@ import intervalParse from 'math-interval-parser';
 import { TranslationSource } from './interfaces.js';
 
 export * from "./interfaces.js"
-export * from "./schemas/intl.configuration.js";
 
 const globalAny: any = global;
 
@@ -96,11 +95,6 @@ export abstract class Intl extends AsyncService {
 @Injectable(Intl)
 export class SpineJsInternationalizationFromJson extends Intl {
   /**
-   * Map with avaible translations, keyed by locale name
-   */
-  public Locales = {};
-
-  /**
    * Logger for this module
    */
   @Logger('Intl')
@@ -119,8 +113,7 @@ export class SpineJsInternationalizationFromJson extends Intl {
     const sources = await DI.resolve(Array.ofType(TranslationSource));
 
     for (const s of sources) {
-      const translations = await s.load();
-      this.Locales = _.merge(translations, this.Locales);
+      _.merge(this.Locales, await s.load());
     }
   }
 
@@ -357,21 +350,11 @@ export function __translateH(text: string) {
 }
 
 export function guessLanguage(lang?: string) {
-  if (!lang) {
+  if (lang) return lang;
 
-    if (typeof AsyncLocalStorage === 'function') {
-      const store = DI.get(AsyncLocalStorage);
-      if (store) {
-        const storage = store.getStore() as IIntlAsyncStorage;
-        if (storage && storage.language) {
-          return storage.language;
-        }
-      }
-    }
-
-  }
-
-  return lang ?? DI.get(Configuration)!.get<string>('intl.defaultLocale');
+  // not a function in the browser
+  const storage = typeof AsyncLocalStorage === 'function' ? (DI.get(AsyncLocalStorage)?.getStore() as IIntlAsyncStorage | undefined) : undefined;
+  return storage?.language || defaultLanguage();
 }
 
 export function defaultLanguage() {

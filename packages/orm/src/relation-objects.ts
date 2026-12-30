@@ -10,15 +10,15 @@ import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, QueryBuilder, Sele
 import { autoKeyColumns, constructedJunctionColumns, junctionRow, setJunctionProperties, settleJunction } from './junction-rows.js';
 import type { IJunctionColumns, IJunctionLink } from './junction-rows.js';
 import type { ModelBase } from './model.js';
-import type { Orm } from './orm.js';
 import _ from 'lodash';
 import type { OrmDriver } from './driver.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk, wherePk } from './primary-keys.js';
-import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
+import { captureWriteState, refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
-import { linkKeyOf, missingKeyColumns } from './relation-keys.js';
+import { identityKey } from './identity-map.js';
+import { leaveStoredOwner, linkKeyOf, missingKeyColumns } from './relation-keys.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { IQueryStatement } from './statements.js';
 
@@ -243,6 +243,28 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     }
   }
 
+  /**
+   * Adds the members to what `save()` takes for stored in this list. A row taken off the list stays in it, because
+   * `update()` does not delete that row; after `sync()` the list itself is the baseline.
+   */
+  protected addMembersToBaseline(): void {
+    const { Name, ForeignKey } = this.Relation;
+    const snapshot = this.Owner.Snapshot;
+    const stored = snapshot?.Relations.get(Name);
+    if (!snapshot || !stored) {
+      return;
+    }
+
+    const known = new Set(stored.map((key) => identityKey(key)));
+    const added = this.filter((member) => !known.has(identityKey(member.PrimaryKeyValue)));
+    snapshot.Relations.set(Name, [...stored, ...added.map((member) => member.PrimaryKeyValue as unknown)]);
+
+    const links = snapshot.LinkKeys.get(Name);
+    if (links) {
+      snapshot.LinkKeys.set(Name, [...links, ...added.map((member) => Reflect.get(member, ForeignKey) as unknown)]);
+    }
+  }
+
   /** Names this relation on a statement the list built itself. */
   protected ownStatement<B extends QueryBuilder>(query: B): B {
     query.Context.relationSync = { relation: this.Relation.Name, owner: this.Owner.constructor as Constructor<ModelBase> };
@@ -390,16 +412,12 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
 export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase> {
   public TargetModelDescriptor: IModelDescriptor | null;
 
-  protected Orm: Orm;
-
   public Value: R | null | undefined;
 
   public Populated: boolean = false;
 
   constructor(protected _owner: O, protected model: Constructor<R> | ForwardRefFunction | null, protected Relation: IRelationDescriptor | null, object?: R) {
     this.TargetModelDescriptor = model ? extractModelDescriptor(model) : null;
-    this.Orm = DI.get<Orm>('Orm')!;
-
     this.Value = object;
   }
 
@@ -642,6 +660,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
       await this._update();
       await this._dbDiff(this, callback);
     });
+    this.Owner.snapshotRelation(this.Relation.Name);
   }
 
   /**
@@ -654,6 +673,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     await this.Driver.transaction(async () => {
       await this._update();
     });
+    this.addMembersToBaseline();
   }
 
   /**
@@ -826,35 +846,23 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    * @returns
    */
   protected async _dbDiff(data: T[], callback?: (this: IRelationSyncStatement) => void) {
-    // A composite key is a tuple and always truthy, so filter on the key COLUMNS being set
-    // rather than on the tuple itself.
     const keys = pkColumns(this.TargetModelDescriptor!);
-    const toKeep = data
-      .map((x) => pkValueOf(x, this.TargetModelDescriptor!))
-      .filter((v) => (Array.isArray(v) ? v.every((p) => p !== null && p !== undefined) : v !== null && v !== undefined));
+    const toKeep = data.filter((x) => hasKey(x, this.TargetModelDescriptor!)).map((x) => pkValueOf(x, this.TargetModelDescriptor!) as unknown);
 
     // A `@SoftDelete` target is never hard-deleted — the same degradation
     // `SubjectExecutor.effectivePolicy` applies to orphans on the save() path. The stamp goes
     // through a model-aware builder so the DateTime passes the column's converter.
     const softDeleteColumn = this.TargetModelDescriptor!.SoftDelete?.DeletedAt;
+    const query = softDeleteColumn
+      ? this.ownStatement(createQuery(this.Relation.TargetModel, UpdateQueryBuilder<unknown>).query).update({ [softDeleteColumn]: DateTime.utc() })
+      : this.ownStatement(createQuery(this.Relation.TargetModel, DeleteQueryBuilder<unknown>).query);
+    query.where(this.Relation.ForeignKey, this.OwnerJoinValue);
     if (softDeleteColumn) {
-      const update = this.ownStatement(createQuery(this.Relation.TargetModel, UpdateQueryBuilder<unknown>).query).update({ [softDeleteColumn]: DateTime.utc() });
-      update.where(this.Relation.ForeignKey, this.OwnerJoinValue);
       // Rows stamped by an earlier sync keep their original deletion time.
-      update.whereNull(softDeleteColumn);
-
-      if (toKeep.length !== 0 && keys.length !== 0) {
-        whereNotAnyPk(update, this.TargetModelDescriptor!, toKeep);
-      }
-
-      applySyncCallback(update, callback);
-      await update;
-      return;
+      query.whereNull(softDeleteColumn);
     }
 
-    const query = this.ownStatement(createQuery(this.Relation.TargetModel, DeleteQueryBuilder<unknown>).query).where(this.Relation.ForeignKey, this.OwnerJoinValue);
-
-    // if we have data in relation, we need to exclude them from the delete query
+    // the rows of the members that stay
     if (toKeep.length !== 0 && keys.length !== 0) {
       whereNotAnyPk(query, this.TargetModelDescriptor!, toKeep);
     }
@@ -926,10 +934,11 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    */
   public async sync(callback?: (this: IRelationSyncStatement) => void) {
     this.assertOwnerKey('sync');
-    await this.Driver.transaction(async () => {
+    await this.write(async () => {
       await this._update();
       await this._dbDiff(this, callback);
     });
+    this.Owner.snapshotRelation(this.Relation.Name);
   }
 
   /**
@@ -939,9 +948,19 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    */
   public async update() {
     this.assertOwnerKey('update');
-    await this.Driver.transaction(async () => {
-      await this._update();
-    });
+    await this.write(() => this._update());
+    this.addMembersToBaseline();
+  }
+
+  /** A rolled-back write leaves the members as they were, as a failed `save()` does. */
+  private async write(statements: () => Promise<void>): Promise<void> {
+    const restore = captureWriteState([...this]);
+    try {
+      await this.Driver.transaction(statements);
+    } catch (err) {
+      restore();
+      throw err;
+    }
   }
 
   /** The write itself, without a transaction of its own, so `sync()` can share one. */
@@ -950,9 +969,8 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // this owner needs its FK rewritten and persisted; if we snapshot `dirty`
     // first, a previously-clean child keeps its old FK in the DB and a following
     // sync() can delete it as "not belonging" to the new owner.
-    // KNOWN GAP: a back-reference set by the lazy populate() still overrides this
-    // column via effectiveForeignKeys(); see 07-relations.md.
     this.forEach((d) => {
+      leaveStoredOwner(d, this.Relation, this.Owner);
       (d as any)[this.Relation.ForeignKey] = this.OwnerJoinValue;
     });
 

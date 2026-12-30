@@ -32,7 +32,7 @@ The routes that create teams or send mail carry a [`@RateLimit`](../http/18-thro
 - Over the limit a route answers the default 429 `E_TOO_MANY_REQUESTS` with `Retry-After`. No response carries `X-RateLimit-*` unless `teams.http.rateLimit.<name>.headers: true`.
 - The other structural writes and the reads have no limit. The limit runs after the route's `@Access`: a refused request is not counted.
 - With `MemoryThrottleStore` every process counts apart; register a shared `ThrottleStore` for several instances.
-- The package config ships these defaults; an app sets only what it changes.
+- The schema holds these defaults; an app sets only what it changes.
 
 ```ts sample
 const config = {

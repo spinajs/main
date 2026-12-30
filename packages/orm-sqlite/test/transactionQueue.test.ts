@@ -118,8 +118,6 @@ describe('sqlite transaction serialisation', function () {
     expect(await read).to.deep.eq([]);
   });
 
-  // sqlite3 runs the statements of one handle in parallel, so a write submitted just before BEGIN
-  // can still land inside the transaction; the race shows in a few of every few hundred rounds
   it('lets a write submitted just before BEGIN finish outside the transaction', async () => {
     const lost: number[] = [];
 
@@ -151,6 +149,14 @@ describe('sqlite transaction serialisation', function () {
     });
 
     expect(await names()).to.deep.eq(['main', 'after']);
+  });
+
+  it('runs statements sent together in one transaction in the order they were sent', async () => {
+    const sent = Array.from({ length: 50 }, (_, i) => `w${i}`);
+
+    await driver().transaction(() => Promise.all(sent.map((Name) => driver().insert().into('gap_tx').values({ Name }).execute())));
+
+    expect(await names()).to.deep.eq(sent);
   });
 
   it('keeps statements issued after a timer or inside Promise.all in the transaction', async () => {

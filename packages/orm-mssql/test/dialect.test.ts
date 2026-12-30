@@ -90,7 +90,7 @@ describe('mssql dialect', function () {
         })
         .toDB();
 
-    expect(compile).to.throw(MethodNotImplemented, 'table clone is not supported on mssql');
+    expect(compile).to.throw(MethodNotImplemented, 'orm-driver-mssql has no table clone');
   });
 
   it('writes datetimes as DATETIMEOFFSET(3), defaulting to SYSDATETIMEOFFSET()', () => {
@@ -211,13 +211,11 @@ describe('mssql statements', function () {
   });
 
   it('opens a pool of its own per connection, on the configured port and database', async () => {
-    const queries: string[] = [];
     const proto = mssql.ConnectionPool.prototype as any;
-    const { connect, request } = proto;
+    const { connect } = proto;
     proto.connect = function () {
       return Promise.resolve(this);
     };
-    proto.request = () => ({ input() {}, query: (q: string) => (queries.push(q), Promise.resolve({ recordset: [], rowsAffected: [0] })) });
 
     try {
       const a = await DI.resolve(MsSqlOrmDriver, [{ Name: 'a', Driver: 'orm-driver-mssql', Host: 'h', Port: 14330, Database: 'my db' } as any]);
@@ -227,10 +225,9 @@ describe('mssql statements', function () {
 
       expect((a as any)._connectionPool).to.not.eq((b as any)._connectionPool);
       expect((a as any)._connectionPool.config.port).to.eq(14330);
-      expect(queries).to.include('USE [my db]');
+      expect((a as any)._connectionPool.config.database).to.eq('my db');
     } finally {
       proto.connect = connect;
-      proto.request = request;
     }
   });
 
@@ -374,7 +371,7 @@ describe('mssql statements', function () {
   });
 
   it('writes a limited delete as DELETE TOP (n)', () => {
-    expect(sql(driver.del().from('users').take(5)).expression).to.contain('DELETE TOP (5) FROM');
+    expect(sql(driver.del().from('users').where(true).take(5)).expression).to.contain('DELETE TOP (5) FROM');
   });
 
   it('sorts by every column and pages without an explicit sort', () => {
