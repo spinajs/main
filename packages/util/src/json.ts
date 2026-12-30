@@ -197,6 +197,69 @@ export function tryStringify(v: unknown): string | undefined {
   }
 }
 
+const QUOTE = 0x22;
+const BACKSLASH = 0x5c;
+const NUMBER_STARTS = new Set('-0123456789');
+const NUMBER_CHARS = new Set('-+.0123456789eE');
+const MIN_NORMAL_DOUBLE = 2 ** -1022;
+
+/**
+ * Whether JSON text holds a number that `JSON.parse` may merge with another one: more than 15 significant digits, or
+ * outside the normal range of a double ( `1e400`, `1e-400` ). Two texts with such numbers can differ and still parse
+ * to equal values. Digits inside strings do not count. A number that a double does hold ( `9007199254740992` ) can
+ * answer `true` as well. The time grows linearly with the text.
+ *
+ * @param text - text that `JSON.parse` accepts
+ * @example
+ * holdsLossyNumber('{"id":12345678901234567891}'); // true
+ * holdsLossyNumber('{"id":"12345678901234567891","n":1.50}'); // false
+ */
+export function holdsLossyNumber(text: string): boolean {
+  // Index loops, no regular expression: the scan stays linear and off the stack for text of any length.
+  let at = 0;
+  while (at < text.length) {
+    if (text.charCodeAt(at) === QUOTE) {
+      at = endOfString(text, at);
+    } else if (NUMBER_STARTS.has(text.charAt(at))) {
+      const start = at;
+      while (at < text.length && NUMBER_CHARS.has(text.charAt(at))) at++;
+      if (isLossyNumber(text.slice(start, at))) return true;
+    } else {
+      at++;
+    }
+  }
+  return false;
+}
+
+function endOfString(text: string, start: number): number {
+  let at = start + 1;
+  while (at < text.length && text.charCodeAt(at) !== QUOTE) at += text.charCodeAt(at) === BACKSLASH ? 2 : 1;
+  return at + 1;
+}
+
+// Fifteen significant digits always survive a double in its normal range.
+function isLossyNumber(token: string): boolean {
+  const n = Number(token);
+  const digits = significantDigits(token);
+  return !Number.isFinite(n) || digits > 15 || (digits > 0 && Math.abs(n) < MIN_NORMAL_DOUBLE);
+}
+
+/** The digits from the first to the last that is not zero, without the exponent. */
+function significantDigits(token: string): number {
+  let digits = 0;
+  let zeros = 0;
+  for (const c of token) {
+    if (c === 'e' || c === 'E') break;
+    if (c === '0') {
+      if (digits > 0) zeros++;
+    } else if (c !== '-' && c !== '.') {
+      digits += zeros + 1;
+      zeros = 0;
+    }
+  }
+  return digits;
+}
+
 /** A key as one JSON Pointer reference token ( RFC 6901 ): `~` becomes `~0`, `/` becomes `~1`. */
 export function escapeJsonPointer(segment: string | number): string {
   return String(segment).replace(/~/g, '~0').replace(/\//g, '~1');

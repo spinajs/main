@@ -10,6 +10,7 @@ import {
   deepFreeze,
   escapeHtml,
   getOwnPath,
+  holdsLossyNumber,
   isFiniteNumber,
   isNonNegativeInt,
   isPathPrefix,
@@ -353,6 +354,33 @@ describe('JSON helpers', () => {
     expect(replacer('', new Set([1]))).to.deep.equal({ dataType: 'Set', value: [1] });
     expect(replacer('', '2020-01-01T00:00:00.000Z')).to.equal('2020-01-01T00:00:00.000Z');
     expect(reviver('', { dataType: 'Date', value: '2020-01-01T00:00:00.000Z' })).to.be.instanceOf(Date);
+  });
+
+  it('holdsLossyNumber finds a number with more than 15 significant digits or outside the normal range of a double', () => {
+    for (const n of ['12345678901234567891', '9007199254740993', '-0.12345678901234567', '1234567890123456000000000000', '1.234567890123456E5', '1000000000000001', '1e400', '-1E+400', '1e-400', '5e-324']) {
+      expect(holdsLossyNumber(n), n).to.equal(true);
+      expect(holdsLossyNumber(`{"a":[1,{"b":${n}}],"c":"x"}`), n).to.equal(true);
+    }
+    for (const n of ['0', '-0', '-0.00000000000000000000', '7', '1.50', '123456789.012345', '100000000000000000000000000000', '0.000000000000000000001', '1.5e300', '1e-300', '1.000000000000000000000e-00000000000000000000005', '0e999']) {
+      expect(holdsLossyNumber(n), n).to.equal(false);
+      expect(holdsLossyNumber(`[true,null,${n}]`), n).to.equal(false);
+    }
+  });
+
+  it('holdsLossyNumber leaves the digits inside strings and keys out', () => {
+    const digits = '12345678901234567891';
+    expect(holdsLossyNumber(JSON.stringify({ [digits]: digits, a: [`"${digits}`, `\\"${digits}\\`, `\\\\${digits}`] }))).to.equal(false);
+    expect(holdsLossyNumber(`{"a":"\\\\","b":${digits}}`)).to.equal(true);
+    expect(holdsLossyNumber(`{"a":"\\"","b":${digits}}`)).to.equal(true);
+    expect(holdsLossyNumber('')).to.equal(false);
+    expect(holdsLossyNumber('""')).to.equal(false);
+  });
+
+  it('holdsLossyNumber reads text of any length in linear time', () => {
+    expect(holdsLossyNumber(JSON.stringify('x'.repeat(16_000_000)))).to.equal(false);
+    expect(holdsLossyNumber(JSON.stringify('\n'.repeat(8_000_000)))).to.equal(false);
+    expect(holdsLossyNumber(`[1.${'0'.repeat(1_000_000)}1]`)).to.equal(true);
+    expect(holdsLossyNumber(`[1${'0'.repeat(300)}.${'0'.repeat(1_000_000)}]`)).to.equal(false);
   });
 
   it('stableStringify sorts keys and matches JSON.stringify otherwise', () => {

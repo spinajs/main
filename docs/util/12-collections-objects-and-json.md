@@ -55,6 +55,7 @@ To copy a value use `structuredClone`, to compare two use `isDeepStrictEqual` of
 | `stableStringify(value)` | `JSON.stringify` with object keys sorted by code unit, so key order does not change the text; a stable input for a hash or cache key. A top-level `undefined` gives `'null'`; throws `TypeError` on a cycle or a `bigint` |
 | `jsonValue<T>(value)` | `value` as a JSON round trip gives it back, as a JSON column or body holds it: `toJSON` called, a Date as its ISO string, `undefined` keys dropped. Throws `TypeError` naming the path where JSON would change or refuse the value: `jsonValue({ mail: { retries: NaN } })` throws `jsonValue: NaN at mail.retries is not a JSON number`. Also a bigint, a cycle, and a top-level `undefined`, function or symbol |
 | `tryStringify(value)` | `JSON.stringify`, but `undefined` instead of an exception for a cycle or a BigInt |
+| `holdsLossyNumber(text)` | Whether JSON text holds a number that `JSON.parse` may merge with another one: more than 15 significant digits, or outside the normal range of a double (`1e400`, `1e-400`). Digits inside strings do not count. When it answers `true`, compare the two texts as text, not by their parsed values: `{"n":9007199254740993}` and `{"n":9007199254740992}` parse to the same number |
 | `escapeJsonPointer(segment)` | One key as a JSON Pointer reference token (RFC 6901): `~` becomes `~0`, `/` becomes `~1` |
 | `unescapeJsonPointer(segment)` | The key a reference token names: `~1` becomes `/`, then `~0` becomes `~` |
 
