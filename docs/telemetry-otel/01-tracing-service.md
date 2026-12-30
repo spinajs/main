@@ -12,10 +12,10 @@ Starting:
 4. The first `start()` with `otel.enabled: true` logs one warning when the configuration still sets `otel.serviceName` or `otel.resourceAttributes` (see [Configuration](#configuration)).
 5. `start()` takes the tracing state of `@spinajs/tracing`. When nothing has started tracing yet, it calls `ensureTracing(readTracingOptions(config))`, which registers the provider globally with the resource built from `tracing.serviceName` and `tracing.resourceAttributes`.
 6. Under an external OpenTelemetry SDK, or with `tracing.enabled: false`, there is no hub. `start()` logs `otel export not started: <reason>` at `warn` on the `otel` logger and stays inactive.
-7. `start()` picks the span processor: `processorOverride` when given, else `new BatchSpanProcessor(new OTLPTraceExporter({ url: otel.endpoint }))`. When the exporter cannot be built (an `otel.endpoint` the exporter cannot parse, or a `%` sequence that does not decode in `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS`), it logs `otel export not started: no OTLP exporter for <endpoint> (<reason>)` at `error`, where `<reason>` is the exporter's error class and message with the endpoint printed as in the line, and stays inactive; the resolve does not fail. In `<reason>`, besides the endpoint, userinfo is masked in any `scheme://user:password@host` the message quotes, and the query and fragment values of any `scheme://` URL it quotes become `***`; a `user:password@host` without a scheme, or a password with an unencoded `/`, `?` or `#`, is not recognised as userinfo, and its start is not masked (after an unencoded `?` or `#`, the rest is masked as a query or a fragment).
+7. `start()` picks the span processor: `processorOverride` when given, else `new BatchSpanProcessor(new OTLPTraceExporter({ url: otel.endpoint }))`. Without `otel.endpoint` the exporter takes the endpoint from its environment variables (see [Configuration](#configuration)). When the exporter cannot be built (an `otel.endpoint` the exporter cannot parse, or a `%` sequence that does not decode in `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS`), it logs `otel export not started: no OTLP exporter for <endpoint> (<reason>)` at `error`, where `<reason>` is the exporter's error class and message with the endpoint printed as in the line, and stays inactive; the resolve does not fail. In `<reason>`, besides the endpoint, userinfo is masked in any `scheme://user:password@host` the message quotes, and the query and fragment values of any `scheme://` URL it quotes become `***`; a `user:password@host` without a scheme, or a password with an unencoded `/`, `?` or `#`, is not recognised as userinfo, and its start is not masked (after an unencoded `?` or `#`, the rest is masked as a query or a fragment).
 8. `start()` adds the processor to the hub, keeps the detach function, and logs `otel export started` at `info`. `active` is now `true`.
 
-The log lines of steps 7 and 8 print the endpoint without its userinfo, query and fragment, so a credential in `otel.endpoint` stays out of the log: a path segment longer than 16 characters, or with characters other than letters, digits, `_`, `.`, `~` and `-`, is printed as `***`, everything after the scheme of a URL without a host (`apikey:…`) as `***`, and a value that is not a URL as `<not a URL>`. The exporter still gets `otel.endpoint` as configured.
+The log lines of steps 7 and 8 print the endpoint without its userinfo, query and fragment, so a credential in `otel.endpoint` stays out of the log: a path segment longer than 16 characters, or with characters other than letters, digits, `_`, `.`, `~` and `-`, is printed as `***`, everything after the scheme of a URL without a host (`apikey:…`) as `***`, and a value that is not a URL as `<not a URL>`. The exporter still gets `otel.endpoint` as configured. Without `otel.endpoint` the lines print, by the same rule, the endpoint variable that applies, as it is set, or `http://localhost:4318/`.
 
 Recording a span with `withSpan(name, attrs, fn)`:
 
@@ -44,7 +44,7 @@ sequenceDiagram
   OtelTracing->>App: fn(span)
   App-->>OtelTracing: result or throw
   OtelTracing->>Batch: span.end()
-  Batch->>Collector: POST otel.endpoint (JSON, batched)
+  Batch->>Collector: POST (JSON, batched)
   App->>OtelTracing: dispose()
   OtelTracing->>Tracing: detach()
   Tracing->>Batch: forceFlush() and shutdown()
@@ -69,7 +69,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `otel.enabled` | `boolean` | `false` | `true`, `false` | Whether the OTLP processor is attached to the hub. `false`: nothing is exported and tracers are no-ops |
-| `otel.endpoint` | `string` | `'https://otel.highlight.io:4318/v1/traces'` | Full OTLP/HTTP traces URL, path included: an `http:` or `https:` URL | `url` of the `OTLPTraceExporter`. Credentials go in `OTEL_EXPORTER_OTLP_TRACES_HEADERS` (for example `authorization=Bearer …`) or in headers set from config (see [Customizing the tracing service](04-customizing-the-tracing-service.md#send-traces-with-an-auth-header-from-config)); userinfo and a query string in the URL are not sent, and the logs show the endpoint without them |
+| `otel.endpoint` | `string` | not set: the `OTEL_EXPORTER_OTLP_*` variables, then `http://localhost:4318/v1/traces` | Full OTLP/HTTP traces URL, path included: an `http:` or `https:` URL | `url` of the `OTLPTraceExporter`. Credentials go in `OTEL_EXPORTER_OTLP_TRACES_HEADERS` (for example `authorization=Bearer …`) or in headers set from config (see [Customizing the tracing service](04-customizing-the-tracing-service.md#send-traces-with-an-auth-header-from-config)); userinfo and a query string in the URL are not sent, and the logs show the endpoint without them |
 | `otel.longSpan.maxAgeMs` | `integer` | `1800000` (30 min) | Milliseconds, at least `0` | Used by [`LongSpanRegistry`](02-long-lived-spans.md) |
 | `otel.longSpan.sweepIntervalMs` | `integer` | `60000` | Milliseconds, at least `1` | Used by [`LongSpanRegistry`](02-long-lived-spans.md) |
 
@@ -94,11 +94,18 @@ export default {
 };
 ```
 
-`OTLPTraceExporter` also reads the standard `OTEL_EXPORTER_OTLP_*` environment variables for what `otel.*` does not set: headers (`OTEL_EXPORTER_OTLP_TRACES_HEADERS`, eg. for auth), the request timeout and compression. `otel.endpoint` always wins over `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`. To set headers from config instead, see [Customizing the tracing service](04-customizing-the-tracing-service.md#send-traces-with-an-auth-header-from-config).
+`OTLPTraceExporter` also reads the standard `OTEL_EXPORTER_OTLP_*` environment variables for what `otel.*` does not set: the endpoint, headers (`OTEL_EXPORTER_OTLP_TRACES_HEADERS`, eg. for auth), the request timeout and compression. The endpoint is the first of these that is set:
+
+1. `otel.endpoint`
+2. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, a full URL, path included
+3. `OTEL_EXPORTER_OTLP_ENDPOINT`, a base URL to which the exporter adds `/v1/traces`
+4. `http://localhost:4318/v1/traces`
+
+The exporter skips a variable that is not a URL and reports it only through the OpenTelemetry `diag` logger. The headers of the variables go to whichever endpoint applies. To set headers from config instead, see [Customizing the tracing service](04-customizing-the-tracing-service.md#send-traces-with-an-auth-header-from-config).
 
 ## What leaves the process
 
-Every span the shared provider records and samples, from any instrumentation, goes to `otel.endpoint` as OTLP/HTTP JSON:
+Every span the shared provider records and samples, from any instrumentation, goes to the endpoint as OTLP/HTTP JSON:
 
 - **Resource:** `service.name` and the entries of `tracing.resourceAttributes`, nothing else. No resource detector runs: `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, the host name and the process are not read.
 - **Instrumentation scope:** the tracer's name and version (`@spinajs` for framework spans, `spinajs` for `withSpan()`).
