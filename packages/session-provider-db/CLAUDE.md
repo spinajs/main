@@ -28,7 +28,10 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite or P
 - **A column that a revocation selects by goes into `unreadableRevocationColumn()`.** The revocation cannot match an
   unreadable value, so the session has to count as expired.
 - **The `UPDATE` of `touch()` repeats the checks on `State`, expiry and impersonator**, because the read takes no lock.
-  It renews the stored row, not the caller's view, and never writes the `Expiration` of a pending row.
+  It renews the stored row, not the caller's view, and never writes the `Expiration` of a pending row. Such a check goes
+  into `renewableBy()`, which the read uses too: a row only the `UPDATE` refuses is read ten times and ends in an error.
+- **With `only`, that `UPDATE` compares `Data` with the text the same server returned**, through `castText()` and
+  `equalsExactly()`. Never compare with text encoded here: MySQL and PostgreSQL store JSON in a form of their own.
 - **A revocation ends with a `DELETE` by its condition alone**, without `live()`: it takes the damaged and expired rows and
   a row a rotation saved after the first `DELETE`.
 - **The sweep's `DELETE` repeats the expiry condition**, or it removes a row renewed or activated after the select. Its

@@ -24,12 +24,12 @@
 3. It decodes `Data` (a `Buffer` is read as UTF-8 text first). A row whose `Data` does not decode throws.
 4. An expired session returns `null`. The row stays until the sweep deletes it. An [unreadable `Expiration`](#unreadable-expiration) counts as passed, and so does an [unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`](#unreadable-impersonatorid-or-externalkey).
 
-### Touch, `touch(session)`
+### Touch, `touch(session, only?)`
 
-1. It reads the stored row the same way as `restore`. `touch` returns `false` without writing when there is no row, the row has no readable `Subject`, its `State` differs from `session.State`, or it is expired (an unreadable `Creation` or `Expiration` counts as expired). A row whose `Data` does not decode throws, as in `restore`.
-2. `SessionProvider.applyRenewedExpiration()` renews a session built from that row, with `Data` from the view: the view's `Expiration` and `Creation` never move the session's end. To set an expiration on purpose, `save` the session; to end it, revoke it. A `pending` session is never extended: its row keeps the expiration it was issued with, whatever `Expiration` the view carries (later, earlier, absent or not a valid `DateTime`). To end a pending session early, delete it (`SessionIssuer.revoke`).
-3. One `UPDATE` writes `Data`, and the renewed `Expiration` only for an `active` session, where `SessionId` matches, the stored `State` equals `session.State`, the stored `ImpersonatorId` equals the principal key of `session.Impersonator` (`NULL` when it has none), and the stored `Expiration` is `NULL` or in the future. The read takes no lock: this condition makes a delete, a `State` change or an expiry since the read write nothing.
-4. When no row was updated, it returns `false`, and `session.Expiration` keeps the value it came with.
+1. It reads the stored row the same way as `restore`, and `Data` also as the server's text. `touch` returns `false` without writing when there is no row, the row has no readable `Subject`, its `State` or `ImpersonatorId` differs from the session passed in, or it is expired (an unreadable `Creation` or `Expiration` counts as expired). A row whose `Data` does not decode is not written either: `touch` logs a warning that names the subject and returns `false`.
+2. `SessionProvider.applyRenewedExpiration()` renews a session built from that row, with `Data` from the view. With `only`, it takes that one entry from the view and keeps every other entry as stored; `SessionIssuer` always names the entry it writes. The view's `Expiration` and `Creation` never move the session's end. To set an expiration on purpose, `save` the session; to end it, revoke it. A `pending` session is never extended: its row keeps the expiration it was issued with, whatever `Expiration` the view carries (later, earlier, absent or not a valid `DateTime`). To end a pending session early, delete it (`SessionIssuer.revoke`).
+3. One `UPDATE` writes `Data`, and the renewed `Expiration` only for an `active` session, where `SessionId` matches, the stored `State` equals `session.State`, the stored `ImpersonatorId` equals the principal key of `session.Impersonator` (`NULL` when it has none), and the stored `Expiration` is `NULL` or in the future. The read takes no lock: this condition makes a delete, a `State` change or an expiry since the read write nothing. With `only`, the stored `Data` must also still be the text that was read, compared exactly, case and trailing spaces included.
+4. When no row was updated, another write came first, so it starts again from step 1. It returns `false` when the row may no longer be renewed or when the entry `only` changed meanwhile (that write counts as the later one), and `session.Expiration` keeps the value it came with. After ten lost writes in a row it throws an error.
 5. Otherwise, for an `active` session, `session.Expiration` becomes the renewed expiration (a `pending` session's is left as it came in), and `touch` returns `true` when the stored expiration changed, `false` when it stayed the same (always for a `pending` session).
 
 ### Revocation, `deleteBySubject(subject, opts)`
@@ -65,10 +65,10 @@ sequenceDiagram
   Issuer->>Store: restore(sha256(id))
   Store->>Db: SELECT by SessionId
   Store-->>Issuer: ISession or null
-  Issuer->>Store: touch(session)
+  Issuer->>Store: touch(session, only)
   Store->>Db: SELECT by SessionId
   Store->>Strategy: renew(the stored row, with the view's Data)
-  Store->>Db: UPDATE Expiration, Data (State and expiry guarded)
+  Store->>Db: UPDATE Expiration, Data (State, expiry and the Data read guarded)
 ```
 
 ## Configuration
@@ -120,7 +120,7 @@ this.Config = _.merge(this.Config, {
 | --- | --- | --- |
 | `restore(sessionId)` | public | Live session or `null`. |
 | `save(session)` | public | Upsert; applies the initial expiration only when none is set. |
-| `touch(session)` | public | Update-only renewal; never re-creates a deleted row. |
+| `touch(session, only?)` | public | Update-only renewal; never re-creates a deleted row. With `only`, writes that one entry of `Data`. |
 | `delete(sessionId)` | public | `true` only when this call removed the row. |
 | `deleteBySubject(subject, opts?)` | public | Revokes a subject's sessions; returns the live count. |
 | `listBySubject(subject, opts?)` | public | The subject's live sessions. |
@@ -139,6 +139,8 @@ this.Config = _.merge(this.Config, {
 - A stored `State` other than exactly `active` reads back as `pending` (fail closed). A row without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
 - `touch()` never extends a row that is expired, deleted, or stored in another `State`, a `NULL` `State` included. A forged `active` view of a `pending` row returns `false` and changes nothing.
 - `touch()` writes `Data` even when it returns `false` because the expiration did not change.
+- `touch(session)` without `only` writes all `Data` of the session passed in, over any value stored since it was read.
+- Do not call `SessionIssuer.set()` or `restore()` inside a transaction of your own on the session connection. On MySQL every read in it sees the snapshot of the first one, so a session another request changed meanwhile is read as it was, each repeat fails the same way and the call ends in the error of step 4. On every engine the row also stays locked until you commit.
 - The store decides from the primary connection: with [read replicas](../orm/24-read-replicas.md) on the session connection, `restore()`, `touch()`, `listBySubject()`, the revocations and the sweep never read a replica. A logout therefore counts from the next request, also while a replica is behind.
 - The store does not hash ids. It keys rows by whatever `SessionId` it gets; the issuer passes `sha256(rawId)`.
 - `user_sessions` has no foreign key to `users`, so deleting a user does not end the user's sessions; call `SessionIssuer.revokeAll()` first.

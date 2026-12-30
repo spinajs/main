@@ -6,7 +6,7 @@ import { runSessionIssuerConformance } from '@spinajs/authn-testing';
 import { DefaultSessionIssuer, UserSession } from '@spinajs/authn-session';
 import { createTestDatabase } from '@spinajs/testing-orm';
 import type { TestDatabase } from '@spinajs/testing-orm';
-import { runSessionProviderConformance } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance, runSingleEntryTouchConformance } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import type { IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import { sessionKitHarness } from '../../authn-session/test/kit-harness.js';
 import type { DbSessionStore } from '../src/index.js';
@@ -68,7 +68,9 @@ describe('db session provider on PGlite', function () {
   });
 
   // The suite types the provider against authn-session's sources, the store against its build.
-  runSessionProviderConformance(((expiration: IConformanceExpiration) => boot({ expiration })) as unknown as SessionProviderFactory);
+  const conformanceFactory = ((expiration: IConformanceExpiration) => boot({ expiration })) as unknown as SessionProviderFactory;
+  runSessionProviderConformance(conformanceFactory);
+  runSingleEntryTouchConformance(conformanceFactory);
 
   runSessionIssuerConformance(
     sessionKitHarness('DbSessionStore', async (session) => {

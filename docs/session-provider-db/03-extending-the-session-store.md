@@ -204,7 +204,7 @@ Import the module that declares it from your application, so `@Migration()` regi
 
 ### Log output
 
-`DbSessionStore` logs under the category `db-session-store`: one `info` line per timed sweep that deleted rows, an `error` line when one fails, and a `warn` line for each row with undecodable `Data` a listing reads and for each session [treated as expired because a column is unreadable](01-db-session-store.md#unreadable-expiration).
+`DbSessionStore` logs under the category `db-session-store`: one `info` line per timed sweep that deleted rows, an `error` line when one fails, and a `warn` line for each row with undecodable `Data` that a listing or `touch()` reads and for each session [treated as expired because a column is unreadable](01-db-session-store.md#unreadable-expiration).
 
 ```ts
 logger: {
@@ -225,13 +225,14 @@ logger: {
 
 ```ts
 // Don't: SessionIssuer.set() persists Data through touch(); skipping super.touch() drops those writes.
-public async touch(session: ISession): Promise<boolean> {
+public async touch(session: ISession, only?: string): Promise<boolean> {
   return false;
 }
 
-// Do: call super, add your side effect around it.
-public async touch(session: ISession): Promise<boolean> {
-  const renewed = await super.touch(session);
+// Do: call super with both arguments, add your side effect around it. Without `only`, super writes all Data and
+// can replace a value another request stored meanwhile.
+public async touch(session: ISession, only?: string): Promise<boolean> {
+  const renewed = await super.touch(session, only);
   this.Log.trace(`touch ${renewed}`);
   return renewed;
 }
