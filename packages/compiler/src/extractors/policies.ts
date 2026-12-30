@@ -7,6 +7,7 @@ import { fieldsOf } from './fields-read.js';
 import { isPlainJson, memberOf, objectLiteralOf } from './object-literals.js';
 import { publicOf } from './public.js';
 import { unwrapExpression } from '../symbols.js';
+import { isStringArray } from '@spinajs/util';
 
 export const HTTP = '@spinajs/http';
 export const AUTHZ_HTTP = '@spinajs/authz-http';
@@ -54,6 +55,13 @@ function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): F
   return { also: alsoOf(arg, ctx), ...fieldsFilterOf(arg, ctx) };
 }
 
+/** The permissions of `@Access` or `@SocketAccess`; none when one of them cannot be read, since a list with a gap states another rule. */
+export function permissionsOf(expr: ts.Expression | undefined, ctx: ExtractorContext): string[] {
+  const value = literalValue(expr, ctx);
+  const permissions = Array.isArray(value) ? value : [value];
+  return isStringArray(permissions) ? permissions : [];
+}
+
 /**
  * An unread spread keeps the rule with no permissions (or the literal one written before it) and counts as filtering:
  * dropping it would document a guarded route as unguarded, and a redacted reply as unredacted.
@@ -62,8 +70,7 @@ function accessArgsOf(d: DecoratorInfo, ctx: ExtractorContext): Omit<AccessInfo,
   const args = spreadArgs(d, ctx);
   const unread = args.find(ts.isSpreadElement);
   if (unread && unread === args[0]) return { access: [], also: [], fieldsFilter: true, unreadFields: unread, unreadPermissions: true };
-  const first = literalValue(args[0], ctx);
-  const access = Array.isArray(first) ? first.map(String) : [String(first)];
+  const access = permissionsOf(args[0], ctx);
   return unread ? { access, also: [], fieldsFilter: true, unreadFields: unread } : { access, ...accessOptions(args[1], ctx) };
 }
 
@@ -110,13 +117,24 @@ function socketPolicyGroup(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[]
   });
 }
 
+/** Decorators that mount a route policy through `Policy(Type, ...)`, by their declared name; matched as `FACTORY_MIDDLEWARES` are. */
+const FACTORY_POLICIES: Readonly<Record<string, { package: string; type: string }>> = {
+  TelemetryAccess: { package: '@spinajs/telemetry', type: 'TelemetryAccessPolicy' },
+};
+
+function factoryPolicy(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[] {
+  const origin = decoratorOrigin(d, ctx);
+  const factory = origin && Object.hasOwn(FACTORY_POLICIES, origin.name) ? FACTORY_POLICIES[origin.name] : undefined;
+  return factory && factory.package === origin?.package ? [{ type: factory.type, options: d.args.map((a) => literalValue(a, ctx)) }] : [];
+}
+
 /** The groups of the policy decorator that `node`'s transport mounts: each transport reads only its own descriptor, which only its own decorator writes. */
 export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, transport: 'http' | 'socket'): PolicyRef[][] {
   const policyDecorator = transport === 'http' ? { package: HTTP, name: 'Policy' } : { package: HTTP_SOCKET, name: 'SocketPolicy' };
   const groups: PolicyRef[][] = [];
   for (const d of decoratorsOf(node)) {
     // The runtime ignores an empty group.
-    const grouped = transport === 'socket' ? socketPolicyGroup(d, ctx) : [];
+    const grouped = transport === 'socket' ? socketPolicyGroup(d, ctx) : factoryPolicy(d, ctx);
     if (grouped.length) groups.push(grouped);
     const origin = decoratorOrigin(d, ctx);
     if (origin?.name !== policyDecorator.name || origin.package !== policyDecorator.package) continue;

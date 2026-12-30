@@ -109,7 +109,7 @@ sequenceDiagram
 | `Comment` | `string` | Column comment. |
 | `DefaultValue` | `any` | Database default. The `ModelBase` constructor copies it onto the instance. A default the server computes is a `RawQuery` here and is not copied. |
 | `Unsigned` | `boolean` | Numeric sign. |
-| `Nullable` | `boolean` | `false` on a non-key column makes `toSql()` and `dehydrate()` throw `Field <name> cannot be null` on an empty value. |
+| `Nullable` | `boolean` | `false` on a non-key column makes `toSql()` and `dehydrate()` throw `Field <name> cannot be null` on an empty value. An `undefined` column whose `DefaultValue` is a `RawQuery` is left out instead. |
 | `PrimaryKey` | `boolean` | Reflected key flag. It does **not** feed `descriptor.PrimaryKey`. |
 | `AutoIncrement` | `boolean` | Reflected identity flag. |
 | `Unique` | `boolean` | Unique constraint. `fresh()` falls back to unique columns when the model has no key; `getOrCreate()` and `getOrNew()` match on them. |
@@ -199,11 +199,10 @@ without such a default refuses the insert on most servers (SQLite stores a NULL 
 `NOT NULL`; see the `'auto'` row above); use `@Primary({ generated: 'uuid' })` when the application generates
 the key. Measured on the other servers: SQL Server inserts the row with its default (`binary(16) DEFAULT
 CAST(NEWID() AS binary(16))`) but reports no key, so the model stays without one and `save()` of a parent with
-new children throws `OrmException` (`... returned no generated key ...`). MySQL reads an expression default
-(`DEFAULT (UUID_TO_BIN(UUID()))`) as text, the constructor copies that text onto the key, and the row is written
-with 16 zero bytes. With the manifest source MySQL inserts the row with its default but reports no key either (it
-reports only an `AUTO_INCREMENT` key, see [MySQL](../orm-mysql/04-inserts-and-generated-keys.md)), with the same
-result as SQL Server.
+new children throws `OrmException` (`... returned no generated key ...`). MySQL inserts the row with its default
+(`DEFAULT (UUID_TO_BIN(UUID()))`) but reports no key either (it reports only an `AUTO_INCREMENT` key, see
+[MySQL](../orm-mysql/04-inserts-and-generated-keys.md)), with the same result as SQL Server. On MariaDB, which does
+not mark expression defaults, use the manifest source or `@Primary({ generated: 'uuid' })` for such a key.
 
 `model.insert()`, `Model.insert(...)` and the unit of work take generated keys from the
 connection's `ServerResponseMapper.insertedKeys(response, insert)`: one key per inserted row, in

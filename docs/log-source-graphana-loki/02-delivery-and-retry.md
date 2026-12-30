@@ -128,7 +128,7 @@ export function attachPaymentsLoki() {
 - A requeued batch keeps its original `n_timestamp` values and goes out with the next flush.
 - The overflow warning fires once per episode and re-arms after the next successful push.
 - `HasError` and `Error` describe the last flush only; one successful push clears them.
-- The flush timer is `unref()`'d. Entries still buffered when the process ends are lost unless something flushes: the `beforeExit` hook of `@spinajs/log` runs `Log.flushAll()` on a clean exit only.
+- The flush timer is `unref()`'d. Entries still buffered when the process ends are lost unless something flushes: the `beforeExit` hook of `@spinajs/log` runs `Log.flushAll()` on a clean exit only. It waits for the push in flight, so while Loki is down a process ends after one round of retries.
 - `dispose()` stops the timer, waits for a running flush and flushes once more, so with Loki down it can take two times the retry budget. Later `write()` calls are ignored by the stopped queue. A batch that fails from then on, even with a transient error, is not put back into the stopped queue: every entry goes to `OnDropped`, so a fallback target gets it.
 
 ## Best practices
