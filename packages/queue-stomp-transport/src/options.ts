@@ -1,4 +1,5 @@
-import type { IQueueConnectionOptions } from '@spinajs/queue';
+import { QUEUE_CONNECTION_KEYS, type IQueueConnectionOptions } from '@spinajs/queue';
+import { MAX_TIMER_MS } from '@spinajs/util';
 import type Stomp from '@stomp/stompjs';
 
 /** The transport keys of a connection's `options`, which also takes every `stompjs` `StompConfig` key. */
@@ -25,18 +26,16 @@ export interface IStompConnectionOptions extends IQueueConnectionOptions {
   options: IStompTransportOptions;
 }
 
-// setTimeout fires at once past 2^31 - 1 ms
-const MAX_TIMER_MS = 2 ** 31 - 1;
 const interval = { type: 'integer', minimum: 0, maximum: MAX_TIMER_MS };
 const timeout = { type: 'integer', minimum: 1, maximum: MAX_TIMER_MS };
 const optionalText = { type: 'string' };
 
-/** What `StompConnection` reads of an entry. */
+/** What `QueueClient` and `StompConnection` read of an entry. */
 export const CONNECTION_OPTIONS_SCHEMA = {
   type: 'object',
   required: ['name', 'host'],
   properties: {
-    name: { type: 'string', minLength: 1 },
+    ...QUEUE_CONNECTION_KEYS,
     host: { type: 'string', minLength: 1, description: 'WebSocket URL of the broker' },
     login: optionalText,
     password: optionalText,
@@ -76,14 +75,10 @@ export const CONNECTION_OPTIONS_SCHEMA = {
   },
 };
 
-/** What `StompQueueClient` and `QueueClient` read on top of it. */
+/** What `StompQueueClient` reads on top of it. */
 export const MESSAGING_OPTIONS_SCHEMA = {
   type: 'object',
   properties: {
-    defaultQueueChannel: optionalText,
-    defaultTopicChannel: optionalText,
-    defaultQueueDeadLetterChannel: optionalText,
-    retryDelay: { type: 'integer', minimum: 0, default: 0, description: 'Base delay of job retries; publish retries use 200 when it is 0' },
     receiptTimeout: { ...timeout, description: 'Unset: options.receiptTimeout' },
 
     options: {
