@@ -439,7 +439,7 @@ export class Users extends BaseController {
    * @returns {User} Created user account
    * @response 400 Validation error — missing required fields, invalid format, an empty, unknown or non-assignable role, a reserved login, or a protected metadata key
    * @response 401 Unauthorized — no signed-in principal
-   * @response 403 Forbidden — no `users:create` on every user, the caller is not a signed-in user, or AuthzAdmin refused a requested role (escalation), or a `users.create` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:create` on every user, the caller is not a signed-in user, or AuthzAdmin refused a requested role (escalation), or a hook of `users.create` or of the role change refused it (`action_refused` with its `code`)
    * @response 409 Login or email already in use, naming the clashing field in `parameter`
    */
   @Post('/')
@@ -493,7 +493,7 @@ export class Users extends BaseController {
    * @response 200 User updated successfully; `{ EmailPending }` when the caller's own new email waits for confirmation
    * @response 400 Validation error — invalid field format, a reserved login, an empty role list or an unknown or non-assignable role
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change, the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
+   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change (a hook of it: `action_refused` with its `code`), the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
    * @response 409 Login, or another account's new email, already in use, naming the clashing field in `parameter`
    * @response 404 User not found
    * @response 429 Too many email change requests for this account (Retry-After)
