@@ -2,10 +2,31 @@ import 'mocha';
 import { expect } from 'chai';
 import { Socket as ClientSocket } from 'socket.io-client';
 import { DI } from '@spinajs/di';
-import { UNATTENDED } from '@spinajs/authz';
+import { AuthzConfigError, UNATTENDED } from '@spinajs/authz';
 import { MAX_ID_LENGTH, PROTOCOL_VERSION } from '@spinajs/http-socket-common';
 import { SocketHub } from '../src/hub.js';
+import { SocketPrincipalSource } from '../src/interfaces.js';
 import { ALICE, ALICE_PRINCIPAL, IConnectOptions, ITestServer, TestPrincipalSource, connect, open, refusalOf, startServer, waitFor } from './harness.js';
+
+describe('socket principal sources at the start of the server', () => {
+  it('refuses to start with two sources of one name', async () => {
+    class SameNameSource extends TestPrincipalSource {}
+    DI.register(SameNameSource).as(SocketPrincipalSource);
+    let started: ITestServer | undefined;
+    try {
+      const outcome = await startServer().then(
+        (server) => (started = server),
+        (err: Error) => err,
+      );
+
+      expect(outcome).to.be.instanceOf(AuthzConfigError);
+      expect(outcome).to.have.property('message', 'socket principal source name test is registered twice');
+    } finally {
+      DI.unregister(SameNameSource);
+      await started?.close();
+    }
+  });
+});
 
 describe('socket handshake', function () {
   this.timeout(15000);

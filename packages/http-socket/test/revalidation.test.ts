@@ -586,6 +586,46 @@ describe('socket principal revalidation timeout', function () {
   });
 });
 
+describe('principal sources of a child container', function () {
+  this.timeout(15000);
+
+  class ChildSource extends SocketPrincipalSource {
+    public readonly name = 'reval-child';
+    public readonly order = -10;
+
+    public authenticate(handshake: ISocketHandshake): Promise<Principal | null> {
+      return Promise.resolve(handshake.auth.token === 'child' ? { type: 'user', id: 'child', authenticated: true, source: 'token', attributes: {} } : null);
+    }
+  }
+
+  let t: ITestServer;
+  const sockets: ClientSocket[] = [];
+
+  afterEach(async () => {
+    sockets.splice(0).forEach((s) => s.close());
+    await t.close();
+  });
+
+  it('signs in and revalidates through the sources of the parents too', async () => {
+    const child = DI.child({ isolateSingletons: true });
+    child.register(ChildSource).as(SocketPrincipalSource);
+    t = await startServer({ http: { socket: { auth: { revalidateMs: 50 } } } }, undefined, 0, child);
+    const guard = child.resolve(SocketPrincipalGuard);
+    guard.stop();
+
+    for (const token of ['reval-parent', 'child']) {
+      const socket = await open(t, { auth: { clientId: token, token } });
+      sockets.push(socket);
+      const connection = child.resolve(SocketHub).connection(socket.id!)!;
+      expect(connection.principal.id).to.equal(token);
+
+      await delay(80);
+      await guard.ensure(connection, 'command');
+      expect(guard.isClosing(connection)).to.equal(false);
+    }
+  });
+});
+
 describe('SocketPrincipalSource.revalidate default', () => {
   const source = new TestPrincipalSource();
 

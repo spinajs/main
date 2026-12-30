@@ -117,12 +117,13 @@ export interface ITestServer {
 /**
  * @param prepare - runs on the fresh http server before socket.io attaches to it
  * @param port - 0 picks a free port; the fault kit restart passes the previous one
- * @param container - the container that resolves the server; a child must have SocketServer registered itself
+ * @param container - the container that resolves the server; a child is isolating or has SocketServer registered itself
  */
 export async function startServer(cfg: Record<string, unknown> = {}, prepare?: (host: TestHttpHost) => void, port = 0, container: IContainer = DI.RootContainer): Promise<ITestServer> {
   await configure(cfg);
 
-  const host = DI.resolve(SocketHttpHost) as TestHttpHost;
+  await container.resolve(Configuration);
+  const host = container.resolve(SocketHttpHost) as TestHttpHost;
   prepare?.(host);
   const server = await container.resolve(SocketServer);
   await new Promise<void>((resolve) => host.Http.listen(port, '127.0.0.1', () => resolve()));

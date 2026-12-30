@@ -106,7 +106,7 @@ export class SocketServer extends AsyncService {
   @Autoinject()
   protected Dispatcher: SocketDispatcher;
 
-  @Autoinject(SocketPrincipalSource)
+  @Autoinject(Array.chainOf(SocketPrincipalSource))
   protected Sources: SocketPrincipalSource[];
 
   @Autoinject()
@@ -145,6 +145,14 @@ export class SocketServer extends AsyncService {
 
   public async resolve(): Promise<void> {
     await super.resolve();
+    // revalidation finds the source by name, so two sources sharing one would revalidate against the wrong one
+    const names = new Set<string>();
+    for (const source of this.Sources) {
+      if (names.has(source.name)) {
+        throw new AuthzConfigError(`socket principal source name ${source.name} is registered twice`);
+      }
+      names.add(source.name);
+    }
     // RealIp.resolve() parses the trust, so a bad entry still fails the start
     this.ClientAddress = await this.Container.resolve(RealIp);
     const overrun = shutdownOverrun(this.Options.drainMs, this.HttpShutdownTimeout);
@@ -384,15 +392,6 @@ export class SocketServer extends AsyncService {
 
   protected async identify(handshake: ISocketHandshake): Promise<ISocketAuthState> {
     const sources = [...this.Sources].sort((a, b) => a.order - b.order);
-
-    // revalidation finds the source by name, so two sources sharing one would revalidate against the wrong one
-    const names = new Set<string>();
-    for (const source of sources) {
-      if (names.has(source.name)) {
-        throw new AuthzConfigError(`socket principal source name ${source.name} is registered twice`);
-      }
-      names.add(source.name);
-    }
 
     for (const source of sources) {
       const principal = await source.authenticate(handshake);

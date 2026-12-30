@@ -46,7 +46,7 @@ export class SocketPrincipalGuard {
   @Config('http.socket.auth')
   protected Options: ISocketAuthConfig;
 
-  @Autoinject(SocketPrincipalSource)
+  @Autoinject(Array.chainOf(SocketPrincipalSource))
   protected Sources: SocketPrincipalSource[];
 
   /** true when the connection may keep running; a command and the sweep share one check */

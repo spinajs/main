@@ -5,13 +5,14 @@
 ## How it works
 
 1. You resolve `SocketServer` (`await DI.resolve(SocketServer)`). Its `resolve()` runs once:
-   1. Resolves the registered `RealIp` of `@spinajs/http` from its container and keeps it for the [client address](08-principal-sources.md#client-address). `RealIp` parses its trust setting here, so a bad entry throws `InvalidOption`.
-   2. Warns when `drainMs` + 3 s reaches `http.shutdownTimeout`. The configuration schema checked every `http.socket` key at boot.
-   3. Awaits `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.socketControllers')`. Loading a file runs its `@SocketController` decorators.
-   4. `SocketHandlerRegistry.build()` resolves every registered controller and indexes its handlers. A duplicate name, an orphan decorator or an invalid name throws `InvalidOperation` here, before socket.io attaches.
-   5. Warns about `@SocketAccess` rules a booted authz domain did not check (see [boot checks](10-policies-and-access.md#boot-checks)).
-   6. `SocketHttpHost.server()` returns the node server; `new Server(http, options)` attaches socket.io to it.
-   7. Registers the handshake middleware and the `connection` handler, attaches `SocketHub`, starts the `SocketPrincipalGuard` sweep and subscribes to the DI event `http.server.closing`.
+   1. Checks that every [principal source](08-principal-sources.md) has a `name` of its own; two of one name throw `AuthzConfigError`.
+   2. Resolves the registered `RealIp` of `@spinajs/http` from its container and keeps it for the [client address](08-principal-sources.md#client-address). `RealIp` parses its trust setting here, so a bad entry throws `InvalidOption`.
+   3. Warns when `drainMs` + 3 s reaches `http.shutdownTimeout`. The configuration schema checked every `http.socket` key at boot.
+   4. Awaits `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.socketControllers')`. Loading a file runs its `@SocketController` decorators.
+   5. `SocketHandlerRegistry.build()` resolves every registered controller and indexes its handlers. A duplicate name, an orphan decorator or an invalid name throws `InvalidOperation` here, before socket.io attaches.
+   6. Warns about `@SocketAccess` rules a booted authz domain did not check (see [boot checks](10-policies-and-access.md#boot-checks)).
+   7. `SocketHttpHost.server()` returns the node server; `new Server(http, options)` attaches socket.io to it.
+   8. Registers the handshake middleware and the `connection` handler, attaches `SocketHub`, starts the `SocketPrincipalGuard` sweep and subscribes to the DI event `http.server.closing`.
 2. A client connects. The handshake middleware (`SocketServer.authenticate()`):
    1. refuses with `unavailable` while the server shuts down;
    2. refuses a disallowed `Origin` with `forbidden` (see [origins](08-principal-sources.md#origins));

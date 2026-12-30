@@ -5,7 +5,7 @@
 ## How it works
 
 1. `@Injectable(SocketPrincipalSource)` registers `DemoTokenSource` under `SocketPrincipalSource` and as itself when `auth.js` is imported.
-2. `SocketServer` injects every source with `@Autoinject(SocketPrincipalSource)` as a `SocketPrincipalSource[]`.
+2. `SocketServer` injects every source with `@Autoinject(Array.chainOf(SocketPrincipalSource))` as a `SocketPrincipalSource[]`.
 3. On each handshake the server runs the sources in ascending `order`; the first non-null principal wins. The example has two sources: `DemoTokenSource` (`order` 10) and `AuthnCredentialSource` (`order` 50, registered by `@spinajs/http-socket`, inert without an `AuthnService`).
 4. `DemoTokenSource.authenticate(handshake)` reads `handshake.auth.token`. A known token returns a frozen principal: `type: 'user'`, `id` `'1'` or `'2'`, `source: 'demo'`, `identity: { name }`. Any other value returns `null`.
 5. No source returns a principal: `http.socket.auth.required` is `true` in the example, so the handshake is refused with `Unauthenticated('authentication required')`. The client receives `auth_required` with code `unauthenticated`.
