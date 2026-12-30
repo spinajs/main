@@ -657,6 +657,12 @@ export interface IQueueConnectionOptions {
   retryDelay?: number;
 
   /**
+   * How long ( ms ) `dispose()` waits for handlers that are still running before it closes the connection. The broker
+   * delivers the messages of those that take longer again. Default 10000, as `http.shutdownTimeout`; 0 does not wait.
+   */
+  shutdownTimeout?: number;
+
+  /**
    * Optional DI service name resolving to an {@link IQueueCredentialsProvider}.
    * When set, the transport asks it for credentials right before each ( re )connect,
    * allowing rotating secrets / token based authentication.

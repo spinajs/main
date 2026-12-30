@@ -7,12 +7,11 @@ import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
 import { isIPv6 } from 'net';
 import { AMQP_CONNECTION_OPTIONS_SCHEMA, type IAmqpConnectionOptions } from './options.js';
+import { RefusedCopies, type CopyDecision } from './refused-copies.js';
 
 const FORCED_DELAY_FLOOR_MS = 250;
 const FORCED_DELAY_CEILING_MS = 86_400_000;
 const RETRY_QUEUE_MIN_EXPIRY_MS = 60_000;
-const REFUSED_COPY_HOLD_MIN_MS = 1000;
-const REFUSED_COPY_HOLD_MAX_MS = 60_000;
 
 /** A forced delay is arbitrary. Rounded up to 250 ms * 2^n, it gives a work queue a handful of retry queues, not one per millisecond. */
 export function forcedDelayBucket(delayMs: number): number {
@@ -83,19 +82,6 @@ interface IPendingEmit {
   reject: (err: unknown) => void;
 }
 
-type RetryDecision = Extract<DeliveryDecision, { action: 'retry' }>;
-
-interface IRefusedRetry {
-  refusals: number;
-  decision: RetryDecision;
-}
-
-interface IPendingDeadLetter {
-  dlq: string;
-  headers: Record<string, string>;
-  refusals: number;
-}
-
 @PerInstanceCheck()
 @Injectable(QueueClient)
 @OptionsSchema(AMQP_CONNECTION_OPTIONS_SCHEMA)
@@ -134,19 +120,7 @@ export class AmqpQueueClient extends QueueClient {
   protected HasConnected = false;
   protected ReconnectTimer?: ReturnType<typeof setTimeout>;
 
-  /**
-   * Dead letters the broker refused, by message id. A redelivery of one is dead-lettered again without running the
-   * handler: a job's tracking row is `dead` by then, and the queue would ack it without writing the dead letter.
-   */
-  protected PendingDeadLetters = new Map<string, IPendingDeadLetter>();
-  protected RequeueTimers = new Set<ReturnType<typeof setTimeout>>();
-
-  /**
-   * Refused retry copies in a row, by queue and message id, with the decision the copy carried. The hold before the next
-   * requeue grows with them, and a redelivery replays the decision instead of running the handler: the copy's
-   * `x-retry-count` was never written, so a second run would count against the job row only.
-   */
-  protected RefusedRetries = new Map<string, IRefusedRetry>();
+  protected RefusedCopies = new RefusedCopies();
 
   /** Publisher-side resilience: time-bound + retry each publish so transient broker hiccups
    * don't lose an emit. Safe against the resulting duplicates because consumers dedupe by JobId. */
@@ -296,9 +270,6 @@ export class AmqpQueueClient extends QueueClient {
       clearTimeout(this.ReconnectTimer);
       this.ReconnectTimer = undefined;
     }
-    // closing the consume channel hands every held delivery back to the broker
-    this.RequeueTimers.forEach((t) => clearTimeout(t));
-    this.RequeueTimers.clear();
 
     const pending = this.PendingEmits;
     this.PendingEmits = [];
@@ -316,6 +287,8 @@ export class AmqpQueueClient extends QueueClient {
     }
 
     this.Connected = false;
+    // last: closing the publish channel refuses the copies that still wait for a confirm
+    this.RefusedCopies.clear();
     this.Subscriptions.clear();
 
     this.Log.success({ connection: this.Options.name }, 'AMQP connection ${connection} disposed');
@@ -586,13 +559,6 @@ export class AmqpQueueClient extends QueueClient {
           return;
         }
 
-        const pendingKey = this.pendingDeadLetterKey(queue, msg);
-        const pending = pendingKey !== undefined ? this.PendingDeadLetters.get(pendingKey) : undefined;
-        if (pending) {
-          this.deadLetterRaw(msg, pending.dlq, c, pending.headers, ch, queue);
-          return;
-        }
-
         let qMessage: IQueueMessage;
         try {
           qMessage = parseQueueMessage(msg.content.toString(), msg.properties.headers, msg.properties.messageId as string | undefined);
@@ -603,9 +569,9 @@ export class AmqpQueueClient extends QueueClient {
           return;
         }
 
-        const refused = pendingKey !== undefined ? this.RefusedRetries.get(pendingKey) : undefined;
+        const refused = this.RefusedCopies.decisionFor(this.deliveryKeyOf(queue, msg));
         if (refused) {
-          this.executeRetry(msg, qMessage, descriptor, refused.decision, ch);
+          this.executeCopy(msg, qMessage, descriptor, refused, ch);
           return;
         }
 
@@ -646,12 +612,32 @@ export class AmqpQueueClient extends QueueClient {
         this.settleMessage(consumeChannel, msg, true);
         return;
       case 'retry':
-        this.executeRetry(msg, qMessage, descriptor, decision, consumeChannel);
-        return;
       case 'dead-letter':
-        this.deadLetterRaw(msg, decision.channel, descriptor.channel, { ...decision.headers, [QueueHeaders.OriginalDestination]: descriptor.channel }, consumeChannel, descriptor.queue ?? descriptor.channel);
+        this.executeCopy(msg, qMessage, descriptor, decision, consumeChannel);
         return;
     }
+  }
+
+  /**
+   * Publishes the retry copy or the dead letter. When the broker refuses it the delivery is held and requeued, and its
+   * redelivery replays `decision`.
+   */
+  protected executeCopy(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, decision: CopyDecision, consumeChannel: Channel = this.ConsumeChannel) {
+    const { channel } = descriptor;
+    const key = this.deliveryKeyOf(descriptor.queue ?? channel, msg);
+    const published =
+      decision.action === 'retry'
+        ? this.retryJob(msg, qMessage, descriptor, decision, consumeChannel)
+        : this.deadLetterRaw(msg, decision.channel, channel, { ...decision.headers, [QueueHeaders.OriginalDestination]: channel }, consumeChannel);
+
+    published
+      .then(() => this.RefusedCopies.forget(key))
+      .catch((err) => {
+        const delay = this.RefusedCopies.refuse(key, decision);
+        const deadLetterChannel = decision.action === 'dead-letter' ? decision.channel : undefined;
+        this.Log.error({ error: err, action: decision.action, messageName: qMessage.Name, channel, deadLetterChannel, delay }, 'Failed to publish the ${action} copy of ${messageName} from ${channel}, requeueing it in ${delay} ms');
+        this.requeueLater(consumeChannel, msg, delay);
+      });
   }
 
   /** Into a TTL queue that dead-letters back into the subscriber's own queue; acks the original once the broker confirmed. */
@@ -683,8 +669,9 @@ export class AmqpQueueClient extends QueueClient {
   /**
    * Publishes the message to the dead-letter queue and acks the original once the broker confirmed. Without a
    * dead-letter queue the message is dropped ( acked ) with a warning: a poison message is never nack-looped.
+   * Rejects, with the original unsettled, when the broker refused the copy.
    */
-  protected deadLetterRaw(msg: ConsumeMessage, dlq: string | undefined, channel: string, headers: Record<string, string>, consumeChannel: Channel = this.ConsumeChannel, queue: string = channel) {
+  protected async deadLetterRaw(msg: ConsumeMessage, dlq: string | undefined, channel: string, headers: Record<string, string>, consumeChannel: Channel = this.ConsumeChannel) {
     const reason = headers[QueueHeaders.Error];
 
     if (!dlq) {
@@ -693,28 +680,15 @@ export class AmqpQueueClient extends QueueClient {
       return;
     }
 
-    const key = this.pendingDeadLetterKey(queue, msg);
-    this.assertQueue(this.ConsumeChannel, dlq)
-      .then(() =>
-        this.publishWithConfirm('', dlq, msg.content, {
-          persistent: true,
-          contentType: 'application/json',
-          messageId: msg.properties.messageId as string | undefined,
-          headers: { ...msg.properties.headers, ...headers },
-        }),
-      )
-      .then(() => {
-        if (key !== undefined) this.PendingDeadLetters.delete(key);
-        this.settleMessage(consumeChannel, msg, true);
-        this.Log.warn({ channel, deadLetterChannel: dlq, reason }, 'Message failed on channel ${channel}, routed to dead-letter ${deadLetterChannel}. ${reason}');
-      })
-      .catch((dlqErr) => {
-        const refusals = (key !== undefined ? (this.PendingDeadLetters.get(key)?.refusals ?? 0) : 0) + 1;
-        const delay = Math.min(REFUSED_COPY_HOLD_MIN_MS * 2 ** (refusals - 1), REFUSED_COPY_HOLD_MAX_MS);
-        if (key !== undefined) this.rememberDeadLetter(key, { dlq, headers, refusals }, delay);
-        this.Log.error({ error: dlqErr, deadLetterChannel: dlq, delay }, 'Failed to route message to dead-letter ${deadLetterChannel}, requeueing it in ${delay} ms');
-        this.requeueLater(consumeChannel, msg, delay);
-      });
+    await this.assertQueue(this.ConsumeChannel, dlq);
+    await this.publishWithConfirm('', dlq, msg.content, {
+      persistent: true,
+      contentType: 'application/json',
+      messageId: msg.properties.messageId as string | undefined,
+      headers: { ...msg.properties.headers, ...headers },
+    });
+    this.settleMessage(consumeChannel, msg, true);
+    this.Log.warn({ channel, deadLetterChannel: dlq, reason }, 'Message failed on channel ${channel}, routed to dead-letter ${deadLetterChannel}. ${reason}');
   }
 
   /**
@@ -722,60 +696,11 @@ export class AmqpQueueClient extends QueueClient {
    * so the delivery is held for `delay`, which also holds its prefetch slot.
    */
   protected requeueLater(channel: Channel, msg: ConsumeMessage, delay: number) {
-    this.later(delay, () => this.requeueMessage(channel, msg));
-  }
-
-  /** Forgotten when the requeued delivery has not come back within the longest hold: another consumer took it, or it is gone. */
-  protected rememberDeadLetter(key: string, entry: IPendingDeadLetter, delay: number) {
-    this.PendingDeadLetters.set(key, entry);
-    this.later(delay + REFUSED_COPY_HOLD_MAX_MS, () => {
-      if (this.PendingDeadLetters.get(key) === entry) this.PendingDeadLetters.delete(key);
-    });
-  }
-
-  /** Publishes the retry copy; a refused copy is held, and its redelivery replays this decision. */
-  protected executeRetry(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, decision: RetryDecision, consumeChannel: Channel = this.ConsumeChannel) {
-    this.retryJob(msg, qMessage, descriptor, decision, consumeChannel)
-      .then(() => this.forgetRefusedRetry(descriptor, msg))
-      .catch((retryErr) => {
-        const delay = this.refusedRetryHold(descriptor, msg, decision);
-        this.Log.error({ error: retryErr, messageName: qMessage.Name, channel: descriptor.channel, delay }, 'Failed to reschedule ${messageName} on ${channel}, requeueing it in ${delay} ms');
-        this.requeueLater(consumeChannel, msg, delay);
-      });
-  }
-
-  /** 1 s, 2 s, 4 s ... at most 60 s for each refused retry copy of the delivery in a row; forgotten like a refused dead letter. */
-  protected refusedRetryHold(descriptor: AmqpSubscription, msg: ConsumeMessage, decision: RetryDecision): number {
-    const key = this.pendingDeadLetterKey(descriptor.queue ?? descriptor.channel, msg);
-    const refusals = (key !== undefined ? (this.RefusedRetries.get(key)?.refusals ?? 0) : 0) + 1;
-    const delay = Math.min(REFUSED_COPY_HOLD_MIN_MS * 2 ** (refusals - 1), REFUSED_COPY_HOLD_MAX_MS);
-    if (key !== undefined) {
-      const entry = { refusals, decision };
-      this.RefusedRetries.set(key, entry);
-      this.later(delay + REFUSED_COPY_HOLD_MAX_MS, () => {
-        if (this.RefusedRetries.get(key) === entry) this.RefusedRetries.delete(key);
-      });
-    }
-    return delay;
-  }
-
-  protected forgetRefusedRetry(descriptor: AmqpSubscription, msg: ConsumeMessage) {
-    const key = this.pendingDeadLetterKey(descriptor.queue ?? descriptor.channel, msg);
-    if (key !== undefined) this.RefusedRetries.delete(key);
-  }
-
-  /** A held delivery must not keep alive a process that exits without dispose(); dispose() clears these timers. */
-  protected later(delay: number, run: () => void) {
-    const timer = setTimeout(() => {
-      this.RequeueTimers.delete(timer);
-      run();
-    }, delay);
-    timer.unref?.();
-    this.RequeueTimers.add(timer);
+    this.RefusedCopies.later(delay, () => this.requeueMessage(channel, msg));
   }
 
   /** Per queue: a topic hands the same message id to every subscription's queue. */
-  protected pendingDeadLetterKey(queue: string, msg: ConsumeMessage): string | undefined {
+  protected deliveryKeyOf(queue: string, msg: ConsumeMessage): string | undefined {
     const id = this.deliveryIdOf(msg);
     return id === undefined ? undefined : `${queue}\u0000${id}`;
   }

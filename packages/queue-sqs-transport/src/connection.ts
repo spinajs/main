@@ -2,11 +2,12 @@ import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, Queu
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument, isCrash, UnexpectedServerError } from '@spinajs/exceptions';
+import { MAX_TIMER_MS } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { SQSClient, SendMessageCommand, ReceiveMessageCommand, DeleteMessageCommand, ChangeMessageVisibilityCommand, GetQueueAttributesCommand, type Message, type SendMessageCommandInput } from '@aws-sdk/client-sqs';
 import _ from 'lodash';
 import { MAX_SQS_DELAY_MS, NOT_BEFORE_ATTRIBUTE, readMessageAttributes, toMessageAttributes } from './attributes.js';
-import { MAX_TIMER_MS, SQS_CONNECTION_OPTIONS_SCHEMA } from './connection.schema.js';
+import { SQS_CONNECTION_OPTIONS_SCHEMA } from './connection.schema.js';
 
 /** SQS allows 12 hours of visibility counted from the receive; an hour is left for the handler that already ran. */
 const MAX_FIFO_RETRY_SECONDS = 39_600;

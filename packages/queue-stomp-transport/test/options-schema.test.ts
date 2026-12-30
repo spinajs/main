@@ -22,6 +22,7 @@ const DEFAULTS = {
   heartbeatOutgoing: 4000,
   connectionTimeout: 10000,
   retryDelay: 0,
+  shutdownTimeout: 10000,
   debug: false,
   options: { maxReconnectDelay: 60000, receiptTimeout: 5000, emitReconnectTimeout: 60000, emitRetries: 3, prefetch: 1, virtualTopics: false },
 };
@@ -44,6 +45,7 @@ const EVERY_KEY: Required<IQueueConnectionOptions> = {
   connectionTimeout: 0,
   receiptTimeout: 8000,
   retryDelay: 1000,
+  shutdownTimeout: 1000,
   debug: true,
   options: {
     clientIdSuffix: 'replica-1',
