@@ -2,8 +2,9 @@ import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 import { GuardedStore } from '../src/guarded-store.js';
-import { MemoryCacheStore, REFUSED_BUMPS_CAP, RefusedBumps } from '../src/index.js';
+import { MemoryCacheStore } from '../src/index.js';
 import type { CacheStore, TagBump } from '../src/index.js';
+import { REFUSED_BUMPS_CAP } from '../src/refused-bumps.js';
 
 const LABELS = { cache: 'c' };
 const bumps = (...tags: string[]): TagBump[] => tags.map((tag) => ({ tag, version: `stamp.${tag}` }));
@@ -16,7 +17,7 @@ describe('GuardedStore', () => {
   beforeEach(() => {
     sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     store = new MemoryCacheStore();
-    guarded = new GuardedStore(store, { name: 'c', breakerFailures: 2, breakerResetMs: 1000 }, new RefusedBumps(60_000), 'cache c');
+    guarded = new GuardedStore(() => Promise.resolve(store), { name: 'c', maxTtlMs: 60_000, breakerFailures: 2, breakerResetMs: 1000 }, 'cache c');
     calls = 0;
   });
 
@@ -58,6 +59,18 @@ describe('GuardedStore', () => {
     bump.resolves();
     pass(1000);
     expect([await ask(up), calls, bump.callCount]).to.deep.eq([7, 1, 4]);
+  });
+
+  // Fails when a failed opening is kept, when each call opens a store of its own, and when a bump of that time is lost.
+  it('opens the store once for all calls, again after an opening that failed, and then first sends the bump it missed', async () => {
+    const open = sinon.stub<[], Promise<CacheStore>>().rejects(new Error('unreachable'));
+    guarded = new GuardedStore(open, { name: 'c', maxTtlMs: 60_000, breakerFailures: 2, breakerResetMs: 1000 }, 'cache c');
+    await guarded.bump(bumps('any:t'), LABELS);
+    expect([await ask(up), calls, open.callCount]).to.deep.eq([undefined, 0, 2]);
+    open.resolves(store);
+    const bump = sinon.spy(store, 'bump');
+    expect([await Promise.all([ask(up), ask(up)]), open.callCount]).to.deep.eq([[7, 7], 3]);
+    expect(bump.firstCall.args[0]).to.deep.eq(bumps('any:t'));
   });
 
   it('sends a bump while the breaker is open', async () => {
