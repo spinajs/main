@@ -40,7 +40,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `queue.routing.<MessageName>` | `string \| { channel?, connection?, deadLetterChannel?, groupBy? } \| array of these` | none | SQS queue URLs | Destination queues of a message type. `deadLetterChannel` is ignored by this transport. |
+| `queue.routing.<MessageName>` | `string \| { channel?, connection?, deadLetterChannel?, groupBy? } \| array of these` | none | SQS queue URLs | Destination queues of a message type. `deadLetterChannel` is read by a consumer with [`retryMode: 'transport'`](03-consuming-messages.md#retry-modes) only. |
 | `queue.routing.<MessageName>.groupBy` | `string` | none | a message field name | The field whose value is the `MessageGroupId` of a send to a `.fifo` URL. Required for those sends, read by no other. |
 | `queue.connections[].defaultQueueChannel` | `string` | none | SQS queue URL | Fallback URL for jobs. |
 | `queue.connections[].defaultTopicChannel` | `string` | none | SQS queue URL | Fallback URL for events. |
@@ -164,8 +164,8 @@ queue: { routing: { OrderPlaced: { channel: ordersFifoUrl, groupBy: 'CustomerId'
 ```
 
 ```ts
-// Don't: two job types on one queue URL - only the first consume() subscribes,
-// and it deletes the other type's messages.
+// Don't: two job types on one queue URL - they share one poll loop, so a slow job holds back
+// the other type, and a worker that consumes only one type deletes the other's messages.
 queue: { routing: { ResizeImageJob: jobsUrl, SendInvoiceJob: jobsUrl } }
 
 // Do: one queue per job type.

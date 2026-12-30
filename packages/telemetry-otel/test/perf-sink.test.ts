@@ -8,7 +8,7 @@ import type { MetricData, PushMetricExporter, ResourceMetrics } from '@opentelem
 import { DI } from '@spinajs/di';
 import { Perf } from '@spinajs/log';
 import { OtelPerfSink } from '../src/perf-sink.js';
-import { setField } from './support.js';
+import { setEndpointVariables, setField } from './support.js';
 
 /** Collects on demand: what an exporter would receive, without a network. */
 class TestReader extends MetricReader {
@@ -354,6 +354,32 @@ describe('OtelPerfSink', () => {
       await sink.dispose();
       expect(logged.warnings[0]).to.deep.include({ endpoint });
     } finally {
+      await new Promise((resolve) => receiver.close(resolve));
+    }
+  });
+
+  it('exports to the collector of OTEL_EXPORTER_OTLP_ENDPOINT when otel.metrics.endpoint is not set, and logs it without its credentials', async () => {
+    const paths: Array<string | undefined> = [];
+    const receiver = createServer((req, res) => {
+      paths.push(req.url);
+      req.resume();
+      req.on('end', () => res.writeHead(400, 'refused user pw-secret').end());
+    });
+    await new Promise<void>((resolve) => receiver.listen(0, '127.0.0.1', resolve));
+    const address = receiver.address();
+    if (address === null || typeof address === 'string') throw new Error('the receiver has no port');
+    const restore = setEndpointVariables({ OTEL_EXPORTER_OTLP_ENDPOINT: `http://user:pw-secret@127.0.0.1:${address.port}` });
+    try {
+      const sink = new OtelPerfSink();
+      const logged = configure(sink, true, undefined, null);
+      setField(sink, 'endpoint', undefined);
+      sink.collect({ name: 'cache.hit', kind: 'counter', value: 1 });
+      await sink.dispose();
+      expect(paths).to.deep.eq(['/v1/metrics']);
+      expect(logged.warnings[0]).to.deep.include({ endpoint: `http://127.0.0.1:${address.port}/` });
+      expect(logged.text()).to.not.contain('pw-secret');
+    } finally {
+      restore();
       await new Promise((resolve) => receiver.close(resolve));
     }
   });
