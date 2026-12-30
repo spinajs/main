@@ -6,7 +6,7 @@
 
 1. `open(key, name, attrs?)`:
    1. closes a span already open under `key`: attribute `replaced: true`, status `ERROR` with message `replaced by a new span on the same key`, `end()`;
-   2. starts a new root span `name` with `attrs` on `OtelTracing.tracer('spinajs')`;
+   2. starts a new span `name` with `attrs` on `OtelTracing.tracer('spinajs')`: a child of the span active at the call, eg. the span of the request, or a root span when none is active;
    3. stores it with the open time (`Date.now()`) and starts the sweep timer when it is not running.
 2. `event(key, name, attrs?)` adds a span event. `setAttributes(key, attrs)` adds attributes. `has(key)` tells whether a span is open under `key`.
 3. `childSpan(key, name, attrs, fn)` runs `fn` inside a short span:
@@ -37,7 +37,7 @@ sequenceDiagram
 
 | Method | Key | Meaning |
 | --- | --- | --- |
-| `open(key: string, name: string, attrs?: Attributes)` | required | Opens a root span; replaces a span open under the same key |
+| `open(key: string, name: string, attrs?: Attributes)` | required | Opens a span; replaces a span open under the same key |
 | `event(key: string \| undefined, name: string, attrs?: Attributes)` | optional | Adds an event; no-op for `undefined` or an unknown key |
 | `setAttributes(key: string, attrs: Attributes)` | required | Adds attributes; no-op for an unknown key |
 | `has(key: string)` | required | `true` while a span is open under `key` |
@@ -53,7 +53,7 @@ sequenceDiagram
 | `otel.longSpan.maxAgeMs` | `integer` | `1800000` (30 min) | Milliseconds, at least `0`; `0` makes every span orphaned on the next sweep | Age at which `sweep()` force-closes a span |
 | `otel.longSpan.sweepIntervalMs` | `integer` | `60000` | Milliseconds, at least `1` | How often the timer calls `sweep()` |
 
-Spans are exported only when `OtelTracing` is started; see [Tracing service](01-tracing-service.md#configuration) for `otel.enabled` and the exporter keys.
+Spans are exported only while the export of `OtelTracing` runs; see [Tracing service](01-tracing-service.md#configuration) for `otel.enabled` and the exporter keys.
 
 ```ts
 // src/config/otel.ts of your app: payments never take longer than 10 minutes
@@ -108,7 +108,7 @@ More variants are in [Customizing the long-span registry](05-customizing-the-lon
 - **The sweep timer is lazy and `unref()`'d.** It starts on the first `open()`, stops when the last span closes, and never keeps the process alive. `sweepIntervalMs` is read when the timer starts; `maxAgeMs` on every sweep.
 - **Orphans are found late.** A span is force-closed between `maxAgeMs` and `maxAgeMs + sweepIntervalMs` after it opened.
 - **Spans are in memory only.** A restart loses open spans without ending them, so they are never exported. A flow resumed after a restart needs a new `open()`.
-- **Open spans are ended before the OTLP processor is detached.** On `resolve()` the registry hooks into `OtelTracing.dispose()`, so spans still open are closed as `error` with `shutdown: true` and exported even though `OtelTracing` is disposed first.
+- **Open spans are ended before the OTLP processor is detached.** `DI.dispose()` disposes the registry before `OtelTracing`, and a direct `OtelTracing.dispose()` makes the registry close its spans first. Both ways the spans still open are closed as `error` with `shutdown: true` and exported.
 
 ## Best practices
 

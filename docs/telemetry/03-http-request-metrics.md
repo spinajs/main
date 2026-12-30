@@ -58,7 +58,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Request middleware | `ServerMiddleware` list, registered by `@Injectable(ServerMiddleware)` at import; a new instance per resolve, read once when `HttpServer` resolves | `TelemetryMiddleware` | your subclass | Override `routeLabel()`, `record()` or `ensureMetrics()`; register the subclass and `DI.unregister(TelemetryMiddleware)`. See [Customizing the request middleware](04-customizing-the-request-middleware.md) |
+| Request middleware | `ServerMiddleware` list, registered by `@Injectable(ServerMiddleware)` at import; singleton; the list is read once, when `HttpServer` resolves | `TelemetryMiddleware` | your subclass | Override `routeLabel()`, `record()` or `ensureMetrics()`; register the subclass and `DI.unregister(TelemetryMiddleware)`. See [Customizing the request middleware](04-customizing-the-request-middleware.md) |
 | Statistics store | `TelemetryStore`, `@Singleton()`, injected with `@Autoinject(TelemetryStore)` | `TelemetryStore` | your subclass | See [Request statistics](05-request-statistics.md) |
 
 ## Important behaviour
