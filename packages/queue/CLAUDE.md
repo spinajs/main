@@ -26,7 +26,9 @@ tracing files then fail through shared state, although each passes alone. Judge 
 - **Wrap every `JobModel` query of the consume path in `tracked()`** and every handler call in `runAroundHandle()`.
   Tenancy and authorization work through them; a bare query reads another scope.
 - **`ConnectionLoop.lost()` counts only while the connection is up**: that is what keeps it at one redial for two close
-  events, and allows a new one for a drop in the same turn as the reconnect.
+  events, and allows a new one for a drop in the same turn as the reconnect. So a transport checks that the connection is
+  still open and calls `up()` in one turn, with no `await` between: a close while it restores the subscriptions is not
+  counted. It reports only the current connection, and its `redial` calls `up()` before it resolves.
 - **Resolve hooks on every call** (`hook-runner.ts`), never once in `resolve()`: an app can register them later.
 - **The final `success` update in `consume()` stays outside the `try`.** Inside it, a failed write would count as a
   failed attempt of a job that succeeded.

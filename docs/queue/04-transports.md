@@ -79,8 +79,8 @@ A transport whose client library does not reconnect by itself holds one `Connect
 | Member | Meaning |
 | --- | --- |
 | `new ConnectionLoop(name)` | `name` is the connection name for the error texts |
-| `up()` | Call it after every connect, once the subscriptions are restored. Releases the callers of `whenReady()` |
-| `lost(redial?)` | Call it when the connection drops; a second close event is ignored. `redial(signal)` dials until the connection is up. Without `redial`, reconnect is off |
+| `up()` | Call it after every connect, once the subscriptions are restored. Releases the callers of `whenReady()`. Check in the same turn, with no `await` between, that the connection is still open, and fail the dial when it is not: a `lost()` before `up()` is ignored |
+| `lost(redial?)` | Call it when the current connection drops, never for a late event of an earlier one; a second close event is ignored. `redial(signal)` dials until the connection is up and calls `up()` before it resolves, or the callers of `whenReady()` stay pending. Without `redial`, reconnect is off |
 | `whenReady(timeoutMs?)` | Resolves once the connection is up. Rejects with `UnexpectedServerError` after `timeoutMs` (`0` or nothing: no limit), and at once when reconnect is off or `redial` gave up |
 | `end(reason)` | Call it in `dispose()`. Aborts `Signal`, rejects every caller with `reason`, and ignores a connect that comes late: close that one yourself |
 | `IsUp`, `Signal` | The state, and the signal to hand to the first connect and to a waiting publish |
