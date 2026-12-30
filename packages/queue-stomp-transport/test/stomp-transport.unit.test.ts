@@ -657,6 +657,19 @@ describe('stomp queue transport - unit', function () {
       expect(c.fake.published).to.have.length(1);
     });
 
+    it('rejects only the buffered emit whose message has no JSON form and sends the others', async () => {
+      const c = new TestableStompClient(options());
+
+      const refused = expect(c.emit(qMessage({ Name: 'NoJson', Total: 10n } as Partial<IQueueMessage>))).to.be.rejectedWith(TypeError, /BigInt/);
+      const sent = c.emit(qMessage());
+
+      const p = c.resolve();
+      c.fake.simulateConnect();
+      await Promise.all([p, refused, sent]);
+
+      expect(c.fake.published.map((f) => (JSON.parse(f.body) as IQueueMessage).Name)).to.deep.eq(['TestEvent']);
+    });
+
     it('rejects when the broker never confirms the publish ( receipt timeout )', async () => {
       const c = await connected({ options: { receiptTimeout: 30, emitRetries: 0 } });
       c.fake.autoReceipt = false;

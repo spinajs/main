@@ -1,0 +1,53 @@
+# @spinajs/configuration-db-source
+
+For editing this package. Behaviour and API:
+[docs/configuration-db-source/README.md](../../docs/configuration-db-source/README.md), one page per feature.
+
+The source runs inside the boot, before the ORM exists, and the bootstrapper writes into a table administrators edit.
+A mistake stops the boot of an application or overwrites a value somebody set.
+
+## Test
+
+From `packages/configuration-db-source`, one file or one test:
+`npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
+
+- `configuration-source.mysql.test.ts` needs MySQL and is skipped without `SPINAJS_TEST_MYSQL_HOST`; its header has the
+  variables. Run it after a change of the converter or of the Scope filter.
+- `bootDb()` in `test/support/db.ts` gives an in-memory sqlite table, rows and a poll by hand. Call its `dispose()`: a
+  cached Orm or `DbConfigWatcher` changes the next file.
+- Options registered as `CONFIGURATION_PROPERTY` stay for the whole run. Give each file its own slug prefix.
+- `whenSwept()` settles after the sweep. A registration after the sweep has nothing to await, so poll for its effect.
+
+## Invariants
+
+- **`source.ts` reads raw rows through a driver**, never through `DbConfig`: the Orm needs the configuration first. A
+  driver it opened itself (`OwnsConnection`) must be closed on every path; no test covers that.
+- **A failed connect, table check or select gives `{}`, never a throw**, so an application starts without its database.
+- **A stored row must not stop the boot because a schema refuses it.** `violationsAdded` drops the shared row and logs
+  it (`boot-refused-row.test.ts`). `Configuration` checks branch rows itself, so they skip that step.
+- **The source and the sweep must look at the same table**: `source.ts` `CheckTable` and `bootstrap.ts` `tableExists` do
+  the same check. A change to one without the other reads one table and writes another.
+- **Compare `Scope` in memory too**, with `wellScoped` for a list and `=== SHARED_SCOPE` for one row. MySQL compares
+  without case and would answer `Shared`.
+- **`Value`, `Default`, `Watch` and `Exposed` are written by the insert only.** `syncMetadata` must leave them alone,
+  or a restart undoes an administrator (`keep-default-watch.test.ts`).
+- **Every `DbConfig` query of the bootstrapper goes through `asSystem()`**, which runs it as `SYSTEM` once a package
+  such as `configuration-http` guards the table. Without it the ORM guard refuses the query.
+- **Resolve `DbConfigWatcher` only after the Orm.** Dispose runs in reverse order, so the timer then ends before the
+  connection closes. After an `await` in the poll, check `isWatchCurrent` before writing (`watcher-dispose.test.ts`).
+- **`Scope` is `shared` or a branch name**; this package does not know what a branch stands for.
+
+## Where a change reaches further
+
+- **A new entry type** needs: the union in `types.ts`, a migration that widens the `Type` enum, both directions of
+  `converter.ts`, `VALUE_SCHEMAS` in `packages/configuration-http/src/validation.ts`, and the tables of docs page 04.
+- **`@spinajs/configuration-http`** uses `DbConfig`, `SHARED_SCOPE`, `requireSystemPrincipal`,
+  `resolveConfigFileValidator` and the stored text form, which it sends to clients. Run its tests after a change there.
+- **The stored text is data in customer databases.** A changed format needs a reader for the old one.
+- **`Connect`, `CheckTable`, `Load`, `Options` and `OwnsConnection`** are overridden by the subclasses of docs page 07.
+
+## Old patterns
+
+They break the rules of `using-di`. Do not copy or extend them: the module-level state and the waiting in `system.ts`,
+the `WeakMap` and the loose functions of `watcher.ts`, `resolveConfigFileValidator()` in `file.ts`, and the root `DI.*`
+calls in `source.ts` and `bootstrap.ts`. `DbConfigSourceBotstrapper` does four jobs; new work gets a service of its own.
