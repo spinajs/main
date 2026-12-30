@@ -92,7 +92,7 @@ A shop sells in Polish, English and German, and every product has a name and a d
      const product = await Product.getOrFail(id);
      product.setLanguage(lang);
 
-     // one intl_resources upsert per column given; the products row is not written
+     // one intl_resources upsert per column given; the products row keeps its default-language text
      await product.update(text);
    }
 
@@ -142,7 +142,7 @@ The full flow and every edge case are in [Translatable models](../01-translatabl
   ```
 
   See [Run several writes in one transaction](../../orm/recipes/04-run-writes-in-a-transaction.md).
-- **Delete translations with the record.** `destroy()` leaves the `intl_resources` rows behind. A hook that cleans them up for every translated model is in [Deleting translations with their entity](../01-translatable-models.md#deleting-translations-with-their-entity).
+- **Delete translations with the record.** `destroy()` leaves the `intl_resources` rows behind. A function that deletes both in one transaction is in [Deleting translations with their entity](../01-translatable-models.md#deleting-translations-with-their-entity).
 - **Ship translations with a release.** Seed `IntlResource` rows in a migration's `data()`: see [Seed English product names](../06-schema-and-migration.md#seed-english-product-names).
 
 ## Pitfalls

@@ -94,8 +94,7 @@ export function useFallbackTranslations(): void {
 - `IntlModelRelation` lives in the parent builder's relation list. It adds no join and no column to the parent `SELECT`.
 - The lookup filters on `descriptor.Name`, the class name, which must match the `Resource` written by [`TranslationHook`](01-translatable-models.md#saving-update-save-and-archive).
 - The stock middleware compares `ResourceId === primaryKey` strictly. Integer keys only.
-- For a `BelongsTo` owner and for any other owner, the stock middleware writes the same properties; the branch on `BelongsToRelation` has no effect.
-- `afterHydration()` adds its `where` clauses to the shared relation query. The relation is `@NewInstance()`, so each `translate()` call gets a fresh query.
+- `afterHydration()` runs a clone of the relation query, so a cloned select that shares the middleware can run too.
 
 ## Best practices
 

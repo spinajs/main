@@ -3149,9 +3149,6 @@
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 5
-    },
-    "complexity": {
-      "count": 1
     }
   },
   "packages/di/src/container.ts": {
