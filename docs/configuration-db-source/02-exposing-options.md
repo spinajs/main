@@ -125,7 +125,7 @@ export async function senderOf(channel: string): Promise<string> {
 - **`Default` and `Watch` are written once.** A `defaultValue` or `watch` flag changed in code in a later release reaches only rows inserted from then on. An existing row keeps its `Default` and `Watch`, whether an admin changed them or not; update the row in a migration to change them.
 - **Column limits apply.** A `Slug` longer than 64 characters or a `Group` longer than 32 fails the insert on strict databases; the error is logged, not thrown.
 - **Missing `type` fails the insert.** `Type` is `NOT NULL`; the insert error is logged and the option keeps its `defaultValue`.
-- **Late sync respects `Exposed`.** Step 4.3 skips a row whose `Exposed` flag an admin cleared, so the configuration keeps the value it had.
+- **Late sync respects `Exposed`.** Step 4.3 skips a row whose `Exposed` flag an admin cleared, so the configuration keeps the value it had. A row that holds a [reference](01-database-source.md#important-behaviour) is skipped the same way: only a load turns it into its value.
 - **Writes are fire-and-forget.** Step 3 does not block the `Orm` resolve; rows may land a moment later.
 
 ## Best practices

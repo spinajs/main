@@ -8,8 +8,10 @@ import { DbConfig, isConfigValueEqual } from './models/DbConfig.js';
 import { DbConfigValueConverter } from './converter.js';
 import './schemas/configuration.db.source.schema.js';
 import { Configuration, IConfigEntryOptions, IConfigEntryOptions as IConfigEntryOptionsCommon, CONFIGURATION_PROPERTY, CONFIG_WATCH_INTERVAL } from '@spinajs/configuration-common';
+import { FrameworkConfiguration } from '@spinajs/configuration';
 import { extractModelDescriptor, IColumnDescriptor, InsertBehaviour, Orm } from '@spinajs/orm';
 import { InternalLogger } from '@spinajs/internal-logger';
+import _ from 'lodash';
 import { authz, AuthzService, runWithPrincipal, SYSTEM } from '@spinajs/authz';
 import { normalizeFileEntryOptions } from './file.js';
 import { DbConfigWatcher } from './watcher.js';
@@ -39,7 +41,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
   @Autoinject(DbConfigValueConverter)
   protected Converter!: DbConfigValueConverter;
 
-  /** Per watched row (scope and slug), the stored type and text last refused and why; cleared once the row applies. */
+  /** Per watched row (scope and slug), the stored type and text last left out and why; cleared once the row applies. */
   private refusedRows = new Map<string, { type: string; value: unknown; cause: string }>();
 
   /** Scope and slug of the watched rows `wellScoped` dropped: the reason depends on nothing else, so they warn once. */
@@ -298,7 +300,11 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
       const stored = await this.sharedRow(v.path);
       // the source skips rows an admin un-exposed, so their value must not reach the config here either
       if (!stored || stored.Exposed) {
-        DI.get(Configuration)!.set(v.path, stored?.Value ?? v.options.defaultValue);
+        const cService = DI.get(Configuration)!;
+        const value = stored?.Value ?? v.options.defaultValue;
+        if (!(await this.holdsReference(cService, value))) {
+          cService.set(v.path, value);
+        }
       }
     } catch (err) {
       InternalLogger.error({ error: err, path: v.path }, 'Failed to sync exposed config option ${path} with db', LOG_CHANNEL);
@@ -324,6 +330,18 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
   }
 
   /**
+   * Whether `value` is a reference or holds one, at any depth. Only a load turns a reference into its value, so such a
+   * value is not written into the live configuration.
+   */
+  private async holdsReference(cService: Configuration, value: unknown): Promise<boolean> {
+    if (Array.isArray(value) || _.isPlainObject(value)) {
+      return (await Promise.all(Object.values(value as object).map((v) => this.holdsReference(cService, v)))).some(Boolean);
+    }
+
+    return cService instanceof FrameworkConfiguration && (await cService.isReference(value));
+  }
+
+  /**
    * One poll: reloads the exposed rows whose `Watch` column is set and pushes changes into the live
    * configuration. The watch timer calls it on every run; db errors are logged, not thrown.
    */
@@ -331,6 +349,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     const cService = this.configuration ?? DI.get(Configuration)!;
     const watcher = this.watcher ?? (DI.RootContainer.get(Orm) ? this.resolveWatcher(DI.RootContainer) : null);
     const watching = watcher?.untilDisposed();
+    const stopped = () => watching?.() === false;
     const scopeAndSlug = (r: StoredConfigRow) => `${r.Scope} ${r.Slug}`;
 
     try {
@@ -342,10 +361,10 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
       unseen.filter((r) => !kept.includes(r)).forEach((r) => this.droppedRows.add(scopeAndSlug(r)));
       for (const row of kept) {
         // checked per row: the watcher may be disposed while the query runs, or by a listener of the change event
-        if (watching?.() === false) {
+        if (stopped()) {
           break;
         }
-        this.applyWatched(cService, row);
+        await this.applyWatched(cService, row, stopped);
       }
     } catch (err) {
       InternalLogger.error({ error: err }, 'Failed to refresh watched config values from db', LOG_CHANNEL);
@@ -354,10 +373,11 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
 
   /**
    * Writes one polled row into the live configuration. A value that cannot be read as its `Type`, or that the
-   * configuration refuses, leaves the old one in place.
+   * configuration refuses, leaves the old one in place, and so does a reference.
    */
-  private applyWatched(cService: Configuration, row: StoredConfigRow): void {
+  private async applyWatched(cService: Configuration, row: StoredConfigRow, stopped: () => boolean): Promise<void> {
     const branch = isBranchRow(row) ? row.Scope : undefined;
+    const scope = branch ?? SHARED_SCOPE;
     const key = branch === undefined ? row.Slug : `${branch} ${row.Slug}`;
     const refused = this.refusedRows.get(key);
     // Configuration logs every set() it refuses, so a row is tried again only once its stored type or text changed.
@@ -367,18 +387,21 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
 
     try {
       const value = this.Converter.fromDB(row.Value, row, { TypeColumn: 'Type' }) as unknown;
+      const reference = await this.holdsReference(cService, value);
+      if (stopped()) {
+        return;
+      }
+
+      if (reference) {
+        this.refusedRows.set(key, { type: row.Type, value: row.Value, cause: 'reference' });
+        InternalLogger.info({ slug: row.Slug, scope }, 'Watched config row ${slug} (${scope}) holds a reference: the loaded value stays until the next start', LOG_CHANNEL);
+        return;
+      }
+
       if (branch !== undefined) {
         if (!cService.setBranch(branch, row.Slug, value)) throw new Error(`the configuration keeps no branches, so the row of ${branch} is not applied`);
       } else {
-        // Slug is the canonical config path (same value passed to @Config); Group is display-only metadata.
-        const previous = cService.get(row.Slug);
-        if (!isConfigValueEqual(previous, value)) {
-          cService.set(row.Slug, value);
-          // the schemas set() applies may coerce or fill in the value, so listeners get what the application reads;
-          // such a row differs from the live value on every poll, though the application reads the same value again
-          const next = cService.get(row.Slug);
-          if (!isConfigValueEqual(previous, next)) this.emitWatchedChanged(row.Slug, previous, next);
-        }
+        this.applyShared(cService, row.Slug, value);
       }
       this.refusedRows.delete(key);
     } catch (err) {
@@ -388,8 +411,22 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
         return;
       }
 
-      InternalLogger.error({ error: err, slug: row.Slug, scope: row.Scope ?? SHARED_SCOPE }, 'Watched config value ${slug} (${scope}) from db was refused, the previous value stays', LOG_CHANNEL);
+      InternalLogger.error({ error: err, slug: row.Slug, scope }, 'Watched config value ${slug} (${scope}) from db was refused, the previous value stays', LOG_CHANNEL);
     }
+  }
+
+  /** `slug` is the canonical config path (same value passed to @Config); a row's Group is display-only metadata. */
+  private applyShared(cService: Configuration, slug: string, value: unknown): void {
+    const previous = cService.get(slug);
+    if (isConfigValueEqual(previous, value)) {
+      return;
+    }
+
+    cService.set(slug, value);
+    // the schemas set() applies may coerce or fill in the value, so listeners get what the application reads;
+    // such a row differs from the live value on every poll, though the application reads the same value again
+    const next = cService.get(slug);
+    if (!isConfigValueEqual(previous, next)) this.emitWatchedChanged(slug, previous, next);
   }
 
   /** A listener that throws is logged: it must neither mark the applied row as refused nor stop the rest of the poll. */

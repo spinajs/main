@@ -26,7 +26,8 @@ From `packages/configuration-db-source`, one file or one test:
 - **A stored row must not stop the boot because it cannot be read or a schema refuses it.** Both
   are dropped and logged (`boot-refused-row.test.ts`). `violationsAdded` checks shared rows only: `Configuration` checks
   the branch rows itself. A row that `isReference` accepts is not checked: its value is loaded after the source ran, and
-  a failure there does stop the boot.
+  a failure there does stop the boot. The poll and `syncConfigOption` skip such a row, also one of a branch or with
+  the reference inside a `json` value, as only a load turns a reference into its value (`watched-references.test.ts`).
 - **The source and the sweep must look at the same table**: `source.ts` `CheckTable` and `bootstrap.ts` `tableExists` do
   the same check. A change to one without the other reads one table and writes another.
 - **Compare `Scope` in memory too**, with `wellScoped` for a list and `=== SHARED_SCOPE` for one row. MySQL compares
