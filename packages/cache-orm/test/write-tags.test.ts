@@ -5,7 +5,7 @@ import type { TestApp } from '@spinajs/testing';
 import { CacheableModels } from '../src/index.js';
 import { partitionTags } from '../src/write-tags.js';
 import { bootCacheApp, heard, mainDriver, seed } from './support/app.js';
-import { Customer, Invoice, Note } from './support/models.js';
+import { Customer, Invoice, Note, Stock } from './support/models.js';
 
 const BLIND = ['any:invoice', 'bulk:invoice'];
 
@@ -54,6 +54,12 @@ describe('the tags of a write', function () {
     ]);
 
     expect(seen).to.deep.eq([['row:invoice:4', 'row:invoice:5', 'part:invoice:customer_id=1', 'part:invoice:customer_id=2', 'any:invoice']]);
+  });
+
+  it('names the partition and no row for an insert of a model with a composite key', async () => {
+    await Stock.insert({ shop_id: 1, Sku: 'a', Amount: 1 });
+
+    expect(seen).to.deep.eq([['part:stock:shop_id=1', 'any:stock']]);
   });
 
   it('bumps the whole table for rows whose keys or old partitions it does not know', async () => {
@@ -126,6 +132,14 @@ describe('the tags of a write', function () {
     await Customer.update({ Name: 'z' }).whereIn('Id', [1, 2]);
 
     expect(seen).to.deep.eq([['row:customer:1', 'row:customer:2', 'any:customer']]);
+  });
+
+  it('names the row of a key condition inside a group', async () => {
+    await Customer.update({ Name: 'z' }).where(function () {
+      this.where('Id', 1);
+    });
+
+    expect(seen).to.deep.eq([['row:customer:1', 'any:customer']]);
   });
 
   it('takes the next term on the key when the first one has no tag text', async () => {

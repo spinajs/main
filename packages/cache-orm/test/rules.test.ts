@@ -6,11 +6,11 @@ import * as chai from 'chai';
 import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheService, MemoryCacheStore, anyTag, bulkTag, cache, partTag } from '@spinajs/cache';
+import { CacheConfigError, CacheService, MemoryCacheStore, anyTag, bulkTag, cache, partTag } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
 import { Connection, DefaultReplicaRouter, HasMany, Model, ModelBase, Primary, QueryContext, RawQuery, Relation, ReplicaRouter, SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { CacheUntrackedTable, DbMessageTransport, OrmQueryResultCache } from '../src/index.js';
+import { CacheUntrackedTable, DbMessageTransport, OrmQueryResultCache, SelectCachePlanner } from '../src/index.js';
 import { TRANSPORTS, bootCacheApp, mainDriver, otherTransport, seed, sqlite, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
@@ -125,6 +125,23 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
         await untracked();
       }),
     ).to.be.rejectedWith(CacheUntrackedTable, "'note' is not the table of a cacheable model");
+  });
+
+  it('runs .cache() inside a transaction when the cache fails, and counts it', async () => {
+    sinon.stub(SelectCachePlanner.prototype, 'plan').throws(new Error('cache down'));
+    const count = sinon.spy(Perf, 'count');
+    const inside: Invoice[] = await mainDriver().transaction(async () => await list());
+
+    expect(inside).to.have.length(2);
+    expect(count.calledWith('cache.error', 1, { layer: 'orm', op: 'get' })).to.eq(true);
+  });
+
+  it('refuses the name of a cache that is not configured outside a transaction only', async () => {
+    const elsewhere = () => Invoice.where('customer_id', 1).cache({ ttl: '1m', cache: 'unconfigured' });
+    const inside: Invoice[] = await mainDriver().transaction(async () => await elsewhere());
+
+    expect(inside).to.have.length(2);
+    await expect(elsewhere()).to.be.rejectedWith(CacheConfigError, /unconfigured/);
   });
 
   it('refuses and counts .cache() while the COMMIT of its transaction is in flight, as before it', async () => {

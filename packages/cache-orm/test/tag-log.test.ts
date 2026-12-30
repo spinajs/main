@@ -4,6 +4,7 @@ import sinon from 'sinon';
 import { cache } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import { Log, Perf } from '@spinajs/log-common';
+import { QueryContext } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { CacheTagLog, CacheTagLog_2026_11_17_00_00_00 } from '../src/index.js';
 import { CACHE_TAG_LOG_TABLE } from '../src/tag-log.js';
@@ -56,6 +57,14 @@ describe('CacheTagLog', function () {
     await new CacheTagLog_2026_11_17_00_00_00().up(mainDriver());
 
     expect(await log().ready(mainDriver())).to.eq(true);
+  });
+
+  it('leaves no table and no index behind when its migration is rolled back', async () => {
+    app = await bootCacheApp();
+    await new CacheTagLog_2026_11_17_00_00_00().down(mainDriver());
+    const left = await mainDriver().executeOnDb('SELECT name FROM sqlite_master WHERE name LIKE ?', [`${CACHE_TAG_LOG_TABLE}%`], QueryContext.Select);
+
+    expect(left).to.deep.eq([]);
   });
 
   it('reports an invalidation outside a write when no connection has the configured name, with the known names', async () => {
