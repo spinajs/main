@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { QueryContext } from '@spinajs/orm';
+import { ConnectionState, QueryContext } from '@spinajs/orm';
+import { noop } from '@spinajs/util';
 import mssql from 'mssql';
 
 import { MsSqlOrmDriver } from '../src/index.js';
@@ -72,8 +73,14 @@ describe('mssql reconnect', () => {
     for (const name of ['connect', 'close', 'request']) Reflect.deleteProperty(proto, name);
   });
 
-  const connected = async () => {
+  const created = () => {
     const driver = new ProbeDriver({ Driver: 'orm-driver-mssql', Name: 'x', Host: 'h', Database: 'd' });
+    Object.assign(driver, { Log: { info: noop, debug: noop } });
+    return driver;
+  };
+
+  const connected = async () => {
+    const driver = created();
     await driver.connect();
     return driver;
   };
@@ -121,8 +128,28 @@ describe('mssql reconnect', () => {
     expect(opened).to.deep.eq([]);
   });
 
+  it('opens no pool for a health probe that is under way when it is disconnected', async () => {
+    const driver = await connected();
+    expect(driver.Lifecycle.State).to.eq(ConnectionState.Connected);
+    driver.Options.Resilience = { HealthCheckInterval: 1 };
+    const probed = new Promise<void>((resolve) => {
+      driver.ping = async () => {
+        await driver.disconnect();
+        resolve();
+        return false;
+      };
+    });
+
+    driver.Lifecycle.startHealthCheck();
+    await probed;
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(opened).to.have.length(1);
+    expect(driver.Lifecycle.State).to.eq(ConnectionState.Disconnected);
+  });
+
   it('opens a connection added at run time with its first statement', async () => {
-    const driver = new ProbeDriver({ Driver: 'orm-driver-mssql', Name: 'x', Host: 'h', Database: 'd' });
+    const driver = created();
     Object.assign(proto, { request: () => ({ input: () => undefined, query: () => Promise.resolve({ recordset: [{ ok: 1 }], rowsAffected: [1] }) }) });
     driver.Lifecycle.deferConnect();
 

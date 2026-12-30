@@ -292,7 +292,8 @@ export class FaultWorld {
     const settings = this.service.settings(DEFAULT_CACHE);
     return {
       maxTtlMs: this.service.maxTtlMs,
-      openStore: () => Promise.resolve({ store, settings }),
+      settings: () => settings,
+      openStore: () => Promise.resolve(store),
       invalidate: (tags) => this.service.invalidate(tags),
     };
   }
