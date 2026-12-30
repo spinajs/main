@@ -125,7 +125,7 @@ export interface FaultWorldOptions {
   readonly seed: number;
   readonly rules: readonly FaultRule[];
   /** The cache of every replica; a mutant test passes a broken one. */
-  readonly cache?: (name: string, host: CacheHost) => NamedCache;
+  readonly cache?: typeof NamedCache;
   /** The shared tier; a mutant test passes a broken one. */
   readonly lower?: OutageStore;
   /** What each replica's tiered store talks to in place of the shared tier itself: a broken client. */
@@ -147,7 +147,7 @@ export class CacheReplica {
 
   public start(): void {
     const host = this.world.host(this.world.storeFor());
-    this.cache = this.world.options.cache?.(DEFAULT_CACHE, host) ?? new NamedCache(DEFAULT_CACHE, host);
+    this.cache = this.world.cacheOver(host);
     if (this.world.options.transport !== 'db') return;
     const tail = new DbTagBus();
     this.untail = tail.subscribe((bumps) => this.world.applyTo(this, bumps));
@@ -284,13 +284,14 @@ export class FaultWorld {
     return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { breakerResetMs: 0 });
   }
 
+  public cacheOver(host: CacheHost): NamedCache {
+    return this.service.Container.resolve(this.options.cache ?? NamedCache, [DEFAULT_CACHE, host]);
+  }
+
   public host(store: CacheStore): CacheHost {
     const settings = this.service.settings(DEFAULT_CACHE);
     return {
-      Container: this.service.Container,
       maxTtlMs: this.service.maxTtlMs,
-      TtlJitter: this.service.TtlJitter,
-      isConfigured: (name) => this.service.isConfigured(name),
       openStore: () => Promise.resolve({ store, settings }),
       invalidate: (tags) => this.service.invalidate(tags),
     };

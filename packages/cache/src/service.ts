@@ -32,9 +32,6 @@ export class CacheService extends AsyncService implements CacheHost {
   @Config('cache.maxTtl')
   protected MaxTtl: string | number;
 
-  @Config('cache.ttlJitter')
-  public readonly TtlJitter: number;
-
   @Config('cache.breaker.failures')
   protected BreakerFailures: number;
 
@@ -87,14 +84,10 @@ export class CacheService extends AsyncService implements CacheHost {
     return this.named(name);
   }
 
-  /** Own keys only: a name such as 'constructor' must not find a member of Object.prototype. */
-  public isConfigured(name: string): boolean {
-    return Object.hasOwn(this.entries, name);
-  }
-
   /** The settings of the cache `name`; throws CacheConfigError for a name that cache.caches does not list. */
   public settings(name: string): CacheSettings {
-    if (!this.isConfigured(name)) throw new CacheConfigError(`cache '${name}' is not configured; add it under cache.caches.${name}`);
+    // Own keys only: a name such as 'constructor' must not find a member of Object.prototype.
+    if (!Object.hasOwn(this.entries, name)) throw new CacheConfigError(`cache '${name}' is not configured; add it under cache.caches.${name}`);
     const entry = this.entries[name];
     return {
       name,
@@ -156,9 +149,10 @@ export class CacheService extends AsyncService implements CacheHost {
   private named(name: string): NamedCache {
     let named = this.caches.get(name);
     if (named === undefined) {
-      named = new NamedCache(name, this);
+      const listed = Object.hasOwn(this.entries, name);
+      named = this.Container.resolve(NamedCache, [name, this, listed ? name : 'unconfigured']);
       // An unlisted name throws on first use; kept, a name built per request would grow this map for good.
-      if (this.isConfigured(name)) this.caches.set(name, named);
+      if (listed) this.caches.set(name, named);
     }
     return named;
   }

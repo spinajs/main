@@ -6,7 +6,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
+import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, NamedCache, cache } from '../src/index.js';
 import type { CacheEntry, CacheStoreRead, TagBump } from '../src/index.js';
 
 @NewInstance()
@@ -362,6 +362,22 @@ describe('cache()', () => {
       await service.invalidate(['any:t']);
       branch = 'region:eu';
       expect(await service.cache('eu').get('k')).to.eq(undefined);
+    } finally {
+      await child.dispose();
+    }
+  });
+
+  it('makes its caches in its own container, so a child can replace them', async () => {
+    class LoudCache extends NamedCache {
+      public override get<T>(key: string): Promise<T | undefined> {
+        return super.get<T>(key.toUpperCase());
+      }
+    }
+    const child = await createTestApp({ scope: 'child', config: { cache: { ttlJitter: 0 } }, register: (container) => container.register(LoudCache).as(NamedCache) });
+    try {
+      const named = (await child.resolve(CacheService)).cache();
+      await named.set('K', 1, { ttl: '1m' });
+      expect([named instanceof LoudCache, await named.get('k'), cache() instanceof LoudCache]).to.deep.eq([true, 1, false]);
     } finally {
       await child.dispose();
     }
