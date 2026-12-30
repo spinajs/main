@@ -6,7 +6,7 @@ Subclass `OtelTracing` and register the subclass under the `OtelTracing` key to 
 
 1. Importing `@spinajs/telemetry-otel` registers `OtelTracing` under the key `OtelTracing` (`@Injectable()` calls `DI.register(OtelTracing).asSelf()`).
 2. `@Injectable(OtelTracing)` on your subclass adds it to the same key, and under its own name. A single `resolve()` takes the **last** registration, so your class wins when its module is imported after the package.
-3. The first `DI.resolve(OtelTracing)`, or the first resolve of `LongSpanRegistry` through its `@Autoinject(OtelTracing)`, builds your class once (`@Singleton()`) and runs its `resolve()`.
+3. The first resolve builds your class: by `OtelTracingBootstrapper` when `otel.enabled` is `true`, by `DI.resolve(OtelTracing)`, or by `LongSpanRegistry` through its `@Autoinject(OtelTracing)`. It is built once (`@Singleton()`) and runs its `resolve()`.
 4. Every later resolve returns the cached instance. A registration made after that first resolve affects nothing already built.
 
 ## What a subclass can use
@@ -33,7 +33,7 @@ Subclass `OtelTracing` and register the subclass under the `OtelTracing` key to 
 ### Register the replacement in time
 
 - **After** `@spinajs/telemetry-otel` is imported: importing the class you extend already guarantees that.
-- **Before** anything resolves `OtelTracing` or `LongSpanRegistry`. Keep the subclass in a module your entry point imports before bootstrap.
+- **Before** anything resolves `OtelTracing` or `LongSpanRegistry`. With `otel.enabled: true` that happens as soon as the configuration is resolved, so keep the subclass in a module your entry point imports before it runs the bootstrappers.
 - Repeat `@Singleton()` on the subclass: a subclass with its own injection decorators (`@Config`, `@Autoinject`) gets its own descriptor; read [Lifetimes](../di/04-lifetimes.md).
 - `Configuration` must be resolved before your `resolve()` or `start()` reads a `@Config` property.
 
