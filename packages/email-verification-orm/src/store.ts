@@ -25,6 +25,7 @@ interface SourceRow {
   gen: string;
 }
 
+const CONNECTION = 'email-verification-connection';
 const MAX_ATTEMPTS = 5;
 // 200 rows x 4 columns stays under the bound-parameter limits of sqlite (999) and MSSQL (2100).
 const INSERT_CHUNK = 200;
@@ -62,10 +63,8 @@ export class OrmEmailVerificationStore extends EmailVerificationStore {
 
   /** Looked up at each query, not in `resolve()`: there a missing connection would make every check fail. */
   protected get Driver(): OrmDriver {
-    const driver = this.Orm.Connections.get(this.Options.connection);
-    if (!driver) {
-      throw new InvalidOperation(`emailVerification.orm.connection names ${this.Options.connection}, which the ORM does not have (connections: ${[...this.Orm.Connections.keys()].join(', ') || 'none'})`);
-    }
+    const driver = this.Orm.Connections.get(CONNECTION);
+    if (!driver) throw new InvalidOperation(`no ORM connection or alias named ${CONNECTION} (db.Connections, db.Aliases)`);
     return driver;
   }
 

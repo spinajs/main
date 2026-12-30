@@ -130,7 +130,7 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
       default: {},
       additionalProperties: false,
       properties: {
-        connection: { type: 'string', minLength: 1, default: 'email-verification-connection' },
+        connection: { not: {}, description: "Removed in 4.0: name the connection in db.Aliases, { 'email-verification-connection': 'main' }." },
         cleanupIntervalMs: { type: 'integer', minimum: 1000, default: 600000 },
       },
     },

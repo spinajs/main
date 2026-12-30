@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import { storeContract } from '@spinajs/email-verification/testing';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { DeleteQueryBuilder, InsertQueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, Orm, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { OrmEmailVerificationStore } from '../src/index.js';
 import { ENTRIES_TABLE, META_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from '../src/tables.js';
@@ -206,17 +206,20 @@ describe('OrmEmailVerificationStore extras', () => {
     }
   });
 
-  it('resolves on a connection the ORM does not have, and names it at the first query', async () => {
+  it('resolves without its connection, and names it at the first query', async () => {
     const store = await bootStore('missing');
     const err = await rejection(store.getMeta('k'));
     expect(err).to.be.instanceOf(InvalidOperation);
-    expect((err as InvalidOperation).message).to.contain('missing');
+    expect((err as InvalidOperation).message).to.contain('email-verification-connection');
   });
 
-  it('migrates and works on the connection named by emailVerification.orm.connection', async () => {
-    const store = await bootStore('other-connection');
+  it('keeps its tables on the connection that db.Aliases names', async () => {
+    const store = await bootStore();
     await store.setMeta('k', 'v');
-    expect(await store.getMeta('k')).to.eq('v');
+    const { Connections } = await DI.resolve(Orm);
+    const tablesOn = async (name: string) => (await Connections.get(name)!.select().from('sqlite_master').where({ type: 'table', name: META_TABLE })) as unknown[];
+    expect(await Connections.get('verification')!.select().from(META_TABLE).where({ key: 'k' })).to.have.length(1);
+    expect(await tablesOn('sqlite')).to.have.length(0);
   });
 });
 

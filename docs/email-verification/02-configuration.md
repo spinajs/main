@@ -74,8 +74,7 @@ The default source is the `disposable_email_blocklist.conf` file of the `disposa
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `emailVerification.orm.connection` | `string` | `'email-verification-connection'` | A connection name known to the ORM | [ORM store](../email-verification-orm/README.md) connection |
-| `emailVerification.orm.cleanupIntervalMs` | `integer` | `600000` | `>= 1000` | How often the ORM store deletes expired rows |
+| `emailVerification.orm.cleanupIntervalMs` | `integer` | `600000` | `>= 1000` | How often the [ORM store](../email-verification-orm/README.md) deletes expired rows. Its connection is the [alias `email-verification-connection`](../email-verification-orm/01-orm-store.md#connection) |
 | `emailVerification.redis` | `object` | `{ keyPrefix: 'ev:' }` | ioredis `RedisOptions` | [Redis store](../email-verification-redis/README.md) connection, passed to the client as it is. A `password` that begins like `name://` is refused |
 | `emailVerification.dynamodb.table` | `string` | `'email-verification'` | At least 3 characters | [DynamoDB store](../email-verification-dynamodb/README.md) table |
 | `emailVerification.dynamodb.config` | `object` | `{}` | AWS SDK `DynamoDBClientConfig` | Client configuration |

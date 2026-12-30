@@ -18,12 +18,7 @@ From `packages/email-verification-orm`, one file or one test: `npx mocha test/or
   version, delete the old rows.
 - **After an error on the pointer update, keep the new rows** for the sweep. The update may still land, and deleting
   them would empty a live source.
-- **The store and every migration must use the same connection.** `@Migration(DEFAULT_ORM_CONNECTION)` alone ignores
-  `emailVerification.orm.connection`, which the store reads; today only the getter below the first migration follows it.
+- **The store and every migration name the same connection**, `email-verification-connection`. An application points it at
+  one of its own with `db.Aliases`; the package ships no such alias, because it would hide a real connection of that name.
 - **A missing connection fails the query, not `resolve()`.** `EmailVerification` resolves the store at the first check:
   an error there would refuse every sign-up.
-
-## Old patterns
-
-They break the rules of `using-di` and `using-configuration`. Do not copy them: `ormConnection()` in `connection.ts`
-and the `Connection` getter set on the migration (other packages use a fixed name and `db.Aliases`).

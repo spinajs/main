@@ -6,7 +6,7 @@
 
 1. Importing the package registers `OrmEmailVerificationStore` under the `EmailVerificationStore` token and the migration `EmailVerification_2026_10_21_00_00_00`.
 2. Set `emailVerification.store` to `'OrmEmailVerificationStore'`.
-3. The store injects the `Orm`, so the `Orm` resolves with it: with a pending migration, or a database that cannot be reached, `EmailVerification` does not resolve either. The next attempt tries again. On `resolve()` the store starts the cleanup timer (`unref`ed, so it never keeps the process alive). Every query gets its driver from `Orm.Connections` by `emailVerification.orm.connection`; an unknown name throws `InvalidOperation` listing the known connections.
+3. The store injects the `Orm`, so the `Orm` resolves with it: with a pending migration, or a database that cannot be reached, `EmailVerification` does not resolve either. The next attempt tries again. On `resolve()` the store starts the cleanup timer (`unref`ed, so it never keeps the process alive). Every query uses the connection or alias `email-verification-connection` of the `Orm`; when it has none, the query throws `InvalidOperation`.
 4. Verdicts are one row each, keyed `<verifier>:<domain>`. A read ignores an expired row.
 5. Lists are stored as **generations**. A source row (`<kind>|<source>`) points at its live generation. A write:
    1. inserts the new entries under a fresh generation id, 200 rows per insert;
@@ -18,7 +18,7 @@
 
 ## Migration
 
-The migration runs on the connection named by `emailVerification.orm.connection` (read when the migrations run), default `email-verification-connection`. Define that connection and apply the migration with [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations); the `Orm` refuses to resolve until it is applied.
+The migration runs on `email-verification-connection`, as the queries do. [Point that name at a connection of your app](#connection) and apply the migration with [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations); the `Orm` refuses to resolve until it is applied.
 
 ### `email_verification_verdicts`
 
@@ -61,17 +61,21 @@ The migration runs on the connection named by `emailVerification.orm.connection`
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `emailVerification.store` | `string` | `'MemoryEmailVerificationStore'` | `'OrmEmailVerificationStore'` | Selects this store |
-| `emailVerification.orm.connection` | `string` | `'email-verification-connection'` | A configured ORM connection | Connection for queries and for the migration |
 | `emailVerification.orm.cleanupIntervalMs` | `integer` | `600000` | `>= 1000` | Cleanup period |
 
 ```ts
 export default {
   emailVerification: {
     store: 'OrmEmailVerificationStore',
-    orm: { connection: 'main-db', cleanupIntervalMs: 300000 },
+    orm: { cleanupIntervalMs: 300000 },
   },
+  db: { Aliases: { 'email-verification-connection': 'main-db' } },
 };
 ```
+
+### Connection
+
+The package uses the connection name `email-verification-connection`. Name one of your connections in [`db.Aliases`](../orm/01-connections.md), as above, or give a connection of its own that name in `db.Connections`. The key `emailVerification.orm.connection` of 3.x is refused at boot with `emailVerification.orm.connection must NOT be valid`: move its value to the alias.
 
 ## Cleanup sweep
 
