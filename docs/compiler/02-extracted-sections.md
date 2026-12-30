@@ -18,7 +18,7 @@ Three rules hold for every section:
 | `socketControllers`, `socketControllerBases` | `@SocketController` classes, see [Socket controllers](#socket-controllers) |
 | `socketContracts` | `const X = defineContract<T>()` of `@spinajs/http-socket-common` |
 | `configModules` | `registerConfigurationSchema` with a literal schema that has `$id` and `$configurationModule` |
-| `configUsages` | `@Config('a.b')`, `@AutoinjectService('a.b')`, `@AutoinjectNamedService('a.b', …)`, `@AutoinjectNamedServices('a.b', …)`, and `.get('a.b')` on a configuration object |
+| `configUsages` | `@Config('a.b')`, `@AutoinjectService('a.b')`, `@AutoinjectNamedService('a.b', …)`, `@AutoinjectNamedServices('a.b', …)`, and `.get('a.b')` on a configuration object. The path may be a constant; one that cannot be read is left out without a note |
 | `models` | `@Model` classes with their columns, relations and indexes |
 | `migrations` | `@Migration(connection, { Env })` |
 | `schedules` | `@Schedule(name, options)` |
