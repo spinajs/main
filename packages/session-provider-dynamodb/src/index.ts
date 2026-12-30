@@ -243,19 +243,18 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /**
-   * List-then-delete, repeated until a Scan finds no new item, so an item
-   * saved during the call (a rotation racing a ban) also ends. Only items
-   * live when read and still there when deleted count.
+   * List-then-delete, repeated until two Scans in a row find no new item: a
+   * session that gets a new id while a Scan reads its pages (a rotation racing
+   * a ban) can be missed by that Scan. Only items live when read and still
+   * there when deleted count.
    */
   public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
     const seen = new Set<string>();
     let count = 0;
 
-    for (;;) {
+    for (let empty = 0; empty < 2; ) {
       const found = (await this.matching(subject, opts?.includeImpersonations)).filter((s) => s.SessionId !== opts?.except && !seen.has(s.SessionId));
-      if (found.length === 0) {
-        return count;
-      }
+      empty = found.length === 0 ? empty + 1 : 0;
 
       for (const session of found) {
         seen.add(session.SessionId);
@@ -271,6 +270,8 @@ export class DynamoDbSessionProvider extends SessionProvider {
         }
       }
     }
+
+    return count;
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
@@ -282,14 +283,12 @@ export class DynamoDbSessionProvider extends SessionProvider {
     const seen = new Set<string>();
     let count = 0;
 
-    for (;;) {
+    for (let empty = 0; empty < 2; ) {
       const items = await this.scan({ FilterExpression: '#ext = :key', ExpressionAttributeNames: { '#ext': 'ExternalKey' }, ExpressionAttributeValues: { ':key': { S: externalKey } } });
       const found = items
         .map((item) => this.toSession(item, true))
         .filter((s): s is ISession => !!s && s.ExternalKey === externalKey && !seen.has(s.SessionId));
-      if (found.length === 0) {
-        return count;
-      }
+      empty = found.length === 0 ? empty + 1 : 0;
 
       for (const session of found) {
         seen.add(session.SessionId);
@@ -305,6 +304,8 @@ export class DynamoDbSessionProvider extends SessionProvider {
         }
       }
     }
+
+    return count;
   }
 
   /** Deletes every item and keeps the table: a deleted table stays DELETING for a while and cannot be recreated at once. */
