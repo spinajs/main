@@ -95,7 +95,7 @@ Protected state a subclass can read:
 
 | Member | From | Holds |
 | --- | --- | --- |
-| `Options` | `StompConnection` (public) | The checked connection entry, `IStompConnectionOptions`: defaults filled in, custom keys included |
+| `Options` | `StompConnection` (public) | The checked connection entry, `IStompConnectionOptions`: defaults filled in, custom keys included. Its `options` key is typed `IStompTransportOptions` |
 | `Client` | `StompConnection` (the base of `StompQueueClient`) | The `stompjs` client, set in `resolve()` |
 | `Subscriptions` | `StompQueueClient` | Tracked subscriptions by `subscriptionKey()`, each with the handlers of every message class on it, replayed on connect, cleared by `dispose()` |
 | `PendingEmits` | `StompQueueClient` | Emits buffered while disconnected |

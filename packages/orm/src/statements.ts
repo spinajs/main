@@ -546,14 +546,16 @@ export abstract class JoinStatement extends QueryStatement {
   constructor(protected _options: IJoinStatementOptions) {
     super(_options.sourceTableAlias);
 
-    if ((_.isFunction(_options.callback) || _options.callback instanceof Lazy) && _options.joinModel) {
+    if ((_.isFunction(_options.callback) || _options.callback instanceof Lazy || _options.queryCallback) && _options.joinModel) {
       const joinModelDescriptor = extractModelDescriptor(_options.joinModel);
       const driver = joinModelDescriptor!.Driver!;
       const container = joinModelDescriptor!.Driver!.Container;
 
       this._whereBuilder = container.resolve<SelectQueryBuilder>('SelectQueryBuilder', [driver, _options.joinModel, undefined, true, MERGED_INTO_JOIN]);
       this._whereBuilder.database(driver.Options.Database!);
-      this._whereBuilder.where(_options.callback!);
+      if (_options.callback) {
+        this._whereBuilder.where(_options.callback);
+      }
 
       if (_options.queryCallback) {
         _options.queryCallback.call(this._whereBuilder);

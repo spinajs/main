@@ -1,0 +1,49 @@
+# @spinajs/queue-amqp-transport
+
+For editing this package. Behaviour and API:
+[docs/queue-amqp-transport/README.md](../../docs/queue-amqp-transport/README.md). It carries out the
+[delivery contract](../../docs/queue/11-delivery-contract.md): read [packages/queue/CLAUDE.md](../queue/CLAUDE.md)
+before changing a failure rule. A mistake loses messages silently or runs a job twice.
+
+## Test
+
+From `packages/queue-amqp-transport`, one file or one test:
+`npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`,
+plus `--timeout 60000`: the first test pays for ts-node.
+
+- `test/integration` needs a live RabbitMQ (`AMQP_HOST`, `AMQP_PORT`); leave it out. Everything else runs without one.
+- For channel and delivery behaviour use the fake broker in `amqp-transport.unit.test.ts`: it overrides
+  `createConnection()` and also runs the conformance cases ("amqp (fake broker)"). For what happens while dialling use
+  the TCP stand-in in `test/support/fake-broker.ts`.
+- Build options with `clientOptions()` from `test/support`: the client has no defaults, only the schema has.
+- The fake broker accepts any redeclaration. A changed queue argument passes here and fails on a real broker.
+
+## Invariants
+
+- **Never nack without requeue.** Work queues have no dead-letter exchange, so RabbitMQ drops the message. A copy the
+  broker refused is held and requeued through `requeueLater()`.
+- **A redelivery whose copy was refused replays the stored decision, not the handler** (`RefusedRetries`,
+  `PendingDeadLetters`). The attempt is already on the job row, so a second run would use up retries that never
+  happened (`refused-retry-job-row.test.ts`). The key holds the queue name: a topic hands one message id to every
+  subscriber.
+- **Settle on the channel that delivered**, passed along as `consumeChannel`. Delivery tags count per channel, so
+  after a reconnect `this.ConsumeChannel` would settle another message.
+- **A new channel goes through `watchChannel()`, a new connection gets an `error` listener**, also one that is closed
+  at once. An unheard amqplib `error` event ends the process.
+- **Refuse a bad subscription before it is stored.** Every reconnect replays the stored ones, so one the broker
+  refuses turns into an endless reconnect loop.
+- **`buildEmitPipeline()` runs from a field initializer.** Read `this.Options` only; subclass fields are unset.
+- **A host is checked before it is dialled, and errors go through `loggableConnectError()` / `LoggableBroker`.** A URL
+  that does not parse would reach the DNS resolver and the log with its password.
+
+## Where a change reaches further
+
+- **Queue and exchange names or arguments are stored on the broker.** A changed argument is `PRECONDITION_FAILED` on
+  every existing queue, then a reconnect loop. Treat it as breaking, `<queue>.retry.<delay>` queues included.
+
+## Old patterns
+
+They break the rules of `using-di` and the main rule. Do not copy or extend them: the import-time factory in
+`connection-factory.ts`, which builds the client with `new` and looks the configuration up by hand; the loose functions
+about the broker address at the top of `connection.ts`; `PendingDeadLetters` and `RefusedRetries`, one mechanism
+written twice; the handler bookkeeping in `subscribe()` and `unsubscribe()`, a copy of the SQS and STOMP one.

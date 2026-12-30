@@ -30,21 +30,34 @@ export class EmailSent extends QueueEvent {
 
   public SentAt: DateTime;
 
-  constructor(email: IEmail) {
+  /** The argument is optional: `consume()` builds a delivered event without it and then hydrates it. */
+  constructor(email?: IEmail) {
     super();
 
-    this.Connection = email.connection;
-    this.From = email.from ?? '';
-    this.To = email.to;
-    this.Template = email.template;
-    this.Subject = email.subject;
+    if (email) {
+      this.Connection = email.connection;
+      this.From = email.from ?? '';
+      this.To = email.to;
+      this.Template = email.template;
+      this.Subject = email.subject;
 
-    // The event goes on the queue, so the secret values a model or text carries must not ride along (SR-09).
-    if (!hasSecrets(email)) {
-      this.Model = email.model;
-      this.Content = email.text;
+      // The event goes on the queue, so the secret values a model or text carries must not ride along (SR-09).
+      if (!hasSecrets(email)) {
+        this.Model = email.model;
+        this.Content = email.text;
+      }
+
+      this.SentAt = DateTime.now();
     }
+  }
 
-    this.SentAt = DateTime.now();
+  public hydrate(payload: unknown) {
+    super.hydrate(payload);
+
+    // a message that travelled as JSON brings an ISO string
+    const sentAt: unknown = this.SentAt;
+    if (typeof sentAt === 'string') {
+      this.SentAt = DateTime.fromISO(sentAt);
+    }
   }
 }

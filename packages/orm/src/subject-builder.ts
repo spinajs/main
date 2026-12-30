@@ -259,17 +259,22 @@ export class SubjectBuilder {
 
       const members = [...(rel as Iterable<ModelBase>)];
       const snapshotKeys = subject.Model.Snapshot?.Relations.get(name) ?? [];
-      const snapshotSet = new Set(snapshotKeys.map((k) => identityKey(k)).filter((k) => k !== null));
+      const linked = new Set<unknown>(snapshotKeys.map((k) => identityKey(k)));
       const presentKeys = new Set(members.map((m) => identityKey(m.PrimaryKeyValue)).filter((k) => k !== null));
 
       const delta: IJunctionDelta = {
         Descriptor: relation,
         JunctionDescriptor: junctionDescriptor,
         Owner: subject.Model,
-        // A member with no key yet cannot have been linked before, so it is always an add.
+        // A member with no key yet cannot have been linked before; the instance stands for its key, so a repeated one is one link.
         Added: members.filter((m) => {
-          const key = identityKey(m.PrimaryKeyValue);
-          return key === null || !snapshotSet.has(key);
+          const key = identityKey(m.PrimaryKeyValue) ?? m;
+          if (linked.has(key)) {
+            return false;
+          }
+
+          linked.add(key);
+          return true;
         }),
         RemovedKeys: snapshotKeys.flatMap((k, i) => (presentKeys.has(identityKey(k)!) ? [] : [subject.Model.Snapshot?.LinkKeys.get(name)?.[i]])),
         Junctions: new Map(),
