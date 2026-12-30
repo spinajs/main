@@ -12,7 +12,7 @@ import { extractModelDescriptor, IColumnDescriptor, InsertBehaviour, Orm } from 
 import { InternalLogger } from '@spinajs/internal-logger';
 import { authz, AuthzService, runWithPrincipal, SYSTEM } from '@spinajs/authz';
 import { normalizeFileEntryOptions } from './file.js';
-import { DbConfigWatcher, isWatchCurrent, isWatchDisposed, startWatch, watchToken } from './watcher.js';
+import { DbConfigWatcher } from './watcher.js';
 import { ConfiguratioDbSource } from './source.js';
 import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
 
@@ -72,7 +72,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     this.sweep = Promise.resolve();
     // a watcher disposed by hand stays cached and never starts again: a new bootstrap() watches with a fresh one. The
     // cache keys it by its own class, which is a subclass when an application registered one .as(DbConfigWatcher).
-    if (this.watcher && isWatchDisposed(this.watcher)) {
+    if (this.watcher?.Disposed) {
       // a container that no longer holds its watcher was disposed itself: look in the root again
       if (this.watcherContainer?.isCached(this.watcher)) {
         this.watcherContainer.uncache(this.watcher.constructor);
@@ -330,7 +330,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
   public async refreshWatched(): Promise<void> {
     const cService = this.configuration ?? DI.get(Configuration)!;
     const watcher = this.watcher ?? (DI.RootContainer.get(Orm) ? this.resolveWatcher(DI.RootContainer) : null);
-    const token = watcher ? watchToken(watcher) : 0;
+    const watching = watcher?.untilDisposed();
     const scopeAndSlug = (r: StoredConfigRow) => `${r.Scope} ${r.Slug}`;
 
     try {
@@ -342,7 +342,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
       unseen.filter((r) => !kept.includes(r)).forEach((r) => this.droppedRows.add(scopeAndSlug(r)));
       for (const row of kept) {
         // checked per row: the watcher may be disposed while the query runs, or by a listener of the change event
-        if (watcher && !isWatchCurrent(watcher, token)) {
+        if (watching?.() === false) {
           break;
         }
         this.applyWatched(cService, row);
@@ -408,7 +408,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
   private startWatchTimer(container: IContainer): void {
     const interval = DI.get(CONFIG_WATCH_INTERVAL);
     this.configuration = container.get(Configuration)!;
-    startWatch(this.resolveWatcher(container), () => this.refreshWatched(), interval?.value || CONFIG_WATCH_TIMER_INTERVAL);
+    this.resolveWatcher(container).start(() => this.refreshWatched(), interval?.value || CONFIG_WATCH_TIMER_INTERVAL);
   }
 
   /** Resolved only once the Orm is, so the container's reverse-order dispose ends the watcher before the Orm. */

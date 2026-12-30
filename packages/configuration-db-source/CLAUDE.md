@@ -35,7 +35,8 @@ From `packages/configuration-db-source`, one file or one test:
   guard refuses the query once a package such as `configuration-http` guards the table. It never waits for the
   authorization service (`db-source-access.test.ts` of `configuration-http` checks every phase of its boot).
 - **Resolve `DbConfigWatcher` only after the Orm.** Dispose runs in reverse order, so the timer then ends before the
-  connection closes. After an `await` in the poll, check `isWatchCurrent` before writing (`watcher-dispose.test.ts`).
+  connection closes. A poll takes `untilDisposed()` before its query and asks it before each write
+  (`watcher-dispose.test.ts`).
 - **`Scope` is `shared` or a branch name**; this package does not know what a branch stands for.
 
 ## Where a change reaches further
@@ -49,6 +50,6 @@ From `packages/configuration-db-source`, one file or one test:
 
 ## Old patterns
 
-They break the rules of `using-di`. Do not copy or extend them: the `WeakMap` and the loose functions of `watcher.ts`,
-`resolveConfigFileValidator()` in `file.ts`, and the root `DI.*` calls in `source.ts` and `bootstrap.ts`.
+They break the rules of `using-di`. Do not copy or extend them: `resolveConfigFileValidator()` in `file.ts` and the
+root `DI.*` calls in `source.ts` and `bootstrap.ts`.
 `DbConfigSourceBotstrapper` does four jobs; new work gets a service of its own.
