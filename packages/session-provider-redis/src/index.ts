@@ -257,7 +257,7 @@ export class RedisSessionStore extends SessionProvider {
       }
       ids.forEach((id) => seen.add(id));
 
-      const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
+      const values = await this.Client.mget(ids.map((id) => this.sessionKey(id)));
       const rows: ISession[] = [];
       const stale: [string, string][] = [];
       ids.forEach((id, i) => {
@@ -351,7 +351,7 @@ export class RedisSessionStore extends SessionProvider {
       return { ids, rows: [], stale: [] };
     }
 
-    const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
+    const values = await this.Client.mget(ids.map((id) => this.sessionKey(id)));
     const rows: ISession[] = [];
     const stale: [string, string][] = [];
     ids.forEach((id, i) => {
