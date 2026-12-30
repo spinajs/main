@@ -14,7 +14,7 @@ The rules every store keeps (the issuer's guarantees depend on them):
 
 | Method | Rule |
 | --- | --- |
-| `restore(sessionId)` | Missing or expired: `null`. The shipped stores also answer `null` for a row without a readable `Subject` |
+| `restore(sessionId)` | Missing or expired: `null`. Also `null` for a row whose `Data` does not decode: `decodeSessionData()` throws, and an error that leaves `restore` fails every request that sends the session. The shipped stores also answer `null` for a row without a readable `Subject` |
 | `save(session)` | Upsert. Call `applyInitialExpiration()` only when `session.Expiration === undefined`; otherwise persist `Expiration` verbatim |
 | `touch(session, only?)` | Update-only: when the stored row is gone, expired or in another `State` than `session`, write nothing and answer `false`. Otherwise renew the stored row: take only `Data` from `session`, call `applyRenewedExpiration()` on the stored row, write its `Expiration` and `Data`, and answer whether the expiration changed. A pending row keeps its `Expiration`. With `only`, take that one entry of `Data` and keep the stored value of every other one. Write only when the row still is what you read; `renewStored()` of the base does the rest, see [below](#important-behaviour) |
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
@@ -174,7 +174,16 @@ export class KvSessionStore extends SessionProvider {
   }
 
   protected live(raw: string): ISession | null {
-    const row = JSON.parse(raw) as StoredRow;
+    let row: StoredRow;
+    let data: Map<string, unknown>;
+    try {
+      row = JSON.parse(raw) as StoredRow;
+      data = decodeSessionData(row.Data);
+    } catch {
+      // An error here would fail every request that sends this session, and a revocation that reads all rows. Log it in
+      // your store, without the text of the error: it can quote the row.
+      return null;
+    }
     const session = new UserSession({
       SessionId: row.SessionId,
       Subject: row.Subject,
@@ -182,7 +191,7 @@ export class KvSessionStore extends SessionProvider {
       State: row.State,
       Creation: DateTime.fromMillis(row.Creation),
       Expiration: row.Expiration === undefined ? undefined : DateTime.fromMillis(row.Expiration),
-      Data: decodeSessionData(row.Data),
+      Data: data,
       ExternalKey: row.ExternalKey,
       Tenant: row.Tenant,
     });

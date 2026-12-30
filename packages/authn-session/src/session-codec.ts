@@ -40,62 +40,6 @@ function sessionReviver(key: string, value: ICustomDataType | unknown): unknown 
   return baseReviver(key, value as ICustomDataType);
 }
 
-const MAP_TAG = 'Map';
-const SET_TAG = 'Set';
-const DATE_TAG = 'Date';
-
-/**
- * {@link sessionReviver} for an already-parsed object graph (a MySQL `json` column comes back parsed), walked bottom-up
- * like `JSON.parse`; `defineProperty` keeps a literal `__proto__` key an own property. Live Map/Set/DateTime pass through.
- */
-function reviveSessionValue(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') {
-    return value;
-  }
-
-  if (Array.isArray(value)) {
-    return value.map(reviveSessionValue);
-  }
-
-  // already-materialized structural types - nothing to rebuild
-  if (value instanceof Map || value instanceof Set || DateTime.isDateTime(value)) {
-    return value;
-  }
-
-  const tag = (value as ICustomDataType).dataType;
-
-  if (tag === DATETIME_TAG) {
-    return DateTime.fromISO((value as ICustomDataType).value as string);
-  }
-
-  if (tag === MAP_TAG) {
-    const entries = ((value as ICustomDataType).value ?? []) as [unknown, unknown][];
-    return new Map(entries.map(([k, v]) => [reviveSessionValue(k), reviveSessionValue(v)] as [unknown, unknown]));
-  }
-
-  if (tag === SET_TAG) {
-    const members = ((value as ICustomDataType).value ?? []) as unknown[];
-    return new Set(members.map(reviveSessionValue));
-  }
-
-  if (tag === DATE_TAG) {
-    return baseReviver('', value as ICustomDataType);
-  }
-
-  const out: Record<string, unknown> = {};
-
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    Object.defineProperty(out, k, {
-      value: reviveSessionValue(v),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-
-  return out;
-}
-
 /**
  * Serializes a session `Data` map to a JSON string, preserving `Map` / `Set` /
  * `Date` / `DateTime` values.
@@ -108,22 +52,23 @@ export function encodeSessionData(data: Map<string, unknown>): string {
 
 /**
  * Restores a session `Data` map from a JSON string or an already-parsed object (a MySQL `json` column). Anything else
- * is a store defect and throws, rather than decoding as an empty, anonymous session.
+ * is a store defect and throws: an empty map has no facts, so the issuer would sign the user out and nothing would say why.
  *
- * @throws `InvalidArgument` when `data` is neither a string nor a non-null object
+ * @throws `InvalidArgument` for anything that is not stored session data; the message never quotes it
  */
 export function decodeSessionData(data: string | unknown): Map<string, unknown> {
-  if (typeof data === 'string') {
-    const parsed = JSON.parse(data, sessionReviver);
-
-    return parsed instanceof Map ? (parsed as Map<string, unknown>) : new Map<string, unknown>();
+  if (typeof data !== 'string' && (data === null || typeof data !== 'object')) {
+    throw new InvalidArgument(`Cannot decode session data: expected a JSON string or an already-parsed object, got ${data === null ? 'null' : typeof data}`, 'data');
   }
 
-  if (data !== null && typeof data === 'object') {
-    const revived = reviveSessionValue(data);
-
-    return revived instanceof Map ? (revived as Map<string, unknown>) : new Map<string, unknown>();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(typeof data === 'string' ? data : JSON.stringify(data), sessionReviver);
+  } catch {
+    // Refused below, without the original error: its message quotes the stored content.
   }
-
-  throw new InvalidArgument(`Cannot decode session data: expected a JSON string or an already-parsed object, got ${data === null ? 'null' : typeof data}`, 'data');
+  if (!(parsed instanceof Map)) {
+    throw new InvalidArgument('Cannot decode session data: it is not a stored session', 'data');
+  }
+  return parsed as Map<string, unknown>;
 }

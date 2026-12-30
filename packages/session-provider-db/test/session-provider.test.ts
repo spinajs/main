@@ -248,15 +248,15 @@ describe('db session provider', function () {
 
   describe('restore of a row whose Data does not decode', () => {
     const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
-    // JSON.parse's SyntaxError quotes the first; the Map reviver's TypeError quotes the second.
-    const ROWS: [string, string, typeof Error][] = [
-      ['not JSON', `x${STORED_DATA}`, SyntaxError],
-      ['JSON whose Data the decoder quotes', `{"dataType":"Map","value":["${STORED_DATA}"]}`, TypeError],
+    // JSON.parse's own error quotes the first; the Map reviver's quotes the second.
+    const ROWS: [string, string][] = [
+      ['not JSON', `x${STORED_DATA}`],
+      ['JSON whose Data the decoder quotes', `{"dataType":"Map","value":["${STORED_DATA}"]}`],
     ];
     const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
 
-    for (const [label, data, type] of ROWS) {
-      it(`a row whose Data is ${label} still throws a ${type.name} that quotes none of the stored Data`, async () => {
+    for (const [label, data] of ROWS) {
+      it(`a row whose Data is ${label} still throws an InvalidArgument that quotes none of the stored Data`, async () => {
         const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
         await store.truncate();
         const exp = DateTime.now().plus({ minutes: 10 });
@@ -267,8 +267,8 @@ describe('db session provider', function () {
           (err: unknown) => err,
         );
 
-        expect(error).to.be.instanceOf(type);
-        expect((error as Error).message).to.equal('A session of user:u-q has Data that does not decode');
+        expect((error as Error).constructor.name).to.equal('InvalidArgument');
+        expect((error as Error).message).to.equal('Cannot decode session data: it is not a stored session');
         const printed = `${String(error)} ${inspect(error, { depth: null })}`;
         expect(runsOf(STORED_DATA).filter((run) => printed.includes(run))).to.deep.equal([]);
       });
