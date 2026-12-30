@@ -6261,9 +6261,6 @@
     }
   },
   "packages/orm/src/statements.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
