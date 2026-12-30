@@ -1,4 +1,4 @@
-export { Workflow, WorkflowDefinition, WorkflowRegistry, defineWorkflow, undefineWorkflow } from './registry.js';
+export { Workflow, WorkflowDefinition, WorkflowRegistry } from './registry.js';
 export type { RegisteredWorkflow } from './registry.js';
 export type {
   CompensationContext,

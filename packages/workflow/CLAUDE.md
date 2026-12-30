@@ -15,6 +15,8 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
   and with `ParallelEngine` of `worker.test.ts`, for steps that open no transaction.
 - `bootTestEnv()` (`test/support/env.ts`) gives a `FakeClock` and in-memory SQLite; call `(await engine()).tick()`
   (`test/support/engine.ts`) yourself. DI keeps registrations between boots: register only doubles a test can switch.
+- A test that declares a workflow of its own takes `DI.snapshot()` before and `DI.restore()` after, as `registry.test.ts`
+  does: `@Workflow` registers the class in the container.
 - After a change to claims, replay or crash handling, from the root: `npm run sim -- --suite workflow --seed 1`.
 
 ## Invariants
@@ -57,7 +59,3 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 - A lifecycle event or step kind: `packages/audit-workflow/src/schema.ts`. An engine `Reason` that is missing in
   `WORKFLOW_ENGINE_REASONS` is audited as `cancelled`.
 - A table with rows of an instance: `tenant-rows.ts`, or the deletion of a tenant leaves them.
-
-## Old pattern
-
-It breaks the rules of `using-di`. Do not copy or extend it: the module state in `registry.ts`.
