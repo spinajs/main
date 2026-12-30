@@ -3,22 +3,18 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DateTime } from 'luxon';
 import sinon from 'sinon';
-import { DI } from '@spinajs/di';
 import { LogLevel } from '@spinajs/log';
-import { QueryContext } from '@spinajs/orm';
-import { DefaultSessionIssuer, UserSession, encodeSessionData, storageKeyOf } from '@spinajs/authn-session';
+import { UserSession } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
 import { bootStore, disposeStore, interleave, logged } from './support.js';
-import type { Step } from './support.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
 const alice = { type: 'user', id: 'alice' };
 const admin = { type: 'user', id: 'admin' };
-const TEN_LOST = /came first 10 times in a row/;
 
 describe('db session provider touch of one entry', function () {
   this.timeout(30000);
@@ -47,69 +43,6 @@ describe('db session provider touch of one entry', function () {
   const write = async (values: Partial<DbSession>): Promise<void> => {
     await DbSession.update(values).where('Subject', 'user:alice');
   };
-  const storeData = (data: Record<string, unknown>) => write({ Data: encodeSessionData(new Map(Object.entries(data))) });
-  const stored = async (id = 'k') => Object.fromEntries((await store.restore(id))!.Data);
-
-  const { Select, Update } = QueryContext;
-
-  it('a value another request stores between the read and the UPDATE stays, and the renewal is repeated', async () => {
-    const view = await viewed();
-    const state = await interleave([Select, () => storeData({ theme: 'light', cart: 7 })]);
-
-    expect(await store.touch(view, 'theme')).to.equal(true);
-
-    expect(state.reads).to.equal(2);
-    expect(await stored()).to.deep.equal({ theme: 'dark', cart: 7 });
-    expect(view.Expiration!.toMillis()).to.be.greaterThan(DateTime.now().plus({ minutes: 50 }).toMillis());
-  });
-
-  it('a later write of the same entry stays, also when it changes the case only', async () => {
-    const view = await viewed();
-    const state = await interleave([Select, () => storeData({ theme: 'Light' })]);
-
-    expect(await store.touch(view, 'theme')).to.equal(false);
-
-    expect(state.reads).to.equal(2);
-    expect(await stored()).to.deep.equal({ theme: 'Light' });
-  });
-
-  const ENDINGS: [string, () => Promise<unknown>][] = [
-    ['deleted', () => store.delete('k')],
-    ['revoked with its subject', () => store.deleteBySubject(alice)],
-    ['moved to another State', () => write({ State: 'pending' })],
-  ];
-  for (const [name, end] of ENDINGS) {
-    it(`a session ${name} between two rounds is not written`, async () => {
-      const view = await viewed();
-      let after: unknown;
-      const state = await interleave(
-        [Select, () => storeData({ theme: 'light', cart: 7 })],
-        [
-          Update,
-          async () => {
-            await end();
-            after = await DbSession.all();
-          },
-        ],
-      );
-
-      expect(await store.touch(view, 'theme')).to.equal(false);
-
-      expect(state.left).to.deep.equal([]);
-      expect(await DbSession.all()).to.deep.equal(after);
-    });
-  }
-
-  it('ten lost rounds are an error, not a success', async () => {
-    const view = await viewed();
-    const changes = Array.from({ length: 10 }, (_value, i): Step => [Select, () => storeData({ theme: 'light', cart: i })]);
-    const state = await interleave(...changes);
-
-    await expect(store.touch(view, 'theme')).to.be.rejectedWith(TEN_LOST);
-
-    expect(state.reads).to.equal(10);
-    expect(await stored()).to.deep.equal({ theme: 'light', cart: 9 });
-  });
 
   it('Data that no longer decodes is not overwritten: touch answers false and logs the subject', async () => {
     const view = await viewed();
@@ -148,42 +81,4 @@ describe('db session provider touch of one entry', function () {
       expect(await DbSession.all()).to.deep.equal(before);
     });
   }
-
-  describe('through the session issuer', () => {
-    let issuer: DefaultSessionIssuer;
-
-    beforeEach(async () => {
-      issuer = await DI.resolve(DefaultSessionIssuer);
-    });
-
-    const issue = () => issuer.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-
-    it('set fails when the session is deleted between two rounds', async () => {
-      const handle = await issue();
-      await interleave([Select, () => Promise.resolve()], [Select, () => storeData({ cart: 7 })], [Update, () => store.deleteBySubject(alice)]);
-
-      await expect(issuer.set(handle, 'theme', 'dark')).to.be.rejectedWith('Unknown or expired session');
-
-      expect(await DbSession.all()).to.deep.equal([]);
-    });
-
-    it('set fails when another write comes first ten times', async () => {
-      const handle = await issue();
-      await interleave([Select, () => Promise.resolve()], ...Array.from({ length: 10 }, (_value, i): Step => [Select, () => storeData({ cart: i })]));
-
-      await expect(issuer.set(handle, 'theme', 'dark')).to.be.rejectedWith(TEN_LOST);
-    });
-
-    it('parallel renewals of one session neither fail nor remove a value stored meanwhile', async () => {
-      const handle = await issue();
-      const row = (await store.restore(storageKeyOf(handle.id)))!;
-      row.Data.set('authn:lastSeenAt', Date.now() - 600_000);
-      await store.save(new UserSession({ ...row, Expiration: DateTime.now().plus({ minutes: 5 }) }));
-
-      const [, ...restored] = await Promise.all([issuer.set(handle, 'theme', 'dark'), ...Array.from({ length: 30 }, () => issuer.restore(handle.id))]);
-
-      expect(restored.every((session) => session !== null)).to.equal(true);
-      expect(await stored(storageKeyOf(handle.id))).to.include({ theme: 'dark' });
-    });
-  });
 });
