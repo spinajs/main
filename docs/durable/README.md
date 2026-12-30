@@ -108,11 +108,12 @@ Wrap the callback, not the call that sets the timer: a `FakeClock` runs the call
 
 ## Retry
 
-`RetryPolicyOptions` is what a caller writes: `attempts` (the first one included), `backoff`, `delay`, `maxDelay`, `retryOn`. `NormalizedRetry` is the same with the durations in milliseconds; the [retry recipe](recipes/03-retry-with-backoff.md) shows the conversion with `parseDuration()` of [`@spinajs/util`](../util/README.md).
+`RetryPolicyOptions` is what a caller writes: `attempts` (the first one included), `backoff`, `delay`, `maxDelay`, `retryOn`. `NormalizedRetry` is the same with every value filled in and the durations in milliseconds. The [retry recipe](recipes/03-retry-with-backoff.md) has a full example.
 
+- `normalizeRetry(options, defaults, where)` turns the first into the second. `defaults` is a `RetryDefaults`: `{ backoff, delayMs, maxDelayMs }`. A `delay` longer than `defaults.maxDelayMs` raises that cap; a `maxDelay` the caller wrote stays. It throws an `InvalidArgument` that starts with `where` for `attempts` below 1 or not an integer, for a `backoff` other than `'fixed'` and `'exponential'`, and for a duration it cannot read.
 - `computeBackoff(retry, attempt, random?)` returns the wait after failed attempt number `attempt` (the first is `1`). `'exponential'` doubles `delayMs` each time, adds up to 10 % jitter either way and never exceeds `maxDelayMs`. `'fixed'` always returns `delayMs`: no jitter and no cap.
 - `isRetryable(retry, error)` is `false` for a `NonRetryableError`, whatever `retryOn` says. Otherwise it asks `retryOn(error)`; without one the answer is `true`. A `retryOn` that throws counts as `false`.
-- Neither counts attempts. Compare the attempt number with `retry.attempts` yourself.
+- None of them counts attempts. Compare the attempt number with `retry.attempts` yourself.
 
 Throw `NonRetryableError(message, inner?)`, or a subclass, for a failure that will not go away: invalid input, a deleted record. Queue jobs, workflow steps and scheduled tasks stop retrying on it.
 
@@ -206,7 +207,7 @@ export async function skewedDbClock(): Promise<number> {
 
 ## The scheduler
 
-`@spinajs/scheduler` re-exports the clock, retry and heartbeat symbols, `FakeClock` and `FakeDbTimeSource` included, so a scheduler app does not need this package as a dependency. `DurableSystemClock` is named `SchedulerSystemClock` there. `RowLease`, `buildReplayMap()`, `defaultSqlDriver()` and the fault points come only from here.
+`@spinajs/scheduler` re-exports the clock, retry and heartbeat symbols, `FakeClock` and `FakeDbTimeSource` included, so a scheduler app does not need this package as a dependency. `DurableSystemClock` is named `SchedulerSystemClock` there. `normalizeRetry()`, `RowLease`, `buildReplayMap()`, `defaultSqlDriver()` and the fault points come only from here.
 
 ## Related packages
 

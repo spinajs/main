@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
+import type { RetryPolicyOptions } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { defineWorkflow, DuplicateWorkflowDefinition, undefineWorkflow, Workflow, WorkflowDefinition, WorkflowNotRegistered, WorkflowRegistry } from '../src/index.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
@@ -122,12 +123,18 @@ describe('WorkflowRegistry', () => {
   });
 
   it('refuses an invalid retry policy when the workflow registers, before any step runs', async () => {
-    defineWorkflow(Clash, 'reg-retry', { retry: { attempts: 0 } });
-    try {
-      const err = await rejects(registry());
-      expect([err.constructor, err.message]).to.deep.equal([InvalidArgument, "workflow 'reg-retry': retry.attempts must be an integer >= 1"]);
-    } finally {
-      undefineWorkflow('reg-retry');
+    const refused: [RetryPolicyOptions, string][] = [
+      [{ attempts: 0 }, 'retry.attempts must be an integer >= 1'],
+      [{ attempts: 2, backoff: 'linear' as never }, 'retry.backoff must be fixed or exponential'],
+    ];
+    for (const [retry, message] of refused) {
+      defineWorkflow(Clash, 'reg-retry', { retry });
+      try {
+        const err = await rejects(registry());
+        expect([err.constructor, err.message]).to.deep.equal([InvalidArgument, `workflow 'reg-retry': ${message}`]);
+      } finally {
+        undefineWorkflow('reg-retry');
+      }
     }
   });
 
