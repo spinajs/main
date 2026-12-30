@@ -2,8 +2,9 @@ import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 import { GuardedStore } from '../src/guarded-store.js';
-import { MemoryCacheStore, REFUSED_BUMPS_CAP } from '../src/index.js';
+import { MemoryCacheStore } from '../src/index.js';
 import type { CacheStore, TagBump } from '../src/index.js';
+import { REFUSED_BUMPS_CAP } from '../src/refused-bumps.js';
 
 const LABELS = { cache: 'c' };
 const bumps = (...tags: string[]): TagBump[] => tags.map((tag) => ({ tag, version: `stamp.${tag}` }));
