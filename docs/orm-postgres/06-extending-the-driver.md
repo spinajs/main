@@ -202,7 +202,7 @@ export class CommentingPostgresDriver extends PostgresOrmDriver {
 - A registration made before `super.resolve()` is overwritten. Register after it.
 - A replacement compiler is resolved with the same constructor arguments as the class it replaces. Keep its constructor signature, and its `@Inject(Container)` decorator when the original has one.
 - `PostgresAlterColumnQueryCompiler._modify()` resolves `ColumnQueryCompiler` and calls `typeExpression()` and `defaultExpression()` on it. A `ColumnQueryCompiler` replacement must extend `PostgresColumnQueryCompiler`, or `modify()` fails.
-- `connect()` is called again by every reconnect (`Lifecycle.withReconnect()` and failed health probes). The base `connect()` ends the previous `Pool` first; an override that builds its own pool must do the same.
+- `connect()` is called again by every reconnect (`Lifecycle.withReconnect()` and failed health probes). The base `connect()` ends the previous `Pool` first; an override that builds its own pool must do the same, and call `Lifecycle.setState(ConnectionState.Connected)` when the link is proven.
 - `@spinajs/authz-orm` chooses the locks of an ancestor rebuild by the driver string `orm-driver-postgres`. For a subclass under a new string it takes a weaker lock without a timeout, and two rebuilds at once can deadlock. Register the subclass under `orm-driver-postgres` when that package uses the connection.
 
 ## Best practices
