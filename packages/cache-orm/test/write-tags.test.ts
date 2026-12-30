@@ -131,6 +131,12 @@ describe('the tags of a write', function () {
     expect(seen).to.deep.eq([['row:customer:1', 'row:customer:2', 'any:customer']]);
   });
 
+  it('takes the next term on the key when the first one has no tag text', async () => {
+    await mainDriver().update().in('customer').update({ Name: 'z' }).where('Id', '02').where('Id', 2);
+
+    expect(seen).to.deep.eq([['row:customer:2', 'any:customer']]);
+  });
+
   it('bumps the whole table for an insert whose partition value has no tag text, and the list sees the row', async () => {
     const ofCustomer2 = () => Invoice.where('customer_id', 2).orderBy('Id').cache({ ttl: '1m' });
     await ofCustomer2();

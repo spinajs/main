@@ -1,7 +1,6 @@
-import { parseDuration } from '@spinajs/util';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { QueryBuilder } from '@spinajs/orm';
-import { unique } from '@spinajs/util';
+import { cacheOption, checkedOptions, durationOption, listOption } from './options.js';
 
 export interface CacheQueryOptions {
   /** Milliseconds or a duration such as '5m'; capped by cache.maxTtl. */
@@ -40,7 +39,6 @@ declare module '@spinajs/orm' {
   }
 }
 
-const OPTION_NAMES = new Set(['ttl', 'swr', 'tags', 'cache', 'consistency']);
 // Frames of this package and of the ORM are skipped, so the site is the caller's line.
 const OWN_FRAME = /[\\/](?:@spinajs[\\/])?(?:cache-orm|orm)[\\/](?:lib|src)[\\/]/;
 
@@ -53,46 +51,20 @@ export function callSite(stack: string = new Error().stack ?? ''): string {
   return frames.find((frame) => !OWN_FRAME.test(frame) && !frame.includes('node:internal')) ?? 'an unknown call site';
 }
 
-function duration(value: unknown, field: string, minimum: 'above 0' | 'at least 0'): number | string {
-  if (typeof value !== 'number' && typeof value !== 'string') {
-    throw new InvalidArgument(`.cache(): ${field} must be milliseconds or a duration such as '5m', got ${JSON.stringify(value)}`, field);
-  }
-  const ms = parseDuration(value, `.cache(): ${field}`);
-  if (minimum === 'above 0' && !(ms > 0)) throw new InvalidArgument(`.cache(): ${field} must be above 0, got ${JSON.stringify(value)}`, field);
-  return value;
-}
-
-function tagList(value: unknown): readonly string[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || !value.every((tag): tag is string => typeof tag === 'string' && tag !== '')) {
-    throw new InvalidArgument('.cache(): tags must be a list of non-empty strings', 'tags');
-  }
-  return unique(value);
-}
-
-function cacheName(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value === '') throw new InvalidArgument('.cache(): cache must be a cache name', 'cache');
-  return value;
-}
-
 function consistency(value: unknown): 'eventual' | 'strict' | undefined {
   if (value === undefined || value === 'eventual' || value === 'strict') return value;
   throw new InvalidArgument(".cache(): consistency must be 'eventual' or 'strict'", 'consistency');
 }
 
 function checked(options: unknown): CacheQueryOptions {
-  if (options === null || typeof options !== 'object' || Array.isArray(options)) throw new InvalidArgument('.cache(): options must be an object');
-  for (const key of Object.keys(options)) {
-    if (!OPTION_NAMES.has(key)) throw new InvalidArgument(`.cache(): unknown option '${key}'`);
-  }
-  const swr: unknown = Reflect.get(options, 'swr');
+  const where = '.cache()';
+  const given = checkedOptions(where, options, ['ttl', 'swr', 'tags', 'cache', 'consistency']);
   return {
-    ttl: duration(Reflect.get(options, 'ttl'), 'ttl', 'above 0'),
-    swr: swr === undefined ? undefined : duration(swr, 'swr', 'at least 0'),
-    tags: tagList(Reflect.get(options, 'tags')),
-    cache: cacheName(Reflect.get(options, 'cache')),
-    consistency: consistency(Reflect.get(options, 'consistency')),
+    ttl: durationOption(where, 'ttl', given.ttl, 'above 0'),
+    swr: given.swr === undefined ? undefined : durationOption(where, 'swr', given.swr, 'at least 0'),
+    tags: listOption(where, 'tags', 'non-empty strings', given.tags),
+    cache: cacheOption(where, given.cache),
+    consistency: consistency(given.consistency),
   };
 }
 
