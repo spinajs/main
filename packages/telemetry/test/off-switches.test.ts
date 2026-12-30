@@ -58,7 +58,7 @@ describe('telemetry off switches', function () {
     middleware.onBefore(started);
     middleware.onFinish(finished);
 
-    expect(started.storage, 'no start, so onFinish records nothing').to.not.have.property('__telemetryStart');
+    expect(started.storage, 'no start, so onFinish records nothing').to.not.have.property('telemetry');
     expect(store.RequestStats.requests).to.eq(requestsBefore);
   });
 

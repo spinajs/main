@@ -8,7 +8,7 @@
 2. For each request, `onBefore(ctx)`:
    1. calls `ensureMetrics()`. The first call resolves `Metrics` and defines `<prefix>_requests_total`, `<prefix>_request_duration_ms` and `<prefix>_requests_in_flight`;
    2. increments the in-flight gauge;
-   3. stores `process.hrtime.bigint()` in `req.storage`. A step that throws is logged, and the request goes on unmeasured.
+   3. stores `process.hrtime.bigint()` in `req.storage.telemetry.startedAt`. It is no field of the request's log lines. A step that throws is logged, and the request goes on unmeasured.
 3. Once the response finished, or the client went away, `onFinish(ctx)` runs for a request `onBefore` started:
    1. decrements the in-flight gauge;
    2. with `ctx.aborted` (the client went away) it stops: nothing else is recorded, because no response was sent;

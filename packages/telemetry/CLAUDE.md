@@ -47,5 +47,5 @@ Without `--no-config` the whole suite runs. Nothing needs a live service.
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration` and `using-http`. Do not copy or extend them: the look-ups in
-the root container in `middleware.ts`, `store.ts`, `PromMetricSink.ts` and `bootstrap.ts`; the untyped `START_KEY` in
-`req.storage`; `buckets` parsed by hand in `getTimeline()`.
+the root container in `middleware.ts`, `store.ts`, `PromMetricSink.ts` and `bootstrap.ts`; `buckets` parsed by hand in
+`getTimeline()`.
