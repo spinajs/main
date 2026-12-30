@@ -16,14 +16,14 @@ export interface MemoryCacheStoreOptions {
 
 interface TagVersion {
   readonly version: string;
-  /** When the version was last handed out or set by a bump. */
+  /** When the version was last handed out. */
   readonly at: number;
 }
 
 /**
  * Entries in an LruTtlCache bounded by count and bytes, tag versions in a map. A version is a token of this store (a
- * random id of the instance and a counter), so no store hands one out twice; a tag without a version gets a new token,
- * and an entry that holds a version the store no longer has is invalid.
+ * random id of the instance and a counter), so no store hands one out twice; a bump forgets the version of its tag, a tag
+ * without a version gets a new token when it is asked for, and an entry that holds a version the store no longer has is invalid.
  */
 @NewInstance()
 @Injectable(CacheStore)
@@ -102,9 +102,9 @@ export class MemoryCacheStore extends CacheStore {
 
   public bumpNow(bumps: readonly TagBump[]): void {
     if (bumps.length > 0) this.moves += 1;
-    const now = this.now();
-    for (const { tag } of bumps) this.keep(tag, this.token(), now);
-    this.forget(now);
+    // No new version yet: most bumped tags are in no entry, and versions for them would push out those that are.
+    for (const { tag } of bumps) this.tagVersions.delete(tag);
+    this.forget(this.now());
   }
 
   public async clearLocal(): Promise<void> {

@@ -132,7 +132,7 @@ export abstract class CacheStore {
   /** Current versions in the order of `tags`, a new token for a tag without one; never empty, never containing '|'. */
   abstract versions(tags: readonly string[]): Promise<readonly string[]>;
 
-  /** Gives every tag a new token; applying a bump twice only costs a miss. */
+  /** Every version of these tags read before is no longer valid; applying a bump twice only costs a miss. */
   abstract bump(bumps: readonly TagBump[]): Promise<void>;
 
   /** Called once, right after the store is created for a cache. */
