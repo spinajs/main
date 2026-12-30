@@ -76,7 +76,7 @@ The first test writes the entry before it resolves `EmailVerification`: `ListVer
 
 ## How it works
 
-- `RedisEmailVerificationStore.resolve()` calls `createClient()`, which by default returns `new Redis(this.clientOptions())`. `clientOptions()` merges `emailVerification.redis` over `{ keyPrefix: 'ev:' }`. Everything else in the store runs unchanged against the mock.
+- `RedisEmailVerificationStore.resolve()` calls `createClient()`, which by default returns `new Redis(this.clientOptions())`. `clientOptions()` returns a copy of `emailVerification.redis`, where the schema has filled `keyPrefix` with `ev:` if you set none. Everything else in the store runs unchanged against the mock.
 - `@Injectable(EmailVerificationStore)` registers the subclass under the store token, and `EmailVerification` and `ListVerifier` pick it by the class name in `emailVerification.store`.
 - `useTestApp` boots a fresh app before each test and disposes it after, which calls the store's `dispose()` and closes the mock client. The mock's data outlives the app, so `flushall()` keeps tests apart.
 

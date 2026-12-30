@@ -17,21 +17,27 @@
 List the folders that hold your `@Workflow` classes in `system.dirs.workflows`: `WorkflowRegistry` imports their
 files when it resolves, so the classes register, and the build scans the same folders. Resolve `WorkflowWorker` on
 every replica that should run instances; the loop does not start otherwise. Each tick claims due instances up to
-`workflow.concurrency` (1 on SQLite). A crashed replica's instances are taken over when their lease
-(`workflow.leaseTtl`) expires.
+`workflow.concurrency` (1 on SQLite) and lasts until each of them has parked or ended. A replica starts no other tick
+before that: while one step runs for ten minutes, the replica claims nothing new, and due timers and signals wait for it
+or for another replica. A crashed replica's instances are taken over when their lease (`workflow.leaseTtl`) expires.
 
 | Key | Default | What |
 | --- | --- | --- |
 | `workflow.enabled` | `true` | the worker loop runs |
-| `workflow.tick` | `1000` | ms between ticks |
-| `workflow.concurrency` | `10` | activations per replica |
-| `workflow.leaseTtl` | `60000` | ms a claim holds without a heartbeat |
+| `workflow.tick` | `1000` | ms between ticks, at least 50 |
+| `workflow.concurrency` | `10` | activations per replica, at least 1 |
+| `workflow.leaseTtl` | `60000` | ms a claim holds without a heartbeat, at least 3000 |
 | `workflow.shutdownGrace` | `30000` | ms `dispose()` waits for activations |
-| `workflow.maxStepResultBytes` | `262144` | largest journaled result |
+| `workflow.maxStepResultBytes` | `262144` | largest journaled step result, and largest result of `run()` |
 | `workflow.compensateOnCancel` | `false` | a cancel compensates |
 | `workflow.compensationTimeout` | 3 × `leaseTtl` | ms a compensation may run before it is aborted and retried |
-| `workflow.retry` | 3 attempts, exponential 1 s–5 min | default step policy |
+| `workflow.retry.attempts` | `3` | attempts of a step, the first included |
+| `workflow.retry.backoff` | `'exponential'` | or `'fixed'` |
+| `workflow.retry.delay` | `'1s'` | first backoff: ms or a duration such as `'30s'` |
+| `workflow.retry.maxDelay` | `'5m'` | longest exponential backoff |
 | `workflow.outbox` | `'when-used'` | `'required'`: the engine refuses to boot without the outbox |
+| `system.dirs.workflows` | `[]` | folders whose files are imported for their `@Workflow` classes |
+| `db.Aliases.workflow` | `'default'` | the connection of the workflow tables |
 
 ## `ctx.emit` and the outbox
 
@@ -110,6 +116,41 @@ over HTTP ([docs](../workflow-http/README.md)); there the input, the result and 
 from its failed compensation; it refuses an instance that is not failed or that passed its deadline with
 `WorkflowNotRetryable`. `WorkflowService.health()` lists the `workflow#version` pairs that unfinished instances use
 and no registered class declares ([Versioning](04-versioning.md)).
+
+`list({ workflow?, status?, after?, limit? })` pages by id, 50 instances by default and at most 500. It may read a
+[replica](../orm/24-read-replicas.md), so it can lag behind; `get()` and `details()` read the primary.
+
+## Errors
+
+What `WorkflowService` throws:
+
+| Error | When |
+| --- | --- |
+| `WorkflowNotRegistered` | `start()` of a name, version or class this process has not loaded |
+| `WorkflowIdConflict` | `start()` under an id that an instance of another workflow has |
+| `WorkflowStartConflict` | `start()` in a transaction whose snapshot cannot see an instance another process has just started under the id; start again in a new transaction |
+| `WorkflowNotFound` | `signal()`, `cancel()` or `retry()` of an unknown id |
+| `WorkflowNotRetryable` | `retry()` of an instance that did not fail, or that failed on its `timeout` |
+| `InvalidArgument` | an input or a payload JSON cannot represent, or an id, signal name, `dedupKey` or `principal` out of its limits |
+
+An instance id, a `dedupKey` and the names of workflows, steps and signals have 1 to 128 characters, no whitespace at
+either end and no control characters; a signal name also has no `#` or `*`. A `principal` has at most 200 characters.
+
+`DuplicateWorkflowDefinition` fails `start()` and the boot of the worker when two classes declare one name and version.
+Inside `run()`, a durable call rejects with `WorkflowAborted` once the activation has lost its lease, was cancelled or
+shuts down. Let it through: the instance goes on elsewhere, or ends as it was asked to.
+
+The `error.name` of a failed instance is the class name of what `run()` threw (that of the step's own error for a failed
+step), or one the engine writes:
+
+| `error.name` | `reason` | When |
+| --- | --- | --- |
+| `WorkflowFailure` | `fail` | `ctx.fail()` |
+| `WorkflowTimeout` | `timeout` | the instance passed the `timeout` of its `@Workflow` |
+| `NonDeterminismError` | `non-determinism` | the code no longer matches the journal ([Determinism](01-steps-and-replay.md#determinism)) |
+| `WorkflowResultInvalid` | `error` | `run()` returned a value JSON cannot represent, or one over `workflow.maxStepResultBytes` |
+| `WorkflowCompensationTimeout` | `compensation-failed` | the last attempt of a compensation passed `workflow.compensationTimeout` |
+| `WorkflowCompensationIncomplete` | `compensation-failed` | the replay did not reach every step to undo, so none was undone |
 
 ## Tenants
 
