@@ -56,6 +56,23 @@ describe('MessageBus members', () => {
     expect(lines).to.deep.eq(['message bus: a member did not start and does not hear this message: no store']);
   });
 
+  it('that did not start are started again with the next message, and hear it', async () => {
+    const heard: string[] = [];
+    let starts = 0;
+    const bus = withMember(async () => {
+      starts += 1;
+      if (starts === 1) throw new Error('no store yet');
+      bus.subscribe(
+        ({ tags }) => heard.push(...tags),
+        () => undefined,
+      );
+    });
+    Object.defineProperty(bus, 'Log', { value: { error: sinon.stub() } });
+    await bus.publish(['t:1']);
+    await bus.publish(['t:2']);
+    expect([starts, heard]).to.deep.eq([2, ['t:2']]);
+  });
+
   it('that fail to start do not keep the message from the listeners when the logger throws', async () => {
     const bus = withMember(() => Promise.reject(new Error('no store')));
     Object.defineProperty(bus, 'Log', { value: { error: sinon.stub().throws(new Error('no log target')) } });

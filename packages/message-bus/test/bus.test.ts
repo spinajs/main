@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
+import { FrameworkConfiguration } from '@spinajs/configuration';
 import { AsyncService, Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
@@ -8,7 +9,7 @@ import type { Log } from '@spinajs/log-common';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
 import { ListenerSet } from '@spinajs/util';
-import { InProcessTransport, MessageBus, MessageTransport } from '../src/index.js';
+import { InProcessTransport, MessageBus, MessageBusBootstrapper, MessageTransport } from '../src/index.js';
 import type { BusChannel, BusEnvelope, BusMessage } from '../src/index.js';
 import { FakeTransport, FakeWire, ProcessBus } from '../src/testing/index.js';
 
@@ -357,6 +358,54 @@ describe('MessageBus', () => {
       expect(await outcome(appWith(both))).to.match(/messageBus\.transport is not set.*OneTransport, OtherTransport.*name one/);
       expect(await outcome(appWith(both, 'ThirdTransport'))).to.match(/messageBus\.transport names 'ThirdTransport'.*OneTransport, OtherTransport\).*system\.cli\.imports/);
       expect(await (await busWith(both, 'OtherTransport')).transport()).to.be.instanceOf(OtherTransport);
+    });
+
+    it('takes an empty name as none, when the configuration checks no schema', async () => {
+      class Unchecked extends FrameworkConfiguration {
+        protected override loadSources(): void {
+          this.Sources = [];
+        }
+        protected override onLoad(): unknown {
+          return { messageBus: { transport: '' } };
+        }
+        protected override validate(): void {}
+      }
+      const app = await createTestApp({ scope: 'child', configuration: Unchecked });
+      expect(await (await app.resolve(MessageBus)).transport()).to.be.instanceOf(InProcessTransport);
+    });
+
+    it('checks the name also when the bootstrapper runs after the configuration', async () => {
+      const late = async (transport: string): Promise<IContainer> => {
+        const register: TestAppOptions['register'] = (container) => container.register(OneTransport).as(MessageTransport);
+        const { container } = await createTestApp({ scope: 'child', bootstrap: false, register, config: { messageBus: { transport } } });
+        expect(container.isResolved(MessageBus)).to.eq(false);
+        container.resolve(MessageBusBootstrapper).bootstrap();
+        return container;
+      };
+      expect((await late('OneTransport')).isResolved(MessageBus)).to.eq(true);
+      expect(await outcome(late('OtherTransport'))).to.contain("messageBus.transport names 'OtherTransport'");
+    });
+
+    it('starts a transport again that did not start, five seconds later', async () => {
+      let starts = 0;
+      class LateTransport extends OneTransport {
+        public override async resolve(): Promise<void> {
+          starts += 1;
+          if (starts === 1) throw new Error('no database yet');
+          await super.resolve();
+        }
+      }
+      const bus = await busWith([LateTransport]);
+      sinon.stub(Reflect.get(bus, 'Log') as Log, 'error');
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const seen = new Seen(bus);
+      await settle();
+      await clock.tickAsync(4999);
+      expect([starts, seen.gaps]).to.deep.eq([1, 0]);
+      await clock.tickAsync(1);
+      await settle();
+      expect([starts, seen.gaps]).to.deep.eq([2, 1]);
+      clock.restore();
     });
 
     it('takes the message a service sends while it ends, when the application resolved that service before it used the bus', async () => {

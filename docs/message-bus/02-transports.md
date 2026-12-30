@@ -79,7 +79,7 @@ export class WorkerTransport extends MessageTransport {
 }
 ```
 
-Import the file in every thread before the bus is used.
+Import the file in every thread before the configuration is resolved.
 
 ## Important behaviour
 
