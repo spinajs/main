@@ -6,9 +6,11 @@ export class DbSessionScopes implements QueryScope {
   /** Sessions the principal key owns, and with `impersonations` those it opened as somebody else. */
   public ofSubject<B extends IWhereBuilder<DbSession> & DbSessionScopes>(this: B, key: string, impersonations = false): B {
     return this.where(function () {
-      this.where('Subject', key);
+      this.whereExactly('Subject', key);
       if (impersonations) {
-        this.orWhere('ImpersonatorId', key);
+        this.orWhere(function () {
+          this.whereExactly('ImpersonatorId', key);
+        });
       }
     });
   }
