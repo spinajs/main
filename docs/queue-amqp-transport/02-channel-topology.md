@@ -163,7 +163,8 @@ A queue that already exists with other arguments makes the broker close the chan
 ## Important behaviour
 
 - Message classes sharing a channel (eg. two unrouted events on `defaultTopicChannel`) share one consumer per queue. Every delivery runs the callback of each class; `QueueService.consume()` callbacks skip messages of other names. The message is acked once all callbacks resolve and failed when one rejects.
-- A topic subscription with a `subscriptionId` but `durable: false` uses a shared, auto-deleted queue. Every process using that `subscriptionId` competes for its messages, so each event reaches one of them. The queue is deleted when its last consumer leaves.
+- A topic subscription with a `subscriptionId` but `durable: false` uses a shared, auto-deleted queue. Every process using that `subscriptionId` competes for its messages, so each event reaches one of them. The queue is deleted when its last consumer leaves. RabbitMQ 4.3 and later refuse to declare such a queue by default (transient and not exclusive); pass `durable: true` there.
+- On a topic, a `subscriptionId` is the name of the broker queue. One id used on two topics binds both to one queue with a consumer for each topic: a message that reaches the consumer of the other topic is skipped and acked, so events are lost. Use one id per topic, eg. `billing-orders` and `billing-invoices`.
 - A transient topic subscription with no `subscriptionId` gets a fresh exclusive queue on each connect. Events published while the client is disconnected are lost for it.
 - A durable subscription queue is deleted only by `unsubscribe(..., true)`. Otherwise messages pile up while nothing consumes them.
 - Work queues and exchanges are always declared `durable: true`. Whether a message survives a broker restart depends on its `Persistent` flag; see [Publishing](03-publishing.md).
@@ -173,7 +174,7 @@ A queue that already exists with other arguments makes the broker close the chan
 ## Best practices
 
 - Name channels by purpose, eg. `/queue/invoice-mails` or `/topic/orders`, and give every consumed message class its own route.
-- Use durable subscriptions for events a service must not miss while it restarts, eg. billing listening to `OrderPlaced`. Give each consuming service its own `subscriptionId`.
+- Use durable subscriptions for events a service must not miss while it restarts, eg. billing listening to `OrderPlaced`. Give each consuming service its own `subscriptionId` for each topic it consumes.
 - Raise `options.prefetch` for many short jobs; keep `1` for long jobs so work spreads across consumers.
 - Use `@Event({ durable: true })` on the event class rather than passing `durable` at every `consume()` call.
 

@@ -128,7 +128,7 @@ rate(perf_scope_total_ms_sum{name="orm.query"}[5m]) / rate(perf_scope_total_ms_c
 - **`Perf.value()` is summed, not set.** `PromMetricSink` adds the value to `perf_events_total{name}`. For a level (queue depth, pool size) define a gauge; see [Publish your own business metrics](02-publish-business-metrics.md).
 - **`/telemetry/perf` stops tracking new names at `maxNames`**, and `truncated` turns `true`. Names already tracked keep counting.
 - **`PromMetricSink` records every measurement**, whatever `logger.perf.thresholds` says. Log noise and metric completeness are tuned separately.
-- **Resolving a sink with `DI.resolve(PromMetricSink)` before the bootstrappers run** gives an instance `Perf` never calls. Leave the sinks to `TelemetryBootstrapper`.
+- **A sink built with `new PromMetricSink()`** is an instance `Perf` never calls. Resolve it or inject it.
 
 ## See also
 

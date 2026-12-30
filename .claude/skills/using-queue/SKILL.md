@@ -38,3 +38,5 @@ loop: one of these exists.
 - Without the outbox, `emit()` inside a transaction publishes before the commit, also when it rolls back.
 - The default connection is `black-hole`: it drops every message without an error. A package leaves routing to the app.
 - Consuming jobs needs an ORM connection or alias named `queue` for `queue_jobs`; emitting does not.
+- A workflow's `run()` starts from the top after every wait: side effects go in `ctx.step`, parallel branches in
+  `ctx.all`. Read `workflow/01-steps-and-replay.md` before you write one.

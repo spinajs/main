@@ -63,7 +63,7 @@ A catalogue endpoint lists products with their category, and each visitor reads 
    }
    ```
 
-2. In an HTTP app, let the request language drive it. Import `@spinajs/intl-http`: its middleware reads `?lang=`, the `lang` cookie or the `x-lang` header and runs the action in a store with that language. `IntlQueryMiddleware` then calls `translate()` on every model select whose language differs from `intl.defaultLocale`. The action has no language code in it.
+2. In an HTTP app, let the request language drive it. Import `@spinajs/intl-http`: its middleware reads `?lang=`, the `lang` cookie or the `x-lang` header and runs the action in a store with that language. `IntlQueryMiddleware` then calls `translate()` on the selects of translated models when the language differs from `intl.defaultLocale`. The action has no language code in it.
 
    ```ts sample
    import '@spinajs/intl-http';
@@ -126,7 +126,7 @@ A catalogue endpoint lists products with their category, and each visitor reads 
    }
    ```
 
-3. Outside HTTP, open the store yourself. Resolve `AsyncLocalStorage` from DI and run the work in `store.run({ language })`; every model select inside is translated. To keep base values, set `AllowTranslate = false` on one builder, or `noTranslate: true` on the whole store.
+3. Outside HTTP, open the store yourself. Resolve `AsyncLocalStorage` from DI and run the work in `store.run({ language })`; every select of a translated model inside is translated. To keep base values, set `AllowTranslate = false` on one builder, or `noTranslate: true` on the whole store.
 
    ```ts sample
    import { AsyncLocalStorage } from 'node:async_hooks';
