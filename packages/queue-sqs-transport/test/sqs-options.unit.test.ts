@@ -99,7 +99,7 @@ describe('sqs transport: connection options schema', () => {
   });
 
   it('fills the defaults of an entry with no options', () => {
-    expect(checkOptions(SqsQueueClient, entry())).to.deep.equal({ service: 'SqsQueueClient', name: 'sqs', retryDelay: 0, options: DEFAULTS });
+    expect(checkOptions(SqsQueueClient, entry())).to.deep.equal({ service: 'SqsQueueClient', name: 'sqs', retryDelay: 0, shutdownTimeout: 10_000, options: DEFAULTS });
   });
 
   it('keeps zero where SQS and the backoff take it', () => {
@@ -111,7 +111,7 @@ describe('sqs transport: connection options schema', () => {
   });
 
   it('takes null, an unset environment variable, as not set', () => {
-    expect(checkOptions(SqsQueueClient, entry({ region: null, credentials: null, maxMessages: null }, { defaultQueueChannel: null }))).to.deep.equal({ service: 'SqsQueueClient', name: 'sqs', retryDelay: 0, options: DEFAULTS });
+    expect(checkOptions(SqsQueueClient, entry({ region: null, credentials: null, maxMessages: null }, { defaultQueueChannel: null }))).to.deep.equal({ service: 'SqsQueueClient', name: 'sqs', retryDelay: 0, shutdownTimeout: 10_000, options: DEFAULTS });
   });
 
   it('requires a name', () => {

@@ -16,6 +16,7 @@ export interface IAmqpConnectionOptions extends IQueueConnectionOptions {
   reconnectDelay: number;
   receiptTimeout: number;
   retryDelay: number;
+  shutdownTimeout: number;
   options: IAmqpClientOptions;
 }
 

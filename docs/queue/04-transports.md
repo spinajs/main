@@ -60,7 +60,7 @@ A failed ack must not count as a failed handler. The handler already ran, so log
 
 ### Declaring the options
 
-`queue.connections` entries are checked against the `@OptionsSchema` of your class. `QUEUE_CONNECTION_KEYS` holds the keys that mean the same on every transport, with their defaults: `name`, the three default channels and `retryDelay`. Spread it into your schema and add your own keys:
+`queue.connections` entries are checked against the `@OptionsSchema` of your class. `QUEUE_CONNECTION_KEYS` holds the keys that mean the same on every transport, with their defaults: `name`, the three default channels, `retryDelay` and `shutdownTimeout`. Spread it into your schema and add your own keys:
 
 ```ts
 @OptionsSchema({
@@ -69,6 +69,8 @@ A failed ack must not count as a failed handler. The handler already ran, so log
   properties: { ...QUEUE_CONNECTION_KEYS, host: { type: 'string', minLength: 1 } },
 })
 ```
+
+`shutdownTimeout` is how long, in milliseconds, your `dispose()` should wait for handlers that are still running (default `10000`, `0` does not wait).
 
 ### Carrying out a decision
 

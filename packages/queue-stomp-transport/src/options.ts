@@ -22,6 +22,7 @@ export interface IStompConnectionOptions extends IQueueConnectionOptions {
   heartbeatOutgoing: number;
   connectionTimeout: number;
   retryDelay: number;
+  shutdownTimeout: number;
   debug: boolean;
   options: IStompTransportOptions;
 }
