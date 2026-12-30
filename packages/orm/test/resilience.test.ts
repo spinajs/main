@@ -299,6 +299,97 @@ describe('disconnect() while a statement or a probe runs', () => {
   });
 });
 
+describe('a connection that several statements lost', () => {
+  const lost = () => Object.assign(new Error('transport down'), { code: 'ECONNRESET' });
+  let d: FakeResilientDriver;
+  let up: boolean;
+  const statement = () => d.Lifecycle.withReconnect(() => (up ? Promise.resolve('ok') : Promise.reject(lost())));
+
+  beforeEach(() => {
+    d = driver();
+    up = false;
+    d.connect = async () => {
+      d.connectCalls++;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      up = true;
+      return d;
+    };
+  });
+
+  it('is opened once for all of them', async () => {
+    expect(await Promise.all([statement(), statement(), statement()])).to.deep.equal(['ok', 'ok', 'ok']);
+    expect(d.connectCalls).to.equal(1);
+  });
+
+  it('is not opened again for a statement that learns of the loss after the reconnect', async () => {
+    let fail: (err: Error) => void = () => undefined;
+    let attempts = 0;
+    const late = d.Lifecycle.withReconnect(() => (attempts++ === 0 ? new Promise<string>((_resolve, reject) => (fail = reject)) : Promise.resolve('ok')));
+    await statement();
+    fail(lost());
+
+    expect(await late).to.equal('ok');
+    expect(d.connectCalls).to.equal(1);
+  });
+
+  it('stays Connected when a statement that learns of the loss after the reconnect then fails on its own', async () => {
+    d.connect = async () => {
+      up = true;
+      d.Lifecycle.setState(ConnectionState.Connected);
+      return d;
+    };
+    let fail: (err: Error) => void = () => undefined;
+    let attempts = 0;
+    const late = d.Lifecycle.withReconnect(() => (attempts++ === 0 ? new Promise<string>((_resolve, reject) => (fail = reject)) : Promise.reject(new Error('duplicate key'))));
+    await statement();
+    fail(lost());
+
+    await expect(late).to.be.rejectedWith('duplicate key');
+    expect(d.Lifecycle.State).to.equal(ConnectionState.Connected);
+  });
+
+  it('is opened again when it is lost once more', async () => {
+    await statement();
+    up = false;
+
+    expect(await statement()).to.equal('ok');
+    expect(d.connectCalls).to.equal(2);
+  });
+
+  it('is tried again after a reconnect that failed for all of them', async () => {
+    d.connect = async () => {
+      d.connectCalls++;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (d.connectCalls === 1) throw lost();
+      up = true;
+      return d;
+    };
+
+    expect(await Promise.all([statement(), statement()])).to.deep.equal(['ok', 'ok']);
+    expect(d.connectCalls).to.equal(2);
+  });
+
+  it('is left alone by a probe that began before the reconnect', async () => {
+    const clock = sinon.useFakeTimers();
+    try {
+      d = driver({ Resilience: { RetryDelay: 1, MaxRetries: 3, HealthCheckInterval: 1000 } });
+      d.ping = async () => {
+        await d.run();
+        return false;
+      };
+      d.failTimes = 1;
+      d.Lifecycle.startHealthCheck();
+      await clock.tickAsync(1500);
+      d.Lifecycle.stopHealthCheck();
+
+      expect(d.connectCalls).to.equal(1);
+      expect(d.Lifecycle.State).to.equal(ConnectionState.Connected);
+    } finally {
+      clock.restore();
+    }
+  });
+});
+
 describe('periodic health check', () => {
   let clock: sinon.SinonFakeTimers;
 
