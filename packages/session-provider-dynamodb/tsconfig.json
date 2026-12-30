@@ -33,6 +33,9 @@
       "path": "../log/tsconfig.json"
     },
     {
+      "path": "../testing/tsconfig.json"
+    },
+    {
       "path": "../util/tsconfig.json"
     }
   ]
