@@ -41,7 +41,8 @@ export const AUDIT_CONFIGURATION_SCHEMA = {
       default: {},
     },
     confirmTimeoutMs: { ...positive, default: 10000 },
-    hashKey: { ...closed({ secret: { type: ['string', 'null'], minLength: 32, default: null } }), default: {} },
+    // A lookahead, not `not: { pattern }`: null would match an inner pattern and be refused.
+    hashKey: { ...closed({ secret: { type: ['string', 'null'], minLength: 32, pattern: '^(?![a-zA-Z0-9-]+://)', default: null } }), default: {} },
     deferred: {
       ...closed({
         flushMs: { ...positive, default: 1000 },

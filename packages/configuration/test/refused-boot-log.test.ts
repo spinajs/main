@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import { DI, IContainer } from '@spinajs/di';
-import { Configuration, ConfigurationSource } from '@spinajs/configuration-common';
+import { Configuration, ConfigurationSource, ConfigVarProtocol } from '@spinajs/configuration-common';
 import { InternalLogger } from '@spinajs/internal-logger';
 
 import { configurationOf, NoSource } from './fixtures.js';
@@ -32,6 +32,16 @@ class CapturingInternalLogger extends InternalLogger {
   }
 }
 
+class UnavailableStore extends ConfigVarProtocol {
+  public get Protocol() {
+    return 'store://';
+  }
+
+  public getVar(): Promise<string> {
+    return Promise.reject(new Error('the store is not available'));
+  }
+}
+
 describe('a refused configuration boot', () => {
   const logger = new CapturingInternalLogger();
   let exitDump: NodeJS.BeforeExitListener | undefined;
@@ -45,7 +55,7 @@ describe('a refused configuration boot', () => {
     if (exitDump) process.off('beforeExit', exitDump);
   });
 
-  after(async () => {
+  afterEach(async () => {
     await child.dispose();
   });
 
@@ -77,5 +87,23 @@ describe('a refused configuration boot', () => {
     expect(exitDump, 'bootstrap() registered no beforeExit listener').to.be.a('function');
     exitDump?.(0);
     expect(logger.lines).to.deep.equal(linesWhenRejected);
+  });
+
+  it('prints why a protocol could not load a value before the resolve rejects', async () => {
+    child = DI.child();
+    child.register(NoSource).as(ConfigurationSource);
+    child.register(UnavailableStore).as(ConfigVarProtocol);
+    child.register(configurationOf({ mailer: { password: 'store://mail' } })).as(Configuration);
+
+    let linesWhenRejected: string[] = [];
+    try {
+      await child.resolve(Configuration);
+    } catch {
+      linesWhenRejected = [...logger.lines];
+    }
+
+    const reasons = linesWhenRejected.filter((l) => l.includes('mailer.password'));
+    expect(reasons).to.have.length(1);
+    expect(reasons[0]).to.include('the store is not available');
   });
 });

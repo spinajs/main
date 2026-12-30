@@ -66,7 +66,7 @@ All keys live under the file target's `options` (defaults from `logger.file`). S
 | --- | --- | --- | --- | --- |
 | Rotation strategy | `LogArchiveStrategy`, `@NewInstance()`; picked by class name from `archiveStrategy` | `SizeLogArchiveStrategy` | `CronLogArchiveStrategy` | Subclass `LogArchiveStrategy` or a shipped strategy, decorate `@Injectable(LogArchiveStrategy)` and `@NewInstance()`, name it in `archiveStrategy`. |
 | Retention strategy | `LogRetentionStrategy`, `@NewInstance()`; list picked by class names from `retentionStrategies` | `CountLogRetentionStrategy` | `AgeLogRetentionStrategy` | Subclass `LogRetentionStrategy`, decorate `@Injectable(LogRetentionStrategy)` and `@NewInstance()`, add its name to `retentionStrategies`. |
-| Archive orchestration | `LogArchiveService`, `@NewInstance()`; resolved by class in `FileTarget.init()` | `LogArchiveService` | none | `DI.register(MyArchiveService).as(LogArchiveService)` with a `@NewInstance()` subclass; override `rotate()`, `moveToArchive()`, `compress()` or `nextSequence()`. |
+| Archive orchestration | `LogArchiveService`, `@NewInstance()`; resolved by class in `FileTarget.init()` | `LogArchiveService` | none | `DI.register(MyArchiveService).as(LogArchiveService)` with a `@NewInstance()` subclass; override `rotate()`, `moveToArchive()`, `compress()` or `nextSequence()`. Retention finds only archives named `archived_<name>_<seq><ext>`, so keep that form in `moveToArchive()`. |
 
 ### Shipped strategies
 
@@ -88,7 +88,7 @@ All keys live under the file target's `options` (defaults from `logger.file`). S
 | `LogRetentionStrategy.safePrune(ctx)` | Runs `prune()`, logs a warning instead of throwing. |
 | `Logger` | Protected `Log` named `LogFileTarget` on both bases. |
 
-`ILogArchiveContext` gives a strategy: `fs`, `archiveFs`, `activePath`, `archiveDir`, `options` (the merged target options, custom keys included), `logger`, `rotate()` and `withWriteLock(fn)`. Helpers: `ARCHIVE_PREFIX` (`'archived_'`), `archivePath(ctx, name)` and `listArchives(ctx)`, which returns `IArchiveEntry[]`, oldest first: `path` (relative to `archiveFs`) and `stat` (its `IStat`).
+`ILogArchiveContext` gives a strategy: `fs`, `archiveFs`, `activePath`, `archiveDir`, `options` (the merged target options, custom keys included, with `${logger}` in `path` replaced by the target name), `logger`, `rotate()` and `withWriteLock(fn)`. Helpers: `ARCHIVE_PREFIX` (`'archived_'`), `archivePath(ctx, name)` and `listArchives(ctx)`, which returns the archives of the target's own log file as `IArchiveEntry[]`, oldest first: `path` (relative to `archiveFs`) and `stat` (its `IStat`).
 
 ### Custom rotation strategy: rotate at midnight or when too big
 
@@ -217,7 +217,10 @@ DI.register(NotifyingLogArchiveService).as(LogArchiveService);
 - Without `@NewInstance()`, a strategy is a singleton: two file targets share one schedule, and the second `start()` stops the first.
 - An exception from `start()` (eg. `CronLogArchiveStrategy` without `rotate`) or an unknown strategy name fails the target's init. Lines are still written, but the file is never rotated and archives are never pruned, so it grows. The error goes once to the `LogFileTarget` logger; route that logger to a target you watch.
 - `SizeLogArchiveStrategy`'s interval and `CronLogArchiveStrategy`'s job are `unref()`'d: they never keep the process alive.
-- Retention sees only files starting with `archived_` in the archive directory, so it never touches the active log or other files in a shared directory.
+- Retention sees only the archives of its own log file: `archived_<name>_<seq><ext>`, with or without `.zip`, where `<name><ext>` is the file name in `options.path`. File targets can share an archive directory, and each keeps its own `maxArchiveFiles`.
+- A `${...}` placeholder in the file name matches any text, so the archives of every date of a dated path are found; only `${logger}` stands for the target name. Targets whose file names then still match each other share archives, for example `app_${date:yyyy_MM_dd}.log` beside `app_errors.log`, or `${logger}_${date:yyyy_MM_dd}.log` in the targets `Orders` and `Orders_audit`: give each its own `archivePath`.
+- **A file per day is not cleaned up.** With a date in `path`, rotation looks only at the file of the current date. Files of earlier dates are not archived, and retention does not see them, so they stay until you delete them. For one archive per day use a fixed `path`, `CronLogArchiveStrategy` and `rotate: '0 0 0 * * *'`.
+- After a change of the file name in `path`, the archives of the old name are no longer pruned. Delete them by hand.
 - `ctx.activePath` is recomputed on every read, so with a date-based `path` the strategies see the current file.
 - When the active file does not exist, `rotate()` moves nothing, but the retention strategies still run.
 

@@ -1,5 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { ROOT_CONTEXT, context } from '@opentelemetry/api';
 import { v4 as uuidv4 } from 'uuid';
 import { AsyncService, Autoinject, DI, IInstanceCheck, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
@@ -36,7 +34,7 @@ import {
   type ScheduleKey,
 } from './store/keys.js';
 import { defaultReplicaId } from './store/replica.js';
-import { Clock, DbClock, TimerHandle } from '@spinajs/durable';
+import { Clock, DbClock, inRootContext, TimerHandle } from '@spinajs/durable';
 import { fireTime } from './time/occurrences.js';
 import { nextOccurrence } from './time/spec.js';
 import { toStructuredError } from './tracking/structured.js';
@@ -49,12 +47,6 @@ export interface SchedulerInstanceOptions {
    * sync then never orphans or rewrites schedule rows (see `DefinitionSyncOptions.owner`). Default true.
    */
   syncOwner?: boolean;
-}
-
-// A tick owes nothing to the request or command that woke it: no request store (tenant, principal, authz answers), no trace parent.
-// T comes from `fn` alone: @types/node 18 declares the snapshot as an intersection, from which T infers as unknown.
-function detached<T>(loop: ReturnType<typeof AsyncLocalStorage.snapshot>, fn: () => T): T {
-  return loop(() => DI.resolve(AsyncLocalStorage).exit(() => context.with(ROOT_CONTEXT, fn)));
 }
 
 interface NewRun {
@@ -131,8 +123,6 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   protected running = false;
   protected stopping = false;
   protected ticking: Promise<void> | undefined;
-  // Not the context of whoever wakes the loop later: that may hold a request, a trace or an open transaction.
-  protected readonly loopContext = AsyncLocalStorage.snapshot();
   /** Database time of the last tick. */
   protected lastTickAt: number | undefined;
   /** Next occurrence of each `runOn: 'all'` schedule on this replica. */
@@ -179,7 +169,8 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   }
 
   public tickOnce(): Promise<void> {
-    this.ticking ??= detached(this.loopContext, () => this.doTick()).finally(() => (this.ticking = undefined));
+    // not the context of whoever wakes the loop: that may hold a request, a trace or an open transaction
+    this.ticking ??= inRootContext(() => this.doTick()).finally(() => (this.ticking = undefined));
     return this.ticking;
   }
 
@@ -233,7 +224,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
 
   protected schedule(delayMs: number): void {
     if (this.timer !== undefined) this.Timers.clearTimeout(this.timer);
-    this.timer = detached(this.loopContext, () =>
+    this.timer = inRootContext(() =>
       this.Timers.setTimeout(() => {
         this.timer = undefined;
         void this.timerTick();
