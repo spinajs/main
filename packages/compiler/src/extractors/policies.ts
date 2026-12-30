@@ -110,13 +110,24 @@ function socketPolicyGroup(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[]
   });
 }
 
+/** Decorators that mount a route policy through `Policy(Type, ...)`, by their declared name; matched as `FACTORY_MIDDLEWARES` are. */
+const FACTORY_POLICIES: Readonly<Record<string, { package: string; type: string }>> = {
+  TelemetryAccess: { package: '@spinajs/telemetry', type: 'TelemetryAccessPolicy' },
+};
+
+function factoryPolicy(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[] {
+  const origin = decoratorOrigin(d, ctx);
+  const factory = origin && Object.hasOwn(FACTORY_POLICIES, origin.name) ? FACTORY_POLICIES[origin.name] : undefined;
+  return factory && factory.package === origin?.package ? [{ type: factory.type, options: d.args.map((a) => literalValue(a, ctx)) }] : [];
+}
+
 /** The groups of the policy decorator that `node`'s transport mounts: each transport reads only its own descriptor, which only its own decorator writes. */
 export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, transport: 'http' | 'socket'): PolicyRef[][] {
   const policyDecorator = transport === 'http' ? { package: HTTP, name: 'Policy' } : { package: HTTP_SOCKET, name: 'SocketPolicy' };
   const groups: PolicyRef[][] = [];
   for (const d of decoratorsOf(node)) {
     // The runtime ignores an empty group.
-    const grouped = transport === 'socket' ? socketPolicyGroup(d, ctx) : [];
+    const grouped = transport === 'socket' ? socketPolicyGroup(d, ctx) : factoryPolicy(d, ctx);
     if (grouped.length) groups.push(grouped);
     const origin = decoratorOrigin(d, ctx);
     if (origin?.name !== policyDecorator.name || origin.package !== policyDecorator.package) continue;
