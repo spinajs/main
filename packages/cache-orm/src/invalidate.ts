@@ -4,7 +4,7 @@ import type { Constructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ORM_CONNECTION, Orm } from '@spinajs/orm';
 import type { ModelBase, OrmDriver } from '@spinajs/orm';
-import { publishTags } from './publish.js';
+import { WriteTagPublisher } from './publish.js';
 import { CacheableModels } from './cacheable-models.js';
 import type { CacheableEntry } from './cacheable-models.js';
 import { blindTags } from './tags.js';
@@ -24,7 +24,7 @@ const driverOf = (model: Constructor<ModelBase>, entry: CacheableEntry): OrmDriv
 /** For a write the ORM cannot see (raw SQL, another application, a trigger): drops every entry that read the table. */
 export async function invalidateModel(model: Constructor<ModelBase>): Promise<void> {
   const entry = declared(model, 'invalidateModel');
-  await publishTags(driverOf(model, entry), blindTags(entry));
+  await DI.resolve(WriteTagPublisher).publish(driverOf(model, entry), blindTags(entry));
 }
 
 /** Drops the entries of one row; a model with partitions is dropped whole unless `partitions` names the row's values. */
@@ -33,5 +33,5 @@ export async function invalidateRow(model: Constructor<ModelBase>, key: unknown,
   const id = rowTagKey(entry.descriptor, key);
   const parts = id === undefined ? undefined : partitionTags(entry, { key, before: partitions ?? {} });
   const tags = id === undefined || parts === undefined ? blindTags(entry) : [rowTag(entry.table, id), ...parts, anyTag(entry.table)];
-  await publishTags(driverOf(model, entry), tags);
+  await DI.resolve(WriteTagPublisher).publish(driverOf(model, entry), tags);
 }

@@ -10,7 +10,6 @@ import { ListenerSet } from '@spinajs/util';
 import { LogCursor } from './cursor.js';
 import { CacheTagLogWriteFailed } from './errors.js';
 import { TransactionalTagBus } from './transactional-tag-bus.js';
-import { recentBumps } from './recent.js';
 import { CacheTagLog } from './tag-log.js';
 import type { TagLogConnection, TagLogRow } from './tag-log.js';
 
@@ -104,10 +103,9 @@ export class DbTagBus extends TransactionalTagBus {
     return Date.now();
   }
 
-  /** Hands bumps to this process: its caches and the replica guard. */
+  /** Hands bumps to the subscribers in this process. */
   protected deliver(bumps: readonly TagBump[]): void {
     if (bumps.length === 0) return;
-    recentBumps.record(bumps);
     this.subscribers.emit(bumps);
   }
 

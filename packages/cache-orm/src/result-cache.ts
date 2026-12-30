@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CacheConfigError, CacheService, DEFAULT_CACHE, cache } from '@spinajs/cache';
-import type { CacheMiss, CacheOptions } from '@spinajs/cache';
-import { DI, Injectable } from '@spinajs/di';
+import { CacheConfigError, CacheService, DEFAULT_CACHE } from '@spinajs/cache';
+import type { Cache, CacheMiss, CacheOptions } from '@spinajs/cache';
+import { Config } from '@spinajs/configuration';
+import { Injectable, LazyInject } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryResultCache, extractModelDescriptor, populatedFrom } from '@spinajs/orm';
 import type { ICompilerOutput, ResultCacheMiss, SelectQueryBuilder } from '@spinajs/orm';
@@ -14,7 +15,7 @@ import type { OrmSkipReason } from './log.js';
 import type { CacheQueryMark } from './query.js';
 import { readSet } from './read-set.js';
 import type { ReadSet } from './read-set.js';
-import { recentBumps } from './recent.js';
+import { RecentBumps } from './recent.js';
 import { statementKey } from './statement-key.js';
 
 /** How one select is cached: its cache, the options of its entry and the tracked tables it reads. */
@@ -144,6 +145,16 @@ class MissedEntry implements ResultCacheMiss {
  */
 @Injectable(QueryResultCache)
 export class OrmQueryResultCache extends QueryResultCache {
+  @LazyInject(CacheService)
+  protected Cache: CacheService | Promise<CacheService>;
+
+  // Starts with the cache service, so it is read only after `await this.Cache`.
+  @LazyInject(RecentBumps)
+  protected Recent: RecentBumps;
+
+  @Config('cache.orm.replicaGuardMs')
+  protected ReplicaGuardMs: number;
+
   public async lookup(query: SelectQueryBuilder, compiled: ICompilerOutput): Promise<unknown[] | ResultCacheMiss | undefined> {
     let plan: StatementPlan | undefined;
     try {
@@ -164,28 +175,34 @@ export class OrmQueryResultCache extends QueryResultCache {
   }
 
   protected async read(query: SelectQueryBuilder, compiled: ICompilerOutput, plan: StatementPlan): Promise<unknown[] | ResultCacheMiss | undefined> {
-    recentBumps.watch(await DI.resolve(CacheService));
+    const cache = (await this.Cache).cache(plan.cache);
     const key = statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
-    const found = await cache(plan.cache).lookup<unknown[]>(key, plan.options);
+    const found = await cache.lookup<unknown[]>(key, plan.options);
     if (found.hit) {
       // A copy taken now: the refresh starts after the caller has the rows and may have changed the builder.
-      if (found.stale) this.revalidate(query.clone(), key, plan);
+      if (found.stale) this.revalidate(cache, query.clone(), key, plan);
       return isRows(found.value) ? found.value : undefined;
     }
-    if (recentBumps.within(plan.options.tags ?? [], cacheOrmSettings().replicaGuardMs)) query.onPrimary();
+    await this.guardReplica(query, plan.options.tags ?? []);
     // lookup() read the tag versions before it answered and the ORM runs the driver only after this resolves, so a bump
     // while the select runs leaves the entry stored from its rows invalid.
     return new MissedEntry(found, plan.cache);
   }
 
+  /** Sends a select to the primary when one of its tags was bumped so recently that a replica may not have the write yet. */
+  protected async guardReplica(query: SelectQueryBuilder, tags: readonly string[]): Promise<void> {
+    await this.Cache;
+    if (this.Recent.within(tags, this.ReplicaGuardMs)) query.onPrimary();
+  }
+
   /** One refresh per key, of the statement as the hooks left it, on the builder's own driver; no hook sees it. */
-  protected revalidate(query: SelectQueryBuilder, key: string, plan: StatementPlan): void {
+  protected revalidate(cache: Cache, query: SelectQueryBuilder, key: string, plan: StatementPlan): void {
     const refresh = async (): Promise<unknown[]> => {
       const rows: unknown = await query.Driver.execute(query);
       if (!isRows(rows)) throw new InvalidOperation('cache-orm: a refreshed select answered no rows');
       return rows;
     };
-    void cache(plan.cache)
+    void cache
       .wrap(key, plan.options, refresh)
       .catch((error: unknown) => cacheFailed(plan.cache, 'refresh', error));
   }

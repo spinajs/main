@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheScope, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
+import { CacheScope, NamedCache, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Perf } from '@spinajs/log-common';
 import { ConnectionSessionSettings, QueryResultCache, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
@@ -272,8 +272,7 @@ describe('.cache(): reads', function () {
     await app.dispose();
     await boot({ register: (container) => container.register(TenantSessionSettings).as(ConnectionSessionSettings) });
     const keys: string[] = [];
-    // every cache(name) shares one prototype; stubbing its lookup records the key the port asks for
-    sinon.stub(Object.getPrototypeOf(cache()), 'lookup').callsFake((...args: unknown[]) => {
+    sinon.stub(NamedCache.prototype, 'lookup').callsFake((...args: unknown[]) => {
       keys.push(String(args[0]));
       return Promise.resolve({ hit: false, fill: () => Promise.resolve() });
     });

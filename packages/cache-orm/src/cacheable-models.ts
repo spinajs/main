@@ -1,6 +1,7 @@
-import { DI, Injectable, Singleton, token } from '@spinajs/di';
-import { MODELS, Orm, extractModelDescriptor, pkColumns } from '@spinajs/orm';
-import type { IModelDescriptor, ModelBase } from '@spinajs/orm';
+import { Autoinject, Container, Injectable, Singleton, token } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
+import { MODELS, Orm, SelectQueryBuilder, extractModelDescriptor, pkColumns } from '@spinajs/orm';
+import type { IModelDescriptor, ModelBase, QueryBuilder } from '@spinajs/orm';
 import { CacheUnlistedModel } from './errors.js';
 import type { TableRead } from './read-set.js';
 import { tagsOfRead } from './read-tags.js';
@@ -69,20 +70,13 @@ function tableOf(model: unknown): string | undefined {
   return table === undefined || table === '' ? undefined : table;
 }
 
-function refuseUnlisted(listed: readonly unknown[]): void {
-  for (const model of DI.getRegisteredTypes<unknown>(DECLARED_CACHEABLE_MODELS.key) ?? []) {
-    if (listed.includes(model) || tableOf(model) === undefined) continue;
-    const name = nameOf(model);
-    throw new CacheUnlistedModel(
-      `${name} is declared cacheable, but the Orm does not list it, so its statements run as the listed model it extends and their writes would not invalidate; give ${name} its own @Model()`,
-    );
-  }
-}
-
 // Registered, not only a singleton: a query resolves it from its connection's child container.
 @Singleton()
 @Injectable()
 export class CacheableModels {
+  @Autoinject(Container)
+  protected Container: IContainer;
+
   // Orm.Models is fixed once the Orm resolved, and declarations are refused from then on.
   protected indexed: ModelIndex | undefined;
 
@@ -109,6 +103,13 @@ export class CacheableModels {
       if (entry?.table === wanted) return entry;
     }
     return undefined;
+  }
+
+  /** The entry whose table the statement writes; undefined for a select. */
+  public ofWrite(query: QueryBuilder): CacheableEntry | undefined {
+    if (query instanceof SelectQueryBuilder) return undefined;
+    const table: unknown = query.Table;
+    return typeof table === 'string' && table !== '' ? this.ofTable(table) : undefined;
   }
 
   public all(): CacheableEntry[] {
@@ -164,18 +165,18 @@ export class CacheableModels {
 
   /** The Orm's models; before the Orm resolved, every class `@Model()` registered. */
   protected classes(): object[] {
-    const orm = DI.get(Orm);
-    const types: unknown[] = orm ? orm.Models.map((m): unknown => m.type) : (DI.getRegisteredTypes<unknown>(MODELS.key) ?? []);
+    const orm = this.Container.get(Orm);
+    const types: unknown[] = orm ? orm.Models.map((m): unknown => m.type) : (this.Container.getRegisteredTypes<unknown>(MODELS.key) ?? []);
     return types.filter((type): type is object => typeof type === 'function');
   }
 
   // DI caches the Orm only once its resolve() finished, so Orm.Models is complete here.
   protected index(): ModelIndex | undefined {
-    const orm = DI.get(Orm);
+    const orm = this.Container.get(Orm);
     if (!orm) return undefined;
     if (this.indexed?.orm !== orm) {
       const classes = this.classes();
-      refuseUnlisted(classes);
+      this.refuseUnlisted(classes);
       const byClass = new Map<object, CacheableEntry | undefined>();
       const byTable = new Map<string, CacheableEntry>();
       for (const model of classes) {
@@ -186,5 +187,15 @@ export class CacheableModels {
       this.indexed = { orm, byClass, byTable, any: byTable.size > 0 };
     }
     return this.indexed;
+  }
+
+  private refuseUnlisted(listed: readonly unknown[]): void {
+    for (const model of this.Container.getRegisteredTypes<unknown>(DECLARED_CACHEABLE_MODELS.key) ?? []) {
+      if (listed.includes(model) || tableOf(model) === undefined) continue;
+      const name = nameOf(model);
+      throw new CacheUnlistedModel(
+        `${name} is declared cacheable, but the Orm does not list it, so its statements run as the listed model it extends and their writes would not invalidate; give ${name} its own @Model()`,
+      );
+    }
   }
 }

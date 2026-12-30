@@ -2,9 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
-import { cache } from '@spinajs/cache';
+import { CacheService, cache } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
-import { CacheableModels, recentBumps } from '@spinajs/cache-orm';
+import { CacheableModels } from '@spinajs/cache-orm';
 import { DI } from '@spinajs/di';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
 import { QueryResultCache, SelectQueryBuilder, executeSql, sql } from '@spinajs/orm';
@@ -68,7 +68,7 @@ describe('ResponseReadCollector', function () {
 
   it('reads the primary when a tag of the select was bumped within replicaGuardMs', async () => {
     const bump: TagBump = { tag: 'part:tag_invoice:customer_id=1', version: 'x' };
-    recentBumps.record([bump]);
+    await (await DI.resolve(CacheService)).bus.publish([bump]);
     const onPrimary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
     try {
       await collecting(async () => {
