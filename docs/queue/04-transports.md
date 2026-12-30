@@ -42,7 +42,7 @@ The queue relies on these rules. The [conformance suite](11-delivery-contract.md
 
 | Step | What the transport must do | Use |
 | --- | --- | --- |
-| Connect | Finish connecting in `resolve()`, and reject when the first connect fails. After a lost connection, connect again and restore every subscription | |
+| Connect | Finish connecting in `resolve()`, and reject when the first connect fails. After a lost connection, connect again and restore every subscription | [`ConnectionLoop`](#keeping-a-connection) |
 | Publish | Send the whole message as JSON to every channel. Resolve after the broker confirmed, reject when it did not. The [outbox](10-outbox.md) marks a row as published only on this promise | `getChannelForMessage()` |
 | Publish headers | Copy `MessageId` and `Headers` to the broker's metadata, without the headers a transport writes itself | `QueueHeaders`, `withoutTransportHeaders()` |
 | Subscribe | Give each `subscriptionId` on a topic its own copy, and keep it while the consumer is away when `durable` is `true`. Consumers of a queue channel share the messages | |
@@ -71,6 +71,27 @@ A failed ack must not count as a failed handler. The handler already ran, so log
 For a retry and a dead letter, publish the copy first and acknowledge the original after the broker confirmed the copy. A crash between the two steps then gives a duplicate, not a lost message. Keep the original body, so the `MessageId` stays the same.
 
 `forced` marks a redelivery the queue itself asked for; it does not raise the retry count. The rules behind each decision are in [Delivery contract](11-delivery-contract.md#the-decision).
+
+### Keeping a connection
+
+A transport whose client library does not reconnect by itself holds one `ConnectionLoop` for each connection. The loop knows whether the connection is up, lets callers wait for it, and runs one redial at a time. The transport dials and picks the delays, for example with `ResiliencePipelineBuilder` of `@spinajs/util`.
+
+| Member | Meaning |
+| --- | --- |
+| `new ConnectionLoop(name)` | `name` is the connection name for the error texts |
+| `up()` | Call it after every connect, once the subscriptions are restored. Releases the callers of `whenReady()` |
+| `lost(redial?)` | Call it when the connection drops; a second close event is ignored. `redial(signal)` dials until the connection is up. Without `redial`, reconnect is off |
+| `whenReady(timeoutMs?)` | Resolves once the connection is up. Rejects with `UnexpectedServerError` after `timeoutMs` (`0` or nothing: no limit), and at once when reconnect is off or `redial` gave up |
+| `end(reason)` | Call it in `dispose()`. Aborts `Signal`, rejects every caller with `reason`, and ignores a connect that comes late: close that one yourself |
+| `IsUp`, `Signal` | The state, and the signal to hand to the first connect and to a waiting publish |
+
+```ts
+// after a drop
+this.Loop.lost((signal) => this.ReconnectPipeline.execute((ctx) => this.connect(ctx.Signal), { Signal: signal }));
+
+// in emit(): a publish waits for the reconnect instead of failing
+await this.Loop.whenReady(this.EmitReconnectTimeout);
+```
 
 ## Services and extension points
 
