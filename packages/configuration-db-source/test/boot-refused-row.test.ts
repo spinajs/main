@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import 'mocha';
 import * as sinon from 'sinon';
 import { DI, IContainer } from '@spinajs/di';
-import { Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike } from '@spinajs/configuration';
+import { Configuration, ConfigurationSource, ConfigVarProtocol, FrameworkConfiguration, IConfigLike } from '@spinajs/configuration';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { testHost } from '@spinajs/authz-testing';
 
@@ -21,6 +21,18 @@ const SCHEMAS = [
     $configurationModule: 'bootRange',
     type: 'object',
     properties: { min: { type: 'number' }, max: { type: 'number', minimum: { $data: '1/min' } }, step: { type: 'number', minimum: 1 } },
+  },
+  {
+    $id: 'test-boot-refused-account',
+    $configurationModule: 'bootAccount',
+    type: 'object',
+    properties: {
+      user: { type: 'string' },
+      password: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } },
+      min: { type: 'number' },
+      max: { type: 'number', minimum: { $data: '1/min' } },
+    },
+    dependencies: { user: ['password'] },
   },
   {
     $id: 'test-boot-refused-late',
@@ -53,8 +65,19 @@ class FileLikeSource extends ConfigurationSource {
       db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }] },
       bootRefused: { limit: 20, title: 'from file' },
       bootRange: { min: 10, max: 20 },
+      bootAccount: { min: 10, max: 20 },
       bootUnreadable: { list: ['from file'] },
     } as IConfigLike);
+  }
+}
+
+class BootVaultProtocol extends ConfigVarProtocol {
+  public get Protocol() {
+    return 'boot-vault://';
+  }
+
+  public getVar(path: string): Promise<string> {
+    return Promise.resolve(`secret of ${path}`);
   }
 }
 
@@ -189,6 +212,7 @@ describe('boot with stored rows of one section', function () {
     const child = DI.child();
     children.push(child);
     for (const s of SCHEMAS) child.register(s).asValue('__configurationSchema__');
+    child.register(BootVaultProtocol).as(ConfigVarProtocol);
     child.register(BootConfiguration).as(Configuration);
 
     const error = sinon.stub(InternalLogger, 'error');
@@ -202,6 +226,7 @@ describe('boot with stored rows of one section', function () {
   }
 
   const row = (Slug: string, value: number) => ({ Slug, Value: String(value), Type: 'number' });
+  const text = (Slug: string, Value: string) => ({ Slug, Value, Type: 'string' });
   const json = (Slug: string, value: object) => ({ Slug, Value: JSON.stringify(value), Type: 'json' });
 
   for (const [order, rows] of [
@@ -242,5 +267,32 @@ describe('boot with stored rows of one section', function () {
 
     expect(refused).to.deep.equal(['bootRange.max']);
     expect(config.get('bootRange')).to.deep.equal({ min: 12, max: 18 });
+  });
+
+  it('loads a stored reference on a key whose schema refuses the text of one', async () => {
+    const { config, refused } = await boot([text('bootAccount.password', 'boot-vault://mail')]);
+
+    expect(refused).to.deep.equal([]);
+    expect(config.get('bootAccount.password')).to.equal('secret of mail');
+  });
+
+  it('refuses a stored reference whose protocol is not registered', async () => {
+    const { config, refused } = await boot([text('bootAccount.password', 'no-such-vault://mail')]);
+
+    expect(refused).to.deep.equal(['bootAccount.password']);
+    expect(config.get('bootAccount')).to.deep.equal({ min: 10, max: 20 });
+  });
+
+  it('checks the other rows of the section over its stored references', async () => {
+    const reference = text('bootAccount.password', 'boot-vault://mail');
+
+    const together = await boot([row('bootAccount.min', 30), text('bootAccount.user', 'mailer'), reference, row('bootAccount.max', 40)]);
+    expect(together.refused).to.deep.equal([]);
+    expect(together.config.get('bootAccount')).to.deep.equal({ min: 30, max: 40, user: 'mailer', password: 'secret of mail' });
+
+    await DbConfig.destroy().where('Group', 'test');
+    const oneByOne = await boot([text('bootAccount.user', 'mailer'), row('bootAccount.min', 30), reference]);
+    expect(oneByOne.refused).to.deep.equal(['bootAccount.min']);
+    expect(oneByOne.config.get('bootAccount')).to.deep.equal({ min: 10, max: 20, user: 'mailer', password: 'secret of mail' });
   });
 });

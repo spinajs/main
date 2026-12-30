@@ -66,6 +66,7 @@ sequenceDiagram
 | `NamedEnv` | The environment name something named, or `undefined` when the configuration runs on its default. See [Environments](02-environments.md). |
 | `validateModule(schema)` | Checks one schema against the loaded tree; used by [`registerConfigurationSchema`](06-schema-validation.md). |
 | `violationsAdded(path, value, over?)` | The violations that merging `value` at `path` would add to the modules a schema covers there, on the tree as it is now with `over` merged in. Changes nothing, and also works on the partial tree while a source loads; a source uses it to drop a value before it can fail the boot. An absent module is checked as `{}`. |
+| `isReference(value)` | Resolves to `true` for a text such as `aws-secrets://prod/mail` whose protocol is registered: `load()` replaces it once every source ran. A source asks it before `violationsAdded()`, which would judge the text of the reference. |
 | `FrameworkConfiguration.checkedIn(container)` | The configuration of `container` that passed validation but is not cached by DI yet. |
 | `check(path, value)` | The value as the schemas at `path` accept it, without writing it. See [Configuration branches](11-configuration-branches.md#checking-values-without-writing-them). |
 | `checkBranchValues(values)` | `check` for a map of values by dotted path, checked together. See [Configuration branches](11-configuration-branches.md#checking-values-without-writing-them). |

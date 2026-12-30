@@ -72,6 +72,14 @@ function overlaps(a: readonly string[], b: readonly string[]) {
   return isPathPrefix(a, b) || isPathPrefix(b, a);
 }
 
+/** The protocol and the path of a text such as `aws-secrets://prod/mail`; undefined for other text and for a web address. */
+function referenceIn(text: string): { protocol: string; path: string } | undefined {
+  if (COMMON_WEB_PROTOCOLS.has(text.substring(0, text.indexOf('://') + 3).toLowerCase())) return undefined;
+  PROTOCOL_REGEXP.lastIndex = 0;
+  const match = PROTOCOL_REGEXP.exec(text);
+  return match ? { protocol: match[1], path: match[2] } : undefined;
+}
+
 const violationKey = (v: ConfigurationViolation) => `${v.schema}\u0000${v.path}\u0000${v.message}`;
 
 function withLazyVars<T extends object>(obj: T): T {
@@ -854,43 +862,50 @@ export class FrameworkConfiguration extends Configuration {
     files.forEach((f) => mergeConfig(this.Config, f.app, 'replace'));
   }
 
-  protected async loadProtocolVars() {
-    const configProtocols = await this.Container.resolve(Array.ofType(ConfigVarProtocol));
+  private async protocols(): Promise<Map<string, ConfigVarProtocol>> {
+    const registered = (await this.Container.resolve(Array.ofType(ConfigVarProtocol))) ?? [];
+    return new Map(registered.map((p) => [p.Protocol, p]));
+  }
 
-    if (!configProtocols || configProtocols.length === 0) {
+  /**
+   * Whether `load()` replaces `value` by what a registered protocol answers, once every source ran. A source asks it
+   * before it checks a value: a schema judges what the reference loads, not its text.
+   */
+  public async isReference(value: unknown): Promise<boolean> {
+    const reference = typeof value === 'string' ? referenceIn(value) : undefined;
+    return reference !== undefined && (await this.protocols()).has(reference.protocol);
+  }
+
+  protected async loadProtocolVars() {
+    const protocolMap = await this.protocols();
+
+    if (protocolMap.size === 0) {
       InternalLogger.warn(`No configuration protocols registered`, 'Configuration');
       return;
     }
 
-    const protocolMap = new Map<string, ConfigVarProtocol>();
-    configProtocols.forEach((p) => {
-      InternalLogger.info({ protocol: p.Protocol }, 'Registered configuration protocol: ${protocol}', 'Configuration');
-      protocolMap.set(p.Protocol, p);
-    });
+    for (const protocol of protocolMap.keys()) {
+      InternalLogger.info({ protocol }, 'Registered configuration protocol: ${protocol}', 'Configuration');
+    }
 
     const failed: ConfigurationViolation[] = [];
 
     const resolveString = async (obj: { [key: string]: unknown }, key: string, val: string, currentPath: string[]) => {
-      if (COMMON_WEB_PROTOCOLS.has(val.substring(0, val.indexOf('://') + 3).toLowerCase())) {
+      const reference = referenceIn(val);
+      if (!reference) {
         return;
       }
 
-      PROTOCOL_REGEXP.lastIndex = 0;
-      const match = PROTOCOL_REGEXP.exec(val);
-      if (!match) {
-        return;
-      }
-
-      const protocol = protocolMap.get(match[1]);
+      const protocol = protocolMap.get(reference.protocol);
 
       if (!protocol) {
-        InternalLogger.warn({ protocol: match[1] }, 'Protocol ${protocol} used in configuration is not registered.', 'Configuration');
+        InternalLogger.warn({ protocol: reference.protocol }, 'Protocol ${protocol} used in configuration is not registered.', 'Configuration');
         return;
       }
 
       const fullPath = [...currentPath, key].join('.');
       try {
-        obj[key] = await protocol.getVar(match[2], this.Config);
+        obj[key] = await protocol.getVar(reference.path, this.Config);
       } catch (err) {
         InternalLogger.error({ error: err, key: fullPath, protocol: protocol.Protocol, value: val }, 'Error loading configuration var for key ${key} using protocol ${protocol}, value: ${value}', 'Configuration');
         failed.push({ path: fullPath, schema: protocol.Protocol, message: `cannot be loaded by protocol ${protocol.Protocol}` });

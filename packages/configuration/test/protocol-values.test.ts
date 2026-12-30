@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource, ConfigVarProtocol } from '@spinajs/configuration-common';
 
+import type { FrameworkConfiguration } from '../src/configuration.js';
 import { InvalidConfiguration } from '../src/exception.js';
 import { configurationOf, NoSource } from './fixtures.js';
 
@@ -78,6 +79,16 @@ describe('protocol values of a configuration', () => {
     const app1 = { web: 'https://example.com/tree://x', upper: 'HTTPS://example.com', mail: 'mailto:a@b.test', plain: 'tree:/x', unknown: 'other://x' };
 
     expect((await load({ app1 })).get('app1')).to.eql(app1);
+    expect(asked).to.eql([]);
+  });
+
+  it('isReference() knows the text a registered protocol loads', async () => {
+    const config = (await load({ app1: {} })) as FrameworkConfiguration;
+    const values = ['tree://a', 'other://x', 'https://example.com/tree://x', 'tree:/x', '', 5, null, undefined, { a: 'tree://a' }];
+
+    const answers = await Promise.all(values.map((v) => config.isReference(v)));
+
+    expect(values.filter((_v, i) => answers[i])).to.eql(['tree://a']);
     expect(asked).to.eql([]);
   });
 

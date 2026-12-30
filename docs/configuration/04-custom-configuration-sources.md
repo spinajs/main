@@ -153,7 +153,7 @@ void main();
 - A source is a singleton unless decorated otherwise; it receives the constructor arguments once. `Load()` runs on every `load()`, so a source that caches must refresh itself there.
 - A source must not `await DI.resolve(Configuration)` or use the config-selected service helpers: the configuration is still resolving, and the resolve would wait on itself. Use the `configuration` argument.
 - Validation and the protocols run after every source. During `Load()` the tree holds no schema defaults, no coerced values, and protocol strings as they are written. Give `configuration.get()` a default for each setting your source reads.
-- A source that may hold a bad value can drop it before it fails the boot: `violationsAdded(path, value)` of `FrameworkConfiguration` answers what merging it would break (see [Reading and writing](01-configuration-service.md#reading-and-writing)).
+- A source that may hold a bad value can drop it before it fails the boot: `violationsAdded(path, value)` of `FrameworkConfiguration` answers what merging it would break (see [Reading and writing](01-configuration-service.md#reading-and-writing)). Leave out a value for which `await configuration.isReference(value)` is `true`: it is still the text of a [reference](05-config-var-protocols.md), and a schema of a secret refuses that text.
 - `Configuration.mergeSource(SourceClass)` adds a source after boot and merges what it loads into the current tree. On a later `load()` it runs after the other sources, whatever its `Order`. The result is validated first: a refused source throws `InvalidConfiguration` and is not added. Its protocol strings resolve on the next `load()`.
 
 ## Best practices
