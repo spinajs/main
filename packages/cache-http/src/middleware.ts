@@ -6,7 +6,7 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger } from '@spinajs/log';
 import type { Log } from '@spinajs/log';
-import { CacheService, cache, cacheSettings } from '@spinajs/cache';
+import { CacheService } from '@spinajs/cache';
 import type { Cache, CacheLookup, CacheOptions } from '@spinajs/cache';
 import { BaseController, DataTransformer, IdempotencyScopePart, Response, RouteMiddleware, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
@@ -56,6 +56,9 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   @Autoinject(Array.chainOf(ResponseCacheKeyPart))
   protected KeyParts!: ResponseCacheKeyPart[];
 
+  @Autoinject(CacheService)
+  protected Caches!: CacheService;
+
   @Logger('cache')
   protected Log!: Log;
 
@@ -104,11 +107,11 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
       throw new InvalidArgument(`${at}: ResponseCacheMiddleware is mounted by @ResponseCache(), not by @Middleware(); options it cannot prove valid are refused, never read as shared`);
     }
     this.Rules.checkRoute(this, route, at, controller, this.options);
-    const service = await this.Container.resolve(CacheService);
-    cacheSettings(service.config, this.options.cache);
+    // checked here: cache() refuses an unknown name only at the first request
+    this.Caches.settings(this.options.cache);
     this.routeMethod = String(route.Type).toUpperCase();
     this.namespace = responseCacheNamespace(String(route.Type), path);
-    this.replies = cache(this.options.cache, this.Container);
+    this.replies = this.Caches.cache(this.options.cache);
   }
 
   public async onAround(invocation: IRouteInvocation, proceed: () => Promise<IRouteOutcome>): Promise<void> {

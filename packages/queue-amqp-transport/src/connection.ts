@@ -72,6 +72,8 @@ interface ISubscriptionHandler {
   /** Message class the handler was subscribed for; undefined for a raw channel subscription. */
   owner?: Constructor<QueueMessage>;
   callback: (e: IQueueMessage) => Promise<void>;
+  /** Every topic of the `subscribe()` call the handler came with. */
+  topics: string[];
 }
 
 /**
@@ -88,6 +90,8 @@ interface ISubscriptionDescriptor {
   /** Runtime state - refreshed on every (re)connect. */
   consumerTag?: string;
   queue?: string;
+  /** The last start of the consumer. Until it settles, `consumerTag` and `queue` are missing or of the previous connection. */
+  started?: Promise<void>;
 }
 
 interface IPendingEmit {
@@ -504,6 +508,9 @@ export class AmqpQueueClient extends QueueClient {
       throw new InvalidArgument('subscriptionId cannot be empty if using durable subscriptions');
     }
 
+    const topics = channels.filter((c) => this.isTopic(c));
+    if (subscriptionId && topics.length > 0) this.checkQueueTopics(subscriptionId, topics);
+
     // every channel is checked before any is registered, so a refused class leaves no handler behind
     for (const c of channels) {
       const registered = this.Subscriptions.get(this.subscriptionKey(c, subscriptionId))?.handlers.find((h) => h.owner === owner);
@@ -524,14 +531,14 @@ export class AmqpQueueClient extends QueueClient {
       // and drop the ones meant for the other class, so all handlers share one consumer instead.
       if (existing) {
         if (!existing.handlers.some((h) => h.owner === owner)) {
-          existing.handlers.push({ owner, callback });
+          existing.handlers.push({ owner, callback, topics });
         }
         continue;
       }
 
       const descriptor: ISubscriptionDescriptor = {
         channel: c,
-        handlers: [{ owner, callback }],
+        handlers: [{ owner, callback, topics }],
         callback: async (e) => {
           for (const h of [...descriptor.handlers]) {
             await h.callback(e);
@@ -542,7 +549,8 @@ export class AmqpQueueClient extends QueueClient {
       };
       this.Subscriptions.set(key, descriptor);
 
-      await this.startConsumer(descriptor);
+      descriptor.started = this.startConsumer(descriptor);
+      await descriptor.started;
     }
   }
 
@@ -570,6 +578,17 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   /**
+   * A subscription id names one broker queue. With other topics, the consumers of that queue would not know the same
+   * classes, and each would ack the messages of a class it does not know.
+   */
+  private checkQueueTopics(subscriptionId: string, topics: string[]) {
+    const other = [...this.Subscriptions.values()].find((s) => s.subscriptionId === subscriptionId && this.isTopic(s.channel) && s.handlers.some((h) => _.xor(h.topics, topics).length > 0));
+    if (other) {
+      throw new InvalidArgument(`subscriptionId ${subscriptionId} already names the queue of ${other.channel} on this connection, so ${topics.join(', ')} cannot use it: use one subscriptionId per topic`);
+    }
+  }
+
+  /**
    * Topic subscriptions with different subscription ids use different broker queues; every other
    * subscription on a channel shares the channel's queue.
    */
@@ -582,11 +601,12 @@ export class AmqpQueueClient extends QueueClient {
    * otherwise it keeps collecting messages while no consumer is attached ( same semantics as STOMP ).
    */
   protected stopConsumer(sub: ISubscriptionDescriptor, removeDurable: boolean) {
-    const ch = this.ConsumeChannel;
-    const cancelled = sub.consumerTag ? ch.cancel(sub.consumerTag) : Promise.resolve();
-
-    cancelled
+    Promise.resolve(sub.started)
+      // whoever started the consumer reports the failure
+      .catch(() => undefined)
       .then(async () => {
+        const ch = this.ConsumeChannel;
+        if (sub.consumerTag) await ch.cancel(sub.consumerTag);
         if (removeDurable && sub.durable && sub.queue && this.isTopic(sub.channel)) {
           await ch.deleteQueue(sub.queue);
         }
@@ -601,7 +621,8 @@ export class AmqpQueueClient extends QueueClient {
    */
   protected async replaySubscriptions() {
     for (const descriptor of this.Subscriptions.values()) {
-      await this.startConsumer(descriptor);
+      descriptor.started = this.startConsumer(descriptor);
+      await descriptor.started;
     }
   }
 
@@ -644,6 +665,14 @@ export class AmqpQueueClient extends QueueClient {
         const refused = pendingKey !== undefined ? this.RefusedRetries.get(pendingKey) : undefined;
         if (refused) {
           this.executeRetry(msg, qMessage, descriptor, refused.decision, ch);
+          return;
+        }
+
+        // unsubscribed, but the broker delivers until it has confirmed the cancel
+        if (descriptor.handlers.length === 0) {
+          // a consumer started twice has a second tag that nobody kept, and would get the message back for ever
+          ch.cancel(msg.fields.consumerTag).catch(() => undefined);
+          this.requeueMessage(ch, msg);
           return;
         }
 
