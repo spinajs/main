@@ -6,8 +6,9 @@ import { BaseController, BasePath, CacheControl, Get, IdempotencyScopePart, Midd
 import type { IController, IMiddlewareDescriptor, IRoute, IRouteParameter } from '@spinajs/http';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { ResponseCache, ResponseCacheMiddleware, ResponseValidatorMiddleware, resolveResponseCacheOptions } from '../src/index.js';
+import { ResponseCache, ResponseCacheMiddleware, ResponseValidatorMiddleware } from '../src/index.js';
 import type { ResponseCacheOptions } from '../src/index.js';
+import { resolveResponseCacheOptions } from '../src/options.js';
 import { ResponseCacheRules } from '../src/rules.js';
 import { SILENT_LOGGER } from './support/server.js';
 
