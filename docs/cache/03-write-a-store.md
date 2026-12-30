@@ -29,8 +29,8 @@ A store that several processes share can also be the lower tier of a [tiered sto
 
 | Method | What it has to do |
 | --- | --- |
-| `get(key)` | The entry and `valid`: whether the store holds exactly the version the entry has for each tag. `undefined` when there is no entry |
-| `set(key, entry)` | Keep the entry for `ttlMs + swrMs`. It may already be invalid; do not check it |
+| `get(key, options)` | The entry and `valid`: whether the store holds exactly the version the entry has for each tag. `undefined` when there is no entry. `options.consistency` is `strict` or `eventual`; a store without a copy in memory answers both the same and can leave `options` out |
+| `set(key, entry)` | Keep the entry for `ttlMs + swrMs`. It may already be invalid; do not check it. A store may keep an entry too long: the cache does not serve it after that time |
 | `delete(key)` | Remove the entry |
 | `versions(tags)` | One version per tag, in the order of `tags`. A tag without a version gets a new one |
 | `bump(tags)` | Make every version of these tags that was read before invalid |
@@ -135,7 +135,7 @@ Import the file of the store in the test. A store without `@Injectable(CacheStor
 - **The key already holds the name of the cache and the segments of every scope.** Several caches can use one file or one server.
 - **End a call that takes too long.** The cache has no time limit of its own.
 - **Several processes, one store:** an invalidation is visible to all of them at once. A store with its entries in the memory of the process needs the [message bus](01-bus-and-tiers.md#the-message-bus) for that.
-- **Throw `CacheConfigError` in `configure()` for a wrong setting.** Any other error counts as a failure of the store, and the next call opens it again.
+- **Throw `CacheConfigError` in `configure()` for a wrong setting.** An `InvalidOption` of `@spinajs/exceptions` reads as one too. Any other error counts as a failure of the store, and the next call opens it again.
 
 ## Related
 

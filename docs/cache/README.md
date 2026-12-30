@@ -2,6 +2,10 @@
 
 Named caches for a SpinaJS application. Nothing is cached unless the application asks for it.
 
+A **cache** is what your code uses: a name with its settings. It gives an entry its key, scope and lifetime, runs a
+computation once, turns values into bytes and counts. A **store** is where a cache keeps bytes and tag versions: memory,
+Redis, or your own class.
+
 ## Tags and versions
 
 An entry carries tags (`row:invoice:17`, `any:invoice`). Every tag has a version in the store. An entry stores the
@@ -39,6 +43,10 @@ parts into a key.
 Options: `ttl` (milliseconds or `'5m'`, above 0), `swr`, `tags`. `cache.maxTtl` (default `'1h'`) caps `ttl + swr`,
 and every `ttl` is then shortened by a random fraction of itself up to `cache.ttlJitter` (default 0.1, at most 0.5),
 so that entries written together do not all end together. `ttlJitter: 0` keeps every `ttl` as given.
+
+Two more options, which `get`, `delete` and `invalidate` take too: `consistency` overrides the one of the cache for this
+read, and only a [tiered store](01-bus-and-tiers.md#tiered-store) tells the two apart; `layer` is the
+[label of the metrics](02-metrics-and-traces.md) of this call.
 
 **What `delete` does not reach.** Where one of these matters, give the value a tag and invalidate the tag:
 
@@ -124,7 +132,7 @@ the same parts; a 10 kB string with a 1,000-entry object takes 1.1 ms, 3x to 6x 
 Every registered `CacheScope` adds segments to every key (a tenant scope adds the tenant, for example). A scope that
 answers `null` turns caching off for that call: `wrap` computes, nothing is stored. A key holds each scope's class
 name and the count of its segments, so no two scopes, and no two processes that register different scopes, share an
-entry by accident. Entries written by an earlier build of this package under the old key form are not found again.
+entry by accident.
 
 ```ts
 class TenantScope extends CacheScope {
@@ -135,6 +143,18 @@ class TenantScope extends CacheScope {
 
 DI.register(TenantScope).as(CacheScope);
 ```
+
+## Services and extension points
+
+| Service | DI token and lifetime | What it does | How to replace or extend |
+| --- | --- | --- | --- |
+| Cache | `NamedCache`, a new instance for every cache name | The calls of the table above | Extend `NamedCache` and call `register(MyCache).as(NamedCache)`. All caches of the container are then made from your class |
+| Values | `CacheCodec`, one instance | Turns a value into bytes and back, and refuses one that would not come back as it was | Extend `CacheCodec` and call `register(MyCodec).as(CacheCodec)`. Processes that share a store need the same one |
+| Keys | `CacheKeys`, one instance per container | `hash(parts)`, and the key of an entry in its store | Add segments with a `CacheScope` instead of replacing it |
+| Scope | `CacheScope`, every registered class | Adds segments to every key, or turns caching off | Extend `CacheScope` and register it, see [Scope](#scope) |
+| Store | `CacheStore`, a new instance for every cache name | Keeps the bytes and the tag versions | [Write your own store](03-write-a-store.md) and name it in `caches.<name>.store` |
+
+Register a replacement before the first use of a cache. In a child container it counts for the caches of that container.
 
 ## Failures
 
