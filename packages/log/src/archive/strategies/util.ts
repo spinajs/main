@@ -1,11 +1,10 @@
 import { IStat } from "@spinajs/fs";
+import GlobToRegExp from "glob-to-regexp";
 import { posix } from "path";
 import { ILogArchiveContext } from "../context.js";
 
 /**
- * Prefix every archived file name gets. Only files under `archiveDir` starting
- * with this prefix are considered archives ( so the active log dir, when it is
- * the same directory as the archive dir, is not touched ).
+ * Prefix every archived file name gets.
  */
 export const ARCHIVE_PREFIX = "archived_";
 
@@ -26,10 +25,13 @@ export function archivePath(ctx: ILogArchiveContext, name: string): string {
   return ctx.archiveDir ? posix.join(ctx.archiveDir, name) : name;
 }
 
+/** `archived_<name>_<seq><ext>`, the name LogArchiveService.moveToArchive() gives. */
+const ARCHIVE_NAME = /^archived_(.*)_\d+(\.[^.]*)?$/;
+
 /**
- * Lists archive files in `ctx.archiveDir` on `ctx.archiveFs`, sorted ascending
- * by modification time ( oldest first, newest last ). Only files carrying the
- * archive prefix are returned; directories and unrelated files are ignored.
+ * Lists the archives of this target's own log file in `ctx.archiveDir` on
+ * `ctx.archiveFs`, sorted ascending by modification time ( oldest first, newest
+ * last ). Archives of other log files, directories and unrelated files are ignored.
  */
 export async function listArchives(ctx: ILogArchiveContext): Promise<IArchiveEntry[]> {
   let names: string[];
@@ -40,10 +42,13 @@ export async function listArchives(ctx: ILogArchiveContext): Promise<IArchiveEnt
     return [];
   }
 
+  // a placeholder matches any text, so archives of earlier dates of a dated path are found too
+  const ownFile = GlobToRegExp(posix.basename(ctx.options.path.replace(/\$\{[^}]*\}/g, "*").replace(/\\/g, "/")));
   const entries: IArchiveEntry[] = [];
 
   for (const name of names) {
-    if (!name.startsWith(ARCHIVE_PREFIX)) {
+    const [, base, ext = ""] = ARCHIVE_NAME.exec(name.replace(/\.zip$/, "")) ?? [];
+    if (base === undefined || !ownFile.test(base + ext)) {
       continue;
     }
 

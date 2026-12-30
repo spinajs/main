@@ -1,0 +1,50 @@
+# @spinajs/queue-sqs-transport
+
+For editing this package. Behaviour and API:
+[docs/queue-sqs-transport/README.md](../../docs/queue-sqs-transport/README.md). It carries out the [delivery
+contract](../../docs/queue/11-delivery-contract.md) on SQS, where AWS counts receives and may dead-letter on its own:
+read [packages/queue/CLAUDE.md](../queue/CLAUDE.md) before changing a failure rule. A mistake here loses messages, or
+lets AWS dead-letter them without their headers.
+
+## Test
+
+From `packages/queue-sqs-transport`, one file or one test:
+`npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`,
+plus `--timeout 60000`: the first test pays for ts-node.
+
+- `test/integration` needs LocalStack at `SQS_ENDPOINT` (default `http://localhost:4566`, see
+  `test/docker-compose.yml`). Leave it out unless you started LocalStack yourself.
+- Use `recordingClient()` from `test/support/recording-client.ts`. It replaces the clock and the AWS seams.
+- **Its `pollLoop()` does nothing.** The loop that receives messages, `dispose()` waiting for a handler and the
+  conformance cases run only in `test/integration`: a green unit run does not test a change there. The backoff after a
+  failed receive has a unit test in `sqs-options.unit.test.ts`.
+
+## Invariants
+
+- **Every AWS call except the receive goes through `sendMessage`, `deleteMessage`, `changeVisibility` or
+  `redrivePolicyOf`.** Tests and subclasses replace these; a direct `Sqs.send()` escapes both.
+- **On FIFO the receive count is the attempt counter**, and AWS dead-letters by the same count. `checkFifoRedrive()`
+  and `withinReceiveLimit()` (`maxReceiveCount - 2`) keep the transport one receive ahead of AWS.
+- **A FIFO dead letter gets the id `<id>:dead`.** With the id of the original, SQS drops it as a duplicate for 5
+  minutes and still answers with success.
+- **`redrive` mode carries out no decision**, not even for a body that does not parse: the redrive policy owns the
+  message.
+- **`x-spinajs-not-before` comes from the transport only**, never from message headers, and is ignored past the timer
+  limit. A value a producer chose could re-send the message every 15 minutes without end.
+- **Attributes are cut to 10 names and 8192 bytes; what does not fit is only in the body.** Standard headers go first,
+  because a dead letter keeps the received body unchanged and has its `x-error` and `x-retry-count` only there.
+
+## Where a change reaches further
+
+- **Attribute names and `NOT_BEFORE_ATTRIBUTE` are a wire format.** Messages in flight and older consumers read them.
+- **A new option** goes in `connection.schema.ts`, `ISqsConnectionOptions` and the table in
+  `docs/queue-sqs-transport/01-sqs-connection.md`; one with a default also in `CheckedSqsOptions`.
+- **A new AWS call** needs an IAM permission: add it to `docs/queue-sqs-transport`, as with `sqs:GetQueueAttributes`,
+  and keep working without it where that is safe.
+
+## Old patterns
+
+They break the main rule. Do not copy or extend them: `RetryMode` with `readRetryMode()`, a copy of a checked option
+with a default of its own; the `as CheckedSqsOptions` casts instead of a declared `Options` type; the hand-made
+backoff in `pollLoop()` and `backoffSleep()`; the handler bookkeeping in `subscribe()`,
+a copy of the AMQP and STOMP one.

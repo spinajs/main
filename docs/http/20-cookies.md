@@ -14,7 +14,7 @@ The package parses request cookies with `cookie-parser`, bound to `http.cookie.s
 
 **Setting from a response.** Every response class applies `options.Coockies` before writing the body:
 
-1. Merges `http.cookie.options` with the cookie's own `Options`; the cookie's options win.
+1. Merges `http.cookie.options` with the cookie's own `Options`; the cookie's options win. A cookie whose name starts with `__Host-` gets no `Domain`, because browsers refuse it with one.
 2. With `Options.signed: true`, signs the value with `cookie-signature`'s `sign()` and `http.cookie.secret`, then sends it with `signed: false`. The value is `s:<value>.<signature>`, the format Express and `cookie-parser` use.
 3. Calls `res.cookie(name, value, options)`.
 
@@ -22,7 +22,7 @@ The package parses request cookies with `cookie-parser`, bound to `http.cookie.s
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `http.cookie.secret` | `string` | `'1234adreewD'` | non-empty string | Signs and verifies cookies. The default is public (exported as `HTTP_PUBLIC_COOKIE_SECRET`, tested by `isPublicCookieSecret`): set your own. |
+| `http.cookie.secret` | `string` | `'1234adreewD'` | non-empty string that does not begin like `name://` | Signs and verifies cookies. The default is public (exported as `HTTP_PUBLIC_COOKIE_SECRET`, tested by `isPublicCookieSecret`): set your own. |
 | `http.cookie.options` | `express.CookieOptions` | `{ maxAge: 900000, httpOnly: true }` | | Defaults for every cookie a response sets. `maxAge` is in ms (15 minutes). |
 
 ```ts
@@ -105,11 +105,12 @@ Responses keep signing with `http.cookie.secret`, so cookies migrate to the new 
 ## Important behaviour
 
 - The shipped secret `1234adreewD` is public. Anyone can forge a signed cookie until you set `http.cookie.secret`.
+- A secret that cannot be loaded is refused. A reference such as `aws-secrets://prod/cookie-secret` whose [protocol](../configuration/05-config-var-protocols.md) nobody registered stops the boot with an `InvalidConfiguration` that names `http.cookie.secret`.
 - Cookies signed by responses carry the `s:` prefix, so `cookie-parser` moves them into `req.signedCookies` and removes them from `req.cookies`. Read them with `@Cookie(true)`: with the default parser, `@Cookie()` gives `null` for a signed cookie.
 - `@Cookie(true)` still accepts a cookie signed without the `s:` prefix, as responses signed them before, so sessions and other signed cookies already issued keep working.
 - `FromCookie` reads the secret once, when it is first resolved; changing the configuration later does not change it. `CookieParserMiddleware` reads it when `HttpServer` resolves; `configuredCookieParser` builds its parser on the first request.
 - `@Cookie()` reads the cookie named like the parameter; there is no option for another name.
-- `http.cookie.options` apply to every response cookie, including ones set by other packages through `IResponseOptions`; `maxAge` 15 minutes is the default lifetime of all of them.
+- `http.cookie.options` apply to every response cookie, including ones set by other packages through `IResponseOptions`; `maxAge` 15 minutes is the default lifetime of all of them. The one exception is `domain`, which a `__Host-` cookie never gets.
 - `http.bodyParsers.cookies.enabled: false` without a parser of your own leaves `req.cookies` undefined and breaks `@Cookie()`. A server middleware below Order 0.5 sees no `req.cookies`.
 
 ## Best practices
