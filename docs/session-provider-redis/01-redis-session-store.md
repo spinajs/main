@@ -22,8 +22,8 @@
 3. One `MULTI` writes:
    - `SET session:<SessionId>` with the [stored JSON](#session-key);
    - `PEXPIREAT` at `Expiration`, or `PERSIST` for a session that never expires;
-   - `SADD` to `session:subject:<principalKey>` and, when impersonating, `session:impersonator:<principalKey>`;
-   - `SREM` from the sets of the previous row that the new row is no longer in (a changed `Subject` or `Impersonator`).
+   - `SADD` to `session:subject:<principalKey>` and, for a session that has one, to the set of its `Impersonator`, `ExternalKey` and `Tenant` (see [Schema](#schema));
+   - `SREM` from the sets of the previous row that the new row is no longer in (a changed `Subject`, for example).
 4. A failed command in the `MULTI` throws its error.
 
 ### Restore, `restore(sessionId)`
@@ -75,6 +75,10 @@ sequenceDiagram
 4. The count grows for every matched row that `DEL` removed and that was live when read. Expired and foreign rows are deleted but not counted.
 5. Steps 1 to 4 repeat until a pass finds no new id, so a session saved for the subject during the call (a rotation racing a ban) also ends.
 
+### Revocation by IdP session or tenant, `deleteByExternalKey(key)`, `deleteByTenant(tenant)`
+
+Both work as `deleteBySubject` over one set, `session:external:<key>` or `session:tenant:<tenant>`, and return the number of live sessions they removed.
+
 ### Listing, `listBySubject(subject, opts)`
 
 1. `lookup()` reads the sets and rows as in revocation.
@@ -83,7 +87,7 @@ sequenceDiagram
 
 ### Truncate, `truncate()`
 
-`SCAN` with `MATCH` on the session rows and on the three index-set patterns (built from `sessionKey()`, `indexKey()` and `externalIndexKey()`, behind the escaped `keyPrefix`) in batches of 500, then `DEL` of each batch. It never runs `FLUSHDB`, and keys outside the store's prefix stay.
+`SCAN` with `MATCH` on the session rows and on the pattern of each kind of index set (`keyPatterns()`, behind the escaped `keyPrefix`) in batches of 500, then `DEL` of each batch. It never runs `FLUSHDB`, and keys outside the store's prefix stay.
 
 ## Configuration
 
@@ -95,6 +99,8 @@ sequenceDiagram
 | `authn.session.redis` | `RedisOptions` (ioredis) | not set: `{}`, so `127.0.0.1:6379`, db `0` | any ioredis constructor options | Passed whole to `new Redis()` |
 | `authn.session.redis.host` | `string` | `'localhost'` (ioredis) | | Redis host |
 | `authn.session.redis.port` | `integer` | `6379` (ioredis) | `1`-`65535` | Redis port |
+| `authn.session.redis.path` | `string` | none | not empty | Unix socket; replaces `host` and `port` |
+| `authn.session.redis.username` | `string` | none | | ACL user name for `AUTH` |
 | `authn.session.redis.password` | `string` | none | not beginning like `name://` | `AUTH` password. A reference whose [protocol](../configuration/05-config-var-protocols.md) nobody registered is refused at boot |
 | `authn.session.redis.db` | `integer` | `0` (ioredis) | `>= 0`; `0`-`15` on a default server | Database index |
 | `authn.session.redis.keyPrefix` | `string` | `''` | | Prefix of every key the store writes, scans and truncates |
@@ -156,19 +162,19 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Session store | `SessionProvider`, singleton, chosen by class name from `authn.session.service`; also registered as `RedisSessionStore` | `MemorySessionStore` (`@spinajs/authn-session`) | `RedisSessionStore` (this package), `DbSessionStore`, `DynamoDbSessionProvider` | Set `authn.session.service`; subclass `RedisSessionStore` with `@Injectable(SessionProvider)`. See [Extending the Redis store](03-extending-the-redis-store.md#session-store-subclass-redissessionstore) |
-| Redis connection | `RedisSessionStore.createClient()`, called once in `resolve()` | `new Redis(authn.session.redis ?? {})` | none shipped | Override `createClient()`. See [Extending the Redis store](03-extending-the-redis-store.md#redis-connection-createclient) |
+| Redis connection | `RedisSessionStore.createClient()`, called once in `resolve()` | `new Redis(authn.session.redis)` | none shipped | Override `createClient()`. See [Extending the Redis store](03-extending-the-redis-store.md#redis-connection-createclient) |
 | Expiration strategy | `SessionExpirationProvider`, resolved by name from `authn.session.expiration.service` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | Register a class with `@Injectable(SessionExpirationProvider)` and name it in config. See [Extending the Redis store](03-extending-the-redis-store.md#expiration-strategy-sessionexpirationprovider) |
 | Logger | `@Logger('redis-session-store')` | `Log` from `@spinajs/log` | | Route the `redis-session-store` category with `logger.rules` |
 
 ## Important behaviour
 
-- **Liveness is judged in Node.** `restore`, `touch`, `listBySubject` and `deleteBySubject` compare `Expiration` with `DateTime.now()`. The Redis TTL only frees memory, so clock skew between the app and Redis does not matter.
+- **Liveness is judged in Node.** `restore`, `touch`, `listBySubject` and `deleteBySubject` compare `Expiration` with `DateTime.now()`. The Redis TTL frees memory, and Redis applies it by its own clock: a Redis clock ahead of the app ends sessions early by the difference, one behind only keeps dead keys longer.
 - **`touch` renews the stored row, never the caller's view.** An `AbsoluteExpiration` session ends at its stored instant and the `SlidingCappedExpiration` cap counts from the stored `Creation`, whatever `Expiration` or `Creation` the session passed to `touch` carries.
 - **`touch` never re-creates a row.** The compare-and-set writes only over the exact value it read, so a session deleted (logout, ban) between the read and the write stays deleted.
 - **`touch` never extends a pending row,** nor a row that turned `pending` after the caller read it: the stored `State` must equal `session.State`. A pending touch writes `Data` only and keeps the stored expiration and the key's TTL, even when the view carries no `Expiration`, a later one or an earlier one.
 - **`save` is an upsert without a compare.** It overwrites whatever the key holds. Only `touch` is guarded.
 - **Revocation catches races.** `deleteBySubject` repeats until a pass finds nothing new, so a rotation that saves a new id during a ban is ended too.
-- **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time `listBySubject` or `deleteBySubject` reads that set. Nothing scans the sets in the background.
+- **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time a listing or a revocation reads that set. Nothing scans the sets in the background.
 - **One bad row does not break revocation.** In lookups, `save`, `delete` and `touch`, an unparseable value is skipped with a warning, and undecodable `Data` reads as an empty map with the row's own `Subject` kept and a warning that names the subject. No warning names the session id: it is the storage key of a bearer credential.
 - **`restore` is strict.** A value that is not JSON, or `Data` that does not decode, throws out of `restore`, and so out of the issuer's restore. The error keeps its class (`SyntaxError`, `TypeError`, or the decoder's `InvalidArgument`) but carries a fixed message: the parser's own would quote the stored value.
 - **A Redis outage fails requests, not the boot.** `resolve()` sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).

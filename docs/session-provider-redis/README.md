@@ -1,6 +1,6 @@
 # `@spinajs/session-provider-redis`
 
-A Redis session store for `@spinajs/authn-session`. `RedisSessionStore` implements `SessionProvider` over [ioredis](https://github.com/redis/ioredis): one JSON string key per session, plus one set per subject and per impersonator for revocation.
+A Redis session store for `@spinajs/authn-session`. `RedisSessionStore` implements `SessionProvider` over [ioredis](https://github.com/redis/ioredis): one JSON string key per session, plus index sets per subject, impersonator, IdP session and tenant for revocation.
 
 It does **not** issue, hash or rotate session ids, and it does not set cookies: `DefaultSessionIssuer` in `@spinajs/authn-session` does that and calls this store for storage. It runs against one Redis server or a Sentinel group; Redis Cluster is **not** supported.
 
