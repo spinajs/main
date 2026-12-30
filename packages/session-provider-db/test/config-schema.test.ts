@@ -39,7 +39,7 @@ describe('authn.session.db schema', function () {
   });
 
   it('refuses a batch below 1 and an interval setInterval cannot keep', async () => {
-    for (const db of [{ cleanupBatch: 0 }, { cleanupBatch: 1.5 }, { cleanupInterval: 0 }, { cleanupInterval: 2147483648 }]) {
+    for (const db of [{ cleanupBatch: 0 }, { cleanupBatch: 1.5 }, { cleanupInterval: -1 }, { cleanupInterval: 2147483648 }]) {
       const err = await configured({ authn: { session: { db } } }).then(
         () => undefined,
         (e: unknown) => e,

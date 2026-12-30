@@ -26,11 +26,8 @@ export class DbSessionTestConfiguration extends FrameworkConfiguration {
           },
         },
         db: {
-          DefaultConnection: 'sqlite',
-          Connections: [
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection', ...connectionOverrides },
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
-          ],
+          DefaultConnection: 'session-provider-connection',
+          Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection', ...connectionOverrides }],
         },
         logger: {
           targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],

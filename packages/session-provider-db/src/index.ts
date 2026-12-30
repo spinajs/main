@@ -67,6 +67,9 @@ export class DbSessionStore extends SessionProvider {
 
   public async resolve() {
     await super.resolve();
+    if (this.CleanupInterval === 0) {
+      return;
+    }
 
     this.CleanupTimer = setInterval(async () => {
       // An unhandled rejection here would end the process; the next tick retries.

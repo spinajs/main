@@ -1,0 +1,70 @@
+import 'mocha';
+import { expect } from 'chai';
+import { DateTime } from 'luxon';
+import sinon from 'sinon';
+import { UserSession } from '@spinajs/authn-session';
+import { DbSessionStore } from '../src/index.js';
+import { bootStore, disposeStore, storedKeys } from './support.js';
+
+const INTERVAL = 5000;
+
+describe('db session provider sweep timer', function () {
+  this.timeout(30000);
+
+  let clock: sinon.SinonFakeTimers;
+  let sweep: sinon.SinonSpy<[], Promise<number>>;
+
+  beforeEach(() => {
+    clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    sweep = sinon.spy(DbSessionStore.prototype, 'cleanupExpired');
+  });
+
+  afterEach(async () => {
+    sinon.restore();
+    await disposeStore();
+  });
+
+  const saveExpired = (store: DbSessionStore) => store.save(new UserSession({ SessionId: 'expired', Subject: { type: 'user', id: 'alice' }, State: 'active', Expiration: DateTime.now().minus({ hours: 1 }), Data: new Map() }));
+
+  it('removes an expired session on the first tick', async () => {
+    await saveExpired(await bootStore({ db: { cleanupInterval: INTERVAL } }));
+
+    clock.tick(INTERVAL);
+
+    expect(await sweep.firstCall.returnValue).to.equal(1);
+    expect(await storedKeys()).to.deep.equal([]);
+  });
+
+  it('starts no timer when cleanupInterval is 0', async () => {
+    const store = await bootStore({ db: { cleanupInterval: 0 } });
+
+    expect(Reflect.get(store, 'CleanupTimer')).to.equal(undefined);
+  });
+
+  it('stops when the store is disposed', async () => {
+    const store = await bootStore({ db: { cleanupInterval: INTERVAL } });
+    await store.dispose();
+
+    clock.tick(INTERVAL);
+
+    expect(sweep.called).to.equal(false);
+  });
+
+  it('logs a failed sweep and tries again on the next tick', async () => {
+    const store = await bootStore({ db: { cleanupInterval: INTERVAL } });
+    await saveExpired(store);
+    const error = sinon.spy((store as unknown as { Log: { error(err: Error, message: string): void } }).Log, 'error');
+    sweep.restore();
+    const failing = sinon.stub(store, 'cleanupExpired').rejects(new Error('database is gone'));
+
+    clock.tick(INTERVAL);
+    await failing.firstCall.returnValue.catch(() => undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(error.calledOnce).to.equal(true);
+    failing.restore();
+    sweep = sinon.spy(store, 'cleanupExpired');
+    clock.tick(INTERVAL);
+    expect(await sweep.firstCall.returnValue).to.equal(1);
+  });
+});
