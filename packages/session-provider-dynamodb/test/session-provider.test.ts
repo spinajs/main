@@ -10,8 +10,8 @@ import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { DateTime, Settings } from 'luxon';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import type { Item } from '@spinajs/dynamodb/testing';
 import type { DynamoDbSessionProvider } from '../src/index.js';
-import type { Item } from './fake-dynamo.js';
 import { bootStore, disposeStore, fake, storedKeys } from './support.js';
 
 chai.use(chaiAsPromised);
