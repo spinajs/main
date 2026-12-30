@@ -1,7 +1,8 @@
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { NonRetryableError } from '@spinajs/durable';
-import { scopedWorkflowDriver, SignalAuthorizer, Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext } from '../../src/index.js';
+import { SignalAuthorizer, Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext } from '../../src/index.js';
+import { scopedWorkflowDriver } from '../../src/sql.js';
 import { TestSignalAuthorizer } from '../support/authorizer.js';
 import { engine } from '../support/engine.js';
 import { disposeTestEnv } from '../support/env.js';

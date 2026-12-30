@@ -9,7 +9,9 @@ import { Event, OUTBOX_TABLE, OutboxRelay, QueueEvent, QueueService } from '@spi
 import { MemoryQueueClient } from '@spinajs/queue/testing';
 import { resetTracing, useInMemorySpans } from '@spinajs/tracing/testing';
 import { v5 as uuidv5 } from 'uuid';
-import { Workflow, WORKFLOW_NAMESPACE, WorkflowDefinition, WorkflowEngine, WorkflowInstanceModel, WorkflowOutboxNotConfigured, WorkflowService, workflowDriver, type WorkflowContext } from '../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowEngine, WorkflowInstanceModel, WorkflowOutboxNotConfigured, WorkflowService, type WorkflowContext } from '../src/index.js';
+import { WORKFLOW_NAMESPACE } from '../src/context.js';
+import { workflowDriver } from '../src/sql.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { TestFaults } from './support/faults.js';

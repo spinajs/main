@@ -11,7 +11,6 @@ import {
   Workflow,
   Workflow_2026_11_26_00_00_00,
   WorkflowDefinition,
-  workflowDriver,
   WorkflowService,
   WorkflowTenancy,
   type WorkflowContext,
@@ -20,6 +19,7 @@ import {
   type WorkflowVisibility,
   type WorkflowWriteAction,
 } from '../src/index.js';
+import { workflowDriver } from '../src/sql.js';
 import { TestSignalAuthorizer } from './support/authorizer.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
