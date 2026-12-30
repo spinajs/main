@@ -13,6 +13,7 @@ import '../src/index.js';
 
 const PASSWORD = `pw-${randomBytes(16).toString('hex')}`;
 const SECRET = `secret-${randomBytes(16).toString('hex')}`;
+const VALUE = `value-${randomBytes(16).toString('hex')}`;
 
 /** Keeps each line as text: an error that is cleaned after it was logged must not look clean here. */
 @NewInstance()
@@ -60,13 +61,18 @@ describe('what a failing Redis leaves in the log', () => {
     });
   }
 
-  it('no line holds a key or a tag when Redis does not know a command', async () => {
-    fake.rule = (command, args) => (['evalsha', 'eval', 'publish', 'del'].includes(command) ? unknown(command, args) : undefined);
+  it('no line holds a key, a tag or a value when Redis does not know a command', async () => {
+    fake.rule = (command, args) => (['evalsha', 'eval', 'publish', 'del', 'set'].includes(command) ? unknown(command, args) : undefined);
     await boot({ store: 'RedisCacheStore' });
     await cache('shared').get(SECRET);
+    await cache('shared').set('k', VALUE, { ttl: '1m' });
     await cache('shared').delete(SECRET);
     await cache('shared').invalidate([SECRET]);
-    expect(lines.filter((line) => line.includes('unknown command'))).to.have.length.greaterThan(3);
-    expect(lines.filter((line) => line.includes(SECRET))).to.deep.equal([]);
+    expect(lines.filter((line) => line.includes('unknown command'))).to.have.length.greaterThan(4);
+    // A stored value travels in base64, on the last line of the entry.
+    const [, , entry] = fake.seen.find(([command]) => command === 'set')!;
+    const stored = entry.slice(entry.lastIndexOf('\n') + 1);
+    expect(Buffer.from(stored, 'base64').toString()).to.include(VALUE);
+    expect(lines.filter((line) => [SECRET, VALUE, stored].some((text) => line.includes(text)))).to.deep.equal([]);
   });
 });
