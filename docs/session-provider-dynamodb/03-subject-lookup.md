@@ -23,6 +23,8 @@
 3. Otherwise sends `DeleteItemCommand` (`ReturnValues: 'ALL_OLD'`) for each found item. It counts an item when the delete removed it and it was not expired.
 4. Goes back to step 1. The repeated scan catches a session saved for the subject while the call runs, for example a rotation racing a ban.
 
+`deleteByExternalKey` and `deleteByTenant` run the same loop through `deleteMatching(attribute, value, belongs)`, filtered on `ExternalKey` or `Tenant`.
+
 ```mermaid
 sequenceDiagram
   participant Issuer as SessionIssuer.revokeAll
@@ -42,8 +44,8 @@ sequenceDiagram
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `matching(subject, includeImpersonations?): Promise<ISession[]>` | Protected method of the `SessionProvider` singleton. | Filtered consistent `Scan`, re-checked in Node | none | Override; return every item of the subject, **expired ones included**, as `ISession`. `listBySubject` and `deleteBySubject` filter liveness themselves. |
-| `scan(input): Promise<Record<string, AttributeValue>[]>` | Protected; used by `matching` and `truncate`. | All pages of a `ScanCommand` with `ConsistentRead: true` | none | Override to add `Limit`, parallel `Segment`s or metrics. |
-| `toSession(item, lenient?)` | Protected; used by `restore` (strict) and `matching` (lenient). | The item layout of [DynamoDB session store](01-dynamodb-session-store.md#schema) | none | Override to read extra attributes; call `super.toSession()` first. |
+| `scan(input): Promise<Record<string, AttributeValue>[]>` | Protected; used by `matching`, `deleteMatching` and `truncate`. | All pages of a `ScanCommand` with `ConsistentRead: true` | none | Override to add `Limit`, parallel `Segment`s or metrics. |
+| `toSession(item, lenient?)` | Protected; used by `restore` and `touch` (strict), `matching` and `deleteMatching` (lenient). | The item layout of [DynamoDB session store](01-dynamodb-session-store.md#schema) | none | Override to read extra attributes; call `super.toSession()` first. |
 
 Register the subclass with `@Injectable(SessionProvider)` and set `authn.session.service` to its class name ([Selecting the store](01-dynamodb-session-store.md#selecting-the-store)).
 
@@ -133,6 +135,8 @@ export class IndexedDynamoSessionStore extends DynamoDbSessionProvider {
 ```
 
 For an existing table, add the two indexes with `UpdateTable` or your infrastructure code; `createSessionTable` runs only for a missing table.
+
+**`matching` covers the subject lookups only.** `deleteByExternalKey` and `deleteByTenant` still scan; override `deleteMatching` to query an index for them.
 
 ## Important behaviour
 
