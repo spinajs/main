@@ -6,6 +6,7 @@ export * from './stores/memory.js';
 export * from './stores/generation-list-store.js';
 export * from './service.js';
 export * from './safe-fetch.js';
+export * from './lists.js';
 export * from './verifiers/list.js';
 export * from './verifiers/dns.js';
 export * from './verifiers/rdap.js';
