@@ -1,13 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { RowLease } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 import { WorkflowNotFound, WorkflowService, deleteWorkflowTenantRows } from '../src/index.js';
 import { InstanceStore } from '../src/store.js';
 import { LeaseLostError } from '../src/errors.js';
-import { workflowDriver } from '../src/sql.js';
 import { bootTestEnv, disposeTestEnv, sqlite } from './support/env.js';
 import { T0, eventsOf, instance, seedEvent, seedInstance, seedStep, stepsOf } from './support/rows.js';
 
@@ -58,7 +56,7 @@ describe('the workflow rows of a deleted tenant', function () {
     await seedInstance('wf-acme-after', { Tenant: 'acme', ClaimedBy: 'worker-1', ClaimedUntil: T0 + 60_000, ClaimEpoch: 2 });
     expect(await deleteWorkflowTenantRows('acme')).to.eq(1);
 
-    const store = new InstanceStore(new RowLease(await workflowDriver()), 'worker-1');
+    const store = await DI.resolve(InstanceStore, ['worker-1']);
     const journaled: unknown = await store.fenced('wf-acme-after', 2, T0 + 1, () => seedStep('wf-acme-after', 1, 'step:one')).then(
       () => undefined,
       (err: unknown) => err,

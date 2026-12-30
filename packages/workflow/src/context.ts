@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { DI } from '@spinajs/di';
-import { computeBackoff, isRetryable, type Clock, type DbClock, type FaultInjector, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
+import { Autoinject, DI, Injectable, NewInstance, SyncService } from '@spinajs/di';
+import { Clock, computeBackoff, DbClock, FaultInjector, isRetryable, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
 import { tryStringify } from '@spinajs/util';
 import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
-import type { Log } from '@spinajs/log-common';
+import { Log, Logger } from '@spinajs/log-common';
 import { QueueService, type QueueEvent, type QueueJob } from '@spinajs/queue';
 import { markSpanErrorType, SpinaAttr, withSpan } from '@spinajs/tracing';
 import { v5 as uuidv5 } from 'uuid';
@@ -52,11 +52,9 @@ export interface ActivationInit {
   journal: Journal;
   store: InstanceStore;
   epoch: number;
-  clock: DbClock;
-  faults: FaultInjector;
+  /** The engine's copy of the section: an activation may outlive the container, whose `@Config` then throws. */
   config: WorkflowConfig;
   signal: AbortSignal;
-  log: Log;
   /** CreatedAt + the workflow's `timeout`; null without one. */
   deadline?: number | null;
   /** A fenced write matched no row: another replica owns the instance now. */
@@ -69,8 +67,6 @@ export interface ActivationInit {
   mode?: 'run' | 'collect';
   /** The outbox covers the workflow connection (WorkflowEngine.resolve). */
   outboxReady?: boolean;
-  /** Arms the coarse fallback that fails a replay waiting for a recorded call that never comes; none without it. */
-  timers?: Clock;
 }
 
 export interface Op {
@@ -139,13 +135,27 @@ export function mergePark(a: Park, b: Park): Park {
  * `${kind}:${name}#${occurrence}` (D3): a recorded key returns its recorded outcome, an unrecorded one
  * executes and journals fenced by the claim epoch, and a blocking one that cannot finish parks the instance.
  */
-export class ActivationContext implements WorkflowContext {
+@NewInstance()
+@Injectable()
+export class ActivationContext extends SyncService implements WorkflowContext {
+  @Logger('WORKFLOW')
+  protected Log: Log;
+
+  @Autoinject(DbClock)
+  protected Clock: DbClock;
+
+  @Autoinject(Clock)
+  protected Timers: Clock;
+
+  @Autoinject(FaultInjector)
+  protected Faults: FaultInjector;
+
   public readonly instanceId: string;
   public readonly workflow: string;
   public readonly version: number;
   public readonly input: unknown;
   public readonly signal: AbortSignal;
-  public readonly log: Log;
+  public log: Log;
   /** Read by the engine whatever `run()` did with the error that came with it. */
   public interruption: Interruption | null = null;
   public crashed = false;
@@ -173,18 +183,18 @@ export class ActivationContext implements WorkflowContext {
   public readonly suspended = new Promise<void>((resolve) => {
     this.parkDecided = resolve;
   });
-  protected readonly gate: ReplayGate;
+  protected gate: ReplayGate;
   /** Journal writes of non-transactional operations, in call order: a marker never commits after a later step. */
   protected writes: Promise<unknown> = Promise.resolve();
 
   constructor(protected readonly init: ActivationInit) {
+    super();
     const i = init.instance;
     this.instanceId = i.Id;
     this.workflow = i.Workflow;
     this.version = i.Version;
     this.input = i.Input ?? null;
     this.signal = init.signal;
-    this.gate = new ReplayGate(init.journal.rows(), (error) => this.interrupt({ kind: 'nondeterminism', error }), init.timers && { timers: init.timers, ms: init.config.leaseTtl });
     init.signal.addEventListener(
       'abort',
       () => {
@@ -194,7 +204,12 @@ export class ActivationContext implements WorkflowContext {
       },
       { once: true },
     );
-    this.log = init.log.child('WORKFLOW', { instanceId: i.Id, workflow: i.Workflow, version: i.Version });
+  }
+
+  public resolve(): void {
+    this.gate = new ReplayGate(this.init.journal.rows(), (error) => this.interrupt({ kind: 'nondeterminism', error }), { timers: this.Timers, ms: this.init.config.leaseTtl });
+    this.log = this.Log.child('WORKFLOW', { instanceId: this.instanceId, workflow: this.workflow, version: this.version });
+    super.resolve();
   }
 
   public get epoch(): number {
@@ -224,7 +239,7 @@ export class ActivationContext implements WorkflowContext {
   }
 
   public sleep(duration: string | number, name = 'sleep'): Promise<void> {
-    return this.begin('sleep', name, (op) => this.runSleep(op, () => this.init.clock.now() + wholeDuration(duration, `sleep('${name}')`)));
+    return this.begin('sleep', name, (op) => this.runSleep(op, () => this.Clock.now() + wholeDuration(duration, `sleep('${name}')`)));
   }
 
   public sleepUntil(at: number | Date, name = 'sleep'): Promise<void> {
@@ -300,7 +315,7 @@ export class ActivationContext implements WorkflowContext {
   public now(): number {
     const op = this.marker('now');
     if (this.init.journal.get(op.key)?.Status === 'succeeded') return this.init.journal.value(op.key) as number;
-    const value = this.init.clock.now();
+    const value = this.Clock.now();
     this.recordMarker(op, value);
     return value;
   }
@@ -417,7 +432,7 @@ export class ActivationContext implements WorkflowContext {
     if (i?.kind === 'park') throw new WorkflowSuspended() as unknown;
     if (i) throw i.error;
     if (this.signal.aborted) throw new WorkflowAborted(this.abortReason());
-    if (this.deadline !== null && this.init.clock.now() >= this.deadline) throw this.expire();
+    if (this.deadline !== null && this.Clock.now() >= this.deadline) throw this.expire();
   }
 
   protected interrupt(requested: Interruption): void {
@@ -524,7 +539,7 @@ export class ActivationContext implements WorkflowContext {
 
   protected async fault(name: FaultPointName, key: string): Promise<void> {
     try {
-      await this.init.faults.point(name, { instanceId: this.instanceId, key });
+      await this.Faults.point(name, { instanceId: this.instanceId, key });
     } catch (err) {
       if (isCrash(err)) this.crash(err);
       throw err;
@@ -543,7 +558,7 @@ export class ActivationContext implements WorkflowContext {
     }
     const wakeAt = rec?.Status === 'retrying' ? rec.Meta?.wakeAt : undefined;
     // a parallel step woke the instance early and this one waits out its own backoff
-    if (wakeAt !== undefined && this.init.clock.now() < wakeAt) return this.park({ status: 'running', wakeAt, waitingFor: null });
+    if (wakeAt !== undefined && this.Clock.now() < wakeAt) return this.park({ status: 'running', wakeAt, waitingFor: null });
     return this.runLive(op, fn, opts, rec, retry);
   }
 
@@ -558,9 +573,8 @@ export class ActivationContext implements WorkflowContext {
   }
 
   protected async runLive<T>(op: Op, fn: StepFn<T>, opts: WorkflowStepOptions<T>, rec: StepRow | undefined, retry: NormalizedRetry): Promise<T> {
-    const { clock } = this.init;
     const attempt = (rec?.Attempt ?? 0) + 1;
-    const startedAt = clock.now();
+    const startedAt = this.Clock.now();
     let value: T;
     if (opts.compensate) this.liveCompensable++;
     try {
@@ -648,17 +662,17 @@ export class ActivationContext implements WorkflowContext {
   }
 
   protected retryAt(op: Op, retry: NormalizedRetry, attempt: number): number {
-    return this.init.clock.now() + computeBackoff(retry, attempt, () => unitHash(`${this.instanceId}:${op.key}:${attempt}`));
+    return this.Clock.now() + computeBackoff(retry, attempt, () => unitHash(`${this.instanceId}:${op.key}:${attempt}`));
   }
 
   /** The wake time is computed once, on the database clock; every replay reads it back from the row. */
   protected async runSleep(op: Op, target: () => number): Promise<void> {
-    const { journal, clock } = this.init;
+    const { journal } = this.init;
     const rec = journal.get(op.key);
     if (rec?.Status === 'succeeded') return this.released(op);
     const wakeAt = rec?.Meta?.wakeAt ?? target();
-    const startedAt = clock.now();
-    if (clock.now() >= wakeAt) {
+    const startedAt = this.Clock.now();
+    if (this.Clock.now() >= wakeAt) {
       await this.record(op, { status: 'succeeded', attempt: 1, startedAt, meta: { wakeAt }, finished: true });
       return this.gate.live(op.order);
     }
@@ -674,7 +688,7 @@ export class ActivationContext implements WorkflowContext {
    * A failed write abandons the activation (D3): `run()` already holds a value a replay would compute anew.
    */
   protected recordMarker(op: Op, value: unknown): void {
-    const startedAt = this.init.clock.now();
+    const startedAt = this.Clock.now();
     void this.track(
       this.enqueueWrite(() => this.saveStep(op, { status: 'succeeded', attempt: 1, startedAt, result: { value }, finished: true })).catch((err: unknown) => {
         this.journalWriteFailed(err);
@@ -684,13 +698,13 @@ export class ActivationContext implements WorkflowContext {
 
   /** The first run records the timeout and permission; replays honour the recorded ones, whatever `opts` say now. */
   protected async runWait<T>(op: Op, opts: WaitForEventOptions): Promise<WorkflowEvent<T> | undefined> {
-    const { journal, clock } = this.init;
+    const { journal } = this.init;
     const rec = journal.get(op.key);
     if (rec?.Status === 'succeeded') {
       await this.released(op);
       return (journal.value(op.key) ?? undefined) as WorkflowEvent<T> | undefined;
     }
-    const startedAt = clock.now();
+    const startedAt = this.Clock.now();
     const meta = rec?.Meta ?? waitMeta(op.name, opts, startedAt);
     if (!rec) {
       await this.record(op, { status: 'pending', attempt: 1, startedAt, meta });
@@ -698,7 +712,7 @@ export class ActivationContext implements WorkflowContext {
     }
     const event = await this.consume<T>(op, meta, startedAt);
     const timeoutAt = meta.timeoutAt ?? null;
-    if (event === undefined && timeoutAt !== null && clock.now() >= timeoutAt) await this.record(op, { status: 'succeeded', attempt: 1, startedAt, finished: true });
+    if (event === undefined && timeoutAt !== null && this.Clock.now() >= timeoutAt) await this.record(op, { status: 'succeeded', attempt: 1, startedAt, finished: true });
     // a wait that loses a race stays pending and consumes events of its name on later replays
     else if (event === undefined) return this.park({ status: 'waiting', wakeAt: timeoutAt, waitingFor: op.name });
     await this.gate.live(op.order);
@@ -735,9 +749,9 @@ export class ActivationContext implements WorkflowContext {
 
   /** Fenced and conditional on 'pending', like a consume. */
   protected rejectEvent(eventId: number): Promise<unknown> {
-    const { store, clock, epoch } = this.init;
+    const { store, epoch } = this.init;
     const reject = async (): Promise<unknown> => await WorkflowEventModel.update({ State: 'rejected' }).where({ Id: eventId, State: 'pending' });
-    return this.enqueueWrite(() => this.guarded(() => store.fenced(this.instanceId, epoch, clock.now(), reject))).catch((err: unknown) => {
+    return this.enqueueWrite(() => this.guarded(() => store.fenced(this.instanceId, epoch, this.Clock.now(), reject))).catch((err: unknown) => {
       throw this.journalWriteFailed(err);
     });
   }
@@ -777,7 +791,7 @@ export class ActivationContext implements WorkflowContext {
       if (rec?.Status === 'succeeded') continue;
       if (rec?.Status === 'failed') return { kind: 'failed', error: rec.Error ?? { name: 'Error', message: 'compensation failed', step: c.name } };
       const wakeAt = rec?.Status === 'retrying' ? rec.Meta?.wakeAt : undefined;
-      if (wakeAt !== undefined && this.init.clock.now() < wakeAt) return { kind: 'park', wakeAt };
+      if (wakeAt !== undefined && this.Clock.now() < wakeAt) return { kind: 'park', wakeAt };
       const result = await this.runCompensation(op, c, (rec?.Attempt ?? 0) + 1, signal);
       if (result) return result;
     }
@@ -787,7 +801,7 @@ export class ActivationContext implements WorkflowContext {
   /** `null`: this compensation succeeded, go on with the next one. */
   protected async runCompensation(op: Op, c: RegisteredCompensation, attempt: number, signal: AbortSignal): Promise<CompensationResult | null> {
     if (signal.aborted || this.crashed) return { kind: 'aborted' };
-    const startedAt = this.init.clock.now();
+    const startedAt = this.Clock.now();
     const failure = await this.invoke(op, c, signal);
     if (failure && (this.crashed || isCrash(failure.err))) {
       this.crash(failure.err);
@@ -811,16 +825,15 @@ export class ActivationContext implements WorkflowContext {
     const ac = new AbortController();
     const relay = (): void => ac.abort(signal.reason);
     signal.addEventListener('abort', relay, { once: true });
-    const { timers, config } = this.init;
+    const { config } = this.init;
     let clear = (): void => undefined;
     const expired = new Promise<{ err: unknown }>((resolve) => {
-      if (!timers) return;
-      const handle = timers.setTimeout(() => {
+      const handle = this.Timers.setTimeout(() => {
         const err = new WorkflowCompensationTimeout(op.name, config.compensationTimeout);
         ac.abort(err);
         resolve({ err });
       }, config.compensationTimeout);
-      clear = () => timers.clearTimeout(handle);
+      clear = () => this.Timers.clearTimeout(handle);
     });
     const body = stepScope.run(op.name, () => Promise.resolve().then(() => c.run(this.compensationContext(ac.signal)))).then(
       () => undefined,
@@ -895,12 +908,12 @@ export class ActivationContext implements WorkflowContext {
     if (this.journalFailed) throw new WorkflowAborted('journal-failed');
     if (this.sealed && op.kind !== 'compensate') throw new WorkflowAborted(this.abortReason());
     await this.fault('workflow.before-journal', op.key);
-    const { store, journal, clock, epoch } = this.init;
+    const { store, journal, epoch } = this.init;
     if (!Number.isInteger(op.after)) throw new InvalidOperation(`'${op.key}' has no Meta.after: the replay gate could not place its result`);
     const final = s.status === 'succeeded' || s.status === 'failed';
     const kept = s.meta === undefined ? journal.get(op.key)?.Meta : s.meta;
     const row = await this.guarded(() => {
-      const now = clock.now();
+      const now = this.Clock.now();
       return store.fenced(this.instanceId, epoch, now, async () => {
         if (claim && !(await claim())) return null;
         // Taken under the row lock the fence UPDATE holds until commit, so the order is the commit order.
@@ -928,9 +941,9 @@ export class ActivationContext implements WorkflowContext {
             kind: op.kind,
             status: s.status,
             attempt: s.attempt,
-            durationMs: this.init.clock.now() - s.startedAt,
+            durationMs: this.Clock.now() - s.startedAt,
             error: s.error ? Object.freeze({ ...s.error }) : null,
           };
-    await tellWorkflowListeners(event, this.init.log);
+    await tellWorkflowListeners(event, this.Log);
   }
 }

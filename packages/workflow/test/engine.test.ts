@@ -6,6 +6,8 @@ import { Log } from '@spinajs/log';
 import type { ICompilerOutput } from '@spinajs/orm';
 import type { FakeClock } from '@spinajs/durable/testing';
 import { Workflow, WorkflowDefinition, WorkflowEngine, WorkflowInstanceModel, WorkflowService, type WorkflowContext } from '../src/index.js';
+import { ActivationContext } from '../src/context.js';
+import { InstanceStore } from '../src/store.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv, waitFor } from './support/env.js';
 import { TestCrash, TestFaults } from './support/faults.js';
@@ -354,6 +356,33 @@ describe('WorkflowEngine.tick', () => {
     expect(TestFaults.hits.filter((h) => h === 'workflow.lease-renew').length).to.equal(1);
     expect((await stepsOf(id)).length).to.equal(0);
     expect(pick(await instance(id), 'Status', 'ClaimedBy', 'ClaimedUntil')).to.deep.equal({ Status: 'running', ClaimedBy: 'r1', ClaimedUntil: T0 + 60_000 });
+  });
+
+  it('takes its store and its activations from the container, so a registered class replaces either', async () => {
+    const used: string[] = [];
+    class OwnStore extends InstanceStore {
+      public release(instanceId: string, epoch: number): Promise<boolean> {
+        used.push(`${this.owner} releases ${instanceId}`);
+        return super.release(instanceId, epoch);
+      }
+    }
+    class OwnContext extends ActivationContext {
+      public resolve(): void {
+        super.resolve();
+        used.push(`${this.instanceId} activates at epoch ${this.epoch}`);
+      }
+    }
+    DI.register(OwnStore).as(InstanceStore);
+    DI.register(OwnContext).as(ActivationContext);
+    try {
+      await boot();
+      await seedInstance('own', { Workflow: 'eng-noop' });
+      await (await engine('r1')).tick();
+      expect([(await instance('own')).Status, used]).to.deep.equal(['completed', ['own activates at epoch 1', 'r1 releases own']]);
+    } finally {
+      DI.unregister(InstanceStore, OwnStore);
+      DI.unregister(ActivationContext, OwnContext);
+    }
   });
 
   it('CancelRequested ends a parked instance as cancelled without running it', async () => {

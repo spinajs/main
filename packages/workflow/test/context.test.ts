@@ -324,10 +324,10 @@ describe('ActivationContext: steps and replay', () => {
 
   it('a NonDeterminismError in one branch settles the other branches at once, without a stall timer', async () => {
     const code = (renamed: boolean) => (ctx: ActivationContext) => Promise.all([ctx.step('a', () => 'a').then(() => ctx.step(renamed ? 'c2' : 'c', () => 'c')), ctx.step('b', () => pause(50).then(() => 'b'))]);
-    const first = await activation('c1', { timers: undefined });
+    const first = await activation('c1');
     await code(false)(first.ctx);
     await first.release();
-    const replay = await activation('c1', { timers: undefined });
+    const replay = await activation('c1');
     expect(await rejects(code(true)(replay.ctx))).to.be.instanceOf(NonDeterminismError);
     const t0 = Date.now();
     await replay.release();
@@ -351,10 +351,10 @@ describe('ActivationContext: steps and replay', () => {
           }),
         ctx.step('d', () => pause(30).then(() => 'd')),
       ]);
-    const first = await activation('c1', { timers: undefined });
+    const first = await activation('c1');
     await rejects(code(60, 5)(first.ctx));
     await first.release();
-    const replay = await activation('c1', { timers: undefined });
+    const replay = await activation('c1');
     expect(await rejects(code(5, 60)(replay.ctx))).to.be.instanceOf(WorkflowFailure);
     const t0 = Date.now();
     await replay.release();

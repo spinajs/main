@@ -1,4 +1,5 @@
-import type { RowLease, RowLeaseTarget } from '@spinajs/durable';
+import { AsyncService, Injectable, NewInstance } from '@spinajs/di';
+import { RowLease, type RowLeaseTarget } from '@spinajs/durable';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { SerializedError, StepKind, StepMeta, StepStatus } from './contract.js';
 import { LeaseLostError } from './errors.js';
@@ -6,7 +7,7 @@ import type { StepRow } from './journal.js';
 import { jsonColumn } from './models/converters.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
-import { scopedWorkflowDriver } from './sql.js';
+import { scopedWorkflowDriver, workflowDriver } from './sql.js';
 
 export interface StepWrite {
   instanceId: string;
@@ -28,8 +29,20 @@ export interface StepWrite {
  * Every write of an activation names its claim epoch. A replica whose claim was taken over matches no
  * row, so its late writes are discarded instead of overwriting the new owner's progress (semantic 5).
  */
-export class InstanceStore {
-  constructor(public readonly lease: RowLease, public readonly owner: string) {}
+@NewInstance()
+@Injectable()
+export class InstanceStore extends AsyncService {
+  public lease: RowLease;
+
+  /** `owner`: the replica whose claims this store writes under. */
+  constructor(public readonly owner: string) {
+    super();
+  }
+
+  public async resolve(): Promise<void> {
+    this.lease = new RowLease(await workflowDriver());
+    await super.resolve();
+  }
 
   public target(instanceId: string): RowLeaseTarget {
     return { table: '__workflow', key: { Id: instanceId } };

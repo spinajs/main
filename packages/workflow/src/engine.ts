@@ -1,12 +1,12 @@
 import { SpanStatusCode } from '@opentelemetry/api';
 import { Config } from '@spinajs/configuration';
-import { AsyncService, Autoinject, DI, Injectable, PerInstanceCheck, type IInstanceCheck } from '@spinajs/di';
-import { Clock, DbClock, FaultInjector, Heartbeat, PROCESS_REPLICA_ID, RowLease } from '@spinajs/durable';
+import { AsyncService, Autoinject, Container, DI, Injectable, PerInstanceCheck, type IContainer, type IInstanceCheck } from '@spinajs/di';
+import { Clock, DbClock, FaultInjector, Heartbeat, PROCESS_REPLICA_ID } from '@spinajs/durable';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { concat, Orm, outer, type ISelectQueryBuilder, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
 import { outboxConfig, outboxTargets, type IQueueOutboxConfig } from '@spinajs/queue';
-import { ActivationContext, type CompensationResult, type Park } from './context.js';
+import { ActivationContext, type ActivationInit, type CompensationResult, type Park } from './context.js';
 import { isTerminal, type SerializedError, type WorkflowStatus } from './contract.js';
 import { LeaseLostError, NonDeterminismError, serializeError, WorkflowOutboxNotConfigured, type AbortReason } from './errors.js';
 import { missingVersions } from './health.js';
@@ -86,6 +86,9 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   @Logger('WORKFLOW')
   protected Log: Log;
 
+  @Autoinject(Container)
+  protected Container: IContainer;
+
   @Autoinject(WorkflowRegistry)
   protected Registry: WorkflowRegistry;
 
@@ -133,7 +136,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   public async resolve(): Promise<void> {
     const driver = await workflowDriver();
     this.config = this.clampConcurrency({ ...this.Section }, driver);
-    this.store = new InstanceStore(new RowLease(driver), this.replicaId);
+    this.store = await this.Container.resolve(InstanceStore, [this.replicaId]);
     this.outboxReady = await this.outboxCovers(driver);
     if (!this.outboxReady && this.config.outbox === 'required') throw new WorkflowOutboxNotConfigured();
     await this.Clock.sync();
@@ -329,17 +332,14 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       // replay run() only to collect the compensations of the steps already taken (D6)
       const expired = deadline !== null && this.Clock.now() >= deadline;
       const collect = row.Status === 'compensating' || (journal.compensable().length > 0 && (row.CancelRequested ? this.config.compensateOnCancel : expired));
-      const ctx = new ActivationContext({
+      const init: ActivationInit = {
         instance: row,
         definition,
         journal,
         store: this.store,
         epoch,
-        clock: this.Clock,
-        faults: this.Faults,
         config: this.config,
         signal: collect ? signals.compensation : signals.run,
-        log: this.Log,
         outboxReady: this.outboxReady,
         deadline: collect ? null : deadline,
         mode: collect ? 'collect' : 'run',
@@ -349,8 +349,8 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
           this.Log.error({ ...fields, instanceId, error: err }, `workflow instance \${instanceId}: ${what}; the activation is abandoned and replays later`);
           abort('journal-failed');
         },
-        timers: this.Timers,
-      });
+      };
+      const ctx = this.Container.resolve(ActivationContext, [init]);
       const heartbeat = this.heartbeat(ctx, claimedAt, abort);
       signals.compensation.addEventListener(
         'abort',

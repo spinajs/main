@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { FaultInjector, RowLease } from '@spinajs/durable';
+import { FaultInjector } from '@spinajs/durable';
 import { QueryContext, type OrmDriver } from '@spinajs/orm';
 import { Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService, deleteWorkflowTenantRows, type WorkflowContext } from '../../src/index.js';
 import { InstanceStore } from '../../src/store.js';
@@ -105,9 +105,8 @@ for (const target of REAL_DB_TARGETS) {
 
     it('a fenced step write commits for the owner and is refused for a stale epoch', async () => {
       await seedInstance('f1');
-      const driver = await workflowDriver();
-      const a = new InstanceStore(new RowLease(driver), 'a');
-      const b = new InstanceStore(new RowLease(driver), 'b');
+      const a = await DI.resolve(InstanceStore, ['a']);
+      const b = await DI.resolve(InstanceStore, ['b']);
       const first = (await a.lease.claim(a.target('f1'), 'a', 1000, T0))!;
       const row = { instanceId: 'f1', seq: 1, kind: 'step' as const, status: 'succeeded' as const, attempt: 1, startedAt: T0, finishedAt: T0 };
       await a.fenced('f1', first.epoch, T0, () => a.saveStep(undefined, { ...row, key: 'step:a#1', result: { value: 1 } }));

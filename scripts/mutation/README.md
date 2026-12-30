@@ -58,19 +58,19 @@ shard whose score dropped: record that run with `update-baseline.mjs --run <id> 
 shard, and say in the pull request that the drop is the re-cut. A new shard has no baseline entry and is recorded the
 same way ("The baseline").
 
-The workflow engine is cut inside two files: `context.ts` (1,011 mutants) and `engine.ts` (741) each take longer than the
+The workflow engine is cut inside two files: `context.ts` (1,006 mutants) and `engine.ts` (743) each take longer than the
 150-minute step alone, so their shards name line ranges (`src/context.ts:366-544`, Stryker's `<file>:<from>-<to>`).
 Stryker keeps a mutant only when its whole location lies inside a range, so a boundary must fall between statements
 that no mutant spans; the cuts below were chosen that way and balance the mutant counts.
 
 | Target | Config `mutate` (under `src/`) | Mutants | Projected CI minutes |
 |---|---|---|---|
-| `workflow-context-1` | `context.ts:1-366` | 243 | ~79 |
-| `workflow-context-2` | `context.ts:367-549` | 266 | ~86 |
-| `workflow-context-3` | `context.ts:550-754` | 259 | ~83 |
-| `workflow-context-4` | `context.ts:755-937` | 243 | ~78 |
-| `workflow-engine-1` | `engine.ts:1-297` | 242 | ~78 |
-| `workflow-engine-2` | `engine.ts:298-478` | 246 | ~80 |
+| `workflow-context-1` | `context.ts:1-381` | 241 | ~79 |
+| `workflow-context-2` | `context.ts:382-564` | 266 | ~86 |
+| `workflow-context-3` | `context.ts:565-768` | 259 | ~83 |
+| `workflow-context-4` | `context.ts:769-950` | 240 | ~78 |
+| `workflow-engine-1` | `engine.ts:1-300` | 243 | ~78 |
+| `workflow-engine-2` | `engine.ts:301-478` | 247 | ~80 |
 | `workflow-engine-3` | `engine.ts:479-641` | 253 | ~82 |
 | `workflow-gate` | `gate.ts`, `policy.ts` | 208 | ~67 |
 | `workflow-lineage` | `lineage.ts`, `journal.ts` | 222 | ~71 |
