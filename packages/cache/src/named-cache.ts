@@ -1,6 +1,6 @@
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Perf } from '@spinajs/log-common';
+import { Log, Logger, Perf } from '@spinajs/log-common';
 import { parseDuration } from '@spinajs/util';
 import { Breaker } from './breaker.js';
 import { decodeValue, encodeValue } from './codec.js';
@@ -8,7 +8,6 @@ import { Cache } from './contracts.js';
 import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, CacheStoreRead, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { cacheKey } from './keys.js';
-import { cacheLog } from './log.js';
 import { CACHE_METRICS } from './metrics.js';
 import type { CacheErrorOp, CacheMetric, CacheSkipReason } from './metrics.js';
 import { RefusedBumps } from './refused-bumps.js';
@@ -66,6 +65,9 @@ const LAYERS: ReadonlySet<string> = new Set<CacheLayer>(['app', 'orm', 'http']);
 
 /** One named cache of a CacheService. A store failure is counted, logged and read as a miss; misuse is thrown. */
 export class NamedCache extends Cache {
+  @Logger('cache')
+  protected Log: Log;
+
   private opening: Promise<Opened> | undefined;
   private openFailureLogged = false;
   private readonly inFlight = new Map<string, Flight>();
@@ -172,7 +174,7 @@ export class NamedCache extends Cache {
     try {
       await opened.store.clearLocal();
     } catch (error) {
-      cacheLog.warn({ cache: this.name, error }, `cache ${this.name}: dropping its entries in memory failed`);
+      this.report({ error }, `cache ${this.name}: dropping its entries in memory failed`);
     }
   }
 
@@ -356,7 +358,7 @@ export class NamedCache extends Cache {
     this.count(CACHE_METRICS.error, options, { op });
     const opening = opened?.breaker.failed() === true;
     const outcome = op === 'bump' ? 'kept; this store is not used until it is sent' : opening ? 'its store keeps failing and is skipped for a while' : 'read as a miss';
-    cacheLog.warn({ cache: this.name, op, error }, `cache ${this.name}: ${op} failed; ${outcome}`);
+    this.report({ op, error }, `cache ${this.name}: ${op} failed; ${outcome}`);
     return undefined;
   }
 
@@ -368,9 +370,18 @@ export class NamedCache extends Cache {
   private unopenable(error: unknown): undefined {
     if (!this.openFailureLogged) {
       this.openFailureLogged = true;
-      cacheLog.warn({ cache: this.name, error }, `cache ${this.name}: its store cannot be opened in this process, so invalidations here do not reach it`);
+      this.report({ error }, `cache ${this.name}: its store cannot be opened in this process, so invalidations here do not reach it`);
     }
     return undefined;
+  }
+
+  /** Called where a failure was already answered as a miss: a logger that cannot write must not make it an error. */
+  private report(fields: Record<string, unknown>, message: string): void {
+    try {
+      this.Log.warn({ cache: this.name, ...fields }, message);
+    } catch {
+      return;
+    }
   }
 
   private labels(options: CacheReadOptions): Record<string, string> {
