@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { Configuration } from '@spinajs/configuration';
-import { Controllers, HttpServer, Ok } from '@spinajs/http';
+import { Controllers, HttpServer, Ok, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, Request } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Intl } from '@spinajs/intl';
@@ -16,6 +16,19 @@ import { TestResponses } from './controllers/TestResponses.js';
 const headerOf = (res: unknown, name: string): string | undefined => (res as { header: Record<string, string | undefined> }).header[name];
 const varyOf = (res: unknown): string[] => (headerOf(res, 'vary') ?? '').split(/\s*,\s*/);
 
+/** Runs after IntlHttpMiddleware, as an application's own rule does. */
+class ProfileLanguage extends ServerMiddleware {
+  constructor() {
+    super();
+    this.Order = 2;
+  }
+
+  public onBefore({ req, storage }: IMiddlewareContext): void {
+    const language = req.headers['x-profile-language'];
+    if (typeof language === 'string') storage.language = language;
+  }
+}
+
 describe('http & controller tests', function () {
   this.timeout(25000);
 
@@ -23,6 +36,7 @@ describe('http & controller tests', function () {
 
   before(async () => {
     DI.register(TestConfiguration).as(Configuration);
+    DI.register(ProfileLanguage).as(ServerMiddleware);
 
     const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
     for (const b of bootstrappers) {
@@ -98,6 +112,20 @@ describe('http & controller tests', function () {
   it('Default language outside allowed languages should fail', async () => {
     let response = await req().get('responses/testLangDefaultNotAllowed').set('Accept', 'application/json').send();
     expect(response).to.have.status(400);
+  });
+
+  it('@Lang() gives the language a later middleware stored', async () => {
+    const response = await req().get('responses/testLangFromParam').set('Accept', 'application/json').set('X-Profile-Language', 'de').send();
+    expect(response.body).to.deep.eq({ lang: 'de' });
+    expect(headerOf(response, 'content-language')).to.eq('de');
+  });
+
+  it('@Lang() checks the stored language against its allowed languages', async () => {
+    const refused = await req().get('responses/testLangAllowedLanguages?lang=en').set('Accept', 'application/json').set('X-Profile-Language', 'de').send();
+    expect(refused).to.have.status(400);
+
+    const taken = await req().get('responses/testLangDefaultNotAllowed').set('Accept', 'application/json').set('X-Profile-Language', 'de').send();
+    expect(taken).to.have.status(200);
   });
 
   describe('IntlHttpMiddleware', () => {
