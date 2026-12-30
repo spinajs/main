@@ -375,9 +375,10 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   /**
-   * Only a replica its driver gave up on: withReconnect leaves it Disconnected when its reconnect attempts ran out.
-   * A statement the replica refused does not change the state and is not run again, also on a Degraded replica (the
-   * health check's verdict, not this statement's). A stream page stays on the connection it pinned.
+   * Only a replica that was closed or that its driver gave up on: withReconnect leaves it Disconnected when its
+   * reconnect attempts ran out. A statement the replica refused does not change the state and is not run again, also on
+   * a Degraded replica (the health check's verdict, not this statement's). A stream page stays on the connection it
+   * pinned.
    */
   private _failoverFrom(failed: OrmDriver): OrmDriver | undefined {
     if (failed === this._driver || this._pinnedDriver !== undefined || failed.Lifecycle.State !== ConnectionState.Disconnected) {
@@ -822,8 +823,13 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     if (refused !== undefined) return Promise.reject(refused);
     const a = as ?? 'count';
 
+    this.count(column, as);
+    // The one row that comes back has no order, and an offset would skip it.
+    this._sorts = [];
+    this._limit.offset = -1;
+
     // postgres returns COUNT(*) as a bigint string
-    return this.count(column, as).takeFirst()
+    return this.takeFirst()
       .asRaw<{ [key: string]: number | string }>()
       .then((x) => Number(x?.[a] ?? 0));
   }

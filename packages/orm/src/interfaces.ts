@@ -953,6 +953,9 @@ export interface IModelBase {
   /** Captures the current column values as the diff baseline. */
   takeSnapshot(): void;
 
+  /** Records `value` as the baseline of column `name`. */
+  snapshotColumn(name: string, value: unknown): void;
+
   /** Captures relation `name`'s current member primary keys into the baseline. */
   snapshotRelation(name: string): void;
 
@@ -2288,7 +2291,7 @@ export interface IJoinStatementOptions<R = ModelBase> {
 
   /**
    * Source model - model that is creating this join
-   * If not using builder or raw query
+   * If not using builder or raw query. It wins over the alias of `builder`: a join that starts from a table joined before
    */
   sourceTableAlias?: string;
   /**
@@ -2319,7 +2322,7 @@ export interface IJoinStatementOptions<R = ModelBase> {
 
   /**
    *
-   * Optional callback to modify whole join query builder
+   * Optional callback to modify whole join query builder; runs with or without `callback`
    *
    * @param this callback context is select query builder for this join
    * @returns

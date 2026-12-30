@@ -100,6 +100,19 @@ describe('buildDefinitions', () => {
     expect(defs[1].task).to.eq(Reconciler);
   });
 
+  it('refuses a config task that names two classes', () => {
+    const declare = () => {
+      class Job extends ScheduledTask {}
+      return Job;
+    };
+    const declarations = [decl('a', { every: '5m' }, declare()), decl('b', { every: '5m' }, declare())];
+    for (const name of ['b', 'c']) {
+      expect(problems(() => buildDefinitions(input(declarations, [{ name, task: 'Job' }])))).to.deep.eq([
+        `schedule '${name}': task 'Job' names two classes, of schedules 'a' and 'b'; rename one of the two classes`,
+      ]);
+    }
+  });
+
   it('reports every problem at once', () => {
     const p = problems(() =>
       buildDefinitions(

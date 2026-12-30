@@ -1,4 +1,5 @@
 import { OrmException } from './exceptions.js';
+import { RawQuery } from './builders/raw.js';
 import { RelationType } from './interfaces.js';
 import type { IDehydrateOptions } from './interfaces.js';
 import type { ModelBase } from './model.js';
@@ -48,6 +49,11 @@ export class StandardModelDehydrator extends ModelDehydrator {
       }
 
       if (!c.PrimaryKey && !c.Nullable && !options?.ignoreNullable && (val === null || val === undefined || val === '')) {
+        // filled by the database on insert, unknown here until `refresh()`
+        if (val === undefined && c.DefaultValue instanceof RawQuery) {
+          return;
+        }
+
         throw new OrmException(`Field ${c.Name} cannot be null`);
       }
 
