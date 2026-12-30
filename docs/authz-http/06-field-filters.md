@@ -41,7 +41,7 @@ These are core `authz.*` keys ([`authz.*` config](../authz/04-host-boot-and-conf
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.fields.neverRead` | `string[]` | `['Password']` | field globs | Removed from every read and write set, for every principal. |
+| `authz.fields.neverRead` | `string[]` | `['Password']` | field globs | Removed from every read and write set, for every principal: from the answer and from the request body. A name is a path from the top of the record: `TotpSecret` is the record's own field, `*.TotpSecret` the same field of a record nested in it, such as `User.TotpSecret`, and `*.*.TotpSecret` one level deeper. List a field for every level your records have. A list of your own replaces the default, so keep `Password` in it: `['Password', 'TotpSecret', '*.TotpSecret']`. |
 | `authz.fields.write.mode` | `string` | `'strip'` | `'strip'`, `'reject'` | `strip`: drop refused body fields silently. `reject`: answer 400 naming them. |
 
 ```ts
