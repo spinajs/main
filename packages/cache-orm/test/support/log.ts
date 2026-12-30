@@ -1,5 +1,5 @@
 import type { OrmDriver } from '@spinajs/orm';
-import { CACHE_TAG_LOG_TABLE, toTagLogRow } from '../../src/index.js';
+import { CACHE_TAG_LOG_TABLE, toTagLogRow } from '../../src/tag-log.js';
 import type { TagLogRow } from '../../src/index.js';
 import { mainDriver } from './app.js';
 

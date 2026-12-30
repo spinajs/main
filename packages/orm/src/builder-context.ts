@@ -54,7 +54,8 @@ export interface BuilderContext {
   /**
    * What each source of `principalScopes` read when it filtered this builder, written by that source in its before hook;
    * a source without an entry here did not describe its filter. The ORM does not copy it to a statement that embeds
-   * this builder: a result cache combines the reads of a statement and of its sub-queries itself.
+   * this builder: a cache that keeps such rows per principal must combine the reads of a statement and its
+   * sub-queries itself.
    */
   principalReads?: Readonly<Record<string, PrincipalRead>>;
 

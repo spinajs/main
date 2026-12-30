@@ -5,7 +5,7 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { anyTag, bulkTag, partTag, rowTag } from '@spinajs/cache';
 import { ConnectionSessionSettings, RawQuery, SelectQueryBuilder, SelectQueryExtension, UpdateQueryBuilder } from '@spinajs/orm';
 import type { SessionSettings } from '@spinajs/orm';
-import { CacheSelectExtension } from '../src/index.js';
+import { CacheSelectExtension } from '../src/extension.js';
 import type { TestApp } from '@spinajs/testing';
 import { bootFixture, CoClient, CoOrder, fixtureDriver } from './fixture.js';
 

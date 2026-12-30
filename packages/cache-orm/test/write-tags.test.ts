@@ -3,7 +3,8 @@ import { expect } from 'chai';
 import { CacheService } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
-import { CacheableModels, partitionTags } from '../src/index.js';
+import { CacheableModels } from '../src/index.js';
+import { partitionTags } from '../src/write-tags.js';
 import { bootCacheApp, mainDriver, seed } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
