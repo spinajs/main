@@ -3,7 +3,7 @@ import { DI } from '@spinajs/di';
 import { EmailVerificationStore } from '@spinajs/email-verification';
 import '@spinajs/email-verification/register-schema';
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { FakeDynamo } from '../../session-provider-dynamodb/test/fake-dynamo.js';
+import { FakeDynamo } from '@spinajs/dynamodb/testing';
 import { DynamoDbEmailVerificationStore } from '../src/index.js';
 
 let dynamodbOptions: Record<string, unknown> = {};
@@ -19,7 +19,7 @@ export class DynamoStoreTestConfiguration extends FrameworkConfiguration {
 
 export let fake = new FakeDynamo('pk');
 
-(DynamoDbEmailVerificationStore.prototype as unknown as { createClient: () => DynamoDBClient }).createClient = () => fake as unknown as DynamoDBClient;
+(DynamoDbEmailVerificationStore.prototype as unknown as { createClient: () => DynamoDBClient }).createClient = () => fake;
 
 const OWNED: unknown[] = [Configuration, DynamoStoreTestConfiguration, EmailVerificationStore, DynamoDbEmailVerificationStore];
 let registered = false;

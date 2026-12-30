@@ -156,6 +156,7 @@ Models, SQL drivers, migrations, file systems, and configuration kept outside co
 | [`@spinajs/tenancy-orm`](tenancy-orm/README.md) | Limits `@Tenant()` models to the rows of the current tenant; keeps the tenants table | Integration |
 | [`@spinajs/intl-orm`](intl-orm/README.md) | Per-language values of model columns, loaded per entity or per query | Integration |
 | [`@spinajs/orm-threading`](orm-threading/README.md) | Mutex in a database table, for processes that share the database | Integration |
+| [`@spinajs/dynamodb`](dynamodb/README.md) | Creates DynamoDB tables with item expiry for stores, and an in-memory client for tests | Core |
 | [`@spinajs/orm-sql`](orm-sql/README.md) | The SQL layer the drivers build on; installed with a driver | Core |
 | [`@spinajs/configuration-db-source`](configuration-db-source/README.md) | Reads settings from a database table, so an admin can change them at run time | Driver |
 | [`@spinajs/configuration-http`](configuration-http/README.md) | HTTP API to list, read and update the settings kept in the database | Integration |

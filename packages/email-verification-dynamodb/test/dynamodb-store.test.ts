@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import { storeContract } from '@spinajs/email-verification/testing';
 import type { ListEntry } from '@spinajs/email-verification';
-import { ValidationException } from '../../session-provider-dynamodb/test/fake-dynamo.js';
+import { ValidationException } from '@spinajs/dynamodb/testing';
 import { CHUNK_BYTES, chunkByBytes } from '../src/index.js';
 import { bootStore, captureWarnings, disposeStore, fake } from './support.js';
 

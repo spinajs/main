@@ -7024,11 +7024,6 @@
       "count": 5
     }
   },
-  "packages/session-provider-dynamodb/test/fake-dynamo.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "packages/session-provider-dynamodb/test/session.test.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1

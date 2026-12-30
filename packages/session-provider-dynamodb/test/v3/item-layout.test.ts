@@ -75,6 +75,7 @@ describe('dynamodb session provider: 3.0 item layout', function () {
 
   it('resolve() creates the table keyed by SessionId with TTL on Expiration when it is missing, and leaves an existing table alone', async () => {
     fake.tableExists = false;
+    fake.ttlAttribute = undefined;
     fake.items.clear();
 
     await bootStore({ expiration: SLIDING });
