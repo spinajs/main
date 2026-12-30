@@ -318,6 +318,22 @@ describe('TieredCacheStore between two processes', () => {
     expect([await cache('shared', one).wrap('k', TAGGED, async () => 'one'), await cache('shared', two).get('k')]).to.deep.eq(['one', undefined]);
   });
 
+  // Fails when a read hands out a view of the entry: the upper tier of the reader and the shared tier hold the same bytes here.
+  it('keeps the bytes of both tiers when a reader changes the Buffer it got', async () => {
+    const caches = { eventual: TIERED, strict: { ...TIERED, consistency: 'strict' } };
+    started = [await startProcess(caches), await startProcess(caches)];
+    const [a, b] = started.map((app) => app.container);
+    for (const name of ['eventual', 'strict']) {
+      await cache(name, a).set('k', Buffer.from('secret'), TAGGED);
+      // For b the first read comes from the shared tier, the next ones from its upper tier when eventual.
+      for (const reader of [b, b, a, b]) {
+        const value = await cache(name, reader).get<Buffer>('k');
+        expect(value).to.deep.eq(Buffer.from('secret'));
+        value?.fill('*');
+      }
+    }
+  });
+
   it('clearLocal drops the upper tier only; the shared tier still answers', async () => {
     const { shared, bUpper, b } = replicas();
     await put(b, 'k', ['any:t'], 7);
