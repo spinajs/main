@@ -76,6 +76,8 @@ Every function with an underscore is gone. Most take the same arguments without 
 | `di` | `uniqBy(list, comparator)` | `uniqueBy(list, key)` of `@spinajs/util` |
 | `email` | `_emailSend`, `_emailDeferred` | `emailSend`, `emailDeferred` |
 | `email` | `BlackHoleEmailTransport` | `BlackHoleEmailSender` |
+| `email-verification` | `LruCache` | `LruTtlCache` of `@spinajs/util`: `new LruTtlCache({ maxEntries })`, `set(key, value, { ttlMs })` |
+| `email-verification` | `withTimeout` | `withTimeout` of `@spinajs/util`, with the same arguments |
 | `http` | `UuidVersion` | Nothing; `@Uuid()` accepts every version |
 | `http` | `markStage`, `toErrorDescriptor` | Nothing; list an error handler in `http.errors.handlers` |
 | `orm-postgres` | `toPositionalParameters` | `$1`, `$2` in the statement |
