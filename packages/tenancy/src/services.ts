@@ -101,7 +101,7 @@ export async function admitTenant(proposal: TenantProposal, principal?: Principa
 
 /** Loads (again) the settings of `tenant` into this process: for code that enters a tenant with runInTenant alone, and after writing them. */
 export async function loadTenantSettings(tenant: string, container: IContainer = DI.RootContainer): Promise<void> {
-  await (await container.resolve(TenancyServices)).settings.load(tenant);
+  await (await container.resolve(TenancyServices)).settings.reload(tenant);
 }
 
 /**
