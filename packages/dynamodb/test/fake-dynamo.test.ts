@@ -1,7 +1,7 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { ConditionalCheckFailedException, CreateTableCommand, DeleteItemCommand, GetItemCommand, PutItemCommand, ScanCommand, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
-import { FakeDynamo } from './fake-dynamo.js';
+import { ConditionalCheckFailedException, CreateTableCommand, DeleteItemCommand, GetItemCommand, PutItemCommand, ResourceInUseException, ScanCommand, UpdateItemCommand, UpdateTimeToLiveCommand } from '@aws-sdk/client-dynamodb';
+import { FakeDynamo } from '../src/testing/index.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -9,12 +9,12 @@ const expect = chai.expect;
 const TableName = 't';
 
 async function table(): Promise<FakeDynamo> {
-  const fake = new FakeDynamo();
+  const fake = new FakeDynamo('SessionId');
   await fake.send(new CreateTableCommand({ TableName, AttributeDefinitions: [{ AttributeName: 'SessionId', AttributeType: 'S' }], KeySchema: [{ AttributeName: 'SessionId', KeyType: 'HASH' }] }));
   return fake;
 }
 
-/** The fake is what the conformance runs against, so it must reject and accept what DynamoDB does for the commands the store sends. */
+/** The stores of other packages are tested against the fake, so it must reject and accept what DynamoDB does for the commands they send. */
 describe('FakeDynamo fidelity', () => {
   it('an UpdateItem without a condition creates a missing item, as DynamoDB does', async () => {
     const fake = await table();
@@ -49,7 +49,7 @@ describe('FakeDynamo fidelity', () => {
     fake.items.set('c', { SessionId: { S: 'c' }, E: { S: '99' } });
     fake.pageSize = 10;
 
-    const page = (await fake.send(new ScanCommand({ TableName, FilterExpression: '#e > :n', ExpressionAttributeNames: { '#e': 'E' }, ExpressionAttributeValues: { ':n': { N: '9' } } }))) as { Items: { SessionId: { S: string } }[] };
+    const page = await fake.send<{ Items: { SessionId: { S: string } }[] }>(new ScanCommand({ TableName, FilterExpression: '#e > :n', ExpressionAttributeNames: { '#e': 'E' }, ExpressionAttributeValues: { ':n': { N: '9' } } }));
     expect(page.Items.map((i) => i.SessionId.S)).to.deep.equal(['b']);
   });
 
@@ -69,11 +69,11 @@ describe('FakeDynamo fidelity', () => {
     }
 
     const filter = { FilterExpression: '#k = :y', ExpressionAttributeNames: { '#k': 'Keep' }, ExpressionAttributeValues: { ':y': { S: 'yes' } } };
-    const first = (await fake.send(new ScanCommand({ TableName, ...filter }))) as { Items: unknown[]; LastEvaluatedKey?: Record<string, unknown> };
+    const first = await fake.send<{ Items: unknown[]; LastEvaluatedKey?: Record<string, unknown> }>(new ScanCommand({ TableName, ...filter }));
     expect(first.Items).to.deep.equal([]);
     expect(first.LastEvaluatedKey).to.deep.equal({ SessionId: { S: 'b' } });
 
-    const second = (await fake.send(new ScanCommand({ TableName, ...filter, ExclusiveStartKey: first.LastEvaluatedKey as never }))) as { Items: unknown[]; LastEvaluatedKey?: unknown };
+    const second = await fake.send<{ Items: unknown[]; LastEvaluatedKey?: unknown }>(new ScanCommand({ TableName, ...filter, ExclusiveStartKey: first.LastEvaluatedKey as never }));
     expect(second.Items).to.have.length(1);
     expect(second.LastEvaluatedKey).to.equal(undefined);
   });
@@ -88,6 +88,23 @@ describe('FakeDynamo fidelity', () => {
   });
 
   it('item commands on a missing table fail with ResourceNotFoundException', async () => {
-    await expect(new FakeDynamo().send(new GetItemCommand({ TableName, Key: { SessionId: { S: 'x' } } }))).to.be.rejected.and.eventually.have.property('name', 'ResourceNotFoundException');
+    await expect(new FakeDynamo('SessionId').send(new GetItemCommand({ TableName, Key: { SessionId: { S: 'x' } } }))).to.be.rejected.and.eventually.have.property('name', 'ResourceNotFoundException');
+  });
+
+  const enableTtl = () => new UpdateTimeToLiveCommand({ TableName, TimeToLiveSpecification: { AttributeName: 'Expiration', Enabled: true } });
+
+  it('a table that is being created refuses items and a TTL', async () => {
+    const fake = await table();
+    fake.tableStatus = 'CREATING';
+
+    await expect(fake.send(new GetItemCommand({ TableName, Key: { SessionId: { S: 'x' } } }))).to.be.rejected.and.eventually.have.property('name', 'ResourceNotFoundException');
+    await expect(fake.send(enableTtl())).to.be.rejectedWith(ResourceInUseException);
+  });
+
+  it('a TTL that is enabled cannot be enabled again', async () => {
+    const fake = await table();
+    await fake.send(enableTtl());
+
+    await expect(fake.send(enableTtl())).to.be.rejectedWith('TimeToLive is already enabled').and.eventually.have.property('name', 'ValidationException');
   });
 });

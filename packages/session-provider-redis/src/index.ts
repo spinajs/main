@@ -7,9 +7,8 @@ import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { Config } from '@spinajs/configuration';
-import { sameInstant } from '@spinajs/util';
+import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
@@ -304,15 +303,14 @@ export class RedisSessionStore extends SessionProvider {
    * in this set, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves
    * under a new id), and the revocation cannot tell which key is the real one.
    */
-  public deleteByExternalKey(externalKey: string): Promise<number> {
+  public async deleteByExternalKey(externalKey: string): Promise<number> {
+    _check_arg(_is_string())(externalKey, 'externalKey');
     return this.run(() => this.deleteIndexed(this.externalIndexKey(externalKey), (row) => row.ExternalKey, externalKey));
   }
 
   /** As deleteByExternalKey, over the tenant set. */
-  public override deleteByTenant(tenant: string): Promise<number> {
-    if (typeof tenant !== 'string') {
-      return Promise.reject(new InvalidArgument(`RedisSessionStore: the tenant of deleteByTenant must be text, got ${String(tenant)}`));
-    }
+  public override async deleteByTenant(tenant: string): Promise<number> {
+    _check_arg(_is_string())(tenant, 'tenant');
     return this.run(() => this.deleteIndexed(this.tenantIndexKey(tenant), (row) => row.Tenant, tenant));
   }
 
@@ -331,7 +329,7 @@ export class RedisSessionStore extends SessionProvider {
       }
       ids.forEach((id) => seen.add(id));
 
-      const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
+      const values = await this.Client.mget(ids.map((id) => this.sessionKey(id)));
       const rows: ISession[] = [];
       const foreign: ISession[] = [];
       const stale: [string, string][] = [];
@@ -446,7 +444,7 @@ export class RedisSessionStore extends SessionProvider {
       return { ids, rows: [], foreign: [], stale: [] };
     }
 
-    const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
+    const values = await this.Client.mget(ids.map((id) => this.sessionKey(id)));
     const rows: ISession[] = [];
     const foreign: ISession[] = [];
     const stale: [string, string][] = [];

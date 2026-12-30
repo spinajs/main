@@ -110,7 +110,7 @@ preferTagBus(SharedTagBus.name, 20);
 { "cache": { "bus": "WorkerTagBus" } }
 ```
 
-- **A shared store behind a local tier.** `TieredCacheStore` puts a `MemoryCacheStore` (`upper`) in front of a shared store (`lower`). `lower` names a `CacheStore` registered under its class name: `RedisCacheStore` of [`@spinajs/cache-redis`](../../cache-redis/README.md), or your own `CacheStore` that keeps the version contract described in [Tiered store](../01-bus-and-tiers.md#tiered-store).
+- **A shared store behind a local tier.** `TieredCacheStore` puts a `MemoryCacheStore` (`upper`) in front of a shared store (`lower`). `lower` names a `CacheStore` registered under its class name: `RedisCacheStore` of [`@spinajs/cache-redis`](../../cache-redis/README.md), or your own `CacheStore` (`@NewInstance()`, `@Injectable(CacheStore)`). A store never hands out a version twice, a version is never empty and holds no `|`, and an entry that holds a version the store lost is invalid; see [Tags and versions](../README.md#tags-and-versions).
 
 ## Pitfalls
 

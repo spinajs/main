@@ -1,6 +1,6 @@
 # `@spinajs/session-provider-db`
 
-A relational database session store for `@spinajs/authn-session`. `DbSessionStore` implements `SessionProvider` over one table, `user_sessions`, through `@spinajs/orm`, and ships the migration that creates that table.
+A relational database session store for `@spinajs/authn-session`. `DbSessionStore` implements `SessionProvider` over one table, `user_sessions`, through `@spinajs/orm`, and ships the migrations of that table.
 
 It does **not** issue, hash or rotate session ids, and it does not set cookies: `DefaultSessionIssuer` in `@spinajs/authn-session` does that and calls this store for storage. It runs on MySQL / MariaDB, PostgreSQL and SQLite.
 
@@ -17,7 +17,7 @@ Add one ORM driver, for example `@spinajs/orm-mysql`.
 | Feature | What it does |
 | --- | --- |
 | [Database session store](01-db-session-store.md) | `DbSessionStore`: selection by `authn.session.service`, save, restore, touch, revocation by subject, the expired-session sweep |
-| [Session table and migrations](02-session-table-and-migrations.md) | The `user_sessions` table, the `DbSession` model, the `session-provider-connection` name and the creating migration |
+| [Session table and migrations](02-session-table-and-migrations.md) | The `user_sessions` table, the `DbSession` model, the `session-provider-connection` name and the four migrations |
 | [Extending the session store](03-extending-the-session-store.md) | Every extension point: the `SessionProvider` token, subclassing `DbSessionStore`, the expiration strategy, the connection binding, extra migrations, the log category |
 
 ## Recipes
@@ -75,7 +75,7 @@ export async function activeDeviceCount(userUuid: string): Promise<number> {
 }
 ```
 
-Importing `@spinajs/session-provider-db` registers `DbSessionStore` and its migration. `authn.session.service: 'DbSessionStore'` makes the session issuer use it; `db.Aliases` points the store's connection name at the main database.
+Importing `@spinajs/session-provider-db` registers `DbSessionStore` and its migrations. `authn.session.service: 'DbSessionStore'` makes the session issuer use it; `db.Aliases` points the store's connection name at the main database.
 
 ## Related packages
 

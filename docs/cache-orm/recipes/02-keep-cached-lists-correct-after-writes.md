@@ -87,7 +87,7 @@ Inside a transaction the bumps are queued with the driver's `Transactions.afterC
 
 - **Several partition columns.** `partitionBy: ['tenant_id', 'customer_id']` lets a list be cached by either column. The first `column = value` or `column IN (...)` term at the top level of the `WHERE` that names a declared column wins.
 - **Tags of your own on top.** `.cache({ ttl: '5m', tags: ['report:monthly'] })` adds a tag you can bump yourself with `cache().invalidate(['report:monthly'])` from `@spinajs/cache`, for example when an import job finishes.
-- **Several processes.** The default tag bus reaches this process only. With several application instances, configure a shared bus so a write in one process drops the entries of all; see [Tag bus over Redis pub/sub](../../cache-redis/01-tag-bus.md) and [Invalidate cached values across worker threads](../../cache/recipes/05-invalidate-across-worker-threads.md).
+- **Several processes.** The default bus of this package, `DbTagBus`, writes the tags to the `cache_tag_log` table and every process reads it. A write in one process drops the entries of the others within one poll (`cache.orm.tagLog.pollMs`, one second by default). Every connection with cacheable models needs that table; see [The tag log](../03-tag-log.md).
 
 ## Pitfalls
 

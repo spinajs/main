@@ -8,6 +8,7 @@ import type { AuthnFacts } from '@spinajs/authn/contracts';
 import { DateTime, Settings } from 'luxon';
 import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log';
+import { chunk } from '@spinajs/util';
 import { RedisSessionStore } from '../src/index.js';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import { bootStore, disposeStore, rawClient } from './support.js';
@@ -86,6 +87,32 @@ describe('redis session provider', function () {
       expect(await store.restore('r-u2'), 'u2 session survives').to.not.be.null;
       expect(await store.restore('r-u2-imp'), 'the impersonation u1 started survives a plain delete').to.not.be.null;
     });
+
+    // More ids than JavaScript can spread into the arguments of one call.
+    const gone = Array.from({ length: 150_000 }, (_, i) => `gone-${i}`);
+
+    const LARGE_SETS: [set: string, revoke: (store: RedisSessionStore) => Promise<number>][] = [
+      ['session:subject:user:u-large', (store) => store.deleteBySubject(user('u-large'))],
+      ['session:external:ek-large', (store) => store.deleteByExternalKey('ek-large')],
+    ];
+
+    for (const [set, revoke] of LARGE_SETS) {
+      it(`a revocation over ${set} ends the live session among ${gone.length} ids whose rows are gone`, async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+        await store.save(session({ SessionId: 'r-large', Subject: user('u-large'), ExternalKey: 'ek-large' }));
+
+        // ioredis-mock spreads its own arguments, so it can neither store nor read this many ids in one call.
+        const client = (store as unknown as { Client: { smembers: (key: string) => Promise<string[]>; mget: (...keys: (string | string[])[]) => Promise<(string | null)[]> } }).Client;
+        const smembers = client.smembers.bind(client);
+        const mget = client.mget.bind(client);
+        client.smembers = async (key) => [...gone, ...(await smembers(key))];
+        client.mget = async (...keys) => (await Promise.all(chunk(keys.flat(), 10_000).map((some) => mget(some)))).flat();
+
+        expect(await revoke(store)).to.equal(1);
+        expect(await store.restore('r-large')).to.equal(null);
+      });
+    }
 
     it('listBySubject returns live sessions and prunes expired ids from the subject set', async () => {
       const store = await makeProvider(SLIDING);
