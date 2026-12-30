@@ -16,7 +16,7 @@
 
 ## Steps
 
-1. Name the service under `tracing` and turn on both exports under `otel`, for example in `config/otel.js`. Set both endpoints: the defaults point at a third-party service.
+1. Name the service under `tracing` and turn on both exports under `otel`, for example in `config/otel.js`. Set both endpoints there, or in the environment (see [Variations](#variations)).
 
 ```js
 export default {
@@ -97,6 +97,12 @@ The full flow, the redaction of the endpoint in log lines and the behaviour of a
 
 ## Variations
 
+- **Endpoint from the environment.** Leave out `otel.endpoint` and `otel.metrics.endpoint` and set the standard variable; the exporters add `/v1/traces` and `/v1/metrics` to it. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` set one signal each, path included.
+
+```sh
+OTEL_EXPORTER_OTLP_ENDPOINT="http://otel-collector:4318"
+```
+
 - **A hosted backend with an API key.** Put the key in the exporter's environment variables, never in the endpoint URL: userinfo and a query string in the URL are not sent.
 
 ```sh
@@ -113,8 +119,8 @@ OTEL_EXPORTER_OTLP_METRICS_HEADERS="authorization=Bearer <your-ingest-token>"
 
 ## Pitfalls
 
-- **The default endpoints.** Both default to a highlight.io URL. An app that sets `enabled: true` and forgets the endpoint sends its telemetry to a third party.
-- **Endpoint variables are ignored.** `otel.endpoint` wins over `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` is not read. Set the URLs in config; only the headers variables are read.
+- **No endpoint at all.** Without the config keys and without the variables, both signals go to `http://localhost:4318`. The `otel export started` line of the `otel` logger names the endpoint in use.
+- **Config wins over the environment.** A variable has no effect on a signal whose endpoint is set in config.
 - **No resolve, no export.** Importing the package registers `OtelTracing` but does not start it. An app that never resolves `OtelTracing` (or `LongSpanRegistry`, which injects it) exports no span.
 - **An external SDK.** When your own OpenTelemetry SDK registered the global provider first, `start()` logs `otel export not started` and stays inactive. Add the OTLP exporter to that SDK instead.
 - **A job that exits at once.** Spans wait up to 5 s in the batch, metrics up to `exportIntervalMs`. Without `DI.dispose()` (or `tracing.flush()`) they are lost.
