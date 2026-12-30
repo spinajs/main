@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { FaultInjector } from '@spinajs/durable';
 import { WorkflowAborted } from '../../src/index.js';
-import { workflowDriver } from '../../src/sql.js';
+import { WorkflowConnection } from '../../src/connection.js';
 import type { ActivationContext } from '../../src/context.js';
 import { activation } from '../support/activation.js';
 import { disposeTestEnv } from '../support/env.js';
@@ -45,7 +45,7 @@ for (const target of REAL_DB_TARGETS) {
     it("a takeover during a transactional step rolls back the body's write and the journal row", async () => {
       const h = await activation('c1');
       // The takeover commits on another connection while the step's transaction is open.
-      const driver = await workflowDriver();
+      const driver = (await DI.resolve(WorkflowConnection)).root;
       const book = async () => {
         await seedEvent('side', 'booked');
         await driver.Transactions.outsideTransaction(() => takeOver('c1'));

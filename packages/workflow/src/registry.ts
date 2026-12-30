@@ -1,11 +1,13 @@
-import { AsyncService, getTypeName, Injectable, Singleton, type Constructor } from '@spinajs/di';
+import { AsyncService, getTypeName, Injectable, LazyInject, Singleton, type Constructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
-import type { WorkflowContext, WorkflowOptions } from './contract.js';
+import { WorkflowConnection } from './connection.js';
+import type { WorkflowContext, WorkflowOptions, WorkflowStatus } from './contract.js';
 import { wholeDuration } from './duration.js';
 import { DuplicateWorkflowDefinition, WorkflowNotRegistered } from './errors.js';
 import { identifierProblem } from './identifier.js';
 import { normalizeRetry } from './policy.js';
+import type { MissingVersion } from './service.js';
 
 export abstract class WorkflowDefinition<TInput = unknown, TResult = unknown> {
   public abstract run(ctx: WorkflowContext<TInput>): Promise<TResult>;
@@ -27,6 +29,8 @@ export interface RegisteredWorkflow {
 
 const DECLARATIONS: WorkflowDeclaration[] = [];
 const MAX_NAME = 128;
+// listed rather than NOT IN the terminal ones, so the (Status, WakeAt) index applies
+const UNFINISHED: WorkflowStatus[] = ['running', 'sleeping', 'waiting', 'compensating'];
 
 export function defineWorkflow(target: Constructor<WorkflowDefinition>, name: string, options: WorkflowOptions = {}): void {
   DECLARATIONS.push({ name, options, target });
@@ -59,6 +63,10 @@ export class WorkflowRegistry extends AsyncService {
   // Listing the files imports them, which runs their @Workflow decorators.
   @ListFromFiles(SCAN_GLOB, 'system.dirs.workflows')
   protected WorkflowFiles: Promise<unknown[]>;
+
+  /** Lazy: listing the registered classes needs no database. */
+  @LazyInject(WorkflowConnection)
+  protected Connection: Promise<WorkflowConnection>;
 
   protected byKey = new Map<string, RegisteredWorkflow>();
 
@@ -95,6 +103,24 @@ export class WorkflowRegistry extends AsyncService {
 
   public find(name: string, version: number): RegisteredWorkflow | undefined {
     return this.byKey.get(`${name}@${version}`);
+  }
+
+  /** Unfinished instances whose workflow version no registered class provides; the engine never touches them. */
+  public async missing(): Promise<MissingVersion[]> {
+    // count() first: it clears the selected columns
+    const rows = (await (await this.Connection).root
+      .select()
+      .from('__workflow')
+      .count('Id', 'n')
+      .select('Workflow')
+      .select('Version')
+      .whereIn('Status', UNFINISHED)
+      .groupBy('Workflow')
+      .groupBy('Version')) as Array<{ Workflow: string; Version: number | string; n: number | string }>;
+    return rows
+      .map((r) => ({ workflow: r.Workflow, version: Number(r.Version), instances: Number(r.n) }))
+      .filter((m) => !this.find(m.workflow, m.version))
+      .sort((a, b) => a.workflow.localeCompare(b.workflow) || a.version - b.version);
   }
 
   public latest(name: string): RegisteredWorkflow | undefined {

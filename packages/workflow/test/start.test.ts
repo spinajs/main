@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import { DbTimeSource } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Workflow, WorkflowDefinition, WorkflowIdConflict, WorkflowInstanceModel, WorkflowNotRegistered, WorkflowService } from '../src/index.js';
-import { workflowDriver } from '../src/sql.js';
+import { WorkflowConnection } from '../src/connection.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { instance, pick, rejects, T0 } from './support/rows.js';
 
@@ -89,7 +89,7 @@ describe('WorkflowService.start and get', () => {
   });
 
   it("joins the caller's transaction: a rollback leaves no instance", async () => {
-    const driver = await workflowDriver();
+    const driver = (await DI.resolve(WorkflowConnection)).root;
     await rejects(
       driver.transaction(async () => {
         await service.start('st-order', { n: 1 }, { id: 'tx-1' });

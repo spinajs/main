@@ -4,9 +4,9 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { UniqueViolation, type OrmDriver } from '@spinajs/orm';
 import { v4 as uuidv4 } from 'uuid';
+import { WorkflowConnection } from './connection.js';
 import { isTerminal, type SerializedError, type StartOptions, type StepMeta, type WorkflowInstanceDetail, type WorkflowInstanceView, type WorkflowStatus } from './contract.js';
 import { WorkflowIdConflict, WorkflowNotFound, WorkflowNotRetryable, WorkflowStartConflict } from './errors.js';
-import { missingVersions } from './health.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
 import { tryStringify } from '@spinajs/util';
 import { instanceSnapshot, WorkflowLifecycle, type WorkflowLifecycleEvent } from './lifecycle.js';
@@ -15,7 +15,6 @@ import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
 import { WorkflowRegistry, type WorkflowDefinition } from './registry.js';
 import { SignalAuthorizer } from './signals.js';
-import { scopedWorkflowDriver, workflowDriver } from './sql.js';
 import { instanceRef, WorkflowTenancy } from './tenancy.js';
 import { currentTraceParent } from './tracing.js';
 
@@ -120,6 +119,9 @@ export class DefaultWorkflowService extends WorkflowService {
   @Autoinject(DbClock)
   protected Clock: DbClock;
 
+  @Autoinject(WorkflowConnection)
+  protected Connection: WorkflowConnection;
+
   @Autoinject(WorkflowLifecycle)
   protected Lifecycle: WorkflowLifecycle;
 
@@ -146,9 +148,7 @@ export class DefaultWorkflowService extends WorkflowService {
     if (problem) throw new InvalidArgument(`workflow instance id ${problem}`);
     const inputText = jsonText(input, 'workflow input');
     const now = await this.now();
-    // resolves the Orm and checks the alias; the transaction belongs to the caller's scope
-    await workflowDriver();
-    const driver = scopedWorkflowDriver();
+    const driver = this.Connection.scoped;
     const traceParent = currentTraceParent();
     try {
       // A savepoint inside the caller's transaction: on Postgres a failed INSERT would abort all of it.
@@ -215,9 +215,7 @@ export class DefaultWorkflowService extends WorkflowService {
     // an empty principal is no principal: the authorizer sees `undefined` either way
     const principal = opts.principal === undefined || opts.principal === '' ? null : opts.principal;
     const now = await this.now();
-    // resolves the Orm and checks the alias; the transaction belongs to the caller's scope
-    await workflowDriver();
-    const driver = scopedWorkflowDriver();
+    const driver = this.Connection.scoped;
     if (await this.signerRefused(driver, instanceId, name, principal)) {
       // a resend stays harmless when the wait it was stored for is over and a later one of the name refuses its signer
       const resent = opts.dedupKey !== undefined && (await WorkflowEventModel.where({ InstanceId: instanceId, DedupKey: opts.dedupKey }).onPrimary().first()) !== undefined;
@@ -266,7 +264,7 @@ export class DefaultWorkflowService extends WorkflowService {
     const r = await WorkflowInstanceModel.update({ CancelRequested: true, Reason: stored, WakeAt: now, UpdatedAt: now })
       .where('Id', instanceId)
       .whereIn('Status', CANCELLABLE);
-    if (r.RowsAffected === 1) await this.tellAfterCommit(scopedWorkflowDriver(), { type: 'instance.cancel-requested', instance: instanceSnapshot(row) });
+    if (r.RowsAffected === 1) await this.tellAfterCommit(this.Connection.scoped, { type: 'instance.cancel-requested', instance: instanceSnapshot(row) });
   }
 
   public async retry(instanceId: string): Promise<void> {
@@ -276,9 +274,7 @@ export class DefaultWorkflowService extends WorkflowService {
     if (row.Status !== 'failed') throw new WorkflowNotRetryable(`workflow instance '${instanceId}' is ${row.Status}; only a failed instance can be retried`);
     if (row.Reason === 'timeout') throw new WorkflowNotRetryable(`workflow instance '${instanceId}' passed its deadline; a retry would fail it again at once`);
     const now = await this.now();
-    // resolves the Orm and checks the alias; the transaction belongs to the caller's scope
-    await workflowDriver();
-    const driver = scopedWorkflowDriver();
+    const driver = this.Connection.scoped;
     const compensation = row.Reason === 'compensation-failed';
     const details = (row.Error?.details ?? {}) as { original?: SerializedError | null; originalReason?: string | null };
     // a failed pass resumes with the failure it compensates for; CancelRequested still tells it to end cancelled
@@ -313,7 +309,7 @@ export class DefaultWorkflowService extends WorkflowService {
   }
 
   public async health(): Promise<{ missingVersions: MissingVersion[] }> {
-    return { missingVersions: await missingVersions(await this.Registry) };
+    return { missingVersions: await (await this.Registry).missing() };
   }
 
   /** `'*'` parks wait for several names; only a pending wait of this name may wake one (keys `wait:<name>#n`). */

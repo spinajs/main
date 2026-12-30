@@ -32,8 +32,8 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
 - **After a crash (`isCrash`) no activation of the replica writes or releases anything.** The leases expire.
 - **Compensation is all or nothing**: `missingCompensations()` is checked before the pass starts.
 - **The engine reads `ctx.interruption`, not what `run()` threw**: user code may catch the park.
-- **Claims, heartbeats and releases use `workflowDriver()`; a transaction with models in it uses
-  `scopedWorkflowDriver()`.** Under a connection router the models are on the tenant's connection.
+- **Claims, heartbeats and releases use `WorkflowConnection.root`; a transaction with models in it uses
+  `WorkflowConnection.scoped`.** Under a connection router the models are on the tenant's connection.
 - **Stored instants come from `DbClock`, timers from `Clock`**, because the clocks of replicas differ. A read that
   decides something is `.onPrimary()`.
 - **A replay waits on no global timer** (`nextMacrotask`, `Lineage.currentTurn`): fake timers in an application's tests
@@ -58,7 +58,6 @@ From this folder: `npx mocha test/<file>.test.ts --grep "<name>" --bail`.
   `WORKFLOW_ENGINE_REASONS` is audited as `cancelled`.
 - A table with rows of an instance: `tenant-rows.ts`, or the deletion of a tenant leaves them.
 
-## Old patterns
+## Old pattern
 
-They break the rules of `using-di`. Do not copy or extend them: `DI.resolve(Orm)` in `engine.ts`; the functions
-that need the container in `sql.ts`, `health.ts` and `tenant-rows.ts`; the module state in `registry.ts`.
+It breaks the rules of `using-di`. Do not copy or extend it: the module state in `registry.ts`.

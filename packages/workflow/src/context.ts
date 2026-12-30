@@ -20,7 +20,6 @@ import { normalizeRetry, unitHash } from './policy.js';
 import type { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import type { RegisteredWorkflow } from './registry.js';
 import { SignalAuthorizer } from './signals.js';
-import { scopedWorkflowDriver } from './sql.js';
 import type { InstanceStore, StepWrite } from './store.js';
 import type { WorkflowConfig } from './workflow-config.js';
 
@@ -616,7 +615,7 @@ export class ActivationContext extends SyncService implements WorkflowContext {
       let journaled = false;
       let kept: T;
       try {
-        kept = await scopedWorkflowDriver().transaction(async () => {
+        kept = await this.init.store.Connection.scoped.transaction(async () => {
           const value = await call();
           await this.fault('workflow.after-step-fn', op.key);
           const journaledValue = await journalIt(value, true);

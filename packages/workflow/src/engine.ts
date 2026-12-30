@@ -1,15 +1,15 @@
 import { SpanStatusCode } from '@opentelemetry/api';
 import { Config } from '@spinajs/configuration';
-import { AsyncService, Autoinject, Container, DI, Injectable, LazyInject, PerInstanceCheck, type IContainer, type IInstanceCheck } from '@spinajs/di';
+import { AsyncService, Autoinject, Container, Injectable, LazyInject, PerInstanceCheck, type IContainer, type IInstanceCheck } from '@spinajs/di';
 import { Clock, DbClock, FaultInjector, Heartbeat, PROCESS_REPLICA_ID } from '@spinajs/durable';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
-import { concat, Orm, outer, type ISelectQueryBuilder, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
+import { concat, outer, type ISelectQueryBuilder, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
 import { outboxConfig, outboxTargets, type IQueueOutboxConfig } from '@spinajs/queue';
+import { WorkflowConnection } from './connection.js';
 import { ActivationContext, type ActivationInit, type CompensationResult, type Park } from './context.js';
 import { isTerminal, type SerializedError, type WorkflowStatus } from './contract.js';
 import { LeaseLostError, NonDeterminismError, serializeError, WorkflowOutboxNotConfigured, type AbortReason } from './errors.js';
-import { missingVersions } from './health.js';
 import { identifierProblem } from './identifier.js';
 import { Journal } from './journal.js';
 import { instanceSnapshot, WorkflowLifecycle } from './lifecycle.js';
@@ -18,7 +18,6 @@ import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
 import { WorkflowRegistry, type RegisteredWorkflow } from './registry.js';
-import { workflowDriver } from './sql.js';
 import { InstanceStore } from './store.js';
 import { instanceRef, WorkflowTenancy } from './tenancy.js';
 import { withActivationSpan } from './tracing.js';
@@ -101,6 +100,9 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   @Autoinject(FaultInjector)
   protected Faults: FaultInjector;
 
+  @Autoinject(WorkflowConnection)
+  protected Connection: WorkflowConnection;
+
   @Autoinject(WorkflowLifecycle)
   protected Lifecycle: WorkflowLifecycle;
 
@@ -140,10 +142,10 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   }
 
   public async resolve(): Promise<void> {
-    const driver = await workflowDriver();
+    const driver = this.Connection.root;
     this.config = this.clampConcurrency({ ...this.Section }, driver);
-    this.store = await this.Container.resolve(InstanceStore, [this.replicaId]);
-    this.outboxReady = await this.outboxCovers(driver);
+    this.store = this.Container.resolve(InstanceStore, [this.replicaId]);
+    this.outboxReady = this.outboxCovers(driver);
     if (!this.outboxReady && this.config.outbox === 'required') throw new WorkflowOutboxNotConfigured();
     await this.Clock.sync();
     await super.resolve();
@@ -153,10 +155,10 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
    * Read through the outbox's own functions, and a connection is matched by its driver, because `workflow` is an alias
    * of a connection the outbox names differently.
    */
-  protected async outboxCovers(driver: OrmDriver): Promise<boolean> {
+  protected outboxCovers(driver: OrmDriver): boolean {
     const outbox = outboxConfig(this.RawOutbox);
     if (!outbox.enabled) return false;
-    return outboxTargets(await DI.resolve(Orm), outbox.connections).some((target) => target.driver === driver);
+    return outboxTargets(this.Connection.Orm, outbox.connections).some((target) => target.driver === driver);
   }
 
   /** One transaction at a time (SQLite): a transactional step would block every other activation's heartbeat on this replica. */
@@ -225,7 +227,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   /** D5: an instance of an unregistered version stays untouched, so it is reported again once per `leaseTtl`. */
   protected async warnMissingVersions(now: number): Promise<void> {
-    for (const m of await missingVersions(this.Registry)) {
+    for (const m of await this.Registry.missing()) {
       const key = `${m.workflow}#${m.version}`;
       const last = this.warnedAt.get(key);
       if (last !== undefined && now - last < this.config.leaseTtl) continue;

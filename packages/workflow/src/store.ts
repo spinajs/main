@@ -1,13 +1,13 @@
-import { AsyncService, Injectable, NewInstance } from '@spinajs/di';
+import { Autoinject, Injectable, NewInstance, SyncService } from '@spinajs/di';
 import { RowLease, type RowLeaseTarget } from '@spinajs/durable';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { WorkflowConnection } from './connection.js';
 import type { SerializedError, StepKind, StepMeta, StepStatus } from './contract.js';
 import { LeaseLostError } from './errors.js';
 import type { StepRow } from './journal.js';
 import { jsonColumn } from './models/converters.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
-import { scopedWorkflowDriver, workflowDriver } from './sql.js';
 
 export interface StepWrite {
   instanceId: string;
@@ -31,7 +31,10 @@ export interface StepWrite {
  */
 @NewInstance()
 @Injectable()
-export class InstanceStore extends AsyncService {
+export class InstanceStore extends SyncService {
+  @Autoinject(WorkflowConnection)
+  public Connection: WorkflowConnection;
+
   public lease: RowLease;
 
   /** `owner`: the replica whose claims this store writes under. */
@@ -39,9 +42,9 @@ export class InstanceStore extends AsyncService {
     super();
   }
 
-  public async resolve(): Promise<void> {
-    this.lease = new RowLease(await workflowDriver());
-    await super.resolve();
+  public resolve(): void {
+    this.lease = new RowLease(this.Connection.root);
+    super.resolve();
   }
 
   public target(instanceId: string): RowLeaseTarget {
@@ -57,7 +60,7 @@ export class InstanceStore extends AsyncService {
    * (a savepoint inside an open one), and the UPDATE's row lock keeps a new claim out until the commit.
    */
   public fenced<T>(instanceId: string, epoch: number, now: number, work: () => Promise<T>): Promise<T> {
-    return scopedWorkflowDriver().transaction(async () => {
+    return this.Connection.scoped.transaction(async () => {
       const r = await WorkflowInstanceModel.update({ UpdatedAt: now }).where(this.fence(instanceId, epoch));
       if (r.RowsAffected !== 1) throw new LeaseLostError(instanceId);
       return work();

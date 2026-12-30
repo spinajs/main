@@ -2,10 +2,10 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { FaultInjector } from '@spinajs/durable';
 import { QueryContext, type OrmDriver } from '@spinajs/orm';
-import { Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService, deleteWorkflowTenantRows, type WorkflowContext } from '../../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService, WorkflowTenantRows, type WorkflowContext } from '../../src/index.js';
 import { InstanceStore } from '../../src/store.js';
 import { LeaseLostError } from '../../src/errors.js';
-import { scopedWorkflowDriver, workflowDriver } from '../../src/sql.js';
+import { WorkflowConnection } from '../../src/connection.js';
 import { engine } from '../support/engine.js';
 import { disposeTestEnv } from '../support/env.js';
 import { TestCrash, TestFaults } from '../support/faults.js';
@@ -16,11 +16,13 @@ let commits = 0;
 const executions = new Map<string, number>();
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const purge = async (tenant: string): Promise<number> => (await DI.resolve(WorkflowTenantRows)).purge(tenant);
+
 type RawDriver = OrmDriver & { executeOnDb(stmt: string, params: unknown[], context: QueryContext): Promise<unknown> };
 
 /** Raw on purpose: the scratch table needs a DEFERRABLE unique constraint, which the schema builder cannot declare. */
 async function sql(stmt: string, context = QueryContext.Schema): Promise<unknown> {
-  return ((await workflowDriver()) as RawDriver).executeOnDb(stmt, [], context);
+  return ((await DI.resolve(WorkflowConnection)).root as RawDriver).executeOnDb(stmt, [], context);
 }
 
 @Workflow('it-sum')
@@ -213,14 +215,14 @@ for (const target of REAL_DB_TARGETS) {
       const held = deferred();
       const go = deferred();
       // what InstanceStore.fenced does: the fence UPDATE, then the journal row, in one transaction
-      const worker = scopedWorkflowDriver().transaction(async () => {
+      const worker = (await DI.resolve(WorkflowConnection)).scoped.transaction(async () => {
         expect((await WorkflowInstanceModel.update({ UpdatedAt: T0 + 1 }).where({ Id: 'race-1', ClaimedBy: 'w', ClaimEpoch: 1 })).RowsAffected).to.equal(1);
         held.resolve();
         await go.promise;
         await seedStep('race-1', 1, 'step:one#1');
       });
       await held.promise;
-      const deletion = deleteWorkflowTenantRows('acme');
+      const deletion = purge('acme');
       await pause(500);
       go.resolve();
       await worker;
@@ -233,14 +235,14 @@ for (const target of REAL_DB_TARGETS) {
       const held = deferred();
       const go = deferred();
       // what WorkflowService.signal does: the instance FOR UPDATE, then the event
-      const signal = scopedWorkflowDriver().transaction(async () => {
+      const signal = (await DI.resolve(WorkflowConnection)).scoped.transaction(async () => {
         expect(await WorkflowInstanceModel.where('Id', 'race-2').forUpdate().first()).to.not.equal(undefined);
         held.resolve();
         await go.promise;
         await seedEvent('race-2', 'go');
       });
       await held.promise;
-      const deletion = deleteWorkflowTenantRows('acme');
+      const deletion = purge('acme');
       await pause(500);
       go.resolve();
       await signal;

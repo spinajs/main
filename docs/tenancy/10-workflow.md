@@ -41,7 +41,7 @@ await runInTenant(tenantOf(event), () => workflows.signal(id, 'paid', event));
 ## When the tenant is deleted
 
 The import also registers `TenantWorkflowPart` (part `workflow`, order 30), so a tenant's deletion removes the tenant's
-instances, running ones included, with their steps and events (`deleteWorkflowTenantRows`). It runs before the data
+instances, running ones included, with their steps and events (`WorkflowTenantRows`). It runs before the data
 parts, so from then on the engine no longer claims and refuses them every lease period. See
 [What a deletion leaves](../tenancy-orm/08-export-and-delete.md#what-a-deletion-leaves).
 

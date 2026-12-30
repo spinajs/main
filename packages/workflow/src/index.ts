@@ -33,7 +33,7 @@ export { NoWorkflowTenancy, WorkflowTenancy } from './tenancy.js';
 export type { WorkflowInstanceRef, WorkflowVisibility, WorkflowWriteAction } from './tenancy.js';
 export { WorkflowLifecycleListener } from './lifecycle.js';
 export type { WorkflowInstanceSnapshot, WorkflowLifecycleEvent } from './lifecycle.js';
-export { deleteWorkflowTenantRows } from './tenant-rows.js';
+export { WorkflowTenantRows } from './tenant-rows.js';
 
 export {
   DuplicateWorkflowDefinition,

@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { NonRetryableError } from '@spinajs/durable';
 import { SignalAuthorizer, Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext } from '../../src/index.js';
-import { scopedWorkflowDriver } from '../../src/sql.js';
+import { WorkflowConnection } from '../../src/connection.js';
 import { TestSignalAuthorizer } from '../support/authorizer.js';
 import { engine } from '../support/engine.js';
 import { disposeTestEnv } from '../support/env.js';
@@ -104,7 +104,7 @@ for (const target of REAL_DB_TARGETS) {
       const service = await DI.resolve(WorkflowService);
       await service.start('it-permitted', null, { id: 'p' });
       await (await engine()).tick();
-      const driver = scopedWorkflowDriver();
+      const driver = (await DI.resolve(WorkflowConnection)).scoped;
       TestSignalAuthorizer.decide = async () => {
         await driver.select().from('no_such_table');
         return true;
@@ -122,7 +122,7 @@ for (const target of REAL_DB_TARGETS) {
       const service = await DI.resolve(WorkflowService);
       await service.start('it-permitted', null, { id: 'p' });
       await (await engine()).tick();
-      const driver = scopedWorkflowDriver();
+      const driver = (await DI.resolve(WorkflowConnection)).scoped;
       const firstStored = deferred();
       const secondAsked = deferred();
       let asked = 0;

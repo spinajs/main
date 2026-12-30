@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { DenyAllSignalAuthorizer, NoWorkflowTenancy, SignalAuthorizer, Workflow, WorkflowDefinition, WorkflowEngine, WorkflowLifecycleListener, WorkflowService, WorkflowTenancy, type WorkflowContext, type WorkflowInstanceRef } from '../src/index.js';
-import { scopedWorkflowDriver } from '../src/sql.js';
+import { WorkflowConnection } from '../src/connection.js';
 import { activation } from './support/activation.js';
 import { TestSignalAuthorizer } from './support/authorizer.js';
 import { engine } from './support/engine.js';
@@ -257,12 +257,13 @@ describe('permissioned signals (D7)', () => {
     const { id } = await service.start('au-approval', 7);
     await r1.tick();
     const depths: (number | undefined)[] = [];
+    const connection = await DI.resolve(WorkflowConnection);
     TestSignalAuthorizer.decide = () => {
-      depths.push(scopedWorkflowDriver().Transactions.Current?.depth);
+      depths.push(connection.scoped.Transactions.Current?.depth);
       return false;
     };
     await service.signal(id, 'approved', 'a', { principal: 'mallory' });
-    await scopedWorkflowDriver().transaction(() => service.signal(id, 'approved', 'b', { principal: 'mallory' }));
+    await connection.scoped.transaction(() => service.signal(id, 'approved', 'b', { principal: 'mallory' }));
     expect(depths).to.deep.equal([undefined, 1]);
   });
 });

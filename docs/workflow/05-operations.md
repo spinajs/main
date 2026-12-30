@@ -158,6 +158,6 @@ that tenant at `start()`, decides who may read, signal, cancel or retry an insta
 default `NoWorkflowTenancy` records no tenant and leaves every instance that has one to a process that can enter it.
 `import '@spinajs/tenancy/workflow'` installs the tenant-aware port ([Workflow instances in a tenant](../tenancy/10-workflow.md)).
 
-`deleteWorkflowTenantRows(tenant)` deletes every instance of one tenant, running and claimed ones included, with its
+`purge(tenant)` of the injectable `WorkflowTenantRows` deletes every instance of one tenant, running and claimed ones included, with its
 steps and events, and answers how many instances it removed. A worker that held one of them loses its fenced writes.
 A tenant's deletion calls it through the data part that `@spinajs/tenancy/workflow` registers.
