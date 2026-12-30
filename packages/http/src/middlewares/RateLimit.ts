@@ -225,7 +225,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
   @Autoinject(DataValidator)
   protected Validator!: DataValidator;
 
-  @Autoinject(Array.ofType(IdempotencyScopePart))
+  @Autoinject(Array.chainOf(IdempotencyScopePart))
   protected ScopeParts?: IdempotencyScopePart[];
 
   @Config('http.throttle.ipv6Prefix')

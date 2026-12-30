@@ -167,7 +167,7 @@ export class IdempotencyMiddleware extends RouteMiddleware implements IReplaysBe
   @Logger('http')
   protected _log!: Log;
 
-  @Autoinject(Array.ofType(IdempotencyScopePart))
+  @Autoinject(Array.chainOf(IdempotencyScopePart))
   protected _scopeParts!: IdempotencyScopePart[];
 
   protected gate?: IdempotencyGate;

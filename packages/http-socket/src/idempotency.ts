@@ -101,7 +101,7 @@ export class SocketIdempotency {
   @Autoinject()
   protected Errors: SocketErrorMapper;
 
-  @Autoinject(Array.ofType(IdempotencyScopePart))
+  @Autoinject(Array.chainOf(IdempotencyScopePart))
   protected ScopeParts: IdempotencyScopePart[];
 
   @Autoinject(Clock)

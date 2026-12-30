@@ -279,6 +279,11 @@ export class WorkspaceIdempotencyScope extends IdempotencyScopePart {
   `@spinajs/tenancy-http`.
 - Return a value the server checked, not a header as the client sent it.
 - `@ResponseCache` of `@spinajs/cache-http` and socket commands of `@spinajs/http-socket` use the same parts.
+- Register a part as a class or a factory. One bound only with `asValue` is not read.
+- A part registered in a child container adds to the parts of its parents when the child resolves the middleware itself:
+  with `isolateSingletons: true`, or with a controller registered there. A plain `DI.child()` uses the parts of the root.
+  To replace a parent's part in such a child, register a class of the same name; to leave it out, let that class return
+  `undefined`. See [Multiple implementations](../di/06-multiple-implementations.md#arraychainoft-the-whole-lineage).
 - Changing the parts changes the stored keys: a repeat of a request made before the change runs again.
 
 ## API documents

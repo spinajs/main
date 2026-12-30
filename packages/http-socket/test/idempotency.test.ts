@@ -11,8 +11,10 @@ import { BasePolicy, IdempotencyScopePart } from '@spinajs/http';
 import { Command, Payload, Signal, SocketController, SocketPolicy, UseSocketMiddleware } from '../src/decorators.js';
 import type { ISocketPolicyRequest } from '../src/policies.js';
 import { SocketIdempotency } from '../src/idempotency.js';
+import { SOCKET_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { IdempotencyStore, MemoryIdempotencyStore, idempotencyKey } from '@spinajs/idempotency';
 import type { IdempotencyClaim, IdempotencyClaimOptions, StoredReply } from '@spinajs/idempotency';
+import { createTestApp } from '@spinajs/testing';
 import { STAGE_ORDER, SocketMiddleware, SocketPrincipalSource } from '../src/interfaces.js';
 import type { ISocketCallStorage, ISocketHandshake, ISocketReplyContext } from '../src/interfaces.js';
 import type { SocketConnection } from '../src/connection.js';
@@ -579,6 +581,42 @@ describe('SocketIdempotency', () => {
     expect(leased.scope(conn({ Zone: 'z1' }), 'k')).to.not.equal(leased.scope(conn({ Zone: 'z2' }), 'k'));
     expect(leased.scope(conn({}), 'k')).to.equal(idempotencyKey({ namespace: 'socket', principal }, 'k'));
   });
+
+  it('keeps the parts of a parent container when its child registers one', async () => {
+    abstract class FieldPart extends IdempotencyScopePart {
+      protected abstract readonly kind: string;
+
+      public partOf(store: object): string {
+        return `${this.kind}:${String(Reflect.get(store, this.kind))}`;
+      }
+    }
+    class TenantPart extends FieldPart {
+      protected readonly kind = 'tenant';
+    }
+    class RegionPart extends FieldPart {
+      protected readonly kind = 'region';
+    }
+
+    const app = await createTestApp({
+      scope: 'child',
+      bootstrap: false,
+      schemas: [SOCKET_CONFIGURATION_SCHEMA],
+      config: {},
+      register: (container) => void container.register(TenantPart).as(IdempotencyScopePart),
+    });
+    try {
+      const child = app.container.child({ isolateSingletons: true });
+      child.register(RegionPart).as(IdempotencyScopePart);
+      const idem = await child.resolve(SocketIdempotency);
+      const scope = (tenant: string, region: string) => idem.scope({ principal: IDEM_USER, clientId: 'c1', context: { tenant, region } } as unknown as SocketConnection, 'k');
+
+      expect(scope('acme', 'eu')).to.not.equal(scope('globex', 'eu'));
+      expect(scope('acme', 'eu')).to.not.equal(scope('acme', 'us'));
+    } finally {
+      await app.dispose();
+    }
+  });
+
   const live = () => new AbortController().signal;
 
   beforeEach(() => (logged = []));
