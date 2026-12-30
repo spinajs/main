@@ -1,14 +1,17 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { cache } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
+import { AsyncService } from '@spinajs/di';
 import { MessageBus } from '@spinajs/message-bus';
 import { ProcessBus } from '@spinajs/message-bus/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, DbMessageTransport, DbTagBus } from '../src/index.js';
-import { SILENT_LOGGER, bootCacheApp, driverNamed, mainDriver, otherProcess, otherTransport } from './support/app.js';
+import { SILENT_LOGGER, bootCacheApp, driverNamed, mainDriver, otherProcess, otherTransport, statements } from './support/app.js';
 import { logRows } from './support/log.js';
+import { Customer } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -84,6 +87,14 @@ describe('DbMessageTransport', function () {
     expect([here, there]).to.deep.eq([[['a']], [['a']]]);
   });
 
+  it('carries an invalidation of the cache', async () => {
+    await cache().invalidate(['report:total']);
+    await transport.poll();
+
+    expect([here, there]).to.deep.eq([[['report:total']], [['report:total']]]);
+  });
+
+  // CacheService listens on both: a row that both read would drop its tag a second time, up to one poll later.
   it('shares the log with DbTagBus, and each reads its own rows only', async () => {
     const bumps: TagBump[] = [];
     const tagBus = otherProcess();
@@ -96,6 +107,25 @@ describe('DbMessageTransport', function () {
     stop();
 
     expect([bumps, there]).to.deep.eq([[{ tag: 'bump', version: '1' }], [['message']]]);
+  });
+
+  it('drops a value once for a write and once for an invalidation: what is cached right after stays through the next polls', async () => {
+    const list = (): Promise<unknown> => Promise.resolve(Customer.where('Name', 'ann').cache({ ttl: '1m' }));
+    const total = (compute: () => Promise<string>): Promise<string> => cache().wrap('total', { ttl: '1m', tags: ['report:total'] }, compute);
+    await list();
+    await Customer.insert({ Id: 1, Name: 'ann' });
+    await cache().invalidate(['report:total']);
+    const sql = statements();
+    await list();
+    await total(() => Promise.resolve('kept'));
+    for (let poll = 0; poll < 2; poll += 1) {
+      await (await own()).poll();
+      await (await app.resolve(DbTagBus)).poll();
+    }
+    await list();
+
+    expect(sql.selects('customer')).to.have.length(1);
+    expect(await total(() => Promise.resolve('computed again'))).to.eq('kept');
   });
 
   it('names the tag log when the message of a transaction cannot be written, and the plain error outside one', async () => {
@@ -112,6 +142,20 @@ describe('DbMessageTransport', function () {
   it('keeps a message in the process when the log is missing from the start', async () => {
     await dropLog();
     await transport.send({ origin: 'x', tags: ['a'] });
+  });
+
+  it('writes a message that a server resolved after the Orm sends while it ends', async () => {
+    let tags: string[] = [];
+    class Server extends AsyncService {
+      public override async dispose(): Promise<void> {
+        await bus.publish(['last']);
+        tags = (await logRows()).map((row) => row.tag);
+      }
+    }
+    await app.resolve(Server);
+    await app.container.dispose();
+
+    expect([tags.at(-1), bus.Disposed]).to.deep.eq(['last', true]);
   });
 
   it('stops reading when its bus is disposed', async () => {

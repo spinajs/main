@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CACHE_METRICS, CacheService, InProcessTagBus, cache, stampBumps } from '@spinajs/cache';
+import { CACHE_METRICS, CacheService, InProcessTagBus, stampBumps } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
 import type { TestApp } from '@spinajs/testing';
 import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbTagBus } from '../src/index.js';
@@ -95,14 +95,6 @@ describe("DbTagBus: the log in the writer's transaction", function () {
     await Note.insert({ Body: 'x' });
 
     expect(await logRows()).to.have.length(before);
-  });
-
-  it('logs an invalidation outside a write on cache.orm.tagLog.connection', async () => {
-    const before = (await logRows()).length;
-    await cache().invalidate(['report:totals']);
-
-    expect((await logRows()).slice(before).map((row) => row.tag)).to.deep.eq(['report:totals']);
-    expect(seen).to.deep.eq([['report:totals']]);
   });
 
   it('delivers an autocommitted write here when its append fails, and the write stands', async () => {

@@ -2,39 +2,35 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheService } from '@spinajs/cache';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { TAG_BUSES, bootCacheApp, mainDriver, seed, statements } from './support/app.js';
+import { TRANSPORTS, bootCacheApp, heard, mainDriver, seed, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-for (const bus of TAG_BUSES) {
-  describe(`write invalidation on ${bus}`, function () {
+for (const transport of TRANSPORTS) {
+  describe(`write invalidation on ${transport}`, function () {
     this.timeout(30_000);
-    writeInvalidation(bus);
+    writeInvalidation(transport);
   });
 }
 
-function writeInvalidation(bus: string): void {
+function writeInvalidation(transport: string): void {
   let app: TestApp;
   let sql: StatementSpy;
   let seen: string[][];
-  let stop: () => void;
 
   beforeEach(async () => {
-    app = await bootCacheApp({ cache: { bus } });
+    app = await bootCacheApp({ transport });
     await seed();
     sql = statements();
-    seen = [];
-    stop = (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+    seen = await heard(app);
   });
 
   afterEach(async () => {
-    stop();
     sinon.restore();
     await app.dispose();
   });

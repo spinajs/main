@@ -5,9 +5,10 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Perf, PerfSink } from '@spinajs/log-common';
 import type { IPerfMetric } from '@spinajs/log-common';
+import { InProcessTransport, MessageTransport } from '@spinajs/message-bus';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheScope, CacheStore, MemoryCacheStore, TagBus, cache } from '../src/index.js';
+import { CacheScope, CacheStore, MemoryCacheStore, cache } from '../src/index.js';
 import type { CacheReadOptions, CacheStoreRead, TagBump } from '../src/index.js';
 
 const seen: IPerfMetric[] = [];
@@ -52,13 +53,9 @@ class OffScope extends CacheScope {
   }
 }
 
-class DeadBus extends TagBus {
-  public async publish(): Promise<void> {
-    throw new Error('bus down');
-  }
-
-  public subscribe(): () => void {
-    return () => undefined;
+class DeadTransport extends InProcessTransport {
+  public override async send(): Promise<void> {
+    throw new Error('wire down');
   }
 }
 
@@ -175,10 +172,10 @@ describe('cache metrics', () => {
 
   it('counts a failed publish and keeps the local invalidation', async () => {
     await app.dispose();
-    await boot({ cache: { ...CONFIG.cache, bus: DeadBus.name } }, (container) => container.register(DeadBus).as(TagBus));
+    await boot(CONFIG, (container) => container.register(DeadTransport).as(MessageTransport));
     await cache().set('k', 1, { ttl: '1m', tags: ['any:t'] });
     await cache().invalidate(['any:t']);
     expect(await cache().get('k')).to.eq(undefined);
-    expect(counters('cache.error')).to.deep.eq([{ op: 'publish', value: 1 }]);
+    expect([counters('cache.error'), counters('messageBus.publishFailed')]).to.deep.eq([[], [{ value: 1 }]]);
   });
 });

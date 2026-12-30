@@ -16,7 +16,7 @@ Three replicas behind a load balancer each keep their own memory cache: each com
 
 ## Steps
 
-1. Install the package and import it once in the entry file of every process that uses the cache. The import registers `RedisCacheStore`, `RedisTagBus` and the `cache.redis` schema.
+1. Install the package and import it once in the entry file of every process that uses the cache. The import registers `RedisCacheStore`, `RedisMessageTransport`, `RedisTagBus` and the `cache.redis` schema.
 
 ```sh
 npm install @spinajs/cache-redis

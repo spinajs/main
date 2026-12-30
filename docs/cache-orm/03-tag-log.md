@@ -12,12 +12,12 @@ With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus
 - Every process tails the log of every connection declared in the configuration, every `cache.orm.tagLog.pollMs`
   (default 1000), and applies what other processes appended. Another replica is stale for at most one poll. The tail
   reads the primary. A failed poll is counted (`cache.error`, `op: 'poll'`) and retried on the next poll.
-- `cache().invalidate(tags)` outside a write is logged on `cache.orm.tagLog.connection` (default `default`). Inside a
-  transaction on another connection it is not part of that transaction: it is logged and applied at once, and a
-  rollback does not undo it.
+- `cache().invalidate(tags)` outside a write is a [message](#messages-of-the-message-bus), logged on
+  `cache.orm.tagLog.connection` (default `default`). Inside a transaction on another connection it is not part of that
+  transaction: it is logged and applied at once, and a rollback does not undo it.
 - `cache.orm.tagLog.connection` must name a connection of the ORM. The shipped `default` exists only when
   `db.DefaultConnection` is set. With another name an invalidation outside a write reaches this process only: it is
-  counted (`cache.error`, `op: 'publish'`) and a warning lists the known names. Reads work, and so do writes, which log
+  counted (`messageBus.publishFailed`) and a warning lists the known names. Reads work, and so do writes, which log
   their tags on their own connection. An application without an ORM needs no name.
 
 ## Connections added at run time
@@ -34,8 +34,9 @@ their entries until the TTL, and no warning says so.
   connection that a cacheable model or `cache.orm.tagLog.connection` names is read and pruned. Every poll uses it, so it
   stays open: with `idleCloseMs` longer than `pollMs` it never closes as idle.
 - An application that adds a database per tenant by itself cannot name them all. Set `cache.bus` to a bus that does not
-  depend on the connection, such as [`RedisTagBus`](../cache-redis/01-tag-bus.md): it publishes after the commit,
-  whichever connection wrote, and appends nothing to a log. [Its guarantees](04-guarantees.md) are those of a pub/sub bus.
+  depend on the connection, such as `InProcessTagBus`, and `messageBus.transport` to
+  [`RedisMessageTransport`](../cache-redis/02-message-transport.md). A write is then a message after its commit, whichever
+  connection wrote, and appends nothing to a log. [The guarantees](04-guarantees.md) are those of a pub/sub bus.
 
 ## The migration
 
@@ -133,8 +134,11 @@ transport package installed, name one in [`messageBus.transport`](../message-bus
 ## Cost
 
 Every write to a cacheable model's table inserts one row per tag (two to four for a keyed write) in its transaction;
-writes to other tables insert nothing. An application that runs in one process can set `cache.bus` to
-`InProcessTagBus` and skip the insert.
+writes to other tables insert nothing. An application that runs in one process can skip the insert:
+
+```json
+{ "cache": { "bus": "InProcessTagBus" }, "messageBus": { "transport": "InProcessTransport" } }
+```
 
 The tail costs every process, per poll and per connection it reads that has the log, one select of the rows past its cursor
 (more while full batches come back) and one select of its open gaps, in chunks of 500; a tail that started on an empty

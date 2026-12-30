@@ -1,7 +1,7 @@
 import { CacheService } from '@spinajs/cache';
-import type { TagBump } from '@spinajs/cache';
 import { Autoinject, DI, Injectable, Singleton, SyncService } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { MessageBus } from '@spinajs/message-bus';
 
 const LIMIT = 50_000;
 
@@ -12,18 +12,23 @@ export class RecentBumps extends SyncService {
   @Autoinject(CacheService)
   protected Cache: CacheService;
 
+  @Autoinject(MessageBus)
+  protected Bus: MessageBus;
+
   private readonly at = new Map<string, number>();
 
-  private unsubscribe: (() => void) | undefined;
+  private leave: (() => void)[] = [];
 
   public resolve(): void {
     super.resolve();
-    this.unsubscribe = this.Cache.bus.subscribe((bumps) => this.record(bumps));
+    this.leave = [
+      this.Cache.bus.subscribe((bumps) => this.record(bumps.map((bump) => bump.tag))),
+      this.Bus.subscribe(({ tags }) => this.record(tags), () => undefined),
+    ];
   }
 
   public async dispose(): Promise<void> {
-    this.unsubscribe?.();
-    this.unsubscribe = undefined;
+    this.leave.forEach((off) => off());
     await super.dispose();
   }
 
@@ -33,11 +38,11 @@ export class RecentBumps extends SyncService {
     return tags.some((tag) => (this.at.get(tag) ?? Number.NEGATIVE_INFINITY) >= since);
   }
 
-  protected record(bumps: readonly TagBump[]): void {
+  protected record(tags: readonly string[]): void {
     const now = Date.now();
-    for (const bump of bumps) {
-      this.at.delete(bump.tag);
-      this.at.set(bump.tag, now);
+    for (const tag of tags) {
+      this.at.delete(tag);
+      this.at.set(tag, now);
     }
     // Re-inserted on every bump, so the first keys are the oldest.
     for (const tag of this.at.keys()) {

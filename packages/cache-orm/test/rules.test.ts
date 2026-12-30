@@ -11,7 +11,7 @@ import { Perf } from '@spinajs/log-common';
 import { DefaultReplicaRouter, QueryContext, RawQuery, ReplicaRouter, SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { CacheUntrackedTable, OrmQueryResultCache } from '../src/index.js';
-import { TAG_BUSES, bootCacheApp, mainDriver, seed, sqlite, statements } from './support/app.js';
+import { TRANSPORTS, bootCacheApp, mainDriver, seed, sqlite, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 import { until } from './support/timing.js';
@@ -252,14 +252,14 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
   });
 });
 
-for (const bus of TAG_BUSES) {
-  describe(`.cache(): the replica guard on ${bus}`, function () {
+for (const transport of TRANSPORTS) {
+  describe(`.cache(): the replica guard on ${transport}`, function () {
     this.timeout(30_000);
 
     let app: TestApp;
 
     const boot = async (orm: Record<string, unknown> = {}): Promise<void> => {
-      app = await bootCacheApp({ cache: { bus, orm } });
+      app = await bootCacheApp({ transport, cache: { orm } });
       await seed();
     };
 

@@ -3,9 +3,10 @@ import 'mocha';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
+import { InProcessTransport, MessageTransport } from '@spinajs/message-bus';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheService, CacheStore, InProcessTagBus, MemoryCacheStore, TagBus } from '../src/index.js';
+import { CacheService, CacheStore, InProcessTagBus, MemoryCacheStore } from '../src/index.js';
 import type { CacheStoreRead, TagBump } from '../src/index.js';
 
 /** Every call fails, so every call has something to log. */
@@ -23,13 +24,9 @@ class DownStore extends MemoryCacheStore {
   }
 }
 
-class RefusingBus extends TagBus {
-  public async publish(): Promise<void> {
-    throw new Error('bus down');
-  }
-
-  public subscribe(): () => void {
-    return () => undefined;
+class RefusingTransport extends InProcessTransport {
+  public override async send(): Promise<void> {
+    throw new Error('wire down');
   }
 }
 
@@ -84,7 +81,6 @@ for (const [moment, failingLog] of Object.entries(FAILING_LOGS)) {
         config: {
           cache: {
             ttlJitter: 0,
-            bus: RefusingBus.name,
             caches: {
               down: { store: DownStore.name },
               tiered: { store: 'TieredCacheStore', lower: DownStore.name },
@@ -94,7 +90,7 @@ for (const [moment, failingLog] of Object.entries(FAILING_LOGS)) {
         },
         register: (container) => {
           container.register(DownStore).as(CacheStore);
-          container.register(RefusingBus).as(TagBus);
+          container.register(RefusingTransport).as(MessageTransport);
         },
       });
     });

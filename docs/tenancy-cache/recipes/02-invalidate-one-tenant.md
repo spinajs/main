@@ -83,7 +83,7 @@ sequenceDiagram
 ```
 
 - The tag is the one place the tenant id appears by hand. The key stays tenant-free: `TenantCacheScope` adds `tenant:acme` to it.
-- `invalidate(tags)` moves the tags' versions in every cache of this process and publishes the bumps on the tag bus. Every entry stored under an old version is a miss on its next read.
+- `invalidate(tags)` moves the tags' versions in every cache of this process and tells the other processes over the message bus. Every entry stored under an old version is a miss on its next read.
 - `delete(key)` builds the store key from the current scope. Inside acme it removes acme's entry only; without a scope it removes the entry of the shared space; under `runAcrossTenants` it removes nothing.
 
 See [Tags and versions](../../cache/README.md#tags-and-versions) and [Important behaviour](../README.md#important-behaviour).
@@ -97,7 +97,7 @@ See [Tags and versions](../../cache/README.md#tags-and-versions) and [Important 
 
 - **Invalidating a table tag for a one-tenant change.** `anyTag('invoice')` after one tenant's write costs every tenant a miss. It never hands a tenant another tenant's value, but every tenant computes the value again on its next read.
 - **`delete` from the wrong scope.** `cache().delete('invoice:footer')` in an operator route without a scope does not touch acme's entry. Enter the tenant with `runInTenant`, or use a tag.
-- **`delete` on several processes.** It reaches only this cache's store: the memory stores of other processes and worker threads keep their copies. An invalidation reaches them through a tag bus that crosses processes or threads (the default bus stays in this process); see [Invalidate cached values across worker threads](../../cache/recipes/05-invalidate-across-worker-threads.md).
+- **`delete` on several processes.** It reaches only this cache's store: the memory stores of other processes and worker threads keep their copies. An invalidation reaches them through a message transport that crosses processes or threads (the default stays in this process); see [Invalidate cached values across worker threads](../../cache/recipes/05-invalidate-across-worker-threads.md).
 - **Invalidating before the commit.** A reader between the bump and the commit stores the old value under the new version. Invalidate after the write commits.
 - **Two spellings of the tag.** `tenant_setting@acme` and `tenant-setting@acme` are two tags. Build the tag in one helper, as `settingsTag` above.
 

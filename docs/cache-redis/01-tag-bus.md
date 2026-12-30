@@ -1,7 +1,8 @@
 # Tag bus over Redis pub/sub
 
-`RedisTagBus` carries the bumps of `cache().invalidate(tags)` to every other process within milliseconds. It is the
-bus only where the configuration names it:
+`RedisTagBus` carries the tag bumps of `@spinajs/authn-cache`, `@spinajs/authz-cache` and `@spinajs/tenancy-cache` to
+every other process within milliseconds. `cache().invalidate(tags)` does not use it: that is a
+[message of the message bus](02-message-transport.md). It is the bus only where the configuration names it:
 
 ```json
 { "cache": { "bus": "RedisTagBus", "redis": { "url": "redis://127.0.0.1:6379/0" } } }

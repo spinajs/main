@@ -57,5 +57,5 @@ No queue: a message is not stored, not retried and not answered. A process that 
 
 ## Related packages
 
-- [`@spinajs/cache`](../cache/README.md): named caches with tag invalidation.
+- [`@spinajs/cache`](../cache/README.md): named caches. An invalidation is a message on this bus, and every cache listens to it.
 - [`@spinajs/queue`](../queue/README.md): jobs and events that must not be lost.

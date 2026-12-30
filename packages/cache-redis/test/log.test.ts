@@ -31,10 +31,10 @@ describe('what a failing Redis leaves in the log', () => {
   let app: TestApp;
   let lines: string[];
 
-  async function boot(shared: Record<string, unknown>, extra: Record<string, unknown> = {}): Promise<void> {
+  async function boot(shared: Record<string, unknown>): Promise<void> {
     app = await createTestApp({
       config: {
-        cache: { redis: { host: '127.0.0.1', port: fake.port, password: PASSWORD }, breaker: { failures: 100 }, caches: { shared }, ...extra },
+        cache: { redis: { host: '127.0.0.1', port: fake.port, password: PASSWORD }, breaker: { failures: 100 }, caches: { shared } },
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       },
     });
@@ -55,14 +55,15 @@ describe('what a failing Redis leaves in the log', () => {
       fake.rule = (command, args) => (command === 'auth' ? unknown(command, args) : undefined);
       await boot(shared);
       for (let read = 0; read < 4; read++) expect(await cache('shared').get(`k${read}`)).to.equal(undefined);
-      expect(lines).to.have.length(5);
+      // One per read, and one for each of the two connections: the second listens for messages.
+      expect(lines).to.have.length(6);
       expect(lines.filter((line) => line.includes(PASSWORD))).to.deep.equal([]);
     });
   }
 
   it('no line holds a key or a tag when Redis does not know a command', async () => {
     fake.rule = (command, args) => (['evalsha', 'eval', 'publish', 'del'].includes(command) ? unknown(command, args) : undefined);
-    await boot({ store: 'RedisCacheStore' }, { bus: 'RedisTagBus' });
+    await boot({ store: 'RedisCacheStore' });
     await cache('shared').get(SECRET);
     await cache('shared').delete(SECRET);
     await cache('shared').invalidate([SECRET]);

@@ -7,7 +7,7 @@ import type { OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { ListenerSet } from '@spinajs/util';
 import { RecentBumps, TransactionalTagBus } from '../src/index.js';
-import { TAG_BUSES, bootCacheApp, seed } from './support/app.js';
+import { TRANSPORTS, bootCacheApp, seed } from './support/app.js';
 import { Customer } from './support/models.js';
 
 // Named by seed() only: the migrations of the boot write to the table too.
@@ -60,9 +60,9 @@ describe('RecentBumps', function () {
     expect(recent().within(ANN, 60_000)).to.eq(true);
   });
 
-  for (const bus of TAG_BUSES) {
-    it(`hears the writes of an application in a container of its own with ${bus}, and so do its cached lists`, async () => {
-      app = await bootCacheApp({ cache: { bus }, scope: 'child' });
+  for (const transport of TRANSPORTS) {
+    it(`hears the writes of an application in a container of its own with ${transport}, and so do its cached lists`, async () => {
+      app = await bootCacheApp({ transport, scope: 'child' });
       const list = (): Promise<Customer[]> => Promise.resolve(Customer.where('Name', 'ann').cache({ ttl: '1m' }));
       const found = [(await list()).length];
       await Customer.insert({ Id: 1, Name: 'ann' });

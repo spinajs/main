@@ -1,15 +1,13 @@
 import 'mocha';
 import { isDeepStrictEqual } from 'node:util';
 import { expect } from 'chai';
-import { CacheService, TagBus, stampBumps } from '@spinajs/cache';
+import { CacheService, stampBumps } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
-import { bootCacheApp } from '../support/app.js';
 import { CountingStore, EarlyAckClient, ForwardingStore, SkipUnopenedCache, TokenPerReadStore, ZeroOnLossStore } from './mutants.js';
-import { FAULT_READS, FAULT_WRITES, FaultWorld, FaultyDbTagBus, FaultyInProcessTagBus, OutageStore, resetFaultData, tagsOf } from './world.js';
+import { FAULT_READS, FAULT_WRITES, FaultWorld, OutageStore, bootFaultApp, resetFaultData, tagsOf } from './world.js';
 import type { FaultWorldOptions } from './world.js';
 
-const BUS = { db: 'FaultyDbTagBus', pubsub: 'FaultyInProcessTagBus' } as const;
 const LIST = FAULT_READS[0];
 
 /** A client of the shared tier whose bump arrives a macrotask later, as over a network; it answers once the bump is there. */
@@ -87,13 +85,7 @@ for (const transport of ['db', 'pubsub'] as const) {
     };
 
     before(async () => {
-      app = await bootCacheApp({
-        cache: { bus: BUS[transport], orm: { tagLog: { pollMs: 3_600_000 } } },
-        register: (container) => {
-          container.register(FaultyDbTagBus).as(TagBus);
-          container.register(FaultyInProcessTagBus).as(TagBus);
-        },
-      });
+      app = await bootFaultApp(transport);
       service = await app.resolve(CacheService);
     });
 

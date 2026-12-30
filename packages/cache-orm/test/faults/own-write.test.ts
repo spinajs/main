@@ -2,7 +2,7 @@ import 'mocha';
 import { isDeepStrictEqual } from 'node:util';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { CacheService, CacheStore, MemoryCacheStore, TagBus } from '@spinajs/cache';
+import { CacheService, CacheStore, MemoryCacheStore } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { DI, Injectable, NewInstance } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
@@ -10,7 +10,7 @@ import { applyLater } from '../races/mutants.js';
 import { bootCacheApp, mainDriver } from '../support/app.js';
 import { Customer, Invoice } from '../support/models.js';
 import { applyToAskedCachesOnly } from './mutants.js';
-import { FAULT_TTL_MS, FaultyDbTagBus, FaultyInProcessTagBus, resetFaultData } from './world.js';
+import { FAULT_TTL_MS, bootFaultApp, resetFaultData } from './world.js';
 
 /** A shared tier whose bump lands a macrotask late; the product awaits it. versions.test.ts P8 is the test of a tier bump left unawaited. */
 @NewInstance()
@@ -21,8 +21,6 @@ class LateBumpStore extends MemoryCacheStore {
     await super.bump(bumps);
   }
 }
-
-const BUS = { db: 'FaultyDbTagBus', pubsub: 'FaultyInProcessTagBus' } as const;
 
 const statuses = (rows: readonly Invoice[]): string[] => rows.map((row) => row.Status);
 
@@ -61,16 +59,8 @@ for (const transport of ['db', 'pubsub'] as const) {
     let app: TestApp;
 
     before(async () => {
-      app = await bootCacheApp({
-        cache: {
-          bus: BUS[transport],
-          orm: { tagLog: { pollMs: 3_600_000 } },
-          caches: { default: { store: 'TieredCacheStore', upper: 'MemoryCacheStore', lower: LateBumpStore.name }, other: { store: 'MemoryCacheStore' } },
-        },
-        register: (container) => {
-          container.register(FaultyDbTagBus).as(TagBus);
-          container.register(FaultyInProcessTagBus).as(TagBus);
-        },
+      app = await bootFaultApp(transport, {
+        caches: { default: { store: 'TieredCacheStore', upper: 'MemoryCacheStore', lower: LateBumpStore.name }, other: { store: 'MemoryCacheStore' } },
       });
     });
 

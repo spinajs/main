@@ -11,7 +11,8 @@ Every cache counts through `Perf`, so the numbers reach every registered `PerfSi
 | `cache.store` | counter | `cache`, `layer` | an entry was written |
 | `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`, `refused`) | caching was off for the call, the store is skipped after failures, or it refused bumps that are not sent yet |
 | `cache.invalidate` | counter, by tags | `cache`, `layer` | `invalidate(tags)` |
-| `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`); `op: 'publish'` alone for the bus |
+| `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`) |
+| `messageBus.publishFailed` | counter | none | the transport refused a message, for example of `invalidate(tags)`. `@spinajs/message-bus` counts it |
 | `cache.compute` | span (ms) | `cache`, `layer` | the computation of `wrap` |
 
 `layer` is `app` unless the caller passes `layer: 'orm'` or `'http'`; any other value is counted as `app`. A cache name
