@@ -4,6 +4,7 @@ import { DateTime } from 'luxon';
 import _ from 'lodash';
 import { Log, Logger } from '@spinajs/log';
 import { Config } from '@spinajs/configuration';
+import { InvalidArgument } from '@spinajs/exceptions';
 import type { IQueueOutboxConfig } from './outbox/config.js';
 
 export enum QueueMessageType {
@@ -408,17 +409,24 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
    * Gets event channel from routing table or default if non is set
    *
    * @param event - event to check
+   * @throws InvalidArgument when the route names no channel and the connection has no default for this message type
    */
   public getChannelForMessage(event: IQueueMessage | Constructor<QueueMessage>): string[] {
     const options = Reflect.getMetadata('queue:options', event);
     const eName = this.messageName(event);
     const isJob = (event as IQueueMessage).Type ? (event as IQueueMessage).Type === QueueMessageType.Job : options ? options.type === 'job' : false;
-    const defaultChannel = (isJob ? this.Options.defaultQueueChannel : this.Options.defaultTopicChannel)!;
+    const defaultChannel = (): string => {
+      const channel = isJob ? this.Options.defaultQueueChannel : this.Options.defaultTopicChannel;
+      if (!channel) {
+        throw new InvalidArgument(`No channel for ${eName} on connection ${this.Options.name}: set the channel of its queue.routing entry, or ${isJob ? 'defaultQueueChannel' : 'defaultTopicChannel'} of the connection`);
+      }
+      return channel;
+    };
     const rOption = this.Routing?.[eName];
 
     if (!rOption) {
       this.Log.warn({ eventName: eName }, 'No routing for event ${eventName} found, using default channel');
-      return [defaultChannel];
+      return [defaultChannel()];
     }
 
     if (_.isString(rOption)) {
@@ -426,10 +434,10 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     }
 
     if (_.isArray(rOption)) {
-      return _.uniq(this.ownRouteItems(rOption).map((x) => (_.isString(x) ? x : x.channel ?? defaultChannel)));
+      return _.uniq(this.ownRouteItems(rOption).map((x) => (_.isString(x) ? x : x.channel) || defaultChannel()));
     }
 
-    return [rOption.channel ?? defaultChannel];
+    return [rOption.channel || defaultChannel()];
   }
 
   /**

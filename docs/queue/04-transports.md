@@ -27,7 +27,7 @@ A transport is a `QueueClient`: the class that moves messages to and from one br
 | `emit(message)` | abstract | Publish. Resolve only once the broker has taken custody (publisher confirm, receipt), so persistent jobs are delivered at least once |
 | `subscribe(messageClass \| channel, callback, subscriptionId?, durable?)` | abstract, two overloads | Listen. With a class, listen on all its routed channels |
 | `unsubscribe(messageClass \| channel, removeDurable?)` | abstract, two overloads | Stop listening; `removeDurable` also drops the durable subscription |
-| `getChannelForMessage(message)` | public | Channels from `Routing` (of an array route, only this connection's items), or the connection's default channel |
+| `getChannelForMessage(message)` | public | Channels from `Routing` (of an array route, only this connection's items), or the connection's default channel. Throws `InvalidArgument` when a channel is missing in both |
 | `getDeadLetterChannelForMessage(message)` | public | Dead-letter channel from `Routing`, or `Options.defaultQueueDeadLetterChannel` |
 | `getMaxRetriesForMessage(message)` | public | The route's `maxRetries`, or `undefined`. `consume()` uses it for a job without a `RetryCount`, and `resolveDeliveryPolicy()` for every message |
 | `getRouteOption(message, key)` | public | One option of the route (`backoff`, `onEventFailure`, `groupBy`, …), from the first item of this connection that declares it |

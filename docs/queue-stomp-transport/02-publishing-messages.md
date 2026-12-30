@@ -191,7 +191,7 @@ export class TenantStompClient extends StompQueueClient {
 - Messages that waited are sent concurrently on connect; their order on the broker is not guaranteed.
 - A socket that drops in the middle of a publish makes the attempt throw or time out; the pipeline's next attempt waits for the reconnect (up to `options.emitReconnectTimeout`) instead of failing at once.
 - `Priority: 0` and `ScheduleDelay: 0` are not sent: `0` means unset.
-- `getChannelForMessage()` falls back to `defaultQueueChannel` or `defaultTopicChannel`. When that default is not configured either, the frame has no usable destination; expect a broker error or a receipt timeout.
+- `getChannelForMessage()` falls back to `defaultQueueChannel` or `defaultTopicChannel`. When that default is not configured either, `emit()` rejects with `InvalidArgument` and nothing is sent. A message buffered while disconnected is refused on the next connect.
 
 ## Best practices
 

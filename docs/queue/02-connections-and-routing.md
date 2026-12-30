@@ -25,6 +25,8 @@ Choosing the channels, in `QueueClient.getChannelForMessage(message)` (called by
 4. An object route: its `channel`, or the default channel as in step 2.
 5. An array route: only the items of this connection (an object's `connection`, `queue.default` for a string item or an object without one); each string item, or each object's `channel` (or the default channel), duplicates removed.
 
+An empty channel counts as none. When the route names no channel and the connection has no default for that message type, the lookup throws `InvalidArgument`, so `emit()` and `consume()` of that message fail.
+
 Choosing the dead-letter channel, in `QueueClient.getDeadLetterChannelForMessage(message)`: the route's `deadLetterChannel`, else the first array item of this connection that has one, else the connection's `defaultQueueDeadLetterChannel`, else `undefined`.
 
 Reading any other route option, in `QueueClient.getRouteOption(message, key)`: the value of the first item of this connection that declares `key`, else `undefined`. The delivery options below are read this way; see [Delivery contract](11-delivery-contract.md).
