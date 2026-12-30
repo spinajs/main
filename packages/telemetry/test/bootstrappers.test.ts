@@ -5,7 +5,7 @@ import { Configuration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
-import { Metrics, PromMetricSink, TELEMETRY_CONFIGURATION_SCHEMA, TelemetryBootstrapper, TelemetryServiceTokenBootstrapper } from '../src/index.js';
+import { Metrics, PromMetricSink, TELEMETRY_CONFIGURATION_SCHEMA, TelemetryBootstrapper } from '../src/index.js';
 
 /** Fills its data in `resolve()` only, like the real Configuration, which boots after the bootstrappers ran. */
 class LateConfiguration extends Configuration {
@@ -28,7 +28,7 @@ class LateConfiguration extends Configuration {
   }
 
   public async resolve(): Promise<void> {
-    this.data = { telemetry: { collectDefaultMetrics: true, auth: { token: 'secret' } }, authz: { http: { services: [] } } };
+    this.data = { telemetry: { collectDefaultMetrics: true } };
     await super.resolve();
   }
 }
@@ -64,11 +64,5 @@ describe('telemetry bootstrappers with a Configuration that is not resolved yet'
 
     expect(DI.get(PromMetricSink)).to.be.undefined;
     expect(DI.resolve(PromMetricSink)).to.not.equal(sink);
-  });
-
-  it('TelemetryServiceTokenBootstrapper bridges the token into authz.http.services', async () => {
-    await new TelemetryServiceTokenBootstrapper().bootstrap();
-    const cfg = DI.get(Configuration)!;
-    expect(cfg.get<unknown[]>(['authz', 'http', 'services'])).to.have.length(2);
   });
 });

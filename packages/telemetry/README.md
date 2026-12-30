@@ -74,8 +74,8 @@ barrel, and give `service:telemetry` the `telemetry:read` permission (with
 Installing the package turns its routes on. `@spinajs/configuration` merges the config of every installed
 `@spinajs/*` package, so the controllers, the `telemetry:read` permission and the `telemetry` role come with the
 package being in `node_modules`, whether the app imports it or not. The perf bridge, the default process metrics
-and the scrape token are wired by the package's bootstrappers, which run only when the package was imported before
-them: `import '@spinajs/telemetry'` before the app runs its bootstrappers. The package declares no ORM models.
+and the scrape token work only when the package was imported in time: `import '@spinajs/telemetry'` before the app
+runs its bootstrappers. The package declares no ORM models.
 
 ```ts
 // configuration
@@ -147,17 +147,17 @@ telemetry: {
 
 #### The scrape token
 
-A non-empty `telemetry.auth.token` becomes the service principal `service:telemetry`
-through `authz.http.services`. The header is `x-metrics-token`, or exactly
+A request that carries `telemetry.auth.token` gets the service principal
+`service:telemetry`. The header is `x-metrics-token`, or exactly
 `Authorization: Bearer <token>`. A wrong token gives no principal, so the request
 gets 401.
 
-- An explicit entry named `telemetry` in `authz.http.services` wins. The bridge then
-  ignores `telemetry.auth.token` and logs one line.
-- The bridge reads the token once, at bootstrap. A change, or a configuration reload,
-  needs a restart.
-- The bridge runs only when the app loads the package barrel (`import '@spinajs/telemetry'`).
-  Without it the token grants nothing.
+- The token is read on each request, so a changed or reloaded token works without a
+  restart.
+- Entries named `telemetry` in `authz.http.services` add more tokens for the same
+  principal, for example the old one during a rotation.
+- The app must load the package barrel (`import '@spinajs/telemetry'`). Without it the
+  token grants nothing.
 - `service:telemetry` is not authenticated. A route of the app that asks for a signed-in
   principal (`IsAuthenticated`, or `@Access` without `@AllowAnonymous`) answers 401 to the
   token. Its permissions are checked by the telemetry slots and by an `@Access` route with
@@ -471,7 +471,7 @@ the `perf_*` histograms use `PERF_DURATION_BUCKETS_MS` (same, plus a leading `1`
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `telemetry.auth.token` | `''` | Scrape token; becomes the principal `service:telemetry` (`x-metrics-token` or `Authorization: Bearer`). Read once at bootstrap |
+| `telemetry.auth.token` | `''` | Scrape token; becomes the principal `service:telemetry` (`x-metrics-token` or `Authorization: Bearer`). Read on each request |
 | `telemetry.auth.policies.<endpoint>` | see below | `'AccessPolicy'`, or the name of a registered `BasePolicy` |
 | `telemetry.auth.permissions.<endpoint>` | `'telemetry:read'` | Permission (or list, any one admits) an `'AccessPolicy'` slot checks |
 | `telemetry.auth.domain` | `'root'` | Authz domain the `'AccessPolicy'` slots check in |

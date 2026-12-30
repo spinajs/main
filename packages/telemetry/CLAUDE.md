@@ -27,8 +27,8 @@ Without `--no-config` the whole suite runs. Nothing needs a live service.
   and the process fields need the `probeDetail` slot. (`public-probe-detail.test.ts`) `withoutErrorDetail()` removes
   only `data.error`: every new field of a check's report is public until you remove it there too.
 - **Liveness runs no check**, or a slow database restarts every pod. Readiness races each check against a timeout.
-- **The scrape token is not an authenticated user.** Its entries in `authz.http.services` have `authenticated: false`;
-  without it the token opens every `IsAuthenticated` route of the application. (`scrape-token-scope.test.ts`)
+- **The scrape token is not an authenticated user.** The principal of `TelemetryTokenSource` has `authenticated: false`;
+  with `true` the token opens every `IsAuthenticated` route of the application. (`scrape-token-scope.test.ts`)
 - **The controllers must work without the package entry.** The directory scan imports only their files, so a policy,
   schema or DTO module that registers itself needs a side-effect import in the controller that uses it.
 
@@ -47,5 +47,5 @@ Without `--no-config` the whole suite runs. Nothing needs a live service.
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration` and `using-http`. Do not copy or extend them: the look-ups in
-the root container in `middleware.ts`, `store.ts`, `PromMetricSink.ts`, `bootstrap.ts` and `service-token.ts`; the
-module-level `bridged` set there; the untyped `START_KEY` in `req.storage`; `buckets` parsed by hand in `getTimeline()`.
+the root container in `middleware.ts`, `store.ts`, `PromMetricSink.ts` and `bootstrap.ts`; the untyped `START_KEY` in
+`req.storage`; `buckets` parsed by hand in `getTimeline()`.

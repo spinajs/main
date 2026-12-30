@@ -10,13 +10,13 @@ It does **not** ship concrete readiness checks: you register a `HealthCheck` per
 npm install @spinajs/telemetry
 ```
 
-Import the package barrel once (`import '@spinajs/telemetry'`). The import registers the middleware, the perf sinks, the policies, the bootstrappers and the configuration schema. The package configuration adds the controllers directory, so the endpoints mount without code.
+Import the package barrel once (`import '@spinajs/telemetry'`). The import registers the middleware, the perf sinks, the policies, the scrape token source, the bootstrapper and the configuration schema. The package configuration adds the controllers directory, so the endpoints mount without code.
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| [Setup and configuration](01-setup-and-configuration.md) | What loading the package registers, the two bootstrappers, every `telemetry.*` key and the configuration schema |
+| [Setup and configuration](01-setup-and-configuration.md) | What loading the package registers, the bootstrapper, every `telemetry.*` key and the configuration schema |
 | [Prometheus registry](02-prometheus-registry.md) | The `Metrics` singleton: a private prom-client registry, `defineMetrics()`, default process metrics, rendering |
 | [HTTP request metrics](03-http-request-metrics.md) | `TelemetryMiddleware`: the `http_*` counter, histogram and in-flight gauge, and how a request is timed |
 | [Customizing the request middleware](04-customizing-the-request-middleware.md) | Subclass `TelemetryMiddleware` (route label, prefix) and replace the shipped registration without double counting |
