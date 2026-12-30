@@ -2,13 +2,13 @@ import { Redis, RedisOptions } from 'ioredis';
 import type { ChainableCommander } from 'ioredis';
 import { DateTime } from 'luxon';
 
-import { SessionProvider, UserSession, encodeSessionData, decodeSessionData, refFromKey, refMatches } from '@spinajs/authn-session';
+import { SessionProvider, UserSession, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
+import { _check_arg, _is_string, chunk, sameInstant } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
@@ -32,6 +32,27 @@ interface IIndexSet {
   key: string;
   role: IndexRole | 'external' | 'tenant';
 }
+
+/** A SessionId and the sets it was read from. */
+interface IMember {
+  id: string;
+  sets: IIndexSet[];
+}
+
+interface IFound {
+  /** Rows that belong to a set their id was found in, expired ones included. */
+  rows: ISession[];
+  /**
+   * Rows that name someone else in the field of that set. Only a write outside the store leaves one, or a `save` that
+   * changes the owner of an existing id (the session issuer never does); which of the two is the real owner cannot be told.
+   */
+  foreign: ISession[];
+  /** Set and SessionId of the memberships whose row is gone, unreadable or not the set's. */
+  stale: [string, string][];
+}
+
+/** Sessions per MGET and MULTI: a queued session costs about 10 KB of heap, so one MULTI over a large set exhausts it. */
+const BATCH = 1000;
 
 /** Compare-and-set: writes only when the key still holds the value touch read, so a deleted row stays deleted. */
 const TOUCH_SCRIPT = `
@@ -232,138 +253,37 @@ export class RedisSessionStore extends SessionProvider {
         multi.srem(set.key, sessionId);
       }
       const [deleted] = await this.exec(multi);
-      return deleted === 1;
+      return Number(deleted) === 1;
     });
   }
 
-  /**
-   * List-then-delete over the index sets, repeated until no new member shows
-   * up, so a row saved during the call (a rotation racing a ban) also ends.
-   * Only rows that are live when read count.
-   */
+  /** Rows of another owner found in the sets are deleted too, without counting them (see IFound). */
   public deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
-    return this.run(async () => {
-      const seen = new Set<string>();
-      let count = 0;
-
-      for (;;) {
-        const found = await this.lookup(subject, opts?.includeImpersonations, (id) => id !== opts?.except && !seen.has(id));
-        if (found.ids.length === 0) {
-          return count;
-        }
-        found.ids.forEach((id) => seen.add(id));
-
-        const multi = this.Client.multi();
-        for (const row of [...found.rows, ...found.foreign]) {
-          multi.del(this.sessionKey(row.SessionId));
-          for (const set of this.indexSetsOf(row)) {
-            multi.srem(set.key, row.SessionId);
-          }
-        }
-        this.prune(multi, found.stale);
-        const results = await this.exec(multi);
-
-        // Each matched row queued its DEL first, then its SREMs; the foreign rows follow and are not counted.
-        let at = 0;
-        for (const row of found.rows) {
-          if (Number(results[at]) === 1 && !this.isExpired(row)) {
-            count++;
-          }
-          at += 1 + this.indexSetsOf(row).length;
-        }
-      }
-    });
+    return this.run(() => this.revoke(this.subjectSets(subject, opts?.includeImpersonations), opts?.except));
   }
 
   public listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
     return this.run(async () => {
-      const found = await this.lookup(subject, opts?.includeImpersonations, () => true);
-      const live = found.rows.filter((s) => !this.isExpired(s));
-      const expired = [...found.rows.filter((s) => this.isExpired(s)), ...found.foreign];
-
-      if (expired.length > 0 || found.stale.length > 0) {
-        const multi = this.Client.multi();
-        for (const row of expired) {
-          multi.del(this.sessionKey(row.SessionId));
-          for (const set of this.indexSetsOf(row)) {
-            multi.srem(set.key, row.SessionId);
-          }
-        }
-        this.prune(multi, found.stale);
-        await this.exec(multi);
+      const live: ISession[] = [];
+      for (const batch of chunk(await this.members(this.subjectSets(subject, opts?.includeImpersonations)), BATCH)) {
+        const found = await this.lookup(batch);
+        live.push(...found.rows.filter((row) => !this.isExpired(row)));
+        await this.drop({ ...found, rows: found.rows.filter((row) => this.isExpired(row)) });
       }
-
       return live;
     });
   }
 
-  /**
-   * List-then-delete over the external set, repeated as deleteBySubject. Members whose row is gone or has no key are
-   * pruned. A row that carries another key is deleted without counting it: only a write outside the store leaves one
-   * in this set, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves
-   * under a new id), and the revocation cannot tell which key is the real one.
-   */
+  /** As deleteBySubject, over the external set. */
   public async deleteByExternalKey(externalKey: string): Promise<number> {
     _check_arg(_is_string())(externalKey, 'externalKey');
-    return this.run(() => this.deleteIndexed(this.externalIndexKey(externalKey), (row) => row.ExternalKey, externalKey));
+    return this.run(() => this.revoke([{ key: this.externalIndexKey(externalKey), role: 'external' }]));
   }
 
-  /** As deleteByExternalKey, over the tenant set. */
+  /** As deleteBySubject, over the tenant set. */
   public override async deleteByTenant(tenant: string): Promise<number> {
     _check_arg(_is_string())(tenant, 'tenant');
-    return this.run(() => this.deleteIndexed(this.tenantIndexKey(tenant), (row) => row.Tenant, tenant));
-  }
-
-  /**
-   * List-then-delete over one index set until no new member shows up. Members whose row is gone or has no `keyOf` are
-   * pruned; a row whose `keyOf` is another key is deleted without counting it.
-   */
-  protected async deleteIndexed(set: string, keyOf: (row: ISession) => string | undefined, key: string): Promise<number> {
-    const seen = new Set<string>();
-    let count = 0;
-
-    for (;;) {
-      const ids = (await this.Client.smembers(set)).filter((id) => !seen.has(id));
-      if (ids.length === 0) {
-        return count;
-      }
-      ids.forEach((id) => seen.add(id));
-
-      const values = await this.Client.mget(ids.map((id) => this.sessionKey(id)));
-      const rows: ISession[] = [];
-      const foreign: ISession[] = [];
-      const stale: [string, string][] = [];
-      ids.forEach((id, i) => {
-        const raw = values[i];
-        const row = raw ? this.toSession(id, raw, true) : null;
-        if (row && keyOf(row) === key) {
-          rows.push(row);
-          return;
-        }
-        if (row && keyOf(row) !== undefined) {
-          foreign.push(row);
-        }
-        stale.push([set, id]);
-      });
-
-      const multi = this.Client.multi();
-      for (const row of [...rows, ...foreign]) {
-        multi.del(this.sessionKey(row.SessionId));
-        for (const s of this.indexSetsOf(row)) {
-          multi.srem(s.key, row.SessionId);
-        }
-      }
-      this.prune(multi, stale);
-      const results = await this.exec(multi);
-
-      let at = 0;
-      for (const row of rows) {
-        if (Number(results[at]) === 1 && !this.isExpired(row)) {
-          count++;
-        }
-        at += 1 + this.indexSetsOf(row).length;
-      }
-    }
+    return this.run(() => this.revoke([{ key: this.tenantIndexKey(tenant), role: 'tenant' }]));
   }
 
   public truncate(): Promise<void> {
@@ -410,66 +330,84 @@ export class RedisSessionStore extends SessionProvider {
     return sets;
   }
 
-  /**
-   * Members of the subject's sets that pass `accept`, read in one MGET:
-   * `rows` are the rows that belong to the subject (expired ones included),
-   * `foreign` the rows that name another principal in the field of the set
-   * they were found in (only a write outside the store leaves one, or a
-   * `save` that changes the owner of an existing id, which the session
-   * issuer never does as it always saves under a new id; callers delete
-   * them), `stale` the memberships whose row is gone, unreadable or not the
-   * subject's.
-   */
-  protected async lookup(
-    subject: IdentityRef,
-    includeImpersonations: boolean | undefined,
-    accept: (id: string) => boolean,
-  ): Promise<{ ids: string[]; rows: ISession[]; foreign: ISession[]; stale: [string, string][] }> {
+  private subjectSets(subject: IdentityRef, includeImpersonations: boolean | undefined): IIndexSet[] {
     const sets: IIndexSet[] = [{ key: this.indexKey('subject', subject), role: 'subject' }];
     if (includeImpersonations === true) {
       sets.push({ key: this.indexKey('impersonator', subject), role: 'impersonator' });
     }
+    return sets;
+  }
 
-    const sources = new Map<string, IIndexSet[]>();
+  /**
+   * Ends every session of the sets, repeated until no new member shows up, so a row saved during the call (a rotation
+   * racing a ban) also ends. Answers how many were live when read.
+   */
+  private async revoke(sets: IIndexSet[], except?: string): Promise<number> {
+    const seen = new Set<string>();
+    let count = 0;
+
+    for (;;) {
+      const fresh = (await this.members(sets)).filter(({ id }) => id !== except && !seen.has(id));
+      if (fresh.length === 0) {
+        return count;
+      }
+      for (const batch of chunk(fresh, BATCH)) {
+        batch.forEach(({ id }) => seen.add(id));
+        count += await this.drop(await this.lookup(batch));
+      }
+    }
+  }
+
+  private async members(sets: IIndexSet[]): Promise<IMember[]> {
+    const members = new Map<string, IMember>();
     for (const set of sets) {
       for (const id of await this.Client.smembers(set.key)) {
-        if (accept(id)) {
-          sources.set(id, [...(sources.get(id) ?? []), set]);
+        const known = members.get(id);
+        if (known) {
+          known.sets.push(set);
+        } else {
+          members.set(id, { id, sets: [set] });
         }
       }
     }
+    return [...members.values()];
+  }
 
-    const ids = [...sources.keys()];
-    if (ids.length === 0) {
-      return { ids, rows: [], foreign: [], stale: [] };
-    }
-
-    const values = await this.Client.mget(ids.map((id) => this.sessionKey(id)));
-    const rows: ISession[] = [];
-    const foreign: ISession[] = [];
-    const stale: [string, string][] = [];
-    ids.forEach((id, i) => {
+  /** The rows of `members`, read in one MGET. */
+  protected async lookup(members: IMember[]): Promise<IFound> {
+    const found: IFound = { rows: [], foreign: [], stale: [] };
+    const values = await this.Client.mget(members.map(({ id }) => this.sessionKey(id)));
+    members.forEach(({ id, sets }, i) => {
       const raw = values[i];
       const row = raw ? this.toSession(id, raw, true) : null;
-      let matched = false;
-      let named = false;
-      for (const set of sources.get(id)!) {
-        const ref = set.role === 'subject' ? row?.Subject : row?.Impersonator;
-        if (refMatches(ref, subject)) {
-          matched = true;
-        } else {
-          named ||= ref !== undefined;
-          stale.push([set.key, id]);
-        }
-      }
-      if (matched) {
-        rows.push(row!);
-      } else if (named) {
-        foreign.push(row!);
+      const own = row ? this.indexSetsOf(row) : [];
+      const others = sets.filter((set) => !own.some(({ key }) => key === set.key));
+      others.forEach((set) => found.stale.push([set.key, id]));
+      if (row && others.length < sets.length) {
+        found.rows.push(row);
+      } else if (row && others.some((set) => own.some(({ role }) => role === set.role))) {
+        found.foreign.push(row);
       }
     });
+    return found;
+  }
 
-    return { ids, rows, foreign, stale };
+  /**
+   * Deletes the rows and the stale memberships in one MULTI: a row that lost its memberships first could be renewed, and
+   * no revocation would find it again. Answers how many of `rows` were live.
+   */
+  private async drop({ rows, foreign, stale }: IFound): Promise<number> {
+    const doomed = [...rows, ...foreign];
+    if (doomed.length === 0 && stale.length === 0) {
+      return 0;
+    }
+
+    // Every DEL is queued before the first SREM, so reply `i` belongs to `rows[i]`.
+    const multi = this.Client.multi();
+    doomed.forEach((row) => multi.del(this.sessionKey(row.SessionId)));
+    this.prune(multi, [...doomed.flatMap((row) => this.indexSetsOf(row).map((set): [string, string] => [set.key, row.SessionId])), ...stale]);
+    const replies = await this.exec(multi);
+    return rows.filter((row, i) => Number(replies[i]) === 1 && !this.isExpired(row)).length;
   }
 
   protected prune(multi: ChainableCommander, stale: [string, string][]): void {
