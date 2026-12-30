@@ -21,6 +21,12 @@ async function put(tier: TieredCacheStore, key: string, tags: string[], value: n
   await tier.set(key, entryOf(value, tags, await tier.versions(tags)));
 }
 
+function gate(): { held: Promise<void>; open: () => void } {
+  let open = (): void => undefined;
+  const held = new Promise<void>((resolve) => (open = resolve));
+  return { held, open: () => open() };
+}
+
 const valueOf = (read: CacheStoreRead | undefined): number | undefined => (read?.valid === true ? read.entry.value[0] : undefined);
 const bumps = (...tags: string[]): TagBump[] => tags.map((tag) => ({ tag, version: `stamp.${tag}` }));
 const EVENTUAL: CacheStoreReadOptions = { consistency: 'eventual' };
@@ -70,6 +76,39 @@ describe('TieredCacheStore', () => {
       return found;
     });
     expect([valueOf(await b.get('k', EVENTUAL)), bUpper.read('k')]).to.deep.eq([7, undefined]);
+  });
+
+  it('does not put back an entry that was deleted, or replace one that was set, while it read the shared tier', async () => {
+    for (const change of ['delete', 'set']) {
+      const { shared, bUpper, a, b } = replicas();
+      await put(a, 'k', ['any:t'], 7);
+      const { held, open } = gate();
+      const get = sinon.stub(shared, 'get');
+      get.callsFake(async (key: string) => {
+        const answer = await get.wrappedMethod.call(shared, key);
+        await held;
+        return answer;
+      });
+      const reading = b.get('k', EVENTUAL);
+      await (change === 'delete' ? b.delete('k') : put(b, 'k', ['any:t'], 8));
+      open();
+      await reading;
+      expect(valueOf(bUpper.read('k')), change).to.eq(change === 'delete' ? undefined : 8);
+    }
+  });
+
+  // Fails when delete() clears the upper tier only before the shared one.
+  it('does not keep an entry it copied up while the shared tier was deleting it', async () => {
+    const { shared, bUpper, a, b } = replicas();
+    await put(a, 'k', ['any:t'], 7);
+    const { held, open } = gate();
+    const remove = sinon.stub(shared, 'delete');
+    remove.callsFake(async (key: string) => held.then(() => remove.wrappedMethod.call(shared, key)));
+    const deleting = b.delete('k');
+    expect(valueOf(await b.get('k', EVENTUAL))).to.eq(7);
+    open();
+    await deleting;
+    expect(bUpper.read('k')).to.eq(undefined);
   });
 
   // Fails when the copy is stamped with the time of the copy: it would outlive the entry it copied by 30 s.

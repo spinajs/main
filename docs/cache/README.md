@@ -29,15 +29,23 @@ writes use, so that your tag is the one a write bumps. `hashKey(parts)` turns lo
 
 | Call | What it does |
 | --- | --- |
-| `wrap(key, options, compute)` | The cached value, else `compute()`, run once per key and per tag versions in this process: a concurrent caller waits for a running computation of the key and gets its own copy, but only when no tag of it was invalidated since that computation began; otherwise it computes itself, and only the newest computation of a key stores its entry. A failed `compute()` rejects every caller waiting on it and stores nothing; the next call computes again. While the store cannot tell the versions, every caller computes on its own. The cache sets no timeout: a `compute()` that never settles keeps every later caller of the key waiting until a tag of it is invalidated, so give the computation its own timeout, and never call `wrap` for a key from inside that key's `compute()`, which then waits for itself. |
+| `wrap(key, options, compute)` | The cached value, else `compute()`, run once per key and per tag versions in this process: a concurrent caller waits for a running computation of the key and gets its own copy, but only when no tag of it was invalidated, and the key was not deleted or set, since that computation began; otherwise it computes itself, and only the newest computation of a key stores its entry. A failed `compute()` rejects every caller waiting on it and stores nothing; the next call computes again. While the store cannot tell the versions, every caller computes on its own. The cache sets no timeout: a `compute()` that never settles keeps every later caller of the key waiting until a tag of it is invalidated or the key is deleted or set, so give the computation its own timeout, and never call `wrap` for a key from inside that key's `compute()`, which then waits for itself. |
 | `get(key)` | A fresh value, else `undefined`. |
 | `lookup(key, options)` | A fresh or stale hit, or a miss with `fill(value)`, which stores under the versions read at the lookup. A stale hit has a `fill` too; it claims nothing, and the stale entry stays until a fill replaces it. For a read and a write that are two calls. |
-| `set(key, value, options)` | Stores under the versions of this moment. |
-| `delete(key)`, `invalidate(tags)` | Removes one entry; bumps tags in every configured cache of the process, also one the process has not used yet, and publishes the bumps on the tag bus for the other processes. |
+| `set(key, value, options)` | Stores under the versions of this moment. A computation of the key that already runs in this process no longer stores its value. |
+| `delete(key)`, `invalidate(tags)` | Removes one entry, and a computation of the key that already runs in this process no longer stores its value; bumps tags in every configured cache of the process, also one the process has not used yet, and publishes the bumps on the tag bus for the other processes. |
 
 Options: `ttl` (milliseconds or `'5m'`, above 0), `swr`, `tags`. `cache.maxTtl` (default `'1h'`) caps `ttl + swr`,
 and every `ttl` is then shortened by a random fraction of itself up to `cache.ttlJitter` (default 0.1, at most 0.5),
 so that entries written together do not all end together. `ttlJitter: 0` keeps every `ttl` as given.
+
+**What `delete` does not reach.** Where one of these matters, give the value a tag and invalidate the tag:
+
+- The memory of other processes: a memory cache, or the memory tier of a tiered one, keeps its copy there until it ends.
+- A computation of the key in another process, and a `fill` of a `lookup` made before the `delete`. Both can still store
+  the old value.
+- A store that refuses the `delete`, for example while it is down. The failure is counted and logged, and the entry can be
+  read again once the store is back. A refused invalidation is kept and sent again.
 
 **Transactions.** The cache knows no ORM transaction. Called inside one, `wrap`, `get` and `lookup` can answer a
 value from before the transaction's own writes, and a miss there stores what the transaction sees, also rows a

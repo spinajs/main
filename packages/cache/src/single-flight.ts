@@ -16,7 +16,12 @@ export class SingleFlight<V> {
     return flight?.reading === reading ? flight.done : undefined;
   }
 
-  /** Runs `compute` in place of an older computation of `key`. `newest()`, for use once something was awaited, turns false when a later one took its place. */
+  /** The computation of `key` is no longer the newest: nobody joins it, and it does not store. */
+  public forget(key: string): void {
+    this.flights.delete(key);
+  }
+
+  /** Runs `compute` in place of an older computation of `key`. `newest()`, for use once something was awaited, turns false when a later one took its place or it was forgotten. */
   public start<T extends V>(key: string, reading: string, compute: (newest: () => boolean) => Promise<T>): Promise<T> {
     const newest = (): boolean => this.flights.get(key)?.done === done;
     const done: Promise<T> = compute(newest);

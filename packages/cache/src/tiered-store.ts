@@ -50,11 +50,12 @@ export class TieredCacheStore extends CacheStore {
     const near = this.upper.read(key);
     // An upper entry past its life is not served: the lower tier may hold a newer one.
     if (near?.valid === true && alive(near.entry, Date.now())) return near;
+    const held = near?.valid === true ? near.entry : undefined;
     const epoch = this.upper.epoch;
     const far = await this.lower.call('get', this.labels, (lower) => lower.get(key, options));
-    // A bump that arrived during the read may postdate the lower tier's answer; stamping the copy now would hide it.
+    // A bump, a delete or a set() that arrived during the read may postdate the lower tier's answer; the copy would hide it.
     // The copy keeps storedAt and the lifetime of the entry, so it ends when the entry does.
-    if (far?.valid === true && this.upper.epoch === epoch) this.upper.write(key, { ...far.entry, versions: this.upper.versionsNow(far.entry.tags) });
+    if (far?.valid === true && this.upper.epoch === epoch && this.upper.read(key)?.entry === held) this.upper.write(key, { ...far.entry, versions: this.upper.versionsNow(far.entry.tags) });
     return far;
   }
 
@@ -68,6 +69,8 @@ export class TieredCacheStore extends CacheStore {
   public async delete(key: string): Promise<void> {
     await this.upper.delete(key);
     await this.lower.call('delete', this.labels, (lower) => lower.delete(key));
+    // A read during the lower delete may have copied the entry up again.
+    await this.upper.delete(key);
   }
 
   public async versions(tags: readonly string[]): Promise<readonly string[]> {
