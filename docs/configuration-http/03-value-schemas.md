@@ -5,7 +5,7 @@ A value schema adds rules to one configuration entry beyond its `Type` and `Meta
 ## How it works
 
 1. At boot, `DataValidator.resolve()` loads every `SchemaSource` (by default `FileSystemSource`, which reads `system.dirs.schemas`) and adds each schema under its `$id`.
-2. On each write, `validateEntryValue()` asks `DataValidator.hasSchema(entry.Slug)`. The question is asked per request, so a schema added at runtime applies to the next write.
+2. On each write, `ConfigEntryValidator` asks `DataValidator.hasSchema(entry.Slug)`. The question is asked per request, so a schema added at runtime applies to the next write.
 3. When it exists, the value schema becomes `{ allOf: [<Type + Meta schema>, { $ref: '<slug>' }] }` ([Value validation](02-value-validation.md)).
 4. ajv compiles the slug schema lazily, on first use, in strict mode. A schema that fails to compile raises `SchemaCompileError`, also out of `ConfigFileUploads`, answered as `500`. The ajv detail is in its `cause`: logged, not returned.
 5. Both `Value` and `Default` are checked. For a `file` entry, the generated stored name is checked on `accept` and the name passed to `commit`.

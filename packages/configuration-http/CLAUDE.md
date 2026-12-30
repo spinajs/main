@@ -41,11 +41,10 @@ From `packages/configuration-http`, one file or one test:
 - **A route, status or body** is also in the JSDoc of the route, which becomes the OpenAPI text, and in docs page 01.
 - **A permission or the role `admin.configuration`** is named in the role configuration of applications, in docs page 04
   and in recipe 02.
-- **The exported helpers** (`validateEntryValue`, `configFileOptions`, `checkFileRules`, `storedFileName`) are what
+- **The exported helpers** (`ConfigEntryValidator`, `configFileOptions`, `checkFileRules`, `storedFileName`) are what
   projects build their own routes from: `ConfigFileUploads` has no route in this package.
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-http` and `using-testing`. Do not copy or extend them: the loose functions
-`validateEntryValue()` and `requestScope()`, which do the work of a service; `DI.clearCache()` in `uploads.test.ts` and
-`value-json-type.test.ts`.
+They break the rules of `using-di`, `using-http` and `using-testing`. Do not copy or extend them: the loose function
+`requestScope()`, which does the work of a service; `DI.clearCache()` in `uploads.test.ts` and `value-json-type.test.ts`.

@@ -29,7 +29,7 @@ The api lists, reads and updates the shared rows only (`Scope` `shared`, see [ro
 2. The body is validated against the `UpdateConfigDto` schema (`configuration.http.updateConfigDTO`): `Value` is required, `Watch` is a boolean. The route's `@OnError` turns the `ValidationFailed` into a `ConfigurationUpdateRefused` with code `configuration.invalid_body`, which answers `400` with a problem document with `code` and the message as `detail`, like a refused value (`Value is required`, `Watch must be boolean`).
 3. `entryFor()` loads the row as `SYSTEM` and checks **both** `configuration:read` and `configuration:update` on it. A refusal answers `404`.
 4. When the body has `Default` or `Watch`, `authz().assert(caller, 'configuration:manage', { type: 'configuration', id }, entry)` checks the row. A refusal answers `403`, before any value is validated.
-5. `validateEntryValue()` checks `Value`, then `Default` when sent, against the entry `Type`, `Meta` and the schema registered under the slug ([Value validation](02-value-validation.md)). A failure throws `ConfigurationUpdateRefused` with code `configuration.invalid_value`: `400` with a problem document with `code` and the message as `detail`.
+5. `ConfigEntryValidator.check()` checks `Value`, then `Default` when sent, against the entry `Type`, `Meta` and the schema registered under the slug ([Value validation](02-value-validation.md)). A failure throws `ConfigurationUpdateRefused` with code `configuration.invalid_value`: `400` with a problem document with `code` and the message as `detail`.
 6. A registered schema that cannot be compiled throws `SchemaCompileError`: `500` with a problem document with code `configuration.invalid_schema`. The HTTP error handler logs it; the ajv message is in the stack of the log entry, under `Caused by:`.
 7. The controller assigns `Value`, `Default` and `Watch`; `DbConfigValueConverter` turns them into the canonical stored string on update.
 8. `updateEntry()` runs `entry.update()`. When a change was pending and zero rows were affected, it throws `ConfigWriteRefused` (403): the row left the caller's update scope between the check and the write.
@@ -41,7 +41,7 @@ sequenceDiagram
   participant A as @Access (authz-http)
   participant Ctl as ConfigurationController
   participant Z as AuthzService
-  participant V as DataValidator
+  participant V as ConfigEntryValidator
   participant DB as DbConfig
   C->>A: PATCH /configuration/:slug
   A->>Z: configuration:update (type level)
@@ -49,7 +49,7 @@ sequenceDiagram
   Ctl->>Z: runAs(SYSTEM) load by Slug
   Ctl->>Z: can(read), can(update) on the row
   Ctl->>Z: assert(manage) on the row, when Default / Watch is sent
-  Ctl->>V: validateEntryValue(Value / Default)
+  Ctl->>V: check(Value / Default)
   Ctl->>DB: entry.update()
   Ctl-->>C: 200 entry (fields.read of the update decision)
 ```
@@ -115,7 +115,7 @@ Permissions and roles are on the [Access control](04-access-control.md) page.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `ConfigurationController` | Not a DI service; discovered from `system.dirs.controllers` | `ConfigurationController` | None | The package has no switch to remove it. Add routes in your own controller with the exported helpers ([Value validation](02-value-validation.md#custom-routes-over-the-validation-helpers)). |
-| `DataValidator` | Resolved by `@Autoinject()` into the controller (singleton from `@spinajs/validation`) | `DataValidator` | Any subclass registered as `DataValidator` | Add value schemas instead ([Value schemas](03-value-schemas.md)). |
+| `ConfigEntryValidator` | Resolved by `@Autoinject()` into the controller (singleton) | `ConfigEntryValidator` | None | Add value schemas instead ([Value schemas](03-value-schemas.md)). |
 | `DbConfigValueConverter` | Owned by `@spinajs/configuration-db-source` | `DbConfigValueConverter` | None | Produces the stored form returned by every route. |
 
 ## Important behaviour

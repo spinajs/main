@@ -1,7 +1,9 @@
 import { ConfigurationEntryType, IConfigurationEntryMeta } from '@spinajs/configuration-db-source';
 import type { DbConfig } from '@spinajs/configuration-db-source';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { CodedHttpException } from '@spinajs/exceptions';
-import type { DataValidator, IValidationError } from '@spinajs/validation';
+import { DataValidator } from '@spinajs/validation';
+import type { IValidationError } from '@spinajs/validation';
 import { constraintMessage, joinMessages } from './error-messages.js';
 
 /** A plain JSON Schema fragment. */
@@ -113,33 +115,35 @@ export class SchemaCompileError extends CodedHttpException<'configuration.invali
   }
 }
 
-/**
- * Validates one `Value` / `Default` of an entry against its type, its meta and the schema registered
- * under the slug, if any. The value is wrapped in an object so a bare null / scalar never confuses
- * `tryValidate`'s schema-vs-data overload. Returns the formatted errors, `null` when valid.
- *
- * Validated without type coercion, whatever `validation.coerceTypes` says: the caller stores the value
- * as sent, and a converted one ( `"0x15"` for a number ) could not be read back as the entry type.
- */
-export function validateEntryValue(
-  validator: DataValidator,
-  entry: DbConfig,
-  field: string,
-  value: unknown,
-): string | null {
-  let schemaRef: string | undefined;
-  try {
-    schemaRef = validator.hasSchema(entry.Slug) ? entry.Slug : undefined;
-  } catch (err) {
-    throw new SchemaCompileError(entry.Slug, err);
+/** The check behind every write of `Value` and `Default`: the route, the file uploads and routes of an application. */
+@Injectable()
+export class ConfigEntryValidator {
+  @Autoinject()
+  protected Validator!: DataValidator;
+
+  /**
+   * Checks the value against the entry type, its meta and the schema registered under the slug, if any. Returns the
+   * broken constraints as one message, `null` when valid; a schema that cannot be compiled throws `SchemaCompileError`.
+   *
+   * Validated without type coercion, whatever `validation.coerceTypes` says: the caller stores the value
+   * as sent, and a converted one ( `"0x15"` for a number ) could not be read back as the entry type.
+   */
+  public check(entry: DbConfig, field: 'Value' | 'Default', value: unknown): string | null {
+    let schemaRef: string | undefined;
+    try {
+      schemaRef = this.Validator.hasSchema(entry.Slug) ? entry.Slug : undefined;
+    } catch (err) {
+      throw new SchemaCompileError(entry.Slug, err);
+    }
+
+    // wrapped in an object, so a bare null / scalar never confuses the schema-vs-data overload of tryValidate
+    const schema = valueSchema(entry.Type, entry.Meta, schemaRef);
+    const [isValid, errors] = this.Validator.tryValidate(
+      { type: 'object', properties: { [field]: schema }, required: [field] },
+      { [field]: value },
+      { coerceTypes: false },
+    );
+
+    return isValid ? null : formatValidationErrors(field, errors);
   }
-
-  const schema = valueSchema(entry.Type, entry.Meta, schemaRef);
-  const [isValid, errors] = validator.tryValidate(
-    { type: 'object', properties: { [field]: schema }, required: [field] },
-    { [field]: value },
-    { coerceTypes: false },
-  );
-
-  return isValid ? null : formatValidationErrors(field, errors);
 }

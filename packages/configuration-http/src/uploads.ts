@@ -5,14 +5,14 @@ import { Log, Logger } from '@spinajs/log';
 import { fileHash, FileInfoService, getFs } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
 import { errorMessage, Forbidden, ResourceDuplicated } from '@spinajs/exceptions';
-import { DataValidator, ValidationFailed } from '@spinajs/validation';
+import { ValidationFailed } from '@spinajs/validation';
 import { configFileValidatorName, DbConfig, resolveConfigFileValidator } from '@spinajs/configuration-db-source';
 import type { IConfigFileCandidate, IConfigurationFileOptions } from '@spinajs/configuration-db-source';
 import type { IUploadedFile } from '@spinajs/http';
 
 import { ConfigFileRejected, NotAFileEntry } from './errors.js';
 import { checkFileRules, storedFileName } from './files.js';
-import { validateEntryValue } from './validation.js';
+import { ConfigEntryValidator } from './validation.js';
 import { updateEntry } from './write.js';
 
 /** A file that passed every rule and sits on the entry's provider; `Value` still points at the previous one. */
@@ -54,7 +54,7 @@ export class ConfigFileUploads {
   protected FileInfo!: FileInfoService;
 
   @Autoinject()
-  protected Validator!: DataValidator;
+  protected EntryValidator!: ConfigEntryValidator;
 
   @Logger('configuration-http')
   protected Log!: Log;
@@ -204,7 +204,7 @@ export class ConfigFileUploads {
    * its meta, and the schema registered under the slug when there is one.
    */
   private validateStoredName(entry: DbConfig, fileName: string): void {
-    const broken = validateEntryValue(this.Validator, entry, 'Value', fileName);
+    const broken = this.EntryValidator.check(entry, 'Value', fileName);
     if (broken) {
       throw new ConfigFileRejected(broken);
     }

@@ -2,7 +2,7 @@
 "@spinajs/configuration-http": major
 ---
 
-`SchemaCompileError`, thrown when the schema registered under a slug cannot be compiled, is a `CodedHttpException` with status `500` and the code `configuration.invalid_schema`. `PATCH /configuration/:slug`, `ConfigFileUploads` and your own routes over `validateEntryValue()` all answer the same problem document, and the HTTP error handler logs the error.
+`SchemaCompileError`, thrown when the schema registered under a slug cannot be compiled, is a `CodedHttpException` with status `500` and the code `configuration.invalid_schema`. `PATCH /configuration/:slug`, `ConfigFileUploads` and your own routes that check a value all answer the same problem document, and the HTTP error handler logs the error.
 
 Breaking:
 

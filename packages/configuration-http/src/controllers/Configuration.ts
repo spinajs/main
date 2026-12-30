@@ -4,11 +4,11 @@ import { SYSTEM, authz } from '@spinajs/authz';
 import type { Permission, Principal } from '@spinajs/authz';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { Autoinject } from '@spinajs/di';
-import { DataValidator, ValidationFailed } from '@spinajs/validation';
+import { ValidationFailed } from '@spinajs/validation';
 import { DbConfig } from '@spinajs/configuration-db-source';
 import '@spinajs/authz-orm';
 import { UpdateConfigDto } from '../dto/update-config-dto.js';
-import { validateEntryValue } from '../validation.js';
+import { ConfigEntryValidator } from '../validation.js';
 import { formatBodyErrors } from '../error-messages.js';
 import { ConfigurationUpdateRefused } from '../errors.js';
 import { updateEntry } from '../write.js';
@@ -56,7 +56,7 @@ function entryRef(entry: DbConfig) {
 @BasePath('configuration')
 export class ConfigurationController extends BaseController {
   @Autoinject()
-  protected Validator!: DataValidator;
+  protected EntryValidator!: ConfigEntryValidator;
 
   /**
    * List configuration entries
@@ -120,13 +120,13 @@ export class ConfigurationController extends BaseController {
       await authz().assert(caller, 'configuration:manage', entryRef(entry), entry);
     }
 
-    const valueError = validateEntryValue(this.Validator, entry, 'Value', data.Value);
+    const valueError = this.EntryValidator.check(entry, 'Value', data.Value);
     if (valueError) {
       throw new ConfigurationUpdateRefused('configuration.invalid_value', valueError);
     }
 
     if (data.Default !== undefined) {
-      const defaultError = validateEntryValue(this.Validator, entry, 'Default', data.Default);
+      const defaultError = this.EntryValidator.check(entry, 'Default', data.Default);
       if (defaultError) {
         throw new ConfigurationUpdateRefused('configuration.invalid_value', defaultError);
       }
