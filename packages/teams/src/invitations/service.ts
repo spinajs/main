@@ -10,7 +10,7 @@ import { DateTime } from 'luxon';
 import { GROUP_MEMBER_ROLE, InvitationMailer, InvitationRefused, InvitationService, VerifiedEmailSource } from '../api.js';
 import type { AcceptedInvitation, CreateInvitationInput, InvitationView, Page, Paged } from '../api.js';
 import { assertAllowed, domainContainer, execute, invitationAcceptance, membershipHook } from '../host.js';
-import { liveGroup, liveTeam } from '../lookup.js';
+import { liveGroup, liveTeam, whenMissing } from '../lookup.js';
 import type { Group } from '../models/Group.js';
 import type { Team } from '../models/Team.js';
 import { TeamInvitation } from '../models/TeamInvitation.js';
@@ -147,14 +147,9 @@ export class DefaultInvitationService extends InvitationService {
     if (await this.usedBy(invitation.id, who)) return result;
     if (invitation.revoked_at) throw new InvitationRefused('revoked');
     if ((dateOf(invitation.expires_at)?.getTime() ?? 0) <= Date.now()) throw new InvitationRefused('expired');
-    await liveTeam(invitation.team_id).catch(() => {
-      throw new InvitationRefused('unknown');
-    });
-    if (invitation.group_id) {
-      await liveGroup(invitation.group_id).catch(() => {
-        throw new InvitationRefused('unknown');
-      });
-    }
+    const unknown = whenMissing(() => new InvitationRefused('unknown'));
+    await liveTeam(invitation.team_id).catch(unknown);
+    if (invitation.group_id) await liveGroup(invitation.group_id).catch(unknown);
     if (invitation.email) {
       const verified = await (await this.emailSource()).verifiedEmail(principal);
       if (typeof verified !== 'string' || verified.trim().toLowerCase() !== invitation.email) throw new InvitationRefused('email_mismatch');
