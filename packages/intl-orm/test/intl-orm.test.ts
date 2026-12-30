@@ -267,7 +267,7 @@ describe('ORM intl tests', function () {
       if (query instanceof SelectQueryBuilder) return query;
       throw new Error('not a select builder');
     };
-    const middleware = new IntlQueryMiddleware();
+    const middleware = DI.resolve(IntlQueryMiddleware);
     const untranslated = selectOf(Untranslated.query());
     const translated = selectOf(Test.query());
 

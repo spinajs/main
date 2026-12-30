@@ -1,13 +1,13 @@
-import { Container, DI, Inject, Injectable, NewInstance } from '@spinajs/di';
+import { Autoinject, Container, Inject, Injectable, NewInstance } from '@spinajs/di';
+import { Config } from '@spinajs/configuration';
 import { SelectQueryBuilder as SQB, extractModelDescriptor, forQueries, IModelDescriptor, ModelBase, QueryMethod, RelationType, SelectQueryBuilder, QueryBuilder, QueryMiddleware, IOrmRelation, ISelectQueryBuilder, NativeOrmRelation, SelectQueryExtension } from '@spinajs/orm';
 import type { IModelStatic, IQueryMiddleware } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
-import { TranslationSource, guessLanguage, defaultLanguage, IIntlAsyncStorage } from '@spinajs/intl';
+import { TranslationSource, IIntlAsyncStorage } from '@spinajs/intl';
 import _ from 'lodash';
 import { IntlTranslation } from './models/IntlTranslation.js';
 import { IntlResource } from './models/IntlResource.js';
 import { applyTranslations } from './row.js';
-import { Configuration } from '@spinajs/configuration-common';
 import { AsyncLocalStorage } from 'async_hooks';
 
 export * from './decorators.js';
@@ -173,19 +173,6 @@ export class IntlQueryExtension extends SelectQueryExtension {
   public readonly methods: SelectQueryExtension['methods'] = { translate: translateQuery };
 }
 
-function noTranslateInAsyncStore(): boolean {
-  // if async storage is avaible ( node env)
-  // on browser and electron skip this, as we dont have async storage
-  if (typeof AsyncLocalStorage !== 'function') {
-    return false;
-  }
-
-  // if something has set to no translate
-  // eg route decorator
-  const store = DI.get<AsyncLocalStorage<IIntlAsyncStorage>>(AsyncLocalStorage)?.getStore();
-  return store?.noTranslate === true;
-}
-
 // A model without @Translate() columns still translates the models its relations join in.
 function translatesFor(model: Constructor<ModelBase>): boolean {
   const descriptor = extractModelDescriptor(model);
@@ -203,15 +190,16 @@ function translatesFor(model: Constructor<ModelBase>): boolean {
 export class IntlQueryMiddleware extends QueryMiddleware {
   public order = 1000;
 
-  beforeQueryExecution(builder: QueryBuilder<any>): void {
-    // if we dont have configuration module
-    // we cannot guess default language
-    // so skip trying to translate
-    if (!DI.has(Configuration)) {
-      return;
-    }
+  @Config('intl.defaultLocale')
+  protected defaultLocale: string;
 
-    if (noTranslateInAsyncStore()) {
+  @Autoinject(Container)
+  private container: Container;
+
+  beforeQueryExecution(builder: QueryBuilder<any>): void {
+    // without a language in the store the current one is the default: nothing to translate
+    const store = this.asyncStore();
+    if (!store?.language || store.language === this.defaultLocale || store.noTranslate) {
       return;
     }
 
@@ -227,15 +215,13 @@ export class IntlQueryMiddleware extends QueryMiddleware {
 
     // and translate only selects
     if (builder instanceof SQB && !builder.Context.intl?.translated) {
-      const lang = guessLanguage();
-      const dLang = defaultLanguage();
-
-      // if we requested non-default language ?
-      // if not we should translate
-      if (lang && dLang !== lang) {
-        builder.translate(lang);
-      }
+      builder.translate(store.language);
     }
+  }
+
+  private asyncStore(): IIntlAsyncStorage | undefined {
+    // not a function in the browser
+    return typeof AsyncLocalStorage === 'function' ? this.container.get<AsyncLocalStorage<IIntlAsyncStorage>>(AsyncLocalStorage)?.getStore() : undefined;
   }
 }
 

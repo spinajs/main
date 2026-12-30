@@ -43,7 +43,9 @@ the hook becomes an override; `test/mark.test.ts` guards the rest:
 - **`@History()` of `orm-history` and `@Auditable()` of `audit-orm`** type and install their members the same way (they
   also add a static one), and `docs/orm/02-models.md` describes it: change them together.
 
-## Old patterns
+## Where the language comes from
 
-`src/row.ts` is the reference, `IntlQueryMiddleware` in `src/index.ts` is not. Do not copy or extend it: the language
-comes from functions that call `DI.get()`.
+- **Services read `intl.defaultLocale` with `@Config`**, and the store from the injected container.
+- **Exception to `using-di`:** `translate()` and `setLanguage()` of a row call `guessLanguage()` and `defaultLanguage()` of
+  `@spinajs/intl`, which use `DI.get()`, because a row has no injection. `TranslationHook` calls `guessLanguage()` for the
+  same choice. Do not call them in a new service.
