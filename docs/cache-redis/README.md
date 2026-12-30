@@ -31,9 +31,9 @@ except `url` and `keyPrefix` is an [ioredis option](https://github.com/redis/ior
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `url` | none | `redis://[user:password@]host:port/db`; the other keys apply on top of it |
-| `keyPrefix` | `cache:` | prefix of every key this package writes; give each application its own |
-| `commandTimeout` | `500` | milliseconds a cache call waits for Redis before it reads a miss |
+| `url` | none | `redis://[user:password@]host:port/db`; what it names wins over the key of the same name (`host`, `port`, `password`, `db`) |
+| `keyPrefix` | `cache:` | prefix of every key this package writes; give each application and environment its own: on one prefix they read each other's values |
+| `commandTimeout` | `500` | milliseconds one Redis command waits before it fails. `wrap` on a Redis that hangs sends two commands before it computes, so it waits twice as long, until the breaker opens |
 | `maxRetriesPerRequest` | `1` | reconnect attempts a command waits for |
 
 ## What is stored
@@ -42,6 +42,10 @@ except `url` and `keyPrefix` is an [ioredis option](https://github.com/redis/ior
 | --- | --- | --- |
 | `<keyPrefix>e:<cache key>` | one entry: its tags, the versions they had, its times, its value | after `ttl + swr`, at most `cache.maxTtl` |
 | `<keyPrefix>v:<tag>` | the current version of a tag, a random token | `cache.maxTtl` after it was last read or bumped |
+
+The cache key starts with the name of the cache: `cache('shared').get('user:1')` reads `cache:e:shared//user:1`. A
+[`CacheScope`](../cache/README.md#scope) adds its segments before the `//`. Two caches never share an entry; the version
+of a tag is one for all of them.
 
 A read is one Lua script: it loads the entry, compares the versions it was stored with to the current ones, and
 deletes it when one moved or is gone. A version is a token made of a random value of the call that wrote it and the
@@ -54,13 +58,29 @@ tier of a `TieredCacheStore`.
 
 ## When Redis fails
 
-A Redis that is down or does not answer within `commandTimeout` is a miss: the value is computed and returned, the
-failure is counted (`cache.error`) and logged once per outage, and after `cache.breaker.failures` failures in a row the
-store is not called for `cache.breaker.resetAfter`. A bump Redis did not confirm (it was down, or slower than
-`commandTimeout`) is kept and sent again before Redis is read or written by that process; until then that process reads
-misses. A bump that timed out at the client but ran in Redis is then applied twice, which costs a miss. A process that
-was not running for the whole outage has nothing to send: it can read an entry from before the bump as valid until a
-process that kept the bump has used Redis, at most `cache.maxTtl` after the write.
+A Redis that is down or does not answer within `commandTimeout` is a miss: the value is computed and returned, and the
+failure is counted (`cache.error`) and logged. After `cache.breaker.failures` failures in a row the store is not called
+for `cache.breaker.resetAfter`, then one call tries it again. The connection logs an outage once, as the
+error `Redis connection error`, until Redis was ready again. No logged error holds a key, a value or the password.
+
+A bump Redis did not confirm (it was down, or slower than `commandTimeout`) is kept and sent again before Redis is read
+or written by that process; until then that process reads misses. A bump that timed out at the client but ran in Redis
+is then applied twice, which costs a miss. A process that was not running for the whole outage has nothing to send: it
+can read an entry from before the bump as valid until a process that kept the bump has used Redis, at most
+`cache.maxTtl` after the write.
+
+## Shutdown
+
+The connection opens on the first cache call, and the container [disposes the latest resolved service
+first](../di/10-service-lifecycle.md#important-behaviour). It is then closed before a server resolved at boot has
+finished its running requests: their reads are misses, and an invalidation they make is **lost**, so other processes keep
+the old value for up to `cache.maxTtl`. Resolve the connection before the server:
+
+```ts
+await DI.resolve(Configuration);
+await DI.resolve(RedisCacheConnection);
+const server = await DI.resolve(HttpServer);
+```
 
 ## Limits
 
@@ -73,6 +93,8 @@ process that kept the bump has used Redis, at most `cache.maxTtl` after the writ
   not supported: on them every call reads a miss or, behind a sharding proxy, invalidations may not be seen.
 - Redis 5 or later: the scripts read the server time (`TIME`) before they write.
 - Values are stored as base64 text, about a third larger than their bytes.
+- A process compares the write time of an entry with its own clock. On a host whose clock runs ahead by more than
+  `ttl + swr`, the entries of other hosts are misses. Redis ends an entry by its own clock.
 - An invalidation is as durable as Redis makes it. After a failover to a replica that had not received the last
   bumps, or a restore from an older snapshot, the old versions come back with the entries that hold them, and those
   entries are valid again, at most `cache.maxTtl` (one hour by default) after the write they missed (an entry ends

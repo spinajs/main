@@ -4,9 +4,10 @@ import sinon from 'sinon';
 import { CacheConfigError } from '@spinajs/cache';
 import type { CacheEntry, TagBump } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
-import { RedisCacheConnection, RedisCacheStore } from '../src/index.js';
+import { RedisCacheConnection } from '../src/index.js';
+import type { RedisCacheStore } from '../src/index.js';
 import { entryKey, versionKey } from '../src/keys.js';
-import { HOUR, mockApp } from './support.js';
+import { mockApp, openStore } from './support.js';
 
 const bump = (...tags: string[]): TagBump[] => tags.map((tag) => ({ tag, version: `stamp.${tag}` }));
 
@@ -30,8 +31,8 @@ describe('RedisCacheStore (ioredis-mock)', () => {
   beforeEach(async () => {
     app = await mockApp();
     connection = await app.resolve(RedisCacheConnection);
-    store = new RedisCacheStore().useConnection(connection, HOUR);
-    replica = new RedisCacheStore().useConnection(connection, HOUR);
+    store = await openStore(app);
+    replica = await openStore(app);
   });
 
   afterEach(async () => {
@@ -96,7 +97,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
   // The version-key half fails for a versions() that does not renew a key it reads (every entry of a tag that is read
   // but never bumped would then turn into a miss maxTtl after the tag's first read).
   it('keeps an entry for ttl + swr capped by maxTtl, and a version for maxTtl after its last read or bump', async () => {
-    const short = new RedisCacheStore().useConnection(connection, 5000);
+    const short = await openStore(app, 5000);
     await short.set('a', await entry([], { ttlMs: 1000, swrMs: 1000 }));
     await short.set('b', await entry([], { ttlMs: 4000, swrMs: 4000 }));
     await short.bump(bump('t'));
@@ -145,7 +146,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
   // keys of other nodes, so an invalidated entry could stay readable.
   it('refuses to work on a Redis Cluster node, so the cache reads a miss for every call', async () => {
     sinon.stub(connection.client, 'info').resolves('# Cluster\r\ncluster_enabled:1\r\n');
-    const onCluster = new RedisCacheStore().useConnection(connection, HOUR);
+    const onCluster = await openStore(app);
     const refused = await Promise.allSettled([onCluster.get('k'), onCluster.versions(['a']), onCluster.bump(bump('a'))]);
     expect(refused.map((result) => result.status === 'rejected' && result.reason instanceof CacheConfigError)).to.deep.eq([true, true, true]);
   });
@@ -155,7 +156,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     const info = sinon.stub(connection.client, 'info');
     info.onFirstCall().rejects(new Error('ERR unknown command'));
     info.resolves('# Cluster\r\ncluster_enabled:0\r\n');
-    const fresh = new RedisCacheStore().useConnection(connection, HOUR);
+    const fresh = await openStore(app);
     await fresh.versions(['a']).catch(() => undefined);
     await fresh.versions(['a']);
     await fresh.get('k');
@@ -168,7 +169,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     const bySha = sinon.spy(connection.client, 'evalsha');
     const sets = sinon.spy(connection.client, 'set');
     for (const maxTtl of [1500.5, 0]) {
-      const odd = new RedisCacheStore().useConnection(connection, maxTtl);
+      const odd = await openStore(app, maxTtl);
       await odd.versions(['a']);
       await odd.bump(bump('b'));
       await odd.set('k', await entry([], { ttlMs: 60_000 }));

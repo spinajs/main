@@ -18,7 +18,7 @@
    5. merges what `onLoad()` returns (`null` in `FrameworkConfiguration`; subclasses override it);
    6. sets `system.manifest` to the values [decided at the start of the load](12-manifest-settings.md#how-it-works);
    7. with an app (`RunApp`), appends `<AppBaseDir>/<RunApp>/<name>` to every `system.dirs.<name>` list (`applyAppDirs()`);
-   8. resolves protocol strings with `loadProtocolVars()` (see [Config var protocols](05-config-var-protocols.md));
+   8. resolves protocol strings with `loadProtocolVars()`, and throws `InvalidConfiguration` when one cannot be loaded (see [Config var protocols](05-config-var-protocols.md));
    9. takes the root key `$branches` out of the tree (see [Configuration branches](11-configuration-branches.md));
    10. wraps each object that holds a `ConfigVar` in a proxy, so reading the key returns the var's value.
 6. **Validate.** `validate()` checks every registered schema in the container lineage, applies defaults and coercion, and throws one `InvalidConfiguration` listing every violation.
@@ -59,7 +59,7 @@ sequenceDiagram
 | `get<T>(path, defaultValue?)` | Returns the value at `path` (`'a.b.c'` or `['a', 'b', 'c']`), with lodash `_.get` semantics. `defaultValue` is returned only when the value is `undefined`, or a lazy [`ConfigVar`](05-config-var-protocols.md) that is not ready yet. Throws `InvalidConfiguration` when `path` is inside a module a late schema refused. Inside a [configuration branch](11-configuration-branches.md) `get` answers the branch's values laid over the shared tree. |
 | `set(path, value)` | Replaces the value at `path`, creating missing objects. After boot, the modules a schema covers at, under or above `path` are validated first; a violation throws `InvalidConfiguration` and nothing changes (see [Runtime changes](06-schema-validation.md#runtime-changes)). A path with a `__proto__`, `constructor` or `prototype` segment throws `InvalidArgument`, in `merge()` too. |
 | `merge(path, value)` | Deep-merges `value` into the object at `path`; arrays are concatenated, also an array stored at `path` itself (`merge('http.middlewares', [mw])` appends `mw`). A no-op when `path` holds nothing or a scalar. Validated like `set()`. |
-| `load()` | Rebuilds the tree from the sources, as in step 5. Values set with `set()` are lost. After boot, the new tree is validated and gets its schema defaults; a violation throws `InvalidConfiguration` and keeps the previous tree. |
+| `load()` | Rebuilds the tree from the sources, as in step 5. Values set with `set()` are lost. After boot, the new tree is validated and gets its schema defaults; a violation, or a protocol string that cannot be loaded, throws `InvalidConfiguration` and keeps the previous tree. |
 | `mergeSource(sourceClass)` | Resolves a source, loads it and merges the result into the tree at once; its arrays replace. Validated like `set()`: a refused source is not added. Later `load()` calls run it after all other sources, whatever its `Order`. Its protocol strings resolve on the next `load()`. |
 | `RootConfig` | The whole tree. |
 | `RunApp`, `AppBaseDir`, `Env` | The app name, the apps directory and the environment from the options or the command line. |

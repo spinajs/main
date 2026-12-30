@@ -86,7 +86,7 @@ See [Tiered store](../../cache/01-bus-and-tiers.md#tiered-store) for the full ru
 ## Variations
 
 - **A whole cache in `strict`.** `"consistency": "strict"` on the cache makes every read go to Redis; a call can still pass `consistency: 'eventual'` to read memory first. `strict` needs no bus to be correct, because every read is a read of Redis.
-- **Several tiered caches.** Each cache under `cache.caches` gets its own memory tier and its own limits, and all of them share the one `cache.redis` connection and key prefix. Keep their keys apart, for example `price:` and `stock:`.
+- **Several tiered caches.** Each cache under `cache.caches` gets its own memory tier and its own limits, and all of them share the one `cache.redis` connection and key prefix. The name of the cache is part of every key, so the same key in two caches is two entries; an invalidated tag is invalid in all of them.
 
 ## Pitfalls
 

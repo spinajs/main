@@ -10,7 +10,7 @@ export const SESSION_REDIS_CONFIGURATION_SCHEMA = {
     port: { type: 'integer', minimum: 1, maximum: 65535 },
     path: { type: 'string', minLength: 1, description: 'Unix socket; replaces host and port.' },
     username: { type: 'string' },
-    password: { type: 'string' },
+    password: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } },
     db: { type: 'integer', minimum: 0 },
     keyPrefix: { type: 'string' },
     tls: { type: 'object' },

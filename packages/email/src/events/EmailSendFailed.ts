@@ -53,23 +53,36 @@ export class EmailSendFailed extends QueueEvent {
 
   public FailedAt: DateTime;
 
-  constructor(email: IEmail, err: unknown, ctx?: IJobFailureContext) {
+  /** The arguments are optional: `consume()` builds a delivered event without them and then hydrates it. */
+  constructor(email?: IEmail, err?: unknown, ctx?: IJobFailureContext) {
     super();
 
-    this.Connection = email.connection;
-    this.From = email.from ?? '';
-    this.To = email.to;
-    this.Subject = email.subject;
-    this.Template = email.template;
-    this.Tag = email.tag;
-    this.EmailId = email.emailId;
+    if (email) {
+      this.Connection = email.connection;
+      this.From = email.from ?? '';
+      this.To = email.to;
+      this.Subject = email.subject;
+      this.Template = email.template;
+      this.Tag = email.tag;
+      this.EmailId = email.emailId;
 
-    this.JobId = ctx?.jobId;
-    this.Attempt = ctx?.attempt;
-    this.MaxAttempts = ctx?.maxAttempts;
+      this.JobId = ctx?.jobId;
+      this.Attempt = ctx?.attempt;
+      this.MaxAttempts = ctx?.maxAttempts;
 
-    this.Error = err instanceof Error ? err.message : String(err);
+      this.Error = err instanceof Error ? err.message : String(err);
 
-    this.FailedAt = DateTime.now();
+      this.FailedAt = DateTime.now();
+    }
+  }
+
+  public hydrate(payload: unknown) {
+    super.hydrate(payload);
+
+    // a message that travelled as JSON brings an ISO string
+    const failedAt: unknown = this.FailedAt;
+    if (typeof failedAt === 'string') {
+      this.FailedAt = DateTime.fromISO(failedAt);
+    }
   }
 }
