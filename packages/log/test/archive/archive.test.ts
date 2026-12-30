@@ -7,17 +7,19 @@ import "@spinajs/configuration";
 import { FsBootstrapper, fsService } from "@spinajs/fs";
 import { InvalidOption } from "@spinajs/exceptions";
 import { join } from "path";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, utimesSync } from "fs";
 
 // side-effect: registers FrameworkLogger + log targets ( BlackHoleTarget ) and
 // the archive strategies used by name resolution
 import "../../src/index.js";
+import type { FileTarget } from "../../src/index.js";
 import {
   LogArchiveService,
   SizeLogArchiveStrategy,
   CountLogRetentionStrategy,
   AgeLogRetentionStrategy,
   ILogArchiveContext,
+  listArchives,
 } from "../../src/archive/index.js";
 
 import { makeConfig, makeWorkspace, makeOptions, makeContext, resolveFs } from "./common.js";
@@ -210,6 +212,28 @@ describe("log archive subsystem", function () {
     });
   });
 
+  describe("listArchives", () => {
+    const listed = async (path: string, files: string[]) => {
+      const { archiveFs, ctx } = await ctxWithService({ path });
+      for (const file of files) {
+        await archiveFs.append(file, "data");
+      }
+      return (await listArchives(ctx)).map((a) => a.path);
+    };
+
+    it("finds the archives of every date of a dated path", async () => {
+      const own = ["archived_app_2026_12_29_1.log", "archived_app_2026_12_30_1.log.zip"];
+
+      expect(await listed("logs/app_${date:yyyy_MM_dd}.log", [...own, "archived_audit_2026_12_30_1.log", "archived_app_1.log"])).to.have.members(own);
+    });
+
+    it("finds the archives of a path without an extension", async () => {
+      const own = ["archived_app_1", "archived_app_2.zip"];
+
+      expect(await listed("logs\\app", [...own, "archived_app_1.log"])).to.have.members(own);
+    });
+  });
+
   describe("AgeLogRetentionStrategy", () => {
     it("deletes archives older than maxAge", async () => {
       const { archiveFs } = await ctxWithService();
@@ -277,6 +301,48 @@ describe("log archive subsystem", function () {
       // content preserved
       const body = readFileSync(join(ws.archiveBase, onArchive[0]), "utf8");
       expect(body).to.contain("cross fs content");
+    });
+
+    it("leaves the archives of other log files in the same folder alone", async () => {
+      const others = ["archived_audit_1.ndjson", "archived_audit_2.ndjson.zip", "archived_app_errors_1.log", "archived_myapp_1.log"];
+      const { activeFs, archiveFs, service, ctx } = await ctxWithService({
+        maxArchiveFiles: 1,
+        maxAge: 3600,
+        retentionStrategies: ["CountLogRetentionStrategy", "AgeLogRetentionStrategy"],
+      });
+
+      const past = new Date(Date.now() - 2 * 3600 * 1000);
+      for (const file of [...others, "archived_app_1.log", "archived_app_2.log.zip"]) {
+        await archiveFs.append(file, "data");
+        utimesSync(join(ws.archiveBase, file), past, past);
+      }
+
+      await activeFs.append("app.log", "trigger");
+      await service.start(ctx);
+      await service.rotate(ctx);
+      service.stop();
+
+      expect(await archiveFs.list("/")).to.have.members([...others, "archived_app_3.log"]);
+    });
+
+    it("keeps the archives of each of two file targets whose path contains the target name", async () => {
+      const activeFs = await resolveFs(activeName);
+      const targets = ["Audit", "Orders"].map((name) =>
+        DI.resolve<FileTarget>("FileTarget", [{ name, type: "FileTarget", options: { fs: activeName, path: "${logger}-${date:yyyy-MM-dd}.log", maxArchiveFiles: 2 } }]),
+      );
+
+      for (const [i, target] of targets.entries()) {
+        await target["Ready"];
+        for (let n = 0; n < 2 + 2 * i; n++) {
+          await activeFs.append(target["activePath"](), "line");
+          await target["Context"].rotate();
+        }
+      }
+      for (const target of targets) await target.dispose();
+
+      const left = await activeFs.list("/");
+      expect(left.filter((f) => f.startsWith("archived_Audit-")).length).to.eq(2);
+      expect(left.filter((f) => f.startsWith("archived_Orders-")).length).to.eq(2);
     });
 
     it("applies count + age retention together", async () => {
