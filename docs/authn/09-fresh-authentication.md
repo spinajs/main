@@ -30,7 +30,7 @@ A route can make a re-authentication last: after `reauthenticate` succeeds, `Ses
 - a session stored by a release without `mfaAt`;
 - a per-request credential, such as a token or a key.
 
-To pass, the user answers a step again through `AuthnService.stepUp` (`POST /auth/mfa/step-up`). An identity enrolled in no step cannot; with a passkey it can sign in again. `@spinajs/authn-http` wraps the test in the [`FreshMfa` route policy](../authn-http/05-policies.md#a-recent-second-factor).
+To pass, the user answers a step again through `AuthnService.stepUp` (`POST /auth/mfa/step-up`). An identity enrolled in no step enrols one first; with a passkey it can also sign in again. A first enrolment needs only a recent login or the password, so for such an identity the test proves no more than that. [Force the enrolment](recipes/03-require-a-second-factor.md) and the owner of the account enrols at the next login. `@spinajs/authn-http` wraps the test in the [`FreshMfa` route policy](../authn-http/05-policies.md#a-recent-second-factor).
 
 ## Configuration
 
