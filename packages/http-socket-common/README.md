@@ -5,6 +5,7 @@ The wire protocol shared by `@spinajs/http-socket` (server) and `@spinajs/http-s
 - `PROTOCOL_VERSION` (1) and the wire event names `WIRE_EVENTS`:
   - commands: `cmd`
   - events in both directions: `evt`
+  - a question of the server to one client: `ask`
   - stream frames, server to client: `chunk`, `end`, `fail`
   - client to server: `credit`, `cancel`
 - `SYSTEM_EVENTS`: `sys.shutdown`, `sys.disconnect`.
@@ -14,7 +15,7 @@ The wire protocol shared by `@spinajs/http-socket` (server) and `@spinajs/http-s
   - `CommandReply`: `CommandResultReply`, `CommandStreamReply` or `CommandErrorReply`
   - `EventFrame`, `ShutdownNotice`, `DisconnectNotice`
   - the stream frames `Chunk`, `StreamEnd`, `StreamFail`, `StreamCredit`, and `CancelFrame`
-- Guards for them: `isCommandRequest`, `isEventFrame`, `isCancelFrame`, `isChunk`, `isStreamEnd`, `isStreamFail`, `isStreamCredit`.
+- Guards for them: `isCommandRequest`, `isCommandReply`, `isEventFrame`, `isCancelFrame`, `isChunk`, `isStreamEnd`, `isStreamFail`, `isStreamCredit`.
 - Names and ids: `isName` / `NAME_PATTERN` / `MAX_NAME_LENGTH` and `isId` / `ID_PATTERN` / `MAX_ID_LENGTH`.
 - Keys: `isKey` / `MAX_KEY_LENGTH` (the rule for `CommandRequest.idempotencyKey` and `after`, which are reserved for durable commands).
 - The 13 error codes:

@@ -25,7 +25,6 @@ export const CACHE_CONFIGURATION_SCHEMA = {
   properties: {
     maxTtl: { anyOf: [DURATION, MILLISECONDS], default: '1h', description: 'Cap of ttl + swr of every entry, counted from the reading of its tag versions' },
     ttlJitter: { type: 'number', minimum: 0, maximum: 0.5, default: 0.1, description: 'Every ttl is shortened by a random fraction of itself up to this, after the cap of maxTtl' },
-    bus: { type: 'string', minLength: 1, description: 'Class name of the TagBus; unset: the registered bus with the highest preferTagBus rank' },
     breaker: {
       type: 'object',
       default: {},

@@ -1,22 +1,24 @@
-# Tag bus and tiered stores
+# Message bus and tiered stores
 
-## The tag bus
+## The message bus
 
-`invalidate(tags)` bumps the tags in every configured cache of the process at once and publishes the bumps on the
-`TagBus`. Every bump the bus delivers is applied the same way, also the echo of the process's own bumps, which costs a
-miss and nothing else. A delivery opens a configured cache the process has not used yet, so its shared store hears it.
+`invalidate(tags)` publishes the tags on the [message bus](../message-bus/README.md). Before the call returns, every
+configured cache of this process has dropped them, and the transport has the message for the other processes. A message
+opens a configured cache the process has not used yet, so its shared store hears it.
 
-| Bus | When it is the bus |
-| --- | --- |
-| `InProcessTagBus` | No other package ranks a bus higher. One process only: other replicas keep their entries until they end. |
-| `RedisTagBus` of `@spinajs/cache-redis` | `cache.bus` names it. A bump published while a process is disconnected is lost; after it reconnects, the process drops what its caches hold in memory. |
-| A bus of another package | It is registered under `TagBus` and its package called `preferTagBus('<Class>', rank)` with a rank above 0. |
-| Any registered bus | `cache.bus` names it. A name nobody registered fails the first cache call with `InvalidOption`. |
+- **Which transport carries it:** [`messageBus.transport`](../message-bus/02-transports.md#configuration), or the only
+  registered transport that leaves the process. Without one, other replicas keep their entries until they end. A wrong
+  name stops the start of the application.
+- **In a transaction of the transport**, as with `DbMessageTransport` of `@spinajs/cache-orm`, the caches drop the tags at
+  once and again after the commit. A rollback takes the message back, but not the first drop: that costs a miss.
+- **When the transport refuses the message**, `invalidate()` still resolves and this process has dropped the tags. A
+  warning is logged and the metric `messageBus.publishFailed` counts it; other processes keep their entries until they end.
+- **During the shutdown** an invalidation still works: a server resolved before the caches may finish a request after they
+  were disposed. The connection of a shared store must be open then: resolve it, or the `Orm`, before the server.
+- **After a gap** in the connection, and once when it opens, the caches drop what they hold in memory (`clearLocal`).
 
-A bus message carries tags and the stamps of their bumps, never a key or a value, and a bus never re-stamps a bump.
-Tags are not scoped: a bump of `any:invoice` in one tenant bumps that tag for every tenant, which costs misses and
-never shares a value. A failed publish is logged; the local bumps stand. A bus that may have lost deliveries reports a gap
-(`TagBus.onGap`); the caches of the process then drop what they hold in memory (`clearLocal`). Disposing the container ends the subscription.
+A message carries tags, never a key or a value. Tags are not scoped: a bump of `any:invoice` in one tenant bumps that tag
+for every tenant, which costs misses and never shares a value.
 
 ## Tiered store
 
@@ -24,32 +26,63 @@ never shares a value. A failed publish is logged; the local bumps stand. A bus t
 { "cache": { "caches": { "shared": { "store": "TieredCacheStore", "lower": "RedisCacheStore", "consistency": "eventual" } } } }
 ```
 
-A `MemoryCacheStore` (`upper`, the default and the only store allowed there) in front of a shared store (`lower`).
+A `MemoryCacheStore` (`upper`) in front of a shared store (`lower`). `maxEntries` and `maxBytes` of the cache bound the
+upper tier. Import the package of the lower store, here `@spinajs/cache-redis`.
 
-| Consistency | A read | Stale for at most |
+| Consistency | A read asks | Stale for at most |
 | --- | --- | --- |
-| `eventual` (default) | the upper tier until the `ttl` of its entry ends; after that, or on a miss there, the lower tier, whose entry is copied up with its own lifetime. A stale entry (`swr`) of the upper tier is the answer only when the lower tier has no entry or does not answer | none in the process that invalidated; elsewhere the bus delay, with a lost message until the entry ends |
-| `strict` | the lower tier, every time, also while it is down (a miss) | nothing the lower tier does not show |
+| `eventual` (default) | The upper tier until the `ttl` of its entry ends. After that, or on a miss there, the lower tier | Nothing in the process that invalidated. Elsewhere the delay of the message; after a lost message, until the entry ends |
+| `strict` | The lower tier, every time. While it is down, every read is a miss | Nothing the lower tier does not show |
 
-The `consistency` option of a read overrides the cache's setting for one call. A copy ends when the entry it copied
-ends; an entry read while a bump reached the upper tier is served and not copied. A write goes to the upper tier, then
-to the lower one, each under the versions read before the value was computed, so a bump in between leaves both invalid.
-With `swr`, when the lower tier refused a write but still holds the entry before it, that older entry can be the answer
-once the `ttl` of the newer one has ended. A read inside the `swr` window waits for the lower tier like a miss does.
+The `consistency` option of a read overrides the cache's setting for one call.
 
-When the lower tier fails, what only it holds is a miss and new entries stay in the upper tier. After
-`cache.breaker.failures` failures in a row (default 5, at least 1) it is not called for `cache.breaker.resetAfter`
-(default `'10s'`, above 0), then one call per such period tries it until one succeeds. A wrong value fails the boot and
-names the key.
+- **A read of the lower tier copies the entry up** with its own lifetime, so the copy ends when the entry ends. An entry
+  read while a bump, a `delete` or a `set` reached the upper tier is served and not copied.
+- **A write goes to the upper tier, then to the lower one,** each under the versions read before the value was computed.
+  A bump in between leaves both invalid.
+- **With `swr`, a read inside the window waits for the lower tier,** like a miss does: another process may have refreshed
+  the entry. The stale entry of the upper tier is the answer only when the lower tier has no entry or does not answer.
+- **An older entry can come back with `swr`.** This happens when the lower tier refused a write and still holds the entry
+  before it: that one can be the answer once the `ttl` of the newer one has ended.
 
-Bumps are always sent to it, open breaker or not. A bump it refuses is kept, and the lower tier is not read or written
-by this process until every kept bump was sent (the next call sends them first, and a second refusal then counts as one
-of the failures): meanwhile `strict` reads are misses, `eventual` reads answer from the
-upper tier (which took the bump), and new entries stay in the upper tier. A cache whose store is a shared store itself
-is treated the same way. At most 10,000 tags are kept per store; past that the store is not used for `cache.maxTtl`
-after the last bump that could not be kept, the time after which every entry built before it is gone. The kept bumps
-live in the process: one that stops before the store answers again loses them, and then `cache.maxTtl` after the write
-is the bound for what it invalidated (every other process that heard the invalidation keeps its own copy). A process
-sends its kept bumps before its own next use of the store, or with its next bump, not at once: a process that did not
-hear the invalidation (one started or restarted since) may read an entry from before it as valid until then, at most
-`cache.maxTtl` after the write. While a bump is on its way and not refused yet, reads still use the store.
+## When a store fails
+
+These rules hold for the store of every cache, and for the lower tier of a tiered one.
+
+### The breaker
+
+After `cache.breaker.failures` failures in a row (default 5, at least 1) the store is not called for
+`cache.breaker.resetAfter` (default `'10s'`, above 0). Then one call per such period tries it, until one succeeds. A wrong
+value of these keys fails the boot and names the key.
+
+| Cache | While its store, or its lower tier, fails or is skipped |
+| --- | --- |
+| On a shared store | Every read is a miss, and nothing is stored |
+| Tiered, `eventual` | The upper tier answers what it holds, and new entries stay in it |
+| Tiered, `strict` | Every read is a miss |
+
+### An invalidation the store refused
+
+An invalidation is always sent to the store, open breaker or not. When the store refuses it:
+
+1. The process keeps its tags in memory. It does not read or write the store until every kept tag was sent. The table
+   above holds meanwhile; the upper tier of a tiered store took the invalidation, so it answers no old value.
+2. The next call that the breaker lets through, or the next invalidation, sends the kept tags first. When the store
+   refuses them again before a call, that counts as one of the failures of the breaker.
+
+A bump that comes while the store cannot be opened is kept and sent in the same way.
+
+- **Reads still use the store while an invalidation is on its way** and not refused yet.
+- **At most 10,000 tags are kept per store.** Past that the store is not used for `cache.maxTtl` after the last bump that
+  could not be kept. By then every entry built before it is gone.
+- **A process that stops before the store answers again loses its kept tags.** What they should have dropped can be read
+  until `cache.maxTtl` after the write, by every process that did not hear the invalidation itself.
+- **Another process can read an old entry until the kept tags are sent.** They are sent with the next use of the store, not
+  at once. This concerns a process that did not hear the invalidation, such as one started since. The bound is again
+  `cache.maxTtl` after the write.
+
+## Related
+
+- [Transports](../message-bus/02-transports.md): which one to install and how to name it.
+- [Metrics and traces](02-metrics-and-traces.md): the counters of failures and skips.
+- [Keep hot values in memory in front of Redis](../cache-redis/recipes/03-memory-tier-in-front-of-redis.md): a complete sample.

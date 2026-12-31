@@ -307,6 +307,21 @@ describe('SocketHub.request', function () {
       await expect(hub.request(clientId, 'pool.status', { big: 1n }, TIMEOUT)).to.be.rejectedWith(TypeError);
     });
 
+    it('rejects with the TypeError of a payload that cannot be serialized, also for its own connection', async () => {
+      const holder = DI.resolve(SocketHub);
+      expect(holder.connection(clientId)).to.not.equal(undefined);
+      const unhandled: unknown[] = [];
+      const note = (error: unknown) => void unhandled.push(error);
+      process.on('unhandledRejection', note);
+      try {
+        await expect(holder.request(clientId, 'pool.status', { big: 1n }, { timeoutMs: 200 })).to.be.rejectedWith(TypeError);
+      } finally {
+        await delay(20);
+        process.off('unhandledRejection', note);
+      }
+      expect(unhandled).to.deep.equal([]);
+    });
+
     it('ends with unavailable when the asking server shuts down', async () => {
       client.handle('pool.status', () => delay(400));
       const pending = refused(hub.request(clientId, 'pool.status', {}, { timeoutMs: 5_000 }));

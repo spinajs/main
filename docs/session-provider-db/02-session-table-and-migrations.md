@@ -84,6 +84,19 @@ this.Config = _.merge(this.Config, {
 | `ExternalKey` | `string \| null` | `ExternalKey` |
 | `Tenant` | `string \| null` | `Tenant` |
 
+#### Query scopes
+
+`DbSessionScopes` adds these conditions to `DbSession.query()`, `DbSession.update()` and `DbSession.destroy()`. Use them in a [subclass of the store](03-extending-the-session-store.md#session-store-subclass-dbsessionstore), so your statement and the store agree on which sessions are live.
+
+| Scope | Selects |
+| --- | --- |
+| `ofSubject(key, impersonations?)` | Rows whose `Subject` is the principal key; with `true` also those whose `ImpersonatorId` is |
+| `live(now)` | Rows with an `Expiration` after `now`, and `active` rows without one |
+| `passed(now)` | Rows whose `Expiration` is `now` or earlier |
+| `pendingForever()` | Rows without an `Expiration` whose `State` is not `active`; they count as expired |
+
+A `query()` reads from a replica when the connection has one: add `.onPrimary()` when the answer decides whether a session is live.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
@@ -93,7 +106,7 @@ this.Config = _.merge(this.Config, {
 
 ## Important behaviour
 
-- `user_sessions` has no foreign key: a session names its owner by principal key in `Subject`, so the table does not depend on `users` and can live in another database. Deleting a user does not delete the user's sessions; call `SessionIssuer.revokeAll()` first.
+- `user_sessions` has no foreign key: a session names its owner by principal key in `Subject`, so the table does not depend on `users` and can live in another database. Deleting a row of `users` does not delete the user's sessions, see [Database session store](01-db-session-store.md#important-behaviour).
 - `State` has no default: a default of `active` would activate a row that never passed MFA.
 - The first migration creates the table: run it against a database without `user_sessions`. The others alter that table.
 

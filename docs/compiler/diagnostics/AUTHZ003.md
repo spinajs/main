@@ -1,6 +1,6 @@
 # AUTHZ003
 
-**Socket entry point without a policy.** Severity: error; warning with `--config` when `http.socket.access.default` is `'allow'`. Reported by: `spinajs doctor`.
+**Socket entry point without a policy.** Severity: error / warning. Reported by: `spinajs doctor`. A warning with `--config` when `http.socket.access.default` is `'allow'`.
 
 ## What it finds
 

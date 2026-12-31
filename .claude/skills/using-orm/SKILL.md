@@ -15,6 +15,7 @@ For editing `packages/orm`, `packages/orm-sql` or a driver, read the `CLAUDE.md`
 | A method on every query builder | `SelectQueryExtension` and its siblings, state in `BuilderContext`; copy `packages/cache-orm/src/extension.ts` | `16-scopes-and-builder-extensions.md` |
 | A method on marked models only | Decorator that calls `extendModel`; copy `packages/intl-orm/src/row.ts` | `02-models.md` |
 | A list of the models that opted in | Descriptor field and a DI service that extends `DeclaredModels`; copy `packages/cache-orm/src/decorators.ts`, `cacheable-models.ts` | `02-models.md` |
+| Keep the rows of a select | `@Cacheable`, `.cache()` of `@spinajs/cache-orm` | skill `using-cache` |
 | Named conditions of one model | `_queryScopes` | `recipes/07-reuse-query-conditions.md` |
 | Filter, rewrite or react to statements | `@Injectable(QueryMiddleware, { when: forQueries({ ... }) })` | `30-query-middlewares.md` |
 | Run code when a row is saved | `ModelHook`, model hook decorators | `26-model-hooks.md` |

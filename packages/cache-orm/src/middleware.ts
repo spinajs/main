@@ -47,7 +47,7 @@ export class CacheInvalidationMiddleware extends QueryMiddleware {
   private async handedToCapture(query: QueryBuilder, result: unknown): Promise<boolean> {
     const taken = query.Context.cacheCapture;
     if (taken === undefined) return false;
-    query.Context.cacheCapture = { ...taken, handed: true, affected: reportedCount(result) };
+    query.Context.cacheCapture = { ...taken, affected: reportedCount(result) };
     await query.Driver.Transactions.afterCommit(() => this.publishUnobserved(query));
     return true;
   }

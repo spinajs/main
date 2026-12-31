@@ -1,22 +1,19 @@
 import 'mocha';
 import { isDeepStrictEqual } from 'node:util';
 import { expect } from 'chai';
-import { CacheService, TagBus, stampBumps } from '@spinajs/cache';
-import type { TagBump } from '@spinajs/cache';
+import { CacheService } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
-import { bootCacheApp } from '../support/app.js';
 import { CountingStore, EarlyAckClient, ForwardingStore, SkipUnopenedCache, TokenPerReadStore, ZeroOnLossStore } from './mutants.js';
-import { FAULT_READS, FAULT_WRITES, FaultWorld, FaultyDbTagBus, FaultyInProcessTagBus, OutageStore, resetFaultData, tagsOf } from './world.js';
+import { FAULT_READS, FAULT_WRITES, FaultWorld, OutageStore, bootFaultApp, resetFaultData, tagsOf } from './world.js';
 import type { FaultWorldOptions } from './world.js';
 
-const BUS = { db: 'FaultyDbTagBus', pubsub: 'FaultyInProcessTagBus' } as const;
 const LIST = FAULT_READS[0];
 
 /** A client of the shared tier whose bump arrives a macrotask later, as over a network; it answers once the bump is there. */
 class SlowClient extends ForwardingStore {
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+  public override async bump(tags: readonly string[]): Promise<void> {
     await new Promise<void>((resolve) => setImmediate(resolve));
-    await this.tier.bump(bumps);
+    await this.tier.bump(tags);
   }
 }
 
@@ -50,7 +47,7 @@ async function lostVersion(current: FaultWorld): Promise<boolean> {
 /** P7: the token after a loss, against every token handed out before it. */
 async function newTokenAfterLoss(tier: OutageStore): Promise<boolean> {
   const seen = new Set(await tier.versions(['t']));
-  await tier.bump(stampBumps(['t']));
+  await tier.bump(['t']);
   for (const version of await tier.versions(['t'])) seen.add(version);
   await tier.loseVersions(['t']);
   const [after] = await tier.versions(['t']);
@@ -61,7 +58,7 @@ async function newTokenAfterLoss(tier: OutageStore): Promise<boolean> {
 async function newTokenAfterRestart(start: () => OutageStore): Promise<boolean> {
   const before = start();
   const seen = new Set(await before.versions(['t']));
-  await before.bump(stampBumps(['t']));
+  await before.bump(['t']);
   for (const version of await before.versions(['t'])) seen.add(version);
   const [after] = await start().versions(['t']);
   return after !== undefined && !seen.has(after);
@@ -74,7 +71,7 @@ async function oneTokenForTwoReaders(tier: OutageStore): Promise<boolean> {
 }
 
 for (const transport of ['db', 'pubsub'] as const) {
-  describe(`the shared tier's versions, ${transport === 'db' ? 'DbTagBus' : 'pub/sub'}`, function () {
+  describe(`the shared tier's versions, ${transport === 'db' ? 'tag log' : 'pub/sub'}`, function () {
     this.timeout(30_000);
 
     let app: TestApp;
@@ -87,13 +84,7 @@ for (const transport of ['db', 'pubsub'] as const) {
     };
 
     before(async () => {
-      app = await bootCacheApp({
-        cache: { bus: BUS[transport], orm: { tagLog: { pollMs: 3_600_000 } } },
-        register: (container) => {
-          container.register(FaultyDbTagBus).as(TagBus);
-          container.register(FaultyInProcessTagBus).as(TagBus);
-        },
-      });
+      app = await bootFaultApp(transport);
       service = await app.resolve(CacheService);
     });
 

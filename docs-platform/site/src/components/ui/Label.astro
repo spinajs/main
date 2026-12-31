@@ -1,0 +1,22 @@
+---
+/** The small line in upper case above a title. */
+import Marker from './Marker.astro';
+---
+
+<p class="label not-content"><Marker size={7} /><slot /></p>
+
+<style>
+  .label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  .label > :global(svg) {
+    margin-top: calc(0.5lh - 3.5px);
+  }
+</style>

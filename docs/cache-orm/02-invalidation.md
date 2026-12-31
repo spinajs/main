@@ -6,10 +6,10 @@ any other table bumps nothing and costs one lookup.
 | Write | Tags it bumps |
 |---|---|
 | `instance.update()`, `instance.destroy()`, `save()` of a loaded row | `row:<table>:<key>`, `part:` of the row's old and new partition values, `any:<table>` |
-| insert whose keys are known: given in the payload, or reported by the connection for every row (`RETURNING` on sqlite and Postgres) | `row:` of each key, `part:` of its partition values, `any:<table>` |
+| insert whose keys are known: given in the payload, or reported by the connection for every row ([which inserts report keys](#keys-of-an-insert)) | `row:` of each key, `part:` of its partition values, `any:<table>` |
 | `Model.update(...).where(key, v)`, `Model.destroy(v)` on a model without `partitionBy` | `row:` of the keys, `any:<table>` |
 | with `cache.orm.bulkWrites: 'capture'`: `Model.update(...).where(...)`, `Model.destroy().where(...)`, and a `WHERE` on the key of a model with `partitionBy` | `row:` of each row the write capture read, `part:` of their old and new partition values, `any:<table>` ([Bulk writes through the write capture](#bulk-writes-through-the-write-capture)) |
-| any other write: bulk updates and deletes, inserts whose keys the connection does not report (several rows on MSSQL, an insert built without a model), upserts, truncate, schema changes, rows loaded without their partition columns, a partition value without an exact text (`'05'`, a boolean, a date, a raw expression, a column left to its default), an update that sets the primary key, a write with a `whereOnJoin()` condition | `any:<table>`, `bulk:<table>`: every entry of the table |
+| any other write: bulk updates and deletes, inserts whose keys are not known, upserts, truncate, schema changes, rows loaded without their partition columns, a partition value without an exact text (`'05'`, a boolean, a date, a raw expression, a column left to its default), an update that sets the primary key, a write with a `whereOnJoin()` condition | `any:<table>`, `bulk:<table>`: every entry of the table |
 
 A `row:` or `part:` entry also carries `bulk:<table>`; a list of one customer's invoices therefore survives a change to
 another customer's invoice, and a lookup by key survives a change to another row. With the default
@@ -17,19 +17,41 @@ another customer's invoice, and a lookup by key survives a change to another row
 already held. Do not put a [`@Translate()`](../intl-orm/01-translatable-models.md) column in `partitionBy`: a row
 loaded in another language holds the translation, not the partition value of its table row.
 
+An update or a delete that changed no row bumps nothing. An insert always bumps.
+
+### Keys of an insert
+
+A key the database generates is known only when the driver reports it. An insert built without a model never has one.
+
+| Driver | Reports the keys of |
+|---|---|
+| SQLite, Postgres | every row a model inserts, through `RETURNING` ([SQLite](../orm-sqlite/05-inserts-and-upserts.md), [Postgres](../orm-postgres/03-queries-and-inserts.md)) |
+| MySQL | one row, and the rows of a plain insert of several rows when the driver can prove them ([rules](../orm-mysql/04-inserts-and-generated-keys.md#which-keys-an-insert-reports)) |
+| SQL Server | one row ([rules](../orm-mssql/04-inserts-and-upserts.md#inserted-keys)) |
+
+On every driver the keys count as unknown when only some rows of a batch carry one, or when an insert-or-ignore of
+several rows skipped a row.
+
+An insert without known keys drops every entry of its table. To avoid it, insert the rows one at a time through the
+model, or give the keys of all rows in the payload. A table with a composite key needs no reported key: no read is
+tagged with such a row, so its insert bumps the partitions and `any:<table>`.
+
 ## After the commit
 
 Inside a transaction the bumps wait for the outermost commit. A rollback drops them; a savepoint that rolls back drops
-the ones queued inside it. Outside a transaction they apply when the statement returns. A failure of the cache is
-counted (`cache.error`, `op: 'publish'`) and never fails the write, with one exception: with `DbTagBus`,
-an invalidation that cannot be appended to the tag log inside the write's transaction fails it ([The tag log](03-tag-log.md)).
+the ones queued inside it. Outside a transaction they apply when the statement returns.
+
+The tags are a message on the [message bus](../message-bus/README.md); `messageBus.transport` decides how it reaches the
+other processes. With `DbMessageTransport`, the default while this package is the only one with a transport, the message
+is a part of the write's transaction ([The tag log](03-tag-log.md)). With any other transport it is sent after the commit.
+
+A message that cannot be sent is counted (`messageBus.publishFailed`). Tags that cannot be worked out, and a message that
+`DbMessageTransport` cannot write, are counted as `cache.error` with `op: 'publish'`. None of them fails the write, with
+one exception: a message that `DbMessageTransport` cannot write inside the write's transaction fails that transaction.
 
 `Transactions.afterCommit()` callbacks run in the order they were queued, outside the transaction. A cached read in a callback you
 queued before the write runs before the write's bumps and may get the old entry: queue it after the write, or call
 `onPrimary()` on it.
-
-A bus that extends `TransactionalTagBus` carries the bumps inside the write's transaction instead (`publishIn`), and
-this process applies them after the commit. The caches and the replica guard subscribe to it like to any other bus.
 
 ## Writes the ORM cannot see
 
@@ -47,8 +69,8 @@ protected Invalidator: CachedModelInvalidator;
 | `Invalidator.row(Customer, 1)` | the row (a model without `partitionBy`) |
 | `Invalidator.row(Invoice, 1, { customer_id: 5 })` | the row and its partition; without the partition values, the whole table |
 
-Both publish like a write: inside a transaction, after its commit, and with `DbTagBus` a failed append to the tag log
-fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
+Both publish like a write: inside a transaction, after its commit, and with `DbMessageTransport` a failed append to the
+tag log fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
 `InvalidArgument`. A model whose connection the Orm does not have throws `OrmConnectionMissing`, and any model throws
 `OrmNotResolved` before the Orm created its connections. Every entry also has a TTL, capped by `cache.maxTtl`.
 

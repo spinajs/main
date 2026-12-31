@@ -1,7 +1,7 @@
 import sinon from 'sinon';
 import { Cache, CacheService, CacheStore, MemoryCacheStore, NamedCache, decodeValue, encodeValue } from '@spinajs/cache';
 import { parseDuration } from '@spinajs/util';
-import type { CacheLookup, CacheOptions, CacheReadOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
+import type { CacheLookup, CacheOptions, CacheReadOptions, CacheStoreRead, CacheStoreReadOptions } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { Builder } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
@@ -20,8 +20,8 @@ export function applyLater(until: 'lookup' | 'statement'): void {
     for (const send of held.splice(0)) await send();
   };
   const apply = sinon.stub(CacheService.prototype, 'apply');
-  apply.callsFake(function (this: CacheService, bumps: readonly TagBump[]): Promise<void> {
-    held.push(() => apply.wrappedMethod.call(this, bumps));
+  apply.callsFake(function (this: CacheService, tags: readonly string[]): Promise<void> {
+    held.push(() => apply.wrappedMethod.call(this, tags));
     return Promise.resolve();
   });
   if (until === 'lookup') {
@@ -44,16 +44,16 @@ export function applyLater(until: 'lookup' | 'statement'): void {
 @NewInstance()
 @Injectable(CacheStore)
 export class EarlyAckStore extends MemoryCacheStore {
-  private readonly acknowledged: Array<readonly TagBump[]> = [];
+  private readonly acknowledged: Array<readonly string[]> = [];
 
-  public override bump(bumps: readonly TagBump[]): Promise<void> {
-    this.acknowledged.push(bumps);
+  public override bump(tags: readonly string[]): Promise<void> {
+    this.acknowledged.push(tags);
     return Promise.resolve();
   }
 
   public override async get(key: string, _options?: CacheStoreReadOptions): Promise<CacheStoreRead | undefined> {
     const found = await super.get(key);
-    for (const bumps of this.acknowledged.splice(0)) this.bumpNow(bumps);
+    for (const tags of this.acknowledged.splice(0)) this.bumpNow(tags);
     return found;
   }
 }
@@ -61,9 +61,9 @@ export class EarlyAckStore extends MemoryCacheStore {
 /** M5: of the partition bumps of one write only the first is applied, so a write over two partitions invalidates one. */
 export function firstPartitionOnly(): void {
   const stub = sinon.stub(CacheService.prototype, 'apply');
-  stub.callsFake(function (this: CacheService, bumps: readonly TagBump[]): Promise<void> {
-    const first = bumps.find((bump) => bump.tag.startsWith('part:'));
-    return stub.wrappedMethod.call(this, bumps.filter((bump) => bump === first || !bump.tag.startsWith('part:')));
+  stub.callsFake(function (this: CacheService, tags: readonly string[]): Promise<void> {
+    const first = tags.find((tag) => tag.startsWith('part:'));
+    return stub.wrappedMethod.call(this, tags.filter((tag) => tag === first || !tag.startsWith('part:')));
   });
 }
 

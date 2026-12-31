@@ -32,22 +32,11 @@ const npm = meta?.facts && npmUrl(meta.facts);
 }
 
 <script>
+  import { copyOnClick } from '../scripts/copy-button.ts';
+
   for (const button of document.querySelectorAll<HTMLButtonElement>('button.markdown-copy')) {
-    button.addEventListener('click', async () => {
-      const url = button.dataset.rawUrl;
-      if (url === undefined) return;
-      const label = button.textContent;
-      try {
-        const response = await fetch(url);
-        await navigator.clipboard.writeText(await response.text());
-        button.textContent = 'Copied';
-      } catch {
-        button.textContent = 'Copy failed';
-      }
-      setTimeout(() => {
-        button.textContent = label;
-      }, 2000);
-    });
+    const url = button.dataset.rawUrl;
+    if (url !== undefined) copyOnClick(button, async () => (await fetch(url)).text());
   }
 </script>
 

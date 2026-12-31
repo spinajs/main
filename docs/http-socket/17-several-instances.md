@@ -6,7 +6,7 @@ Behind a load balancer, several server instances share the work. A socket.io ada
 
 1. Set `http.socket.adapter` to a socket.io adapter (for example the Redis adapter). `SocketServer` passes it to socket.io's `adapter` option.
 2. `SocketHub.to()`, `toConnection()`, `join()`, `leave()`, `connectionsIn()` and `disconnect()` go through the adapter, so they reach every instance.
-3. `SocketHub.request()` asks a connection of this instance directly, and any other through the adapter.
+3. `SocketHub.request()` finds a connection of this instance without asking the others, and notices at once when it closes. Any other connection is asked through the adapter.
 4. `SocketHub.toLocal()`, `connection()` and `Connections` stay on this instance.
 5. Shutdown disconnects only this instance's clients (`io.local`) and sends `sys.shutdown` per local connection, so a restart of one instance does not touch the others.
 6. With the polling transport, a client's requests must reach the instance that holds its session: use sticky sessions at the load balancer.
@@ -92,7 +92,7 @@ export class PriceTicker {
 
 - `SocketHub.toConnection(id)` without an adapter drops an id this instance does not hold; with an adapter it is sent as a room.
 - `SocketHub.request()` to a connection of another instance needs an adapter with acknowledgements across instances (`broadcastWithAck()` and `serverCount()`). It is tested on `ClusterAdapterWithHeartbeat` of `socket.io-adapter`, the base of several socket.io adapters, with an in-memory transport, and not against Redis.
-- When such a remote connection closes while the server waits, `request()` ends with `deadline_exceeded`, not at once: only the instance that holds a connection sees it close.
+- When such a remote connection closes while the server waits, `request()` ends with `deadline_exceeded`, not at once: only the instance that holds a connection sees it close. A connection that another instance is closing is still asked, and its answer is accepted.
 - After an instance crashed, every `request()` to a connection of another instance takes the full `timeoutMs`, until the adapter notices the death (by default after 10 s for `ClusterAdapterWithHeartbeat`). An answer that arrived is still returned then; an id no instance holds ends with `deadline_exceeded` instead of `not_found`.
 - A client that never answers a `request()` from another instance leaves an entry, with the payload, in the memory of the instance that holds it, until the client disconnects. Do not keep asking a client that does not answer: disconnect it, or stop after a few timeouts.
 - `SocketHub.Connections.size` is the local count; `toLocal()` throws while the hub is detached, so check it, or guard the push, before shutdown completes.

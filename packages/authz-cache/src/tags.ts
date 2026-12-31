@@ -4,20 +4,20 @@ import type { AuthzChange } from '@spinajs/authz';
 const DOMAIN_NAME = new RegExp(DOMAIN_NAME_PATTERN);
 const CHANGE = 'change:';
 
-export const AUTHZ_TAG_PREFIX = 'authz:';
+const AUTHZ_TAG_PREFIX = 'authz:';
 
 /** The domain part of a change without a domain, or with one that is not a domain name: it concerns every domain. */
-export const EVERY_DOMAIN = '*';
+const EVERY_DOMAIN = '*';
 
 const domainPart = (domain: string | undefined): string => (domain !== undefined && DOMAIN_NAME.test(domain) ? domain : EVERY_DOMAIN);
 
-/** The tag bus tag that carries one tag of a change of `domain`; the other processes rebuild the change from it. */
+/** The message bus tag that carries one tag of a change of `domain`; the other processes rebuild the change from it. */
 export function authzChangeTag(domain: string | undefined, tag: string): string {
   return `${AUTHZ_TAG_PREFIX}${domainPart(domain)}:${CHANGE}${tag}`;
 }
 
 /**
- * The tag bus tag of a decision tag of `domain` (an output of `invalidationTags`); every change of `domain` bumps it. A value
+ * The message bus tag of a decision tag of `domain` (an output of `invalidationTags`); a change of `domain` sends it. A value
  * cached with `@spinajs/cache` that depends on the decisions of domain `d` carries `authzDecisionTag(L, t)` for every `L` of
  * `AuthzDomains.lineage(d)` and for `undefined`: a change of an ancestor domain, or one without a domain, concerns `d` too.
  */
@@ -44,7 +44,7 @@ export function readAuthzChangeTag(tag: string): AuthzChangeTag | undefined {
   return { domain: domain === EVERY_DOMAIN ? undefined : domain, tag: body.slice(CHANGE.length) };
 }
 
-/** Every tag one change puts on the tag bus: its own tags, then their decision tags. */
+/** Every tag one change puts on the message bus: its own tags, then their decision tags. */
 export function changeBusTags(change: Pick<AuthzChange, 'domain' | 'tags'>): string[] {
   // The caps QueueChangeBus applies: a change it would send as '*' travels as '*' here too.
   const tags: readonly string[] = isValidField(changeTagsField, change.tags) ? change.tags : ['*'];

@@ -8,6 +8,6 @@ invalid.
   configured under `cache.caches`.
 - `wrap` runs one computation per key and tag versions, and serves a stale value while one refresh runs (`swr`).
 - `MemoryCacheStore` (count and byte bounds); `TieredCacheStore`, memory in front of a shared store, `eventual` or `strict`.
-- `TagBus` carries invalidations between processes; `InProcessTagBus` by default.
+- Invalidations reach the other processes over `@spinajs/message-bus`, once a transport is installed.
 
 Nothing is cached unless the application asks for it. See `docs/cache/README.md`.

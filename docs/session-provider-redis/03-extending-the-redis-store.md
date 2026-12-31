@@ -23,7 +23,7 @@ export default {
   authn: {
     session: {
       service: 'AuditedRedisSessionStore',
-      expiration: { service: 'ShiftExpiration', ttl: 30 },
+      expiration: { service: 'ClosingTimeExpiration', ttl: 20 },
       // Sentinel needs no code: ioredis reads it from the options.
       redis: { sentinels: [{ host: 'sentinel-1', port: 26379 }, { host: 'sentinel-2', port: 26379 }], name: 'sessions', keyPrefix: 'shop:' },
     },
@@ -129,42 +129,7 @@ export default { authn: { session: { redis: { keyPrefix: 'tenant-a:' } } } };
 
 ### Expiration strategy: `SessionExpirationProvider`
 
-The store calls `Expiration.initial(session)` in `save()` when a session has no `Expiration`, and `Expiration.renew(row)` in `touch()` for an active session, where `row` is the STORED row with the caller's `Data` (or the one entry `only` names): a strategy that reads `Creation` or `Expiration` sees the stored values, never the ones the caller's session carries. The result also sets the Redis TTL (`PEXPIREAT`); `undefined` means the session never expires and the key gets no TTL.
-
-Register a class with `@Injectable(SessionExpirationProvider)` and set `authn.session.expiration.service` to its class name. The example ends every session at the end of the shift it started in, with a 30-minute idle timeout before that:
-
-```ts sample
-import { DateTime } from 'luxon';
-import { Injectable } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
-import { SessionExpirationProvider } from '@spinajs/authn-session';
-import type { ISession } from '@spinajs/authn-session';
-
-/** Select with `authn.session.expiration: { service: 'ShiftExpiration', ttl: 30, shiftEndHour: 18 }`. */
-@Injectable(SessionExpirationProvider)
-export class ShiftExpiration extends SessionExpirationProvider {
-  @Config('authn.session.expiration.ttl', { defaultValue: 30 })
-  protected Ttl!: number;
-
-  @Config('authn.session.expiration.shiftEndHour', { defaultValue: 18 })
-  protected ShiftEndHour!: number;
-
-  public initial(session: ISession): DateTime | undefined {
-    return this.renew(session);
-  }
-
-  public renew(session: ISession): DateTime | undefined {
-    const idle = DateTime.now().plus({ minutes: this.Ttl });
-    let shiftEnd = session.Creation.set({ hour: this.ShiftEndHour, minute: 0, second: 0, millisecond: 0 });
-    if (shiftEnd <= session.Creation) {
-      shiftEnd = shiftEnd.plus({ days: 1 });
-    }
-    return idle < shiftEnd ? idle : shiftEnd;
-  }
-}
-```
-
-A pending (pre-MFA) session never reaches the strategy on `touch()`, and must carry its own `Expiration` on `save()`; see [Redis session store](01-redis-session-store.md#save-savesession).
+A strategy serves every store, so it is written and selected as [Expiration strategies](../authn-session/03-expiration-strategies.md#sessionexpirationprovider-custom-implementation) shows. In Redis its result also sets the TTL of the key (`PEXPIREAT`); `undefined` means the session never expires, and the key gets no TTL.
 
 ## Important behaviour
 
@@ -178,7 +143,6 @@ A pending (pre-MFA) session never reaches the strategy on `touch()`, and must ca
 
 - Wrap with `super` calls instead of reimplementing `touch()` or `deleteBySubject()`; their compare-and-set and repeat-until-stable loops are what make revocation safe under races.
 - Keep `createClient()` of the connection free of `await` and I/O; it is synchronous and runs inside `resolve()`.
-- Give a custom expiration strategy its settings under `authn.session.expiration`, next to the shipped `ttl`, so one config block describes the session lifetime.
 
 ## Examples
 

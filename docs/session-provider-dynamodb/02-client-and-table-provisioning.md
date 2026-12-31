@@ -105,7 +105,7 @@ export class ResilientDynamoSessionStore extends DynamoDbSessionProvider {
 }
 ```
 
-In a test, return the `FakeDynamo` of [`@spinajs/dynamodb/testing`](../dynamodb/README.md) from `createClient`.
+In a test, return `new FakeDynamo('SessionId')` of [`@spinajs/dynamodb/testing`](../dynamodb/README.md#test-without-dynamodb) from `createClient`: it keeps the table in memory and sends nothing.
 
 ## Important behaviour
 

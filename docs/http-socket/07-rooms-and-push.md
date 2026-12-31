@@ -88,7 +88,7 @@ It rejects with a `SocketException`:
 
 | Code | When |
 | --- | --- |
-| `not_found` | No instance holds the id, or `SocketPrincipalGuard` is closing the connection. At once |
+| `not_found` | No instance holds the id, or `SocketPrincipalGuard` is closing the connection on this instance. At once |
 | `unavailable` | The connection closed while the server waited, or the server shut down |
 | `deadline_exceeded` | No answer within `timeoutMs`; also a client older than this feature |
 | `unimplemented` | The client has no handler for the name |
@@ -96,13 +96,16 @@ It rejects with a `SocketException`:
 | `failed_precondition` | The answer is malformed, or the client's handler failed (its code is `internal`) |
 | Any other code | The client's handler threw a `SocketException` with it |
 
+A payload that cannot be serialized, such as one with a `BigInt`, rejects with a `TypeError` before anything is sent.
+
 - **The answer is untrusted.** The server checks its size and its outer shape. Validate the result against a schema, as in the sample.
 - `hub.request<R>()` does not check `R`. With a [contract](../http-socket-common/06-typed-contracts.md) that has `requests`, take the types from it: `RequestPayload<C, 'pool.status'>` and `RequestResult<C, 'pool.status'>`.
 - The message of the error is the server's. The client's own error, with its `message` and `details`, is in `error.cause`, which never goes over the wire. It is client text of up to `maxPayloadBytes`: a caller that logs the error writes that text to the server log. An HTTP route that lets the error through answers 500 and logs it too, so catch it there.
 - The code is the client's choice. Map the error before you answer another client with it.
 - There is one attempt and nothing is stored. A question that must survive a disconnect belongs in a table or a queue.
 - **The id must come from the server**, for example from `connectionsIn()` or a connect hook, never from user input. With an adapter the id is used as a room name, so a room name in its place asks every connection in that room.
-- An answer is accepted until `SocketPrincipalGuard` closes the connection: up to 1 s after the credentials expire, and up to `revalidateMs` after access is withdrawn. Pushes have the same window.
+- **Never let a client choose a full room name.** A room named like a connection id receives that connection's requests, and with an adapter it can answer them.
+- An answer is accepted until `SocketPrincipalGuard` closes the connection: up to 1 s after `ceiling.expiresAt`, and up to `revalidateMs` after a key expires or access is withdrawn. Pushes have the same window.
 - A request asks one connection, not a principal: a principal can have several. Find them first, then ask the one you want:
 
 ```ts sample

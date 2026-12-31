@@ -1,0 +1,22 @@
+---
+import Card from '../../components/ui/Card.astro';
+import CardGrid from '../../components/ui/CardGrid.astro';
+import Section from '../../components/ui/Section.astro';
+import BandEnd from '../BandEnd.astro';
+import { packageCount } from '../facts.ts';
+import { AREA_CARDS } from './areas.ts';
+---
+
+<Section label="Packages" title="Nine areas." soft="One container under all of them." dark>
+  <Fragment slot="lead">Each package installs on its own, under @spinajs. Pick an area, install its core package, then add the drivers and integrations you use.</Fragment>
+  <CardGrid large lined>
+    {
+      AREA_CARDS.map(({ id, name, tagline, text, packages }, index) => (
+        <Card label={`0${index + 1}`} title={name} tagline={tagline} href={`/packages/#${id}`} note={packages} action="Read the docs">
+          {text}
+        </Card>
+      ))
+    }
+  </CardGrid>
+  <BandEnd href="/packages/" link="Browse the full package index">{packageCount} packages · MIT license · one version</BandEnd>
+</Section>
