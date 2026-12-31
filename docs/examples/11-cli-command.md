@@ -7,9 +7,9 @@ A maintenance command of your app with an argument and a flag, run through the `
 ```ts sample title="src/cli/purge-sessions.ts"
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 
-@Command('sessions:purge', 'Purge sessions older than a number of days')
+@Command('sessions:purge', 'Purge old sessions')
 @Argument('days', true, 'age in days')
-@Option('-d, --dry-run', false, 'count the sessions without deleting them')
+@Option('-d, --dry-run', false, 'only count them')
 export class PurgeSessions extends CliCommand {
   public async execute(days: string, options: { dryRun?: boolean }): Promise<void> {
     const cutoff = new Date(Date.now() - Number(days) * 24 * 3600 * 1000);

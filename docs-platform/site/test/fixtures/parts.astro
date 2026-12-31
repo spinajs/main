@@ -54,6 +54,11 @@ const page = '/http/10-responses/';
     </CardGrid>
   </Section>
 
+  <Section title="How spinajs fits together" small surface>
+    <Fragment slot="lead">Your code is read once at build time, wired at boot, and served at run time.</Fragment>
+    <a slot="aside" class="dp-card__action" href={page}>Read the core concepts</a>
+  </Section>
+
   <Section title="Examples by part.">
     <FilterRow param="part" unit="examples" options={parts} count={examples.length} placeholder="Filter by name or description" />
     <CardGrid large>

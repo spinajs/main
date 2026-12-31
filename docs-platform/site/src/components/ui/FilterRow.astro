@@ -38,7 +38,8 @@ const { param, unit, options, count, placeholder } = Astro.props;
       {options.map((option) => <FilterButton value={option.value} count={option.count}>{option.label}</FilterButton>)}
     </div>
   </div>
-  <div class="result">
+  {/* Without a text field each choice leaves something, so the line is for screen readers only. */}
+  <div class:list={['result', { 'sr-only': !placeholder }]}>
     <p role="status"></p>
     <span class="clear" hidden><Button>Clear filter</Button></span>
   </div>

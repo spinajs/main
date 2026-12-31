@@ -1,5 +1,8 @@
 ---
-/** A band of a landing page. With a `code` slot the text stands left of the code. The `lead` slot takes inline content only. */
+/**
+ * A band of a landing page. With a `code` slot the text stands left of the code. The `lead` slot takes inline content only.
+ * The `aside` slot is for a link or a filter right of the title.
+ */
 import SectionHead from './SectionHead.astro';
 
 interface Props {
@@ -10,17 +13,22 @@ interface Props {
   soft?: string;
   /** Grey band. Bands of a page alternate; the cards inside take the other colour. */
   surface?: boolean;
+  /** A small title, for a band without a headline. */
+  small?: boolean;
 }
 
-const { id, label, title, soft, surface = false } = Astro.props;
+const { id, label, title, soft, surface = false, small = false } = Astro.props;
 const hasCode = Astro.slots.has('code');
 ---
 
-<section class:list={{ surface, 'with-code': hasCode }}>
+<section class:list={{ surface, small, 'with-code': hasCode }}>
   <div class="text">
-    <SectionHead id={id} size={hasCode ? 'headline-sm' : 'headline'} label={label} title={title} soft={soft}>
-      <slot name="lead" slot="lead" />
-    </SectionHead>
+    <div class="top">
+      <SectionHead id={id} size={small ? 'title-lg' : hasCode ? 'headline-sm' : 'headline'} label={label} title={title} soft={soft}>
+        <slot name="lead" slot="lead" />
+      </SectionHead>
+      <slot name="aside" />
+    </div>
     <slot />
   </div>
   {hasCode && <div class="code"><slot name="code" /></div>}
@@ -35,6 +43,10 @@ const hasCode = Astro.slots.has('code');
     padding-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
   }
 
+  .top > :global(a) {
+    text-decoration: none;
+  }
+
   .surface {
     --dp-card-bg: var(--docs-bg);
 
@@ -47,8 +59,17 @@ const hasCode = Astro.slots.has('code');
     gap: 1rem;
   }
 
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: last baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
   section > *,
   .text > :global(*),
+  .top > :global(*),
   .code > :global(*) {
     margin-block: 0;
   }
@@ -64,6 +85,18 @@ const hasCode = Astro.slots.has('code');
 
     .with-code .text {
       gap: 1.25rem;
+    }
+
+    .small {
+      padding-block: 5rem;
+    }
+
+    .small.surface {
+      padding-block: 4rem;
+    }
+
+    .small:not(.surface) .text {
+      gap: 2rem;
     }
   }
 
