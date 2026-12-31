@@ -19,7 +19,7 @@
    - A `service` or `agent` key needs `reg.actor`, a `PrincipalRef` whose `<type>:<id>` fits 100 characters. It is stored as `createdBy`. Without one, `register` throws `InvalidArgument`.
 5. The registry builds the key record, then runs the `authn.key.register` [action hooks](11-action-hooks.md). A refusal returns `{ ok: false, code: 'refused', refusal }`.
 6. `KeyStore.insert()` stores the record. A taken `kid` or thumbprint returns `duplicate`.
-7. The registry reads the stored record back, publishes a `key.register` success event and returns `{ ok: true, key }`.
+7. The registry publishes a `key.register` success event and returns `{ ok: true, key }`.
 
 Every refusal in steps 3-6 publishes a `key.register` failure event with the code as `reason`; a hook refusal's reason is `hook:<code>` or `hook_error`.
 
