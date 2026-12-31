@@ -290,6 +290,15 @@ describe('.cache(): reads', function () {
     expect(count.calledWith('cache.error', 1, sinon.match({ layer: 'orm', op: 'get' }))).to.eq(true);
   });
 
+  it('answers its rows when the cache cannot take them, and counts it', async () => {
+    sinon.stub(NamedCache.prototype, 'lookup').resolves({ hit: false, fill: () => Promise.reject(new Error('rows refused')) });
+    const count = sinon.spy(Perf, 'count');
+    const rows: Invoice[] = await ofCustomer(1);
+
+    expect(rows.map((invoice) => invoice.Id)).to.deep.eq([1, 2]);
+    expect(count.calledWith('cache.error', 1, { cache: 'default', layer: 'orm', op: 'set' })).to.eq(true);
+  });
+
   it('keys on the connection', () => {
     const compiled = { expression: 'select 1', bindings: [1] };
 

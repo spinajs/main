@@ -151,6 +151,14 @@ describe('TagLogTail', function () {
     }
   });
 
+  it('lets the process end while it polls', async () => {
+    stop();
+    const timers = sinon.spy(globalThis, 'setInterval');
+    stop = await listen();
+
+    expect(timers.lastCall.returnValue.hasRef()).to.eq(false);
+  });
+
   it('polls until it is stopped, outside the transaction that started it', async () => {
     stop();
     stop = () => undefined;
