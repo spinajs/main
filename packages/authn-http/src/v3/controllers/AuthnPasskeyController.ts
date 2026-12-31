@@ -96,26 +96,22 @@ export class AuthnPasskeyController extends BaseController {
   public async challenge(@Body() body: AuthnPasskeyChallengeBody, @ClientContext() client: AuthnClientContext) {
     const passkeys = await this.passkeys();
     const mfa = (body as AuthnPasskeyChallengeBody | null)?.purpose === 'mfa' || client.session?.handle.state === 'pending';
-    if (mfa) {
-      const session = ownSession(client.session);
-      return ceremonyAnswer(await passkeys.challenge(contextOf(client, 'login', session.handle), session.identity));
-    }
-
-    const ctx = contextOf(client, 'login');
-    const ip = ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+    const session = mfa ? ownSession(client.session) : undefined;
+    const ctx = contextOf(client, 'login', session?.handle);
+    const ip = session ? undefined : ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
     if (ip) {
       const gate = await (await this.Container.resolve(AuthnThrottle)).attempt([ip], 'login', ctx);
       if (!gate.allowed) return passkeyChallengeThrottled(gate.retryAfterSeconds);
     }
     try {
-      const ceremony = await passkeys.challenge(ctx);
+      const ceremony = await passkeys.challenge(ctx, session?.identity);
       this.storeFullLogged = false;
       return ceremonyAnswer(ceremony);
     } catch (err) {
       if (!(err instanceof PasskeyChallengesFull)) throw err;
       if (!this.storeFullLogged) {
         this.storeFullLogged = true;
-        this._log.warn('passkey challenge store is full (authn.webauthn.challenges.maxRows); anonymous challenges are refused until rows expire');
+        this._log.warn('passkey challenge store is full (authn.webauthn.challenges.maxRows); challenges are refused until rows expire');
       }
       return new ServiceUnavailable({ error: 'challenge_store_full', message: 'try again later' }, { Headers: [NO_STORE, { Name: 'Retry-After', Value: '30' }] });
     }

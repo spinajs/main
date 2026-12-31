@@ -199,6 +199,17 @@ describe('anonymous routes with an ip throttle', () => {
       expect(w.passkeys.calls).to.have.length(0);
     });
 
+    for (const session of ['a pending session', 'an active session']) {
+      it(`answers 503 with Retry-After to the step challenge of ${session} when the challenge store is full`, async () => {
+        const w = world();
+        w.passkeys.full = true;
+        const res = answerOf(await challengeOf(w, session, { purpose: 'mfa' }));
+        expect(res.status).to.eq(503);
+        expect(res.retryAfter).to.eq('30');
+        expect(res.body).to.deep.include({ error: 'challenge_store_full' });
+      });
+    }
+
     it('answers 503 with Retry-After when the challenge store is full, and logs it once', async () => {
       const warnings: string[] = [];
       const w = world(warnings);
