@@ -5,7 +5,7 @@
 ## How it works
 
 1. The author of an operation writes the options once, next to the operation.
-2. A reader of the options, such as a build check, takes the stated values and fills the rest from `AI_TOOL_DEFAULTS`.
+2. A reader of the options, such as a build check, takes the stated values and takes an absent `effect` or `origin` from `AI_TOOL_DEFAULTS`; for a route, `effect` comes from the HTTP verb.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@
 | `AiToolPermissionAccess` | `{ permission: 'invoices:remind' }` | The caller needs the permission; with a list, any one of them |
 | `AiToolPublicAccess` | `{ public: 'VAT rates are public' }` | No permission is needed; the text is the reason |
 
-A permission can be checked on one resource: `resource: { type: 'report', id: 'monthly' }` names a fixed one. `domain` names the authorization domain of the permission; leave it out for the default domain.
+A permission can be checked on one resource: `resource: { type: 'report', id: 'monthly' }` names a fixed one. `domain` names the authorization domain of the permission; leave it out for the [root domain](../authz/05-domains.md).
 
 A `ToolSchemaSource` is a JSON Schema object, or a class that carries [`@Schema`](../validation/03-schema-decorator.md) of `@spinajs/validation`.
 

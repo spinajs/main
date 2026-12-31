@@ -13,16 +13,17 @@ describe('tool names', () => {
   });
 
   it('refuses one part, upper case, a leading digit, other characters and empty parts', () => {
-    for (const name of ['invoices', 'Invoices.remind', 'invoices.2nd', 'invoices.re_mind', 'invoices..remind', 'invoices.', '']) {
+    for (const name of ['invoices', 'Invoices.remind', 'invoices.remindAll', 'invoices.2nd', '2crm.leads', 'invoices.re_mind', 'invoices.re-mind', 'invoices..remind', 'invoices.', '']) {
       expect(TOOL_NAME.test(name), name).to.equal(false);
       expect(() => assertToolName(name), name).to.throw(InvalidArgument, 'is not a tool name');
     }
   });
 
   it('refuses a name longer than the limit', () => {
-    const prefix = 'invoices.';
-    expect(() => assertToolName(prefix + 'a'.repeat(TOOL_NAME_MAX - prefix.length))).not.to.throw();
-    expect(() => assertToolName(prefix + 'a'.repeat(TOOL_NAME_MAX))).to.throw(InvalidArgument, `the limit is ${TOOL_NAME_MAX}`);
+    expect(TOOL_NAME_MAX).to.equal(48);
+    const longest = 'invoices.'.padEnd(TOOL_NAME_MAX, 'a');
+    expect(() => assertToolName(longest)).not.to.throw();
+    expect(() => assertToolName(`${longest}a`)).to.throw(InvalidArgument, `the limit is ${TOOL_NAME_MAX}`);
   });
 
   it('refuses the reserved groups', () => {
