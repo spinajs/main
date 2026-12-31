@@ -7,6 +7,7 @@ import { comparePagination } from './pagination-diff.js';
 import { tenancyChanges } from './tenancy-diff.js';
 import { cacheChanges, routeKey } from './cache-diff.js';
 import { personalDataChanges } from './personal-data-diff.js';
+import { aiToolChanges } from './ai-tools-diff.js';
 import { diffAuthz, verdictText, widens } from './authz-diff.js';
 import type { AuthzPermissionInput, DiffOptions } from './authz-diff.js';
 import type { Finding } from './schema-compare.js';
@@ -14,13 +15,14 @@ import type { ColumnSqlSpec, ControllerEntry, Manifest, ModelColumn, ParamEntry,
 
 export type ChangeKind = 'added' | 'removed' | 'changed';
 export interface Change {
-  section: 'routes' | 'schemas' | 'permissions' | 'authz' | 'config' | 'migrations' | 'models' | 'services' | 'commands' | 'socket' | 'workflows' | 'tenancy' | 'cache' | 'personalData';
+  section: 'routes' | 'schemas' | 'permissions' | 'authz' | 'config' | 'migrations' | 'models' | 'services' | 'commands' | 'socket' | 'workflows' | 'tenancy' | 'cache' | 'personalData' | 'aiTools';
   kind: ChangeKind;
   id: string;
   breaking: boolean;
   /**
    * Access, or personal-data protection, is not known to be as narrow as before: entry access changed other than by a pure
-   * strengthening, anonymous callers let in, an access resource dropped, a personal-data declaration removed or loosened.
+   * strengthening, anonymous callers let in, an access resource dropped, a personal-data declaration removed or loosened,
+   * an AI tool guarded less than before.
    */
   widening?: boolean;
   detail?: string;
@@ -30,7 +32,7 @@ export interface ManifestDiff {
   head: string;
   changes: Change[];
   breaking: boolean;
-  /** A change widens access, or personal-data protection, or a gap in the comparison leaves a widening possibly unseen. Absent when neither. */
+  /** A change widens access, loosens personal-data protection or guards an AI tool less, or a gap in the comparison leaves a widening possibly unseen. Absent when none. */
   widening?: true;
   /** The holder x permission rows `diffManifest` was handed. */
   authz?: AuthzPermissionInput;
@@ -39,7 +41,7 @@ export interface ManifestDiff {
 }
 
 type Section = Change['section'];
-const SECTIONS: Section[] = ['routes', 'permissions', 'authz', 'schemas', 'config', 'migrations', 'models', 'services', 'commands', 'socket', 'workflows', 'tenancy', 'cache', 'personalData'];
+const SECTIONS: Section[] = ['routes', 'permissions', 'authz', 'schemas', 'config', 'migrations', 'models', 'services', 'commands', 'socket', 'workflows', 'tenancy', 'cache', 'personalData', 'aiTools'];
 
 interface Keyed<T> { key: string; item: T }
 
@@ -313,7 +315,8 @@ export function diffManifest(baseManifest: Manifest, headManifest: Manifest, opt
   const tenancy = tenancyChanges(base, head).map((c): Change => ({ section: 'tenancy', ...c }));
   const cache = cacheChanges(base, head).map((c): Change => ({ section: 'cache', ...c }));
   const personalData = personalDataChanges(base, head).map((c): Change => ({ section: 'personalData', ...c }));
-  const all = [...diffRoutes(base, head), ...diffPermissions(base, head), ...diffFlaggedPermissions(baseManifest, headManifest), ...diffAuthz(base, head), ...diffMisc(base, head), ...diffModels(base, head), ...tenancy, ...cache, ...personalData];
+  const aiTools = aiToolChanges(base, head).map((c): Change => ({ section: 'aiTools', ...c }));
+  const all = [...diffRoutes(base, head), ...diffPermissions(base, head), ...diffFlaggedPermissions(baseManifest, headManifest), ...diffAuthz(base, head), ...diffMisc(base, head), ...diffModels(base, head), ...tenancy, ...cache, ...personalData, ...aiTools];
   const changes = all.sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || compareStrings(a.id, b.id) || compareStrings(a.kind, b.kind));
   const warnings = compilerWarnings(baseManifest, headManifest);
   const rows = options.permissions?.rows ?? [];
@@ -325,6 +328,17 @@ export function diffManifest(baseManifest: Manifest, headManifest: Manifest, opt
 const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 const short = (hash: string): string => hash.slice(0, 12);
 
+/** The lines under the verdict, one for each kind of protection that got looser. */
+function wideningNotes(diff: ManifestDiff): string[] {
+  const widened = new Set(diff.changes.filter((c) => c.widening === true).map((c) => c.section));
+  const access = [...widened].some((section) => section !== 'personalData' && section !== 'aiTools') || widens(diff.authz);
+  return [
+    ...(access ? ['Access: widened, or a widening could not be ruled out (see authz)', ''] : []),
+    ...(widened.has('personalData') ? ['Personal data: a declaration was removed or loosened (see personalData)', ''] : []),
+    ...(widened.has('aiTools') ? ['AI tools: a tool is guarded less than before, or that could not be ruled out (see aiTools)', ''] : []),
+  ];
+}
+
 export function renderMarkdown(diff: ManifestDiff): string {
   const lines: string[] = [];
   const rows = diff.authz?.rows ?? [];
@@ -333,8 +347,7 @@ export function renderMarkdown(diff: ManifestDiff): string {
   const verdict = total === 0 ? 'no changes' : diff.breaking ? `**BREAKING** (${breakingCount} breaking of ${total} changes)` : `non-breaking (${total} changes)`;
 
   lines.push('## Manifest diff', '', `Result: ${verdict}`, '');
-  if (diff.changes.some((c) => c.widening === true && c.section !== 'personalData') || widens(diff.authz)) lines.push('Access: widened, or a widening could not be ruled out (see authz)', '');
-  if (diff.changes.some((c) => c.widening === true && c.section === 'personalData')) lines.push('Personal data: a declaration was removed or loosened (see personalData)', '');
+  lines.push(...wideningNotes(diff));
   for (const warning of diff.warnings ?? []) lines.push(`> **Warning:** ${warning}`, '');
   lines.push(`\`${short(diff.base)}\` -> \`${short(diff.head)}\``);
 

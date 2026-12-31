@@ -136,6 +136,12 @@ export const manifestSchema: Record<string, any> = {
             "$ref": "#/definitions/PersonalDataEntry"
           }
         },
+        "aiTools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AiToolEntry"
+          }
+        },
         "authz": {
           "$ref": "#/definitions/AuthzSection"
         },
@@ -2055,6 +2061,171 @@ export const manifestSchema: Record<string, any> = {
         "source"
       ]
     },
+    "AiToolEntry": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/AiToolTarget"
+        },
+        "effect": {
+          "type": "string",
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "trusted",
+            "untrusted"
+          ]
+        },
+        "access": {
+          "$ref": "#/definitions/AiToolAccessEntry"
+        },
+        "inputSchema": {
+          "type": "string"
+        },
+        "outputSchema": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/SourceRef"
+        }
+      },
+      "required": [
+        "name",
+        "target",
+        "effect",
+        "origin",
+        "source"
+      ]
+    },
+    "AiToolTarget": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "route"
+            },
+            "controller": {
+              "type": "string"
+            },
+            "handler": {
+              "type": "string"
+            },
+            "route": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "controller",
+            "handler",
+            "route"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "service"
+            },
+            "className": {
+              "type": "string"
+            },
+            "member": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "className",
+            "member"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "function"
+            },
+            "export": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "AiToolAccessEntry": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "permissions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "resource": {
+              "$ref": "#/definitions/AiToolResource"
+            },
+            "domain": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "permissions"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "public": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "public"
+          ]
+        }
+      ]
+    },
+    "AiToolResource": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "arg": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
     "AuthzSection": {
       "type": "object",
       "properties": {
@@ -2697,6 +2868,12 @@ export const manifestSchema: Record<string, any> = {
           "type": "array",
           "items": {
             "$ref": "#/definitions/PersonalDataEntry"
+          }
+        },
+        "aiTools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AiToolEntry"
           }
         },
         "authz": {

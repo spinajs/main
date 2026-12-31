@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineCompilerPlugin, type SchemaHooks } from '@spinajs/compiler-api';
+import { validateFragment, type AiToolEntry, type SourceRef } from '@spinajs/manifest';
 import { analyzePackage } from '../../src/analyze-package.js';
 import { install } from './support.js';
 
@@ -53,6 +54,25 @@ describe('analyzePackage runs compiler plugins', () => {
     expect(problems).to.deep.equal(['excludeMember', 'handlers', 'wrapper'].map((hook) => `compiler plugin @fixture/broken-schema threw in schema.${hook}: boom`));
     const pinned = JSON.parse(readFileSync('test/__snapshots__/pkg-basic.fragment.json', 'utf8')) as { schemas: object };
     expect(fragment.schemas).to.deep.equal(pinned.schemas);
+  });
+
+  it('takes the aiTools a plugin writes: sorted by source, after the other lists, valid for the schema', async () => {
+    const tool = (name: string, source: SourceRef): AiToolEntry => ({ name, target: { kind: 'function', export: 'ping' }, effect: 'read', origin: 'untrusted', access: { public: 'a liveness probe returns no data' }, source });
+    const tools = defineCompilerPlugin({
+      name: '@fixture/tools',
+      writes: ['aiTools'],
+      analyze: (ctx) => {
+        const at = ctx.sourceRef(ctx.sourceFiles[0]);
+        return { aiTools: [tool('ops.second', { ...at, line: 9 }), tool('ops.first', { ...at, line: 2 })] };
+      },
+    });
+    const fragment = await analyzePackage({ tsconfig: 'test/fixtures/pkg-basic/tsconfig.json', packageRoot: 'test/fixtures/pkg-basic', plugins: [tools] });
+
+    expect(fragment.aiTools?.map((t) => t.name)).to.deep.equal(['ops.first', 'ops.second']);
+    const keys = Object.keys(fragment);
+    expect(keys.slice(keys.indexOf('queueMessages'), keys.indexOf('schemas'))).to.deep.equal(['queueMessages', 'aiTools', 'authz']);
+    expect(fragment.diagnostics.filter((d) => d.code.startsWith('PLG'))).to.deep.equal([]);
+    expect(validateFragment(fragment)).to.deep.equal([]);
   });
 
   it('gives a package without plugins the fragment it always had', async () => {

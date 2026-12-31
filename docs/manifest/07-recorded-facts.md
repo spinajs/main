@@ -1,6 +1,6 @@
 # Recorded facts
 
-Besides the classes of an app, `spinajs build` records facts about them: who may call an entry point, which tenant it runs in, what is cached, which columns hold personal data. This page explains what each of these sections and fields says, and what it does not. [Manifest format](01-manifest-format.md) lists the types.
+Besides the classes of an app, `spinajs build` records facts about them: who may call an entry point, which tenant it runs in, what is cached, which columns hold personal data, which operations are tools for AI agents. This page explains what each of these sections and fields says, and what it does not. [Manifest format](01-manifest-format.md) lists the types.
 
 ## Authorization facts
 
@@ -79,6 +79,25 @@ void main();
 ```
 
 An option is recorded only when the source states it as a literal. `mergeFragments` lists the entries of the dependencies first, then the app's. A fragment has the section only when its package declares personal data, so the manifest of an app without `@spinajs/privacy` is unchanged, hash included, and `manifestVersion` stays 2.
+
+## AI tool facts
+
+`aiTools` lists the operations a package marks as tools for AI agents, one `AiToolEntry` per tool:
+
+| Field | Says |
+|---|---|
+| `name` | The name an agent calls the tool by |
+| `target` | What the tool runs. `kind: 'route'` with `controller`, `handler` and `route`, the id of the route in `authz.entryPoints` (`GET /invoices/:id`). `kind: 'service'` with `className` and `member`. `kind: 'function'` with `export`, the name the function is exported under, when it is |
+| `effect` | `read` or `write` |
+| `origin` | `trusted` or `untrusted`: where the result of the tool comes from, as the mark states it |
+| `access` | `{ permissions, resource?, domain? }`, where any one permission allows the call, or `{ public: reason }`. Absent when the mark states none |
+| `inputSchema`, `outputSchema` | A `$id` in `schemas`. Absent when the build has no schema for it |
+| `description`, `title` | The texts of the mark |
+| `source` | The place of the mark |
+
+No step of the compiler writes the section. A [compiler plugin](../compiler/06-compiler-plugins.md#sections) that declares `writes: ['aiTools']` does, so a fragment has it only when such a plugin ran and its package marks a tool. The manifest of any other app is unchanged, hash included. `mergeFragments` lists the tools of the dependencies first, then the app's. `manifest:diff` compares the section (see [AI tools](diff-and-ci.md#ai-tools)).
+
+A tool is not an entry point of `authz` or `tenancy`. A check that starts at an entry point, such as the flow findings of `authz`, does not start at a service or function tool. A route tool is covered through its route.
 
 ## Models (schema v2)
 

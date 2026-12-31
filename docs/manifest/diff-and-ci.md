@@ -16,7 +16,7 @@ spinajs manifest:diff base.manifest.json head.manifest.json --fail-on breaking -
 | --- | --- | --- |
 | `<base>`, `<head>` | required | Manifest files. Each is read and validated; a file that fails validation, or whose `manifestVersion` is not the supported one (2), makes the command throw |
 | `--format <format>` | `markdown` | `markdown` renders the report below; `json` prints the diff object |
-| `--fail-on <level>` | none | `breaking`: exit code 1 when the diff holds a breaking change. `widening`: that, access that widened or could not be compared, and a removed or loosened personal-data declaration (see [Exit codes](#exit-codes)). Without it the exit code is `0` whatever the diff holds |
+| `--fail-on <level>` | none | `breaking`: exit code 1 when the diff holds a breaking change. `widening`: that, access that widened or could not be compared, a removed or loosened personal-data declaration, and an AI tool guarded less than before (see [Exit codes](#exit-codes)). Without it the exit code is `0` whatever the diff holds |
 | `-o, --out <path>` | stdout | Write the report to a file; missing folders are created. The bin also logs to stdout, so a script that reads the report should always use `--out` |
 
 Both manifests are cut down to what the runtime loads before they are compared (the same cut `generate:openapi` and `generate:client` make): an entry with `mountedBy` is left out. A route that only a registration serves, and that you move out of the scanned directories, therefore shows as a removed route. See [The app's own classes](05-the-apps-own-classes.md).
@@ -61,14 +61,15 @@ Result: **BREAKING** (5 breaking of 6 changes)
 
 This is the snapshot `packages/manifest/test/__snapshots__/breaking.md`, rendered from the `app-basic` fixture and an edited copy of it.
 
-The verdict line is one of `no changes`, `non-breaking (<n> changes)` or `**BREAKING** (<b> breaking of <n> changes)`. The sections appear in this order, and only when they have changes: `routes`, `permissions`, `authz`, `schemas`, `config`, `migrations`, `models`, `services`, `commands`, `socket`, `workflows`, `tenancy`, `cache`, `personalData`. The [`authz permissions`](#authz-permissions) table comes last. Rows are sorted by id, then by change kind, by code unit, so two runs over the same pair of manifests give the same text. A `|` in a detail is escaped.
+The verdict line is one of `no changes`, `non-breaking (<n> changes)` or `**BREAKING** (<b> breaking of <n> changes)`. The sections appear in this order, and only when they have changes: `routes`, `permissions`, `authz`, `schemas`, `config`, `migrations`, `models`, `services`, `commands`, `socket`, `workflows`, `tenancy`, `cache`, `personalData`, `aiTools`. The [`authz permissions`](#authz-permissions) table comes last. Rows are sorted by id, then by change kind, by code unit, so two runs over the same pair of manifests give the same text. A `|` in a detail is escaped.
 
-Between the verdict and the hashes the report can hold three more lines:
+Between the verdict and the hashes the report can hold four more lines:
 
 | Line | When |
 | --- | --- |
 | `Access: widened, or a widening could not be ruled out (see authz)` | A row of `authz` or of the permission table widens access, or that table is incomplete |
 | `Personal data: a declaration was removed or loosened (see personalData)` | A row of `personalData` widens |
+| `AI tools: a tool is guarded less than before, or that could not be ruled out (see aiTools)` | A row of `aiTools` widens |
 | `> **Warning:** base and head were built by different compilers ...` | The two manifests record a different `compilerVersion`, or only one records it |
 
 `--format json` prints the `ManifestDiff` object with two-space indentation:
@@ -78,7 +79,7 @@ Between the verdict and the hashes the report can hold three more lines:
 | `base`, `head` | The two hashes in full |
 | `changes` | `{ "section", "kind", "id", "breaking", "widening"?, "detail"? }` each; `kind` is `added`, `removed` or `changed` |
 | `breaking` | Whether anything in the diff is breaking |
-| `widening` | `true` when a change widens access or loosens personal-data protection, or that cannot be ruled out; absent otherwise |
+| `widening` | `true` when a change widens access, loosens personal-data protection or guards an AI tool less, or that cannot be ruled out; absent otherwise |
 | `authz` | The rows, note and gap of the permission table; absent when both sides have the same policy IR, or neither has one |
 | `warnings` | The warnings above; absent when there are none |
 
@@ -222,7 +223,7 @@ The `authz` section compares the manifest `authz` sections: entry-point access, 
 | An access resource removed: its lists stop being filtered | no | yes |
 | An access resource added, an ignore comment added or removed, the policy hash changed | no | no |
 
-A route is listed here only when its change widens access or lies where the `permissions` section does not look (an options object, `Public`, `AllowAnonymous`); added and removed routes stay in `routes`. A widening row reads `(widening)` after its detail. When any row widens, the report's line after `Result:` is `Access: widened, or a widening could not be ruled out (see authz)` (a personal-data widening has its own line, see [Personal data](#personal-data)). A widening alone never fails `--fail-on breaking`.
+A route is listed here only when its change widens access or lies where the `permissions` section does not look (an options object, `Public`, `AllowAnonymous`); added and removed routes stay in `routes`. A widening row reads `(widening)` after its detail. When any row widens, the report's line after `Result:` is `Access: widened, or a widening could not be ruled out (see authz)` (a widening of [personal data](#personal-data) or of an [AI tool](#ai-tools) has its own line). A widening alone never fails `--fail-on breaking`.
 
 ### Authz permissions
 
@@ -270,6 +271,19 @@ A changed row is a widening when `erase` goes from `delete` to `blank` (an absen
 
 A removed model also removes its declarations: each shows as a widening removal next to the model's own row in `models`.
 
+### AI tools
+
+The `aiTools` section compares the tools for AI agents (see [AI tool facts](07-recorded-facts.md#ai-tool-facts)). A tool is keyed by its name, so a renamed tool shows as a removed and an added row. A row that guards a tool less than before is a widening: it reads `(widening)` after its detail, the report gains the line `AI tools: a tool is guarded less than before, or that could not be ruled out (see aiTools)`, and `--fail-on widening` fails.
+
+| Row | Id | Breaking | Detail |
+| --- | --- | --- | --- |
+| A tool appears | `<name>` | no | `new tool (runs service InvoiceTools.get, effect write, access invoice:update on invoice (argument id), origin untrusted)` |
+| A tool disappears | `<name>` | yes: whoever calls it by name no longer finds it | `no longer a tool` |
+| What it runs, its `effect`, its `access` or its `origin` changes | `<name>` | no | `effect changed from write to read; access changed from invoice:update to not stated` |
+| Its input or output schema changes | `<name>` | as [Schema directions](#schema-directions) say: the input is a request, the output a response | `input.id is now required`, `output schema removed` |
+
+A changed row is a widening when `effect` goes from `write` to `read`, when `origin` goes from `untrusted` to `trusted`, or when `access` changes at all. Permissions are names, and the diff cannot tell which of two sets lets more callers in, so a stricter `access` is reported as a widening too and the reviewer decides. `access` reads `not stated`, `public` (the reason is not compared), or the permissions joined by `OR`, followed by `on <type>` for the resource and `in <domain>`. A schema that appears or disappears (`input schema added`, `output schema removed`) is not breaking. `description` and `title` are not compared.
+
 ## Inherited routes and compiler upgrades
 
 `manifest:diff` (`diffManifest`) matches routes by `METHOD fullPath`. A route a controller inherits is an ordinary route of that controller, so a change in its base, such as a new required field in the body type the subclass binds, shows on the subclass's path, and a class `@Access` a subclass adds shows on each inherited route. A controller a subclass replaces with an unconditional `DI.register(Sub).as(Base)` is left out, as the runtime mounts only the subclass. The subclass is kept even when it lives outside `system.dirs`, because the runtime serves it in the slot of the base the manifest loads. This is a static guess that assumes the module holding the registration runs; if nothing imports that module, the base serves instead.
@@ -290,6 +304,7 @@ The first diff after upgrading to a compiler that records inherited routes shows
 | An entry point whose access changes other than by a pure strengthening, one anonymous callers start reaching, or a removed access resource | 0 | 1 |
 | Both manifests have an IR and `@spinajs/authz-verify` is not installed | 0 | 1 |
 | A personal-data declaration removed or loosened (see [Personal data](#personal-data)) | 0 | 1 |
+| An AI tool guarded less than before, or whose `access` changed (see [AI tools](#ai-tools)) | 0 | 1 |
 | The two IRs differ and no cell does | 0 | 1 |
 | A head with an IR whose base has none (the app adopts the IR), neither has one, or nothing changed | 0 | 0 |
 

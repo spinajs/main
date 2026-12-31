@@ -71,16 +71,18 @@ function pluginsFor(options: AnalyzeOptions, root: string): Promise<LoadedPlugin
 }
 
 /** The list sections a fragment carries only when they have entries, in fragment order. */
-function optionalLists(result: PluginRun<ExtractorContext>): Pick<ManifestFragment, 'sqlQueries' | 'sqlDialects' | 'cacheModels' | 'personalData'> {
+function optionalLists(result: PluginRun<ExtractorContext>): Pick<ManifestFragment, 'sqlQueries' | 'sqlDialects' | 'cacheModels' | 'personalData' | 'aiTools'> {
   const sqlQueries = result.list('sqlQueries');
   const sqlDialects = result.list('sqlDialects');
   const cacheModels = result.list('cacheModels');
   const personalData = result.list('personalData');
+  const aiTools = result.list('aiTools');
   return {
     ...(sqlQueries.length ? { sqlQueries } : {}),
     ...(sqlDialects.length ? { sqlDialects } : {}),
     ...(cacheModels.length ? { cacheModels } : {}),
     ...(personalData.length ? { personalData } : {}),
+    ...(aiTools.length ? { aiTools } : {}),
   };
 }
 
