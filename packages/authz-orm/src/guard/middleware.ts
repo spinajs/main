@@ -2,6 +2,7 @@ import { AuthzConfigError, SYSTEM, authzStorage, currentPrincipal } from '@spina
 import { Injectable } from '@spinajs/di';
 import { DeleteQueryBuilder, InStatement, QueryMethod, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement, forQueries } from '@spinajs/orm';
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
+import { callSite } from '@spinajs/util';
 
 import { ormLog, storageUnscoped } from '../host.js';
 import { AccessListMiddleware } from '../lists/middleware.js';
@@ -65,36 +66,15 @@ export function isConfinedSingleObjectLoad(query: SelectQueryBuilder, entry: Res
   return bindsWholeKey(group.Builder.Statements, entry);
 }
 
-// The builder is built through DI and the ORM's statics, so their frames (and native ones such as the
-// middleware loop's Array.forEach) sit between this hook and the app. Any orm-* package counts as a
-// driver, so a new one needs no change here.
-const INTERNAL = /[\\/](di|util|orm(-[a-z0-9]+)?|authz|authz-orm)[\\/](src|lib)[\\/]|node:internal|\(<anonymous>\)$|node_modules[\\/](typescript-mix|lodash)/;
-
-// On an async stack, a query awaited inside Promise.all() and its siblings has the combinator as a frame of its own,
-// the same for every call site of the app.
-const COMBINATOR = /^at async Promise\.(all|allSettled|any|race) \(index \d+\)$/;
+// The builder is built through DI and the ORM's statics, so their frames sit between this hook and the app. Any orm-*
+// package counts as a driver, so a new one needs no change here.
+export const FRAMEWORK_FRAME = /[\\/](di|util|orm(-[a-z0-9]+)?|authz|authz-orm)[\\/](src|lib)[\\/]|node_modules[\\/](typescript-mix|lodash)/;
 
 const UNKNOWN_SITE = 'unknown call site';
-
-/** The first stack frame outside the ORM and this package: the app line that built the query. */
-export function callSite(stack: string | undefined): string {
-  const frames = (stack ?? '').split('\n').slice(1).map((l) => l.trim());
-  return frames.find((f) => f.startsWith('at ') && !INTERNAL.test(f) && !COMBINATOR.test(f)) ?? UNKNOWN_SITE;
-}
 
 // Between a sync() statement's middleware and the app's call sit the builder, the list and the transaction: as many
 // frames as the default limit of 10 holds, so the app's own frame would be cut off.
 const SYNC_STACK_FRAMES = 50;
-
-function deepStack(): string | undefined {
-  const limit = Error.stackTraceLimit;
-  Error.stackTraceLimit = SYNC_STACK_FRAMES;
-  try {
-    return new Error().stack;
-  } finally {
-    Error.stackTraceLimit = limit;
-  }
-}
 
 /** A route's check-before covers a single-object load only when it was unconditional; outside a route nothing decided. */
 function routeDecisionCovers(): boolean {
@@ -120,7 +100,7 @@ export class AccessGuardMiddleware extends QueryMiddleware {
   afterQueryCreation(query: QueryBuilder): void {
     if (!(query instanceof SelectQueryBuilder) || !entryOf(query.Model)) return;
     // The stack is only worth taking where a warning may need it.
-    if (guardMode() === 'warn') this.sites.set(query, callSite(new Error().stack));
+    if (guardMode() === 'warn') this.sites.set(query, callSite(FRAMEWORK_FRAME) ?? UNKNOWN_SITE);
   }
 
   beforeQueryExecution(query: QueryBuilder): void {
@@ -161,7 +141,7 @@ export class AccessGuardMiddleware extends QueryMiddleware {
     if (mode === 'throw') throw new AuthzConfigError(`authz-orm: sync() of ${owner}.${sync.relation} writes ${model} (@AccessResource '${entry.type}') without .accessible(permission), .unscoped(reason) or runAs(SYSTEM)`);
     // Taken when about to warn: the awaits of sync() keep the app's frame on the async stack, except behind a driver's
     // queue of outermost transactions (SQLite), whose .then() ends that stack; the relation then stands in for it.
-    const site = callSite(deepStack());
+    const site = callSite(FRAMEWORK_FRAME, SYNC_STACK_FRAMES) ?? UNKNOWN_SITE;
     const key = site === UNKNOWN_SITE ? `${owner}.${sync.relation}` : site;
     ormLog().warnOnce(`unguarded-sync:${key}`, { owner, relation: sync.relation, model, resourceType: entry.type, site }, "authz-orm: sync() of ${owner}.${relation} writes ${model} (@AccessResource '${resourceType}') without .accessible(permission), .unscoped(reason) or runAs(SYSTEM) (${site})");
   }

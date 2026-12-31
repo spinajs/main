@@ -28,7 +28,7 @@ export default {
     },
     models: ['RbacModel'],
     fields: {
-      neverRead: ['passwordHash'],
+      neverRead: ['Password', 'passwordHash'],
       write: { mode: 'reject' },
     },
     rbac: {
