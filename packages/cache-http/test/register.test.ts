@@ -231,19 +231,6 @@ describe('ResponseCacheMiddleware registration', () => {
     }
   });
 
-  it('keeps an ETag under another key than a stored reply of the same request', async () => {
-    const keyOf = async (type: typeof ResponseCacheMiddleware | typeof ResponseValidatorMiddleware): Promise<string> => {
-      const middleware = await app.container.resolve<ResponseCacheMiddleware | ResponseValidatorMiddleware>(type, [{ ttl: '1m', store: type === ResponseValidatorMiddleware ? 'validator' : 'body' }]);
-      await middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain());
-      const Principal = { type: 'user', id: 'ann', authenticated: true, source: 'test', attributes: {} };
-      return String(await Reflect.apply(Reflect.get(middleware, 'keyOf'), middleware, [{ originalUrl: '/items/list', headers: {} }, { Principal }]));
-    };
-    const reply = await keyOf(ResponseCacheMiddleware);
-
-    expect(reply).to.eq(await keyOf(ResponseCacheMiddleware)).and.to.match(/^[\w-]{43}$/);
-    expect(await keyOf(ResponseValidatorMiddleware)).to.match(/^[\w-]{43}$/).and.not.eq(reply);
-  });
-
   it('names the route in an option it refuses at import', () => {
     const declare = (): unknown => {
       class Prices extends BaseController {

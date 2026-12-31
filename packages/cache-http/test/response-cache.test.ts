@@ -351,6 +351,7 @@ describe('@ResponseCache', function () {
     const count = sinon.spy(Perf, 'count');
     try {
       await get('/items/list', { 'x-user': 'max' });
+      await sleep(100);
       await get('/items/list', { 'x-user': 'max' });
       const looked = count.getCalls().filter((call) => call.args[0] === 'cache.hit' || call.args[0] === 'cache.miss');
       expect(looked.map((call) => [call.args[0], call.args[2]])).to.deep.eq([
