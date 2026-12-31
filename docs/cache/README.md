@@ -2,6 +2,10 @@
 
 Named caches for a SpinaJS application. Nothing is cached unless the application asks for it.
 
+A **cache** is what your code uses: a name with its settings. It gives an entry its key, scope and lifetime, runs a
+computation once, turns values into bytes and counts. A **store** is where a cache keeps bytes and tag versions: memory,
+Redis, or your own class.
+
 ## Tags and versions
 
 An entry carries tags (`row:invoice:17`, `any:invoice`). Every tag has a version in the store. An entry stores the
@@ -35,7 +39,7 @@ writes use, so that your tag is the one a write bumps. `hashKey(parts)` turns lo
 | `set(key, value, options)` | Stores under the versions of this moment. A computation of the key that already runs in this process no longer stores its value. |
 | `delete(key)`, `invalidate(tags)` | Removes one entry, and a computation of the key that already runs in this process no longer stores its value; bumps tags in every configured cache of the process, also one the process has not used yet, and tells the other processes over the [message bus](01-bus-and-tiers.md#the-message-bus). |
 
-Options: `ttl` (milliseconds or `'5m'`, above 0), `swr`, `tags`. `cache.maxTtl` (default `'1h'`) caps `ttl + swr`,
+Options: `ttl` (milliseconds or `'5m'`, above 0), `swr`, `tags`, `consistency` (for a [tiered store](01-bus-and-tiers.md#tiered-store)). `cache.maxTtl` (default `'1h'`) caps `ttl + swr`,
 and every `ttl` is then shortened by a random fraction of itself up to `cache.ttlJitter` (default 0.1, at most 0.5),
 so that entries written together do not all end together. `ttlJitter: 0` keeps every `ttl` as given.
 
@@ -112,7 +116,7 @@ the same parts; a 10 kB string with a 1,000-entry object takes 1.1 ms, 3x to 6x 
 Every registered `CacheScope` adds segments to every key (a tenant scope adds the tenant, for example). A scope that
 answers `null` turns caching off for that call: `wrap` computes, nothing is stored. A key holds each scope's class
 name and the count of its segments, so no two scopes, and no two processes that register different scopes, share an
-entry by accident. Entries written by an earlier build of this package under the old key form are not found again.
+entry by accident.
 
 ```ts
 class TenantScope extends CacheScope {
