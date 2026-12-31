@@ -133,6 +133,7 @@
   "LimitBuilder",
   "LimitQueryCompiler",
   "LiteralQuoter",
+  "LockTimeout",
   "LogSlowQuerySink",
   "MAX_PENDING_SLOW_QUERY_CAPTURES",
   "MIGRATIONS",
