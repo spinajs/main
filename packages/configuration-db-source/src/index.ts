@@ -7,4 +7,3 @@ export * from './converter.js';
 export * from './models/DbConfig.js';
 export * from './migrations/index.js';
 export { SHARED_SCOPE, isBranchRow } from './branch-rows.js';
-export { requireSystemPrincipal, resetSystemPrincipal } from './system.js';

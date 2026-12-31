@@ -16,10 +16,9 @@ describe('loggableReason', () => {
     expect(loggableReason(new URIError('URI malformed'), ENDPOINT)).to.eq('URIError: URI malformed');
   });
 
-  it('names the code of an error without a message', () => {
-    const refused = Object.assign(new AggregateError([new Error('connect ECONNREFUSED ::1:4318')]), { code: 'ECONNREFUSED' });
-    expect(loggableReason(refused, ENDPOINT)).to.eq('AggregateError: ECONNREFUSED');
-    expect(loggableReason(refused, '')).to.eq('AggregateError: ECONNREFUSED');
+  it('names the reason for every address of a host that refused', () => {
+    const refused = new AggregateError([new Error('connect ECONNREFUSED ::1:4318'), new Error('connect ECONNREFUSED 127.0.0.1:4318')]);
+    expect(loggableReason(refused, ENDPOINT)).to.eq('AggregateError: connect ECONNREFUSED ::1:4318; connect ECONNREFUSED 127.0.0.1:4318');
   });
 
   it('prints the endpoint the message repeats in its redacted form', () => {

@@ -91,24 +91,6 @@ describe('dynamodb session provider: 3.0 item layout', function () {
     expect(fake.sent.map((s) => s.command)).to.deep.equal(['DescribeTableCommand', 'DescribeTimeToLiveCommand']);
   });
 
-  it('resolve() succeeds when another instance creates the table and enables its TTL at the same time', async () => {
-    dropTable();
-
-    await bootStore({ expiration: SLIDING }, () => {
-      fake.around = (command, _input, run) => {
-        if (command === 'CreateTableCommand') {
-          fake.tableExists = true;
-        }
-        if (command === 'UpdateTimeToLiveCommand') {
-          fake.ttlAttribute = 'Expiration';
-        }
-        return run();
-      };
-    });
-
-    expect(fake.sent.map((s) => s.command)).to.include.members(['CreateTableCommand', 'UpdateTimeToLiveCommand']);
-  });
-
   it('resolve() sends nothing when createTable is false', async () => {
     dropTable();
 

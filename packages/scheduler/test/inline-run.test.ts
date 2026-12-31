@@ -3,9 +3,9 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
+import { PROCESS_REPLICA_ID } from '@spinajs/durable';
 import {
   currentRunContext,
-  defaultReplicaId,
   defineSchedule,
   FakeClock,
   RunAbortedError,
@@ -148,7 +148,7 @@ describe('SchedulerService.runInline', () => {
     const held = await queuedRun('inline-all', clock.now(), {
       Status: 'running',
       Forced: true,
-      LeaseOwner: defaultReplicaId(),
+      LeaseOwner: PROCESS_REPLICA_ID,
       LeaseUntil: clock.now() + 60_000,
     });
 
@@ -241,7 +241,7 @@ describe('SchedulerService.runInline', () => {
     sinon.stub(RunAttemptModel, 'create').rejects(dead);
 
     await expect(service.runInline('inline-skip', () => Promise.resolve(1))).to.be.rejectedWith(dead);
-    expect((await scheduleRow('inline-skip')).LeaseOwner).to.eq(defaultReplicaId());
+    expect((await scheduleRow('inline-skip')).LeaseOwner).to.eq(PROCESS_REPLICA_ID);
   });
 
   it('rejects with the executor failure itself and releases the schedule lease', async () => {

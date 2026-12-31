@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import type { Constructor } from '@spinajs/di';
-import type { NormalizedRetry } from '@spinajs/durable';
+import { normalizeRetry, type RetryDefaults } from '@spinajs/durable';
 import { parseDuration } from '@spinajs/util';
 import { parseSpec } from '../time/spec.js';
 import { ScheduleValidationError } from '../errors.js';
@@ -23,6 +23,7 @@ export interface BuildDefinitionsInput {
 const SPEC_KEYS = ['cron', 'every', 'at', 'manual'] as const;
 /** Width of the `Name` / `Schedule` columns. */
 const MAX_NAME_LENGTH = 128;
+const RETRY_DEFAULTS: RetryDefaults = { backoff: 'fixed', delayMs: 60_000, maxDelayMs: 3_600_000 };
 
 interface Candidate {
   options: ScheduleOptions;
@@ -42,18 +43,6 @@ function parseMisfire(value: string, name: string): MisfirePolicy {
   const m = /^catch-up\((\d+)\)$/.exec(value);
   if (m && Number(m[1]) >= 1) return { kind: 'catch-up', max: Number(m[1]) };
   throw new Error(`schedule '${name}': misfire must be skip, run-once or catch-up(n) with n >= 1 (got '${value}')`);
-}
-
-function normalizeRetry(o: ScheduleOptions['retry'], name: string): NormalizedRetry | undefined {
-  if (!o) return undefined;
-  if (!Number.isInteger(o.attempts) || o.attempts < 1)
-    throw new Error(`schedule '${name}': retry.attempts must be an integer >= 1`);
-  const backoff = o.backoff ?? 'fixed';
-  if (backoff !== 'fixed' && backoff !== 'exponential')
-    throw new Error(`schedule '${name}': retry.backoff must be fixed or exponential`);
-  const delayMs = parseDuration(o.delay ?? '1m', `schedule '${name}' retry.delay`);
-  const maxDelayMs = parseDuration(o.maxDelay ?? Math.max(delayMs, 3_600_000), `schedule '${name}' retry.maxDelay`);
-  return { attempts: o.attempts, backoff, delayMs, maxDelayMs, retryOn: o.retryOn };
 }
 
 // eslint-disable-next-line complexity -- a flat run of option checks and defaults; every ?? and ternary counts
@@ -94,7 +83,7 @@ function normalize(name: string, c: Candidate, input: BuildDefinitionsInput): Sc
     runOn,
     emit: o.emit,
     paramsSchema: o.params,
-    retry: normalizeRetry(o.retry, name),
+    retry: o.retry ? normalizeRetry(o.retry, RETRY_DEFAULTS, `schedule '${name}'`) : undefined,
     resumable: o.resumable ?? false,
     timeoutMs: o.timeout !== undefined ? parseDuration(o.timeout, `schedule '${name}' timeout`) : undefined,
     pauseAfterFailures: o.pauseAfterFailures,

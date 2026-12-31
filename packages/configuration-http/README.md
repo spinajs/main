@@ -119,8 +119,8 @@ the `fields.read` of the update decision, not of the read grant.
 `ConfigFileUploads.commit` does no authz check of its own. Guard the project's upload route with
 `@Access('configuration:update')`.
 
-Persistence of exposed options and the watch poll of `@spinajs/configuration-db-source` run as `SYSTEM`.
-This package opts in with `requireSystemPrincipal()`; they start after the root authz service boots.
+Persistence of exposed options and the watch poll of `@spinajs/configuration-db-source` run as `SYSTEM`,
+so the guard of the table does not stop them.
 
 ## Notes
 

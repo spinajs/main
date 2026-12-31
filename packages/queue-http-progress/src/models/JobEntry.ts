@@ -1,4 +1,4 @@
-﻿import { DateTime } from "luxon";
+import { DateTime } from "luxon";
 import { JobModel } from "@spinajs/queue";
 
 export interface IJobStatusResponse {
@@ -16,5 +16,6 @@ export interface IJobStatusResponse {
   attempt?: number;
   maxAttempts?: number;
   createdAt?: DateTime;
-  finishedAt?: DateTime;
+  /** `null` until the job has ended. */
+  finishedAt?: DateTime | null;
 }
