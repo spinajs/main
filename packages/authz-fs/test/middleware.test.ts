@@ -130,6 +130,36 @@ describe('authz-fs AuthzFsMiddleware: checks', function () {
     expect(s.authz.calls[0].subject).to.deep.equal({ id: 'mw-up:renamed', type: 'dir', fs: 'mw-up', path: 'renamed' });
   });
 
+  it('refuses rm, copy, move, rename and zip with one text for a folder, a file and a missing path', async () => {
+    const up = s.local('mw-up', { ...FILES, 'into/c.txt': 'C' });
+    const refused = async (permission: string, path: string, action: () => Promise<unknown>): Promise<void> => {
+      const e = await action().then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+      expect(e, path).to.be.instanceOf(AccessDenied);
+      expect((e as AccessDenied).message).to.equal(`Access denied: ${permission} on mw-up:${path}`);
+      expect((e as AccessDenied).decision.reason?.code).to.equal('no_access');
+    };
+
+    s.authz.allow = () => false;
+    for (const path of ['docs', 'docs/a.txt', 'missing']) {
+      await refused('fs:delete', path, () => up.rm(path));
+      await refused('fs:read', path, () => up.copy(path, 'free'));
+      await refused('fs:read', path, () => up.move(path, 'free'));
+      await refused('fs:read', path, () => up.rename(path, 'free'));
+      await refused('fs:read', path, () => up.zip(path, up, 'free.zip'));
+    }
+
+    s.authz.allow = (permission) => permission !== 'fs:write';
+    for (const path of ['into', 'docs/b.txt', 'free']) {
+      await refused('fs:write', path, () => up.copy('docs/a.txt', path));
+      await refused('fs:write', path, () => up.move('docs/a.txt', path));
+      await refused('fs:write', path, () => up.rename('docs/a.txt', path));
+      await refused('fs:write', path, () => up.zip('docs/a.txt', up, path));
+    }
+  });
+
   it('each target is checked with the config of its own filesystem: off is not checked, audit warns', async () => {
     const up = s.local('mw-up', FILES);
     s.authz.allow = (permission) => permission !== 'fs:write';

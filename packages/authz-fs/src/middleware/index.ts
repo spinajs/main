@@ -1,4 +1,4 @@
-import { AuthzConfigError, AuthzService, SYSTEM, currentPrincipal, definite, engineLog, thrownError } from '@spinajs/authz';
+import { AccessDenied, AuthzConfigError, AuthzService, SYSTEM, currentPrincipal, definite, engineLog, thrownError } from '@spinajs/authz';
 import type { Decision, Permission, Principal } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
@@ -189,7 +189,16 @@ export class AuthzFsMiddleware extends FsMiddleware {
     const subject = fsRowOf(fsName, target.path, kind);
     const mode = config.mode === 'enforce' ? 'enforce' : 'audit';
     const decisions: Decision[] = [];
-    for (const access of target.access) decisions.push(await decideFs({ fsName, mode, service, log: this.log, principal, permission: `fs:${access}` as Permission, ref, subject }));
+    for (const access of target.access) {
+      const permission: Permission = `fs:${access}`;
+      try {
+        decisions.push(await decideFs({ fsName, mode, service, log: this.log, principal, permission, ref, subject }));
+      } catch (e) {
+        // The ref and the reason depend on what the path is, which a refused caller must not learn from the text.
+        if (TREE_ACTIONS.has(ctx.action) && e instanceof AccessDenied) throw new AccessDenied(e.decision, `Access denied: ${permission} on ${where(target)}`);
+        throw e;
+      }
+    }
     return decisions;
   }
 
