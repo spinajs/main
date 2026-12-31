@@ -33,7 +33,7 @@ Step-by-step guides for editing settings over HTTP, limiting access to them and 
 | Extension point | How you plug in | Page |
 | --- | --- | --- |
 | Value schema per slug | JSON / JS file in `system.dirs.schemas`, a `SchemaSource`, or `DataValidator.addSchema()` | [Value schemas](03-value-schemas.md) |
-| Own routes over the validation helpers | Call `validateEntryValue()` / `valueSchema()` from your controller | [Value validation](02-value-validation.md#custom-routes-over-the-validation-helpers) |
+| `ConfigEntryValidator` | Inject it into your own routes and call `check()`; `valueSchema()` returns the schema | [Value validation](02-value-validation.md#custom-routes-over-the-validation-helpers) |
 | Roles and grants | `authz.rbac.roles` in your config: extend `admin.configuration` or grant one permission with a field set | [Access control](04-access-control.md) |
 | `ConfigurationHttpBootstrapper` | `Bootstrapper` registered with `@Injectable(Bootstrapper)`; add your own bootstrapper next to it | [Access control](04-access-control.md#services-and-extension-points) |
 | `ConfigFileValidator` | `@Injectable(ConfigFileValidator)` class, named in `meta.file.validator` | [File validators](06-file-validators.md) |
