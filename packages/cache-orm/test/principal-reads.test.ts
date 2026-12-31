@@ -1,9 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI } from '@spinajs/di';
 import { RawQuery, SelectQueryBuilder } from '@spinajs/orm';
 import type { DescribedRead, IQueryStatement, PrincipalRead } from '@spinajs/orm';
 import { combinedReads } from '../src/principal-reads.js';
+import type { TestApp } from '@spinajs/testing';
 import { bootFixture, CoClient, CoOrder } from './fixture.js';
 
 /** A model's static query is typed by its interface; the tests read members only the class has. */
@@ -42,11 +42,13 @@ function clientsOf(scopes: readonly string[], reads?: Record<string, PrincipalRe
 describe('principal reads', function () {
   this.timeout(30000);
 
+  let app: TestApp;
+
   beforeEach(async () => {
-    await bootFixture();
+    app = await bootFixture();
   });
 
-  afterEach(() => DI.clearCache());
+  afterEach(() => app.dispose());
 
   it('a read set leaves out the statements a source described', () => {
     const query = sel(CoOrder.query()).where('client_id', 1);
