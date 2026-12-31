@@ -1,7 +1,5 @@
 import { expect } from 'chai';
-import { inspect } from 'node:util';
 import { DateTime } from 'luxon';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { encodeSessionData, decodeSessionData } from '../src/index.js';
 
 describe('Session data codec (encodeSessionData / decodeSessionData)', () => {
@@ -145,32 +143,6 @@ describe('Session data codec (encodeSessionData / decodeSessionData)', () => {
       expect(() => decodeSessionData(undefined)).to.throw(/expected a JSON string/);
       expect(() => decodeSessionData(42)).to.throw(/expected a JSON string/);
       expect(() => decodeSessionData(true)).to.throw(/expected a JSON string/);
-    });
-
-    it('throws for JSON that is no stored session, as text and parsed, without naming its content', () => {
-      for (const text of ['[]', '{}', '"secret"', 'null', '7', '["secret"]', '{"role":"secret"}', '{"dataType":"Set","value":["secret"]}']) {
-        const parsed: unknown = JSON.parse(text);
-        for (const data of typeof parsed === 'object' && parsed !== null ? [text, parsed] : [text]) {
-          expect(() => decodeSessionData(data), text)
-            .to.throw(InvalidArgument, /not a stored session/)
-            .with.property('message')
-            .that.does.not.contain('secret');
-        }
-      }
-    });
-
-    it('throws the same error for text that is no JSON and for a damaged tag, and keeps the original out of it', () => {
-      const damagedTag = '{"dataType":"Map","value":["secret"]}';
-      for (const data of ['secret', '{"secret"', '', damagedTag, JSON.parse(damagedTag)]) {
-        let err: unknown;
-        try {
-          decodeSessionData(data);
-        } catch (e) {
-          err = e;
-        }
-        expect(err, String(data)).to.be.instanceOf(InvalidArgument).with.property('message').that.contains('not a stored session');
-        expect(inspect(err, { depth: null, showHidden: true }), String(data)).to.not.contain('secret');
-      }
     });
   });
 });

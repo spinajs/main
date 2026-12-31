@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { CreateBucketCommand, HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
+import { CreateBucketCommand, HeadBucketCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
 import { checkOptions, ConfigVar, InvalidConfiguration, OptionsSchema } from '@spinajs/configuration';
 import { DI, IContainer, Injectable, NewInstance, PerInstanceCheck, ResolveException } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
@@ -128,6 +128,51 @@ describe('fsS3 options schema', () => {
 
     it('stops the boot with createBucketIfNotExists: false', async () => {
       await expect(boot({ createBucketIfNotExists: false })).to.be.rejectedWith(IOFail, 'does not exist');
+    });
+
+    /** Boots two providers that both find the bucket missing; S3 refuses the second CreateBucket with `code` and shows the bucket only at the fourth look. */
+    const bootTwo = async (code: string): Promise<void> => {
+      const send = sinon.stub(S3Client.prototype, 'send');
+      const looks = send.withArgs(sinon.match.instanceOf(HeadBucketCommand)).resolves();
+      for (const look of [0, 1, 2]) looks.onCall(look).rejects(Object.assign(new Error('missing'), { name: 'NotFound' }));
+      const creations = send.withArgs(sinon.match.instanceOf(CreateBucketCommand)).resolves();
+      creations.onCall(1).rejects(new S3ServiceException({ name: code, message: code, $fault: 'client', $metadata: { httpStatusCode: 409 } }));
+      const instances = [offline({ name: 'media', bucket: 'acme-media', createBucketIfNotExists: true }), offline({ name: 'media', bucket: 'acme-media', createBucketIfNotExists: true })];
+      try {
+        await Promise.all(instances.map((s3) => s3.resolve()));
+      } finally {
+        await Promise.all(instances.map((s3) => s3.dispose()));
+      }
+      expect(creations.callCount).to.equal(2);
+    };
+
+    for (const code of ['BucketAlreadyOwnedByYou', 'OperationAborted']) {
+      it(`starts both instances that create it at the same time (${code})`, async () => {
+        await bootTwo(code);
+      });
+    }
+
+    it('stops the boot with the bucket and the answer of S3 when the bucket never appears', async () => {
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const send = sinon.stub(S3Client.prototype, 'send').rejects(Object.assign(new Error('missing'), { name: 'NotFound' }));
+      send.withArgs(sinon.match.instanceOf(CreateBucketCommand)).rejects(new S3ServiceException({ name: 'OperationAborted', $fault: 'client', $metadata: { httpStatusCode: 409 } }));
+      const s3 = offline({ name: 'media', bucket: 'acme-media', createBucketIfNotExists: true });
+
+      let failure: unknown;
+      const booted = s3.resolve().catch((err: unknown) => {
+        failure = err;
+      });
+      for (let second = 0; second < 90 && failure === undefined; second++) await clock.tickAsync(1000);
+      await booted;
+      await s3.dispose();
+
+      expect(failure).to.be.instanceOf(IOFail);
+      expect((failure as IOFail).message).to.equal("Bucket 'acme-media' did not become available within 60 s after S3 refused to create it (OperationAborted)");
+      expect((failure as IOFail).inner).to.be.instanceOf(Error).with.property('name', 'TimeoutError');
+    });
+
+    it('stops the boot when another account owns the name', async () => {
+      await expect(bootTwo('BucketAlreadyExists')).to.be.rejectedWith(S3ServiceException, 'BucketAlreadyExists');
     });
   });
 

@@ -382,9 +382,10 @@ describe('users-http v3: GET /user/tokens/roles, /user/tokens/profiles and /user
         const client = await app.signIn(me.Uuid);
 
         for (const path of [ROLES, PERMISSIONS]) {
-          for (const query of ['profile=', 'profile=editor&profile=user', `profile=${'x'.repeat(200)}`]) {
+          for (const query of ['profile=', 'profile=editor&profile=user', `profile=${'x'.repeat(129)}`]) {
             const res = await client.get(`${path}?${query}`);
             expect(res.status, `${path}?${query} ${res.text}`).to.eq(400);
+            expect(res.body, res.text).to.have.property('title', 'Validation Failed');
             expect(res.body).to.not.have.property('Roles');
             expect(res.body).to.not.have.property('Permissions');
           }

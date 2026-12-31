@@ -8,7 +8,7 @@ import { DI } from '@spinajs/di';
 import { WebSocketServer } from 'ws';
 
 import { StompQueueClient } from '../src/connection.js';
-import '../src/connection-factory.js';
+import { connectionOptions } from './support/connection.js';
 
 const NAME = 'shutdown-during-boot';
 const DISPOSED = `rejected UnexpectedServerError: Queue connection ${NAME} was disposed before it connected`;
@@ -28,6 +28,9 @@ interface IBroker {
   seen: () => { connections: number; connected: number };
   close: () => Promise<void>;
 }
+
+/** The entry of these tests, for a broker on `port`. */
+const entryFor = (port: number, name = NAME) => connectionOptions({ name, host: `ws://127.0.0.1:${port}/stomp`, login: 'made-up-user', password: 'made-up-passcode', heartbeatIncoming: 0, heartbeatOutgoing: 0 });
 
 function boundPort(address: unknown): number {
   if (address === null || typeof address !== 'object' || !('address' in address) || !('port' in address)) throw new Error('the listener has no port');
@@ -203,9 +206,7 @@ describe('stomp transport - a shutdown during boot rejects the boot', function (
       const listeners = DI.listenerCount('di.dispose');
       const stomp = await broker('answers', () => undefined);
       try {
-        const client = await DI.resolve(StompQueueClient, [
-          { name: NAME, service: 'StompQueueClient', host: `ws://127.0.0.1:${stomp.port}/stomp`, login: 'made-up-user', password: 'made-up-passcode', heartbeatIncoming: 0, heartbeatOutgoing: 0 },
-        ]);
+        const client = await DI.resolve(StompQueueClient, [entryFor(stomp.port)]);
         try {
           expect({ client: client instanceof StompQueueClient, broker: stomp.seen(), listeners: DI.listenerCount('di.dispose') }).to.deep.equal({ client: true, broker: { connections: 1, connected: 1 }, listeners });
         } finally {
@@ -225,14 +226,47 @@ describe('stomp transport - a shutdown during boot rejects the boot', function (
       if (address === null || typeof address === 'string') throw new Error('the listener has no port');
       expect(address.address).to.equal('127.0.0.1');
 
-      const outcome = await DI.resolve(StompQueueClient, [
-        { name: NAME, service: 'StompQueueClient', host: `ws://127.0.0.1:${address.port}/stomp`, login: 'made-up-user', password: 'made-up-passcode', heartbeatIncoming: 0, heartbeatOutgoing: 0 },
-      ]).then(
+      const outcome = await DI.resolve(StompQueueClient, [entryFor(address.port)]).then(
         () => 'resolved',
         () => 'rejected',
       );
 
       expect({ outcome, listeners: DI.listenerCount('di.dispose') }).to.deep.equal({ outcome: 'rejected', listeners });
+    });
+
+    it('a container closes the client that connected when another one of the boot failed', async () => {
+      const container = DI.child({ isolateSingletons: true });
+      container.register(QuietConf).as(Configuration);
+      await container.resolve(Configuration);
+      const stomp = await broker('answers', () => undefined);
+      try {
+        const client = await container.resolve(StompQueueClient, [entryFor(stomp.port)]);
+        // nothing listens on port 1
+        const failed = await container.resolve(StompQueueClient, [entryFor(1, 'refused')]).then(
+          () => 'resolved',
+          () => 'rejected',
+        );
+        expect({ failed, connected: client.Connected }).to.deep.equal({ failed: 'rejected', connected: true });
+
+        await container.dispose();
+
+        expect(client.Connected).to.equal(false);
+      } finally {
+        await stomp.close();
+      }
+    });
+
+    it('a second dispose() returns the promise of the first', async () => {
+      const stomp = await broker('answers', () => undefined);
+      try {
+        const client = await DI.resolve(StompQueueClient, [entryFor(stomp.port)]);
+        const first = client.dispose();
+
+        expect(client.dispose()).to.equal(first);
+        await first;
+      } finally {
+        await stomp.close();
+      }
     });
   });
 });

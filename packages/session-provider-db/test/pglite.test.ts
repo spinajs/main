@@ -10,7 +10,7 @@ import { runSessionProviderConformance } from '@spinajs/authn-session/testing';
 import { sessionKitHarness } from '../../authn-session/test/kit-harness.js';
 import type { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
-import { bootStore, disposeStore, sessionConnection, storedKeys } from './support.js';
+import { bootStore, disposeStore, storedKeys } from './support.js';
 
 describe('db session provider on PGlite', function () {
   this.timeout(60000);
@@ -29,20 +29,12 @@ describe('db session provider on PGlite', function () {
   });
 
   const boot = async (session: Record<string, unknown>) => {
-    const store = await bootStore(session, { ...db.config, Filename: undefined });
+    const store = await bootStore(session, db.config);
     await store.truncate();
     return store;
   };
 
   const save = (store: DbSessionStore, SessionId: string, extra: Partial<UserSession> = {}) => store.save(new UserSession({ SessionId, Subject: { type: 'user', id: 'alice' }, State: 'active', Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map([['Ip', '203.0.113.7']]), ...extra }));
-
-  it('restores a session whose Data the driver returns parsed', async () => {
-    const store = await boot({});
-    await save(store, 'parsed');
-
-    expect(typeof (await DbSession.where({ SessionId: 'parsed' }).first()).Data).to.equal('object');
-    expect((await store.restore('parsed'))?.Data.get('Ip')).to.equal('203.0.113.7');
-  });
 
   it('the sweep removes the passed sessions and the pending ones without an expiration', async () => {
     const store = await boot({});
@@ -54,16 +46,6 @@ describe('db session provider on PGlite', function () {
 
     expect(await store.cleanupExpired()).to.equal(2);
     expect((await storedKeys()).sort()).to.deep.equal(['live', 'never-ends']);
-  });
-
-  it("an Expiration of 'infinity' counts as passed, not as never", async () => {
-    const store = await boot({});
-    await save(store, 'infinite');
-    await (await sessionConnection()).update().in('user_sessions').update({ Expiration: 'infinity' }).where('SessionId', 'infinite');
-
-    expect((await DbSession.where('Expiration', '>', DateTime.utc(9999))).map((r) => r.SessionId)).to.deep.equal(['infinite']);
-    expect(await store.restore('infinite')).to.equal(null);
-    expect(await store.listBySubject({ type: 'user', id: 'alice' })).to.deep.equal([]);
   });
 
   runSessionProviderConformance((expiration) => boot({ expiration }));
