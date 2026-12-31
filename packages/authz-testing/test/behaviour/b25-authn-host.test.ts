@@ -4,9 +4,8 @@ import 'mocha';
 import { AuthzContributor, GLOBAL } from '@spinajs/authz';
 import type { AuthzService, Principal } from '@spinajs/authz';
 import { AssignmentStore, ConfigRoleStore, MemoryAdminAssignmentStore, RbacContributor, RbacModel, RbacService, RoleStore } from '@spinajs/authz-rbac';
-import { Configuration } from '@spinajs/configuration';
 
-import { hostHarness, runBehaviour, testHost, withAuthn, withCeiling } from '../../src/index.js';
+import { bindConfiguration, hostHarness, runBehaviour, testHost, withAuthn, withCeiling } from '../../src/index.js';
 import type { AuthnHandle, BehaviourHarness, HttpHandle } from '../../src/index.js';
 
 const { instance } = testHost;
@@ -30,7 +29,7 @@ function rbacHostHarness(): BehaviourHarness {
       host.setConfig(['authz', 'rbac', 'roles'], Object.fromEntries((rbac.roles ?? []).map(({ name, source: _source, ...def }) => [name, def])));
 
       const assignments = new MemoryAdminAssignmentStore({ assignments: rbac.assignments });
-      const roles = new ConfigRoleStore((await c.resolve(Configuration)) as Configuration);
+      const roles = bindConfiguration(new ConfigRoleStore(), c);
       const model = new RbacModel({ roles, assignments, clock: host.kit.clock });
       c.register(instance(roles)).as(RoleStore);
       c.register(instance(assignments)).as(AssignmentStore);
