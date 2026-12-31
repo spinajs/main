@@ -1,7 +1,4 @@
 import 'mocha';
-import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
@@ -176,12 +173,12 @@ describe('TagLogTail', function () {
     }
   });
 
-  it('lets the process end while it polls', async function () {
-    this.timeout(60_000);
-    const script = fileURLToPath(new URL('./support/read-and-end.ts', import.meta.url));
-    const { stdout } = await promisify(execFile)(process.execPath, [...process.execArgv, script], { timeout: 30_000 });
+  it('lets the process end while it polls', async () => {
+    stop();
+    const timers = sinon.spy(globalThis, 'setInterval');
+    stop = await listen();
 
-    expect(stdout).to.include('polling');
+    expect(timers.lastCall.returnValue.hasRef()).to.eq(false);
   });
 
   it('polls until it is stopped, outside the transaction that started it', async () => {
