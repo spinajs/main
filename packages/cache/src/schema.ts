@@ -1,7 +1,7 @@
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { POSITIVE_DURATION_PATTERN } from '@spinajs/util';
 
-// parseDuration's grammar (src/duration.ts), units case-insensitive; the lookahead refuses a zero amount.
-const DURATION = { type: 'string', pattern: '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
+const DURATION = { type: 'string', pattern: POSITIVE_DURATION_PATTERN };
 const MILLISECONDS = { type: 'integer', minimum: 1 };
 
 const CACHE_ENTRY = {
@@ -39,6 +39,8 @@ export const CACHE_CONFIGURATION_SCHEMA = {
       type: 'object',
       description: 'Named caches; an entry is open for the keys of its store',
       default: {},
+      // A name is a part of the path cache.caches.<name>.store.
+      propertyNames: { pattern: '^[^.[\\]]+$' },
       // The cache `default` is always there, with the entry defaults, also when cache.caches names only others.
       properties: { default: { ...CACHE_ENTRY, default: {} } },
       additionalProperties: CACHE_ENTRY,

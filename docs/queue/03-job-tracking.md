@@ -48,7 +48,7 @@ Delivery is at least once. A job can run more than once, and a repeated run star
 | `execute()` throws | `Attempt` goes up; `retrying`, or `dead` when the attempts are used up | Retried after the route's backoff, then dead-lettered ([Delivery contract](11-delivery-contract.md)) |
 | The process dies during `execute()` | Stays `executing`; `Attempt` does not change | The broker gives it out again, with no limit from the queue: a job that always kills its process comes back until the broker's own delivery limit stops it |
 | `execute()` never returns | Stays `executing` | The queue has no handler timeout. SQS gives the message to another consumer after the visibility timeout, while the first run may still go on |
-| A worker is stopped (deploy) | A run that is cut off stays `executing` | Its delivery was not acknowledged, so it comes back. SQS waits for the running handler; STOMP and AMQP close the connection at once |
+| A worker is stopped (deploy) | A run that is cut off stays `executing` | Its delivery was not acknowledged, so it comes back. AMQP, SQS and STOMP wait for the running handler up to `shutdownTimeout`. Resolve the `Orm` before the `QueueService`: the container closes the one resolved last first, and the job needs the database to save its result |
 | A duplicate of a finished job arrives | Not touched | Acknowledged without running (`queue.deduplicate`). A repeating job runs again |
 | A duplicate arrives while the first copy still runs | Both write it, the last write wins | Both run |
 | The job succeeded, but its row could not be written | Stays `executing` | Counts as a failure for the transport, so the job runs again |
