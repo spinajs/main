@@ -62,7 +62,7 @@ export class CouponStore extends AsyncService {
 `ensure(client, table)` takes an `IDynamoDbTable`: the name of the table, its hash key and its TTL attribute. It logs to the logger `dynamodb`.
 
 1. It looks the table up. A missing table is created with the key `key` (a string), no sort key and on-demand billing.
-2. When the table is still being created, by this process or another one, it waits until the table is active: it looks again after 2 seconds, then every 2 to 10 seconds, and fails after 120 seconds. A table in any other state is used at once; DynamoDB also serves a table that is being changed.
+2. When the table is still being created, by this process or another one, it waits until the table is active: it looks every 2 to 10 seconds and fails after 120 seconds. A table in any other state is used at once; DynamoDB also serves a table that is being changed.
 3. It turns on TTL on the attribute `ttl`, a number in epoch seconds.
 
 Several processes may call it at the same time: the ones that come second accept the table and the TTL of the first.
@@ -102,17 +102,24 @@ export async function test(): Promise<void> {
 }
 ```
 
-It holds one table with one string hash key, given to the constructor.
+It holds one table with one string hash key, given to the constructor. It does not look at the `TableName` of a command. The table does not exist at first: call `ensure()`, or set `tableExists` to `true`, before a command on items.
 
 | Member | Use it to |
 | --- | --- |
-| `items` | Read or change the stored items, by key |
+| `items` | Read or change the stored items, by key; the type of one is `Item` |
 | `tableExists`, `tableStatus`, `ttlAttribute` | Set the state of the table before a start, or check it afterwards |
 | `sent` | Read every command with its input, in order |
 | `around` | Run code before or after a command: another writer, an error of AWS |
 | `pageSize` | Set how many items a `Scan` reads per page, before the filter; 2 unless you change it |
 
-It knows `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Scan` and the commands on the table, with conditions, filters and paging. An unknown command or expression throws. It does not check sizes: DynamoDB refuses an item over 400 KB, the fake accepts it.
+What it knows, and where it differs from DynamoDB:
+
+- **Commands:** `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Scan`, `CreateTable`, `DescribeTable`, `DeleteTable`, `DescribeTimeToLive` and `UpdateTimeToLive`. Any other one, such as `Query` or `BatchWriteItem`, throws.
+- **Conditions and filters:** `=`, `<`, `<=`, `>`, `>=`, `AND`, `OR`, `NOT`, parentheses, `attribute_exists` and `attribute_not_exists`. An update expression has `SET` with a value placeholder and `REMOVE`. Anything else throws, such as `begins_with` or `<>`. Only strings (`S`) and numbers (`N`) are compared: a comparison of another type, such as `BOOL`, is false and does not throw.
+- **Attribute names** in an expression must be `#placeholders`, because DynamoDB reserves many names.
+- **A malformed request** throws the exported `ValidationException`; a failed condition throws `ConditionalCheckFailedException` of the AWS SDK.
+- **Item size is not checked:** DynamoDB refuses an item over 400 KB, the fake accepts it.
+- **TTL deletes nothing:** an expired item stays in `items`, as it can for days in DynamoDB.
 
 ## Related packages
 

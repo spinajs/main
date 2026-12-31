@@ -25,6 +25,7 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
 | Check, change or store an upload | `FileUploadMiddleware`, `FormFileUploader` | `09-upload-middlewares-and-uploaders.md` |
 | Limit how often a route is called | `@RateLimit`, `configuredRateLimit` | `18-throttling.md` |
 | A create that is safe to retry | `@Idempotent` | `26-idempotency.md` |
+| Keep the reply of a GET route | `@ResponseCache` of `@spinajs/cache-http` | skill `using-cache` |
 | Caller's IP, own origin | `req.storage.realIp`, `requestOrigin` | `17-client-ip-and-trust-proxy.md` |
 | Read a header or cookie | `strictHeader`, `parseBearer`, `hostPrefixedCookie` | `22-header-and-cookie-helpers.md` |
 | Log a URL or a body | `redactUrl`, `redactFields` | `35-redacting-values-for-logs.md` |

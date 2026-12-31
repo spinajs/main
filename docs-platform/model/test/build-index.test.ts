@@ -32,7 +32,7 @@ describe('buildDocsIndex', () => {
     expect(index.pages.map((p) => [p.id, p.url, p.rawUrl, p.package])).toEqual([
       ['di', '/di/', '/di/README.md', 'di'],
       ['di/01-registering-services', '/di/01-registering-services/', '/di/01-registering-services.md', 'di'],
-      ['index', '/', '/README.md', 'general'],
+      ['docs', '/docs/', '/README.md', 'general'],
       ['upgrading/4.0', '/upgrading/4.0/', '/upgrading/4.0.md', 'upgrading'],
     ]);
   });
@@ -59,14 +59,14 @@ describe('buildDocsIndex', () => {
       { targetId: 'di/01-registering-services', anchor: 'how-it-works' },
     ]);
     expect(page(index, 'di').links).toEqual([{ targetId: 'di/01-registering-services', anchor: 'how-it-works' }]);
-    expect(page(index, 'index').links).toEqual([{ targetId: 'di' }]);
+    expect(page(index, 'docs').links).toEqual([{ targetId: 'di' }]);
   });
 
   it('summarizes packages with their landing page', () => {
     const index = buildDocsIndex(input);
     expect(index.packages).toEqual([
       { package: 'di', title: page(index, 'di').title, url: '/di/', pageCount: 2 },
-      { package: 'general', title: page(index, 'index').title, url: '/', pageCount: 1 },
+      { package: 'general', title: page(index, 'docs').title, url: '/docs/', pageCount: 1 },
       { package: 'upgrading', title: 'upgrading', url: '/upgrading/', pageCount: 1 },
     ]);
   });

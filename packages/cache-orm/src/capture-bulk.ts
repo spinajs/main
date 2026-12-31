@@ -63,8 +63,8 @@ export function capturedTags(entry: CacheableEntry, write: CapturedRows, affecte
 
 declare module '@spinajs/orm' {
   interface BuilderContext {
-    /** A bulk write CacheWriteObserver took; `handed` once CacheInvalidationMiddleware saw it run, with its count. */
-    cacheCapture?: { readonly entry: CacheableEntry; readonly handed: boolean; readonly affected: number | undefined };
+    /** A bulk write CacheWriteObserver took; CacheInvalidationMiddleware adds the count once it ran. */
+    cacheCapture?: { readonly entry: CacheableEntry; readonly affected?: number };
   }
 }
 
@@ -105,10 +105,7 @@ export class CacheWriteObserver extends WriteObserver {
 
   public async observe(write: CapturedWrite): Promise<void> {
     const taken = write.query.Context.cacheCapture;
-    if (taken?.handed !== true) {
-      write.query.Context.cacheCapture = undefined;
-      return;
-    }
+    if (taken === undefined) return;
     const tags = this.tagsOf(taken.entry, write, taken.affected);
     if (tags !== undefined) await this.Publisher.publish(write.driver, tags);
     // Kept until published: when the tag-log append fails and the caller commits anyway, the hand-over's whole-table tags still run.
@@ -120,7 +117,7 @@ export class CacheWriteObserver extends WriteObserver {
     if (statement.kind === 'insert' || !this.Models.Any || this.BulkWrites !== 'capture') return undefined;
     const entry = this.Models.ofWrite(statement.query);
     if (entry === undefined || !this.capturable(statement, entry) || knownRowTags(entry, statement.query) !== undefined) return undefined;
-    statement.query.Context.cacheCapture = { entry, handed: false, affected: undefined };
+    statement.query.Context.cacheCapture = { entry };
     return { columns: entry.partitionBy, transactional: true };
   }
 
@@ -128,8 +125,6 @@ export class CacheWriteObserver extends WriteObserver {
   private capturable(statement: WriteStatement, entry: CacheableEntry): boolean {
     const descriptor = extractModelDescriptor(statement.model);
     if (!descriptor || descriptor.PrimaryKey.length !== 1 || descriptor.PrimaryKey[0] !== entry.primaryKey[0]) return false;
-    // A builder pointed at another table with in(): the capture reads the model's own table.
-    if (descriptor.TableName.toLowerCase() !== entry.table) return false;
     // A capture above MaxRows fails the write, and the count is known only after the capture's key read.
     if (this.MaxRows > 0) return false;
     // Taking a write the capture refuses unobserved would let it through. The capture matches listed names its own way

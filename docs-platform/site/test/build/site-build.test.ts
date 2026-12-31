@@ -32,9 +32,15 @@ describe('site build over a fixture repository', () => {
 
   it('writes one page per tracked Markdown file at its C3 URL', async () => {
     const files = await listDist(fixture);
-    for (const page of ['index.html', 'whats-new-4.0/index.html', 'upgrading/4.0/index.html', 'alpha/index.html', 'alpha/01-first/index.html', 'alpha/02-conventions/index.html', 'beta/index.html']) {
+    for (const page of ['docs/index.html', 'whats-new-4.0/index.html', 'upgrading/4.0/index.html', 'alpha/index.html', 'alpha/01-first/index.html', 'alpha/02-conventions/index.html', 'beta/index.html']) {
       expect(files).toContain(page);
     }
+  });
+
+  it('shows the product page at /', async () => {
+    expect(await readDist(fixture, 'index.html')).toContain('<html lang="en" class="product"');
+    // A redirect of the host would win over the page.
+    expect(await listDist(fixture)).not.toContain('_redirects');
   });
 
   it('publishes nothing from untracked or private folders', async () => {
@@ -140,24 +146,28 @@ describe('site build over a fixture repository', () => {
     for (const file of ['alpha/README.md', '_llms-txt/alpha.txt']) expect(await readDist(fixture, file)).toContain('| Feature | What it does |');
   });
 
-  it('builds the home page from the index: start pages, start cards, areas with a count, other page tables, and the MCP config', async () => {
-    const html = await readDist(fixture, 'index.html');
+  it('builds the docs home from the index: start pages, start cards, areas with a count, other page tables, and the MCP config', async () => {
+    const html = await readDist(fixture, 'docs/index.html');
     const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
     const text = main.replace(/<(script|style)[\s\S]*?<\/\1>|<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-    expect(text).toMatch(/Docs for v4 \(next\) Fixture documentation The docs of alpha \. Search the docs Ctrl K Upgrading Start here 01 Read first Run alpha once\. Breaking changes For agents Packages Browse by area 3 packages in 2 areas Core 1 packages alpha Data &amp; storage 2 packages gamma · delta Guides Guides Conventions alpha in production For AI agents Docs for agents/);
+    expect(text).toMatch(/Documentation Fixture documentation The docs of alpha \. Search the docs Ctrl K Upgrading Start here 01 Read first Run alpha once\. Breaking changes For agents Packages Browse by area\. 3 packages in 2 areas Core 1 packages alpha Data &amp; storage 2 packages gamma · delta Guides Guides Conventions alpha in production For AI agents Docs for agents/);
     for (const link of ['/upgrading/4.0/#breaking-changes', '/ai-agents/', '/alpha/02-conventions/', '/packages/#core', '/ai-agents/#mcp-server']) expect(main).toContain(`href="${link}"`);
     // The docs MCP server cites the sections of the index with these.
     for (const id of ['start-here', 'read-first', 'guides', 'core']) expect(main).toContain(`id="${id}"`);
     expect(main).not.toContain('@spinajs/alpha');
   });
 
-  it('gives the home page a title and description of its own, keeps it out of the search and its Markdown as it is', async () => {
-    const html = await readDist(fixture, 'index.html');
+  it('gives the docs home an address, a title and a description of its own, keeps it out of the search and its Markdown as it is', async () => {
+    const html = await readDist(fixture, 'docs/index.html');
     expect(html).toContain('<title>Fixture documentation</title>');
+    expect(html).toContain('<link rel="canonical" href="https://docs.test/docs/"');
+    expect(await readDist(fixture, 'sitemap-0.xml')).toContain('<loc>https://docs.test/docs/</loc>');
     expect(html).toMatch(/<meta name="description" content="The docs of alpha\."/);
     expect(html).toMatch(/<meta property="og:description" content="The docs of alpha\."/);
     expect(html).not.toContain('data-pagefind-body');
-    expect((await readDist(fixture, 'llms-full.txt')).match(/The docs of/g)).toHaveLength(1);
+    const full = await readDist(fixture, 'llms-full.txt');
+    expect(full.match(/The docs of/g)).toHaveLength(1);
+    expect(full.match(/^# .*$/m)?.[0]).toBe('# Fixture documentation');
   });
 
   it('puts the facts of a package after Install, or above the first section, and keeps all text in its place', async () => {
@@ -242,11 +252,12 @@ describe('site build over a fixture repository', () => {
     const crumbs = /<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
     expect(crumbs).toMatch(/<li[^>]*><a href="\/packages\/"[^>]*>Packages<\/a><\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
     expect(html).toMatch(/<div class="dp-lead">\s*<p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
-    for (const page of ['index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
+    for (const page of ['docs/index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
   });
 
   it("prints the What's new page as a landing page with every heading id, the topics as a list and only computed numbers", async () => {
     const html = await readDist(fixture, 'whats-new-4.0/index.html');
+    expect(html).toMatch(/<figcaption class="header" data-label="terminal"><\/figcaption><pre data-language="sh"[^>]*><code><div class="ec-line dp-command">/);
     expect(html).toMatch(/What's new · v4\.0 \(next\)|What&#39;s new · v4\.0 \(next\)/);
     for (const id of ['the-tour', 'doctor--build', 'no-sample', 'known-limits-in-40']) expect(html.match(new RegExp(`<h[23][^>]* id="${id}"`, 'g')), id).toHaveLength(1);
     const list = /<starlight-toc[\s\S]*?<\/starlight-toc>/.exec(html)?.[0] ?? '';
@@ -279,8 +290,8 @@ describe('site build over a fixture repository', () => {
     expect((await listDist(fixture)).some((file) => file.startsWith('pagefind/filter/'))).toBe(true);
   });
 
-  it('keeps the button in the header that SearchButton.astro clicks, on every page', async () => {
-    for (const file of (await listDist(fixture)).filter((path) => path.endsWith('.html'))) {
+  it('keeps the button in the header that SearchButton.astro clicks, on every page of the docs', async () => {
+    for (const file of (await listDist(fixture)).filter((path) => path.endsWith('.html') && path !== 'index.html')) {
       expect(await readDist(fixture, file), file).toMatch(/<site-search(?:(?!<\/site-search>)[\s\S])*<button[^>]*\sdata-open-modal[\s>=]/);
     }
   });
@@ -288,9 +299,10 @@ describe('site build over a fixture repository', () => {
   it('shows the tabs that have a landing page and marks the one of the page', async () => {
     const tabs = async (page: string): Promise<string[]> =>
       [...(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(await readDist(fixture, page))?.[1] ?? '').matchAll(/<a [^>]*>/g)].map(([tag]) => tag.replace(/ data-astro-[^\s>]*/g, ''));
-    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/packages/">', '<a href="/whats-new-4.0/" aria-current="true">']);
+    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/docs/">', '<a href="/packages/">', '<a href="/whats-new-4.0/" aria-current="true">']);
+    expect(await tabs('docs/index.html')).toEqual(['<a href="/docs/" aria-current="true">', '<a href="/packages/">', '<a href="/whats-new-4.0/">']);
     // The landing page itself has no docs entry.
-    for (const page of ['alpha/index.html', 'packages/index.html']) expect(await tabs(page)).toEqual(['<a href="/packages/" aria-current="true">', '<a href="/whats-new-4.0/">']);
+    for (const page of ['alpha/index.html', 'packages/index.html']) expect(await tabs(page)).toEqual(['<a href="/docs/">', '<a href="/packages/" aria-current="true">', '<a href="/whats-new-4.0/">']);
   });
 
   it('lists the packages of docs/README.md by area, with kind, text and status, and keeps the page out of the search', async () => {
@@ -379,6 +391,7 @@ describe('site build after the release of 4.0.0', () => {
       expect(cells(gamma)[0]).toBe('Version 4.0.0');
       expect(gamma).toMatch(/<ul class="links[^>]*>\s*<li[^>]*>\s*<a href="https:\/\/www\.npmjs\.com\/package\/@spinajs\/gamma"/);
       expect(gamma).toContain('View on npm');
+      expect((await readDist(released, 'packages/index.html')).match(/<span class="version"[^>]*>4\.0\.0<\/span>/g)).toHaveLength(3);
       const beta = await readDist(released, 'beta/index.html');
       expect(cells(beta)[0]).toBe('Version 0.0.1');
       expect(beta).not.toContain('npmjs.com/package/');
@@ -389,7 +402,7 @@ describe('site build after the release of 4.0.0', () => {
       const next = await readDist(released, 'whats-new-4.1/index.html');
       expect(next).toContain('new · v4.1 (next)');
       // Its numbers are not known before its release.
-      expect(next).not.toContain(' packages<');
+      expect(next).not.toMatch(/\d packages</);
     } finally {
       await removeFixture(released);
     }

@@ -81,7 +81,9 @@ curl -si -H 'authorization: Bearer <token>' -H 'if-none-match: W/"1f4-..."' loca
   tags keep their versions and `ttl` has not ended, a matching tag gets 304 through the reply pipeline, so the
   `onAfter` hooks of middlewares entered before it (a `CacheControl`) still set their headers.
 - No match, nothing kept (a restart, another replica, after `ttl`), or `Cache-Control: no-cache` on the request: the
-  action runs, Express answers 304 itself when the bytes did not change, and the new `ETag` is kept.
+  action runs and the `ETag` is kept. Express then answers 304 itself when the client's `ETag` names the new reply, but
+  a `no-cache` request always gets the full reply. A kept `ETag` that the run contradicts is dropped first; the next
+  run keeps the new one.
 - The same body has the same `ETag` on every replica and after a restart: once the action has run there again, the
   client's `ETag` matches.
 

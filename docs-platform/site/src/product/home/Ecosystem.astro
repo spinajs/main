@@ -1,0 +1,226 @@
+---
+import Card from '../../components/ui/Card.astro';
+import CardGrid from '../../components/ui/CardGrid.astro';
+import Label from '../../components/ui/Label.astro';
+import Marker from '../../components/ui/Marker.astro';
+import Section from '../../components/ui/Section.astro';
+import Point from '../Point.astro';
+
+const stacks = [
+  {
+    title: 'An assembled stack',
+    label: 'Twelve libraries',
+    list: 'Drawbacks of an assembled stack',
+    minus: true,
+    points: [
+      { title: 'Glue code you own', text: 'Adapters between libraries that never met: a user in the job, a tenant in the query, a trace id in the log.' },
+      { title: 'Twelve ways to configure', text: 'Each library reads its own options, env names and defaults.' },
+      { title: 'Errors in every shape', text: 'Every library throws its own errors; you map them to answers yourself.' },
+      { title: 'Upgrades that break each other', text: 'Twelve version numbers, twelve changelogs, peer ranges that can drift apart.' },
+      { title: 'Edge cases between them are yours', text: 'No library author tests the seam between your queue and your auth. That test is yours to write.' },
+    ],
+  },
+  {
+    title: 'spinajs',
+    label: 'One ecosystem',
+    list: 'Advantages of spinajs',
+    minus: false,
+    points: [
+      { title: 'One container', text: 'Every package registers its services the same way; replace one by registering a class of your own.' },
+      { title: 'One configuration', text: 'Typed paths, one set of sources, the same overrides everywhere.' },
+      { title: 'One error format', text: 'Errors thrown in a route answer as application/problem+json.' },
+      { title: 'One version for all packages', text: 'Every @spinajs package is released with the same version number and tested together.' },
+      { title: 'Seams solved in the packages', text: 'The tenant reaches the job, the user reaches the trace, the permission reaches the query. Adapter packages carry them, not your code.' },
+    ],
+  },
+];
+
+const pairs = [
+  { packages: ['authz', 'orm'], href: '/authz-orm/01-access-lists/', text: '.accessible(permission) filters rows by what the caller may access.' },
+  { packages: ['tenancy', 'orm'], href: '/tenancy-orm/02-tenant-models/', text: 'Queries on @Tenant() models see only the current tenant’s rows.' },
+  { packages: ['tenancy', 'tracing'], href: '/tenancy-tracing/', text: 'The spans of a scope carry its tenant.' },
+  { packages: ['audit', 'http'], href: '/audit-http/', text: 'An audit trail event for every request, from one route middleware.' },
+  { packages: ['audit', 'orm'], href: '/orm-history/', text: '@History() keeps the row history of a model in an audit trail.' },
+  { packages: ['orm', 'http'], href: '/orm-http/02-route-args/', text: '@FromModel() loads the row of a route; @Access checks the same row first.' },
+  { packages: ['authz', 'http-socket', 'queue'], href: '/http-socket/10-policies-and-access/', text: '@SocketAccess and @Job({ access }) guard commands and jobs like routes.' },
+  { packages: ['cache', 'http'], href: '/cache-http/', text: '@ResponseCache keeps the JSON reply of a GET route, per principal by default.' },
+  { packages: ['validation', 'http'], href: '/examples/04-validation-from-types/', text: 'Route arguments validated from their TypeScript types.' },
+];
+
+const benefits = [
+  { title: 'Build faster', text: 'Start from packages that already know each other. The first sprint goes to features, not to wiring.' },
+  { title: 'Maintain less', text: 'Upgrade one version number. The seams between packages are the framework’s problem, not yours.' },
+  { title: 'Ship sooner', text: 'Spend the time on the product. The checks catch wiring mistakes before review.' },
+];
+---
+
+<Section label="One ecosystem" title="Pieces that click." soft="No glue code to keep alive." dark>
+  <Fragment slot="lead">A typical Node.js backend is a dozen libraries from a dozen authors: an HTTP framework, an ORM, a validator, a job queue, an auth library, a logger. Each brings its own configuration, errors and lifecycle, and your team writes the glue between them and keeps it working. In spinajs every package is built for the same container, released as one version and tested as a set.</Fragment>
+  <div class="stacks">
+    {
+      stacks.map(({ title, label, list, minus, points }) => (
+        <div class:list={['stack', { minus }]}>
+          <div class="head">
+            <h3>{title}</h3>
+            <p>{label}</p>
+          </div>
+          <ul role="list" aria-label={list}>
+            {points.map((point) => (
+              <Point title={point.title} level={4} minus={minus}>
+                {point.text}
+              </Point>
+            ))}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
+  <div class="pairs">
+    <Label>Where the pieces click</Label>
+    <CardGrid large>
+      {
+        pairs.map(({ packages, href, text }) => (
+          <Card title={packages} href={href}>
+            {text}
+          </Card>
+        ))
+      }
+    </CardGrid>
+  </div>
+  <ol role="list">
+    {
+      benefits.map(({ title, text }, index) => (
+        <li>
+          <div class="line">
+            <Marker size={12} />
+          </div>
+          <span class="number" aria-hidden="true">{`0${index + 1}`}</span>
+          <h3>{title}</h3>
+          <p>{text}</p>
+        </li>
+      ))
+    }
+  </ol>
+</Section>
+
+<style>
+  .stacks,
+  .stack,
+  .pairs,
+  ul,
+  ol,
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  ul,
+  ol {
+    padding: 0;
+    list-style: none;
+  }
+
+  .stacks {
+    gap: 1.5rem;
+  }
+
+  .stack {
+    --point-gap: 0.125rem;
+
+    align-content: start;
+    gap: 1rem;
+    padding: 1.75rem;
+    border: 1px solid var(--docs-accent);
+    border-radius: var(--docs-card-radius);
+    background-color: var(--docs-surface);
+  }
+
+  .stack.minus {
+    border-color: var(--docs-line);
+    background: none;
+  }
+
+  .stack > ul {
+    gap: 1rem;
+  }
+
+  .head {
+    display: grid;
+    gap: 0.375rem;
+  }
+
+  .head > h3 {
+    color: var(--docs-text);
+    font: var(--docs-type-title);
+  }
+
+  .minus h3 {
+    color: var(--docs-text-muted);
+  }
+
+  .head > p,
+  .number {
+    color: var(--docs-link);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  .minus .head > p {
+    color: var(--docs-text-soft);
+  }
+
+  .pairs {
+    gap: 1.25rem;
+  }
+
+  ol {
+    gap: 1.5rem;
+    padding-top: 0.5rem;
+  }
+
+  li {
+    align-content: start;
+    gap: 0.625rem;
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+  }
+
+  .line::after {
+    content: '';
+    flex: 1;
+    border-top: var(--docs-border);
+  }
+
+  li > h3 {
+    color: var(--docs-text);
+    font: var(--docs-type-title-lg);
+    letter-spacing: var(--docs-tracking-title-lg);
+  }
+
+  li > p {
+    color: var(--docs-text-muted);
+    font: var(--docs-type-body);
+  }
+
+  @media (min-width: 50rem) {
+    .stacks {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      column-gap: 1rem;
+    }
+
+    ol {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+</style>

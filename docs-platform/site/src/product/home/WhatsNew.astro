@@ -1,0 +1,62 @@
+---
+import { routeOf } from '@docs-platform/model/content-rules';
+import Card from '../../components/ui/Card.astro';
+import CardGrid from '../../components/ui/CardGrid.astro';
+import Section from '../../components/ui/Section.astro';
+import { release, whatsNew } from '../../navigation/shell.ts';
+import BandEnd from '../BandEnd.astro';
+import { nodeMajor } from '../facts.ts';
+
+const page = whatsNew.find(({ sourcePath }) => sourcePath === release?.whatsNew);
+
+const features = [
+  {
+    title: 'Manifest and compiler',
+    text: 'The compiler reads controllers, models, configuration and events and writes one manifest. The app can boot from it instead of scanning directories.',
+    packages: ['compiler', 'manifest'],
+  },
+  {
+    title: 'spinajs doctor',
+    text: 'Checks the manifest of the app and names what is wrong, such as a missing service or a route without an access rule, before you deploy.',
+    packages: ['cli', 'compiler'],
+  },
+  {
+    title: 'Validation from types',
+    text: 'Route arguments are validated from their TypeScript types and JSDoc constraints. The schema is the type you already wrote.',
+    packages: ['validation', 'http'],
+  },
+  {
+    title: 'Typed client',
+    text: 'A generated HTTP client with the types of your routes. Rename a field on the server, generate again, and the calling code stops compiling.',
+    packages: ['client', 'cli'],
+  },
+  {
+    title: 'Socket contracts',
+    text: 'Typed socket messages, shared by the server and the client. The server checks every incoming payload.',
+    packages: ['http-socket', 'http-socket-common'],
+  },
+  {
+    title: 'Testing',
+    text: 'createTestApp and useTestApp boot the real container for a test. Contract tests compare JSON responses with the manifest.',
+    packages: ['testing', 'authn-testing'],
+  },
+];
+---
+
+{
+  page && (
+    <Section label="What's new in 4.x" title="spinajs 4." soft="Your app, checked before it runs." dark surface>
+      <Fragment slot="lead">Version 4 is built around a build step. The compiler reads your code once and writes a manifest. Validation, API documents, the typed client and the checks all come from it.</Fragment>
+      <CardGrid large lined>
+        {features.map(({ title, text, packages }, index) => (
+          <Card label={`0${index + 1}`} title={title} note={packages}>
+            {text}
+          </Card>
+        ))}
+      </CardGrid>
+      <BandEnd href={routeOf(page.sourcePath).url} link={`Read what's new in ${page.version}`}>
+        Upgrading from 3.x · ESM · Node {nodeMajor} · MIT
+      </BandEnd>
+    </Section>
+  )
+}

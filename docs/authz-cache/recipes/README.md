@@ -1,6 +1,6 @@
 # authz-cache recipes
 
-Task-first guides to `@spinajs/authz-cache`: carrying authorization changes between processes on the cache tag bus, and caching per-user results that those changes drop.
+Task-first guides to `@spinajs/authz-cache`: carrying authorization changes between processes on the message bus, and caching per-user results that those changes drop.
 
 | Recipe | Use it when |
 | --- | --- |
