@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { FakeClock, generateKeyPair } from '@spinajs/authn-testing';
+import { verifyChallengeSignature } from '../src/challenge/index.js';
 import { KIT_AUDIENCE, keysParts, privateJwkOf } from './harness.js';
 
 interface ProbeResult {
   readonly unsupported?: string;
   readonly packages: string[];
   readonly jws: string;
+  readonly challenge: string;
 }
 
 /** Out of process and on the built package: this process has loaded the ORM already. */
@@ -24,7 +26,7 @@ describe('@spinajs/authn-keys/signer', function () {
   this.timeout(60_000);
 
   for (const alg of ['EdDSA', 'ES256'] as const) {
-    it(`signs an ${alg} assertion keys-jws accepts, without loading the ORM or the configuration`, async () => {
+    it(`signs an ${alg} assertion keys-jws accepts and a login challenge, without loading the ORM or the configuration`, async () => {
       const clock = new FakeClock();
       const { registry, strategies } = await keysParts({}, 'memory');
       const owner = { type: 'service', id: 'worker-1' } as const;
@@ -33,7 +35,8 @@ describe('@spinajs/authn-keys/signer', function () {
       assert.ok(registered.ok);
 
       const jwk = JSON.stringify(privateJwkOf(pair, registered.key.kid));
-      const { packages, jws } = probe(jwk, owner.id, KIT_AUDIENCE, String(Math.floor(clock.now().getTime() / 1000)));
+      const nonce = 'n'.repeat(43);
+      const { packages, jws, challenge } = probe(jwk, owner.id, KIT_AUDIENCE, String(Math.floor(clock.now().getTime() / 1000)), alg, nonce);
 
       assert.ok(packages.includes('@spinajs/authn'), 'the probe sees what the entry imports');
       assert.deepStrictEqual(
@@ -41,6 +44,7 @@ describe('@spinajs/authn-keys/signer', function () {
         [],
       );
       assert.deepStrictEqual(await strategies[0].verify({ kind: 'jws-assertion', jws }, clock.ctx({ purpose: 'request' })), { ok: true, identity: owner, method: 'jws' });
+      assert.ok(verifyChallengeSignature(registered.key, nonce, 'login', KIT_AUDIENCE, challenge));
     });
   }
 });

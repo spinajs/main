@@ -67,6 +67,7 @@ Success returns `{ ok: true, header, claims, key }`.
 | `LocalJwsSigner`, `PrivateJwk` | Sign with a private JWK |
 | `assertionIssuer(owner)` | The `iss` of a [client assertion](05-jws-assertions.md) |
 | `thumbprint(jwk)` | Compute the `kid` of a new key |
+| `signChallenge(...)` | Answer a [key challenge](04-challenge-login.md), to sign a user in or to register a key |
 
 `@spinajs/orm` is still installed with the package: the entry point saves start time and bundle size, not disk space.
 
