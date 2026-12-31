@@ -7,7 +7,7 @@
 1. `@Injectable()` on `ConfigFileUploads` registers the class under itself when its module loads. The default lifetime is singleton.
 2. A consumer gets it with `@Autoinject() protected Uploads!: ConfigFileUploads` or `await DI.resolve(ConfigFileUploads)`.
 3. DI resolves the **last** class registered under `ConfigFileUploads`. A subclass registered with `@Injectable(ConfigFileUploads)` or `DI.register(MySubclass).as(ConfigFileUploads)` therefore replaces it for every consumer.
-4. Inside the service, `@Autoinject()` resolves `FileInfoService` and `DataValidator`; `@Logger('configuration-http')` provides `Log`. Each is resolved through DI too, so replacing `FileInfoService` changes mime detection here.
+4. Inside the service, `@Autoinject()` resolves `FileInfoService` and `ConfigEntryValidator`; `@Logger('configuration-http')` provides `Log`. Each is resolved through DI too, so replacing `FileInfoService` changes mime detection here.
 5. On each upload, `getFs(meta.file.fs)` resolves the storage provider by name, and `resolveConfigFileValidator()` the [validator](06-file-validators.md).
 
 ## Services and extension points
@@ -16,7 +16,7 @@
 | --- | --- | --- | --- | --- |
 | `ConfigFileUploads` | `ConfigFileUploads`, singleton, self-registered by `@Injectable()` | `ConfigFileUploads` | Your subclass | `@Injectable(ConfigFileUploads)` on a subclass, imported before the first resolution. Override `accept`, `commit`, `discard` and call `super`. |
 | `FileInfoService` | `FileInfoService`, singleton, `@Autoinject()` | `DefaultFileInfo` (`exiftool`, `fs.fileInfo.exifToolPath`, `fs.fileInfo.timeout`) from `@spinajs/fs` | Your detector | `DI.register(MyFileInfo).as(FileInfoService)` before the first resolution. Affects every user of `FileInfoService`, not only uploads. |
-| `DataValidator` | `DataValidator`, singleton, `@Autoinject()` | `DataValidator` of `@spinajs/validation` | — | Add value schemas instead ([Value schemas](03-value-schemas.md)). |
+| `ConfigEntryValidator` | `ConfigEntryValidator`, singleton, `@Autoinject()` | `ConfigEntryValidator` | — | Checks the stored name. Add value schemas instead ([Value schemas](03-value-schemas.md)). |
 | Storage provider | Named `fs` service of `@spinajs/fs`, `getFs(meta.file.fs)` per upload | per entry | `fsNative` and the other `@spinajs/fs-*` providers | Add a provider to `fs.providers` and name it in `meta.file.fs`. |
 
 ### What a subclass can change
@@ -27,7 +27,7 @@
 | `commit(entry, fileName)` | public | Wrap: notify, audit, or invalidate a cache after `super.commit`. |
 | `discard(accepted)` | public | Wrap: extra cleanup next to `super.discard`. |
 | `FileInfo` | protected | The injected `FileInfoService`. |
-| `Validator` | protected | The injected `DataValidator`. |
+| `EntryValidator` | protected | The injected `ConfigEntryValidator`. |
 | `Log` | protected | The `configuration-http` logger. |
 
 The steps inside `accept` (rules, mime detection, validator lookup, provider lookup, stored-name check) are private: a subclass cannot change their order or skip one.

@@ -89,9 +89,8 @@ export interface StoredResponseHeaders {
 
 /**
  * What the response cache stores of a finished route: the JSON reply when the route answered no error, the response set
- * no cookie, did not vary on `*` (nor, on a tenant or shared route, on `Cookie` or `Authorization` in the route's own
- * `Vary`) and said neither
- * `no-store`, `no-cache` nor, on a tenant or shared route, `private`; undefined when nothing is stored. The stored reply
+ * no cookie, did not vary on `*` (nor, on a tenant or shared route with a `Vary` of its own, on `Cookie` or
+ * `Authorization`, whoever added them) and said neither `no-store`, `no-cache` nor, on a tenant or shared route, `private`; undefined when nothing is stored. The stored reply
  * keeps only the headers that describe its body.
  */
 export function replyToStore(outcome: IRouteOutcome, res: StoredResponseHeaders, scope: ResponseCacheScope): CapturedJsonReply | undefined {
@@ -101,7 +100,7 @@ export function replyToStore(outcome: IRouteOutcome, res: StoredResponseHeaders,
   if (directives.includes('no-store') || directives.includes('no-cache') || (directives.includes('private') && scope !== 'principal')) return undefined;
   const reply = replayableReply(outcome.reply);
   if (reply === undefined) return undefined;
-  // the route's own Vary only: a server middleware's (intl-http's Cookie, CORS's Origin) names what it keys or sets again on a hit
+  // only when the route set a Vary, which then holds the middlewares' fields too: alone, theirs (intl-http's Cookie, CORS's Origin) name what they key or set again on a hit
   if (scope !== 'principal' && tokensOf(reply.headers.vary).some((name) => PER_CALLER_VARY.has(name))) return undefined;
   return { ...reply, headers: Object.fromEntries(Object.entries(reply.headers).filter(([name]) => KEPT_HEADERS.has(name))) };
 }

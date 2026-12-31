@@ -12,12 +12,6 @@
   ],
   "references": [
     {
-      "path": "../orm-sql/tsconfig.json"
-    },
-    {
-      "path": "../orm/tsconfig.json"
-    },
-    {
       "path": "../configuration-common/tsconfig.json"
     },
     {
