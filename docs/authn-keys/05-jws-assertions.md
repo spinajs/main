@@ -117,10 +117,12 @@ for (const job of jobs) {
 
 ### Call an API as a CI runner
 
+The client needs only `@spinajs/authn-keys/signer`, which loads neither the ORM nor the configuration; see [Sign without the key server](08-jws-and-key-material.md#sign-without-the-key-server).
+
 ```ts sample
 import { randomUUID } from 'node:crypto';
-import { LocalJwsSigner, assertionIssuer } from '@spinajs/authn-keys';
-import type { PrivateJwk } from '@spinajs/authn-keys';
+import { LocalJwsSigner, assertionIssuer } from '@spinajs/authn-keys/signer';
+import type { PrivateJwk } from '@spinajs/authn-keys/signer';
 
 const API = 'https://api.example.com';
 
@@ -133,20 +135,26 @@ function runnerSigner(): LocalJwsSigner {
   return new LocalJwsSigner([jwk]);
 }
 
-export async function reportBuild(buildId: string, status: 'passed' | 'failed'): Promise<number> {
+/** A new assertion for each request or socket handshake. */
+export async function runnerAssertion(): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const jws = await runnerSigner().sign(
+  return runnerSigner().sign(
     { iss: assertionIssuer({ type: 'service', id: 'runner-1' }), aud: API, iat: now, exp: now + 60, jti: randomUUID() },
     { typ: 'spinajs-client+jwt' },
   );
+}
+
+export async function reportBuild(buildId: string, status: 'passed' | 'failed'): Promise<number> {
   const res = await fetch(`${API}/builds/${buildId}`, {
     method: 'PUT',
-    headers: { authorization: `Bearer ${jws}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${await runnerAssertion()}`, 'content-type': 'application/json' },
     body: JSON.stringify({ status }),
   });
   return res.status;
 }
 ```
+
+For a socket handshake, pass the assertion as `token`: `new SocketClient({ url: API, auth: async () => ({ token: await runnerAssertion() }) })`. The server [checks a live connection again](../http-socket/09-revalidation.md) with the token of its handshake. The `jti` of an assertion is used up by then, so that check closes the connection.
 
 Any JWS library works as a client when it writes exactly the three header members and a raw 64-byte signature.
 

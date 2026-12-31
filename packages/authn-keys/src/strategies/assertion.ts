@@ -6,8 +6,9 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { decodeB64url } from '@spinajs/util/crypto';
 import { KEY_ALGORITHMS } from '../jwk/keys.js';
 import { parseStrictJson } from '../jws/json.js';
+import { assertionIssuer } from './issuer.js';
 import { nonceKey } from './nonce-key.js';
-import { KeyStrategy, MAX_CREDENTIAL_LENGTH, assertionIssuer, failure, keyThrottleKeys, requireNonceStore, usableKey } from './keys.js';
+import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, requireNonceStore, usableKey } from './keys.js';
 import type { KeyStrategyDeps } from './keys.js';
 
 const MAX_JTI = 128;
