@@ -23,15 +23,8 @@ opens per tenant in schema mode. A write there is logged in its transaction like
 with the schemas of its base connection, so the row lands in the log of the base connection, and other processes read it
 there.
 
-A run-time connection to a separate database is different: nobody reads or prunes the log there, so other processes keep
-their entries until the TTL, and no warning says so.
-
-- For a few such connections with fixed names, name each one on its cacheable models (`@Connection('reports')`). A
-  connection that a cacheable model or `cache.orm.tagLog.connection` names is read and pruned. Every poll uses it, so it
-  stays open: with `idleCloseMs` longer than `pollMs` it never closes as idle.
-- An application that adds a database per tenant by itself cannot name them all. Set `cache.bus` to a bus that does not
-  depend on the connection, such as [`RedisTagBus`](../cache-redis/01-tag-bus.md): it publishes after the commit,
-  whichever connection wrote, and appends nothing to a log. [Its guarantees](04-guarantees.md) are those of a pub/sub bus.
+A run-time connection to another database is not read or pruned: declare it in `db.Connections`, or set `cache.bus` to a
+bus that does not depend on the connection, such as [`RedisTagBus`](../cache-redis/01-tag-bus.md).
 
 ## The migration
 

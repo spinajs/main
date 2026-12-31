@@ -38,6 +38,8 @@ An app with a database resolves `Orm` before the controllers. It refuses to star
 
 On `SIGINT` or `SIGTERM`, `src/index.ts` stops the server and calls `DI.dispose()`, which calls `dispose()` on the services the container built. More: [Service lifecycle](di/10-service-lifecycle.md).
 
+**One process runs one app.** Several packages keep their services in the root container of the process, among them `@spinajs/http`, `@spinajs/fs` and `@spinajs/orm`. Start a second process for a second app. In tests, run apps [one after the other](testing/recipes/01-fresh-app-per-test.md), or [side by side](testing/recipes/03-apps-side-by-side.md) when they use none of these packages.
+
 ## Dependency injection
 
 The container builds your classes and hands them what they need. A class asks for a type, often an abstract one, and gets the implementation registered for it.

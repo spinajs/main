@@ -3,10 +3,10 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { authnAppEnv } from '@spinajs/authn/env';
 import { isDevOrTestEnv } from '@spinajs/configuration-common';
-import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
+import { InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
-import { sameInstant } from '@spinajs/util';
+import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
 import { belongsTo } from './match.js';
 
 /**
@@ -141,6 +141,8 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
+    // A session without an external key would match `undefined`.
+    _check_arg(_is_string())(externalKey, 'externalKey');
     let count = 0;
     for (const [key, session] of [...this.Sessions.entries()]) {
       if (session.ExternalKey === externalKey) {
@@ -154,9 +156,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public override async deleteByTenant(tenant: string): Promise<number> {
-    if (typeof tenant !== 'string') {
-      throw new InvalidArgument(`MemorySessionStore: the tenant of deleteByTenant must be text, got ${String(tenant)}`);
-    }
+    _check_arg(_is_string())(tenant, 'tenant');
     let count = 0;
     for (const [key, session] of [...this.Sessions.entries()]) {
       if (session.Tenant === tenant) {

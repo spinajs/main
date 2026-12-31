@@ -15,18 +15,20 @@ the PR body what you searched for and why the closest match does not work.
 
 ## Simplicity
 
-Take the simplest solution that covers the real case. Put this section in every subagent brief that writes, plans or
-reviews code.
+Take the simplest solution that covers the real case. Copy this section word for word into every subagent brief that
+writes, plans or reviews code.
 
-- Start from a case that exists: name the file and line, config key or caller that hits the problem. No code for a
-  case nobody has.
+- Before you plan or write anything, name who hits the problem today with ordinary data: the file and line, config key
+  or caller. Put it in the plan and in the PR body. Nobody hits it: build nothing. A refactoring names the broken rule or
+  the duplicate it removes instead.
+- An audit finding is not a case by itself, nor is a failure that only a constructed input shows.
 - A rare edge case becomes a documented limit, not a new code path.
 - Stop and look for a simpler design when a fix needs module-level mutable state, mode flags, an extra pass over the
   same data or a new wrapper layer. If it still needs one, say in the PR body which simpler option was tried and why
   it fails.
 - A fix that grows past about 100 lines of `src/` goes back to its design.
-- Reviewers answer "what can be deleted, is there a simpler way?" before they check correctness. Passing tests do not
-  justify the code.
+- Reviewers answer "who hits this today, what can be deleted, is there a simpler way?" before they check correctness. No
+  answer to the first: the verdict is drop, also when a plan names the change. Passing tests do not justify the code.
 - One class, one job. The same infrastructure in two packages (bus, transport, connection, retry) becomes one shared
   abstraction: propose it with a design.
 - Audits and reviews report every break of the main rule or of a skill's rules as a finding, also when nothing fails.

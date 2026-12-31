@@ -4,6 +4,7 @@ import { DateTime } from 'luxon';
 import _ from 'lodash';
 import { Log, Logger } from '@spinajs/log';
 import { Config } from '@spinajs/configuration';
+import { InvalidArgument } from '@spinajs/exceptions';
 import type { IQueueOutboxConfig } from './outbox/config.js';
 
 export enum QueueMessageType {
@@ -303,8 +304,27 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
   @Config('queue.default')
   protected DefaultConnection: string;
 
+  @Config('app.name')
+  protected AppName: string;
+
+  @Config('process.env.APP_ENV')
+  protected AppEnv: string;
+
+  /** Set by a transport as the first step of its `dispose()`. */
+  protected Disposing = false;
+
+  private clientId: string | undefined;
+
   public get Name(): string {
     return this.Options.name;
+  }
+
+  /**
+   * The name this connection gives the broker: `clientId` of the entry, else `<app.name>-<APP_ENV>-<name>`.
+   * Read once: a late socket event still logs it when the container and its configuration are gone.
+   */
+  public get ClientId(): string {
+    return (this.clientId ??= this.buildClientId());
   }
 
   public get ServiceName() {
@@ -315,8 +335,13 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     super();
   }
 
+  /** A disposed client is not handed out again: the container builds a new one for its name. */
   public __checkInstance__(creationOptions: any): boolean {
-    return this.Options.name === creationOptions[0].name;
+    return !this.Disposing && this.Options.name === creationOptions[0].name;
+  }
+
+  protected buildClientId(): string {
+    return this.Options.clientId ?? `${this.AppName}-${this.AppEnv}-${this.Options.name}`;
   }
 
   /**
@@ -384,17 +409,24 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
    * Gets event channel from routing table or default if non is set
    *
    * @param event - event to check
+   * @throws InvalidArgument when the route names no channel and the connection has no default for this message type
    */
   public getChannelForMessage(event: IQueueMessage | Constructor<QueueMessage>): string[] {
     const options = Reflect.getMetadata('queue:options', event);
     const eName = this.messageName(event);
     const isJob = (event as IQueueMessage).Type ? (event as IQueueMessage).Type === QueueMessageType.Job : options ? options.type === 'job' : false;
-    const defaultChannel = (isJob ? this.Options.defaultQueueChannel : this.Options.defaultTopicChannel)!;
+    const defaultChannel = (): string => {
+      const channel = isJob ? this.Options.defaultQueueChannel : this.Options.defaultTopicChannel;
+      if (!channel) {
+        throw new InvalidArgument(`No channel for ${eName} on connection ${this.Options.name}: set the channel of its queue.routing entry, or ${isJob ? 'defaultQueueChannel' : 'defaultTopicChannel'} of the connection`);
+      }
+      return channel;
+    };
     const rOption = this.Routing?.[eName];
 
     if (!rOption) {
       this.Log.warn({ eventName: eName }, 'No routing for event ${eventName} found, using default channel');
-      return [defaultChannel];
+      return [defaultChannel()];
     }
 
     if (_.isString(rOption)) {
@@ -402,10 +434,10 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     }
 
     if (_.isArray(rOption)) {
-      return _.uniq(this.ownRouteItems(rOption).map((x) => (_.isString(x) ? x : x.channel ?? defaultChannel)));
+      return _.uniq(this.ownRouteItems(rOption).map((x) => (_.isString(x) ? x : x.channel) || defaultChannel()));
     }
 
-    return [rOption.channel ?? defaultChannel];
+    return [rOption.channel || defaultChannel()];
   }
 
   /**
@@ -652,6 +684,12 @@ export interface IQueueConnectionOptions {
    * Transports may apply exponential backoff based on this value. 0 means retry immediately.
    */
   retryDelay?: number;
+
+  /**
+   * How long ( ms ) `dispose()` waits for handlers that are still running before it closes the connection. The broker
+   * delivers the messages of those that take longer again. Default 10000, as `http.shutdownTimeout`; 0 does not wait.
+   */
+  shutdownTimeout?: number;
 
   /**
    * Optional DI service name resolving to an {@link IQueueCredentialsProvider}.
