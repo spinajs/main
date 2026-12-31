@@ -1,5 +1,8 @@
 import type { Permission, ResourceRef } from '@spinajs/authz';
 
+/** The name authz-orm adds to `principalScopes` of every query it filters. */
+export const AUTHZ_SOURCE = 'authz';
+
 /** Why an access mark cannot filter a select that calls `withRecursive()`. */
 export const RECURSIVE_QUERY = 'on a recursive query (withRecursive()): its recursive part is built without the where, so the rows the walk adds would not be filtered. Load the tree with .unscoped(reason) and filter it, or read the rows the walk found with their own .accessible() query';
 

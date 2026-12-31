@@ -71,18 +71,9 @@ With one transport package there is nothing to configure. With two, name one in 
 
 The package registers `MessageBusCacheTags`, the `AuthzCacheTags` of `@spinajs/authz`: it renders the tags of an access plan
 as decision tags under the plan's domain, each of its ancestors and `*`, the domains whose changes reach it. Every change
-`MessageBusChangeBus` publishes that could change the plan sends one of them. `@spinajs/authz-orm` puts the rendered tags into
-the record an `.accessible()` statement leaves for a result cache
-([what a filtered statement records](../authz-orm/01-access-lists.md#what-a-filtered-statement-records)).
+`MessageBusChangeBus` publishes that could change the plan sends one of them.
 
-```ts
-const query = Task.query().accessible('task:read');
-await query;
-query.Context.principalReads?.authz;   // { kind: 'read', tags: ['authz:root:*', 'authz:*:*', 'authz:root:subject:user:alice', …], … }
-```
-
-It renders nothing unless the list's domain and every ancestor of it booted with `MessageBusChangeBus` (`authz.bus.service`);
-the record is then `uncached`, naming the reason, which a result cache asked to keep the rows reports.
+It renders nothing unless the list's domain and every ancestor of it booted with `MessageBusChangeBus` (`authz.bus.service`).
 
 ## With `@spinajs/cache-orm`
 
