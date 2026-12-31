@@ -3,10 +3,11 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
+import { ConnectionState } from '@spinajs/orm';
 import { stampBumps } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
 import { CacheTagLog_2026_11_17_00_00_00, DbTagBus } from '../src/index.js';
-import { bootCacheApp, driverNamed, mainDriver, sqlite } from './support/app.js';
+import { addRuntimeConnection, bootCacheApp, driverNamed, mainDriver, sqlite } from './support/app.js';
 import { appendForeign } from './support/log.js';
 import { until } from './support/timing.js';
 
@@ -103,6 +104,13 @@ describe('DbTagBus: the tail', function () {
     await bus.poll();
 
     expect(got).to.deep.eq(['any:invoice']);
+  });
+
+  it('leaves a connection added at run time closed', async () => {
+    const tenant = addRuntimeConnection('main@acme');
+    await bus.poll();
+
+    expect(tenant.Lifecycle.State).to.eq(ConnectionState.Disconnected);
   });
 
   it('warns once when a write reaches an open connection without the log, after the tail read it quietly', async () => {
