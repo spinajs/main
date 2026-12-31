@@ -2,7 +2,6 @@ import { DateTime } from 'luxon';
 import { Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { asString, isDefined } from '@spinajs/util';
-import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ISession } from './contracts.js';
 import { refFromKey } from './match.js';
 import { decodeSessionData } from './session-codec.js';
@@ -40,12 +39,6 @@ export interface StoredSession {
 
 const PASSED = DateTime.fromMillis(0, { zone: 'utc' });
 
-// Each answers undefined for a value it cannot read.
-function ownerOf(value: unknown): IdentityRef | undefined {
-  const ref = refFromKey(value);
-  return ref?.id ? ref : undefined;
-}
-
 /** A number is no instant: luxon reads 2099 as a year. */
 function instantOf(value: unknown): DateTime | undefined {
   const at = typeof value === 'string' ? DateTime.fromISO(value) : value;
@@ -72,7 +65,7 @@ export class StoredSessionReader {
    * `Expiration` has passed: it signs nobody in, and a revocation still finds it by its owner.
    */
   public read(row: StoredSession): ISession | null {
-    const subject = ownerOf(row.Subject);
+    const subject = refFromKey(row.Subject);
     if (!subject) {
       return null;
     }
@@ -88,7 +81,7 @@ export class StoredSessionReader {
     const session = new UserSession({
       SessionId: row.SessionId,
       Subject: subject,
-      Impersonator: field('Impersonator', ownerOf(row.Impersonator), !isDefined(row.Impersonator)),
+      Impersonator: field('Impersonator', refFromKey(row.Impersonator), !isDefined(row.Impersonator)),
       State: field('State', row.State === 'active' || row.State === 'pending' ? row.State : undefined) ?? 'pending',
       Creation: field('Creation', instantOf(row.Creation)) ?? PASSED,
       Expiration: field('Expiration', instantOf(row.Expiration), row.Expiration === undefined),

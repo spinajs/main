@@ -1,4 +1,4 @@
-import { ModelBase, Primary, Column, Connection, Model, DateTime as DT, IWhereBuilder, QueryScope } from '@spinajs/orm';
+import { ModelBase, Primary, Column, Connection, Model, CreatedAt, DateTime as DT, IWhereBuilder, QueryScope } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 /** Conditions on sessions, on every query of `DbSession`: `DbSession.query().ofSubject(key).live(DateTime.now())`. */
@@ -6,11 +6,9 @@ export class DbSessionScopes implements QueryScope {
   /** Sessions the principal key owns, and with `impersonations` those it opened as somebody else. */
   public ofSubject<B extends IWhereBuilder<DbSession> & DbSessionScopes>(this: B, key: string, impersonations = false): B {
     return this.where(function () {
-      this.whereExactly('Subject', key);
+      this.where('Subject', key);
       if (impersonations) {
-        this.orWhere(function () {
-          this.whereExactly('ImpersonatorId', key);
-        });
+        this.orWhere('ImpersonatorId', key);
       }
     });
   }
@@ -45,8 +43,7 @@ export class DbSession extends ModelBase {
   @Primary()
   public SessionId: string;
 
-  /** ISession.Creation: `@CreatedAt()` would keep the stored value when a session is saved again. */
-  @DT()
+  @CreatedAt()
   public CreatedAt: DateTime;
 
   /** `null`: the session never expires. */

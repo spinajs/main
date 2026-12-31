@@ -28,8 +28,8 @@ From `packages/session-provider-redis`, one file or one test:
 - **Index sets get no TTL.** `touch` renews the row only: a set would expire before its sessions and a ban miss them.
 - **A field that is present but unreadable ends the session.** Otherwise a revocation cannot find it. The rule, and which
   values mean "none", are in `StoredSessionReader`; `toSession()` only parses.
-- **A read deletes no session of its owner and unlinks only ids whose key is gone.** An old process in a rolling update
-  cannot read every row. Deleting it signs the user out for good; unlinking it hides a live session from a ban.
+- **A read deletes no session of its owner, and unlinks only ids whose key is gone or whose row names another owner.**
+  No revocation finds a session that left its set.
 - **A script gets every key through `KEYS`.** `ioredis` puts `keyPrefix` on those only.
 - **A public method that calls Redis runs its body in `run()`** and gets a row in `CELLS` of
   `test/ioredis-errors.test.ts`: `ioredis` errors carry session keys, stored values and the password.

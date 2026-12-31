@@ -1,6 +1,6 @@
 import { AsyncService } from '@spinajs/di';
 import { AutoinjectService } from '@spinajs/configuration';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { Exception, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import './register-schema.js';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { jsonStringify, sameInstant } from '@spinajs/util';
@@ -63,6 +63,9 @@ function storable(s: ISession, strategy: (s: ISession) => DateTime | undefined):
 }
 
 const RENEWAL_ROUNDS = 10;
+
+/** `SessionProvider.touch` gave up: other writes of the session came first each time. Nothing was stored. */
+export class SessionWriteConflict extends Exception {}
 
 /** Storage only: SessionIssuer hashes ids; a store keys rows by whatever SessionId it gets. */
 export abstract class SessionProvider<T extends ISession = ISession> extends AsyncService {
@@ -152,7 +155,7 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
    * `read` answered and says whether it did; a lost write reads again. With `only` it ends once that entry changed since
    * the first read: the other write of it counts as the later one.
    *
-   * @throws Error when another write came first ten times in a row
+   * @throws SessionWriteConflict when another write came first ten times in a row
    */
   protected async renewStored<R extends { session: ISession }>(view: ISession, only: string | undefined, read: () => Promise<R | null>, write: (stored: R, next: ISession) => Promise<boolean>): Promise<boolean> {
     let first: string | undefined;
@@ -164,13 +167,16 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
         return false;
       }
 
+      if (round > 0 && next.State === 'active') {
+        // Another request may have renewed the session: with the old end the caller could take it for expired and delete it.
+        view.Expiration = stored.session.Expiration;
+      }
+
       if (only !== undefined) {
         // As text: reading a DateTime fills its caches, so two equal ones can compare as different objects.
         const entry = jsonStringify([stored.session.Data.get(only)]);
         first ??= entry;
         if (entry !== first) {
-          // The other request renewed the session: with the old end the caller could take it for expired and delete it.
-          view.Expiration = stored.session.Expiration;
           return false;
         }
       }
@@ -183,7 +189,7 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
       }
     }
 
-    throw new Error(`Another write of the session came first ${RENEWAL_ROUNDS} times in a row`);
+    throw new SessionWriteConflict(`Another write of the session came first ${RENEWAL_ROUNDS} times in a row`);
   }
 
   /**

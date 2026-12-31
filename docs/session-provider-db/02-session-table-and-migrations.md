@@ -29,8 +29,8 @@ When no connection or alias has the name, `Orm` logs `Cannot find connection ses
 | `@Connection('session-provider-connection')` | `DbSession` | connection name | Binds the model to that connection or alias. |
 | `@Model('user_sessions')` | `DbSession` | table name | Maps the model to the table. |
 | `@Primary()` | `DbSession.SessionId` | | Primary key; `destroy()` deletes by it. |
-| `@DateTime()` | `DbSession.CreatedAt` | | Converts the column to a luxon `DateTime`. The ORM does not fill it: the store writes `ISession.Creation`. |
-| `@DateTime({ nullable: true })` | `DbSession.Expiration` | | As above, for a column that can be `NULL`. |
+| `@CreatedAt()` | `DbSession.CreatedAt` | | Creation timestamp column. An upsert of a stored row keeps its value. |
+| `@DateTime({ nullable: true })` | `DbSession.Expiration` | | Converts the column to a luxon `DateTime`; it can be `NULL`. |
 | `@Column({ family: 'json' })` | `DbSession.Data` | SQL type | States the type of the column for the manifest and `migrate-diff`. It converts nothing. |
 | `@Migration('session-provider-connection')` | the four migrations | connection name | Registers the migration for that connection. |
 
@@ -65,7 +65,7 @@ this.Config = _.merge(this.Config, {
 | `Expiration` | same type as `CreatedAt`, nullable | Absolute expiration; `NULL` means never. A value no datetime converter reads [counts as passed](01-db-session-store.md#unreadable-expiration). |
 | `Data` | `NOT NULL`; `JSON` on MySQL, `JSONB` on PostgreSQL, no declared type on SQLite | Session data encoded by `encodeSessionData()`. |
 | `Subject` | `VARCHAR(100)`, nullable, index `user_sessions_subject_idx` | Principal key of the owner. The store reads a row without one, or with an empty type or id, as absent. |
-| `ImpersonatorId` | `VARCHAR(100)`, nullable, index `user_sessions_impersonator_idx` | Principal key of the impersonator; `NULL` when nobody impersonates. Any other value that is not a principal key with a non-empty type and id [makes the session count as expired](01-db-session-store.md#unreadable-impersonatorid-externalkey-or-tenant). |
+| `ImpersonatorId` | `VARCHAR(100)`, nullable, index `user_sessions_impersonator_idx` | Principal key of the impersonator; `NULL` when nobody impersonates. Any other value that is not a principal key with a non-empty type and id [makes the session count as expired](01-db-session-store.md#unreadable-impersonatorid-or-externalkey). |
 | `State` | `VARCHAR(16)`, nullable, no default | `active` or `pending`. Any other value, `NULL` included, makes the session count as expired. |
 | `ExternalKey` | `VARCHAR(64)`, nullable, index `user_sessions_external_key_idx` | `sha256(provider + NUL + sid)` of a login whose ID token carried `sid`; read by back-channel logout. Added by `UserSessionExternalKey_2026_10_21_00_01_00`. A SQLite blob here makes the session count as expired. |
 | `Tenant` | `VARCHAR(64)`, nullable, index `user_sessions_tenant_idx` | The tenant id the session is bound to; `NULL` when it is bound to none or across all tenants. Read by `deleteByTenant`. Added by `UserSessionTenant_2026_12_04_00_00_00`. A SQLite blob here makes the session count as expired. |
@@ -83,21 +83,6 @@ this.Config = _.merge(this.Config, {
 | `State` | `string \| null` | `State` |
 | `ExternalKey` | `string \| null` | `ExternalKey` |
 | `Tenant` | `string \| null` | `Tenant` |
-
-### Query scopes
-
-`DbSession` has [query scopes](../orm/16-scopes-and-builder-extensions.md#query-scopes), `DbSessionScopes`, on `query()`, `update()` and `destroy()`:
-
-| Scope | Rows |
-| --- | --- |
-| `ofSubject(key, impersonations?)` | `Subject` is this principal key; with `impersonations` also `ImpersonatorId`. |
-| `live(now)` | `Expiration` after `now`, or `NULL` on an `active` row. |
-| `passed(now)` | `Expiration` at or before `now`. |
-| `pendingForever()` | `Expiration` `NULL` on a row that is not `active`; counts as expired. |
-
-```ts
-const live = await DbSession.query().onPrimary().ofSubject('user:u-1').live(DateTime.now());
-```
 
 ## Services and extension points
 

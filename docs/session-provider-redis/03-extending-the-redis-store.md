@@ -53,6 +53,7 @@ Overridable members:
 | `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling. An override of `touch` passes the second argument on: `super.touch(session, only)` |
 | `sessionKey()`, `indexKey()`, `externalIndexKey()`, `tenantIndexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
 | `toSession()` | protected | Read another stored shape: hand its fields to `this.Reader.read()`, which has the rules for a row that cannot be read |
+| `revoke()` | protected | End every session of a set you added in `indexSetsOf()`: `return this.run(() => this.revoke([{ key, role }]))`, with the `role` you gave it there. It works in batches, repeats until no new id shows up and answers the number of live sessions ended |
 | `prune()`, `expireAt()` | protected | Low-level helpers the operations share |
 | `run()` | protected | Run the body of a method you add that calls `this.Client`: `return this.run(async () => { … })`. It removes ioredis's `command` (session keys, stored values, the `AUTH` password) from the error it rethrows |
 | `Log`, `Reader`, `Connection`, `Client`, `Expiration` | protected fields | The logger, the `StoredSessionReader`, the `RedisSessionConnection` (its `transaction()` runs a `MULTI`), its ioredis client, the expiration strategy |
@@ -106,7 +107,7 @@ export class PatientSessionConnection extends RedisSessionConnection {
 DI.register(PatientSessionConnection).as(RedisSessionConnection);
 ```
 
-In 3.x this hook was `createClient()` of the store. A subclass of `RedisSessionStore` that still has one compiles, but nothing calls it: move it.
+In 3.x this hook was `createClient()` of the store. The compiler reports an old `createClient()` only when it uses `this.RedisConfig`; any other still compiles, but nothing calls it: move it.
 
 `createClient()` returns a `Redis`; an ioredis `Cluster` does not fit, and the store's `MULTI` and `SCAN` calls do not work across Cluster slots.
 
