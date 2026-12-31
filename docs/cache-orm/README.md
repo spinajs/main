@@ -42,9 +42,7 @@ These exports are the seams other packages build on:
 
 | Export | What it is for |
 |---|---|
-| `TransactionalTagBus` | the base of `DbTagBus`; writes do not use it |
-| `DbTagBus.poll()` | reads every tag log once and delivers what other processes appended |
-| `DbMessageTransport` | carries the messages of `@spinajs/message-bus`, the tags of writes among them, through the tag log, see [the tag log](03-tag-log.md#messages-of-the-message-bus) |
+| `DbMessageTransport` | carries the messages of `@spinajs/message-bus`, the tags of writes among them, through the tag log, see [the tag log](03-tag-log.md#messages-of-the-message-bus); `poll()` reads every tag log once and delivers what other processes appended |
 | `SelectCachePlanner` | `plan(query)`: the cache name, options and tags of a select (`StatementPlan`), or the refusal; `describe(query)`: what it reads |
 | `OrmQueryResultCache` | the result cache the Orm consults; a subclass changes how a select is looked up |
 | `CacheableModels` | which tables and models the cache tracks: `DI.resolve(CacheableModels).of(Model)`, `.ofTable(table)`, `.all()` |

@@ -20,17 +20,6 @@ opens a configured cache the process has not used yet, so its shared store hears
 A message carries tags, never a key or a value. Tags are not scoped: a bump of `any:invoice` in one tenant bumps that tag
 for every tenant, which costs misses and never shares a value.
 
-## The tag bus
-
-The caches also listen on the older `TagBus`. No package of SpinaJS publishes on it any more.
-
-| Bus | When it is the bus |
-| --- | --- |
-| `InProcessTagBus` | No other package ranks a bus higher. One process only. |
-| `RedisTagBus` of `@spinajs/cache-redis` | `cache.bus` names it. A bump published while a process is disconnected is lost; after it reconnects, the process drops what its caches hold in memory. |
-| A bus of another package | It is registered under `TagBus` and its package called `preferTagBus('<Class>', rank)` with a rank above 0. |
-| Any registered bus | `cache.bus` names it. A name nobody registered fails the first cache call with `InvalidOption`. |
-
 ## Tiered store
 
 ```json

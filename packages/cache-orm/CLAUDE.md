@@ -10,10 +10,9 @@ From `packages/cache-orm`, one file or one test: `npx mocha --no-config --extens
 --node-option experimental-specifier-resolution=node --node-option loader=ts-node/esm test/<file>.test.ts
 --grep "<name>" --bail`.
 Boot with `bootCacheApp()` and `seed()` from `test/support/app.ts`; `test/fixture.ts` serves the read-set tests.
-`otherProcess()` gives the `DbTagBus` of a second process, `otherTransport()` its `DbMessageTransport`: never `new`, their
-fields are injected.
-`bootCacheApp()` makes the tag log poll once an hour: call `poll()` of `DbTagBus` or `DbMessageTransport` to read what
-another process wrote. `heard(app)` records the tags this process hears on either bus.
+`otherTransport()` gives the `DbMessageTransport` of a second process: never `new`, its fields are injected.
+`bootCacheApp()` makes the tag log poll once an hour: call `poll()` of `DbMessageTransport` to read what another process
+wrote. `heard(app)` records the tags this process hears.
 `test/servers` needs live MySQL and Postgres. `test/transparency/*.prop.ts` and `test/faults` run many seeds: run one
 test of them by name.
 
@@ -37,11 +36,9 @@ test of them by name.
 - **Replace `query.Context.cache` and `cacheCapture`, never edit them**: a clone shares the object.
 - **The poll timer of `TagLogTail` starts in the `DETACHED` async resource** and calls `unref()`. Started where the first
   subscriber stands, it polls inside that request's transaction.
-- **Every reader of the log has its own `TagLogTail`** (`@NewInstance`): a shared one would give each row to one of them.
 - **The tail and `CacheTagLog.prune()` leave out connections added at run time** (`Lifecycle.Deferred`), unless a cacheable
   model or `tagLog.connection` names one: a tenant's connection refuses a statement without its tenant, and its log is
   the one of its base connection.
-- **A row with `MESSAGE_STAMP` is a message, any other a bump**, and each reader skips the rows of the other.
 - **`RecentBumps` starts with `CacheService`** (the `di.resolved` listener in `recent.ts`). Started at its first use, it
   misses the bumps before it, and a miss right after them may store the rows of a lagging replica.
 

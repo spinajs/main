@@ -10,7 +10,7 @@ export const CACHE_REDIS_CONFIGURATION_SCHEMA = {
     // The patterns of url and password also refuse a secret reference whose protocol nobody registered: it stays here as its `proto://` text.
     url: { type: 'string', pattern: '^rediss?://', description: 'redis://[user:password@]host:port/db, rediss:// for TLS; what it names wins over the key of the same name' },
     password: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } },
-    keyPrefix: { type: 'string', minLength: 1, default: 'cache:', description: 'Prefix of every key and of the channels `bumps` (RedisTagBus) and `messages` (RedisMessageTransport)' },
+    keyPrefix: { type: 'string', minLength: 1, default: 'cache:', description: 'Prefix of every key and of the channel `messages`' },
     commandTimeout: { type: 'integer', minimum: 1, default: 500, description: 'Milliseconds one Redis command waits, also while ioredis reconnects, before it fails; a cache call can send two' },
     maxRetriesPerRequest: { type: 'integer', minimum: 0, default: 1, description: 'Retries of one command while ioredis reconnects' },
   },

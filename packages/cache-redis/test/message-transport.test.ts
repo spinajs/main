@@ -12,8 +12,8 @@ import { ProcessBus } from '@spinajs/message-bus/testing';
 import { FakeRedis, array, bulk, int, ok } from '@spinajs/redis/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { RedisCacheConnection, RedisMessageTransport, RedisTagBus } from '../src/index.js';
-import { bumpChannel, messageChannel } from '../src/keys.js';
+import { RedisCacheConnection, RedisMessageTransport } from '../src/index.js';
+import { messageChannel } from '../src/keys.js';
 import { mockApp, settle, until } from './support.js';
 
 // ioredis types ReplyError as any.
@@ -77,20 +77,6 @@ describe('RedisMessageTransport', () => {
       ]);
       expect(heard[1]).to.deep.eq({ origin: 'newer', tags: ['t:2'], version: 2 });
       await Promise.all([a.dispose(), b.dispose()]);
-    });
-
-    it('works beside RedisTagBus on one keyPrefix: neither hears the other', async () => {
-      const bumps: string[] = [];
-      const old = new RedisTagBus().useConnection(connection);
-      old.subscribe((list) => bumps.push(...list.map(({ tag }) => tag)));
-      await Promise.all([new Promise<void>((resolve) => void old.onGap(resolve)), listen()]);
-      expect(messageChannel(connection.keyPrefix)).to.eq('cache:messages').and.not.eq(bumpChannel(connection.keyPrefix));
-
-      await old.publish([{ tag: 'old', version: '1' }]);
-      await transport.send({ origin: 'x', tags: ['new'] });
-      await until(() => bumps.length > 0 && heard.length > 0);
-      await settle();
-      expect([bumps, heard, lines]).to.deep.eq([['old'], [{ origin: 'x', tags: ['new'] }], []]);
     });
 
     it('drops a message it cannot read, and logs no part of it', async () => {

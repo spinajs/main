@@ -11,7 +11,7 @@ Every cache counts through `Perf`, so the numbers reach every registered `PerfSi
 | `cache.store` | counter | `cache`, `layer` | an entry was written |
 | `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`, `refused`) | caching was off for the call, the store is skipped after failures, or it refused bumps that are not sent yet |
 | `cache.invalidate` | counter, by tags | `cache`, `layer` | `invalidate(tags)` |
-| `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`) |
+| `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`); `@spinajs/cache-orm` adds [its own](#the-query-cache-of-the-orm) |
 | `messageBus.publishFailed` | counter | none | the transport refused a message, for example of `invalidate(tags)`. `@spinajs/message-bus` counts it |
 | `cache.compute` | span (ms) | `cache`, `layer` | the computation of `wrap` |
 
@@ -26,3 +26,15 @@ loads no SDK.
 After `cache.breaker.failures` failures in a row (default 5) a cache's store is not called for
 `cache.breaker.resetAfter` (default `10s`); then one call per such period is tried until one succeeds. Bumps are sent to the
 store whatever its breaker says.
+
+## The query cache of the ORM
+
+`@spinajs/cache-orm` counts under the same names with `layer: 'orm'`. Its `cache.error` has these values of `op` too:
+
+| `op` | What failed | Effect |
+| --- | --- | --- |
+| `capture` | reading the rows of a bulk write | the write drops every entry of its table |
+| `poll` | reading the tag log | the next poll reads it again |
+| `publish` | working out the tags of a write | the write drops every entry of its table |
+| `publish` | finding the transport for the tags of a write, or sending them | the entries it should drop stay until they end |
+| `port` | another package replaced the result cache of the ORM, found once at the start | every statement runs without a cache |

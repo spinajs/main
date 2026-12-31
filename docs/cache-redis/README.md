@@ -103,6 +103,21 @@ const server = await DI.resolve(HttpServer);
   `cache.maxTtl` after its versions were read). Delete the `<keyPrefix>*` keys after a restore, and keep
   `cache.maxTtl` short for data where a failover must not show old values.
 
-See [Tag bus over Redis pub/sub](01-tag-bus.md) for `RedisTagBus` and the server suite, and
-[Messages of the message bus](02-message-transport.md) for `RedisMessageTransport`, which carries the messages of
-[`@spinajs/message-bus`](../message-bus/README.md).
+## Tests against a real Redis
+
+The tests of this package run on `ioredis-mock`. `test/redis-server.test.ts` runs the Lua scripts of the store and the
+message transport against a real Redis, and only when `CACHE_REDIS_URL` names one:
+
+```sh
+docker compose --profile test up -d --wait redis
+CACHE_REDIS_URL=redis://127.0.0.1:16379/15 npm test -w @spinajs/cache-redis
+docker compose --profile test rm -sfv redis
+```
+
+It writes under a random key prefix and deletes only its own keys. One test runs `SCRIPT FLUSH`, so give it a Redis of
+its own.
+
+## Related
+
+- [Messages of the message bus](02-message-transport.md): `RedisMessageTransport` carries the messages of
+  [`@spinajs/message-bus`](../message-bus/README.md).

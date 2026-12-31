@@ -7,7 +7,6 @@ export * from './memory-store.js';
 export * from './tiered-store.js';
 export * from './schema.js';
 export * from './bumps.js';
-export * from './bus.js';
 export * from './metrics.js';
 export * from './named-cache.js';
 export * from './service.js';
