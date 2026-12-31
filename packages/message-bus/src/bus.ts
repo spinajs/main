@@ -47,8 +47,8 @@ export class MessageBus extends SyncService {
 
   private readonly id = randomBytes(8).toString('hex');
   private readonly members = onceAsync(async () => DETACHED.runInAsyncScope(() => this.Container.resolve(Array.chainOf(BusMember))));
-  private readonly listeners = new ListenerSet<BusMessage>((error) => this.logError(error, 'a listener failed'));
-  private readonly gapFailed = (error: unknown): void => this.logError(error, 'a gap listener failed');
+  private readonly listeners = new ListenerSet<BusMessage>((error) => this.Log.error({ error }, 'message bus: a listener failed'));
+  private readonly gapFailed = (error: unknown): void => this.Log.error({ error }, 'message bus: a gap listener failed');
   private readonly gaps = new ListenerSet<void>(this.gapFailed);
   private connection: Promise<void> | undefined;
   private leave: (() => void) | undefined;
@@ -117,7 +117,7 @@ export class MessageBus extends SyncService {
     try {
       this.leave?.();
     } catch (error) {
-      this.logError(error, 'the transport failed when the bus left it');
+      this.Log.error({ error }, 'message bus: the transport failed when the bus left it');
     }
     await super.dispose();
   }
@@ -143,7 +143,8 @@ export class MessageBus extends SyncService {
           this.connect();
         }, this.retryMs);
         this.timer.unref();
-        this.logError(error, 'cannot listen to the other processes, trying again');
+        // Last: a logger that throws must not end the tries.
+        this.Log.error({ error }, 'message bus: cannot listen to the other processes, trying again');
       }),
     );
   }
@@ -163,15 +164,7 @@ export class MessageBus extends SyncService {
   }
 
   private async deliver(message: BusMessage): Promise<void> {
-    await this.members().catch((error: unknown) => this.logError(error, 'a member did not start and does not hear this message'));
+    await this.members().catch((error: unknown) => this.Log.error({ error }, 'message bus: a member did not start and does not hear this message'));
     await this.listeners.emitAndWait(message);
-  }
-
-  private logError(error: unknown, text: string): void {
-    try {
-      this.Log.error({ error }, `message bus: ${text}`);
-    } catch {
-      // A log target is built at its first line, so a log call can throw: that must not keep a message from a listener.
-    }
   }
 }

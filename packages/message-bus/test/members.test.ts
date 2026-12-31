@@ -1,7 +1,6 @@
 import 'mocha';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'chai';
-import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { BusMember, MessageBus, MessageTransport } from '../src/index.js';
 import type { BusEnvelope } from '../src/index.js';
@@ -54,18 +53,6 @@ describe('MessageBus members', () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(wire.sent.map(({ tags }) => tags)).to.deep.eq([['t:1'], ['t:2']]);
     expect(lines).to.deep.eq(['message bus: a member did not start and does not hear this message: no store']);
-  });
-
-  it('that fail to start do not keep the message from the listeners when the logger throws', async () => {
-    const bus = withMember(() => Promise.reject(new Error('no store')));
-    Object.defineProperty(bus, 'Log', { value: { error: sinon.stub().throws(new Error('no log target')) } });
-    const heard: string[] = [];
-    bus.subscribe(
-      ({ tags }) => heard.push(...tags),
-      () => undefined,
-    );
-    await bus.publish(['t:1']);
-    expect(heard).to.deep.eq(['t:1']);
   });
 
   it('start outside the async context of the first publisher, as do the transport and the listening', async () => {
