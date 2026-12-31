@@ -1,6 +1,6 @@
 # @spinajs/http-socket-client
 
-Client for `@spinajs/http-socket`, for browsers and Node. It handles the connection state, reconnects with backoff, and offers commands with timeouts and cancellation, server events, stream replies with flow control, and typed contracts. Its only dependencies are `socket.io-client` and `@spinajs/http-socket-common`, which it re-exports.
+Client for `@spinajs/http-socket`, for browsers and Node. It handles the connection state, reconnects with backoff, and offers commands with timeouts and cancellation, server events, answers to questions of the server, stream replies with flow control, and typed contracts. Its only dependencies are `socket.io-client` and `@spinajs/http-socket-common`, which it re-exports.
 
 A runnable server and client are in [`packages/http-socket-example`](../http-socket-example).
 
@@ -56,6 +56,14 @@ client.emit('docs.cursor', { x, y }); // fire-and-forget; false and dropped when
 ```
 
 The lifecycle names (`state`, `auth_required`, `incompatible`, `refused`, `acked`, `failed`, `held`) are routed to the client's own listeners, so a server event with one of these names never reaches `on()`.
+
+## Server requests
+
+```ts
+const off = client.handle<{ poolId: string }>('pool.status', ({ poolId }) => readStatus(poolId));
+```
+
+The handler answers `SocketHub.request()` of the server. One handler per name; a name without a handler answers `unimplemented`. See [Server requests](../../docs/http-socket-client/09-server-requests.md).
 
 ## Durable commands
 

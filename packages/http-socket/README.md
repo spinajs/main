@@ -238,6 +238,7 @@ public async *snapshot(@Payload() req: { docId: string; fromChunk?: number }, @S
 - `to(room | rooms).emit(name, payload)`: every connection in the rooms
 - `toLocal(room | rooms).emit(name, payload)`: the same, on this instance only, even with an adapter
 - `toConnection(id).emit(name, payload)`
+- `request(connectionId, name, payload, { timeoutMs })`: asks one client and waits for the answer of its `client.handle(name)`; the answer is untrusted ([Ask a client and wait](../../docs/http-socket/07-rooms-and-push.md#ask-a-client-and-wait))
 - `join(connectionId, room)`, `leave(connectionId, room)`, `connectionsIn(room)`
 - `disconnect(connectionId, reason)`: sends `sys.disconnect { reason }`, then closes
 - `connection(id)`, `Connections`: connections on this instance

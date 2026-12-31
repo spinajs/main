@@ -7,7 +7,7 @@ import { MAX_TIMER_MS } from '@spinajs/util';
 import { CommandRequest, DisconnectNotice, EventFrame, SYSTEM_EVENTS, SocketException, WIRE_EVENTS, isCommandReply } from '@spinajs/http-socket-common';
 import { SocketConnection } from './connection.js';
 import { SocketPrincipalGuard } from './principal-guard.js';
-import { assertPayloadSize, unanswered, untilAborted } from './limits.js';
+import { assertPayloadSize, payloadSize, unanswered, untilAborted } from './limits.js';
 import { assertPushName } from './push-name.js';
 import { ISocketServerConfig } from './interfaces.js';
 
@@ -149,6 +149,9 @@ export class SocketHub {
     if (!(timeoutMs > 0 && timeoutMs <= MAX_TIMER_MS)) {
       throw new InvalidArgument(`Request timeoutMs must be within (0, ${MAX_TIMER_MS}]`);
     }
+
+    // a cluster adapter encodes in a promise socket.io drops: a payload that cannot be serialized has to throw here
+    payloadSize(payload);
 
     const request: CommandRequest = { id: randomUUID(), name, payload };
     const reply = await this.ask(connectionId, request, timeoutMs);

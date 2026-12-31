@@ -25,6 +25,7 @@
 - Handlers stay set over reconnects. Set them before the first connection: the client connects in a microtask after the constructor.
 - An answer that is ready while the client is offline, or after it reconnected, is dropped: it belongs to the old connection. The server does not ask again by itself.
 - The server's timeout does not stop the handler; keep it short.
+- Keep a result small. The server refuses an answer above its `http.socket.maxPayloadBytes` (1 MiB by default), and above twice that socket.io closes the connection.
 - A result JSON cannot hold, such as a `BigInt`, is reported to `onListenerError`, and the server runs into its timeout.
 - The payload is not checked at runtime.
 
