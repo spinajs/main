@@ -36,7 +36,7 @@ The controller reads it with `bootedManifestOf(container)` from `@spinajs/config
    - a timeout becomes `{ name, status: 'down', message: 'health check timed out after <n>ms', durationMs }`.
 4. `run()` reduces the statuses to the worst one: `down` beats `degraded` beats `up`. A status outside these three ranks as `down`, while the check's own line keeps the value it returned.
 5. `getReady()` asks the `telemetry.auth.policies.probeDetail` slot whether the caller sees the probe detail. For everyone else it removes `data.error` from each check's line (`withoutErrorDetail()`); the rest of `data` and the check's `message` stay.
-6. `getReady()` asks `HealthCheckRunner.isFailing(status)`. `down` always fails; `degraded` fails only with `telemetry.health.failOnDegraded`. A failing report is returned as `ServiceUnavailable` (503), otherwise as `Ok` (200). The body is the report in both cases.
+6. `getReady()` asks `HealthCheckRunner.isFailing(status)`. `down` always fails; `degraded` fails only with `telemetry.health.failOnDegraded`. A failing report is returned as `ServiceUnavailable` of `@spinajs/http` (503), otherwise as `Ok` (200). The body is the report in both cases.
 
 ```mermaid
 sequenceDiagram
@@ -60,6 +60,7 @@ sequenceDiagram
 | `IHealthResult` | `{ status, message?, data? }`, what `check()` returns |
 | `IHealthCheckReport` | `IHealthResult` plus `name` and `durationMs` |
 | `IReadyReport` | `{ status, checks: IHealthCheckReport[] }`, the `/ready` body |
+| `IHealthReport` | `{ status: 'up', manifest, startedAt?, uptimeMs?, pid?, node?, version? }`, the `/health` body |
 
 ## Configuration
 
@@ -213,6 +214,6 @@ export class JobBacklogCheck extends HealthCheck {
 
 ## Related
 
-- [Endpoints and OpenAPI](09-endpoints-and-openapi.md): `HealthResponse`, `ReadyResponse` and `ServiceUnavailable`.
+- [Endpoints and OpenAPI](09-endpoints-and-openapi.md): `HealthResponse` and `ReadyResponse`.
 - [Endpoint access](10-endpoint-access.md): the probe slots.
 - [`@spinajs/orm` observability](../orm/13-observability-and-resilience.md): the ORM's own connection probe, which a `HealthCheck` can read.

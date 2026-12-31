@@ -5,7 +5,7 @@ Every measurement the `@spinajs/log` `Perf` facade emits reaches two sinks this 
 ## How it works
 
 1. `PromMetricSink` and `InMemoryPerfSink` register with `@Singleton()` and `@Injectable(PerfSink)` when the package is imported.
-2. `TelemetryBootstrapper` resolves `DI.resolve(Array.ofType(PerfSink))`, caches each sink under its own class name, and calls `Perf.refreshSinks()`.
+2. `TelemetryBootstrapper` resolves the `PerfSink` list, which builds both sinks, and calls `Perf.refreshSinks()`.
 3. On each measurement, `Perf` calls `collect(metric)` on every sink, each call guarded:
    - `PromMetricSink.collect()` observes a `span` in `perf_span_duration_ms{name}`, and adds `metric.value ?? 1` to `perf_events_total{name}` for a `counter` or `value`;
    - `InMemoryPerfSink.collect()` adds the span to its row (`count`, `totalMs`, `maxMs`) or the event to its row (`count`, `total`).
@@ -59,8 +59,8 @@ Both keys bound the JSON view only. The `perf_*` series are not affected. Log ou
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Prometheus perf sink | `PerfSink` list, `@Singleton()`; also published as `'PromMetricSink'` by `TelemetryBootstrapper` | `PromMetricSink` | your `PerfSink` | Remove with `DI.unregister(PromMetricSink)` before `TelemetryBootstrapper` runs; add your own sink. See [Custom perf sinks](07-custom-perf-sinks.md) |
-| JSON perf sink | `PerfSink` list, `@Singleton()`; published as `'InMemoryPerfSink'`; injected into `TelemetryController` with `@Autoinject(InMemoryPerfSink)` | `InMemoryPerfSink` | none | Turn off with `telemetry.perf.enabled: false`. Add a separate sink for another view instead of replacing it |
+| Prometheus perf sink | `PerfSink` list, `@Singleton()` | `PromMetricSink` | your `PerfSink` | Remove with `DI.unregister(PromMetricSink)` before `TelemetryBootstrapper` runs; add your own sink. See [Custom perf sinks](07-custom-perf-sinks.md) |
+| JSON perf sink | `PerfSink` list, `@Singleton()`; injected into `TelemetryController` with `@Autoinject(InMemoryPerfSink)` | `InMemoryPerfSink` | none | Turn off with `telemetry.perf.enabled: false`. Add a separate sink for another view instead of replacing it |
 | Perf sink contract | `PerfSink` (`@spinajs/log`), resolved as `Array.ofType(PerfSink)` | `LogMetricSink` plus the two sinks above | your sink | See [Custom perf sinks](07-custom-perf-sinks.md) |
 
 ### `PromMetricSink`: export one label as its own series
@@ -71,7 +71,7 @@ Subclass `PromMetricSink` when a measurement label is bounded and you want it in
 import { DI, Injectable, Singleton } from '@spinajs/di';
 import { PerfSink } from '@spinajs/log';
 import type { IPerfMetric } from '@spinajs/log';
-import { Metrics, PromMetricSink } from '@spinajs/telemetry';
+import { PromMetricSink } from '@spinajs/telemetry';
 import type { Histogram } from '@spinajs/telemetry';
 
 @Singleton()
@@ -85,7 +85,7 @@ export class DriverAwarePromSink extends PromMetricSink {
     const driver = metric.labels?.driver;
     if (metric.kind !== 'span' || typeof driver !== 'string') return;
 
-    this.byDriver ??= (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics('perf', [
+    this.byDriver ??= this.metrics.defineMetrics('perf', [
       { name: 'driver_span_duration_ms', help: 'Perf span duration by driver', type: 'histogram', labelNames: ['name', 'driver'] },
     ])['driver_span_duration_ms'] as Histogram<string>;
     this.byDriver.observe({ name: metric.name, driver }, metric.durationMs ?? 0);
@@ -103,6 +103,7 @@ DI.unregister(PromMetricSink);
 - `InMemoryPerfSink` ignores per-request rollups, because their names match the span names and would double-count the same rows.
 - Spans and events share one `maxNames` budget. Once full, known names keep counting and new ones are dropped.
 - The JSON aggregate lives in memory, per process, from start-up.
+- `Perf` is one per process and takes its sinks from the root container. Its measurements, and the metrics of the ORM, the socket server and the scheduler, go to the root's `Metrics`, also when an app runs in a child container with its own singletons.
 - Both sinks define their metrics lazily, on the first measurement.
 
 ## Best practices

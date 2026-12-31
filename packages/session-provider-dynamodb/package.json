@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/session-provider-dynamodb",
   "version": "3.0.23",
-  "description": "dynamo db session store",
+  "description": "DynamoDB session store for @spinajs/authn-session",
   "main": "./lib/index.js",
   "exports": {
     ".": {
@@ -35,7 +35,8 @@
   },
   "keywords": [
     "spinajs",
-    "http"
+    "session",
+    "dynamodb"
   ],
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/main)",
   "license": "MIT",
@@ -46,8 +47,6 @@
   "devDependencies": {
     "@types/luxon": "^3.6.1",
     "@types/node": "^22.14.1",
-    "@types/nodemailer": "^6.4.7",
-    "@types/pug": "^2.0.6",
     "@spinajs/authn-testing": "3.0.23",
     "@spinajs/testing": "3.0.23"
   },
