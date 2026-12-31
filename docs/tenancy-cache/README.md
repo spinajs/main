@@ -56,7 +56,7 @@ export async function dashboardOf(tenant: string, load: () => Promise<string[]>)
 
 ## Tenant changes on every process
 
-`@spinajs/tenancy` keeps a cache of the tenant registry in each process (`tenancy.registryCacheMs`, default 5 s). A change is announced with `tenantChanged(id)` on the `TenantChangeBus`; `@spinajs/tenancy-orm` does it after every state move, provision, suspension and settings write. This package registers `TagBusTenantChangeBus`, which:
+`@spinajs/tenancy` keeps a cache of the tenant registry in each process (`tenancy.registryCacheMs`, default 5 s). A change is announced with `tenantChanged(id)` on the `TenantChangeBus`; `@spinajs/tenancy-orm` does it after every state move, provision, suspension and settings write. This package registers `MessageBusTenantChangeBus`, which:
 
 1. makes the registry cache of this process forget the tenant at once;
 2. publishes the tag `tenancy:registry:<id>` (`tenancy:registry:*` for `tenantChanged()`) on the message bus, which also drops the entries with that tag in every cache of this process;

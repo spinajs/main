@@ -19,7 +19,7 @@ import '@spinajs/authz-cache';
 
 ```ts
 export default {
-  authz: { bus: { service: 'TagBusChangeBus' } },
+  authz: { bus: { service: 'MessageBusChangeBus' } },
 };
 ```
 
@@ -28,13 +28,13 @@ export default {
 Publishing, on the process that made the change:
 
 1. `AuthzAdmin` publishes an `AuthzChange` (`domain?`, `tags`, `actor?`, `at`) after its commit; `@spinajs/authz-orm` does the same after a committed delete, move, soft delete, archive or rebuild of an `@AccessResource` row.
-2. `TagBusChangeBus.publish(change)` hands it to this process's subscribers at once.
+2. `MessageBusChangeBus.publish(change)` hands it to this process's subscribers at once.
 3. It writes the change as message bus tags: each tag of the change as `authz:<domain>:change:<tag>`, and each decision tag that `invalidationTags` of `@spinajs/authz` maps them to as `authz:<domain>:<tag>`. A change without a domain, or with one that is not a domain name, uses `*` as its domain. A change with more than 1000 tags, or with a tag longer than 256 characters, travels as the single tag `*`.
 4. It publishes the tags on the `MessageBus` of its container. The caches of `@spinajs/cache` on this process drop the values that carry them, and the transport sends them to the other processes.
 
 Receiving, on every process:
 
-5. The message bus delivers the tags. `TagBusChangeBus` skips a message it published itself: its subscribers heard the change already.
+5. The message bus delivers the tags. `MessageBusChangeBus` skips a message it published itself: its subscribers heard the change already.
 6. The change tags of one message are grouped by domain. Each group becomes one `AuthzChange` with the tags as they were published, `at` set to the time it arrived and no `actor`.
 7. Every authz domain the change concerns invalidates its decision caches and passes the tags to its models, as for a change made on this process.
 8. The caches drop every tag of the message, decision tags included, so a value cached with `@spinajs/cache` under the decision tags of the domain is dropped too. A change of a domain also concerns its child domains, and a change without a domain concerns every domain, but it sends only its own `authz:<domain>:` (or `authz:*:`) tags. So a value that depends on the decisions of domain `d` must carry the decision tag for every domain of `AuthzDomains.lineage(d)` and for `*`, as shown under "Services and extension points".
@@ -42,9 +42,9 @@ Receiving, on every process:
 ```mermaid
 sequenceDiagram
   participant Admin as AuthzAdmin (process A)
-  participant BusA as TagBusChangeBus (A)
+  participant BusA as MessageBusChangeBus (A)
   participant Tags as MessageBus
-  participant BusB as TagBusChangeBus (B)
+  participant BusB as MessageBusChangeBus (B)
   participant Domain as authz domain (B)
   Admin->>BusA: publish(change) after commit
   BusA->>BusA: deliver to A's subscribers
@@ -69,9 +69,9 @@ With one transport package there is nothing to configure. With two, name one in 
 
 ## Cached access lists
 
-The package registers `TagBusCacheTags`, the `AuthzCacheTags` of `@spinajs/authz`: it renders the tags of an access plan
+The package registers `MessageBusCacheTags`, the `AuthzCacheTags` of `@spinajs/authz`: it renders the tags of an access plan
 as decision tags under the plan's domain, each of its ancestors and `*`, the domains whose changes reach it. Every change
-`TagBusChangeBus` publishes that could change the plan sends one of them. `@spinajs/authz-orm` puts the rendered tags into
+`MessageBusChangeBus` publishes that could change the plan sends one of them. `@spinajs/authz-orm` puts the rendered tags into
 the record an `.accessible()` statement leaves for a result cache
 ([what a filtered statement records](../authz-orm/01-access-lists.md#what-a-filtered-statement-records)).
 
@@ -81,7 +81,7 @@ await query;
 query.Context.principalReads?.authz;   // { kind: 'read', tags: ['authz:root:*', 'authz:*:*', 'authz:root:subject:user:alice', …], … }
 ```
 
-It renders nothing unless the list's domain and every ancestor of it booted with `TagBusChangeBus` (`authz.bus.service`);
+It renders nothing unless the list's domain and every ancestor of it booted with `MessageBusChangeBus` (`authz.bus.service`);
 the record is then `uncached`, naming the reason, which a result cache asked to keep the rows reports.
 
 ## With `@spinajs/cache-orm`
@@ -105,7 +105,7 @@ The package has no key of its own.
 
 | Key | Owner | Meaning here |
 | --- | --- | --- |
-| `authz.bus.service` | `@spinajs/authz` | `'TagBusChangeBus'` selects this bus. Unset, the last registered `ChangeBus` is used: this one when the package was imported last. |
+| `authz.bus.service` | `@spinajs/authz` | `'MessageBusChangeBus'` selects this bus. Unset, the last registered `ChangeBus` is used: this one when the package was imported last. |
 | `messageBus.transport` | [`@spinajs/message-bus`](../message-bus/02-transports.md#configuration) | The transport that carries the changes. Needed only with more than one transport package. |
 | `authz.cache.ttlSeconds` | `@spinajs/authz` | How long a cached decision lives. A process that missed a change keeps the old answer at least that long: see "What a missed change costs". |
 
@@ -113,7 +113,7 @@ The package has no key of its own.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Change bus | `ChangeBus`, singleton, picked by `authz.bus.service` | `TagBusChangeBus` once named or imported last | `InProcessChangeBus` (`@spinajs/authz`), `QueueChangeBus` (`@spinajs/authz-queue`) | To change how a change travels, write a [`MessageTransport`](../message-bus/02-transports.md). To change what is sent or heard, subclass `TagBusChangeBus`, register it with `DI.register(MyBus).as(ChangeBus)` and name it in `authz.bus.service`. |
+| Change bus | `ChangeBus`, singleton, picked by `authz.bus.service` | `MessageBusChangeBus` once named or imported last | `InProcessChangeBus` (`@spinajs/authz`), `QueueChangeBus` (`@spinajs/authz-queue`) | To change how a change travels, write a [`MessageTransport`](../message-bus/02-transports.md). To change what is sent or heard, subclass `MessageBusChangeBus`, register it with `DI.register(MyBus).as(ChangeBus)` and name it in `authz.bus.service`. |
 
 `authzChangeTag`, `authzDecisionTag`, `readAuthzChangeTag` and `changeBusTags` are exported for code that tags cached values with decision tags or listens on the message bus itself. A value that depends on the decisions of domain `d` carries `authzDecisionTag(L, t)` for every `L` of `lineage(d)` and for `undefined` (written `authz:*:<t>`): a change of an ancestor domain, or one without a domain, concerns `d` too, and sends only its own tags.
 
@@ -133,7 +133,7 @@ await cache().set(key, value, { ttl: '5m', tags });
 - **The bus ends with its container.** A change made during the shutdown, for example by a request the server still finishes, is sent as long as the connection of the transport is open: see [The end of the application](../message-bus/01-publish-and-listen.md#the-end-of-the-application). A change published after the message bus ended is not sent and is logged, and a new subscriber then hears only this process.
 - **Other processes receive the tags, not the actor.** `at` is the time the change arrived, and the tags of one message for one domain arrive as one change.
 - **A change is delivered locally at once, also inside a transaction.** Every publisher of the framework publishes after its commit. Do the same in your own code: a process that hears a change before its commit reads the old state again and keeps it. Inside a transaction on the connection of `DbMessageTransport`, a message that cannot be written also costs that transaction on PostgreSQL: the publish does not fail, the commit does ([why](../message-bus/02-transports.md#important-behaviour)).
-- **Choose one bus, in every process.** `QueueChangeBus` and `TagBusChangeBus` both carry changes between processes. Import one of the two packages, in every process that reads or changes authorization data, and name the bus in `authz.bus.service` in the configuration all processes share. With the key unset the last imported bus is used, so two processes with different imports end up on different buses and never hear each other, and a process without the import uses `InProcessChangeBus` and tells nobody. A misspelt key under `authz.bus` is not reported: it counts as unset.
+- **Choose one bus, in every process.** `QueueChangeBus` and `MessageBusChangeBus` both carry changes between processes. Import one of the two packages, in every process that reads or changes authorization data, and name the bus in `authz.bus.service` in the configuration all processes share. With the key unset the last imported bus is used, so two processes with different imports end up on different buses and never hear each other, and a process without the import uses `InProcessChangeBus` and tells nobody. A misspelt key under `authz.bus` is not reported: it counts as unset.
 
 ## What a missed change costs
 

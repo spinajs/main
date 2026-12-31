@@ -1,6 +1,6 @@
 # Drop cached decisions on every process when access changes
 
-Each process caches authorization decisions in memory. When an admin revokes a role on process A, process B keeps allowing until its cached decision expires. `TagBusChangeBus` sends every authorization change over the [message bus](../../message-bus/README.md), so every process it reaches drops the decisions the change names.
+Each process caches authorization decisions in memory. When an admin revokes a role on process A, process B keeps allowing until its cached decision expires. `MessageBusChangeBus` sends every authorization change over the [message bus](../../message-bus/README.md), so every process it reaches drops the decisions the change names.
 
 ## When to use
 
@@ -14,14 +14,14 @@ Each process caches authorization decisions in memory. When an admin revokes a r
 
 ## Steps
 
-1. Import the packages in the entry of **every** process that reads or changes authorization data, before the authz domains boot. The import registers `TagBusChangeBus` as a `ChangeBus` and `RedisMessageTransport` as a `MessageTransport`.
+1. Import the packages in the entry of **every** process that reads or changes authorization data, before the authz domains boot. The import registers `MessageBusChangeBus` as a `ChangeBus` and `RedisMessageTransport` as a `MessageTransport`.
 2. Name the change bus in the configuration that all processes share: `authz.bus.service`. The only transport package is used without a setting. With `@spinajs/cache-orm` installed too, also set `messageBus.transport` to `RedisMessageTransport`: the application does not start without it.
-3. After boot, check that the root domain uses `TagBusChangeBus`. A process that missed the import, or a misspelt key, silently falls back to another bus.
+3. After boot, check that the root domain uses `MessageBusChangeBus`. A process that missed the import, or a misspelt key, silently falls back to another bus.
 
 ```ts sample
 export default {
   authz: {
-    bus: { service: 'TagBusChangeBus' },
+    bus: { service: 'MessageBusChangeBus' },
   },
   cache: {
     redis: { url: 'redis://redis:6379/0', keyPrefix: 'shop:cache:' },
@@ -35,12 +35,12 @@ import '@spinajs/authz-rbac';
 import '@spinajs/authz-cache';
 import { DI } from '@spinajs/di';
 import { AuthzDomains, AuthzService, DefaultAuthzDomains } from '@spinajs/authz';
-import { TagBusChangeBus } from '@spinajs/authz-cache';
+import { MessageBusChangeBus } from '@spinajs/authz-cache';
 
 export async function bootAuthz(): Promise<void> {
   await DI.resolve(AuthzService);
   const domains = await DI.resolve(AuthzDomains);
-  if (!(domains instanceof DefaultAuthzDomains) || !(domains.bus('root') instanceof TagBusChangeBus)) {
+  if (!(domains instanceof DefaultAuthzDomains) || !(domains.bus('root') instanceof MessageBusChangeBus)) {
     throw new Error('authz changes would not reach the other processes: import @spinajs/authz-cache and set authz.bus.service');
   }
 }
@@ -64,7 +64,7 @@ export async function removeEditor(userId: string, projectId: string): Promise<v
 
 ## How it works
 
-1. After its commit, `AuthzAdmin` calls `TagBusChangeBus.publish(change)`.
+1. After its commit, `AuthzAdmin` calls `MessageBusChangeBus.publish(change)`.
 2. The bus hands the change to this process's subscribers at once: every domain it concerns drops the cached decisions its tags name.
 3. It writes each change tag as `authz:<domain>:change:<tag>` and each decision tag (from `invalidationTags`) as `authz:<domain>:<tag>`, and publishes them on the message bus. The caches of this process drop them too.
 4. Every other process gets the tags, rebuilds one `AuthzChange` per domain and hands it to its domains. The publishing process skips its own message.

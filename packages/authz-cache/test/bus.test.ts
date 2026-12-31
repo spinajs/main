@@ -11,14 +11,14 @@ import { MessageBus, MessageTransport } from '@spinajs/message-bus';
 import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { TagBusChangeBus } from '../src/index.js';
+import { MessageBusChangeBus } from '../src/index.js';
 import { LateTransport, Node, pair } from './support/node.js';
 
 const change = (extra: Partial<AuthzChange> = {}): AuthzChange => ({ domain: 'fs', tags: ['subject:user:alice', 'role:editor'], at: new Date('2030-01-02T03:04:05.000Z'), ...extra });
 const EVERYTHING = [undefined, ['*'], true];
 const kindOf = (c: AuthzChange): unknown[] => [c.domain, c.tags, c.local];
 
-describe('TagBusChangeBus', () => {
+describe('MessageBusChangeBus', () => {
   const nodes: Node[] = [];
   const track = <T extends readonly Node[]>(list: T): T => {
     nodes.push(...list);
@@ -242,7 +242,7 @@ describe('TagBusChangeBus', () => {
         () => undefined,
       );
 
-      await (await app.resolve(TagBusChangeBus)).publish(change({ tags: ['role:editor'] }));
+      await (await app.resolve(MessageBusChangeBus)).publish(change({ tags: ['role:editor'] }));
 
       expect(heard).to.include('authz:fs:change:role:editor');
     });
@@ -254,7 +254,7 @@ describe('TagBusChangeBus', () => {
       const tool = await start();
       expect(tool.container.isResolved(CacheService)).to.eq(false);
 
-      await (await tool.resolve(TagBusChangeBus)).publish(change());
+      await (await tool.resolve(MessageBusChangeBus)).publish(change());
 
       expect(await read(await start(), 'new')).to.eq('new');
     });

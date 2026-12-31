@@ -4,12 +4,12 @@ import { ChangeBus, InProcessChangeBus, pickNamed } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import { FakeWire } from '@spinajs/message-bus/testing';
-import { TagBusChangeBus } from '../src/index.js';
+import { MessageBusChangeBus } from '../src/index.js';
 import { LateTransport, Node, pair } from './support/node.js';
 
 const DOMAIN = 'cz';
 
-describe('TagBusChangeBus in an authz domain', () => {
+describe('MessageBusChangeBus in an authz domain', () => {
   const nodes: Node[] = [];
 
   before(async () => {
@@ -50,8 +50,8 @@ describe('TagBusChangeBus in an authz domain', () => {
 
   const invalidations = (model: StaticModel): unknown[] => model.calls.filter((call) => call.method === 'invalidate').map((call) => call.args[0]);
 
-  it('is the ChangeBus that authz.bus.service: TagBusChangeBus names', async () => {
-    expect(await pickNamed(DI.RootContainer, ChangeBus, 'TagBusChangeBus', 'authz.bus.service', 'test')).to.be.instanceOf(TagBusChangeBus);
+  it('is the ChangeBus that authz.bus.service: MessageBusChangeBus names', async () => {
+    expect(await pickNamed(DI.RootContainer, ChangeBus, 'MessageBusChangeBus', 'authz.bus.service', 'test')).to.be.instanceOf(MessageBusChangeBus);
   });
 
   it("hands a change published by another process to the domain's models with its tags as made", async () => {

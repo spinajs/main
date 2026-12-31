@@ -9,7 +9,7 @@ import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
 import { TenantChangeBus, TenantRegistry, tenantChanged, tenantRegistry } from '@spinajs/tenancy';
-import { TagBusTenantChangeBus, tenantChangeTag } from '../src/index.js';
+import { MessageBusTenantChangeBus, tenantChangeTag } from '../src/index.js';
 import { CountingTenantRegistry } from './support.js';
 
 let wire = new FakeWire();
@@ -37,7 +37,7 @@ class TransactionTransport extends WireTransport {
 
 /** Keeps its log lines. */
 @Singleton()
-class LoggedTenantBus extends TagBusTenantChangeBus {
+class LoggedTenantBus extends MessageBusTenantChangeBus {
   public static lines: string[] = [];
 
   constructor() {
@@ -102,7 +102,7 @@ async function hearing(app: TestApp): Promise<string[]> {
   return heard;
 }
 
-describe('TagBusTenantChangeBus', () => {
+describe('MessageBusTenantChangeBus', () => {
   beforeEach(() => {
     wire = new FakeWire();
     commits = [];
@@ -116,7 +116,7 @@ describe('TagBusTenantChangeBus', () => {
 
   it('is the TenantChangeBus once the package is imported', async () => {
     const app = await start();
-    expect(await app.container.resolve(TenantChangeBus)).to.be.instanceOf(TagBusTenantChangeBus);
+    expect(await app.container.resolve(TenantChangeBus)).to.be.instanceOf(MessageBusTenantChangeBus);
   });
 
   it('makes another process forget the changed tenant, and every tenant on a change of all', async () => {
