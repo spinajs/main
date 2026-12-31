@@ -7,7 +7,7 @@ export function normalizePageId(input: string, siteOrigin: string): string {
     .replace(/^docs\//, '')
     .replace(/\.md$/, '')
     .replace(/(^|\/)README$/, '');
-  return id === '' ? 'index' : id;
+  return id === '' ? 'docs' : id;
 }
 
 export function sectionKey(input: string): { slug: string; loose: string } {

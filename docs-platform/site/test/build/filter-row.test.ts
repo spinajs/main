@@ -5,6 +5,20 @@ import { FIXTURE_TRACKED } from './fixture-docs.ts';
 import { buildSite, createFixture, removeFixture, type SiteFixture } from './fixture.ts';
 
 const ORIGIN = 'https://docs.test';
+const PARTS = Array.from({ length: 8 }, (_, index) => `part-${String(index + 1)}`);
+const row = (name: string): string => `| [\`@spinajs/${name}\`](${name}/README.md) | The ${name} package | Contracts |\n`;
+const TABLE = '| Package | What it covers | Kind |\n| --- | --- | --- |\n';
+/** Ten packages in the second area, and a fourth area. */
+const TRACKED = {
+  ...FIXTURE_TRACKED,
+  'docs/README.md': `${FIXTURE_TRACKED['docs/README.md'] ?? ''}${PARTS.map(row).join('')}\n## Files\n\n${TABLE}${row('files')}\n## Jobs\n\n${TABLE}${row('jobs')}`,
+  ...Object.fromEntries(
+    [...PARTS, 'files', 'jobs'].flatMap((name) => [
+      [`docs/${name}/README.md`, `# \`@spinajs/${name}\`\n\nText.\n`],
+      [`packages/${name}/package.json`, `{ "name": "@spinajs/${name}", "version": "1.2.3" }\n`],
+    ]),
+  ),
+};
 
 // Needs `npx playwright install chromium`; CI and local runs opt in with DOCS_TEST_PLAYWRIGHT=1.
 describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('filter row in the browser', () => {
@@ -13,7 +27,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('filter row in the brow
   let page: Page;
 
   beforeAll(async () => {
-    fixture = await createFixture(FIXTURE_TRACKED);
+    fixture = await createFixture(TRACKED);
     const { code, output } = await buildSite(fixture, {}, ['--config', 'test/build/design.config.ts']);
     expect(code, output).toBe(0);
     browser = await chromium.launch();
@@ -96,7 +110,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('filter row in the brow
     });
 
     it('counts what is left in an area, and hides an empty one with its link', async () => {
-      expect(await areaLinks()).toEqual(['Core 1', 'Data & storage 2']);
+      expect(await areaLinks()).toEqual(['Core 1', 'Data & storage 10', 'Files 1', 'Jobs 1']);
       await page.getByRole('searchbox').fill('delta');
       expect(await rows()).toEqual(['@spinajs/delta']);
       expect(await headings()).toEqual(['Data & storage']);
@@ -118,11 +132,41 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('filter row in the brow
       expect(await rows()).toEqual([]);
       expect(await page.getByRole('heading', { name: 'Areas' }).isVisible()).toBe(false);
       await page.getByRole('button', { name: 'Clear filter' }).press('Enter');
-      expect(await status()).toBe('3 packages');
+      expect(await status()).toBe('13 packages');
       // From the text field over All and Core to Driver.
       for (const key of ['Tab', 'Tab', 'Tab', 'Enter']) await page.keyboard.press(key);
       expect(await rows()).toEqual(['@spinajs/gamma']);
       expect(new URL(page.url()).search).toBe('?kind=Driver');
+    });
+
+    it('unfolds what the filter finds, and folds it again', async () => {
+      expect(await rows()).toHaveLength(10);
+      expect(await rows()).not.toContain('@spinajs/part-8');
+      await page.getByRole('searchbox').fill('package');
+      expect(await rows()).toEqual(['@spinajs/alpha', ...PARTS.map((name) => `@spinajs/${name}`), '@spinajs/files', '@spinajs/jobs']);
+      expect(await page.getByText('Show fewer').isVisible()).toBe(false);
+      await page.getByRole('searchbox').fill('');
+      expect(await rows()).toHaveLength(10);
+      await page.getByText('Show 2 more').click();
+      expect(await rows()).toHaveLength(12);
+      expect(await page.getByText('Show fewer').isVisible()).toBe(true);
+    });
+
+    it('unfolds the area of a link and of the address', async () => {
+      await page.click('nav a[href="#jobs"]');
+      expect(await rows()).toContain('@spinajs/jobs');
+      await page.reload();
+      expect(await rows()).toContain('@spinajs/jobs');
+    });
+
+    it('sorts by name, and goes back to the areas with a link to one', async () => {
+      await page.getByLabel('Sort').selectOption('By name');
+      expect(await rows()).toEqual(['alpha', 'delta', 'files', 'gamma', 'jobs', ...PARTS].map((name) => `@spinajs/${name}`));
+      expect(await headings()).toEqual([]);
+      await page.click('nav a[href="#data--storage"]');
+      expect(await headings()).toEqual(['Core', 'Data & storage', 'Files']);
+      expect((await rows()).slice(0, 3)).toEqual(['@spinajs/alpha', '@spinajs/gamma', '@spinajs/delta']);
+      expect(await page.getByLabel('Sort').inputValue()).toBe('area');
     });
 
     it('lists everything without JavaScript and hides the filter', async () => {
@@ -133,7 +177,9 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('filter row in the brow
         return route.fulfill({ path: join(fixture.outDir, pathname.endsWith('/') ? `${pathname}index.html` : pathname) });
       });
       await plain.goto(`${ORIGIN}/packages/?q=delta`);
-      expect(await plain.locator('[data-filter]:visible').count()).toBe(3);
+      expect(await plain.locator('[data-filter]:visible').count()).toBe(10);
+      for (const summary of await plain.locator('.areas summary').all()) await summary.click();
+      expect(await plain.locator('[data-filter]:visible').count()).toBe(13);
       expect(await plain.locator('.filter').isVisible()).toBe(false);
       await context.close();
     });

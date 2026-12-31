@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/tenancy-cache",
   "version": "3.0.23",
-  "description": "Tenant of the current scope in every @spinajs/cache key",
+  "description": "Tenant of the current scope in every @spinajs/cache key, and tenant changes on every process",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
@@ -48,7 +48,7 @@
   "dependencies": {
     "@spinajs/cache": "3.0.23",
     "@spinajs/di": "3.0.23",
-    "@spinajs/log-common": "3.0.23",
+    "@spinajs/message-bus": "3.0.23",
     "@spinajs/tenancy": "3.0.23"
   },
   "devDependencies": {

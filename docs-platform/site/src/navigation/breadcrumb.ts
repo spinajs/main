@@ -23,9 +23,9 @@ export function breadcrumbOf(page: DocFileInfo, pagesById: ReadonlyMap<string, D
   return area === undefined || area === next ? folders : [{ label: area }, ...folders];
 }
 
-/** Puts the tab first. A folder that is the landing page of the tab, such as `examples/`, does not follow it a second time. */
-export function underTab(tab: Crumb, above: readonly Crumb[]): Crumb[] {
-  return [tab, ...above.slice(above.findIndex(({ url }) => url !== undefined && url === tab.url) + 1)];
+/** Puts the tab in place of all places down to `replaced`. That is the folder of its landing page, such as `examples/`, or a package whose tool pages are in the tab. */
+export function underTab(tab: Crumb, above: readonly Crumb[], replaced = tab.url): Crumb[] {
+  return [tab, ...above.slice(above.findIndex(({ url }) => url !== undefined && url === replaced) + 1)];
 }
 
 /** The place of a page in a search hit, which has less room: an area is left out when a package follows it. */

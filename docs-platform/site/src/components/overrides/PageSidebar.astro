@@ -45,11 +45,14 @@ const hasItems = (Astro.locals.starlightRoute.toc?.items.length ?? 0) > 1;
     text-decoration: none;
   }
 
-  .panel :global(nav a:is(:hover, [aria-current])) {
+  .panel :global(nav a:is(:hover, [aria-current])),
+  .panel :global(nav > ul > li:first-child:has(> a[aria-current]) + li > a) {
     color: var(--docs-text);
   }
 
-  .panel :global(nav a[aria-current]) {
+  /* While the hidden link is the current one, the first heading shows the mark. */
+  .panel :global(nav a[aria-current]),
+  .panel :global(nav > ul > li:first-child:has(> a[aria-current]) + li > a) {
     border-color: var(--docs-accent-ui);
   }
 

@@ -2,27 +2,49 @@
 
 A server-side cache of whole JSON replies. A GET route marked `@ResponseCache` runs once per key; until the stored
 reply expires or one of its tags is invalidated, the same request gets the stored reply and the action does not run.
-The policies run on every request, a stored reply included, so a revoked route permission is refused at once; what a
+
+The policies run on every request, a stored reply included, so a revoked route permission is refused at once. What a
 stored reply holds does not change until it ends (see "Invalidation and failures").
 
 Nothing is cached unless a route carries the decorator. The replies live in a named cache of
 [`@spinajs/cache`](../cache/README.md).
 
-```ts
-import { ResponseCache } from '@spinajs/cache-http';
+## Install
 
-@Get('invoices')
-@ResponseCache({ ttl: '5m', tags: ['any:invoice'] })
-@Middleware(CacheControl, 60)
-public invoices(@Query() page: number) { ... }
+```sh
+npm install @spinajs/cache-http
 ```
+
+The replies go to the cache `default`, which exists without configuration. A per-principal route, the default, also needs
+[`@spinajs/authz-http`](../authz-http/README.md): it resolves the principal the key reads.
+
+## Quick start
+
+```ts sample
+import { ResponseCache } from '@spinajs/cache-http';
+import { BaseController, BasePath, Get, Ok, Query } from '@spinajs/http';
+
+declare function invoicePage(page: number): Promise<object[]>;
+
+@BasePath('invoices')
+export class InvoicesController extends BaseController {
+  @Get('list')
+  @ResponseCache({ ttl: '5m', tags: ['any:invoice'] })
+  public async list(@Query() page: number) {
+    return new Ok(await invoicePage(page), { Headers: [{ Name: 'Cache-Control', Value: 'private, max-age=60' }] });
+  }
+}
+```
+
+The `Cache-Control` of the reply matters: with `@spinajs/authn-http` a signed-in caller's reply is `no-store`, and not
+stored, unless the route sets its own ([What is stored](#what-is-stored)).
 
 ## Options
 
 | Option | Default | Meaning |
 |---|---|---|
-| `ttl` | required | How long a stored reply is served: milliseconds or a duration (`'5m'`); capped by `cache.maxTtl` |
-| `swr` | none | How long after `ttl` the stored reply is still served while one request runs the route again |
+| `ttl` | required | How long a stored reply is served: milliseconds or a duration (`'5m'`); capped by `cache.maxTtl`, then shortened at random by up to `cache.ttlJitter` (10 %) |
+| `swr` | none | How long after `ttl` the stored reply is still served while one request runs the route again; no effect with `store: 'validator'` |
 | `scope` | `'principal'` | Who shares a stored reply: the principal that asked, every principal of the tenant (`'tenant'`), everyone (`'shared'`) |
 | `sharedBecause` | none | Required with `'tenant'` and `'shared'`, refused with `'principal'`: why the reply is the same for every caller who gets it, as `@AllTenants(reason)` asks for its reason |
 | `vary` | `[]` | Request headers whose values are part of the key |
@@ -34,15 +56,33 @@ public invoices(@Query() page: number) { ... }
 @ResponseCache({ ttl: '1m', swr: '10m', scope: 'shared', sharedBecause: 'the price list is public' })
 ```
 
-A wrong option throws at import, with the name of the route (`Prices.list: @ResponseCache …`), a wider scope without
-its reason too. `@ResponseCache` on a route that is not GET or HEAD, a `CacheControl` mounted after it, a `'tenant'` or
-`'shared'` scope on a route whose reply a middleware shapes per principal (below) or that reads a request input the key
-does not hold (see "Arguments of a shared route"), a `'tenant'` scope with nothing that puts the tenant into the key,
-and a cache the configuration does not have fail the start of the application.
-
 A `@ResponseCache` on a route that has one already replaces it, with all its options: a subclass that overrides an
 inherited route writes its own, and the route of the parent keeps the first. The decorator mounts the route middleware
 `ResponseCacheMiddleware`, or `ResponseValidatorMiddleware` with `store: 'validator'`.
+
+### What is refused
+
+A wrong or unknown option throws `InvalidArgument` at import, with the name of the route (`Prices.list: @ResponseCache …`).
+So does a `'tenant'` or `'shared'` scope without `sharedBecause`, and the decorator on a controller class.
+
+The application does not start (`RouteRegistrationException`, with the route and the reason) when:
+
+- the route is not GET or HEAD;
+- a `CacheControl` is written above `@ResponseCache` on the route;
+- `cache` names a cache that `cache.caches` does not have;
+- a `'tenant'` or `'shared'` route takes an argument the key does not hold
+  ([Arguments of a shared route](#arguments-of-a-shared-route));
+- a `'tenant'` or `'shared'` route, or its controller, mounts a middleware that declares `PerPrincipalReply`
+  ([What is stored](#what-is-stored));
+- a `'tenant'` route has nothing that puts the tenant into the key.
+
+Two mistakes show only at the first request, because the mounted middlewares are known only then. The route then
+always runs uncached, and one error on the logger `cache` names the middleware: an inner middleware mounted after
+`@ResponseCache`, on any scope, or a middleware of `http.routes.middlewares` that declares `PerPrincipalReply`, on a
+`'tenant'` or `'shared'` route.
+
+`spinajs doctor` warns about some mistakes earlier: `CACHE001`, `CACHE002` and `CACHE010` of the
+[cache rules](../compiler/12-cache-rules.md). `spinajs build` reports `CACHE010` too.
 
 ## The key
 
@@ -57,7 +97,8 @@ nothing.
 The tenant reaches the key through `@spinajs/tenancy-http`, through the `CacheScope` of `@spinajs/tenancy-cache`, or
 through any other `IdempotencyScopePart` or `CacheScope`. A `'tenant'` route fails its registration when there is
 none; the check cannot tell a tenant part from another one (a region part passes it too), and a request without a
-tenant gets no tenant part: such requests share their replies.
+tenant gets no tenant part: such requests share their replies. A request across all tenants (`@AllTenants(reason)`) has
+entries of its own; with `@spinajs/tenancy-cache` nothing is stored for it.
 
 **A reply that depends on anything else must say so**, or another request gets it: a request header the action reads
 belongs in `vary`; a value a middleware puts into `req.storage` needs a key part:
@@ -118,8 +159,14 @@ behind a proxy: otherwise one caller's `Host` header plants its links in the rep
 reads `Accept-Language` itself needs `vary: ['accept-language']`, with or without `@spinajs/intl-http`, which never
 reads that header. The key holds no build or version of the application: a reply cached before a deployment is served
 after it until it ends, and two versions behind one shared store exchange their replies; invalidate the route's tags on
-deploy, or register a `ResponseCacheKeyPart` that returns the build id. Two applications sharing one store (Redis) need
-a cache name each: with the same cache name and route path they compute the same keys.
+deploy, or register a `ResponseCacheKeyPart` that returns the build id. Two applications that share one Redis need a
+`cache.redis.keyPrefix` each ([`@spinajs/cache-redis`](../cache-redis/README.md#install-and-configure)): with the same
+prefix, cache name and route path they compute the same keys.
+
+The `vary` option of `CacheControl` only tells browsers and proxies what a reply depends on. It puts nothing into the key
+and does not stop a shared reply from being stored: name the header in the `vary` of `@ResponseCache` as well. Two cases
+do stop it: `*`, and `Cookie` or `Authorization` on a route that sets a `Vary` of its own (see
+[What is stored](#what-is-stored)).
 
 ## Arguments of a shared route
 
@@ -153,9 +200,10 @@ response sets no cookie (whoever set it, a session middleware included), has nei
 `Vary: *`. On a `'tenant'` or `'shared'` route that sets a `Vary` of its own, a reply whose `Vary` names `Cookie` or
 `Authorization` is not stored either: it was made for one caller. The fields that middlewares and hooks set are joined
 into the route's own `Vary`, so they count there too: with `@spinajs/intl-http`, which adds `Vary: Cookie, X-Lang` to
-every reply, such a route is not stored on a wider scope. A `Vary` that only middlewares set (intl-http, CORS with
-`Vary: Origin`) does not stop the storing; the language intl-http detects (from `?lang`, the `lang` cookie or `X-Lang`)
-is in the key. Streams, files, text, XML and HTML replies are never stored, nor the reply of a HEAD request on a GET route.
+every reply unless `intl.http.vary` is `false`, such a route is not stored on a wider scope. A `Vary` that only
+middlewares set (intl-http, `CacheControl`, CORS with `Vary: Origin`) does not stop the storing; the language intl-http
+detects (from `?lang`, the `lang` cookie or `X-Lang`) is in the key. Streams, files, text, XML and HTML replies are never
+stored, nor the reply of a HEAD request on a GET route.
 When the action ran and Express answers 304, because the client already holds the reply, the 200 behind that 304 is
 stored; a 201 or 202 behind one is not.
 
@@ -178,7 +226,8 @@ says so; a `'tenant'` or `'shared'` route is filled by callers without a session
 
 `CacheControl` answers `private` to every request that carries `Authorization`, whatever its own options say. A
 `'tenant'` or `'shared'` route that also has a `CacheControl` therefore stores nothing for callers who sign in with a
-bearer token; leave `CacheControl` off such a route, or set its `Cache-Control` in the action.
+bearer token. When only such callers use the route, set its `Cache-Control` in the action: leaving `CacheControl` off is
+not enough with `@spinajs/authn-http`, whose `no-store` then stays.
 
 A `'tenant'` or `'shared'` reply is the reply of the first principal that asked, after every hook: never share a route
 whose reply depends on who asks. A route middleware that shapes the reply for the caller says so with
@@ -192,11 +241,17 @@ its view of the first caller is stored. `sharedBecause` is where the author vouc
 ## A stored reply on its way out
 
 It goes through the reply pipeline as `CachedResponse`, a `ReplayedResponse`: the `onAfter` hooks of the server
-middlewares and of the route middlewares mounted before `@ResponseCache` run on it, and a hook that changes data
-skips it as it skips an idempotent replay. Route middlewares mounted after `@ResponseCache` do not run. That is why a
-`CacheControl` on the same route goes below `@ResponseCache` (decorators are mounted bottom-up). A request whose
+middlewares and of the route middlewares mounted before `@ResponseCache` run on it. Its `data` is the body as it was
+sent, so those hooks have shaped it already. A hook of yours that must not change a body twice, such as one that wraps it
+in an envelope, returns early when `ctx.response instanceof ReplayedResponse`
+([Idempotent replays](../http/34-around-middlewares.md#idempotent-replays)); a filter has to run again and does not test
+for it. The action does not run, nor do route middlewares mounted after `@ResponseCache`. That is why a `CacheControl`
+on the same route goes below `@ResponseCache` (decorators are mounted bottom-up). A request whose
 `If-None-Match` names the stored `ETag` gets 304 from the stored reply, after those hooks; with `store: 'validator'` only
 the `ETag` is kept and the 304 goes out before the action ([Tags and validators](01-tags-and-validators.md)).
+
+Route middlewares are mounted in this order: those of `http.routes.middlewares`, those of the controller, then those of
+the route from the lowest decorator up. So only a decorator above `@ResponseCache` on the same route comes after it.
 
 **Write every decorator that mounts a route middleware below `@ResponseCache`.** The policies run on every request, but
 a middleware written above it would not run on a stored reply, so the cache does not answer such a route from the
@@ -204,7 +259,8 @@ store at all: on the first request it reads the middlewares mounted on the route
 `'inner'`) with `onBefore`, `onAfter`, `onFinish` or `onAround` comes after it, the route runs uncached and one error on
 the logger `cache` names the middleware. `'outer'` and `'beforePolicy'` middlewares run before the cache wherever they
 are written and do not count. `@Access(…, { fields: 'filter' })` mounts such a middleware: write it below
-`@ResponseCache` or on the controller, and the filter runs on every stored reply again.
+`@ResponseCache` or on the controller, and the filter runs on every stored reply again. A field the caller lost is gone at
+once; a field the caller gained appears when the stored reply ends.
 
 ```ts
 @Get('invoices')
@@ -241,12 +297,14 @@ stored, an invalidation reached it), each waiter runs the route itself, after th
 up to that slow runs once per key for a burst; a slower one once per `waitTimeout` wave. A lookup the store did not
 answer within `cache.http.timeout` never waits. Disposing the container ends every wait at once, with its timer, and
 each waiter goes on as one that gave up. A request of another key never waits; one of another cache scope (a tenant
-only a `CacheScope` puts into the key) may wait for the same key in another scope, then runs its own.
+only a `CacheScope` puts into the key) may wait for the same key in another scope, then runs its own. With
+`store: 'validator'` no request waits: each one that gets no 304 from a kept `ETag` runs the action.
 
 ## Invalidation and failures
 
 An entry is dropped when its `ttl` (and `swr`) ends or one of its `tags` is invalidated. Without `tags` it lives its
-whole `ttl`. An error of the cache is logged on the logger `cache` and read as a miss: the route runs.
+whole `ttl`. An error of the cache is logged on the logger `cache` and read as a miss: the route runs. Hits, misses and
+skips are counted under the layer `http` ([Metrics and traces](../cache/02-metrics-and-traces.md)).
 
 A stored reply is not checked again until it ends, `ttl` plus `swr`, at most `cache.maxTtl` (default `1h`):
 

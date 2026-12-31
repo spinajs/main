@@ -5,7 +5,7 @@ The base class for a service that keeps its own Redis connection. It opens an [i
 ## Install
 
 ```sh
-npm install @spinajs/redis ioredis
+npm install @spinajs/redis @spinajs/configuration ioredis
 ```
 
 ## Features
