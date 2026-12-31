@@ -211,7 +211,9 @@ export class DbSessionStore extends SessionProvider {
   }
 
   public override async deleteByTenant(tenant: string): Promise<number> {
-    return this.revoke(() => DbSession.destroy().whereExactly('Tenant', tenant));
+    // where('Tenant', null) would select every row bound to no tenant.
+    _check_arg(_is_string())(tenant, 'tenant');
+    return this.revoke(() => DbSession.destroy().where('Tenant', tenant));
   }
 
   /** Counts the live rows while it deletes them; the second DELETE ends the expired ones and any row saved since the first. */
