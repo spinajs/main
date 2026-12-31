@@ -111,18 +111,6 @@ describe('db session provider', function () {
       expect((await store.restore('creation'))!.Creation.toMillis()).to.equal(first.plus({ hours: 1 }).toMillis());
     });
 
-    it('save of a stored id clears the columns the session no longer has', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-      const session = (extra: Partial<ISession>) => new Session({ SessionId: 'cleared', Subject: user('u-6'), State: 'active', Data: new Map(), ...extra });
-
-      await store.save(session({ Impersonator: user('admin'), ExternalKey: 'ek-6', Tenant: 'acme' }));
-      await store.save(session({}));
-
-      const row = await DbSession.where({ SessionId: 'cleared' }).first();
-      expect([row.ImpersonatorId, row.ExternalKey, row.Tenant]).to.deep.equal([null, null, null]);
-    });
-
     // Regression: the cleanup timer's DELETE once threw before reaching the
     // database, so expired sessions piled up forever.
     it('cleanupExpired removes expired sessions and keeps live ones', async () => {

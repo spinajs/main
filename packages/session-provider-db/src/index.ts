@@ -155,20 +155,20 @@ export class DbSessionStore extends SessionProvider {
       this.applyInitialExpiration(session);
     }
 
-    // Values go through the constructor: the upsert skips a null assigned later, as a default nobody set, and an old value would stay.
-    const row = new DbSession({
-      SessionId: session.SessionId,
-      CreatedAt: session.Creation,
-      Expiration: this.persistable(session.Expiration),
-      Subject: principalKey(session.Subject),
-      ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null,
-      State: session.State,
-      Data: encodeSessionData(session.Data),
-      ExternalKey: session.ExternalKey ?? null,
-      Tenant: session.Tenant ?? null,
-    } satisfies Partial<DbSession>);
-
-    await row.insert(InsertBehaviour.InsertOrUpdate);
+    await DbSession.insert(
+      {
+        SessionId: session.SessionId,
+        CreatedAt: session.Creation,
+        Expiration: this.persistable(session.Expiration),
+        Subject: principalKey(session.Subject),
+        ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null,
+        State: session.State,
+        Data: encodeSessionData(session.Data),
+        ExternalKey: session.ExternalKey ?? null,
+        Tenant: session.Tenant ?? null,
+      },
+      InsertBehaviour.InsertOrUpdate,
+    );
   }
 
   /**
