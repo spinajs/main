@@ -113,7 +113,7 @@ The package has no key of its own.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Change bus | `ChangeBus`, singleton, picked by `authz.bus.service` | `MessageBusChangeBus` once named or imported last | `InProcessChangeBus` (`@spinajs/authz`), `QueueChangeBus` (`@spinajs/authz-queue`) | To change how a change travels, write a [`MessageTransport`](../message-bus/02-transports.md). To change what is sent or heard, subclass `MessageBusChangeBus`, register it with `DI.register(MyBus).as(ChangeBus)` and name it in `authz.bus.service`. |
+| Change bus | `ChangeBus`, singleton, picked by `authz.bus.service` | `MessageBusChangeBus` once named or imported last | `InProcessChangeBus` (`@spinajs/authz`) | To change how a change travels, write a [`MessageTransport`](../message-bus/02-transports.md). To change what is sent or heard, subclass `MessageBusChangeBus`, register it with `DI.register(MyBus).as(ChangeBus)` and name it in `authz.bus.service`. |
 
 `authzChangeTag`, `authzDecisionTag`, `readAuthzChangeTag` and `changeBusTags` are exported for code that tags cached values with decision tags or listens on the message bus itself. A value that depends on the decisions of domain `d` carries `authzDecisionTag(L, t)` for every `L` of `lineage(d)` and for `undefined` (written `authz:*:<t>`): a change of an ancestor domain, or one without a domain, concerns `d` too, and sends only its own tags.
 
@@ -133,7 +133,7 @@ await cache().set(key, value, { ttl: '5m', tags });
 - **The bus ends with its container.** A change made during the shutdown, for example by a request the server still finishes, is sent as long as the connection of the transport is open: see [The end of the application](../message-bus/01-publish-and-listen.md#the-end-of-the-application). A change published after the message bus ended is not sent and is logged, and a new subscriber then hears only this process.
 - **Other processes receive the tags, not the actor.** `at` is the time the change arrived, and the tags of one message for one domain arrive as one change.
 - **A change is delivered locally at once, also inside a transaction.** Every publisher of the framework publishes after its commit. Do the same in your own code: a process that hears a change before its commit reads the old state again and keeps it. Inside a transaction on the connection of `DbMessageTransport`, a message that cannot be written also costs that transaction on PostgreSQL: the publish does not fail, the commit does ([why](../message-bus/02-transports.md#important-behaviour)).
-- **Choose one bus, in every process.** `QueueChangeBus` and `MessageBusChangeBus` both carry changes between processes. Import one of the two packages, in every process that reads or changes authorization data, and name the bus in `authz.bus.service` in the configuration all processes share. With the key set, a process that misses the import does not boot its authz domains: `AuthzConfigError` names the missing class. With the key unset the last imported bus is used. Two processes with different imports then end up on different buses and never hear each other, and a process without an import uses `InProcessChangeBus` and tells nobody. A misspelt key under `authz.bus` is not reported: it counts as unset.
+- **Use this bus in every process.** Import the package in every process that reads or changes authorization data, and name the bus in `authz.bus.service` in the configuration all processes share. With the key set, a process that misses the import does not boot its authz domains: `AuthzConfigError` names the missing class. With the key unset the last registered bus is used, and a process without the import uses `InProcessChangeBus` and tells nobody. A misspelt key under `authz.bus` is not reported: it counts as unset.
 
 ## What a missed change costs
 
@@ -151,7 +151,6 @@ A value cached with `@spinajs/cache` under decision tags in a store other proces
 ## Related packages
 
 - [Caching and change propagation](../authz/06-caching-and-change-propagation.md): what a domain does with a change.
-- [`@spinajs/authz-queue`](../authz-queue/04-queue-change-bus.md): the change bus over a message broker.
 - [`@spinajs/message-bus`](../message-bus/README.md): transports, gaps and retries.
 - [`@spinajs/cache`](../cache/README.md): tags and versions.
 - [Recipes](recipes/README.md): task-first guides to this package.

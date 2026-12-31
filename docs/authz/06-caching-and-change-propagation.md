@@ -65,7 +65,7 @@ The root domain's `AccessChangeRouter` turns each change into one `AccessChanged
 export default {
   authz: {
     cache: { maxEntries: 10000, ttlSeconds: 60 },
-    bus: { service: 'QueueChangeBus' },   // several nodes: from @spinajs/authz-queue
+    bus: { service: 'MessageBusChangeBus' },   // several nodes: from @spinajs/authz-cache
     permissions: { 'invoice:delete': { consistency: 'fresh' } },
   },
 };
@@ -76,7 +76,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `DecisionCache` | `DecisionCache`, a factory: one instance per domain, given `{ maxEntries, clock }` | `LruDecisionCache` | your own | `DI.register((c, opts) => new MyCache(opts)).as(DecisionCache)` before boot. It must be a factory: a cache an `Authorizer` already used fails the boot. |
-| `ChangeBus` | `ChangeBus`, `@Singleton` | `InProcessChangeBus` (this process only) | `QueueChangeBus` in [`@spinajs/authz-queue`](../authz-queue/README.md), `MessageBusChangeBus` in [`@spinajs/authz-cache`](../authz-cache/README.md) | Register a class and name it in `authz.bus.service`. |
+| `ChangeBus` | `ChangeBus`, `@Singleton` | `InProcessChangeBus` (this process only) | `MessageBusChangeBus` in [`@spinajs/authz-cache`](../authz-cache/README.md) | Register a class and name it in `authz.bus.service`. |
 | `AccessChangeRouter` | `@Singleton`, started by the root domain | `AccessChangeRouter` | none | Extend through audiences and transports. |
 | `ChangeAudience` | `ChangeAudience`, every registration | `RbacChangeAudience` in `@spinajs/authz-rbac` | your own | `@Injectable(ChangeAudience)`; answer `{ principals: string[] \| '*', objects? }`. |
 | `AccessPushTransport` | `AccessPushTransport`, every registration | SSE in `@spinajs/authz-http`, the socket in `@spinajs/http-socket` | your own | `@Injectable(AccessPushTransport)`; implement `push(principals, event)`. |
@@ -123,7 +123,7 @@ DI.register((_c, opts?: LruDecisionCacheOptions) => new CountingDecisionCache(op
 
 ## Important behaviour
 
-- **The in-process bus does not cross nodes.** With `InProcessChangeBus`, a change written on one node never invalidates another node's caches; they serve old decisions until their TTL, and an ABAC model with a database store keeps its policies until its next store check (`authz.abac.cache.policiesCheckSeconds`, 60 s) ([What a missed change costs](../authz-cache/README.md#what-a-missed-change-costs)). An app on several nodes sets `authz.bus.service: 'QueueChangeBus'`, or `'MessageBusChangeBus'` with the cache packages ([`@spinajs/authz-cache`](../authz-cache/README.md)).
+- **The in-process bus does not cross nodes.** With `InProcessChangeBus`, a change written on one node never invalidates another node's caches; they serve old decisions until their TTL, and an ABAC model with a database store keeps its policies until its next store check (`authz.abac.cache.policiesCheckSeconds`, 60 s) ([What a missed change costs](../authz-cache/README.md#what-a-missed-change-costs)). An app on several nodes sets `authz.bus.service: 'MessageBusChangeBus'` and imports a package that carries its messages ([`@spinajs/authz-cache`](../authz-cache/README.md)).
 - **Each node pushes to its own clients only.** The router runs on every node that hears the change.
 - **Fresh is not free.** A `fresh` check reads the store on every call. Model snapshots (role definitions, rules) may still be served until the bus delivers a change.
 - **A failing cache never fails a check.** A `get` or `set` that throws is logged; an `invalidate` that throws stops L2 use until a full invalidation succeeds.
@@ -133,7 +133,6 @@ DI.register((_c, opts?: LruDecisionCacheOptions) => new CountingDecisionCache(op
 
 - [How a check works](01-check-flow.md): where the cache steps sit.
 - [AuthzAdmin](10-authz-admin.md): the writer that publishes changes.
-- [`@spinajs/authz-queue`](../authz-queue/README.md): `QueueChangeBus` for several nodes.
 - [`@spinajs/authz-cache`](../authz-cache/README.md): `MessageBusChangeBus` for several nodes, on the message bus.
 - [`@spinajs/authz-http`](../authz-http/README.md): `GET /user/access/events` (SSE) and `X-Access-Epoch`.
 - [`@spinajs/http-socket`](../http-socket/README.md): pushes `authz.changed` over sockets.

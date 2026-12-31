@@ -87,7 +87,7 @@ Full flow and every command: [AuthzAdmin](../10-authz-admin.md).
 
 - **One command, typed sugar.** `authz().admin().assign(actor, { subject, role, scope, expiresAt })`, `revoke(actor, id)`, `createLink(...)`, `setScopeAttributes(actor, scope, patch)`; each throws `AuthzAdminFailure` instead of returning a failed result.
 - **Product rules on commands.** A before hook on `authz.admin.command` refuses or narrows a command ("contractors need an expiry"); the batch then fails with `hook:<code>`. See [Action hooks](../15-action-hooks.md#admin-commands).
-- **Several nodes.** The default `InProcessChangeBus` reaches only this process; set `authz.bus.service: 'QueueChangeBus'` from `@spinajs/authz-queue` so every node drops its caches ([Queue change bus](../../authz-queue/04-queue-change-bus.md)).
+- **Several nodes.** The default `InProcessChangeBus` reaches only this process; set `authz.bus.service: 'MessageBusChangeBus'` from [`@spinajs/authz-cache`](../../authz-cache/README.md) so every node drops its caches ([Drop cached decisions on every process](../../authz-cache/recipes/01-drop-cached-decisions-on-every-process.md)).
 - **Admin screens over HTTP.** `@spinajs/authz-http-admin` serves `POST /authz/commands` and REST routes over the same service ([authz-http-admin](../../authz-http-admin/README.md)).
 - **Who holds it?** `admin().list(actor, { kind: 'holders', scope, permission })` lists the holders of a permission on a resource ([Holders](../13-holders.md)).
 - **Commands of your own model.** Augment `AuthzCommandMap` and register an `AuthzWriteHandler`; guard, hooks, audit, events and idempotency then treat your kind like a built-in one ([Writing a model with admin commands](../10-authz-admin.md#writing-a-model-with-admin-commands)).

@@ -38,7 +38,7 @@
 | `isPermission` | `PERMISSION_MAX_LENGTH` | `false`; `parsePermission` throws `AuthzConfigError` |
 | `DbAssignmentStore` | role 128, scope type and id 64, stored tags 512 | `AuthzAdminFailure('invalid_command')` or `('invalid_tags')` |
 | `DbTupleStore.write` | the namespaces of every `RebacModel` over the store | `AuthzConfigError` with the problem code |
-| `QueueChangeBus` | `changeTagsField` | a received change past the caps is dropped; one published past them goes out as `['*']` |
+| `MessageBusChangeBus` | `changeTagsField` | a change published past the caps goes out to the other processes as `['*']` |
 
 ## Related
 

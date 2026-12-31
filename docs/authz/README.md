@@ -81,7 +81,7 @@ export async function approveInvoice(invoiceId: string): Promise<void> {
 - [`@spinajs/authz-orm`](../authz-orm/README.md): the ORM adapter: `@AccessResource` models, the ancestor table, `.accessible()` lists, `$access`, `DbDecisionAudit` and `DbScopeAttributeStore`.
 - [`@spinajs/authz-http`](../authz-http/README.md): `@Access` route guards, principal sources, field filtering, `/user/access` and access-change events.
 - [`@spinajs/authz-http-admin`](../authz-http-admin/README.md): HTTP routes over [AuthzAdmin](10-authz-admin.md).
-- [`@spinajs/authz-queue`](../authz-queue/README.md): who started a job, `@Job({ runAs })`, and `QueueChangeBus` for several nodes.
+- [`@spinajs/authz-queue`](../authz-queue/README.md): who started a job, and `@Job({ runAs })`.
 - [`@spinajs/authz-fs`](../authz-fs/README.md): file checks (`AuthzFsMiddleware`) and the per-path file ACL (`fs_acl`).
 - [`@spinajs/authz-testing`](../authz-testing/README.md): fakes, harnesses, conformance suites and the behaviour fixtures B01-B48.
 - [`@spinajs/authz-convert`](../authz-convert/README.md): the `spinajs-authz-convert` tool that turns 2.x configs into `authz.*`.

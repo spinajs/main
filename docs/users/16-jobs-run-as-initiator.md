@@ -14,7 +14,7 @@ npm install @spinajs/authz-queue
 import '@spinajs/users/queue';
 ```
 
-The subpath imports authz-queue, which registers its queue hook and change bus. Installing authz-queue without an import adds nothing. For the `job` resource and the `user` role's `job:read` grant on the jobs it started, also `import '@spinajs/authz-queue/jobs'`.
+The subpath imports authz-queue, which registers its queue hook. Installing authz-queue without an import adds nothing. For the `job` resource and the `user` role's `job:read` grant on the jobs it started, also `import '@spinajs/authz-queue/jobs'`.
 
 ## How it works
 

@@ -75,12 +75,12 @@ The decision cache itself stays in each process; only the change travels. The fu
 
 - **The database instead of Redis.** Import `@spinajs/cache-orm` in place of `@spinajs/cache-redis`: `DbMessageTransport` carries the changes ([With `@spinajs/cache-orm`](../README.md#with-spinajscache-orm)).
 - **Worker threads instead of processes.** With the `WorkerTransport` of [A transport for worker threads](../../message-bus/02-transports.md#a-transport-for-worker-threads), authorization changes reach every worker thread of the process.
-- **A broker instead of the message bus.** `QueueChangeBus` of `@spinajs/authz-queue` carries the same changes over the queue ([Queue change bus](../../authz-queue/04-queue-change-bus.md)). Pick one of the two.
+- **A message broker instead of Redis or a database.** Write a [`MessageTransport`](../../message-bus/02-transports.md) that publishes to a topic every process subscribes to; `MessageBusChangeBus` stays as it is.
 
 ## Pitfalls
 
 - **Without a transport package a change reaches one process.** The application starts and the message bus uses `InProcessTransport`: the change bus works, and no other process hears it.
-- **One bus, in every process.** A process on another `ChangeBus` never hears the others. That happens when `authz.bus.service` is unset or misspelt, which is not reported, and the import is missing or `@spinajs/authz-queue` is imported later. The boot check above catches it.
+- **One bus, in every process.** A process on another `ChangeBus` never hears the others. That happens when `authz.bus.service` is unset or misspelt, which is not reported, and the import is missing or another `ChangeBus` is registered later. The boot check above catches it.
 - **Publish after the commit.** The publishing process delivers a change at once, also inside a transaction. Your own code that publishes on the `ChangeBus` must do so after its commit, or the process reloads the old state and keeps it.
 - **A refused publish is not sent again.** The local process applied the change; the others keep the old decisions until `authz.cache.ttlSeconds` (60 s by default) and the model caches end ([What a missed change costs](../README.md#what-a-missed-change-costs)).
 - **A Redis outage costs a reload.** Changes published while a process was cut off are lost for it. After the reconnect the message bus reports a [gap](../../message-bus/01-publish-and-listen.md#gaps), and every domain of the process drops its cached decisions and reloads its models.

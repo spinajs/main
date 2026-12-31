@@ -17,7 +17,7 @@ Behind a load balancer, several server instances share the work. A socket.io ada
 | `http.socket.adapter` | adapter | `undefined` (in memory) | a socket.io adapter constructor or factory | Rooms and pushes across instances |
 | `http.socket.transports` | string[] | `['websocket', 'polling']` | see [Configuration](15-configuration.md) | `['websocket']` removes the need for sticky sessions |
 | `http.socket.idempotency.service` | string | `'MemoryIdempotencyStore'` | a registered store | Use a shared store for exactly-once across instances |
-| `authz.bus.service` (`@spinajs/authz`) | string | in-process bus | `'QueueChangeBus'` (`@spinajs/authz-queue`) | Every node sees every access change |
+| `authz.bus.service` (`@spinajs/authz`) | string | in-process bus | `'MessageBusChangeBus'` ([`@spinajs/authz-cache`](../authz-cache/README.md)) | Every node sees every access change |
 
 ```ts
 // app configuration, with @socket.io/redis-adapter and redis installed
@@ -36,7 +36,7 @@ export default {
       idempotency: { service: 'OrmIdempotencyStore', ttlMs: 600_000 },
     },
   },
-  authz: { bus: { service: 'QueueChangeBus' } },
+  authz: { bus: { service: 'MessageBusChangeBus' } },
 };
 ```
 
@@ -98,7 +98,7 @@ export class PriceTicker {
 
 - Prefer `transports: ['websocket']` in a cluster: no sticky sessions, and a browser always sends `Origin`.
 - Route clients of one user to one instance (sticky by user) when you rely on `ordered: 'client'` or the `after` fence.
-- Pair the adapter with a shared idempotency store and `QueueChangeBus`; each fixes a different per-instance gap.
+- Pair the adapter with a shared idempotency store and `MessageBusChangeBus`; each fixes a different per-instance gap.
 
 ## Patterns and antipatterns
 
