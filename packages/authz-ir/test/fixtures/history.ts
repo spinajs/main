@@ -1,6 +1,6 @@
 import type { ChangeKind } from '@spinajs/authz';
 
-import type { KeyInput, KeyState, ReplayChange, ReplayWindow } from './ports.js';
+import type { KeyInput, KeyState, ReplayChange, ReplayWindow } from '../../src/index.js';
 
 const UNKNOWN = Symbol('unknown');
 
