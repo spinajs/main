@@ -59,4 +59,13 @@ describe('DurableSystemClock', () => {
   it('reports wall time', () => {
     expect(Math.abs(new DurableSystemClock().now() - Date.now())).to.be.lessThan(1000);
   });
+
+  it('does not fire a timer of 30 days at once', async () => {
+    const clock = new DurableSystemClock();
+    let fired = false;
+    const handle = clock.setTimeout(() => (fired = true), 30 * 24 * 60 * 60 * 1000);
+    await clock.sleep(20);
+    clock.clearTimeout(handle);
+    expect(fired).to.eq(false);
+  });
 });

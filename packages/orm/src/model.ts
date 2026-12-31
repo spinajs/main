@@ -33,6 +33,7 @@ import { modelDriver } from './model-driver.js';
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
 import type { IContainer, Constructor, Class } from '@spinajs/di';
 
+import { InvalidArgument } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
 import _ from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
@@ -150,7 +151,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * The diff baseline for this instance, or `null` when it has never been hydrated from
    * the database. Read-only from the outside: mutate it only through `takeSnapshot()`,
-   * `snapshotRelation()` and `clearSnapshot()`.
+   * `snapshotColumn()`, `snapshotRelation()` and `clearSnapshot()`.
    */
   public get Snapshot(): IModelSnapshot | null {
     return this.__snapshot__;
@@ -202,6 +203,17 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     this.__snapshot__ = snapshot;
+  }
+
+  /**
+   * Records `value` as the baseline of column `name` and keeps the changes of the others. The property is not
+   * touched. A no-op when the model has no snapshot.
+   */
+  public snapshotColumn(name: string, value: unknown): void {
+    const column = this.snapshotColumns().find((c) => c.Name === name);
+    if (column) {
+      this.__snapshot__?.Columns.set(name, snapshotValue(value, column.Converter));
+    }
   }
 
   /**
@@ -833,8 +845,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       const written: unknown = Reflect.get(query.Value, deletedAt);
       Reflect.set(this, deletedAt, written);
       // The row holds it now, so it is no change a later update() would write.
-      const column = this.snapshotColumns().find((c) => c.Name === deletedAt);
-      this.__snapshot__?.Columns.set(deletedAt, snapshotValue(written, column?.Converter));
+      this.snapshotColumn(deletedAt, written);
     }
 
     return result;
@@ -1298,6 +1309,25 @@ function _uniqueConstraints(description: IModelDescriptor): IUniqueConstraint[] 
   // A constraint holding the whole key is implied by it: UNIQUE (TenantId, Id) is no business key.
   const keys = pkColumns(description);
   return [...single, ...[...named.values()].filter((constraint) => !(keys.length > 0 && keys.every((k) => constraint.columns.includes(k))))];
+}
+
+/**
+ * The columns `getOrCreate()` still has to match when `matched` holds no key of the model in full: not every driver flags
+ * the members of a composite unique key `Unique`. A model with no unique key at all has none.
+ */
+function _compositeKeyColumns(description: IModelDescriptor, data: object, matched: Set<string>): string[] {
+  const keys = pkColumns(description);
+  const constraints = _uniqueConstraints(description).map((constraint) => constraint.columns);
+  if (constraints.length === 0 || [keys, ...constraints].some((columns) => columns.length > 0 && columns.every((c) => matched.has(c)))) {
+    return [];
+  }
+
+  const carried = constraints.filter((columns) => columns.every((c) => Reflect.get(data ?? {}, c) !== undefined));
+  if (carried.length === 0) {
+    throw new InvalidArgument(`getOrCreate() of ${description.Name} needs a value for every column of a unique key: ${constraints.map((columns) => `(${columns.join(', ')})`).join(' or ')}`);
+  }
+
+  return _.uniq(carried.flat()).filter((c) => !matched.has(c));
 }
 
 /**
@@ -1864,6 +1894,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     // PostgreSQL and MySQL report a primary key column as Unique too. A key column is matched by `pk` when
     // one is given, and skipped when `data` lacks it (a generated key); a missing non-key Unique value still rejects.
+    const matched = new Set<string>();
     description.Columns.filter((c) => c.Unique || c.PrimaryKey).forEach((c) => {
       if (c.PrimaryKey && pk !== null) {
         return;
@@ -1875,7 +1906,14 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       }
 
       query.andWhere(c.Name, value);
+      matched.add(c.Name);
     });
+
+    if (!hasPk(description) || pk === null) {
+      for (const column of _compositeKeyColumns(description, data, matched)) {
+        query.andWhere(column, Reflect.get(data, column));
+      }
+    }
 
     _prepareOrderBy(description, query);
 
