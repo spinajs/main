@@ -22,6 +22,16 @@ class RequestClusterAdapter extends ClusterAdapterWithHeartbeat {
     RequestClusterAdapter.members.add(this);
   }
 
+  public static async serversSeenByTheFirst(): Promise<number> {
+    const [first] = RequestClusterAdapter.members;
+    return first.serverCount();
+  }
+
+  /** The newest server crashes: it says no goodbye, so the others count it until its heartbeat times out. */
+  public static crashNewest(): void {
+    RequestClusterAdapter.members.delete([...RequestClusterAdapter.members].pop()!);
+  }
+
   public close(): void {
     super.close();
     RequestClusterAdapter.members.delete(this);
@@ -166,6 +176,18 @@ describe('SocketHub.request', function () {
       expect(await refused(hub.request(a.id!, 'pool.status', {}, TIMEOUT))).to.include({ code: 'unavailable' });
     });
 
+    it('reports an answer too deep to serialize as malformed, not as a wrong argument of the caller', async () => {
+      let nested: unknown[] = [];
+      for (let depth = 0; depth < 100_000; depth++) nested = [nested];
+      sinon.stub(hub.connection(a.id!)!, 'ask').callsFake(async (request) => ({ id: request.id, ok: true, result: nested }));
+
+      expect(await refused(hub.request(a.id!, 'pool.status', {}, TIMEOUT))).to.include({ code: 'failed_precondition', message: "the client's answer to pool.status is malformed" });
+    });
+
+    it('rejects with the TypeError of a payload that cannot be serialized', async () => {
+      await expect(hub.request(a.id!, 'pool.status', { big: 1n }, TIMEOUT)).to.be.rejectedWith(TypeError);
+    });
+
     it('answers deadline_exceeded when the client does not answer, as one without this event never does', async () => {
       const ms = await timed(refused(hub.request(a.id!, 'pool.status', {}, { timeoutMs: 100 })).then((error) => expect(error).to.include({ code: 'deadline_exceeded', retryable: true })));
 
@@ -265,6 +287,24 @@ describe('SocketHub.request', function () {
       client.handle('pool.status', () => delay(400));
 
       expect((await refused(hub.request(clientId, 'pool.status', {}, { timeoutMs: 100 }))).code).to.equal('deadline_exceeded');
+    });
+
+    it('gives the answer of a healthy instance while another one is dead, at the end of the timeout', async () => {
+      const crashed = await startServer(CLUSTER);
+      while ((await RequestClusterAdapter.serversSeenByTheFirst()) < 3) await delay(5);
+      RequestClusterAdapter.crashNewest();
+      client.handle('pool.status', () => 'ready');
+
+      const answer = hub.request(clientId, 'pool.status', {}, { timeoutMs: 300 });
+      const ms = await timed(answer.catch(() => undefined));
+      await crashed.close();
+
+      expect(await answer).to.equal('ready');
+      expect(ms).to.be.within(280, 1_500);
+    });
+
+    it('rejects with the TypeError of a payload that cannot be serialized', async () => {
+      await expect(hub.request(clientId, 'pool.status', { big: 1n }, TIMEOUT)).to.be.rejectedWith(TypeError);
     });
 
     it('ends with unavailable when the asking server shuts down', async () => {

@@ -26,9 +26,11 @@ export class RequestResponder {
   }
 
   private async answer(request: CommandRequest, ack: (reply: CommandReply) => void): Promise<void> {
+    const { epoch } = this.connection;
     const reply = await this.run(request);
-    // socket.io writes an ack also while it reconnects; ahead of the handshake it makes the server drop the connection
-    if (!this.connection.connected) return;
+    // socket.io writes an ack also while it reconnects; ahead of the handshake it makes the server drop the connection,
+    // and later its id, which a restarted server counts from 0 again, can answer another request
+    if (!this.connection.connected || this.connection.epoch !== epoch) return;
     try {
       ack(reply);
     } catch (error) {

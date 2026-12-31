@@ -106,6 +106,28 @@ describe('SocketClient.handle', () => {
     expect(await server.ask('pool.status', {})).to.include({ result: 'ready' });
   });
 
+  it('drops an answer to a question from before a reconnect, whose ack id a restarted server uses again', async () => {
+    const client = await online({ reconnect: { minMs: 1, maxMs: 1, jitter: 0 } });
+    const release: Record<string, () => void> = {};
+    const held = (name: string) => () => new Promise<string>((resolve) => (release[name] = () => resolve(name)));
+    client.handle('pool.before', held('before'));
+    client.handle('pool.after', held('after'));
+
+    const before = server.ask('pool.before', {}).catch(() => undefined);
+    await until(() => 'before' in release);
+    await server.restart();
+    await until(() => server.connectionCount === 1 && client.state === 'online');
+
+    const after = server.ask('pool.after', {});
+    await until(() => 'after' in release);
+    release.before();
+    await sleep(20);
+    release.after();
+
+    expect(await after).to.include({ result: 'after' });
+    await before;
+  });
+
   it('ignores a frame that is no request', async () => {
     const client = await online();
     client.handle('pool.status', () => 1);

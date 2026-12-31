@@ -23,7 +23,7 @@
 
 - One handler per name: a second `handle()` for the same name throws an `Error`.
 - Handlers stay set over reconnects. Set them before the first connection: the client connects in a microtask after the constructor.
-- An answer that is ready while the client is offline is dropped. The server does not ask again by itself.
+- An answer that is ready while the client is offline, or after it reconnected, is dropped: it belongs to the old connection. The server does not ask again by itself.
 - The server's timeout does not stop the handler; keep it short.
 - A result JSON cannot hold, such as a `BigInt`, is reported to `onListenerError`, and the server runs into its timeout.
 - The payload is not checked at runtime. A [contract](07-typed-contracts.md) with `requests` checks names, payloads and results when you compile: `client.typed(workerContract).handle('pool.status', ...)`.

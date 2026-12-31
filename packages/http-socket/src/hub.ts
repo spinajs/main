@@ -3,11 +3,11 @@ import { Server } from 'socket.io';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { Deadline, MAX_TIMER_MS } from '@spinajs/util';
+import { MAX_TIMER_MS } from '@spinajs/util';
 import { CommandRequest, DisconnectNotice, EventFrame, SYSTEM_EVENTS, SocketException, WIRE_EVENTS, isCommandReply } from '@spinajs/http-socket-common';
 import { SocketConnection } from './connection.js';
 import { SocketPrincipalGuard } from './principal-guard.js';
-import { assertPayloadSize, untilAborted } from './limits.js';
+import { assertPayloadSize, unanswered, untilAborted } from './limits.js';
 import { assertPushName } from './push-name.js';
 import { ISocketServerConfig } from './interfaces.js';
 
@@ -22,11 +22,18 @@ export interface ISocketRequestOptions {
 
 /** The client's own text stays in `cause`: a caller that rethrows must not send it to another client as the server's. */
 function answerOf(request: CommandRequest, reply: unknown, maxBytes: number): unknown {
-  assertPayloadSize(reply, maxBytes);
+  const malformed = (cause?: unknown) => new SocketException('failed_precondition', `the client's answer to ${request.name} is malformed`, { cause });
+
+  try {
+    assertPayloadSize(reply, maxBytes);
+  } catch (err) {
+    // an answer nested too deep to serialize; invalid_argument would blame the caller's own arguments
+    throw err instanceof SocketException && err.code === 'invalid_argument' ? malformed(err) : err;
+  }
 
   // the id: socket.io counts acks from 0 in every process, so a late answer to another server can match this request's ack
   if (!isCommandReply(reply) || reply.id !== request.id || 'stream' in reply) {
-    throw new SocketException('failed_precondition', `the client's answer to ${request.name} is malformed`);
+    throw malformed();
   }
 
   if (!reply.ok) {
@@ -134,6 +141,7 @@ export class SocketHub {
    * Asks one client and waits for the answer of its `client.handle(name)`; one attempt, nothing is stored. The answer is
    * untrusted: only its shape and size are checked. Rejects with a SocketException: `not_found` for an id no instance
    * holds, `unavailable` when the connection closes, `deadline_exceeded`, or the code the client answered with.
+   * With an adapter the id is used as a room name, and a room would ask everyone in it: never take it from user input.
    */
   public async request<R = unknown>(connectionId: string, name: string, payload: unknown, options: ISocketRequestOptions): Promise<R> {
     const { timeoutMs } = options;
@@ -143,17 +151,8 @@ export class SocketHub {
     }
 
     const request: CommandRequest = { id: randomUUID(), name, payload };
-    // made before ask(): it must run out ahead of socket.io's timer, whose rejection does not say it is a timeout
-    const deadline = new Deadline(timeoutMs);
-    try {
-      const reply = await deadline.race(this.ask(connectionId, request, timeoutMs));
-      if (reply === Deadline.EXPIRED) {
-        throw new SocketException('deadline_exceeded', `the client did not answer ${name} within ${timeoutMs} ms`);
-      }
-      return answerOf(request, reply, this.Options.maxPayloadBytes) as R;
-    } finally {
-      deadline.clear();
-    }
+    const reply = await this.ask(connectionId, request, timeoutMs);
+    return answerOf(request, reply, this.Options.maxPayloadBytes) as R;
   }
 
   public join(connectionId: string, room: string | string[]): void {
@@ -196,9 +195,15 @@ export class SocketHub {
     }
 
     if (!connection && this.Options.adapter) {
-      const answers = (await untilAborted(io.in(connectionId).timeout(timeoutMs).emitWithAck(WIRE_EVENTS.ask, request), this.attached.signal)) as unknown[];
-      if (answers.length > 0) {
-        return answers[0];
+      const answers = new Promise<unknown[]>((resolve, reject) => {
+        // a crashed instance never reports, so the timer can run out with the answer already here
+        io.in(connectionId)
+          .timeout(timeoutMs)
+          .emit(WIRE_EVENTS.ask, request, (timedOut: Error | null, replies: unknown[]) => (timedOut && replies.length === 0 ? reject(unanswered(request.name, timeoutMs)) : resolve(replies)));
+      });
+      const replies = await untilAborted(answers, this.attached.signal);
+      if (replies.length > 0) {
+        return replies[0];
       }
     }
 

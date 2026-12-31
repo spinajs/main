@@ -105,6 +105,10 @@ export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promi
   });
 }
 
+export function unanswered(name: string, timeoutMs: number): SocketException {
+  return new SocketException('deadline_exceeded', `the client did not answer ${name} within ${timeoutMs} ms`);
+}
+
 /** How long the replies, stream `fail` frames and transports of a shutdown get to flush, and a started keyed command gets past `drainMs`. */
 export const SHUTDOWN_FLUSH_MS = 1_000;
 
