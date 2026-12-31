@@ -2,9 +2,9 @@ import { AutoinjectService, Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Get, Ok, Param } from '@spinajs/http';
 import { UserProfileProvider, userModel } from '@spinajs/users';
-import { AuthzDomains } from '@spinajs/authz';
+import { AuthzDomains, authzStorage, filterObject } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
-import { Access, CurrentPrincipal } from '@spinajs/authz-http';
+import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 
 import { answeredFields, userRowFor } from '../../../services/users-access.js';
 
@@ -34,6 +34,7 @@ export class Profile extends BaseController {
    * Get user profile by login (admin)
    * Retrieves extended profile data for the specified user via the configured UserProfileProvider.
    * The shape of the returned profile depends on the active provider implementation.
+   * A field the caller's `users:read` grant hides from the user record (`!Email`) is hidden under `User` too.
    * A login or an email address finds a user only when the caller's `users:read` grant reads that field (`User.Login`,
    * `User.Email`); otherwise the answer is the one for a missing user.
    * @security cookieAuth
@@ -65,6 +66,12 @@ export class Profile extends BaseController {
 
     // NOTE: awaited. Handing the pending promise to `Ok` serialized as an
     // empty object for every client that got JSON back.
-    return new Ok(await this.ProfileService.retrieve(user));
+    const profile = await this.ProfileService.retrieve(user);
+
+    // A grant names the user's own fields (`!Email`), and here the user sits under `User`. `fields: 'filter'` still
+    // applies the grant to the whole answer, so this can only take fields away.
+    const { read } = decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision);
+    const ofUser = read.map((glob) => (glob.startsWith('!') ? `!User.${glob.slice(1)}` : `User.${glob}`));
+    return new Ok(filterObject(['*', ...ofUser], profile));
   }
 }
