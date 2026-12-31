@@ -180,7 +180,7 @@ adds the author's own tags.
 |---|---|
 | reads a table no model declares cacheable, also only joined | `CacheUntrackedTable` |
 | holds a raw fragment, a sub-select, a CTE or a relation callback, and names no `tags` | `CacheOpaqueStatement`; with `cache.orm.onOpaque: 'skip'` it runs uncached and `cache.skip` is counted |
-| is scoped to the principal (`query.Context.principalScopes` is set: authz's `.accessible()`, `.withAccess()`, `.withFields()`, `.within()`, any other package that adds its name there, or a sub-query that is scoped) | `CacheOpaqueStatement` naming the sources, also with `tags`: a statement filtered for the current user cannot be cached |
+| is scoped to the principal (`query.Context.principalScopes` is set: authz's `.accessible()`, `.withAccess()`, `.withFields()`, `.within()`, any other package that adds its name there, or a sub-query that is scoped) | `CacheOpaqueStatement` naming the sources, also with `tags`: a result that depends on the current user cannot be cached |
 | is written in the populate callback of a belongsTo or many-to-many relation, or in a join callback | `InvalidOperation` when the statement is built: that query is merged into another statement and never runs on its own. Call `.cache()` on the statement it is merged into |
 
 Each message names the line that called `.cache()`. A populate select that only inherited `.cache()` never throws: it
