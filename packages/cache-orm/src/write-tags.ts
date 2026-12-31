@@ -70,12 +70,11 @@ function keyValues(term: IQueryStatement, key: string): readonly unknown[] | und
 }
 
 /** Rows named by a WHERE on the key; precise only without partitions, since a key does not tell a row's old partition. */
-function keyTags(entry: CacheableEntry, query: UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>): string[] | undefined {
+function keyTags(entry: CacheableEntry, statements: readonly IQueryStatement[]): string[] | undefined {
   if (entry.partitionBy.length > 0 || entry.primaryKey.length !== 1) return undefined;
   const key = entry.primaryKey[0];
-  for (const term of andTerms(query.Statements)) {
-    // Without a model the statement binds its values as they are, in the database form.
-    const texts = keyValues(term, key)?.map((value) => tagValue(query.Model === undefined ? modelValue(entry.descriptor, key, value) : value));
+  for (const term of andTerms(statements)) {
+    const texts = keyValues(term, key)?.map(tagValue);
     if (texts !== undefined && texts.length > 0 && texts.every(isText)) return [...unique(texts).map((text) => rowTag(entry.table, text)), anyTag(entry.table)];
   }
   return undefined;
@@ -130,6 +129,6 @@ export function knownRowTags(entry: CacheableEntry, query: QueryBuilder): string
   if (hints !== undefined) return hintTags(entry, hints);
   // An update that writes the key moves a row to a key its WHERE does not name.
   if (query instanceof UpdateQueryBuilder && entry.primaryKey.some((column) => Object.hasOwn(query.Value, column))) return undefined;
-  if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) return keyTags(entry, query);
+  if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) return keyTags(entry, query.Statements);
   return undefined;
 }

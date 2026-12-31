@@ -1,4 +1,4 @@
-import { CACHE_METRICS, CacheConfigError, CacheKeys, CacheService } from '@spinajs/cache';
+import { CACHE_METRICS, CacheConfigError, CacheService } from '@spinajs/cache';
 import type { Cache, CacheMiss } from '@spinajs/cache';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable, LazyInject } from '@spinajs/di';
@@ -36,9 +36,6 @@ class MissedEntry implements ResultCacheMiss {
  */
 @Injectable(QueryResultCache)
 export class OrmQueryResultCache extends QueryResultCache {
-  @Autoinject(CacheKeys)
-  protected Keys: CacheKeys;
-
   @Autoinject(SelectCachePlanner)
   protected Planner: SelectCachePlanner;
 
@@ -69,7 +66,7 @@ export class OrmQueryResultCache extends QueryResultCache {
 
   protected async read(query: SelectQueryBuilder, compiled: ICompilerOutput, plan: StatementPlan): Promise<unknown[] | ResultCacheMiss | undefined> {
     const cache = (await this.Cache).cache(plan.cache);
-    const key = statementKey(this.Keys, String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
+    const key = statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
     const found = await cache.lookup<unknown[]>(key, plan.options);
     if (found.hit) {
       // A copy taken now: the refresh starts after the caller has the rows and may have changed the builder.

@@ -67,6 +67,7 @@ Then set `users.user.profile` to `'OrdersProfileProvider'`.
 
 - The configured name must match a registered class name. An empty value only logs a warning and leaves the provider `undefined`, so every request fails with `500`.
 - The provider's result is answered as is; `fields: 'filter'` applies to the response. Do not put fields in `AdditionalData` that `users:read` holders must not see.
+- The user is under `User`, so field names of this answer start with it: `User.Email`. To hide a field of the user from a role, take away both names in the read fields of its grant: `['*', '!Email', '!*.Email']`. `authz.fields.neverRead` is for fields nobody may read or send: with `Email` in it, `POST /users` answers `400` and a new `Email` in `PATCH /users/:uuid` is dropped. See [Field filters](../authz-http/06-field-filters.md#configuration).
 - The lookup tries `Uuid`, `Login`, `Email` in that order: when one account's login equals another's email address, the login match wins.
 
 ## Best practices

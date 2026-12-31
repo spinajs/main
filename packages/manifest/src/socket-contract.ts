@@ -16,7 +16,8 @@ export const SOCKET_CONTRACT_CODES: Record<SocketContractCode, string> = {
   SOCK003: 'result-mismatch',
 };
 
-const fullName = (prefix: string, name: string): string => (prefix ? `${prefix}.${name}` : name);
+/** The name a socket controller's command or client event has on the wire: `chat.send` for `send` under the prefix `chat`. */
+export const socketFullName = (prefix: string, name: string): string => (prefix ? `${prefix}.${name}` : name);
 
 /** `x-explicit: 'partial'` marks a schema the analyzer could not fully evaluate: documentation only, never authoritative. */
 export function authoritativeSchema(manifest: Manifest, ref: TypeRef | undefined): string | undefined {
@@ -42,8 +43,8 @@ function compare(manifest: Manifest, contract: TypeRef, handler: TypeRef | undef
  */
 export function checkSocketContract(manifest: Manifest, controller: SocketControllerEntry, contract: SocketContractEntry): SocketContractIssue[] {
   const issues: SocketContractIssue[] = [];
-  const commands = new Map(controller.commands.map((c) => [fullName(controller.prefix, c.name), c]));
-  const events = new Map(controller.events.map((e) => [fullName(controller.prefix, e.name), e]));
+  const commands = new Map(controller.commands.map((c) => [socketFullName(controller.prefix, c.name), c]));
+  const events = new Map(controller.events.map((e) => [socketFullName(controller.prefix, e.name), e]));
 
   for (const [name, expected] of Object.entries(contract.commands)) {
     const handler = commands.get(name);

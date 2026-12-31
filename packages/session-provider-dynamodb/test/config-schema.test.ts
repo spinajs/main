@@ -1,50 +1,42 @@
 import 'mocha';
-import { expect } from 'chai';
-import { CONFIGURATION_SCHEMA, Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import { CONFIGURATION_SCHEMA, bindConfigurationContainer } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import { InvalidOption } from '@spinajs/exceptions';
+import { configurationViolations, createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing';
 
-import { SESSION_DYNAMODB_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { DynamoDbSessionProvider, SESSION_DYNAMODB_CONFIGURATION_SCHEMA } from '../src/index.js';
 
-/** The configuration of `values` alone, validated by the authn.session.aws schema. */
-async function configured(values: Record<string, unknown>): Promise<Configuration> {
-  const json = JSON.stringify(values);
-  class OnlyValues extends FrameworkConfiguration {
-    protected loadSources(): void {
-      this.Sources = [];
-    }
-
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  }
-  const child = DI.RootContainer.child();
-  child.register(SESSION_DYNAMODB_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-  child.register(OnlyValues).as(Configuration);
-  try {
-    return await child.resolve(Configuration);
-  } finally {
-    await child.dispose();
-  }
-}
+chai.use(chaiAsPromised);
+const expect = chai.expect;
 
 describe('authn.session.aws schema', function () {
   this.timeout(30000);
+
+  afterEach(disposeTestApps);
 
   it('is registered at import', () => {
     expect(DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false)).to.include(SESSION_DYNAMODB_CONFIGURATION_SCHEMA);
   });
 
   it('gives authn.session.aws its defaults', async () => {
-    expect((await configured({})).get('authn.session.aws')).to.deep.eq({ readCapacityUnits: 10, writeCapacityUnits: 10 });
+    const app = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
+    expect(app.config.get('authn.session.aws')).to.deep.eq({ config: {}, createTable: true });
   });
 
-  it('refuses an empty table name, a capacity below 1 and a config that is no object', async () => {
-    for (const aws of [{ table: '' }, { readCapacityUnits: 0 }, { writeCapacityUnits: 1.5 }, { config: 'eu-west-1' }]) {
-      const err = await configured({ authn: { session: { aws } } }).then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-      expect(err, JSON.stringify(aws)).to.be.instanceOf(InvalidConfiguration);
+  it('refuses an empty table name, a config that is no object and the removed configPath', async () => {
+    for (const [key, value] of [
+      ['table', ''],
+      ['config', 'eu-west-1'],
+      ['configPath', './dynamo.json'],
+    ]) {
+      expect(await configurationViolations({ config: { authn: { session: { aws: { [key]: value } } } } }), key).to.deep.equal([`authn.session.aws.${key}`]);
     }
+  });
+
+  it('the store refuses to start without a table name', async () => {
+    const store = bindConfigurationContainer(new DynamoDbSessionProvider(), fakeContainer({}));
+    await expect(store.resolve()).to.be.rejectedWith(InvalidOption, 'authn.session.aws.table is required');
   });
 });
