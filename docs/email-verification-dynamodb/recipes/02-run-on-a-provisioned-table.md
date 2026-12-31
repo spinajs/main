@@ -79,7 +79,7 @@ APP_ENV=prod npx spinajs email-verification:list --source admin
 - With `createTable: false`, `resolve()` only builds the client. It sends no `DescribeTable`, `CreateTable` or `UpdateTimeToLive`, so the role needs no table-management action.
 - Every store call is a `GetItem`, `PutItem` (some with a condition expression) or `DeleteItem` on that one table. The store never scans or queries, so `dynamodb:Scan` and `dynamodb:Query` stay out of the policy.
 - `emailVerification.dynamodb.config` goes to `new DynamoDBClient(config)` unchanged. Without `credentials`, the SDK's default provider chain finds them: environment variables, the shared config file, web identity, the container or the instance role.
-- With `createTable: false` the app does not fail at boot when the table is unreachable. `ListVerifier` logs `Cannot load the email domain lists` and answers `unknown` until a refresh succeeds, and a failed verdict read or write is logged and skipped. Addresses are then checked without the lists and without the shared verdict cache.
+- With `createTable: false` the app does not fail at boot when the table is unreachable. `DomainLists` logs `Cannot load the email domain lists` and `ListVerifier` answers `unknown` until a refresh succeeds, and a failed verdict read or write is logged and skipped. Addresses are then checked without the lists and without the shared verdict cache.
 
 Details: [Table provisioning](../01-dynamodb-store.md#table-provisioning) and [Important behaviour](../01-dynamodb-store.md#important-behaviour).
 

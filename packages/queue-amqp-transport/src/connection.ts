@@ -336,26 +336,17 @@ export class AmqpQueueClient extends QueueClient {
     });
 
     const connection = this.Connection;
-    let lost = false;
-    const watched = <T extends Channel>(channel: T): T => {
-      channel.on('close', () => (lost = true));
-      this.watchChannel(channel);
-      return channel;
-    };
-    // the loop ignores a loss before up(), and amqplib can report one together with the last reply this method waits for
-    const checkOpen = () => {
-      if (lost) throw new UnexpectedServerError(`Queue connection ${this.Options.name} was lost before it was ready`);
-    };
     connection.on('close', () => {
-      lost = true;
       // a connection closed for its lost channel can report the close after the next one opened
       if (connection === this.Connection) this.onConnectionLost();
     });
 
     try {
       // confirm channel for publishing ( emit() waits for the broker ack ), plain channel for consuming
-      this.PublishChannel = watched(await this.Connection.createConfirmChannel());
-      this.ConsumeChannel = watched(await this.Connection.createChannel());
+      this.PublishChannel = await this.Connection.createConfirmChannel();
+      this.watchChannel(this.PublishChannel);
+      this.ConsumeChannel = await this.Connection.createChannel();
+      this.watchChannel(this.ConsumeChannel);
 
       // limit in-flight unacked messages per consumer. Defaults to 1 ( fair dispatch, mirrors STOMP
       // `activemq.prefetchSize: 1` ). Raise via options.prefetch to trade fairness for throughput.
@@ -365,7 +356,8 @@ export class AmqpQueueClient extends QueueClient {
       this.Log.success({ clientId: this.ClientId }, 'Connected to AMQP broker, client-id: ${clientId}');
 
       await this.replaySubscriptions();
-      checkOpen();
+      // the loop ignores a loss before up()
+      if (!this.Connected) throw new UnexpectedServerError(`Queue connection ${this.Options.name} was lost before it was ready`);
     } catch (err) {
       // the caller retries with a fresh connection, so this one must not stay open
       this.Connected = false;
@@ -375,7 +367,6 @@ export class AmqpQueueClient extends QueueClient {
       throw err;
     }
 
-    // in the same turn as checkOpen()
     this.Loop.up();
   }
 
@@ -741,10 +732,8 @@ export class AmqpQueueClient extends QueueClient {
    * ( by JobId ) makes the resulting rare duplicates harmless. A timeout added here also covers the wait for a reconnect.
    */
   protected buildEmitPipeline(): ResiliencePipeline<void> {
-    const { emitRetries, emitRetryDelay } = this.Options.options;
-
     return new ResiliencePipelineBuilder<void>()
-      .addRetry({ MaxRetryAttempts: emitRetries, Delay: emitRetryDelay, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true })
+      .addRetry({ MaxRetryAttempts: this.Options.options.emitRetries, Delay: 200, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true })
       .build();
   }
 

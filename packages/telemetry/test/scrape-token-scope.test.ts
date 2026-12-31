@@ -29,7 +29,7 @@ describe('the scrape token outside telemetry', function () {
     return r;
   };
 
-  describe('with the bridged telemetry.auth.token', () => {
+  describe('with telemetry.auth.token', () => {
     let app: TestApp;
     let unregisterSource: () => void;
 

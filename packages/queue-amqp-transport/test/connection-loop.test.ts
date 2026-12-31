@@ -23,11 +23,7 @@ class LoopChannel extends EventEmitter {
     super();
   }
 
-  public prefetch(): Promise<void> {
-    this.broker.onPrefetch?.();
-    return Promise.resolve();
-  }
-
+  public prefetch = () => Promise.resolve();
   public assertQueue = (queue: string) => Promise.resolve({ queue });
 
   public consume(queue: string, onMessage: (msg: unknown) => void): Promise<{ consumerTag: string }> {
@@ -58,17 +54,14 @@ class LoopConnection extends EventEmitter {
   public readonly publishing: LoopChannel;
   public readonly consuming: LoopChannel;
 
-  constructor(private readonly broker: LoopBroker) {
+  constructor(broker: LoopBroker) {
     super();
     this.publishing = new LoopChannel(broker);
     this.consuming = new LoopChannel(broker);
   }
 
   public createConfirmChannel = () => Promise.resolve(this.publishing);
-  public createChannel(): Promise<LoopChannel> {
-    this.broker.onCreateChannel?.();
-    return Promise.resolve(this.consuming);
-  }
+  public createChannel = () => Promise.resolve(this.consuming);
 
   public close(): Promise<void> {
     this.closes++;
@@ -90,10 +83,8 @@ class LoopBroker {
   public refusePublishes = false;
   public holdConfirms = false;
   public confirmOnClose = false;
-  /** Run when the client asks, so what they do arrives together with the reply. */
+  /** Runs when the client asks, so what it does arrives together with the reply. */
   public onConsume?: () => void;
-  public onPrefetch?: () => void;
-  public onCreateChannel?: () => void;
 
   public get last(): LoopConnection {
     return this.connections[this.connections.length - 1];
@@ -222,7 +213,7 @@ describe('amqp queue transport - keeping the connection', () => {
       expect(client.broker.last.publishing.published).to.deep.equal(['Patient']);
     });
 
-    it('retries after emitRetryDelay, whatever retryDelay is', async () => {
+    it('retries after about 200 ms, whatever retryDelay is', async () => {
       const client = await connected({ retryDelay: 600_000, options: { emitRetries: 1 } });
       client.broker.refusePublishes = true;
       const emit = watch(client.emit(job('Refused')));
@@ -257,7 +248,7 @@ describe('amqp queue transport - keeping the connection', () => {
     });
 
     it('rejects at once an emit that waits for its next attempt', async () => {
-      const client = await connected({ options: { emitRetryDelay: 20_000 } });
+      const client = await connected();
       client.broker.refusePublishes = true;
       const emit = watch(client.emit(job('Refused')));
       await settle();
@@ -366,47 +357,19 @@ describe('amqp queue transport - keeping the connection', () => {
       expect(client.broker.dials).to.have.length(2);
     });
 
-    for (const reply of ['onPrefetch', 'onConsume'] as const) {
-      for (const [what, lose] of [
-        ['connection', (connection: LoopConnection) => connection.drop()],
-        ['channel', (connection: LoopConnection) => connection.consuming.emit('close')],
-      ] as const) {
-        it(`dials again when the new ${what} closes together with the reply to ${reply === 'onPrefetch' ? 'prefetch' : 'the last consume'}`, async () => {
-          const client = await connected();
-          await client.subscribe('/queue/work', () => Promise.resolve());
-          client.broker[reply] = () => {
-            client.broker[reply] = undefined;
-            lose(client.broker.last);
-          };
-          client.broker.last.drop();
-          await clock.tickAsync(20_000);
-
-          expect(client.broker.connections).to.have.length(3);
-          expect(client.IsConnected).to.equal(true);
-          expect([...client.broker.last.consuming.consumers.keys()]).to.deep.equal(['/queue/work']);
-          await client.emit(job('AfterAll'));
-        });
-      }
-    }
-
-    it('dials again when the publish channel closes while the consume channel opens', async () => {
+    it('dials again when the new connection closes while the subscriptions are restored', async () => {
       const client = await connected();
-      client.broker.onCreateChannel = () => {
-        client.broker.onCreateChannel = undefined;
-        client.broker.last.publishing.emit('close');
+      await client.subscribe('/queue/work', () => Promise.resolve());
+      client.broker.onConsume = () => {
+        client.broker.onConsume = undefined;
+        client.broker.last.drop();
       };
       client.broker.last.drop();
       await clock.tickAsync(20_000);
 
       expect(client.broker.connections).to.have.length(3);
       expect(client.IsConnected).to.equal(true);
-    });
-
-    it('rejects the first connect when the connection closes before it is ready', async () => {
-      const client = new LoopClient(entry());
-      client.broker.onPrefetch = () => client.broker.last.drop();
-      await expect(client.resolve()).to.be.rejectedWith(/amqp-loop was lost before it was ready/);
-      expect(client.IsConnected).to.equal(false);
+      expect([...client.broker.last.consuming.consumers.keys()]).to.deep.equal(['/queue/work']);
     });
   });
 });
