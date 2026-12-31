@@ -44,6 +44,7 @@ export default {
 
 ```ts sample
 import { Autoinject, DI, Injectable } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, JobModel, JobProgressCallback, JOB_TERMINAL_STATUSES, QueueJob, QueueService } from '@spinajs/queue';
 
 @Injectable()
@@ -77,6 +78,8 @@ export class MonthlyReportJob extends QueueJob {
 
 // worker process
 export async function startReportWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(MonthlyReportJob);
 }

@@ -11,8 +11,6 @@ import { TENANT_SETTINGS_MANAGE, TenantMembership, tenantResource } from '@spina
 import type { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBody, SetTenantDomainsBody, SetTenantSettingBody, SuspendTenantBody } from './bodies.js';
 import { TENANT_READ } from './names.js';
 
-const LIST_MAX = 100;
-
 /** What the admin routes do, apart from the HTTP: the controller only maps requests onto it. */
 @Injectable()
 export class TenantAdminService {
@@ -29,8 +27,7 @@ export class TenantAdminService {
   protected Membership: TenantMembership;
 
   public async list(after: string, limit: number): Promise<TenantRecord[]> {
-    const take = Number.isInteger(limit) && limit > 0 ? Math.min(limit, LIST_MAX) : LIST_MAX;
-    const rows = await DI.resolve(TENANT_MODEL).where('id', '>', after).orderBy('id').take(take);
+    const rows = await DI.resolve(TENANT_MODEL).where('id', '>', after).orderBy('id').take(limit);
     return rows.map((row) => row.toRecord());
   }
 

@@ -76,10 +76,10 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   @Autoinject(AsyncLocalStorage)
   protected Storage!: AsyncLocalStorage<IActionLocalStoregeContext>;
 
-  @Autoinject(Array.chainOf(IdempotencyScopePart))
+  @Autoinject(Array.ofType(IdempotencyScopePart))
   protected ScopeParts!: IdempotencyScopePart[];
 
-  @Autoinject(Array.chainOf(ResponseCacheKeyPart))
+  @Autoinject(Array.ofType(ResponseCacheKeyPart))
   protected KeyParts!: ResponseCacheKeyPart[];
 
   @Autoinject(CacheService)
@@ -280,7 +280,7 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     if (res.req.method !== this.routeMethod) return undefined;
     const { reply, error } = outcome;
     if (reply?.status !== 304) return replyToStore(outcome, res, this.options.scope);
-    // Express made the 304 of the action's 2xx reply and dropped its Content-Type; the action's own 304 keeps that status here
+    // Express made the 304 of the action's 2xx reply and dropped its Content-Type
     const sent: unknown = res.locals.response;
     if (!(sent instanceof Response)) return undefined;
     const type = sent.headers.find(({ Name }) => Name.toLowerCase() === 'content-type')?.Value;

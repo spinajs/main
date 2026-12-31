@@ -1,6 +1,5 @@
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { AutoinjectService } from '@spinajs/configuration';
-import { Log, Logger } from '@spinajs/log';
 import { ADMIN_SOURCE, EmailVerificationStore } from '../contracts.js';
 import '../register-schema.js';
 import { domainsArg } from './common.js';
@@ -9,9 +8,6 @@ import { domainsArg } from './common.js';
 @Argument({ name: 'domains', required: true, variadic: true, description: 'domains to block' })
 @Option('--mx', false, 'block them as MX hosts of throwaway mail services instead of as email domains')
 export class BlockDomains extends CliCommand {
-  @Logger('email-verification')
-  protected Log: Log;
-
   @AutoinjectService('emailVerification.store', EmailVerificationStore)
   protected Store: EmailVerificationStore;
 
@@ -19,6 +15,6 @@ export class BlockDomains extends CliCommand {
     const kind = options.mx ? 'block-mx' : 'block';
     const list = domainsArg(domains);
     await this.Store.upsertEntries(list.map((domain) => ({ domain, kind, source: ADMIN_SOURCE })));
-    this.Log.success({ count: list.length, kind }, 'Added ${count} domain(s) to ${kind}');
+    console.log(`Added ${list.length} domain(s) to ${kind}`);
   }
 }

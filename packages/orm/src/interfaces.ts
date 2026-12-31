@@ -880,8 +880,6 @@ export interface IRelationDescriptor {
    */
   Mapper?: (owner: ModelBase, data: ModelBase[]) => ModelBase | ModelBase[];
 
-  JoinMode?: 'LeftJoin' | 'RightJoin';
-
   /**
    * Is this relation recursive ? Used for hierarchical / paren one-to-one relations
    */
