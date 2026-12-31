@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `publish(tags)` calls the listeners of this process at once.
+1. `publish(tags)` calls the listeners of this process, the first time after the [members](#services-that-must-hear-the-first-message) started.
 2. It sends the tags to the other processes through the [transport](02-transports.md). It does not wait for the listeners first, so a slow one does not hold the message back.
 3. It resolves when both are done: the transport took the message and the listeners of this process settled.
 4. In every other process the bus calls the listeners with the same tags. A process never hears its own message a second time from the transport.
@@ -106,7 +106,6 @@ export class SharedPrices extends BusMember {
 - A member that does not start is logged, and tried again with the next message.
 - The members start together. While one fails or hangs, the others may miss the messages published meanwhile.
 - A member must not publish while it starts: `publish` waits for the members.
-- A member starts outside the transaction of the publisher. Do not query the database while it starts: on SQLite the query waits for that transaction, which waits for `publish`.
 
 ## Important behaviour
 
