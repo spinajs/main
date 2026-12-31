@@ -1,13 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
-import _ from 'lodash';
 import { GLOBAL } from '@spinajs/authz';
 import { ConfigRoleStore, assignmentProblem, compileRoles } from '@spinajs/authz-rbac';
-import type { Configuration } from '@spinajs/configuration';
+import { ConfigVar, ConfigVarProtocol } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import type { Request } from '@spinajs/http';
 import { testHost } from '@spinajs/authz-testing';
 
 import fragment from '../src/config/telemetry.js';
-import { TELEMETRY_CONFIGURATION_SCHEMA, bridgeTelemetryToken } from '../src/index.js';
+import { TELEMETRY_CONFIGURATION_SCHEMA, TelemetryTokenSource } from '../src/index.js';
 import { TEST_TOKEN } from './common.js';
 import { startApp, stopApp } from './support/app.js';
 import type { TestApp } from './support/app.js';
@@ -17,19 +18,6 @@ import { registerHeaderSource } from './support/principals.js';
 const GUARDED = ['metrics', 'stats', 'timeline', 'routes', 'perf'] as const;
 const PROBES = ['health', 'ready'] as const;
 const path = (endpoint: string) => (endpoint === 'metrics' ? '/metrics' : `/telemetry/${endpoint}`);
-
-function memoryConfig(data: Record<string, unknown>) {
-  return {
-    data,
-    get: <T>(p: string | string[], fallback?: T): T => _.get(data, p, fallback) as T,
-    set: (p: string | string[], value: unknown) => void _.set(data, p, value),
-  };
-}
-
-function recordingLog() {
-  const lines: string[] = [];
-  return { lines, info: (message: string) => void lines.push(message) };
-}
 
 describe('telemetry configuration and its fragment', () => {
   afterEach(disposeChildren);
@@ -54,59 +42,95 @@ describe('telemetry configuration and its fragment', () => {
   });
 
   it('defines a telemetry role RBAC can assign at GLOBAL, as serviceRoles needs', async () => {
-    const config = memoryConfig(structuredClone({ authz: fragment.authz }));
-    const { roles, ladders } = await new ConfigRoleStore(config as unknown as Configuration).load();
+    const { config } = await bootChild({ authz: fragment.authz });
+    const { roles, ladders } = await new ConfigRoleStore(config).load();
     expect(assignmentProblem(compileRoles(roles, ladders), 'telemetry', GLOBAL)).to.eq(undefined);
   });
 });
 
-describe('bridgeTelemetryToken', () => {
-  const services = (config: ReturnType<typeof memoryConfig>) => config.get<unknown[]>(['authz', 'http', 'services']);
+class LazyVar extends ConfigVar {
+  public toString(): string {
+    return 'lazy';
+  }
+}
 
-  it('adds an unauthenticated service:telemetry on x-metrics-token and on Authorization: Bearer', () => {
-    const other = { name: 'billing', header: 'x-billing', token: 'b' };
-    const config = memoryConfig({ telemetry: { auth: { token: 'secret' } }, authz: { http: { services: [other] } } });
-    bridgeTelemetryToken(config);
-    expect(services(config)).to.deep.eq([
-      other,
-      { name: 'telemetry', header: 'x-metrics-token', token: 'secret', authenticated: false },
-      { name: 'telemetry', header: 'authorization', token: 'Bearer secret', authenticated: false },
-    ]);
-  });
+class LazyProtocol extends ConfigVarProtocol {
+  public get Protocol(): string {
+    return 'lazy://';
+  }
+  public getVar(): Promise<ConfigVar> {
+    return Promise.resolve(new LazyVar(() => 'secret'));
+  }
+}
 
-  it('adds both entries to the empty list the schema defaults to', () => {
-    const config = memoryConfig({ telemetry: { auth: { token: 'secret' } }, authz: { http: { services: [] } } });
-    bridgeTelemetryToken(config);
-    expect(services(config)).to.have.length(2);
-  });
+describe('TelemetryTokenSource', () => {
+  afterEach(disposeChildren);
 
-  // A token that is not a string fails the boot in the schema (auth-config.test.ts).
-  it('adds nothing for an empty or missing token', () => {
-    for (const token of ['', undefined]) {
-      const config = memoryConfig({ telemetry: { auth: { token } }, authz: { http: { services: [] } } });
-      bridgeTelemetryToken(config);
-      expect(services(config), JSON.stringify(token)).to.deep.eq([]);
+  const boot = async (token: string) => {
+    const { child, config } = await bootChild({ telemetry: { auth: { token } } }, TELEMETRY_CONFIGURATION_SCHEMA);
+    child.register(TelemetryTokenSource).asSelf();
+    const source = child.resolve(TelemetryTokenSource);
+    return { config, ask: (headers: Record<string, string | string[]>) => source.authenticate({ headers } as unknown as Request) };
+  };
+  const forms = (token: string): Record<string, string>[] => [{ 'x-metrics-token': token }, { authorization: `Bearer ${token}` }];
+
+  it('answers an unauthenticated service:telemetry for the token on either header', async () => {
+    const { ask } = await boot('secret');
+    for (const headers of forms('secret')) {
+      expect(await ask(headers), JSON.stringify(headers)).to.deep.eq({ type: 'service', id: 'telemetry', authenticated: false, source: 'service', attributes: {} });
     }
   });
 
-  it('adds no duplicates when it runs again', () => {
-    const log = recordingLog();
-    const config = memoryConfig({ telemetry: { auth: { token: 'secret' } }, authz: { http: { services: [] } } });
-    bridgeTelemetryToken(config, log);
-    bridgeTelemetryToken(config, log);
-    expect(services(config)).to.have.length(2);
-    expect(log.lines).to.deep.eq([]);
+  it('answers null for a wrong token, a token without its scheme and a missing header', async () => {
+    const { ask } = await boot('secret');
+    for (const headers of [...forms('secreT'), ...forms('secret-and-more'), { authorization: 'secret' }, { 'x-metrics-token': 'Bearer secret' }, { 'x-metrics-token': ['secret'] }, {}]) {
+      expect(await ask(headers), JSON.stringify(headers)).to.eq(null);
+    }
   });
 
-  it('leaves an explicit telemetry entry alone and says once that the token key is ignored, without the token', () => {
-    const log = recordingLog();
-    const explicit = { name: 'telemetry', header: 'x-scrape', token: 'other' };
-    const config = memoryConfig({ telemetry: { auth: { token: 'secret' } }, authz: { http: { services: [explicit] } } });
-    bridgeTelemetryToken(config, log);
-    expect(services(config)).to.deep.eq([explicit]);
-    expect(log.lines).to.have.length(1);
-    expect(log.lines[0]).to.contain('telemetry.auth.token');
-    expect(log.lines[0]).to.not.contain('secret');
+  it('answers null to every header while the token is empty', async () => {
+    const { ask } = await boot('');
+    for (const headers of [...forms(''), {}]) expect(await ask(headers), JSON.stringify(headers)).to.eq(null);
+  });
+
+  it('follows the configuration: a changed token at once, the configured one after load()', async () => {
+    const { config, ask } = await boot('first');
+    const admitted = async (token: string) => (await Promise.all(forms(token).map(ask))).map((p) => p?.id ?? null);
+
+    config.set('telemetry.auth.token', 'second');
+    expect(await admitted('second')).to.deep.eq(['telemetry', 'telemetry']);
+    expect(await admitted('first')).to.deep.eq([null, null]);
+
+    await config.load();
+    expect(await admitted('first')).to.deep.eq(['telemetry', 'telemetry']);
+    expect(await admitted('second')).to.deep.eq([null, null]);
+  });
+
+  it('answers null for a token that is not loaded yet', async () => {
+    const source = new TelemetryTokenSource();
+    Object.defineProperty(source, 'Token', { value: 'aws-secrets://prod/metrics-token' });
+    for (const headers of forms('aws-secrets://prod/metrics-token')) {
+      expect(await source.authenticate({ headers } as unknown as Request), JSON.stringify(headers)).to.eq(null);
+    }
+  });
+
+  it('answers for the string of a protocol that returns a ConfigVar, and null for the ConfigVar itself', async () => {
+    DI.register(LazyProtocol).as(ConfigVarProtocol);
+    try {
+      const { ask } = await boot('lazy://token');
+      for (const headers of forms('secret')) expect(await ask(headers), JSON.stringify(headers)).to.include({ id: 'telemetry' });
+    } finally {
+      DI.unregister(LazyProtocol);
+      DI.uncache(LazyProtocol);
+      DI.uncache(ConfigVarProtocol);
+    }
+
+    const source = new TelemetryTokenSource();
+    const value = await new LazyProtocol().getVar();
+    Object.defineProperty(source, 'Token', { value });
+    for (const headers of forms('lazy')) {
+      expect(await source.authenticate({ headers } as unknown as Request), JSON.stringify(headers)).to.eq(null);
+    }
   });
 });
 
@@ -164,6 +188,18 @@ describe('telemetry endpoints on authz', function () {
       }
     });
 
+    it('answers 200 for a rotated token without a restart, and 401 for the old one', async () => {
+      testHost.config().set('telemetry.auth.token', 'rotated');
+      try {
+        for (const headers of [{ 'x-metrics-token': 'rotated' }, { authorization: 'Bearer rotated' }] as Record<string, string>[]) {
+          expect((await get('stats', headers)).status, JSON.stringify(headers)).to.eq(200);
+        }
+        expect((await get('stats', { 'x-metrics-token': TEST_TOKEN })).status).to.eq(401);
+      } finally {
+        testHost.config().set('telemetry.auth.token', TEST_TOKEN);
+      }
+    });
+
     it('answers 403 naming telemetry:read to a principal without the permission', async () => {
       const res = await get('stats', { 'x-user': 'alice' });
       expect(res.status).to.eq(403);
@@ -188,26 +224,29 @@ describe('telemetry endpoints on authz', function () {
       await stopApp();
     });
 
-    it('authenticates the explicit entry and ignores telemetry.auth.token', async () => {
+    it('accepts the explicit entry and telemetry.auth.token side by side', async () => {
       const get = (name: string, value: string) => app.request().get('/telemetry/stats').set('Accept', 'application/json').set(name, value);
       expect((await get('x-scrape', 'scrape-token-456')).status).to.eq(200);
-      expect((await get('x-metrics-token', TEST_TOKEN)).status).to.eq(401);
-      expect((await get('authorization', `Bearer ${TEST_TOKEN}`)).status).to.eq(401);
+      expect((await get('x-metrics-token', TEST_TOKEN)).status).to.eq(200);
+      expect((await get('x-metrics-token', 'scrape-token-456')).status).to.eq(401);
     });
   });
 
   describe('with an empty telemetry.auth.token', () => {
+    let app: TestApp;
+
     before(async () => {
-      await startApp({ rbac: true, config: { 'telemetry.auth.token': '' } });
+      app = await startApp({ rbac: true, config: { 'telemetry.auth.token': '' } });
     });
 
     after(async () => {
       await stopApp();
     });
 
-    it('adds no telemetry service', () => {
-      const services = testHost.config().get<{ name: string }[]>(['authz', 'http', 'services']) ?? [];
-      expect(services.filter((s) => s.name === 'telemetry')).to.deep.eq([]);
+    it('answers 401 to an empty token', async () => {
+      for (const headers of [{ 'x-metrics-token': '' }, { authorization: 'Bearer ' }] as Record<string, string>[]) {
+        expect((await app.request().get('/telemetry/stats').set('Accept', 'application/json').set(headers)).status, JSON.stringify(headers)).to.eq(401);
+      }
     });
   });
 

@@ -1,3 +1,4 @@
+import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { defaultLanguage, guessLanguage } from '@spinajs/intl';
@@ -94,12 +95,6 @@ export function Translatable(): <M extends ModelBaseClass<ModelBase & Translatab
   return (target) => registerTranslatable(target);
 }
 
-/** The language an update of `row` saves translations in; undefined for the default language. */
-function writeLanguage(row: ModelBase & TranslationState): string | undefined {
-  const lang = guessLanguage(row.TranslationLanguage);
-  return lang && lang !== defaultLanguage() ? lang : undefined;
-}
-
 const translatedColumns = (row: ModelBase): string[] => [...new Set((row.ModelDescriptor?.Columns ?? []).filter((c) => c.Translate).map((c) => c.Name))];
 
 /** Saves the translated columns of a marked row to `intl_resources` when the row is written in a non-default language. */
@@ -108,9 +103,12 @@ export class TranslationHook extends ModelHook {
   // Last on both sides of the write: a before-update hook's edit of a translated column is saved as the translation.
   public order = Number.MAX_SAFE_INTEGER;
 
+  @Config('intl.defaultLocale')
+  protected defaultLocale: string;
+
   public heldColumns(ctx: ModelRowContext): readonly string[] {
     const row = ctx.instance;
-    return isTranslatableRow(row) && writeLanguage(row) !== undefined ? translatedColumns(row) : [];
+    return isTranslatableRow(row) && this.writeLanguage(row) !== undefined ? translatedColumns(row) : [];
   }
 
   /** An insert writes the texts the row shows to its table row: they are the base texts now. */
@@ -122,7 +120,7 @@ export class TranslationHook extends ModelHook {
     const row = ctx.instance;
     if (!isTranslatableRow(row)) return;
     row.PendingTranslations = undefined;
-    const lang = writeLanguage(row);
+    const lang = this.writeLanguage(row);
     if (lang === undefined) return;
 
     holdLanguage(row, lang);
@@ -148,5 +146,11 @@ export class TranslationHook extends ModelHook {
     for (const [column, value] of pending) {
       await new IntlResource({ ResourceId: row.PrimaryKeyValue, Resource: row.constructor.name, Column: column, Lang: row.TranslationLanguage, Value: value }).insert(InsertBehaviour.InsertOrUpdate);
     }
+  }
+
+  /** The language an update of `row` saves translations in; undefined for the default language. */
+  private writeLanguage(row: ModelBase & TranslationState): string | undefined {
+    const lang = guessLanguage(row.TranslationLanguage);
+    return lang && lang !== this.defaultLocale ? lang : undefined;
   }
 }
