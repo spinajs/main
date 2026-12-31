@@ -1,12 +1,12 @@
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Param, Patch, Post, Query } from '@spinajs/http';
 import { TeamService, parseSubjectLabel } from '@spinajs/teams';
 import '../schemas/provider.js';
 
 import { done, membersJson } from '../http/answers.js';
-import { guarded } from '../http/errors.js';
+import { teamsErrorResponse } from '../http/errors.js';
 import { TEAM } from '../http/refs.js';
 import { pageOf, pageQuery, sizeQuery } from '../http/request.js';
 import { AddTeamMemberBody, SetRoleBody } from '../schemas/bodies.js';
@@ -17,6 +17,7 @@ import { AddTeamMemberBody, SetRoleBody } from '../schemas/bodies.js';
  * @tags Team members
  */
 @BasePath('teams')
+@OnError(Error, teamsErrorResponse, { stages: ['action'] })
 export class TeamMembersController extends BaseController {
   @Autoinject(TeamService)
   protected Teams: TeamService;
@@ -36,7 +37,7 @@ export class TeamMembersController extends BaseController {
   @Get(':team/members')
   @Access('team:read', { resource: TEAM })
   public async list(@CurrentPrincipal() caller: Principal, @Param() team: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
-    return guarded(async () => new Ok(membersJson(await this.Teams.members(caller, team, pageOf(page, size)))));
+    return new Ok(membersJson(await this.Teams.members(caller, team, pageOf(page, size))));
   }
 
   /**
@@ -53,10 +54,8 @@ export class TeamMembersController extends BaseController {
   @Post(':team/members')
   @Access('team:members.manage', { resource: TEAM })
   public async add(@CurrentPrincipal() caller: Principal, @Param() team: string, @Body() body: AddTeamMemberBody) {
-    return guarded(async () => {
-      await this.Teams.addTeamMember(caller, team, parseSubjectLabel(body.subject), body.role);
-      return done();
-    });
+    await this.Teams.addTeamMember(caller, team, parseSubjectLabel(body.subject), body.role);
+    return done();
   }
 
   /**
@@ -73,10 +72,8 @@ export class TeamMembersController extends BaseController {
   @Patch(':team/members/:subject')
   @Access('team:roles.manage', { resource: TEAM })
   public async setRole(@CurrentPrincipal() caller: Principal, @Param() team: string, @Param() subject: string, @Body() body: SetRoleBody) {
-    return guarded(async () => {
-      await this.Teams.setTeamRole(caller, team, parseSubjectLabel(subject), body.role);
-      return done();
-    });
+    await this.Teams.setTeamRole(caller, team, parseSubjectLabel(subject), body.role);
+    return done();
   }
 
   /**
@@ -93,9 +90,7 @@ export class TeamMembersController extends BaseController {
   @Del(':team/members/:subject')
   @Access('team:members.manage', { resource: TEAM })
   public async remove(@CurrentPrincipal() caller: Principal, @Param() team: string, @Param() subject: string) {
-    return guarded(async () => {
-      await this.Teams.removeTeamMember(caller, team, parseSubjectLabel(subject));
-      return done();
-    });
+    await this.Teams.removeTeamMember(caller, team, parseSubjectLabel(subject));
+    return done();
   }
 }

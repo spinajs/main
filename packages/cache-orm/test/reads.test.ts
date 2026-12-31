@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheScope, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
+import { CacheScope, NamedCache, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Perf } from '@spinajs/log-common';
 import { ConnectionSessionSettings, QueryResultCache, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
@@ -197,7 +197,7 @@ describe('.cache(): reads', function () {
   it('refuses a statement it cannot describe, naming the call site, and caches it under the tags the author names', async () => {
     const raw = () => Invoice.where(RawQuery.create('Total >= ?', [0]));
 
-    await expect(raw().cache({ ttl: '1m' })).to.be.rejectedWith(CacheOpaqueStatement, /reads\.test\.ts[\s\S]*cannot be described/);
+    await expect(raw().cache({ ttl: '1m' })).to.be.rejectedWith(CacheOpaqueStatement, /^\.cache\(\) at [^\n]*reads\.test\.ts:\d+:\d+\)?: [\s\S]*cannot be described/);
     await raw().cache({ ttl: '1m', tags: ['invoice:raw'] });
     await raw().cache({ ttl: '1m', tags: ['invoice:raw'] });
 
@@ -209,7 +209,7 @@ describe('.cache(): reads', function () {
 
     expect(() => Invoice.query().cache({ ttl: 0 })).to.throw(InvalidArgument, '.cache(): ttl must be above 0, got 0');
     expect(() => Invoice.query().cache({ ttl: '1m', ...extra })).to.throw(InvalidArgument, ".cache(): unknown option 'size'");
-    expect(() => Invoice.query().cache({ ttl: '1m', tags: [''] })).to.throw(InvalidArgument, '.cache(): tags must be a list of non-empty strings');
+    expect(() => Invoice.query().cache({ ttl: '1m', tags: [''] })).to.throw(InvalidArgument, '.cache(): tags must be a list of non-empty strings, got [""]');
     const swr: object = { swr: true };
     const consistency: object = { consistency: 'eventually' };
     const query = Invoice.query();
@@ -218,7 +218,7 @@ describe('.cache(): reads', function () {
       InvalidArgument,
       ".cache(): swr must be milliseconds or a duration such as '5m', got true",
     );
-    expect(() => Invoice.query().cache({ ttl: '1m', cache: '' })).to.throw(InvalidArgument, '.cache(): cache must be a cache name');
+    expect(() => Invoice.query().cache({ ttl: '1m', cache: '' })).to.throw(InvalidArgument, '.cache(): cache must be a cache name, got ""');
     expect(() => Invoice.query().cache({ ttl: '1m', ...consistency })).to.throw(InvalidArgument, ".cache(): consistency must be 'eventual' or 'strict'");
     expect(() => {
       Reflect.apply(query.cache.bind(query), undefined, ['1m']);
@@ -272,8 +272,7 @@ describe('.cache(): reads', function () {
     await app.dispose();
     await boot({ register: (container) => container.register(TenantSessionSettings).as(ConnectionSessionSettings) });
     const keys: string[] = [];
-    // every cache(name) shares one prototype; stubbing its lookup records the key the port asks for
-    sinon.stub(Object.getPrototypeOf(cache()), 'lookup').callsFake((...args: unknown[]) => {
+    sinon.stub(NamedCache.prototype, 'lookup').callsFake((...args: unknown[]) => {
       keys.push(String(args[0]));
       return Promise.resolve({ hit: false, fill: () => Promise.resolve() });
     });

@@ -1,28 +1,18 @@
 import { anyTag, partTag, rowTag } from '@spinajs/cache';
-import { DeleteQueryBuilder, InStatement, InsertQueryBuilder, QueryBuilder, QueryContext, SelectQueryBuilder, ServerResponseMapper, SqlOperator, TruncateTableQueryBuilder, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, QueryBuilder, QueryContext, ServerResponseMapper, TruncateTableQueryBuilder, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement } from '@spinajs/orm';
 import type { IQueryStatement, WriteHint } from '@spinajs/orm';
-import { unique } from '@spinajs/util';
-import { rowTagKey, tagValue } from './tag-value.js';
-import { CacheableModels } from './cacheable-models.js';
+import { asPlainObject, isDefined, unique } from '@spinajs/util';
+import { modelValue, rowTagKey, tagValue } from './tag-value.js';
 import type { CacheableEntry } from './cacheable-models.js';
+import { valuesOn } from './read-set.js';
 import { blindTags } from './tags.js';
 
-const isText = (value: string | undefined): value is string => value !== undefined;
-
 /**
- * The cacheable table a statement writes, when it is a write the ORM can describe.
+ * The affected rows a driver reported. `rowsAffected()` of the ORM answers 0 for an unknown count, which here means "changed nothing".
  * @internal
  */
-export function writtenEntry(query: unknown): CacheableEntry | undefined {
-  if (!(query instanceof QueryBuilder) || query instanceof SelectQueryBuilder) return undefined;
-  const table: unknown = query.Table;
-  return typeof table === 'string' && table !== '' ? query.Container.resolve(CacheableModels).ofTable(table) : undefined;
-}
-
-/** @internal */
-export function rowsAffected(result: unknown): number | undefined {
-  if (typeof result !== 'object' || result === null) return undefined;
-  const count: unknown = Reflect.get(result, 'RowsAffected');
+export function reportedCount(result: unknown): number | undefined {
+  const count = asPlainObject(result)?.RowsAffected;
   return typeof count === 'number' ? count : undefined;
 }
 
@@ -70,25 +60,12 @@ function andTerms(statements: readonly IQueryStatement[]): IQueryStatement[] {
   return statements.flatMap((statement) => (WhereQueryStatement.isGroup(statement) && !statement.Not ? andTerms(statement.Builder.Statements) : [statement]));
 }
 
-function keyValues(term: IQueryStatement, key: string): readonly unknown[] | undefined {
-  if (term instanceof WhereStatement && term.Column === key && term.Operator === SqlOperator.EQ) {
-    const value: unknown = term.Value;
-    return [value];
-  }
-  if (!(term instanceof InStatement) || term.Column !== key || term.Not) return undefined;
-  const values: readonly unknown[] = term.Values;
-  return values;
-}
-
 /** Rows named by a WHERE on the key; precise only without partitions, since a key does not tell a row's old partition. */
 function keyTags(entry: CacheableEntry, statements: readonly IQueryStatement[]): string[] | undefined {
   if (entry.partitionBy.length > 0 || entry.primaryKey.length !== 1) return undefined;
   const key = entry.primaryKey[0];
-  for (const term of andTerms(statements)) {
-    const texts = keyValues(term, key)?.map(tagValue);
-    if (texts !== undefined && texts.length > 0 && texts.every(isText)) return [...unique(texts).map((text) => rowTag(entry.table, text)), anyTag(entry.table)];
-  }
-  return undefined;
+  const keys = valuesOn(andTerms(statements), key);
+  return keys === undefined ? undefined : [...keys.map((id) => rowTag(entry.table, id)), anyTag(entry.table)];
 }
 
 /** The keys the connection reports for an insert, by its dialect's own rule: one per row, or none at all. */
@@ -106,8 +83,8 @@ function insertKeyTexts(entry: CacheableEntry, query: InsertQueryBuilder, result
   let ids: unknown[] = [];
   if (given.length === rows) ids = given;
   else if (given.length === 0) ids = reportedKeys(query, result, column);
-  const texts = ids.map(tagValue);
-  return texts.length === rows && texts.every(isText) ? texts : undefined;
+  const texts = ids.map((id) => tagValue(modelValue(entry.descriptor, column, id)));
+  return texts.length === rows && texts.every(isDefined) ? texts : undefined;
 }
 
 function insertTags(entry: CacheableEntry, query: InsertQueryBuilder, result: unknown): string[] {
@@ -120,25 +97,22 @@ function insertTags(entry: CacheableEntry, query: InsertQueryBuilder, result: un
     const values = query.getColumnValues(column);
     if (values.length === 0) return blindTags(entry);
     for (const value of values) {
-      if (!pushPart(tags, entry, column, value)) return blindTags(entry);
+      if (!pushPart(tags, entry, column, modelValue(entry.descriptor, column, value))) return blindTags(entry);
     }
   }
   return unique([...tags, anyTag(entry.table)]);
 }
 
-/** The tags an executed write bumps; undefined when it changed nothing tracked. */
-export function writeTags(query: unknown, result: unknown): string[] | undefined {
-  const entry = writtenEntry(query);
-  if (entry === undefined || !(query instanceof QueryBuilder)) return undefined;
+/** The tags an executed write to the table of `entry` bumps; undefined when it changed nothing. */
+export function writeTags(entry: CacheableEntry, query: QueryBuilder, result: unknown): string[] | undefined {
   if (query instanceof TruncateTableQueryBuilder || query.QueryContext === QueryContext.Schema) return blindTags(entry);
   if (query instanceof InsertQueryBuilder) return insertTags(entry, query, result);
-  if (rowsAffected(result) === 0) return undefined;
+  if (reportedCount(result) === 0) return undefined;
   return knownRowTags(entry, query) ?? blindTags(entry);
 }
 
 /** The tags of a write whose rows its hints or its WHERE on the key name; undefined when only a read would tell. */
-export function knownRowTags(entry: CacheableEntry, query: unknown): string[] | undefined {
-  if (!(query instanceof QueryBuilder)) return undefined;
+export function knownRowTags(entry: CacheableEntry, query: QueryBuilder): string[] | undefined {
   const hints = query.Context.writeHints;
   if (hints !== undefined) return hintTags(entry, hints);
   // An update that writes the key moves a row to a key its WHERE does not name.

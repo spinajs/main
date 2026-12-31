@@ -29,22 +29,28 @@ queued before the write runs before the write's bumps and may get the old entry:
 `onPrimary()` on it.
 
 A bus that extends `TransactionalTagBus` carries the bumps inside the write's transaction instead (`publishIn`), and
-this process applies them after the commit. Such a bus calls `recentBumps.record(bumps)` for every bump it delivers
-to this process, its own and those of other processes: the replica guard does not subscribe to it.
+this process applies them after the commit. The caches and the replica guard subscribe to it like to any other bus.
 
 ## Writes the ORM cannot see
 
-Raw SQL through `executeSql` or a driver's `executeOnDb`, another application and triggers bypass the ORM. Name them:
+Raw SQL through `executeSql` or a driver's `executeOnDb`, another application and triggers bypass the ORM. Tell the
+service `CachedModelInvalidator` what they changed:
+
+```ts
+@Autoinject(CachedModelInvalidator)
+protected Invalidator: CachedModelInvalidator;
+```
 
 | Call | Tags |
 |---|---|
-| `invalidateModel(Invoice)` | every entry of the table |
-| `invalidateRow(Customer, 1)` | the row (a model without `partitionBy`) |
-| `invalidateRow(Invoice, 1, { customer_id: 5 })` | the row and its partition; without the partition values, the whole table |
+| `Invalidator.model(Invoice)` | every entry of the table |
+| `Invalidator.row(Customer, 1)` | the row (a model without `partitionBy`) |
+| `Invalidator.row(Invoice, 1, { customer_id: 5 })` | the row and its partition; without the partition values, the whole table |
 
 Both publish like a write: inside a transaction, after its commit, and with `DbTagBus` a failed append to the tag log
 fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
-`InvalidArgument`. Every entry also has a TTL, capped by `cache.maxTtl`.
+`InvalidArgument`. A model whose connection the Orm does not have throws `OrmConnectionMissing`, and any model throws
+`OrmNotResolved` before the Orm created its connections. Every entry also has a TTL, capped by `cache.maxTtl`.
 
 ## Bulk writes through the write capture
 
@@ -92,10 +98,10 @@ the connection returns as a number above 2^53. Keep `'table'` for such models.
 What it does not see: rows the database changes by itself. A bulk delete of a table with a self-referencing
 `ON DELETE CASCADE`, or a bulk write whose trigger changes other rows of the same table, drops every entry of the
 table with `'table'` and only the rows the capture read with `'capture'`. For such a table keep `'table'`, or call
-`invalidateModel(Model)` after the write. The setting is one switch for every `@Cacheable` model.
+`CachedModelInvalidator.model(Model)` after the write. The setting is one switch for every `@Cacheable` model.
 
 Writes whose rows are known already (instance writes, unit-of-work saves, inserts, a `WHERE` on the key of a model
 without `partitionBy`) are not read. An instance write whose rows cannot be named from what it holds (a row loaded
 without its partition column, a partition value without an exact text) is read like a bulk write. Upserts and truncate stay whole-table. A statement built without a model is not
-read by the capture and gets the tags of the rules above; raw SQL is not seen at all: call `invalidateModel(Model)`
-after it.
+read by the capture and gets the tags of the rules above; raw SQL is not seen at all: call
+`CachedModelInvalidator.model(Model)` after it.
