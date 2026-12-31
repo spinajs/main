@@ -12,7 +12,7 @@ export const noHelperCopies = {
     type: 'suggestion',
     schema: [],
     messages: {
-      className: 'Use getTypeName() of @spinajs/di (check for null first, it throws), or errorClassOf() of @spinajs/exceptions for an error.',
+      className: 'Use getTypeName() of @spinajs/di (it throws on null, undefined and objects without a constructor, and returns a string as it is), or errorClassOf() of @spinajs/exceptions for an error.',
       errorMessage: 'Use errorMessage() of @spinajs/exceptions.',
     },
   },
