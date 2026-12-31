@@ -14,7 +14,6 @@
 | `publish(tags, options?)` | Sends the tags. Rejects when the transport refuses, and after the bus is disposed |
 | `subscribe(listener, onGap)` | Returns the function that ends the subscription |
 | `transport()` | The `MessageTransport` in use |
-| `Disposed` | `true` once the container was disposed |
 
 | Option of `publish` | Meaning |
 | --- | --- |
@@ -33,46 +32,7 @@ When the transport cannot listen, the bus logs the error and tries again every 5
 
 A database transport stores the message in the transaction in scope, so the other processes hear it after the commit, and not at all after a rollback. The listeners of this process then hear it **twice**: at once, and again after the commit. The second time removes what was read in between and is old after the commit.
 
-A listener must accept the same message twice. One that must not, because it sends an e-mail or a webhook, belongs in the service that publishes: tell your own listeners there, and skip the copy by `from`.
-
-```ts sample
-import { Autoinject, Injectable, Singleton, SyncService } from '@spinajs/di';
-import { MessageBus } from '@spinajs/message-bus';
-import { ListenerSet } from '@spinajs/util';
-
-const PREFIX = 'shop:price:';
-
-@Singleton()
-@Injectable()
-export class PriceChanges extends SyncService {
-  @Autoinject(MessageBus)
-  protected Bus: MessageBus;
-
-  private readonly listeners = new ListenerSet<string>();
-
-  public override resolve(): void {
-    this.Bus.subscribe(
-      ({ tags, from }) => {
-        // Told already, in changed().
-        if (from === this) return;
-        for (const tag of tags) if (tag.startsWith(PREFIX)) this.listeners.emit(tag.slice(PREFIX.length));
-      },
-      () => this.listeners.emit('*'),
-    );
-    super.resolve();
-  }
-
-  /** `listener` gets a product id, or `*` for all products. */
-  public onChange(listener: (product: string) => void): () => void {
-    return this.listeners.add(listener);
-  }
-
-  public async changed(product: string): Promise<void> {
-    this.listeners.emit(product);
-    await this.Bus.publish([PREFIX + product], { from: this });
-  }
-}
-```
+A listener must accept the same message twice. Work that must happen once, such as sending an e-mail, belongs in [`@spinajs/queue`](../queue/README.md).
 
 ## Important behaviour
 
