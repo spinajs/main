@@ -19,6 +19,9 @@ Generic types that read names and payloads out of a [contract](06-typed-contract
 | `EventPayload<C, N>` | `C['events'][N]`. |
 | `ClientEventName<C>` | Union of the client event names in `C['clientEvents']`; `never` when the contract has none. |
 | `ClientEventPayload<C, N>` | `C['clientEvents'][N]`. |
+| `RequestName<C>` | Union of the names in `C['requests']`, which the server asks a client; `never` when the contract has none. |
+| `RequestPayload<C, N>` | `C['requests'][N][0]`, what the server sends with request `N`. |
+| `RequestResult<C, N>` | `C['requests'][N][1]`, what the client answers. |
 | `ContractOf<T>` | `C` of a `SocketContract<C>`, `never` for anything else. |
 
 ## Services and extension points

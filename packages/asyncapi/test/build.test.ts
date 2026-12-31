@@ -145,6 +145,36 @@ describe('manifestToAsyncApi', () => {
     expect(out.components.messages['things.save.request']).to.deep.equal({ name: 'things.save.request', payload: { $ref: '#/components/schemas/ChatMessage' } });
   });
 
+  describe('requests of a bound contract', () => {
+    const message = { text: 'ChatMessage', schema: 'spinajs/app-basic/ChatMessage' };
+    const withRequest = (): Manifest => {
+      const copy = structuredClone(manifest);
+      const chat = copy.socketControllers.find((c) => c.prefix === 'chat')!;
+      chat.contract = 'chat';
+      copy.socketContracts.push({ id: 'chat', commands: {}, events: {}, clientEvents: {}, requests: { 'chat.typing': { payload: { text: 'void' }, result: message } }, source: chat.source });
+      return copy;
+    };
+
+    it('documents the question a client receives and the answer it sends', () => {
+      const out = manifestToAsyncApi(withRequest(), options);
+      const channel = '#/channels/socket~1chat~1requests~1chat.typing';
+      expect(out.channels['socket/chat/requests/chat.typing']).to.deep.equal({
+        address: 'socket/chat/requests/chat.typing',
+        messages: { request: { $ref: '#/components/messages/chat.requests.chat.typing.request' }, reply: { $ref: '#/components/messages/chat.requests.chat.typing.reply' } },
+      });
+      expect(out.operations['chat.requests.chat.typing.receive']).to.deep.equal({ action: 'receive', channel: { $ref: channel }, messages: [{ $ref: `${channel}/messages/request` }] });
+      expect(out.operations['chat.requests.chat.typing.send']).to.deep.equal({ action: 'send', channel: { $ref: channel }, messages: [{ $ref: `${channel}/messages/reply` }] });
+      expect(out.components.messages['chat.requests.chat.typing.reply']).to.have.nested.property('payload.$ref', '#/components/schemas/ChatMessage');
+    });
+
+    it('adds the error reply and stays valid AsyncAPI 3.0', async () => {
+      const out = manifestToAsyncApi(withRequest(), { ...options, errorSchemaId: 'spinajs/app-basic/ValidationProblem' });
+      expect(out.operations['chat.requests.chat.typing.send'].messages).to.have.length(2);
+      const { diagnostics } = await new Parser().parse(JSON.stringify(out));
+      expect(diagnostics.filter((d) => Number(d.severity) === Number(DiagnosticSeverity.Error))).to.deep.equal([]);
+    });
+  });
+
   it('stream frames match the socket wire protocol', () => {
     expect(doc.operations['chat.history.receive']['x-spinajs-stream-frames']).to.deep.equal([WIRE_EVENTS.chunk, WIRE_EVENTS.end, WIRE_EVENTS.fail]);
   });

@@ -30,6 +30,25 @@ describe('socket extractors', () => {
   });
 });
 
+describe('the requests of a socket contract', () => {
+  const unit = fixtureProgram('unit');
+  const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
+  const contractsOf = (file: string) => extractSocketContracts(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith(`/${file}`))!);
+
+  it('records the payload and result of each question the server may ask', () => {
+    const [worker] = contractsOf('socket-requests.ts');
+    expect(worker.requests).to.deep.equal({
+      'pool.status': { payload: { text: '{ poolId: string; }', schema: 'spinajs/unit/WORKER_CONTRACT_request_pool_status_Payload' }, result: { text: 'PoolStatus', schema: 'spinajs/unit/PoolStatus' } },
+      'pool.drain': { payload: { text: 'void' }, result: { text: 'void' } },
+    });
+    expect(Object.keys(worker.commands)).to.deep.equal(['pool.join']);
+  });
+
+  it('leaves the section out of a contract without requests', () => {
+    expect(contractsOf('contract-paths.ts')[0]).to.not.have.property('requests');
+  });
+});
+
 describe('the fields option of @SocketAccess', () => {
   const unit = fixtureProgram('unit');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');

@@ -4,7 +4,7 @@ A contract is one type shared by the server and the client. `client.typed(contra
 
 ## How it works
 
-1. Declare the contract as a `type` with `commands`, `events` and optionally `clientEvents`.
+1. Declare the contract as a `type` with `commands`, `events` and optionally `clientEvents` and `requests`.
 2. Create the token with `defineContract<C>()`. At runtime it is `{ kind: 'socket-contract' }`; the type rides along.
 3. `client.typed(token)` returns `this` as a `TypedSocketClient<C>`.
 4. Each method of `TypedSocketClient<C>` takes only names of `C` and the payload type that name declares:
@@ -15,6 +15,7 @@ A contract is one type shared by the server and the client. `client.typed(contra
 | `durable(name, payload, options?)` | `CommandName<C>` | `CommandPayload<C, N>` | `Promise<CommandResult<C, N>>` |
 | `stream(name, payload, options?)` | `CommandName<C>` | `CommandPayload<C, N>` | `AsyncIterableIterator<StreamItem<C, N>>` |
 | `emit(name, payload)` | `ClientEventName<C>` | `ClientEventPayload<C, N>` | `boolean` |
+| `handle(name, handler)` | `RequestName<C>` | `RequestPayload<C, N>`, given to the handler | `Unsubscribe`; the handler returns `RequestResult<C, N>` |
 | `on`, `once`, `off` | `EventName<C>` or a lifecycle event | `EventPayload<C, N>` | `Unsubscribe` (`on`, `once`) |
 
 `StreamItem<C, N>` is `Item` when the command's result is `AsyncIterable<Item>`, and the result type otherwise.
@@ -26,6 +27,7 @@ A contract is one type shared by the server and the client. `client.typed(contra
 | `commands` | `Record<string, [payload, result]>` | Command name to its payload and result; a stream command declares `AsyncIterable<Item>` as its result. |
 | `events` | `Record<string, payload>` | Server-to-client events. |
 | `clientEvents` | `Record<string, payload>`, optional | Client-to-server events. |
+| `requests` | `Record<string, [payload, result]>`, optional | What the server asks this client, see [Server requests](09-server-requests.md). |
 
 ## Services and extension points
 

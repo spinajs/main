@@ -26,3 +26,5 @@ From `packages/http-socket-common`, one test (without `--no-config` the whole su
 - `http-socket` and `http-socket-client` re-export everything: a new name must be free in both.
 - `STREAM_FRAMES` in `packages/asyncapi` repeats three `WIRE_EVENTS`. The compiler finds contracts by the name
   `defineContract` and this package's name; `packages/client` prints that import into generated code.
+- A new key of `ContractShape` is read by name in `manifest` (`SocketContractEntry`, `src/diff.ts`), `compiler`
+  (`extractors/socket.ts`), `client` (`generate/socket.ts`) and `asyncapi`. A reader without it drops it silently.

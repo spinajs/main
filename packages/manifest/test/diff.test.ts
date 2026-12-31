@@ -3,8 +3,8 @@ import 'mocha';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { diffManifest, renderMarkdown, routeFullPath } from '../src/index.js';
-import type { Change, ControllerEntry, Manifest, ParamEntry, ParamWire, RouteEntry } from '../src/index.js';
-import { bodyParam, controllerEntry, manifestWith, profilesOverride, routeEntry, withSchema } from './support.js';
+import type { Change, ControllerEntry, Manifest, ParamEntry, ParamWire, RouteEntry, SocketContractEntry } from '../src/index.js';
+import { bodyParam, controllerEntry, manifestWith, profilesOverride, routeEntry, src, withSchema } from './support.js';
 
 const fixture = fileURLToPath(new URL('../../compiler/test/fixtures/app-basic/app.manifest.json', import.meta.url));
 const base = JSON.parse(readFileSync(fixture, 'utf8')) as Manifest;
@@ -476,6 +476,17 @@ describe('diffManifest', () => {
       withMigration.migrations = [migration];
       expect(find(diffManifest(base, withMigration).changes, 'migrations', 'app:M1')).to.include({ kind: 'added', breaking: false });
       expect(find(diffManifest(withMigration, base).changes, 'migrations', 'app:M1')).to.include({ kind: 'removed', breaking: true });
+    });
+
+    it('reports a request a socket contract adds, drops or changes', () => {
+      const withRequests = (requests?: SocketContractEntry['requests']): Manifest => manifestWith({ socketContracts: [{ id: 'worker', commands: {}, events: {}, clientEvents: {}, ...(requests ? { requests } : {}), source: src() }] });
+      const status = (text: string): SocketContractEntry['requests'] => ({ 'pool.status': { payload: { text: 'void' }, result: { text } } });
+      const socketChanges = (before: Manifest, after: Manifest) => diffManifest(before, after).changes.map(({ section, kind, id, breaking }) => ({ section, kind, id, breaking }));
+
+      const change = (kind: string) => [{ section: 'socket', kind, id: 'worker>pool.status', breaking: false }];
+      expect(socketChanges(withRequests(), withRequests(status('number')))).to.deep.equal(change('added'));
+      expect(socketChanges(withRequests(status('number')), withRequests())).to.deep.equal(change('removed'));
+      expect(socketChanges(withRequests(status('number')), withRequests(status('string')))).to.deep.equal(change('changed'));
     });
 
     it('reports services, commands and socket changes as non-breaking', () => {

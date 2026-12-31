@@ -19,7 +19,12 @@ type DocsContract = {
   clientEvents: {
     'docs.cursor': { x: number };
   };
+  requests: {
+    'docs.unsaved': [{ id: string }, { count: number }];
+  };
 };
+
+type PushOnlyContract = { commands: DocsContract['commands']; events: DocsContract['events'] };
 
 const Docs = defineContract<DocsContract>();
 
@@ -53,10 +58,18 @@ describe('typed contracts', () => {
     expect(revisions).to.deep.equal([3]);
     expect(api.emit('docs.cursor', { x: 1 })).to.equal(true);
   });
+
+  it('answers a request of the contract with the typed handler', async () => {
+    const client = makeClient(server);
+    client.typed(Docs).handle('docs.unsaved', ({ id }) => ({ count: id.length }));
+    await waitForState(statefulClient(client), 'online');
+
+    expect(await server.ask('docs.unsaved', { id: 'abc' })).to.deep.include({ ok: true, result: { count: 3 } });
+  });
 });
 
 // Compile-time only; `npm run typecheck` fails if an expectation below stops holding.
-function typeChecks(api: TypedSocketClient<DocsContract>): void {
+function typeChecks(api: TypedSocketClient<DocsContract>, pushOnly: TypedSocketClient<PushOnlyContract>): void {
   // @ts-expect-error unknown command name
   void api.command('docs.nope', {});
   // @ts-expect-error payload of the wrong shape
@@ -84,6 +97,17 @@ function typeChecks(api: TypedSocketClient<DocsContract>): void {
   api.emit('docs.committed', { rev: 1 });
   // @ts-expect-error a client event is never received
   api.on('docs.cursor', () => undefined);
+  api.handle('docs.unsaved', async ({ id }) => ({ count: id.length }));
+  // @ts-expect-error unknown request name
+  api.handle('docs.nope', () => undefined);
+  // @ts-expect-error a command of the server is not answered by the client
+  api.handle('docs.open', () => ({ title: '' }));
+  // @ts-expect-error result of the wrong shape
+  api.handle('docs.unsaved', () => ({ count: 'many' }));
+  // @ts-expect-error payload of the wrong shape
+  api.handle('docs.unsaved', (payload: { id: number }) => ({ count: payload.id }));
+  // @ts-expect-error a contract without requests has none to answer
+  pushOnly.handle('docs.unsaved', () => ({ count: 0 }));
   api.on('state', (state) => {
     const known: 'connecting' | 'online' | 'offline' | 'closed' = state;
     void known;

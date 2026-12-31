@@ -191,6 +191,7 @@ function socketEntries(m: Manifest): Keyed<string>[] {
     for (const [name, cmd] of Object.entries(c.commands)) entries.push({ key: `${c.id}:${name}`, item: `${schemaFingerprint(m, cmd.payload)}>${schemaFingerprint(m, cmd.result)}` });
     for (const [name, t] of Object.entries(c.events)) entries.push({ key: `${c.id}#${name}`, item: schemaFingerprint(m, t) });
     for (const [name, t] of Object.entries(c.clientEvents)) entries.push({ key: `${c.id}<${name}`, item: schemaFingerprint(m, t) });
+    for (const [name, r] of Object.entries(c.requests ?? {})) entries.push({ key: `${c.id}>${name}`, item: `${schemaFingerprint(m, r.payload)}>${schemaFingerprint(m, r.result)}` });
   }
   return entries;
 }

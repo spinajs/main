@@ -97,6 +97,7 @@ It rejects with a `SocketException`:
 | Any other code | The client's handler threw a `SocketException` with it |
 
 - **The answer is untrusted.** The server checks its size and its outer shape. Validate the result against a schema, as in the sample.
+- `hub.request<R>()` does not check `R`. With a [contract](../http-socket-common/06-typed-contracts.md) that has `requests`, take the types from it: `RequestPayload<C, 'pool.status'>` and `RequestResult<C, 'pool.status'>`.
 - The message of the error is the server's. The client's own error, with its `message` and `details`, is in `error.cause`, which never goes over the wire.
 - The code is the client's choice. Map the error before you answer another client with it.
 - There is one attempt and nothing is stored. A question that must survive a disconnect belongs in a table or a queue.

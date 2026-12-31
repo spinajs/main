@@ -9,6 +9,8 @@ export interface ContractShape {
   events: Record<string, unknown>;
   /** client → server events: name → payload */
   clientEvents?: Record<string, unknown>;
+  /** what the server asks a client: request name → [payload, result] */
+  requests?: Record<string, readonly [unknown, unknown]>;
 }
 
 export interface SocketContract<C extends ContractShape> {
@@ -30,4 +32,7 @@ export type EventName<C extends ContractShape> = Extract<keyof C['events'], stri
 export type EventPayload<C extends ContractShape, N extends EventName<C>> = C['events'][N];
 export type ClientEventName<C extends ContractShape> = Extract<keyof NonNullable<C['clientEvents']>, string>;
 export type ClientEventPayload<C extends ContractShape, N extends ClientEventName<C>> = NonNullable<C['clientEvents']>[N];
+export type RequestName<C extends ContractShape> = Extract<keyof NonNullable<C['requests']>, string>;
+export type RequestPayload<C extends ContractShape, N extends RequestName<C>> = NonNullable<C['requests']>[N][0];
+export type RequestResult<C extends ContractShape, N extends RequestName<C>> = NonNullable<C['requests']>[N][1];
 export type ContractOf<T> = T extends SocketContract<infer C> ? C : never;

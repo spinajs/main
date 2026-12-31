@@ -269,21 +269,29 @@ function refsOf(type: ts.Type | undefined, ctx: ExtractorContext, node: ts.Node,
   return out;
 }
 
+/** The `[payload, result]` tuples of a contract, by name. */
+function exchangesOf(type: ts.Type | undefined, ctx: ExtractorContext, node: ts.Node, hintPrefix: string): SocketContractEntry['commands'] {
+  const out: SocketContractEntry['commands'] = {};
+  if (!type) return out;
+  for (const [name, tuple] of membersOf(type, ctx, node)) {
+    const [payload, result] = ctx.checker.getTypeArguments(tuple as ts.TypeReference);
+    out[name] = { payload: ctx.typeRef(payload, node, `${hintPrefix}_${name}_Payload`), result: ctx.typeRef(result, node, `${hintPrefix}_${name}_Result`) };
+  }
+  return out;
+}
+
 function contractOf(decl: ts.VariableDeclaration & { name: ts.Identifier }, shape: ts.Type, ctx: ExtractorContext): SocketContractEntry {
   const top = membersOf(shape, ctx, decl);
-  const commands: SocketContractEntry['commands'] = {};
-  const commandsType = top.get('commands');
-  if (commandsType) {
-    for (const [name, tuple] of membersOf(commandsType, ctx, decl)) {
-      const [payload, result] = ctx.checker.getTypeArguments(tuple as ts.TypeReference);
-      commands[name] = { payload: ctx.typeRef(payload, decl, `${decl.name.text}_${name}_Payload`), result: ctx.typeRef(result, decl, `${decl.name.text}_${name}_Result`) };
-    }
-  }
+  const commands = exchangesOf(top.get('commands'), ctx, decl, decl.name.text);
+  const events = refsOf(top.get('events'), ctx, decl, `${decl.name.text}_event`);
+  const clientEvents = refsOf(top.get('clientEvents'), ctx, decl, `${decl.name.text}_clientEvent`);
+  const requests = exchangesOf(top.get('requests'), ctx, decl, `${decl.name.text}_request`);
   return {
     id: `${ctx.packageName}:${decl.name.text}`,
     commands,
-    events: refsOf(top.get('events'), ctx, decl, `${decl.name.text}_event`),
-    clientEvents: refsOf(top.get('clientEvents'), ctx, decl, `${decl.name.text}_clientEvent`),
+    events,
+    clientEvents,
+    ...(Object.keys(requests).length ? { requests } : {}),
     source: ctx.sourceRef(decl),
   };
 }
