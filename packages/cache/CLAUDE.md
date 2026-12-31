@@ -28,7 +28,7 @@ From `packages/cache`, one file or one test; none needs a live service:
   the upper tier keeps what was removed.
 - **A computation is joined by key and versions, and only the newest one of a key stores** (`SingleFlight`). By key alone, a
   caller that comes after an invalidation gets the value from before it. `set` and `delete` make a running one forgotten.
-- **A store failure is a miss; misuse throws.** Check options and run `CacheCodec.encode()` before
+- **A store failure is a miss; misuse throws.** Check options and run `encodeValue()` before
   `GuardedStore.call()`, or a wrong value or setting disappears as a miss.
 - **A log line that fails never becomes a cache error.** `@Logger` can throw, for example when its configuration names an
   unknown target, and the first line is often written during an outage. Guard a line whose throw
