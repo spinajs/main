@@ -3,9 +3,11 @@
 interface Props {
   /** Three columns with more space, for landing pages. The default is the two columns of a package page. */
   large?: boolean;
+  /** With `large`: a line above the `note` of each card, and the `action` below it. */
+  lined?: boolean;
 }
 
-const { large = false } = Astro.props;
+const { large = false, lined = false } = Astro.props;
 ---
 
-<ul class:list={['dp-cards', 'not-content', { 'dp-cards--large': large }]} role="list"><slot /></ul>
+<ul class:list={['dp-cards', 'not-content', { 'dp-cards--large': large, 'dp-cards--lined': lined }]} role="list"><slot /></ul>

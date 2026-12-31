@@ -91,6 +91,7 @@
   --docs-type-title-lg: 500 1.25rem / 1.75rem var(--docs-font);
   --docs-tracking-title-lg: 0;
   --docs-type-title: 500 1.25rem / 1.75rem var(--docs-font);
+  --docs-type-tagline: 500 1.25rem / 1.75rem var(--docs-font);
   --docs-type-title-sm: 500 1rem / 1.5rem var(--docs-font);
   --docs-type-item: 500 1rem / 1.5rem var(--docs-font);
   --docs-type-lead: 400 1.125rem / 1.625rem var(--docs-font);

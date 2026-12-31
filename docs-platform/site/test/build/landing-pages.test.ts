@@ -42,6 +42,8 @@ describe('pages of the design fixture', () => {
     const links = [...page.matchAll(/<a [^>]*href="([^"]+)"/g)].map(([, href = '']) => href);
     expect(links.filter((href) => !href.startsWith('https://') && href !== '#content' && !known.has(href.replace(/#.*/, '')))).toEqual([]);
     expect(links).toEqual(expect.arrayContaining(['/docs/', '/packages/', '/examples/', '/tooling/', '/ai-agents/', '/whats-new-4.0/', '/getting-started/', '/usage/', 'https://github.com/spinajs/main', 'https://ckit.dev/']));
+    expect(links.filter((href) => href.startsWith('/packages/#'))).toHaveLength(9);
+    expect(page).toMatch(/<a href="\/whats-new-4\.0\/"[^>]*>Read what(?:'|&#39;)s new in 4\.0<\/a>/);
     expect(page).not.toContain('data-pagefind-body');
     expect(page).toContain('<link rel="canonical" href="https://docs.test/">');
     expect([...page.matchAll(/<svg[^>]* aria-label="(\d+)"/g)].map(([, number]) => number)).toEqual(['5', '22', '4', '1']);
