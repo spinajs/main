@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { Configuration } from '@spinajs/configuration';
-import { Controllers, HttpServer, Ok } from '@spinajs/http';
+import { Controllers, HttpServer, Ok, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, Request } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Intl } from '@spinajs/intl';
@@ -16,6 +16,19 @@ import { TestResponses } from './controllers/TestResponses.js';
 const headerOf = (res: unknown, name: string): string | undefined => (res as { header: Record<string, string | undefined> }).header[name];
 const varyOf = (res: unknown): string[] => (headerOf(res, 'vary') ?? '').split(/\s*,\s*/);
 
+/** Runs after IntlHttpMiddleware, as an application's own rule does. */
+class ProfileLanguage extends ServerMiddleware {
+  constructor() {
+    super();
+    this.Order = 2;
+  }
+
+  public onBefore({ req, storage }: IMiddlewareContext): void {
+    const language = req.headers['x-profile-language'];
+    if (typeof language === 'string') storage.language = language;
+  }
+}
+
 describe('http & controller tests', function () {
   this.timeout(25000);
 
@@ -23,6 +36,7 @@ describe('http & controller tests', function () {
 
   before(async () => {
     DI.register(TestConfiguration).as(Configuration);
+    DI.register(ProfileLanguage).as(ServerMiddleware);
 
     const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
     for (const b of bootstrappers) {
@@ -100,6 +114,20 @@ describe('http & controller tests', function () {
     expect(response).to.have.status(400);
   });
 
+  it('@Lang() gives the language a later middleware stored', async () => {
+    const response = await req().get('responses/testLangFromParam').set('Accept', 'application/json').set('X-Profile-Language', 'de').send();
+    expect(response.body).to.deep.eq({ lang: 'de' });
+    expect(headerOf(response, 'content-language')).to.eq('de');
+  });
+
+  it('@Lang() checks the stored language against its allowed languages', async () => {
+    const refused = await req().get('responses/testLangAllowedLanguages?lang=en').set('Accept', 'application/json').set('X-Profile-Language', 'de').send();
+    expect(refused).to.have.status(400);
+
+    const taken = await req().get('responses/testLangDefaultNotAllowed').set('Accept', 'application/json').set('X-Profile-Language', 'de').send();
+    expect(taken).to.have.status(200);
+  });
+
   describe('IntlHttpMiddleware', () => {
     const context = (over: Record<string, unknown> = {}): IMiddlewareContext => {
       const req = { query: {}, cookies: {}, headers: {}, storage: {}, ...over } as unknown as Request;
@@ -155,8 +183,8 @@ describe('http & controller tests', function () {
       expect(headerOf(response, 'content-language')).to.eq('de');
     });
 
-    it('adds to a Vary set before it', async () => {
-      const response = await req().get('responses/testVaryOrigin').set('Accept', 'application/json').send();
+    it('adds to the Vary of CORS', async () => {
+      const response = await req().get('responses/testLangFromParam').set('Accept', 'application/json').send();
       expect(varyOf(response).slice(0, 3)).to.deep.eq(['Origin', 'Cookie', 'X-Lang']);
     });
 
@@ -190,14 +218,14 @@ describe('http & controller tests', function () {
     it("leaves the answer's own Vary: * alone", async () => {
       const mw = await DI.resolve(IntlHttpMiddleware);
       const response = new Ok({}, { Headers: [{ Name: 'Vary', Value: '*' }] });
-      const res = { hasHeader: () => false, setHeader: () => undefined, vary: () => expect.fail('added to Vary: *') };
+      const res = { hasHeader: () => false, getHeader: () => undefined, setHeader: () => undefined };
       mw.onAfter({ req: {} as never, res: res as never, storage: { language: 'en' } as never, response });
       expect(response.headers.find((h) => h.Name === 'Vary')?.Value).to.eq('*');
     });
 
-    it("joins the answer's own Vary", async () => {
-      const response = await req().get('responses/testOwnVary').set('Accept', 'application/json').send();
-      expect(varyOf(response).slice(0, 3)).to.deep.eq(['Accept', 'cookie', 'X-Lang']);
+    it("joins the answer's own Vary and the one of CORS", async () => {
+      const response = await req().get('responses/testOwnVary').set('Accept', 'application/json').set('Origin', 'http://partner.example').send();
+      expect(varyOf(response).slice(0, 4)).to.deep.eq(['Origin', 'Accept', 'cookie', 'X-Lang']);
     });
 
     it('answers 400 through the server for a bad language on any path', async () => {

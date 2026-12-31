@@ -10,13 +10,13 @@ It does **not** ship concrete readiness checks: you register a `HealthCheck` per
 npm install @spinajs/telemetry
 ```
 
-Import the package barrel once (`import '@spinajs/telemetry'`). The import registers the middleware, the perf sinks, the policies, the bootstrappers and the configuration schema. The package configuration adds the controllers directory, so the endpoints mount without code.
+Import the package barrel once (`import '@spinajs/telemetry'`). The import registers the middleware, the perf sinks, the policies, the scrape token source, the bootstrapper and the configuration schema. The package configuration adds the controllers directory, so the endpoints mount without code.
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| [Setup and configuration](01-setup-and-configuration.md) | What loading the package registers, the two bootstrappers, every `telemetry.*` key and the configuration schema |
+| [Setup and configuration](01-setup-and-configuration.md) | What loading the package registers, the bootstrapper, every `telemetry.*` key and the configuration schema |
 | [Prometheus registry](02-prometheus-registry.md) | The `Metrics` singleton: a private prom-client registry, `defineMetrics()`, default process metrics, rendering |
 | [HTTP request metrics](03-http-request-metrics.md) | `TelemetryMiddleware`: the `http_*` counter, histogram and in-flight gauge, and how a request is timed |
 | [Customizing the request middleware](04-customizing-the-request-middleware.md) | Subclass `TelemetryMiddleware` (route label, prefix) and replace the shipped registration without double counting |
@@ -24,7 +24,7 @@ Import the package barrel once (`import '@spinajs/telemetry'`). The import regis
 | [Perf bridge](06-perf-bridge.md) | `PromMetricSink` and `InMemoryPerfSink`: every `Perf` measurement as `perf_*` series and as `/telemetry/perf` JSON |
 | [Custom perf sinks](07-custom-perf-sinks.md) | Add, replace or remove a `PerfSink` next to the shipped ones |
 | [Health and readiness](08-health-and-readiness.md) | `/telemetry/health`, `/telemetry/ready`, `HealthCheck` and `HealthCheckRunner` |
-| [Endpoints and OpenAPI](09-endpoints-and-openapi.md) | The two controllers, response shapes, `PrometheusResponse`, `ServiceUnavailable`, the DTO schemas, and handlers for a bare express app |
+| [Endpoints and OpenAPI](09-endpoints-and-openapi.md) | The two controllers, response shapes, `PrometheusResponse`, the DTO schemas, and handlers for a bare express app |
 | [Endpoint access](10-endpoint-access.md) | `telemetry.auth.*` slots, `TelemetryAccessPolicy`, `TelemetryAccessContributor`, the development skip, the deprecated token policy |
 | [Custom access policies](11-custom-access-policies.md) | Name your own `BasePolicy` in a slot, and guard your own routes with `@TelemetryAccess()` |
 | [Scrape token](12-scrape-token.md) | `telemetry.auth.token` as the service principal `service:telemetry`, and the RBAC role it gets |
@@ -48,7 +48,7 @@ export const config = {
 };
 
 // count signups next to the built-in http_* and perf_* series on GET /metrics
-const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
+const metrics = DI.resolve(Metrics);
 const { signups_total } = metrics.defineMetrics('app', [{ name: 'signups_total', help: 'Completed signups', type: 'counter', labelNames: ['plan'] }]);
 
 export function onSignup(plan: 'free' | 'pro'): void {
