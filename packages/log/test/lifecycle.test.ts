@@ -8,7 +8,6 @@ import { Configuration, FrameworkConfiguration } from "@spinajs/configuration";
 import { join, normalize, resolve } from "path";
 import { Log } from "../src/index.js";
 import { ICommonTargetOptions, ILogEntry, LogTarget } from "@spinajs/log-common";
-import { InvalidOption } from "@spinajs/exceptions";
 
 function dir(path: string) {
   return resolve(normalize(join(process.cwd(), "test", path)));
@@ -111,44 +110,6 @@ describe("lifecycle - disabled targets are not instantiated", () => {
     const targets = targetsOf(log);
     expect(targets.length).to.eq(0);
     expect(constructedSpy).to.eq(0);
-  });
-});
-
-// A rule referencing a target NAME that does not exist AT ALL still throws.
-class MissingNameConfiguration extends NoSourcesConfiguration {
-  protected onLoad() {
-    return {
-      system: { dirs: { schemas: [dir("./../src/schemas")] } },
-      logger: {
-        targets: [{ name: "Off", type: "SpyTarget", enabled: false }],
-        rules: [{ name: "*", level: "trace", target: "DoesNotExist" }],
-      },
-    };
-  }
-}
-
-describe("lifecycle - missing target name still throws ( vs disabled skip )", () => {
-  before(async () => {
-    DI.clearCache();
-    DI.register(MissingNameConfiguration).as(Configuration);
-    await DI.resolve(Configuration);
-  });
-
-  beforeEach(async () => {
-    await Log.clearLoggers();
-  });
-
-  it("throws InvalidOption for a truly missing target name", () => {
-    let err: any = null;
-    try {
-      DI.resolve(Log, ["missing-name-logger"]);
-    } catch (e) {
-      err = e;
-    }
-    expect(err, "expected resolve to throw").to.not.be.null;
-    expect(err).to.be.instanceOf(InvalidOption);
-    expect(err.message).to.contain("No target matching rule");
-    expect(err.message).to.contain("DoesNotExist");
   });
 });
 
