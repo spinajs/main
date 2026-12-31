@@ -33,9 +33,6 @@
       "path": "../reflection/tsconfig.build.json"
     },
     {
-      "path": "../scheduler/tsconfig.build.json"
-    },
-    {
       "path": "../util/tsconfig.build.json"
     }
   ]

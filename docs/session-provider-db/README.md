@@ -16,7 +16,7 @@ Add one ORM driver, for example `@spinajs/orm-mysql`.
 
 | Feature | What it does |
 | --- | --- |
-| [Database session store](01-db-session-store.md) | `DbSessionStore`: selection by `authn.session.service`, save, restore, touch, revocation by subject, the expired-session sweep, its scheduled task in `@spinajs/session-provider-db/scheduler` |
+| [Database session store](01-db-session-store.md) | `DbSessionStore`: selection by `authn.session.service`, save, restore, touch, revocation by subject, the expired-session sweep |
 | [Session table and migrations](02-session-table-and-migrations.md) | The `user_sessions` table, the `DbSession` model, the `session-provider-connection` name and the four migrations |
 | [Extending the session store](03-extending-the-session-store.md) | Every extension point: the `SessionProvider` token, subclassing `DbSessionStore`, the expiration strategy, the connection binding, extra migrations, the log category |
 

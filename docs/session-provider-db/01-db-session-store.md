@@ -51,7 +51,7 @@ It selects the rows whose `Subject` equals the subject's principal key, plus tho
 2. A second pass does the same for pending rows without an expiration: `Expiration IS NULL AND (State IS NULL OR State != 'active')`. `isExpired()` counts such a row as expired, and a `NULL` or unknown `State` reads as `pending`. Each pass is its own query, so both read through the `Expiration` index; one `OR` of the two conditions would scan the whole index.
 3. It returns the number of deleted rows. The timer logs a positive count at `info` level; a thrown error is logged at `error` level and the next tick tries again.
 
-The timer runs in every application instance. To sweep once per cluster, set `authn.session.db.cleanupInterval` to `0` and import `@spinajs/session-provider-db/scheduler`, which needs `@spinajs/scheduler`. It declares `SessionSweepTask` under the schedule `authn.session.db.sweep`: every 10 minutes, `runOn: 'leader'` (one node in a cluster), `overlap: 'skip'`, `misfire: 'run-once'`. The task calls `cleanupExpired()` of the store that `authn.session.service` names and stores `{ removed }` as the result of the run; it fails when that store is not a `DbSessionStore`. See [Sweep expired sessions from one scheduled job](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md).
+With `authn.session.db.cleanupInterval: 0` the store starts no timer: run the sweep [from a scheduled job of your own](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md).
 
 ```mermaid
 sequenceDiagram
@@ -188,7 +188,7 @@ SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'b
 ## Best practices
 
 - Revoke through `SessionIssuer.revokeAll()`, not `DbSessionStore.deleteBySubject()`: the issuer converts the `except` handle to the storage key.
-- With `authn.session.db.cleanupInterval: 0`, run the sweep from the [scheduled task](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md) or call `cleanupExpired()` from a maintenance job.
+- With `authn.session.db.cleanupInterval: 0`, call `cleanupExpired()` from a [scheduled job](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md) or a maintenance job.
 
 ## Patterns and antipatterns
 

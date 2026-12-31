@@ -39,6 +39,5 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite, no 
   `02-session-table-and-migrations.md` and `recipes/01-keep-sessions-in-a-sql-database.md` list migrations and indexes.
 - **`toSession()`, `matching()`, `cleanupExpired()`, `resolve()` and `CleanupInterval`** are documented override points.
   An override of `resolve()` may leave `super` out, so it may only start the timer.
-- **`authn.session.db.sweep`**, the schedule name, is a key in `scheduler.schedules` of applications.
 - **`DbSessionStore` and `session-provider-connection`** are values in the configuration of applications and in
   `packages/create-spinajs/templates/full/src/config`.
