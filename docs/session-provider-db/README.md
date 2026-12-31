@@ -29,7 +29,6 @@ Step-by-step guides for common tasks, from moving sessions into a SQL table to r
 ```ts sample
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
 import '@spinajs/orm-mysql';
 import { DbSessionStore } from '@spinajs/session-provider-db';
 import _ from 'lodash';
@@ -67,8 +66,7 @@ export class AppConfiguration extends FrameworkConfiguration {
 
 /** Number of devices a customer is signed in on, for the support panel. */
 export async function activeDeviceCount(userUuid: string): Promise<number> {
-  // resolves the Orm, which fails on pending migrations: run `npx spinajs migrate-up` first
-  await DI.resolve(Orm);
+  // fails on pending migrations: run `npx spinajs migrate-up` first
   const store = await DI.resolve(DbSessionStore);
   const sessions = await store.listBySubject({ type: 'user', id: userUuid });
   return sessions.length;

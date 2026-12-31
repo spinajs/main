@@ -1,6 +1,8 @@
+import { EventEmitter } from 'node:events';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { DI } from '@spinajs/di';
+import { DI, Injectable, NewInstance } from '@spinajs/di';
+import { Log, LogTarget, type ICommonTargetOptions, type ILogEntry } from '@spinajs/log';
 import {
   LeaseStore,
   RunAbortedError,
@@ -51,6 +53,40 @@ class LosesLease extends ScheduledTask {
       s.message('after the refusal');
       ctx.log.info('after the refusal');
       throw lostCheckpoint;
+    });
+  }
+}
+
+@NewInstance()
+@Injectable('RunLogRecorder')
+class RunLogRecorder extends LogTarget<ICommonTargetOptions> {
+  public static Lines: ILogEntry['Variables'][] = [];
+
+  public write(entry: ILogEntry): void {
+    RunLogRecorder.Lines.push(entry.Variables);
+  }
+}
+/** `@Logger` caches the logger on the class prototype, so this is the logger the executor writes to. */
+class ObservedExecutor extends RunExecutor {
+  public get logger(): Log {
+    return this.Log;
+  }
+}
+const feed = new EventEmitter();
+class Talks extends ScheduledTask {
+  public async execute(ctx: RunContext) {
+    ctx.log.info('from the body');
+    await ctx.step('load', () => ctx.log.info('from a step', { file: 'a.csv' }));
+  }
+}
+class Listens extends ScheduledTask {
+  public execute(ctx: RunContext) {
+    return new Promise<void>((resolve) => {
+      feed.once('row', () => {
+        ctx.log.info('from a listener');
+        resolve();
+      });
+      feed.emit('listening');
     });
   }
 }
@@ -108,5 +144,50 @@ describe('RunContext log, checkpoint, result', () => {
     ]);
     expect(after).to.include({ Status: 'running', LeaseOwner: 'r2' });
     expect((await RunStepModel.where('RunId', row.Id).first()).Status).to.eq('aborted');
+  });
+
+  describe('the fields of a run on the lines of ctx.log', () => {
+    let logger: Log;
+    const lines = () =>
+      RunLogRecorder.Lines.filter((l) => String(l.message).startsWith('from ')).map((l) => [
+        l.message,
+        l.logger,
+        l.runId,
+        l.schedule,
+        l.attempt,
+        l.step,
+      ]);
+
+    beforeEach(() => {
+      RunLogRecorder.Lines = [];
+      logger = DI.resolve(ObservedExecutor, [leases]).logger;
+      logger.addTarget({ name: 'RunLog', type: 'RunLogRecorder' }, { level: 'trace' });
+    });
+    afterEach(() => logger.removeTarget('RunLog'));
+
+    it('names its own run on every line', async () => {
+      const first = await run('talks-first', Talks);
+      const second = await run('talks-second', Talks);
+      expect(lines()).to.deep.eq([
+        ['from the body', 'SCHEDULER', first.Id, 'talks-first', first.Attempt, null],
+        ['from a step', 'SCHEDULER', first.Id, 'talks-first', first.Attempt, 'load'],
+        ['from the body', 'SCHEDULER', second.Id, 'talks-second', second.Attempt, null],
+        ['from a step', 'SCHEDULER', second.Id, 'talks-second', second.Attempt, 'load'],
+      ]);
+    });
+
+    it('names its own run in a listener that fires outside the run', async () => {
+      const rows: RunModel[] = [];
+      for (const name of ['listens-first', 'listens-second']) {
+        const listening = new Promise((resolve) => feed.once('listening', resolve));
+        const done = run(name, Listens);
+        await listening;
+        feed.emit('row');
+        rows.push(await done);
+      }
+      expect(lines()).to.deep.eq(
+        rows.map((r) => ['from a listener', 'SCHEDULER', r.Id, r.Schedule, r.Attempt, null]),
+      );
+    });
   });
 });

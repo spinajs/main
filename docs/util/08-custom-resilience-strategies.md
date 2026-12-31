@@ -25,6 +25,8 @@ The built-in `add*` methods are shortcuts: `addRetry(o)` is `addStrategy(retrySt
 | `_linkSignal(parent)` | `{ controller, dispose }` | A child `AbortController` aborted with the parent; call `dispose()` when done |
 | `_backoff({ attempt, baseDelay, type, jitter, maxDelay? })` | `TimeSpan` | The retry delay formula, rounded to whole milliseconds |
 
+`CircuitBreaker` is the class behind `circuitBreakerStrategy`, for use [without a pipeline](07-resilience-pipeline.md#circuit-breaker).
+
 Types: `Outcome<T>`, `Executor<T>`, `ResilienceStrategy<T>`, `ShouldHandle<T>`, `ShouldHandlePredicate<T>`, `ResilienceContext`, `BackoffType`, and each strategy's options interface (`RetryStrategyOptions<T>`, `OnRetryArguments<T>`, `TimeoutStrategyOptions`, `FallbackStrategyOptions<T>`, `CircuitBreakerStrategyOptions<T>`, `CircuitState`, `HedgingStrategyOptions<T>`, `ConcurrencyLimiterStrategyOptions`, `ConcurrencyLimiterStrategy<T>`, `ConcurrencyLimiterStats`).
 
 ## Services and extension points

@@ -39,8 +39,12 @@ describe('authn-oidc request origin', () => {
     expect(requestOrigin(facts({ peer: '203.0.113.9' }), trusted('10.0.0.0/8'))).to.eq('http://app.example.test');
     expect(requestOrigin(facts({ peer: '::ffff:10.0.0.5' }), trusted('10.0.0.0/8'))).to.eq('https://public.example.test');
     expect(requestOrigin(facts({ peer: '::1' }), trusted('loopback'))).to.eq('https://public.example.test');
+  });
+
+  it('trusts a Unix socket peer, which has no address, by a hop count and never by a list', () => {
+    expect(requestOrigin(facts({ peer: undefined }), trusted(1))).to.eq('https://public.example.test');
+    expect(requestOrigin(facts({ peer: undefined }), trusted(0))).to.eq('http://app.example.test');
     expect(requestOrigin(facts({ peer: undefined }), trusted('10.0.0.0/8'))).to.eq('http://app.example.test');
-    expect(requestOrigin(facts({ peer: undefined }), trusted(1)), 'a hop count needs a peer that is an address').to.eq('http://app.example.test');
   });
 
   it('keeps only http or https as the scheme, and falls back to the Host header', () => {

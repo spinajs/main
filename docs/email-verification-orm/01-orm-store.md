@@ -14,7 +14,7 @@
    3. bumps `listVersion` (a new UUID in the meta table);
    4. deletes the old generation's rows.
 6. If another writer moved the pointer first, the write drops its own generation and retries, up to 5 attempts, then throws `InvalidOperation`.
-7. `loadLists()` reads the pointers, the entries, and the pointers again. If any pointer moved it retries, up to 5 attempts. A reader therefore never returns a half-replaced source. No transaction is used.
+7. `loadLists()` reads the pointers, the entries, and the pointers again. If any pointer moved it retries, up to 5 attempts, then throws `InvalidOperation`. A reader therefore never returns a half-replaced source. No transaction is used.
 
 ## Migration
 
@@ -51,7 +51,7 @@ The migration runs on the connection named by `emailVerification.orm.connection`
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| `key` | `string(128)`, primary key | Sync state (`sync:<source>:etag`, `:count`, `:origin`, `:pendingClear`) and `listVersion` |
+| `key` | `string(128)`, primary key | Sync state (`sync:<source>:etag`, `:count`, `:origin`, `:pendingClear`) and `listVersion`, which `setMeta()` must not write |
 | `value` | `text` | The value |
 
 `down()` drops the four tables.

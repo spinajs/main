@@ -84,8 +84,8 @@ A clone and the pages of `stream()` carry it; a blank reason written past the me
   `runAcrossTenants(reason, fn)`.
 - The links a many-to-many `sync()` or `update()` adds are inserts: inside a tenant they are written for that tenant, and
   in `runAcrossTenants()` the junction data of every new link must carry the tenant column (`TenantRequired` otherwise).
-  An unsaved member that is a tenant model still cannot be written: it is inserted as a model instance and as an upsert
-  (see [Tenant models](02-tenant-models.md)).
+  An unsaved member that is a tenant model is inserted before its link, so in `runAcrossTenants()` it must carry the
+  tenant column too (see [Tenant models](02-tenant-models.md)).
 - A clone of a marked select carries the mark: the ORM copies the builder's `Context`.
 - A to-one populate is part of the statement and is widened with it.
 - `.acrossTenants()` inside the callback of a to-one or many-to-many `populate()`, or of a join, throws

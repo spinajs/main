@@ -4,7 +4,7 @@ The store holds two things: the cached verdicts of the cacheable verifiers, and 
 
 | Store | Package | Pick it when | Notes |
 | --- | --- | --- | --- |
-| `MemoryEmailVerificationStore` (default) | `@spinajs/email-verification` | Tests, a single node, a quick start | Lost on restart; not shared between processes, so the CLI cannot edit the app's lists |
+| `MemoryEmailVerificationStore` (default) | `@spinajs/email-verification` | Tests, a single node, a quick start | Lost on restart; not shared between processes, so the CLI cannot edit the app's lists. Keeps 100,000 verdicts at most |
 | `OrmEmailVerificationStore` | [`@spinajs/email-verification-orm`](../email-verification-orm/README.md) | You already run a SQL database through `@spinajs/orm` | Needs a migration and a connection; clocks of all nodes must agree |
 | `RedisEmailVerificationStore` | [`@spinajs/email-verification-redis`](../email-verification-redis/README.md) | You run Redis or Valkey, single node or Sentinel | No Redis Cluster |
 | `DynamoDbEmailVerificationStore` | [`@spinajs/email-verification-dynamodb`](../email-verification-dynamodb/README.md) | You run on AWS without a database | Creates its table; lists are chunked items |
