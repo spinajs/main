@@ -92,7 +92,7 @@ describe("the log in the writer's transaction", function () {
     expect(count.calledWithMatch(CACHE_METRICS.error, 1, { op: 'publish' })).to.eq(false);
   });
 
-  it('counts an invalidation whose transport cannot be found, and the write stands', async () => {
+  it('counts an invalidation whose transport cannot start, and the write stands', async () => {
     sinon.stub(await app.resolve(MessageBus), 'transport').rejects(new Error('no transport'));
     const count = sinon.spy(Perf, 'count');
     await Customer.update({ Name: 'x' }).where('Id', 1);
