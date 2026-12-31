@@ -36,7 +36,7 @@ export abstract class RedisConnection extends AsyncService {
     await super.resolve();
   }
 
-  /** Waits at most one second for Redis; commands still open then fail. */
+  /** Waits at most one second for Redis. Open commands then fail, but not those that wait between two reconnect attempts. */
   public async dispose(): Promise<void> {
     await Promise.all(this.clients.splice(0).map((client) => this.close(client)));
     await super.dispose();
@@ -104,9 +104,6 @@ export abstract class RedisConnection extends AsyncService {
   private async close(client: Redis): Promise<void> {
     // On a client that is not ready, QUIT would wait until Redis is back.
     if (client.status === 'ready' && (await settleWithin(client.quit(), QUIT_TIMEOUT_MS)).status === 'fulfilled') return;
-    // Between two attempts ioredis only stops its timer, and waiting and later commands never settle. A new attempt that
-    // disconnect() ends at once fails them.
-    if (client.status === 'reconnecting') client.connect().catch(() => undefined);
     client.disconnect();
   }
 }
