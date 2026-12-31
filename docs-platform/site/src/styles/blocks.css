@@ -145,7 +145,7 @@ nav + .dp-page-title {
 }
 
 /* Boxes that scroll sideways; scripts/scroll-boxes.ts sets the two attributes. */
-:is(.dp-table-scroll, .dp-file-tree, .mermaid-diagram > div, .dp-code-tabs [role='tablist'], .expressive-code pre) {
+:is(.dp-table-scroll, .dp-file-tree, .mermaid-diagram > div, .dp-code-tabs [role='tablist'], .expressive-code pre, .dp-sample) {
   overflow-x: auto;
   scrollbar-color: var(--docs-text-soft) transparent;
   scrollbar-width: thin;
@@ -157,7 +157,7 @@ nav + .dp-page-title {
 
 @media screen {
   /* The second layer keeps the scrollbar out of the fade. */
-  .sl-markdown-content [data-more]:not(:focus-visible) {
+  :is(.sl-markdown-content, .product) [data-more]:not(:focus-visible) {
     mask:
       linear-gradient(to right, #000 calc(100% - 3rem), transparent) top / 100% calc(100% - 0.75rem) no-repeat,
       linear-gradient(#000 0 0) bottom / 100% 0.75rem no-repeat;
@@ -324,6 +324,13 @@ nav + .dp-page-title h1 {
 .sl-markdown-content .dp-command .code::before {
   content: '$ ' / '';
   color: var(--docs-code-soft);
+}
+
+.sl-markdown-content .has-title:not(.dp-card__code *) .title {
+  max-width: calc(100% - 3.5rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sl-markdown-content .expressive-code .copy {
@@ -1216,7 +1223,7 @@ nav + .dp-page-title h1 {
   outline-offset: 2px;
 }
 
-.dp-cards:not(.dp-cards--large) .dp-card__title:has(a):not(:has(> .dp-chip))::after,
+.dp-cards:is(.dp-cards--arrows, :not(.dp-cards--large)) .dp-card__title:has(a):not(:has(> .dp-chip))::after,
 .dp-card__links a::after,
 .dp-card__action::after {
   content: '';
@@ -1371,6 +1378,31 @@ nav + .dp-page-title h1 {
   font: var(--docs-type-title);
 }
 
+/* Cards of a product page that are links: a large arrow, and the address on the last line. */
+.dp-cards.dp-cards--arrows {
+  gap: 1.5rem;
+
+  > .dp-card {
+    --dp-card-pad: 1.75rem;
+
+    gap: 0.625rem;
+  }
+
+  > .dp-card > .dp-card__title:has(a)::after {
+    width: 1.5rem;
+    height: 1.5rem;
+    background-color: var(--docs-text);
+  }
+
+  .dp-card__text {
+    font: var(--docs-type-body);
+  }
+
+  .dp-card__foot {
+    padding-top: 0.6875rem;
+  }
+}
+
 /* A card with a sample: the text, the code and the last line have lines of their own from edge to edge. */
 .dp-cards--large > .dp-card:has(> .dp-card__code) {
   gap: 0.5rem;
@@ -1442,7 +1474,7 @@ nav + .dp-page-title h1 {
   }
 
   .dp-cards--large {
-    /* 30%: never more than three columns. */
+    /* Three at most, also in the wide content of a product page. */
     grid-template-columns: repeat(auto-fill, minmax(min(max(19rem, 30%), 100%), 1fr));
     gap: 1.5rem;
   }

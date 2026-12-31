@@ -1,6 +1,6 @@
 ---
 /**
- * A band of a landing page. With a `code` slot the text stands left of the code. The `lead` slot takes inline content only.
+ * A band of a landing page. With a `code` slot, also for a picture, the text stands left of it. The `lead` slot takes inline content only.
  * The `aside` slot is for a link or a filter right of the title.
  */
 import SectionHead from './SectionHead.astro';
@@ -61,6 +61,10 @@ const hasCode = Astro.slots.has('code');
     gap: var(--docs-section-gap);
   }
 
+  .with-code .text {
+    gap: min(var(--docs-section-gap), 1.25rem);
+  }
+
   .top {
     display: flex;
     flex-wrap: wrap;
@@ -77,10 +81,6 @@ const hasCode = Astro.slots.has('code');
   }
 
   @media (min-width: 50rem) {
-    .with-code .text {
-      gap: 1.25rem;
-    }
-
     .small {
       padding-block: 5rem;
     }

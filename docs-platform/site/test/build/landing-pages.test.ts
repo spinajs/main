@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
@@ -46,7 +47,25 @@ describe('pages of the design fixture', () => {
     expect(page).toMatch(/<a href="\/whats-new-4\.0\/"[^>]*>Read what(?:'|&#39;)s new in 4\.0<\/a>/);
     expect(page).not.toContain('data-pagefind-body');
     expect(page).toContain('<link rel="canonical" href="https://docs.test/">');
-    expect([...page.matchAll(/<svg[^>]* aria-label="(\d+)"/g)].map(([, number]) => number)).toEqual(['5', '22', '4', '1']);
+    expect([...page.matchAll(/<svg[^>]* aria-label="(\d+)"/g)].map(([, number]) => number)).toEqual(['5', '22', '4', '1', '01', '02', '03', '04']);
+  });
+
+  it.runIf(PLAYWRIGHT)('copies the controller of the starter app without the commands around it', async () => {
+    const controller = await readFile(new URL('../../../../packages/create-spinajs/templates/base/src/controllers/HealthController.ts', import.meta.url), 'utf8');
+    const browser = await chromium.launch();
+    try {
+      const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+      const page = await context.newPage();
+      await serve(page);
+      await page.goto(`${ORIGIN}/`);
+      await page.getByRole('button', { name: 'Copy' }).click();
+      await page.getByRole('button', { name: 'Copied' }).waitFor();
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      expect(copied.replaceAll('\r\n', '\n')).toBe(controller.replaceAll('\r\n', '\n').trimEnd());
+      expect(await page.getByText('Until then this command ends with a 404.').count()).toBe(1);
+    } finally {
+      await browser.close();
+    }
   });
 
   it.runIf(PLAYWRIGHT)('shows the links of the product page without JavaScript, in one line and without a sideways scroll', async () => {

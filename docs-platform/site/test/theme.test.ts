@@ -19,6 +19,7 @@ const TEXT: Record<string, readonly string[]> = {
   danger: ['bg', 'danger-bg'],
   'inverse-text': ['inverse-bg', 'link'],
   'code-text': CODE,
+  'code-command': ['code-bg'],
   'code-muted': CODE,
   'code-soft': CODE,
   'code-accent': CODE,

@@ -46,7 +46,7 @@ part is missing, add it to the file that owns it:
 | --- | --- | --- |
 | `Hero` | The top of a landing page. It holds the H1, which a `splash` page does not have | Package and guide pages |
 | `Section` | A band of a landing page, with an H2. `small` for a title without a headline, slot `aside` for a link or a filter right of it | A heading inside an article |
-| `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them. On product pages `large lined` puts the `note` below a line, and `tagline` gives a card a second, larger title line. Several names in `title` become chips: packages that work together | Text without a link, command or `note`, a card outside a grid |
+| `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them. On product pages `large lined` puts the `note` below a line, and `tagline` gives a card a second, larger title line; `large arrows` is for cards that are only links. Several names in `title` become chips: packages that work together | Text without a link, command or `note`, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
 | `Label` | The small line above a title. `Hero` and `Section` have it as `label` | A heading |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
@@ -76,6 +76,8 @@ each with its texts. The design is the page `Main page` of the Figma file.
 - `src/product/home/areas.ts` has the texts of the nine area cards. `test/product-areas.test.ts` fails when `docs/README.md` has other areas, or a package on a card is not in its area. It also fails when the docs get a new major: the texts of `WhatsNew.astro` and of the card in `Documentation.astro` are about version 4.
 - The bar changes to the phone menu below 64rem and not at a breakpoint of Starlight: from there on its links and buttons fit side by side.
 - `<main>` has no `data-pagefind-body`, so the search leaves the page out. Links and menus work without JavaScript; the script in `TopBar.astro` only closes the menus.
+- The code in `Start.astro` is one block, as in the design, and not a block of the docs: `Code` of `astro:components` with `productSample` of `code-theme.ts`.
+  "Copy" gives the file without the commands around it. The file is read from the template of `create-spinajs`.
 
 ## Sidebars
 
