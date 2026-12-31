@@ -35,8 +35,6 @@ export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
   @Autoinject(CacheKeys)
   protected Keys!: CacheKeys;
 
-  protected override readonly Store = 'validator';
-
   // settled by the first request, as in servesFromStore
   private shaped?: boolean;
 

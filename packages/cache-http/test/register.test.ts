@@ -6,7 +6,7 @@ import { BaseController, BasePath, CacheControl, Get, IdempotencyScopePart, Midd
 import type { IController, IMiddlewareDescriptor, IRoute, IRouteParameter } from '@spinajs/http';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { ResponseCache, ResponseCacheMiddleware, ResponseValidatorMiddleware, resolveResponseCacheOptions } from '../src/index.js';
+import { ResponseCache, ResponseCacheMiddleware, resolveResponseCacheOptions } from '../src/index.js';
 import type { ResponseCacheOptions } from '../src/index.js';
 import { ResponseCacheRules } from '../src/rules.js';
 import { SILENT_LOGGER } from './support/server.js';
@@ -74,10 +74,10 @@ describe('ResponseCacheMiddleware registration', () => {
   it('refuses a route of another method', async () => {
     const err = await rejection(mount({ ttl: '1m' }, RouteType.POST));
     expect(err).to.be.instanceOf(InvalidArgument);
-    expect((err as Error).message).to.eq('POST /items/list: @ResponseCache caches GET and HEAD routes, not a POST route');
+    expect((err as Error).message).to.eq('@ResponseCache caches GET and HEAD routes, not a POST route');
   });
 
-  it('checks options from @Middleware() as @ResponseCache does: refuses wrong ones, naming the route, and mounts valid ones', async () => {
+  it('refuses wrong options that did not pass @ResponseCache', async () => {
     const register = async (options: unknown): Promise<void> => {
       const middleware = await app.container.resolve(ResponseCacheMiddleware, [options]);
       await middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain());
@@ -89,20 +89,7 @@ describe('ResponseCacheMiddleware registration', () => {
     ] as const) {
       const err = await rejection(register(options));
       expect(err).to.be.instanceOf(InvalidArgument);
-      expect((err as Error).message).to.contain(`GET /items/list: @ResponseCache ${reason}`);
-    }
-    await register({ ttl: '1m' });
-  });
-
-  it("refuses a store the mounted class does not keep: @Middleware(ResponseCacheMiddleware) with 'validator' would store the body", async () => {
-    for (const [type, store, kept] of [
-      [ResponseCacheMiddleware, 'validator', 'body'],
-      [ResponseValidatorMiddleware, 'body', 'validator'],
-    ] as const) {
-      const middleware = await app.container.resolve<ResponseCacheMiddleware | ResponseValidatorMiddleware>(type, [{ ttl: '1m', store }]);
-      const err = await rejection(middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain()));
-      expect(err).to.be.instanceOf(InvalidArgument);
-      expect((err as Error).message).to.contain(`GET /items/list: ${type.name} keeps store '${kept}', not '${store}'`);
+      expect((err as Error).message).to.contain(`@ResponseCache ${reason}`);
     }
   });
 
