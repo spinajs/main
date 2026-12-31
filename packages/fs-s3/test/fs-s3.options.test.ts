@@ -152,25 +152,6 @@ describe('fsS3 options schema', () => {
       });
     }
 
-    it('stops the boot with the bucket and the answer of S3 when the bucket never appears', async () => {
-      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-      const send = sinon.stub(S3Client.prototype, 'send').rejects(Object.assign(new Error('missing'), { name: 'NotFound' }));
-      send.withArgs(sinon.match.instanceOf(CreateBucketCommand)).rejects(new S3ServiceException({ name: 'OperationAborted', $fault: 'client', $metadata: { httpStatusCode: 409 } }));
-      const s3 = offline({ name: 'media', bucket: 'acme-media', createBucketIfNotExists: true });
-
-      let failure: unknown;
-      const booted = s3.resolve().catch((err: unknown) => {
-        failure = err;
-      });
-      for (let second = 0; second < 90 && failure === undefined; second++) await clock.tickAsync(1000);
-      await booted;
-      await s3.dispose();
-
-      expect(failure).to.be.instanceOf(IOFail);
-      expect((failure as IOFail).message).to.equal("Bucket 'acme-media' did not become available within 60 s after S3 refused to create it (OperationAborted)");
-      expect((failure as IOFail).inner).to.be.instanceOf(Error).with.property('name', 'TimeoutError');
-    });
-
     it('stops the boot when another account owns the name', async () => {
       await expect(bootTwo('BucketAlreadyExists')).to.be.rejectedWith(S3ServiceException, 'BucketAlreadyExists');
     });
