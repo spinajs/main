@@ -42,14 +42,14 @@ export default config;
 3. From now on every new enrolment is written under the new key. Existing rows keep the old key id and still decrypt. Count the enrolments that still need the old key before you remove it:
 
 ```ts sample
-import { mfaKeyRingFrom } from '@spinajs/authn-totp';
 import { AuthnMfa } from '@spinajs/authn-orm';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 
 /** Enrolments still encrypted under `retiredKey`; remove it from `previous` only when this is 0. */
 export async function enrolmentsUnderKey(retiredKey: string): Promise<number> {
-  const { keyId } = mfaKeyRingFrom({ secret: retiredKey }).current;
+  const { currentKeyId } = cipherKeyRingFrom({ secret: retiredKey }, 'retiredKey');
   return AuthnMfa.count((query) => {
-    query.where('key_id', keyId);
+    query.where('key_id', currentKeyId);
   });
 }
 ```
@@ -58,29 +58,30 @@ export async function enrolmentsUnderKey(retiredKey: string): Promise<number> {
 
 ## How it works
 
-- `mfaKeyRingFrom(authn.mfa.encryptionKey)` builds an `MfaKeyRing` from `secret` and every entry of `previous`. A key's id is the first 16 characters of base64url(SHA-256(key)), so the same key always has the same id.
-- `MfaKeyRing.encrypt` always uses the current key and returns `{ secretEnc, keyId }`; `TotpMfaStep.beginEnrolment` stores both in `authn_mfa`.
-- At login, `MfaKeyRing.decrypt` picks the key by the row's `key_id`. A row moves to the new key only when its user enrols again.
+- `TotpMfaStep` builds a [`CipherKeyRing`](../../util/14-crypto.md#encrypt-a-value) from `secret` and every entry of `previous`. A key's id is the first 16 characters of base64url(SHA-256(key)), so the same key always has the same id.
+- `CipherKeyRing.encrypt` always uses the current key and returns the cipher text with its key id; `TotpMfaStep.beginEnrolment` stores both in `authn_mfa`.
+- At login, `CipherKeyRing.decrypt` picks the key by the row's `key_id`. A row moves to the new key only when its user enrols again.
 - A row whose key is no longer on the ring fails every login of that user: `TotpMfaStep` throws `UnexpectedServerError`, and `completeMfa` answers a wrong code and audits `step_error`.
 
-Full detail: [Encryption keys](../07-encryption-keys.md) and the cipher format in [`@spinajs/authn-orm`](../../authn-orm/05-mfa-store.md#the-mfa-cipher).
+Full detail: [Encryption keys](../07-encryption-keys.md) and the stored columns in [`@spinajs/authn-orm`](../../authn-orm/05-mfa-store.md#the-stored-secret).
 
 ## Variations
 
 - **Rolling restart of several instances.** An instance with the new key as `secret` writes rows that an instance still on the old config cannot read. Deploy twice: first `secret: OLD, previous: [NEW]` everywhere, so every instance can read the new key; then `secret: NEW, previous: [OLD]`.
-- **Check the keys at startup.** `mfaKeyRingFrom` throws `InvalidOption` for an empty `secret` or a malformed `previous` entry, naming its index. Call it with your config in a boot check, as in [Encryption keys](../07-encryption-keys.md#check-the-mfa-keys-at-startup-before-the-first-login-needs-them), so a bad key fails the deploy rather than the first login.
+- **Check the keys at startup.** `cipherKeyRingFrom` throws `InvalidOption` for an empty `secret` or a malformed `previous` entry, naming its index. Call it with your config in a boot check, as in [Encryption keys](../07-encryption-keys.md#check-the-mfa-keys-at-startup-before-the-first-login-needs-them), so a bad key fails the deploy rather than the first login.
 - **Retire a leaked key now.** No API re-encrypts a row in place. To stop trusting a key before every user re-enrols, reset the enrolments still under it with `TotpService.adminReset`; those users then enrol again. With `authn.mfa.policy.force` the next login asks them to.
 
 ```ts sample
-import { TotpService, mfaKeyRingFrom } from '@spinajs/authn-totp';
+import { TotpService } from '@spinajs/authn-totp';
 import { AuthnMfa } from '@spinajs/authn-orm';
 import { DI } from '@spinajs/di';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 
 /** Removes every TOTP enrolment written under `leakedKey`; returns how many were removed. */
 export async function resetEnrolmentsUnderKey(leakedKey: string): Promise<number> {
-  const { keyId } = mfaKeyRingFrom({ secret: leakedKey }).current;
+  const { currentKeyId } = cipherKeyRingFrom({ secret: leakedKey }, 'leakedKey');
   const totp = await DI.resolve(TotpService);
-  const rows = await AuthnMfa.where('key_id', keyId).where('step', 'totp');
+  const rows = await AuthnMfa.where('key_id', currentKeyId).where('step', 'totp');
   for (const row of rows) {
     // `identity` is `<type>:<id>`, and a type never contains ':'.
     const split = row.identity.indexOf(':');

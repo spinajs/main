@@ -11,7 +11,7 @@ The owner of an account adds TOTP in two calls: `TotpService.begin` creates a se
 3. It checks fresh auth with `isFresh(facts, ctx.now, authn.freshAuth.maxAgeSeconds)`. A stale active session passes when `reauth` is given and `AuthnService.reauthenticate` accepts it. A stale pending session is never re-authenticated. Failure: `not_fresh`.
 4. The `authn.mfa.enrol.begin` [action hooks](10-action-hooks.md) run; a refusal throws.
 5. `TotpMfaStep.beginEnrolment(identity)` checks the identity with `identityKey` of `@spinajs/authn-orm/identity` (throws `InvalidArgument` for a bad one) and draws a 20-byte random secret.
-6. `MfaKeyRing.encrypt` encrypts the secret under the current key; see [Encryption keys](07-encryption-keys.md).
+6. `CipherKeyRing.encrypt` encrypts the secret under the current key; see [Encryption keys](07-encryption-keys.md).
 7. It builds the `otpauth://` URI with `issuer`, `algorithm`, `digits` and `period` of `authn.mfa.totp`. The label is the identity's email from `IdentityStore.display`, else its name, else `id.id`.
 8. `MfaSecretStore.put` writes a pending row, or replaces an earlier pending one. It never overwrites a confirmed row: then the step throws `TotpAlreadyEnrolled` and the service answers `enrolled`.
 9. Result: `{ ok: true, provisioning }`. The secret appears only inside `provisioning`, returned once.
@@ -34,14 +34,14 @@ sequenceDiagram
   participant S as TotpService
   participant I as SessionIssuer
   participant T as TotpMfaStep
-  participant K as MfaKeyRing
+  participant K as CipherKeyRing
   participant M as MfaSecretStore
   participant H as AuthnThrottle
   C->>S: begin(session, ctx, reauth?)
   S->>I: restore(session.id)
   S->>S: isFresh / reauthenticate
   S->>T: beginEnrolment(identity)
-  T->>K: encrypt(identity, 'totp', secret)
+  T->>K: encrypt(identity|totp, secret)
   T->>M: put(identity, 'totp', secretEnc, keyId)
   T-->>S: { provisioning }
   S-->>C: { ok: true, provisioning }
@@ -49,7 +49,7 @@ sequenceDiagram
   C->>S: confirm(session, code, ctx)
   S->>H: attempt(keys, 'mfa')
   S->>T: confirmEnrolment(identity, code)
-  T->>K: decrypt(secretEnc, keyId)
+  T->>K: decrypt(identity|totp, secretEnc, keyId)
   T->>M: acceptStep(identity, 'totp', timeStep)
   T->>M: confirm(identity, 'totp', at, secretEnc)
   T->>M: replaceRecoveryCodes(identity, codes)

@@ -20,9 +20,8 @@ The import loads `@spinajs/authn-orm`, and with it authn-orm's migrations and
 DB stores. `npx spinajs migrate-up` runs the authn-orm data migration, which
 moves 2.x TOTP secrets into `authn_mfa`; the `Orm` refuses to resolve until it
 is applied. The
-root entry of this package loads none of this; it uses only authn-orm's cipher
-and `identityKey` (the side-effect-free `/cipher` and `/identity` subpaths), so
-rows the migration wrote decrypt under the same key. Without step 3, or
+root entry of this package loads none of this; it uses only authn-orm's
+side-effect-free `/identity` and `/recovery-codes` subpaths. Without step 3, or
 another registered `MfaSecretStore`, the step fails with an error naming
 `MfaSecretStore`. Tests register `MemoryMfaSecretStore` as `MfaSecretStore`.
 
