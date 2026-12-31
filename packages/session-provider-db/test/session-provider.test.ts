@@ -409,7 +409,7 @@ describe('db session provider', function () {
           if (column === 'ImpersonatorId' && sql !== readable && sql !== 'NULL') {
             expect(await store.touch(view), `${sql}: touch`).to.equal(false);
             expect(await store.touch(new Session({ ...view, Impersonator: undefined })), `${sql}: touch as not impersonated`).to.equal(false);
-            expect((await DbSession.where({ SessionId: 'sx53' }).first())?.Expiration.toMillis(), `${sql}: not extended`).to.equal(expiry);
+            expect((await DbSession.where({ SessionId: 'sx53' }).first())?.Expiration?.toMillis(), `${sql}: not extended`).to.equal(expiry);
           }
         }
       });

@@ -16,6 +16,9 @@ export * from './models/DbSession.js';
 export * from './schemas/session-db.configuration.js';
 export * from './migrations/index.js';
 
+/** A row read through `rows()`: whether its Expiration column holds a value. */
+type SessionRow = DbSession & { ExpirationSet?: boolean };
+
 /** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored Data; decodeSessionData's InvalidArgument names only a type. */
 function withoutStoredText(err: unknown, message: string): unknown {
   if (err instanceof SyntaxError) {
@@ -154,7 +157,7 @@ export class DbSessionStore extends SessionProvider {
 
     s.SessionId = session.SessionId;
     s.CreatedAt = session.Creation;
-    s.Expiration = this.persistable(session.Expiration) as DateTime;
+    s.Expiration = this.persistable(session.Expiration);
     s.Subject = refKey(session.Subject);
     s.ImpersonatorId = session.Impersonator ? refKey(session.Impersonator) : null;
     s.State = session.State;
@@ -182,7 +185,7 @@ export class DbSessionStore extends SessionProvider {
     const values: Partial<DbSession> = { Data: encodeSessionData(session.Data) };
     // A pending row keeps the expiration it was issued with (SR-07); writing a view's absent one would store NULL, "never".
     if (renewed.State !== 'pending') {
-      values.Expiration = written as DateTime;
+      values.Expiration = written;
     }
     const now = DateTime.now();
     // The read is not locked: this WHERE makes a delete, a State change or an expiry since the read write nothing.
@@ -302,7 +305,7 @@ export class DbSessionStore extends SessionProvider {
    * its columns give and an empty Data, so one bad row cannot make a
    * revokeAll throw.
    */
-  protected toSession(row: DbSession, lenient = false): ISession | null {
+  protected toSession(row: SessionRow, lenient = false): ISession | null {
     const subject = refFromKey(row.Subject);
     if (!subject?.id) {
       return null;
@@ -337,7 +340,7 @@ export class DbSessionStore extends SessionProvider {
    * present but unreadable column a revocation selects by, which that revocation's equality
    * cannot match: the session must not outlive it.
    */
-  private expirationOf(row: DbSession): DateTime | undefined {
+  private expirationOf(row: SessionRow): DateTime | undefined {
     const column = unreadableRevocationColumn(row);
     if (column === undefined && (row.ExpirationSet !== true || row.Expiration != null)) {
       return row.Expiration ?? undefined;
