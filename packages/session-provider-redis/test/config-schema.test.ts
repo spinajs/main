@@ -43,6 +43,18 @@ describe('authn.session.redis schema', function () {
     expect(redis).to.deep.eq({ port: 6380, sentinels: [{ host: 'a', port: 26379 }] });
   });
 
+  it('refuses a password whose protocol is not registered, and keeps one that holds :// further on', async () => {
+    const withPassword = (password: string) => configured({ authn: { session: { redis: { password } } } });
+    const err = await withPassword('aws-secrets://prod/redis#password').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+
+    expect(err).to.be.instanceOf(InvalidConfiguration);
+    expect((err as InvalidConfiguration).violations.map((v) => v.path)).to.deep.eq(['authn.session.redis.password']);
+    expect((await withPassword('a+b/c=://d')).get('authn.session.redis.password')).to.eq('a+b/c=://d');
+  });
+
   it('refuses a port outside 1..65535, a negative db and an empty host', async () => {
     for (const redis of [{ port: 0 }, { port: 65536 }, { db: -1 }, { host: '' }]) {
       const err = await configured({ authn: { session: { redis } } }).then(

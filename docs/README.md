@@ -103,6 +103,7 @@ The container, configuration, and the services other packages build on.
 | [`@spinajs/intl`](intl/README.md) | Translates phrases and plurals from JSON and JS files | Core |
 | [`@spinajs/hooks`](hooks/README.md) | Code that runs before, after or on failure of a named action | Core |
 | [`@spinajs/util`](util/README.md) | Argument checks, async helpers, time spans, retries and other small building blocks | Core |
+| [`@spinajs/redis`](redis/README.md) | Base class for a package that keeps its own Redis connection, and a fake server for its tests | Core |
 | [`@spinajs/threading`](threading/README.md) | Named mutex (needs a backend such as `@spinajs/orm-threading`), critical section, rate limit | Core |
 | [`@spinajs/idempotency`](idempotency/README.md) | Answers a repeated call with the stored reply of its key, for as long as it is kept | Core |
 | [`@spinajs/cache-redis`](cache-redis/README.md) | Redis store for `@spinajs/cache`, shared by every process | Driver |
@@ -155,6 +156,7 @@ Models, SQL drivers, migrations, file systems, and configuration kept outside co
 | [`@spinajs/tenancy-orm`](tenancy-orm/README.md) | Limits `@Tenant()` models to the rows of the current tenant; keeps the tenants table | Integration |
 | [`@spinajs/intl-orm`](intl-orm/README.md) | Per-language values of model columns, loaded per entity or per query | Integration |
 | [`@spinajs/orm-threading`](orm-threading/README.md) | Mutex in a database table, for processes that share the database | Integration |
+| [`@spinajs/dynamodb`](dynamodb/README.md) | Creates DynamoDB tables with item expiry for stores, and an in-memory client for tests | Core |
 | [`@spinajs/orm-sql`](orm-sql/README.md) | The SQL layer the drivers build on; installed with a driver | Core |
 | [`@spinajs/configuration-db-source`](configuration-db-source/README.md) | Reads settings from a database table, so an admin can change them at run time | Driver |
 | [`@spinajs/configuration-http`](configuration-http/README.md) | HTTP API to list, read and update the settings kept in the database | Integration |

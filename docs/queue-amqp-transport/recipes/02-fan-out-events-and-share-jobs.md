@@ -25,6 +25,7 @@ Route events to a `/topic/...` channel and every subscribing service gets its ow
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Event, Job, QueueEvent, QueueJob, QueueService } from '@spinajs/queue';
 
 @Event({ durable: true })
@@ -80,6 +81,8 @@ export async function startWarehouse() {
 
 // image worker: start as many processes as the load needs
 export async function startImageWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(ResizeProductImage);
 }

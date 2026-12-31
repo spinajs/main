@@ -36,7 +36,7 @@ A rename, a move to another package or a new variant needs the file named here; 
 | configuration | `Config`, `AutoinjectService`, `.get()`; `registerConfigurationSchema` | `config.ts`; `values.ts` |
 | http | `BaseController`, `BasePath`, route and parameter decorators | `controllers.ts`, `wire.ts` |
 | http | `Public`; `Page`, `CursorPage`; `HandleException` | `public.ts`; `pagination.ts`; `values.ts` |
-| all | `Policy`, `Middleware`, decorators that add one | `policies.ts` (`FACTORY_MIDDLEWARES`) |
+| all | `Policy`, `Middleware`, decorators that add one | `policies.ts` (`FACTORY_POLICIES`, `FACTORY_MIDDLEWARES`) |
 | authz-http, -orm | `Access` and its options; `AccessResource` | `access-options.ts`; `access-resources.ts` |
 | http-socket | controller and handler decorators, `defineContract` | `socket.ts` |
 | orm | model, column and relation decorators | `models.ts`, `model-sql.ts`, `src/model-members.ts` |

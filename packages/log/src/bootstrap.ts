@@ -100,8 +100,14 @@ export class LogBotstrapper extends Bootstrapper {
     // so this only catches clean drains. Do not double-register.
     if (!beforeExitAttached) {
       beforeExitAttached = true;
+      // Node emits beforeExit again after every flush that did async work. The next round writes what the last one
+      // logged; without the time bound a target that keeps failing would never let the process end.
+      let drainUntil = 0;
       process.on("beforeExit", () => {
-        void Log.flushAll();
+        drainUntil ||= Date.now() + EXIT_FLUSH_TIMEOUT_MS;
+        if (Date.now() < drainUntil) {
+          void Log.flushAll();
+        }
       });
     }
 

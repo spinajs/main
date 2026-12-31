@@ -16,6 +16,12 @@ describe('loggableReason', () => {
     expect(loggableReason(new URIError('URI malformed'), ENDPOINT)).to.eq('URIError: URI malformed');
   });
 
+  it('names the code of an error without a message', () => {
+    const refused = Object.assign(new AggregateError([new Error('connect ECONNREFUSED ::1:4318')]), { code: 'ECONNREFUSED' });
+    expect(loggableReason(refused, ENDPOINT)).to.eq('AggregateError: ECONNREFUSED');
+    expect(loggableReason(refused, '')).to.eq('AggregateError: ECONNREFUSED');
+  });
+
   it('prints the endpoint the message repeats in its redacted form', () => {
     const reason = loggableReason(new Error(`Could not parse user-provided export URL: '${ENDPOINT}'`), ENDPOINT);
     expect(reason).to.eq(`Error: Could not parse user-provided export URL: '${SAFE}'`);

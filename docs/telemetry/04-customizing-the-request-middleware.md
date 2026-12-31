@@ -15,7 +15,7 @@ Both steps must happen after both modules are imported (decorators register at i
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Request middleware | `ServerMiddleware` list; new instance per resolve; `Order = 2` | `TelemetryMiddleware` | your subclass | Subclass, decorate with `@Injectable(ServerMiddleware)`, then `DI.unregister(TelemetryMiddleware)` before `HttpServer` resolves |
+| Request middleware | `ServerMiddleware` list; singleton; `Order = 2` | `TelemetryMiddleware` | your subclass | Subclass, decorate with `@Injectable(ServerMiddleware)`, then `DI.unregister(TelemetryMiddleware)` before `HttpServer` resolves |
 
 ### Overridable members
 

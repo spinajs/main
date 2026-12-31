@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource, ConfigVarProtocol } from '@spinajs/configuration-common';
 
+import { InvalidConfiguration } from '../src/exception.js';
 import { configurationOf, NoSource } from './fixtures.js';
 
 let asked: string[] = [];
@@ -17,6 +18,29 @@ class TreeProtocol extends ConfigVarProtocol {
     return Promise.resolve({ answered: path, more: 'tree://from-the-answer' });
   }
 }
+
+class StoreProtocol extends ConfigVarProtocol {
+  public static Values = new Map<string, string>();
+
+  public get Protocol() {
+    return 'store://';
+  }
+
+  public getVar(path: string): Promise<string> {
+    const value = StoreProtocol.Values.get(path);
+    return value === undefined ? Promise.reject(new Error('the store is not available')) : Promise.resolve(value);
+  }
+}
+
+const refusalOf = async (loading: Promise<unknown>): Promise<InvalidConfiguration> => {
+  try {
+    await loading;
+  } catch (e) {
+    if (e instanceof InvalidConfiguration) return e;
+    throw e;
+  }
+  throw new Error('the configuration was not refused');
+};
 
 describe('protocol values of a configuration', () => {
   let c: IContainer;
@@ -55,5 +79,38 @@ describe('protocol values of a configuration', () => {
 
     expect((await load({ app1 })).get('app1')).to.eql(app1);
     expect(asked).to.eql([]);
+  });
+
+  describe('that cannot be loaded', () => {
+    beforeEach(() => {
+      StoreProtocol.Values = new Map([['a', 'one']]);
+      c.register(StoreProtocol).as(ConfigVarProtocol);
+    });
+
+    it('refuse the boot and name every key with its protocol, but not the reference', async () => {
+      const refusal = await refusalOf(load({ app1: { a: 'store://a', b: 'store://b-ref', list: [{ d: 'store://d-ref' }, 'tree://c'] } }));
+
+      expect(refusal.violations.map(({ path, schema }) => ({ path, schema }))).to.eql([
+        { path: 'app1.b', schema: 'store://' },
+        { path: 'app1.list.0.d', schema: 'store://' },
+      ]);
+      expect(refusal.message).to.include('app1.b').and.include('app1.list.0.d').and.include('store://');
+      expect(refusal.message).to.not.include('b-ref').and.not.include('d-ref');
+      expect(asked, 'the walk goes on after the first failure').to.include('c');
+    });
+
+    it('refuse a reload, which keeps the values it had', async () => {
+      const config = await load({ app1: { a: 'store://a' } });
+      StoreProtocol.Values.clear();
+
+      const refusal = await refusalOf(config.load());
+
+      expect(refusal.message).to.include('app1.a');
+      expect(config.get('app1.a')).to.equal('one');
+
+      StoreProtocol.Values.set('a', 'two');
+      await config.load();
+      expect(config.get('app1.a')).to.equal('two');
+    });
   });
 });

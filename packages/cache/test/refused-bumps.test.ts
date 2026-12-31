@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
-import { REFUSED_BUMPS_CAP, RefusedBumps, stampBumps } from '../src/index.js';
+import { stampBumps } from '../src/index.js';
+import { REFUSED_BUMPS_CAP, RefusedBumps } from '../src/refused-bumps.js';
 import type { TagBump } from '../src/index.js';
 
 describe('RefusedBumps', () => {

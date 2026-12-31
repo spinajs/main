@@ -9,6 +9,7 @@ import chaiAsPromised from 'chai-as-promised';
 import _ from 'lodash';
 import { join, normalize, resolve } from 'path';
 import { FrameworkConfiguration } from '../../configuration/src/configuration.js';
+import { InvalidConfiguration } from '../../configuration/src/exception.js';
 import { Configuration, ConfigVarProtocol } from '@spinajs/configuration-common';
 import { DI } from '@spinajs/di';
 import { SSMClient, GetParameterCommand, GetParametersByPathCommand } from '@aws-sdk/client-ssm';
@@ -166,12 +167,17 @@ export class FallbackConf extends NoSourcesConfiguration {
       aws: {
         withDefault: 'aws-secrets://missing-secret?default=localdev',
         optional: 'aws-secrets://maybe-secret?optional=true',
-        required: 'aws-secrets://needed-secret',
         paramDefault: 'aws-parameters://missing-param?default=fallbackparam',
         secretsManager: { region: 'us-west-2', cacheTtl: 0 },
         parameterStore: { region: 'eu-central-1', cacheTtl: 0 },
       },
     };
+  }
+}
+
+export class RequiredConf extends NoSourcesConfiguration {
+  public onLoad(): unknown {
+    return { aws: { required: 'aws-secrets://needed-secret', secretsManager: { region: 'us-west-2', cacheTtl: 0 } } };
   }
 }
 
@@ -369,23 +375,14 @@ describe('AWS Secrets Manager & Parameter Store Configuration Protocol', functio
   });
 
   describe('Error Handling', () => {
-    it('Should handle parameter store errors gracefully', async () => {
-      DI.register(ParameterStoreConf).as(Configuration);
-      
+    it('Should refuse the boot when a parameter cannot be read', async () => {
+      // A class of its own: registering ParameterStoreConf again would not make it the last registration.
+      class UnreadableParameterConf extends ParameterStoreConf {}
+      DI.register(UnreadableParameterConf).as(Configuration);
+
       ssmStub = sinon.stub(SSMClient.prototype, 'send').rejects(new Error('Access denied'));
 
-      const c = await cfg();
-      
-      // Configuration load should handle the error internally
-      // The value will remain as the protocol string when error occurs
-      try {
-        await c.load();
-        // If no error thrown, the protocol value should remain unchanged
-        expect(c.get('aws.test')).to.include('aws-parameters://');
-      } catch (err) {
-        // If error is thrown, that's also acceptable behavior
-        expect(err).to.exist;
-      }
+      await expect(cfg()).to.be.rejectedWith(InvalidConfiguration, 'aws.test cannot be loaded by protocol aws-parameters://');
     });
   });
 
@@ -670,12 +667,10 @@ describe('AWS Secrets Manager & Parameter Store Configuration Protocol', functio
       expect(c.get('aws.paramDefault')).to.eq('fallbackparam');
     });
 
-    it('Should leave the literal protocol string when no fallback is requested', async () => {
-      const c = await cfg();
-      await c.load();
+    it('Should refuse the boot when no fallback is requested', async () => {
+      DI.register(RequiredConf).as(Configuration);
 
-      // without ?default / ?optional the error propagates and the framework keeps the raw value
-      expect(c.get('aws.required')).to.eq('aws-secrets://needed-secret');
+      await expect(cfg()).to.be.rejectedWith(InvalidConfiguration, 'aws.required cannot be loaded by protocol aws-secrets://');
     });
   });
 
