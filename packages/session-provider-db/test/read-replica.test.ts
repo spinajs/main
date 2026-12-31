@@ -32,7 +32,7 @@ describe('db session provider with a read replica that is behind', function () {
   const save = (SessionId: string, extra: Partial<ISession> = {}) => store.save(new UserSession({ SessionId, Subject: alice, State: 'active', Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map(), ...extra }));
 
   beforeEach(async () => {
-    store = await bootStore({ expiration: { service: 'SlidingExpiration', ttl: 60 }, db: { cleanupInterval: HOUR } }, { Replicas: [{ Filename: ':memory:' }] });
+    store = await bootStore({ expiration: { service: 'SlidingExpiration', ttl: 60 }, db: { cleanupInterval: HOUR } }, [{ Filename: ':memory:' }]);
     primary = await sessionConnection();
     replica = (await DI.resolve(Orm)).Replicas.get('session-provider-connection')![0] as SqliteOrmDriver;
 
