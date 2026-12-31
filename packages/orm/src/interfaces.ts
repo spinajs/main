@@ -606,6 +606,13 @@ export interface ModelOptions {
 /** What `@Column` states about a column: the manifest's `ColumnSqlSpec` without the analyzer's `inferred`. */
 export type ColumnSpec = Partial<Omit<ColumnSqlSpec, 'inferred'>>;
 
+/** A property a package answers for a model besides its columns: in its JSON schemas and in `dehydrate()`. */
+export interface IComputedProperty {
+  readonly schema: Record<string, unknown>;
+  /** `undefined` leaves the property out of the dehydrated object. */
+  dehydrate(model: ModelBase): unknown;
+}
+
 /** Describes model, used internally */
 export interface IModelDescriptor {
   /**
@@ -718,6 +725,9 @@ export interface IModelDescriptor {
 
   /** Columns a request may sort by, declared with `@Sortable()`. */
   Sortable: string[];
+
+  /** By property name. A column of the same name wins. */
+  ComputedProperties: Map<string, IComputedProperty>;
 
   /** `@Column` specs by property. Schema tooling reads them; queries and hydration do not. */
   ColumnSpecs?: Map<string, ColumnSpec>;
