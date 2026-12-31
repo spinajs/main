@@ -1,14 +1,13 @@
-import { Migration, OrmMigration, extractMigrationDescriptor } from '@spinajs/orm';
+import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { DEFAULT_ORM_CONNECTION, ormConnection } from '../connection.js';
 import { ENTRIES_TABLE, META_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from '../tables.js';
 
 /**
  * Lists are stored as generations: a source row points at its live `gen`, and a write
  * fills a new generation before it moves the pointer (OrmEmailVerificationStore).
  */
-@Migration(DEFAULT_ORM_CONNECTION)
+@Migration('email-verification-connection')
 export class EmailVerification_2026_10_21_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     await connection.schema().createTable(VERDICTS_TABLE, (t) => {
@@ -45,6 +44,3 @@ export class EmailVerification_2026_10_21_00_00_00 extends OrmMigration {
     for (const table of [VERDICTS_TABLE, SOURCES_TABLE, ENTRIES_TABLE, META_TABLE]) await connection.schema().dropTable(table);
   }
 }
-
-// Read when the migrations run, so the tables land on the connection the store uses.
-Object.defineProperty(extractMigrationDescriptor(EmailVerification_2026_10_21_00_00_00)!, 'Connection', { get: () => ormConnection(), enumerable: true, configurable: true });

@@ -5,9 +5,8 @@ Add a `PerfSink` to send `Perf` measurements to another destination, or to keep 
 ## How it works
 
 1. Your class extends `PerfSink` and carries `@Singleton()` and `@Injectable(PerfSink)`. The import adds it to the `PerfSink` list.
-2. `TelemetryBootstrapper` resolves the whole list with `DI.resolve(Array.ofType(PerfSink))`, so your sink is built in the same pass as the shipped ones.
-3. It caches every instance under its class name, so `@Autoinject(YourSink)` in a controller gets the instance `Perf` writes to.
-4. It calls `Perf.refreshSinks()`. From the next measurement, `Perf` calls `collect()` and `onScopeEnd()` on your sink too.
+2. `TelemetryBootstrapper` resolves the whole list, your sink in the same pass as the shipped ones, then calls `Perf.refreshSinks()`. A sink may inject an `AsyncService`; one whose constructor throws fails the boot. From the next measurement, `Perf` calls `collect()` and `onScopeEnd()` on your sink too.
+3. `@Autoinject(YourSink)` in a controller gets the instance `Perf` writes to.
 
 ## Services and extension points
 
