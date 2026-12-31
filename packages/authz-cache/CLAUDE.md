@@ -21,9 +21,6 @@ service:
   are for cached values. Reading both would apply each change twice.
 - **When in doubt, a change concerns more.** A domain that is no domain name becomes `*`, and tags over the caps
   become the single tag `*`. Dropping the change instead would keep the old right.
-- **`MessageBusCacheTags` covers what `changeBusTags()` sends.** A change carries only its own domain, so the value
-  carries the whole lineage and `*`. It renders nothing when one domain of the lineage booted with another bus: cached
-  rows would then outlive a revoked right.
 
 ## Where a change reaches further
 

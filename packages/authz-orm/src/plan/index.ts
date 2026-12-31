@@ -69,12 +69,6 @@ export abstract class PlanTermCompiler {
    * row adds `where(false)`; the generator refuses one that adds none.
    */
   applyRls?(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void;
-  /**
-   * For a cache that keeps the filtered rows per principal: the decision tags (`subject:`, `link:`, `model:`, `scope:`,
-   * `*`) the term's SQL rests on besides the rows of the filtered table and the plan's own tags. Undefined for args it
-   * cannot describe; a term without this method can never be described, and nothing it filters is cached.
-   */
-  cacheTags?(args: unknown): readonly string[] | undefined;
 }
 
 /**
