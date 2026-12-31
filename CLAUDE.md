@@ -54,6 +54,7 @@ package, read the skill first. These are all of them, in `.claude/skills/`:
 - `using-log`: a class that logs (`@Logger`, no wrapper), a log target or filter, log context, measuring time.
 - `using-http`: a controller, route argument, validation of a request, policy, middleware, reply, error mapping, upload.
 - `using-orm`: models, migrations, relations, builder methods, query filters, transactions, SQL that differs per engine.
+- `using-cache`: a value, query result or reply kept for later, its keys and tags, a change that other processes must hear.
 - `using-queue`: background work, events, jobs, retries, schedules, a message sent with a transaction.
 - `using-testing`: any test: booting a container or server, fakes, a test database, a request, a manifest.
 - `update-docs`: pages in `docs/<package>/`, new or after a code change.
