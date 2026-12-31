@@ -69,7 +69,7 @@ DI.unregister(SocketAccessPushTransport);
 ## Important behaviour
 
 - Pushes are per node, on purpose: each node's `AccessChangeRouter` pushes to its own connections through `toLocal()`, so an adapter does not deliver them twice.
-- With several nodes, set `authz.bus.service: 'QueueChangeBus'` (`@spinajs/authz-queue`) so every node sees every change. With the in-process bus, only clients connected to the node that made the change are told.
+- With several nodes, set `authz.bus.service: 'MessageBusChangeBus'` ([`@spinajs/authz-cache`](../authz-cache/README.md)) so every node sees every change. With the in-process bus, only clients connected to the node that made the change are told.
 - Rooms are joined once, at connect. A source that renews a connection's principal must keep its identity, or the connection stays in the old principal's room.
 - `UNATTENDED` connections, and principals that are not `authenticated`, join no room; they still get `'*'` pushes.
 - A recovered connection keeps its rooms through connection state recovery, and its connect hook joins them again.

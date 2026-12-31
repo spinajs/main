@@ -57,12 +57,12 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authz.http.events.maxStreamsPerPrincipal` | `integer` | `5` | `1` or more | Open streams one principal may hold; a new one past the limit closes the oldest. |
-| `authz.bus.service` | `string` | the in-process bus | `'QueueChangeBus'` (`@spinajs/authz-queue`) | With several nodes, every node must see every change to push it to its own streams. |
+| `authz.bus.service` | `string` | the in-process bus | `'MessageBusChangeBus'` ([`@spinajs/authz-cache`](../authz-cache/README.md)) | With several nodes, every node must see every change to push it to its own streams. |
 
 ```ts
 export default {
   authz: {
-    bus: { service: 'QueueChangeBus' },            // several nodes behind a load balancer
+    bus: { service: 'MessageBusChangeBus' },       // several nodes behind a load balancer
     http: { events: { maxStreamsPerPrincipal: 3 } },
   },
 };
@@ -79,7 +79,7 @@ export default {
 ## Important behaviour
 
 - **Authenticated principals only.** Anonymous callers get 401, as the socket transport admits only authenticated connections to principal rooms.
-- **Push is per node.** Each node pushes to its own streams. With the in-process bus, only clients connected to the node that made the change hear of it; use `QueueChangeBus` on several nodes.
+- **Push is per node.** Each node pushes to its own streams. With the in-process bus, only clients connected to the node that made the change hear of it; use `MessageBusChangeBus` on several nodes.
 - **Session ends are seen only on the node that handled them.** A stream on another node, or of a session that expires without an event, lasts until the client reconnects; the reconnect then gets 401.
 - **A stream hears its companions.** A link principal's stream also gets the changes of the signed-in user behind the link.
 - **`http` has no SSE of its own.** The route sends no body through http's response pipeline; the transport writes to the Express response directly.

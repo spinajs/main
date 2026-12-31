@@ -96,7 +96,7 @@ export default {
     fields: { neverRead: ['Password'], write: { mode: 'strip' } },
     cache: { maxEntries: 10000, ttlSeconds: 60 },
     audit: { denials: true, runAs: true, unscoped: true },
-    bus: { service: 'QueueChangeBus' },
+    bus: { service: 'MessageBusChangeBus' },
     principals: { anonymous: { enabled: true } },
   },
 };

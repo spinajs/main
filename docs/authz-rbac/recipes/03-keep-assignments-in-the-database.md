@@ -12,7 +12,7 @@ Store who holds which role, the subject set closure, share links and admin-writt
 
 - Packages: `@spinajs/authz`, `@spinajs/authz-rbac`, `@spinajs/orm` and an ORM driver such as `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`.
 - A connection in `db.Connections` ([ORM configuration](../../orm/README.md)).
-- For several nodes: `@spinajs/authz-queue` for the cross-node change bus.
+- For several nodes: `@spinajs/authz-cache` for the cross-node change bus, and `@spinajs/cache-orm` or `@spinajs/cache-redis` to carry its messages.
 
 ## Steps
 
@@ -31,7 +31,7 @@ const config = {
       stores: { rules: ['ConfigRuleStore', 'DbRuleStore'] },
       cache: { assignmentsTtlSeconds: 30 },
     },
-    bus: { service: 'QueueChangeBus' },
+    bus: { service: 'MessageBusChangeBus' },
   },
 };
 
@@ -104,7 +104,7 @@ sequenceDiagram
   participant B as DbAuthzAdminBackend
   participant S as DbAssignmentStore
   participant DB as authz connection
-  participant Bus as QueueChangeBus
+  participant Bus as MessageBusChangeBus
   App->>Admin: assign(actor, grant)
   Admin->>B: transaction(domain, fn)
   B->>DB: BEGIN, lock the authz_version row
@@ -120,7 +120,7 @@ sequenceDiagram
 - `DbAuthzAdminBackend` locks the domain's `authz_version` row first, so the batches of one domain run one after another; other domains do not wait.
 - Granting the same subject, role and scope again updates tags, expiry and grantor and keeps the row's id.
 - Reads keep only rows live at the check's instant; expired rows stay in the table and grant nothing.
-- Each node caches a subject's rows for `authz.rbac.cache.assignmentsTtlSeconds`. The local commit drops them at once; `QueueChangeBus` carries the change to the other nodes.
+- Each node caches a subject's rows for `authz.rbac.cache.assignmentsTtlSeconds`. The local commit drops them at once; `MessageBusChangeBus` carries the change to the other nodes.
 
 Tables, indexes and every error: [Database storage](../02-database-storage.md).
 
@@ -137,12 +137,12 @@ Tables, indexes and every error: [Database storage](../02-database-storage.md).
 - **`authz.rbac.connection` does nothing.** Only `db.Aliases.authz` moves the tables.
 - **The memory backend is the default.** Without `authz.admin.backend: 'DbAuthzAdminBackend'`, writes to the DB stores fail: they write only inside that backend's transaction.
 - **`AuthzAdmin` inside `transaction()` on the authz connection** throws `AuthzConfigError`. Commit your rows first, as in step 4.
-- **Other nodes keep a revoked role** until the change reaches them or their cache entry expires. Without `QueueChangeBus`, keep `assignmentsTtlSeconds` short.
+- **Other nodes keep a revoked role** until the change reaches them or their cache entry expires. Without `MessageBusChangeBus`, keep `assignmentsTtlSeconds` short.
 - **An unreadable `expires_at`** (a hand-written value, a MySQL zero date) is not read as "never": checks that load the row deny with `model_error`. Write `NULL` for no expiry.
 
 ## See also
 
 - [Database storage](../02-database-storage.md)
 - [CLI commands](../13-cli-commands.md)
-- [Queue change bus](../../authz-queue/04-queue-change-bus.md) in authz-queue
+- [Drop cached decisions on every process](../../authz-cache/recipes/01-drop-cached-decisions-on-every-process.md) in authz-cache
 - [Deploy migrations](../../orm/31-running-migrations.md#deploying-migrations)

@@ -392,7 +392,7 @@ The only per-row ACL is the file ACL (`fs_acl`). Access to one resource comes fr
 - An admin commit bumps `authz_version` and publishes `AuthzChange{domain, tags}` on the
   `ChangeBus`. `DefaultAuthzService.onChange` calls `Authorizer.invalidate`, which bumps the
   generation, clears L2 by tag and calls `model.invalidate`.
-- `InProcessChangeBus` is the default. `QueueChangeBus` from authz-queue spans nodes (select it with
+- `InProcessChangeBus` is the default. `MessageBusChangeBus` from authz-cache spans nodes (select it with
   `authz.bus.service`).
 - Clients hear about changes through the push router (`authz.changed`) and the SSE stream
   `GET /user/access/events`.

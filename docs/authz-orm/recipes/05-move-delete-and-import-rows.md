@@ -110,7 +110,7 @@ Details: [The ancestor table](../06-ancestor-table.md).
 
 - **Raw SQL, `driver.update()`, `truncate()` and triggers are invisible.** Rows they write have no ancestors, and rows they delete keep their grants. Rebuild afterwards, or write through the models.
 - **Children keep pointing at a deleted parent.** A row created later with the same id inherits the children whose `@Parent` column still names it. Clear or move the children (`ON DELETE SET NULL` or `CASCADE`), and do not reuse ids.
-- **Other processes hear a move only on a shared bus.** With the default `InProcessChangeBus`, other app instances keep cached decisions until `authz.cache.ttlSeconds` runs out. Use a cross-process bus such as `QueueChangeBus` ([Caching and change propagation](../../authz/06-caching-and-change-propagation.md)).
+- **Other processes hear a move only on a shared bus.** With the default `InProcessChangeBus`, other app instances keep cached decisions until `authz.cache.ttlSeconds` runs out. Use a cross-process bus such as `MessageBusChangeBus` ([Caching and change propagation](../../authz/06-caching-and-change-propagation.md)).
 - **Inserts without returned keys get no links.** A multi-row insert without `RETURNING` on MSSQL or SQLite reports no ids, so it leaves the rows without ancestors and logs a warning; run `authz:ancestors-rebuild`.
 - **Run one rebuild at a time.** A second rebuild on PostgreSQL waits up to 5 s and then fails; on MSSQL two rebuilds can deadlock.
 
