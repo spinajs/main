@@ -160,30 +160,22 @@ export class DynamoDbSessionProvider extends SessionProvider {
    * only for a pending session). A write that finds the item changed reads again, see renewStored.
    */
   public async touch(session: ISession, only?: string): Promise<boolean> {
-    const read = async () => {
-      const stored = await this.readLive(session.SessionId);
-      return stored && this.matchesView(stored.item, session) ? stored : null;
-    };
-
-    return this.renewStored(session, only, read, (stored, next) => this.writeRenewed(stored.item, next, only !== undefined));
-  }
-
-  /** What no later round can change in favour of the view. State as stored: toSession reads any other text as pending. */
-  private matchesView(item: AttributeMap, view: ISession): boolean {
-    return (
-      item.State?.S === view.State &&
-      (!view.Impersonator || item.ImpersonatorId?.S === principalKey(view.Impersonator)) &&
-      (view.ExternalKey === undefined || item.ExternalKey?.S === view.ExternalKey)
+    return this.renewStored(
+      session,
+      only,
+      () => this.readLive(session.SessionId),
+      (stored, next) => this.writeRenewed(stored.item, next),
     );
   }
 
-  /** Writes only onto the live item that still has the State, Creation, ImpersonatorId, ExternalKey and, with `sameData`, the Data of `read`. */
-  private async writeRenewed(read: AttributeMap, next: ISession, sameData: boolean): Promise<boolean> {
+  /** Writes only onto the live item that still has the State, Creation and Data of `read`. */
+  private async writeRenewed(read: AttributeMap, next: ISession): Promise<boolean> {
     const values: AttributeMap = {
       ':state': read.State,
       ':now': { N: toTtl(DateTime.now()) },
       ':data': { S: encodeSessionData(next.Data) },
       ':cr': read.Creation,
+      ':read': read.Data,
     };
     const names: Record<string, string> = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
     let update = 'SET #data = :data REMOVE #exp';
@@ -195,29 +187,13 @@ export class DynamoDbSessionProvider extends SessionProvider {
       update = 'SET #exp = :exp, #data = :data';
     }
 
-    let condition = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr';
-    if (read.ImpersonatorId) {
-      names['#imp'] = 'ImpersonatorId';
-      values[':imp'] = read.ImpersonatorId;
-      condition += ' AND #imp = :imp';
-    }
-    if (read.ExternalKey) {
-      names['#ext'] = 'ExternalKey';
-      values[':ext'] = read.ExternalKey;
-      condition += ' AND #ext = :ext';
-    }
-    if (sameData) {
-      values[':read'] = read.Data;
-      condition += ' AND #data = :read';
-    }
-
     try {
       await this.DynamoDb.send(
         new UpdateItemCommand({
           TableName: this.Table,
           Key: { SessionId: read.SessionId },
           UpdateExpression: update,
-          ConditionExpression: condition,
+          ConditionExpression: 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr AND #data = :read',
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
         }),

@@ -24,8 +24,6 @@ From `packages/session-provider-dynamodb`, one file or one test:
   days late.
 - **`touch` writes with a conditional `UpdateItem`, never `PutItem`.** Without its condition the write creates a missing
   item, so a renewal would bring back a session that was just logged out.
-- **`matchesView()` refuses an item whose stored `State`, `ImpersonatorId` or `ExternalKey` is not the view's.** The
-  condition compares with the item as read, so it does not catch that: the write would land and `touch` answer `true`.
 - **`matching()` and `deleteMatching()` read leniently and keep expired items.** A strict read would let one item with
   damaged `Data` escape a ban; `listBySubject` and the revocation loop `deleteAll()` judge expiry.
 - **A new attribute that a revocation filters on goes into `unreadableRevocationAttribute`.** An item whose value the
