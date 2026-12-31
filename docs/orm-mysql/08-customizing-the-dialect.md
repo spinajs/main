@@ -128,7 +128,6 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 - `@Injectable('orm-driver-mysql')` decorates `MySqlOrmDriver` only. A subclass is not registered under its parent's string unless you register it.
 - Registering in the root container (`DI.register(MyCompiler).as(CreateViewCompiler)`) has no effect on MySQL: the driver's child container registers the token itself and answers first.
 - Register a driver subclass before `Orm` resolves. A module imported later changes no existing connection.
-- The `@spinajs/electron` renderer process registers its `RendererOrmDriverBridge` as `'orm-driver-mysql'`: there, `MySqlOrmDriver` is replaced the same way.
 - A statement subclass needs no `clone()`: a cloned query keeps the class and every field of its statements.
 
 ## Best practices
