@@ -47,7 +47,6 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'authz-rbac',
   'authz-rebac',
   'authz-testing',
-  'cache-http',
   'compliance',
   'configuration-db-source',
   'configuration-http',
