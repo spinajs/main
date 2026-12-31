@@ -36,6 +36,7 @@ A route has its path in `fullPath` already. Use these functions when you compute
 | `routeFullPath(basePath, path, handler)` | `/<base>/<path>`. Without a `path` it is `/<base>/<handler>`; for the path `/` it is `/<base>` |
 | `withRoutePrefix(prefix, path)` | The path under `http.controllers.route.prefix`. An empty prefix changes nothing |
 | `servedPath(registered)` | The path that answers: trailing slashes are removed. Apply it last |
+| `routeKey(route)` | The id of a route, `GET /orders/:id`: its key in a manifest diff and its `id` in `authz.entryPoints` |
 
 ```ts
 import { servedPath, withRoutePrefix } from '@spinajs/manifest';

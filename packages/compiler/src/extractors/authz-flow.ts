@@ -1,4 +1,5 @@
 import { ts } from '@spinajs/compiler-api';
+import { routeKey } from '@spinajs/manifest';
 import type { AuthzSection, Diagnostic, SourceRef } from '@spinajs/manifest';
 import { walk, type ExtractorContext } from '../context.js';
 import { entryName } from '../doctor/rules/authz-entries.js';
@@ -9,7 +10,7 @@ import { summarize } from '../flow/summaries.js';
 import { compareSource } from '../sort.js';
 import { compareStrings } from '@spinajs/util';
 import { classesBySource, methodOf } from './access-options.js';
-import { routeEntryId, sourceKey, type AuthzInputs } from './authz.js';
+import { sourceKey, type AuthzInputs } from './authz.js';
 
 type Entry = AuthzSection['entryPoints'][number];
 type Handlers = Pick<AuthzInputs, 'controllers' | 'socketControllers'>;
@@ -41,7 +42,7 @@ function handlersOf(inputs: Handlers, classes: ReadonlyMap<string, ts.ClassDecla
   const out = new Map<string, ts.MethodDeclaration | undefined>();
   for (const c of inputs.controllers) {
     const cls = classes.get(sourceKey(c.source));
-    for (const r of c.routes) out.set(entryKey('route', routeEntryId(r)), methodOf(cls, r.handler, ctx));
+    for (const r of c.routes) out.set(entryKey('route', routeKey(r)), methodOf(cls, r.handler, ctx));
   }
   for (const c of inputs.socketControllers) {
     const cls = classes.get(sourceKey(c.source));

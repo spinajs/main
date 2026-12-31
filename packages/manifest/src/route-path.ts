@@ -1,3 +1,5 @@
+import type { RouteEntry } from './types.js';
+
 /**
  * Route path rules shared by the `@spinajs/http` router and the manifest compiler, so the
  * path a route is served at and the `fullPath` the manifest records cannot drift apart.
@@ -44,3 +46,6 @@ export function configuredMountPath(value: string): string {
 export function withRoutePrefix(prefix: string | undefined, path: string): string {
   return prefix ? `/${prefix}${path}` : path;
 }
+
+/** The id of a route, `GET /users/:id`: its key in a manifest diff and its `id` in `authz.entryPoints`. */
+export const routeKey = (r: RouteEntry): string => `${r.method.toUpperCase()} ${r.fullPath}`;

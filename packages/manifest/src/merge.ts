@@ -1,4 +1,5 @@
 import { canonicalize, hashManifest } from './hash.js';
+import { routeKey } from './route-path.js';
 import { defaultEntryPoints, mountsTenantMiddleware, mountsTenantMiddlewareWithOptions, TENANT_MIDDLEWARE, undeclaredTenancy } from './tenancy.js';
 import { MANIFEST_VERSION } from './types.js';
 import type { AuthzSection, Diagnostic, Manifest, ManifestFragment, MiddlewareRef, ModelEntry, TenancyEntryPoint, TenancySection } from './types.js';
@@ -83,7 +84,7 @@ const mountsTenantLocally = (refs: MiddlewareRef[]): boolean => refs.some((m) =>
  */
 function locallyMountedRoutes(fragment: ManifestFragment): Set<string> {
   const mounted = fragment.controllers.flatMap((c) => c.routes.filter((r) => mountsTenantLocally(c.middlewares) || mountsTenantLocally(r.middlewares)));
-  return new Set(mounted.map((r) => `${r.method.toUpperCase()} ${r.fullPath}`));
+  return new Set(mounted.map(routeKey));
 }
 
 function fragmentEntryPoints(fragment: ManifestFragment, globalMount: boolean): TenancyEntryPoint[] {

@@ -1,5 +1,6 @@
 import { canonicalize } from './hash.js';
 import { modelRows, type Facets } from './model-rows.js';
+import { routeKey } from './route-path.js';
 import type { CacheModelEntry, ControllerEntry, Manifest, MiddlewareRef, RouteEntry } from './types.js';
 
 export interface CacheChange { kind: 'added' | 'removed' | 'changed'; id: string; breaking: boolean; detail: string }
@@ -27,8 +28,6 @@ const declarationsOf = (c: ControllerEntry, r: RouteEntry): string =>
     .filter((m) => CACHE_DECLARATION_TYPES.includes(m.type))
     .map(describeRef)
     .join(', ');
-
-export const routeKey = (r: RouteEntry): string => `${r.method.toUpperCase()} ${r.fullPath}`;
 
 function routeChange(id: string, before: string | undefined, now: string): CacheChange | undefined {
   if (before === undefined) return now ? { kind: 'added', id, breaking: false, detail: `declares ${now}` } : undefined;

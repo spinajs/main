@@ -1,3 +1,4 @@
+import { routeKey } from '@spinajs/manifest';
 import type { AuthzSection, ControllerEntry, RouteEntry } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { diagnostic } from '../doctor/rule.js';
@@ -5,7 +6,6 @@ import { responseCacheOptions } from '../doctor/rules/cache-declarations.js';
 import { reportedAt, routeName } from '../doctor/rules/inherited.js';
 import type { AuthzEffect } from '../flow/authz-effects.js';
 import { flowPassOf, pathText } from './authz-flow.js';
-import { routeEntryId } from './authz.js';
 
 interface CachedRoute {
   readonly c: ControllerEntry;
@@ -19,7 +19,7 @@ function cachedRoutes(controllers: readonly ControllerEntry[]): Map<string, Cach
   for (const c of controllers) {
     for (const r of c.routes) {
       const options = r.middlewares.map((ref) => responseCacheOptions(ref)).find((o) => o !== undefined);
-      if (options !== undefined) out.set(routeEntryId(r), { c, r, scope: typeof options.scope === 'string' ? options.scope : 'principal' });
+      if (options !== undefined) out.set(routeKey(r), { c, r, scope: typeof options.scope === 'string' ? options.scope : 'principal' });
     }
   }
   return out;
