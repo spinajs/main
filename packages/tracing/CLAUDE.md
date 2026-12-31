@@ -19,6 +19,8 @@ Without `--no-config` the whole suite runs. Suite: `npm test`.
 
 - **A provider that is not ours stays.** `ensureTracing` registers the provider first and changes nothing else when it
   is refused; `resetTracingState` disables only the globals this package set.
+- **The state of the provider is module state on purpose**: it mirrors the global slots of the OpenTelemetry API, one per
+  process. `Tracing` is one per container and holds no state, only the options of that container.
 - **`isNoopProvider` checks the shape, not the class.** An application can load a second copy of `@opentelemetry/api`,
   where `instanceof` is false.
 - **A processor or enricher never fails the caller.** Calls into them go through `guarded`, shutdown through

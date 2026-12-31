@@ -105,7 +105,7 @@ sequenceDiagram
 - **Edit settings over HTTP.** [`@spinajs/configuration-http`](../../configuration-http/README.md) serves list and update endpoints for the table, validates writes against `meta` and handles `type: 'file'` uploads ([File entries](../05-file-entries-and-validators.md)).
 - **Options known only at run time.** Register `{ path, options }` values under `__configuration_property__` yourself, one per mail channel or plugin; see [Option registry](../02-exposing-options.md#option-registry-expose-options-without-a-decorator).
 - **A separate settings database.** `configuration_db_source.connection` and `configuration_db_source.table` move the read to another connection or table. Writing exposed options still goes to `configuration` on `default`, so this suits a table you fill yourself; see [Read settings from a dedicated configuration database](../01-database-source.md#read-settings-from-a-dedicated-configuration-database).
-- **A guarded table.** When `@spinajs/authz` guards `DbConfig`, call `requireSystemPrincipal()` so the package's own queries run as `SYSTEM`; see [Running under authz](../06-running-under-authz.md).
+- **A guarded table.** `@spinajs/authz` can guard `DbConfig`: the package's own queries run as `SYSTEM` and pass; see [Running under authz](../06-running-under-authz.md).
 
 ## Pitfalls
 
