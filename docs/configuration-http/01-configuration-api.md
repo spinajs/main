@@ -131,6 +131,7 @@ Permissions and roles are on the [Access control](04-access-control.md) page.
 ## Best practices
 
 - Send values in their JSON form: `"2021-06-15"` for `date`, `["a", "c"]` for `manyOf`, an object for `json`. The response returns the stored string form.
+- An update of an entry whose value a [config file keeps](../configuration-db-source/01-database-source.md#paths-a-config-file-keeps) is stored and does not reach the configuration. Check `Configuration.originOf(slug) === 'file'` to lock such a field in the screen.
 - Set `watch: true` in `exposeOptions` for options that operators change at runtime; without it a `PATCH` waits for a restart, unless a caller allowed to change `Watch` also sends `"Watch": true`.
 - Filter by `?group=` in an admin UI that shows one settings section at a time.
 

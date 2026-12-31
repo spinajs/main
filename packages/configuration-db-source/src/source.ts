@@ -12,7 +12,8 @@ import { extractModelDescriptor, IDriverOptions, Orm, OrmDriver } from '@spinajs
 import { IConfiguratioDbSourceConfig, IConfigurationEntry } from './types.js';
 import _ from 'lodash';
 import { DbConfigValueConverter } from './converter.js';
-import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
+import { SHARED_SCOPE, isBranchRow, warnDropped, wellScoped } from './branch-rows.js';
+import { fileWins } from './file-wins.js';
 import { DbConfig } from './models/DbConfig.js';
 import CONFIGURATION_SCHEMA from './schemas/configuration.db.source.schema.js';
 
@@ -103,6 +104,13 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     // stored.
     dbOptions = wellScoped(dbOptions.filter((entry) => Boolean((entry as unknown as { Exposed: unknown }).Exposed)));
 
+    const checked = this.Configuration instanceof FrameworkConfiguration ? this.Configuration : undefined;
+    dbOptions = dbOptions.filter((entry) => {
+      if (checked === undefined || !fileWins(checked, entry.Slug)) return true;
+      warnDropped(entry, 'configuration_db_source.fileWins lists it and a config file sets it');
+      return false;
+    });
+
     // the source reads raw rows (it deliberately avoids the ORM model), so we
     // convert each value with the same converter the model uses, keyed off the
     // row's `Type` column. A row it cannot read is dropped, so it does not stop the boot.
@@ -118,7 +126,6 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
     const final: IConfigLike = {} as IConfigLike;
     const rows = _.sortBy(dbOptions, (entry) => entry.Id);
-    const checked = this.Configuration instanceof FrameworkConfiguration ? this.Configuration : undefined;
     // A copy of each value: a row on a key inside another row's value must not change that value.
     const shared = rows.filter((entry) => !isBranchRow(entry)).reduce<IConfigLike>((tree, entry) => _.set(tree, entry.Slug, _.cloneDeep(entry.Value)), {});
     const valid = new Set(Object.keys(shared).filter((root) => !checked?.violationsAdded([root], shared[root]).length));

@@ -4,6 +4,9 @@ import type { IConfigurationFileOptions } from './file.js';
 export interface IConfiguratioDbSourceConfig {
   connection: string;
   table: string;
+
+  /** Paths whose rows are ignored when a config file of the application sets the value. */
+  fileWins?: string[];
 }
 
 export type ConfigurationEntryType = 'number' | 'float' | 'string' | 'json' | 'date' | 'datetime' | 'time' | 'boolean' | 'time-range' | 'date-range' | 'datetime-range' | 'range' | 'oneOf' | 'manyOf' | 'file';
