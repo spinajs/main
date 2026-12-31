@@ -1,5 +1,5 @@
-import { CacheKeys } from '@spinajs/cache';
-import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
+import { hashKey } from '@spinajs/cache';
+import { Injectable, NewInstance } from '@spinajs/di';
 import { BaseController, NotModified, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
 import { asPlainObject } from '@spinajs/util';
@@ -32,9 +32,6 @@ function etagIn(value: unknown): string | undefined {
 @Injectable()
 @NewInstance()
 export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
-  @Autoinject(CacheKeys)
-  protected Keys!: CacheKeys;
-
   // settled by the first request, as in servesFromStore
   private shaped?: boolean;
 
@@ -64,7 +61,7 @@ export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
   /** The stored reply's key under a prefix of its own: an ETag is never read as a reply of the same key (decision H8). */
   protected override keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): string | undefined {
     const key = super.keyOf(req, storage);
-    return key === undefined ? undefined : this.Keys.hash(['http-validator', key]);
+    return key === undefined ? undefined : hashKey(['http-validator', key]);
   }
 
   private shapedPerCaller({ route, controller }: IRouteInvocation): boolean {
