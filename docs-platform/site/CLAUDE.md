@@ -95,6 +95,9 @@ heading gets.
 The What's new page: `WhatsNewPage.astro` makes a tour of each H2 with H3 topics and a band of any other H2. A topic is one piece of
 HTML; CSS puts its code block right of the text. `docs/README.md` lists the pages in the order of `whatsNew` in `src/navigation/shell.ts`.
 
+A headline is a bold paragraph below a heading, see "Headline" in the style guide. `src/content/headline.ts` cuts it off the HTML and splits it
+into the two tones; `PageTitle.astro` puts it behind the title of an article.
+
 Tooling and Examples: `LandingPage.astro` makes a band of each H2 and a link to it at the top. A section with `data-filter` values gets the
 filter. A titled code block stands right of the text up to the first list.
 
@@ -105,7 +108,7 @@ The package page: `src/markdown/remark-package-sections.ts` titles the command u
 The home page: `HomePage.astro` prints `docs/README.md` with `parseIndexPage` and `parseIndexGroups` of the model, from the Markdown and not from
 the default slot. The lead is also the description for search engines. The table under `## Start here` gives the links below the
 search button, each `###` with a paragraph and a list there gives a card, and each other table whose first header is `Page` gives the cards after the
-areas. The band for AI agents comes from `docs/ai-agents.md`: title, first paragraph and the code block with the title `.mcp.json`; without
+areas. The band for AI agents comes from `docs/ai-agents.md`: headline, lead and the code block with the title `.mcp.json`; without
 that block there is no band. The page is not in the search index. Its sections keep the ids of their headings, because the docs MCP server links to them.
 
 Cards come from tables in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns

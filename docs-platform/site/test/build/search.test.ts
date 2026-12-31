@@ -7,8 +7,8 @@ import { buildSite, createFixture, readDist, removeFixture, type SiteFixture } f
 
 const ORIGIN = 'https://docs.test';
 const DOCS = {
-  'docs/getting-started.md': '# Getting started\n\nWhere a teapot begins.\n',
-  'docs/examples/README.md': '# Examples\n\nA teapot to copy.\n',
+  'docs/getting-started.md': '# Getting started\n\n**From leaf to cup.**\n\nWhere a teapot begins.\n',
+  'docs/examples/README.md': '# Examples\n\n**One cup. Then the next.**\n\nA teapot to copy.\n',
   'docs/gamma/README.md': '# `@spinajs/gamma`\n\nMakes a teapot.\n',
   'docs/beta/01-tea.md': '# Tea\n\nThe teapot of a pkg takes `<img src=x onerror="document.title = 1">` as text.\n',
   'docs/beta/02-gamma.md': '# Gamma\n\nGamma, a spoon.\n',

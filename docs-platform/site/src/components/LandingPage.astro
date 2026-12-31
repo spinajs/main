@@ -1,5 +1,6 @@
 ---
 /** Tooling and Examples: the text above the first H2 is the hero, each H2 is a band. Their cards come from `remark-feature-cards.ts`. */
+import { splitHeadline, twoTone } from '../content/headline.ts';
 import { splitLead } from '../content/lead.ts';
 import { splitSections } from '../content/sections.ts';
 import { TAB_LABELS } from '../navigation/tabs.ts';
@@ -14,16 +15,18 @@ interface Props {
 
 const { entry, headings } = Astro.locals.starlightRoute;
 const { intro, sections } = splitSections(Astro.props.html);
-const { lead, rest } = splitLead(intro);
+const { headline, rest: text } = splitHeadline(intro);
+const { lead, rest } = splitLead(text);
 const titles = headings.filter(({ depth }) => depth === 2);
 const bands = sections.map((section, index) => {
   const parts = new Map<string, number>();
   for (const [, part = ''] of section.matchAll(/ data-filter="([^"]*)"/g)) parts.set(part, (parts.get(part) ?? 0) + 1);
-  return { title: titles[index], body: section.slice(section.indexOf('</div>') + '</div>'.length), parts: [...parts].map(([value, count]) => ({ value, label: value, count })) };
+  const { headline, rest: body } = splitHeadline(section.slice(section.indexOf('</div>') + '</div>'.length));
+  return { title: titles[index], headline, body, parts: [...parts].map(([value, count]) => ({ value, label: value, count })) };
 });
 ---
 
-<Hero title={entry.data.title} art={entry.id === 'tooling' ? 'band' : undefined}>
+<Hero label={headline && entry.data.title} {...twoTone(headline ?? entry.data.title)} art={entry.id === 'tooling' ? 'band' : undefined}>
   <Fragment slot="lead" set:html={lead.trim().replace(/^<p>|<\/p>$/g, '')} />
   {rest.trim() && <div class="more" set:html={rest} />}
   <ul class="dp-chips not-content" role="list" data-pagefind-ignore>
@@ -37,8 +40,8 @@ const bands = sections.map((section, index) => {
   </ul>
 </Hero>
 {
-  bands.map(({ title, body, parts }, index) => (
-    <Section id={title?.slug} title={title?.text ?? ''} surface={index % 2 === 0}>
+  bands.map(({ title, headline: bandHeadline, body, parts }, index) => (
+    <Section id={title?.slug} label={bandHeadline && title?.text} {...twoTone(bandHeadline ?? title?.text ?? '')} surface={index % 2 === 0}>
       {parts.length > 0 && <FilterRow param="part" unit={TAB_LABELS.examples.toLowerCase()} options={parts} count={parts.reduce((sum, { count }) => sum + count, 0)} />}
       <div class="body" set:html={body} />
     </Section>
