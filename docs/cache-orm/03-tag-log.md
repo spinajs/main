@@ -54,7 +54,7 @@ import `@spinajs/cache-orm/scheduler` to run it hourly on the leader (`cache.orm
 
 Keep `retentionHours` at least as long as `cache.maxTtl` (default 1 hour). A process that cannot read the log for longer
 than the retention misses the rows deleted in that time. The cache entries they would have dropped have then ended by
-their TTL. Restart a process that was cut off for longer than the retention.
+their TTL.
 
 Never truncate or recreate the table while processes run. Their tails wait for a sequence above the last one they read:
 when the numbering starts again at 1, they deliver nothing until it passes that number. Restart them after such a change.

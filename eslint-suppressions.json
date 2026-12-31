@@ -6985,11 +6985,6 @@
       "count": 1
     }
   },
-  "packages/session-provider-redis/src/index.ts": {
-    "@typescript-eslint/only-throw-error": {
-      "count": 1
-    }
-  },
   "packages/teams-http/src/schemas/provider.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

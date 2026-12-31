@@ -1,7 +1,7 @@
 import { AuthzAdminFailure } from '@spinajs/authz';
 import type { AuthzAdminError, Principal } from '@spinajs/authz';
 import { adminErrorStatus } from '@spinajs/authz-http';
-import { Forbidden, InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
+import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { withProblemFields } from '@spinajs/http';
 
 const HOOK_CODE = 'hook:';
@@ -21,7 +21,8 @@ export function userActor(principal: Principal | null | undefined): Principal {
 
 /**
  * The exception http answers with the status `adminErrorStatus` gives the code, an action hook's refusal with the fields of
- * `asActionRefusal`; undefined for `hook_error`, a server error that stays the failure it is.
+ * `asActionRefusal`; undefined for a code that stays the failure it is, a server error: `hook_error`, and `not_found` and
+ * `conflict`, which a grant or a revoke at GLOBAL never gets from a rule.
  */
 export function refusalOf(error: AuthzAdminError, field = 'Role'): Error | undefined {
   const cause = new AuthzAdminFailure(error.code, error.message, error.field);
@@ -33,10 +34,6 @@ export function refusalOf(error: AuthzAdminError, field = 'Role'): Error | undef
       const refused = new Forbidden(error.message, cause);
       return error.code.startsWith(HOOK_CODE) ? withProblemFields(refused, { error: 'action_refused', code: error.code.slice(HOOK_CODE.length) }) : refused;
     }
-    case 404:
-      return new ResourceNotFound(error.message, cause);
-    case 409:
-      return new ResourceDuplicated(error.message, cause);
     default:
       return undefined;
   }
