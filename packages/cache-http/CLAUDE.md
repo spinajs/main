@@ -33,8 +33,8 @@ From `packages/cache-http`, one file or one test:
 - **No `await` between the look at `inFlight` in `onAround()` and the `set` in `runOnce()`.** A store can answer many
   lookups at once, and each would run the action.
 - **A cache failure is a miss, never a failed request**, also when a `ResponseCacheKeyPart` throws.
-- **A stored value is untrusted.** It passes `replayableReply()` or `etagIn()` before it is sent: another application or
-  version may have written it.
+- **A stored value is untrusted.** It passes `replayableReply()` or `validatorIn()` before it is sent: another application
+  or version may have written it.
 - **Mounted middlewares are checked at the first request** (`refusalToServe()` of `ResponseCacheRules`), not at
   the registration (`checkRoute()`): there the global ones are missing, and `@Header()` arguments have no name yet.
 - **Only `src/orm/` imports `@spinajs/orm` and `@spinajs/cache-orm`.** They are optional peers; an import from

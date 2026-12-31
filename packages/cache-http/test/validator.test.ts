@@ -4,8 +4,8 @@ import sinon from 'sinon';
 import { MemoryCacheStore, cache } from '@spinajs/cache';
 import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
-import { BaseController, BasePath, BasePolicy, CacheControl, Controllers, Get, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
-import type { IReplyContext, IRoute, Request } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, CacheControl, Controllers, Get, Middleware, Ok, Policy, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
+import type { IMiddlewareContext, IReplyContext, IRoute, Request } from '@spinajs/http';
 import { Perf } from '@spinajs/log-common';
 import { ResponseCache, ResponseValidatorMiddleware } from '../src/index.js';
 import { collected, eventually, settle } from './support/reads.js';
@@ -138,6 +138,37 @@ class GatedController extends BaseController {
   @ResponseCache(VALIDATOR)
   public onController() {
     return reply('onController');
+  }
+}
+
+/** Does what authn-http does on a request with a session or a principal. */
+class SignedIn extends ServerMiddleware {
+  public onBefore({ req, res }: IMiddlewareContext): void {
+    if (req.headers['x-user'] !== undefined) res.setHeader('Cache-Control', 'no-store');
+  }
+}
+
+@BasePath('signed-in')
+class ForSignedIn extends BaseController {
+  @Get('report')
+  @ResponseCache(VALIDATOR)
+  public report() {
+    run('report');
+    return new Ok({ id: 1 }, { Headers: [{ Name: 'Cache-Control', Value: 'private, max-age=0' }] });
+  }
+
+  @Get('silent')
+  @ResponseCache(VALIDATOR)
+  public silent() {
+    return reply('silent');
+  }
+
+  @Get('public')
+  @ResponseCache({ ...VALIDATOR, scope: 'shared', sharedBecause: 'the test reply is the same for every caller' })
+  @Middleware(CacheControl, 300, { public: true })
+  public forAll() {
+    run('public');
+    return new Ok({ id: 1 });
   }
 }
 
@@ -343,5 +374,44 @@ describe('ResponseValidatorMiddleware', function () {
       stub.restore();
       raced = 'open';
     }
+  });
+});
+
+describe('ResponseValidatorMiddleware behind a server middleware that says no-store before the route', function () {
+  this.timeout(60000);
+
+  const { get } = useServer([ForSignedIn], (c: IContainer) => void c.register(SignedIn).as(ServerMiddleware));
+
+  it('sends the 304 with the Cache-Control the route set on its reply', async () => {
+    const as = { 'x-user': 'ann' };
+    const first = await get('/signed-in/report', as);
+    await settle(100);
+    const again = await get('/signed-in/report', { ...as, 'if-none-match': String(first.headers.etag) });
+    expect([first.headers['cache-control'], again.status, again.headers['cache-control'], runs.get('report')]).to.deep.eq(['private, max-age=0', 304, 'private, max-age=0', 1]);
+  });
+
+  it('says on the 304 what the 200 says to the same caller: a visitor may keep the reply, a signed-in one not', async () => {
+    const etag = String((await get('/signed-in/public')).headers.etag);
+    await settle(100);
+    const as = { 'x-user': 'ann' };
+    const said: unknown[] = [];
+    for (const caller of [{}, as]) {
+      const full = await get('/signed-in/public', caller);
+      const early = await get('/signed-in/public', { ...caller, 'if-none-match': etag });
+      said.push([full.status, full.headers['cache-control'], early.status, early.headers['cache-control']]);
+    }
+    expect(said).to.deep.eq([
+      [200, 'public, max-age=300', 304, 'public, max-age=300'],
+      [200, 'no-store', 304, 'no-store'],
+    ]);
+    expect(runs.get('public')).to.eq(3);
+  });
+
+  it('keeps nothing of a route that leaves the no-store on its reply', async () => {
+    const as = { 'x-user': 'ann' };
+    const first = await get('/signed-in/silent', as);
+    await settle(100);
+    const again = await get('/signed-in/silent', { ...as, 'if-none-match': String(first.headers.etag) });
+    expect([again.headers['cache-control'], runs.get('silent')]).to.deep.eq(['no-store', 2]);
   });
 });

@@ -10,7 +10,8 @@ itself. A route marked `@ResponseCache({ store: 'validator', tags })` keeps that
 bytes per key. A later request whose `If-None-Match` names it is answered 304 before the action runs, while none of
 those tags was invalidated and the `ttl` has not ended. The policies run first, on every request, and the 304 goes out
 through the reply pipeline: the `onAfter` hooks of the middlewares entered before it run on it (`CacheControl` sets its
-header).
+header). The 304 carries the `Cache-Control` the route set on its reply, as a full reply would: a `no-store` that
+`@spinajs/authn-http` set before the route, for a signed-in caller, stays only when the route sets none of its own.
 
 ```ts
 @Get(':id/report')
