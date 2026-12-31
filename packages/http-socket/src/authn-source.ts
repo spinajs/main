@@ -3,7 +3,7 @@ import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
 import '@spinajs/authn/register-schema';
 import { AuthnService, CredentialExtractor } from '@spinajs/authn/contracts';
-import type { AuthnContext, Credentials, SignedRequest } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthnContext, Credentials, SignedRequest } from '@spinajs/authn/contracts';
 import { Unauthenticated, principalKey } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { SINGLETON_CREDENTIAL_HEADERS, normalizeHeaders, repeatedHeader } from '@spinajs/http';
@@ -94,6 +94,12 @@ export class AuthnCredentialSource extends SocketPrincipalSource {
   @Config('authn.token.headerName')
   protected ApiKeyHeader: string;
 
+  /**
+   * When AuthnService accepted the credential of a handshake. A recovered connection brings a new handshake, so its
+   * credential is no re-check until AuthnService has accepted it too, whatever the trigger of the check.
+   */
+  protected accepted = new WeakMap<ISocketHandshake, Date>();
+
   /** The headers whose repeat refuses the handshake: the singleton credential fields and `authn.token.headerName`. */
   protected get singletonHeaders(): readonly string[] {
     return [...SINGLETON_CREDENTIAL_HEADERS, this.ApiKeyHeader];
@@ -110,7 +116,7 @@ export class AuthnCredentialSource extends SocketPrincipalSource {
     }
 
     const authn = (await DI.resolve(AuthnService)) as AuthnService;
-    const result = await authn.authenticate(credentials, this.context(handshake));
+    const result = await this.attempt(authn, credentials, handshake);
 
     if (result.status === 'success') {
       return authn.principalOf(result);
@@ -137,7 +143,7 @@ export class AuthnCredentialSource extends SocketPrincipalSource {
       }
 
       const authn = (await DI.resolve(AuthnService)) as AuthnService;
-      const result = await authn.authenticate(credentials, this.context(handshake));
+      const result = await this.attempt(authn, credentials, handshake);
 
       if (result.status === 'success') {
         const again = await authn.principalOf(result);
@@ -152,6 +158,16 @@ export class AuthnCredentialSource extends SocketPrincipalSource {
       this.Log.warn(err as Error, 'AuthnService failed to revalidate a socket credential');
       return 'unavailable';
     }
+  }
+
+  protected async attempt(authn: AuthnService, credentials: Credentials, handshake: ISocketHandshake): Promise<AuthenticationResult> {
+    const acceptedAt = this.accepted.get(handshake);
+    const ctx = this.context(handshake);
+    const result = await authn.authenticate(credentials, acceptedAt ? { ...ctx, acceptedAt } : ctx);
+    if (result.status === 'success' && !acceptedAt) {
+      this.accepted.set(handshake, ctx.now);
+    }
+    return result;
   }
 
   protected context(handshake: ISocketHandshake): AuthnContext {
