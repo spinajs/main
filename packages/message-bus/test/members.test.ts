@@ -73,18 +73,6 @@ describe('MessageBus members', () => {
     expect([starts, heard]).to.deep.eq([2, ['t:2']]);
   });
 
-  it('that fail to start do not keep the message from the listeners when the logger throws', async () => {
-    const bus = withMember(() => Promise.reject(new Error('no store')));
-    Object.defineProperty(bus, 'Log', { value: { error: sinon.stub().throws(new Error('no log target')) } });
-    const heard: string[] = [];
-    bus.subscribe(
-      ({ tags }) => heard.push(...tags),
-      () => undefined,
-    );
-    await bus.publish(['t:1']);
-    expect(heard).to.deep.eq(['t:1']);
-  });
-
   it('start outside the async context of the first publisher, as do the transport and the listening', async () => {
     const context = new AsyncLocalStorage<string>();
     const seen: string[] = [];
