@@ -48,7 +48,7 @@ export default config;
 
 ## Best practices
 
-- Rotate in two moves: set the new key as `secret` and move the old one into `previous`; drop the old key only after no `authn_mfa` row has its `key_id`.
+- To rotate, set the new key as `secret` and move the old one into `previous`; drop the old key only after no `authn_mfa` row has its `key_id`. Instances that restart one by one need two deploys, so that each can read the new key before one writes with it: see the rolling restart in [Rotate the TOTP encryption key](recipes/01-rotate-the-encryption-key.md#variations).
 - Generate a key with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 
 ## Patterns and antipatterns

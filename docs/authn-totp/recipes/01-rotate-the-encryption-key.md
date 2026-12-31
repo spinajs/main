@@ -23,7 +23,7 @@ What happens to existing enrolments: nothing re-encrypts them. Each row stays un
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-2. Make the new key current and keep the old one in `previous`. Restart the app: `TotpMfaStep` builds its key ring once, on first use.
+2. Make the new key current and keep the old one in `previous`. Restart the app: `TotpMfaStep` builds its key ring once, on first use. Several instances that restart one by one need two deploys; see the rolling restart under [Variations](#variations).
 
 ```ts
 const config = {
@@ -97,7 +97,7 @@ export async function resetEnrolmentsUnderKey(leakedKey: string): Promise<number
 - **Replacing the key outright.** `encryptionKey: { secret: NEW }` alone makes every existing enrolment undecryptable, and those users can no longer sign in with their app. Keep the old key in `previous`.
 - **Expecting existing rows to move.** Rotation is lazy: a user who never enrols again keeps the old key id forever. Count before you drop a key.
 - **Changing the key without a restart.** `TotpMfaStep` keeps the ring it built on first use; a new value takes effect after a restart.
-- **The same key in `secret` and `previous`.** Harmless: a repeated key id keeps its first key. It is not a rotation either.
+- **The same key in `secret` and `previous`.** Harmless: it is the same key. It is not a rotation either.
 
 ## See also
 
