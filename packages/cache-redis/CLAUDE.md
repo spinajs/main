@@ -31,13 +31,14 @@ From `packages/cache-redis`, one file or one test:
 - **Redis errors leave the store.** `@spinajs/cache` counts them and keeps a refused bump; a caught one is a lost
   invalidation.
 - **`RedisMessageTransport` reports a gap only after Redis confirmed a later `SUBSCRIBE`.** An earlier gap would lose what is
-  sent in between; the first one comes from the bus. It is not registered: an application chooses it.
+  sent in between; the first one comes from the bus.
 - **Its channel is not the one of `RedisTagBus`.** Both run at the same time, and neither reads the format of the other.
 - **No `preferTagBus` call.** `RedisTagBus` is the bus only where `cache.bus` names it.
 
 ## Where a change reaches further
 
-- Connecting, closing, the outage line and the cleaning of errors are in `@spinajs/redis`: change them there.
+- Connecting, closing and the cleaning of errors are in `@spinajs/redis`: change them there. The level and the text of
+  the outage line are here, in `reportOutage()`.
 - **Old and new processes share entries and bump messages during a deployment.** Each deletes entries it cannot read,
   so a new entry format takes a new key letter instead of `e:`. An old process ignores a bump it cannot read, and its
   memory caches stay stale.

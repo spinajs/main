@@ -1,25 +1,8 @@
-import { Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
-import shipped from './config/cache-orm.js';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export type OpaquePolicy = 'throw' | 'skip';
 
 export type BulkWritesPolicy = 'table' | 'capture';
-
-export interface TagLogSettings {
-  readonly pollMs: number;
-  readonly retentionHours: number;
-  readonly lagWindowMs: number;
-  readonly batch: number;
-  readonly connection: string;
-}
-
-export interface CacheOrmSettings {
-  readonly replicaGuardMs: number;
-  readonly onOpaque: OpaquePolicy;
-  readonly bulkWrites: BulkWritesPolicy;
-  readonly tagLog: TagLogSettings;
-}
 
 /** The `cache.orm` section; the `cache` schema of `@spinajs/cache` is open at its root and leaves it to this package. */
 export const CACHE_ORM_CONFIGURATION_SCHEMA = {
@@ -35,7 +18,7 @@ export const CACHE_ORM_CONFIGURATION_SCHEMA = {
       type: 'object',
       default: {},
       properties: {
-        pollMs: { type: 'integer', minimum: 10, default: 1000, description: 'How often each process reads the tag log of every open connection' },
+        pollMs: { type: 'integer', minimum: 10, default: 1000, description: 'How often each process reads the tag log of every connection opened at boot' },
         retentionHours: { type: 'integer', minimum: 1, default: 24, description: 'Rows of the tag log older than this are deleted' },
         lagWindowMs: { type: 'integer', minimum: 0, default: 30000, description: 'How long a tail waits for a sequence that commits late' },
         batch: { type: 'integer', minimum: 1, default: 1000, description: 'Rows of the tag log read per select, up to 10 selects per poll' },
@@ -46,9 +29,3 @@ export const CACHE_ORM_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(CACHE_ORM_CONFIGURATION_SCHEMA);
-
-/** `cache.orm`, read on every call, so a test application or a reload sees its own values. */
-export function cacheOrmSettings(): CacheOrmSettings {
-  // No application has booted: the values the package ships apply.
-  return DI.get(Configuration)?.get<CacheOrmSettings>(['cache', 'orm']) ?? shipped.cache.orm;
-}

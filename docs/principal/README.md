@@ -17,6 +17,7 @@ An application that uses `@spinajs/authn` or `@spinajs/authz` has the package al
 | [Types](#types) | `Principal`, `PrincipalRef`, `ResourceRef`, `Ceiling`, `AuthnFacts` |
 | [Constant principals](#constant-principals) | `SYSTEM` and `UNATTENDED`, for code that runs without a caller |
 | [Keys](#keys-and-comparison) | `principalKey()`, `parsePrincipalKey()`, `sameRef()`, `ceilingHash()` |
+| [Restrictions](#restrictions) | `principalAuthority()`: the parts of a key that hold what limits a principal |
 | [Guards](#guards) | `isPrincipal()` and four more, to check a value that came from outside |
 
 ## Quick start
@@ -75,6 +76,23 @@ Both are frozen and recognised by identity: compare with `===`. A copy, or an ob
 | `ceilingHash(ceiling)` | A text equal for equal ceilings; order and duplicates do not count |
 
 `ceilingHash(undefined)` is `''`. In a ceiling, an absent field limits nothing and an empty list allows nothing, so the two have different hashes.
+
+## Restrictions
+
+A type and an id do not say everything about a caller: a scoped token, a delegated agent and an impersonated session can all be `user:42`.
+
+Use `principalAuthority()` for a key under which something is stored per caller. It returns the key of the principal, its ceiling, delegation, impersonator and companions, as the parts of your own key. The second argument writes the principal a delegate acts for; pass your own function again:
+
+```ts sample
+import { principalAuthority } from '@spinajs/principal';
+import type { Principal } from '@spinajs/principal';
+
+export function callerKey(principal: Principal): string {
+  return JSON.stringify(principalAuthority(principal, callerKey));
+}
+```
+
+A part is `null` or `''` where the principal has no such restriction. `delegation` counts only with `onBehalfOf`, and an empty `companions` list counts as none. A share link has no part of its own: the type `'link'` is in its key.
 
 ## Guards
 

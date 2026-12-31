@@ -110,7 +110,7 @@ for (const transport of ['db', 'pubsub'] as const) {
   });
 }
 
-// Its own app. The boot's migrations write, and that write's publishWriteTags resolves the service; the test drops that
+// Its own app. The boot's migrations write, and that write's WriteTagPublisher resolves the service; the test drops that
 // instance, so the write under test is the first to need one.
 describe('a process that only writes', function () {
   this.timeout(30_000);

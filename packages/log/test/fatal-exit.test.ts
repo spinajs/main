@@ -127,6 +127,22 @@ describe('LogBotstrapper process handlers', function () {
     expect(r.ms, 'the 5 s bound, not the 60 s spawn timeout').to.be.lessThan(40_000);
   });
 
+  it('exit with 0 after the flush time bound when a file target cannot write its file', () => {
+    const r = probe('exit-unwritable');
+
+    expect(r.out).to.contain('__PROBE__work-done__PROBE__');
+    expect(r.out.split('Cannot write log messages').length - 1, r.out).to.equal(1);
+    expect(r.status, r.out).to.equal(0);
+    expect(r.ms, 'the 5 s bound, not the 60 s spawn timeout').to.be.lessThan(40_000);
+  });
+
+  it('write what a target drops during the exit flush into the fallback file', () => {
+    const r = probe('exit-dropped');
+
+    expect(r.out).to.contain('__PROBE__file:probe last line__PROBE__');
+    expect(r.status, r.out).to.equal(0);
+  });
+
   // `unhandledRejection,uncaughtException` listener counts
   const listeners = (out: string, label: string) => out.split('__PROBE__').find((part) => part.startsWith(`${label}:`))?.slice(label.length + 1);
 

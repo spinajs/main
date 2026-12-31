@@ -1,7 +1,7 @@
 # Tags and validators
 
-A route marked `@ResponseCache` can keep the `ETag` of its reply and answer a request that already holds that reply
-with `304 Not Modified` before the action runs. `store: 'validator'` keeps only that `ETag`, not the reply.
+A route marked `@ResponseCache` answers a request that already holds the current reply with `304 Not Modified`, without
+running the action. By default it keeps the reply; `store: 'validator'` keeps only the `ETag` of the reply.
 
 ## The ETag and 304 before the action
 
@@ -10,7 +10,8 @@ itself. A route marked `@ResponseCache({ store: 'validator', tags })` keeps that
 bytes per key. A later request whose `If-None-Match` names it is answered 304 before the action runs, while none of
 those tags was invalidated and the `ttl` has not ended. The policies run first, on every request, and the 304 goes out
 through the reply pipeline: the `onAfter` hooks of the middlewares entered before it run on it (`CacheControl` sets its
-header).
+header). The 304 carries the `Cache-Control` the route set on its reply, as a full reply would: a `no-store` that
+`@spinajs/authn-http` set before the route, for a signed-in caller, stays only when the route sets none of its own.
 
 ```ts
 @Get(':id/report')
@@ -37,24 +38,21 @@ for an `ETag` that is not a well-formed entity-tag, and for a reply the response
 
 ## Stored bodies
 
-A route without `store: 'validator'` keeps its JSON reply, and the validator runs in front of it: a
-client that holds the current `ETag` gets 304 without the stored body being read, except on a route on which a
-middleware with an `onAfter` hook is mounted (a per-caller filter, `CacheControl`, audit-http's `Audit`): there the
-stored body is replayed through those hooks and Express answers the 304 from it, still without running the action. The
-stored body takes the tags the action reported besides the named ones, and what keeps no `ETag` (below) is not stored
-as a body either; a route whose action reports nothing keeps its body under its named `tags`, as before. A refresh of
-a stale reply (`swr`) is stored under the tags its own run reported.
+A route without `store: 'validator'` keeps its JSON reply together with its `ETag`. Every hit reads the stored body and
+sends it through the reply pipeline; when the client's `If-None-Match` names the `ETag` of the reply that comes out,
+Express answers 304 without a body. For very large bodies, `store: 'validator'` saves reading them for a 304.
 
-The validator costs store calls: on a route with named `tags` a miss makes three more `versions` reads and one more
-`get` than the body cache alone, and every hit one more `versions` read.
+The stored body takes the tags the action reported besides the named ones, and what keeps no `ETag` (below) is not
+stored as a body either; a route whose action reports nothing keeps its body under its named `tags`. A refresh of
+a stale reply (`swr`) is stored under the tags its own run reported.
 
 ## A reply shaped per caller
 
 A route on which a middleware that shapes the reply per caller is mounted (`static PerPrincipalReply = true`, as the
 field filter of `@Access(…, { fields: 'filter' })` declares), on the route, on its controller or in
-`http.routes.middlewares`, is never answered 304 before the action, and no `ETag` is kept for it: the action and the
+`http.routes.middlewares`, is never answered from a kept `ETag`, and none is kept for it: with `store: 'validator'` the action and the
 filter run, and Express answers 304 after them only when the caller's bytes did not change. A caller who lost a field
-gets the reply without it at once. Written above `@ResponseCache`, such a middleware keeps the route from being answered
+gets the reply without it at once. A stored body goes through the filter on every hit. Written above `@ResponseCache`, such a middleware keeps the route from being answered
 early at all ([A stored reply on its way out](README.md#a-stored-reply-on-its-way-out)).
 
 A middleware of the application that rewrites the reply in `onAfter` from something outside the key and the tags
@@ -82,7 +80,9 @@ With `import '@spinajs/cache-http/orm'` in the app entry, next to `import '@spin
 it reads as the `row:`, `part:`, `any:` and `bulk:` tags of `@Cacheable` models, and the version of each tag is read
 before the select reads its rows. A write through the ORM bumps those tags after its commit, so the next request runs the
 action again. The module registers `ResponseReadCollector`, the result cache of `@spinajs/cache-orm` with the collector
-added; import it before the Orm boots and register no other `QueryResultCache`.
+added; import it before the Orm boots and register no other `QueryResultCache`. A later import also turns the caching of
+selects off: every `.cache()` and every lookup by key runs uncached and counts `cache.error` with `op: 'port'`, and one
+warning names the class.
 
 ```ts
 import '@spinajs/cache-orm';

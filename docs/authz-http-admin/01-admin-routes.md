@@ -20,7 +20,7 @@ Use it to drive an admin UI or a script over HTTP with the same answers an in-pr
 6. The route answers:
    - a write: `{ results }` with `200` when every command succeeded, else the status of the failed command (`resultsStatus`);
    - a list: `{ items, total, next? }` with `200`;
-   - an `AuthzAdminFailure` thrown on the way: `{ error: { code, message, field? } }` with the status of its code (`adminErrorStatus`).
+   - an `AuthzAdminFailure` thrown on the way: `{ error: { code, message, field? } }` with the status of its code ([`adminErrorStatus`](../authz-http/01-protecting-routes.md#refused-admin-commands) of `@spinajs/authz-http`).
    Any other error propagates to the http error handling.
 
 ```mermaid
@@ -160,9 +160,10 @@ Each input is checked against its schema before the route runs. A refusal answer
 | `200` | every command succeeded, or the list was read |
 | `400` | `invalid_request`, `invalid_query`, `invalid_batch`, `invalid_command` and every other validation code (`unknown_role`, `not_assignable`, `wrong_scope_type`, `unknown_ladder`, `unknown_permission`, `rule_not_compilable`, `invalid_attributes`, `not_list_filterable`, `set_cycle`, `set_too_deep`, ...), and a policy write guard's refusal (`AZV001`, `AZV003`, `AZV090`) |
 | `401` | no principal, or an anonymous one (`IsAuthenticated`) |
-| `403` | `forbidden`, `escalation`, `last_holder`, `self_lockout`, `protected_role` |
+| `403` | `forbidden`, `escalation`, `last_holder`, `self_lockout`, `protected_role`, and `hook:<code>`: an [action hook](../authz/15-action-hooks.md) refused the command |
 | `404` | `not_found`: a row the command names does not exist, or no handler or reader serves the kind |
 | `409` | `conflict`: the row changed or exists already, or the policy changed while a policy write guard judged the batch; send it again |
+| `500` | `hook_error`: an action hook crashed or timed out |
 
 An unknown error code maps to `400`.
 

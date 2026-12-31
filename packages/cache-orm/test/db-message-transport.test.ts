@@ -1,0 +1,133 @@
+import 'mocha';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import { MessageBus, MessageTransport } from '@spinajs/message-bus';
+import { ProcessBus } from '@spinajs/message-bus/testing';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, DbMessageTransport } from '../src/index.js';
+import { SILENT_LOGGER, bootCacheApp, driverNamed, mainDriver, otherTransport } from './support/app.js';
+import { logRows } from './support/log.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+const register = (container: TestApp['container']): unknown => container.register(DbMessageTransport).as(MessageTransport);
+const dropLog = (): PromiseLike<unknown> => mainDriver().schema().dropTable(CACHE_TAG_LOG_TABLE);
+
+describe('DbMessageTransport', function () {
+  this.timeout(30_000);
+
+  let app: TestApp;
+  let bus: MessageBus;
+  let here: string[][];
+  let transport: DbMessageTransport;
+  let other: ProcessBus;
+  let there: string[][];
+
+  const hear = (on: MessageBus, heard: string[][]): Promise<void> => new Promise((resolve) => void on.subscribe(({ tags }) => heard.push([...tags]), resolve));
+
+  beforeEach(async () => {
+    app = await bootCacheApp({ register });
+    bus = await app.resolve(MessageBus);
+    transport = await otherTransport();
+    other = new ProcessBus(transport);
+    here = [];
+    there = [];
+    await Promise.all([hear(bus, here), hear(other, there)]);
+  });
+
+  afterEach(async () => {
+    await other.dispose();
+    await app.dispose();
+  });
+
+  const own = async (): Promise<DbMessageTransport> => {
+    const found = await bus.transport();
+    if (!(found instanceof DbMessageTransport)) throw new Error('the bus does not use DbMessageTransport');
+    return found;
+  };
+
+  it('carries a message to the other processes as it was sent, and not back into its own', async () => {
+    await bus.publish(['a', 'b']);
+    await other.publish(['c']);
+    there.length = 0;
+    await transport.poll();
+    await (await own()).poll();
+
+    expect(there).to.deep.eq([['a', 'b']]);
+    expect(here).to.deep.eq([['a', 'b'], ['c']]);
+  });
+
+  it('commits and rolls back a message with the transaction of its publisher', async () => {
+    await expect(
+      mainDriver().transaction(async () => {
+        await bus.publish(['a']);
+        throw new Error('roll back');
+      }),
+    ).to.be.rejectedWith('roll back');
+    expect(here).to.deep.eq([['a']]);
+    await mainDriver().transaction(() => bus.publish(['b']));
+    await transport.poll();
+
+    expect(here).to.deep.eq([['a'], ['b'], ['b']]);
+    expect(there).to.deep.eq([['b']]);
+  });
+
+  it('writes on cache.orm.tagLog.connection: a transaction on another connection does not hold the message', async () => {
+    await driverNamed('reports').transaction(async () => {
+      await bus.publish(['a']);
+      await transport.poll();
+    });
+
+    expect(await logRows(driverNamed('reports'))).to.deep.eq([]);
+    expect([here, there]).to.deep.eq([[['a']], [['a']]]);
+  });
+
+  it('gives every tag a version of its own, which a DbTagBus on the same log reads', async () => {
+    await bus.publish(['a']);
+    await bus.publish(['a']);
+    const stamps = (await logRows()).map((row) => row.stamp);
+
+    expect(new Set(stamps).size).to.eq(2);
+    expect(stamps).to.not.include('');
+  });
+
+  it('names the tag log when the message of a transaction cannot be written, and the plain error outside one', async () => {
+    // Both transports know the table by now, so its loss is a failure and not a missing migration.
+    await bus.publish(['a']);
+    await dropLog();
+    const outside: unknown = await bus.publish(['b']).catch((error: unknown) => error);
+
+    await expect(mainDriver().transaction(() => bus.publish(['c']))).to.be.rejectedWith(CacheTagLogWriteFailed, 'cache_tag_log');
+    expect(outside).to.be.instanceOf(Error).and.not.instanceOf(CacheTagLogWriteFailed);
+    expect(here).to.deep.eq([['a'], ['b'], ['c']]);
+  });
+
+  it('keeps a message in the process when the log is missing from the start', async () => {
+    await dropLog();
+
+    await expect(transport.send({ origin: 'x', tags: ['a'] })).to.be.fulfilled;
+  });
+
+  it('stops reading when its bus is disposed', async () => {
+    await bus.publish(['a']);
+    await other.dispose();
+
+    expect(await transport.poll()).to.eq(0);
+    expect(there).to.deep.eq([]);
+  });
+
+  it('keeps the messages in the process when the application has no Orm', async () => {
+    await other.dispose();
+    await app.dispose();
+    app = await createTestApp({ config: { logger: SILENT_LOGGER }, register });
+    bus = await app.resolve(MessageBus);
+    here = [];
+    await hear(bus, here);
+    await bus.publish(['a']);
+
+    expect(await bus.transport()).to.be.instanceOf(DbMessageTransport);
+    expect(here).to.deep.eq([['a']]);
+  });
+});
