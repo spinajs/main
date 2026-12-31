@@ -1513,11 +1513,6 @@
       "count": 1
     }
   },
-  "packages/authz-rbac/src/admin/conditions.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authz-rbac/src/admin/facts.ts": {
     "complexity": {
       "count": 1
@@ -1563,9 +1558,6 @@
     }
   },
   "packages/authz-rbac/src/admin/rules.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "complexity": {
       "count": 2
     }
