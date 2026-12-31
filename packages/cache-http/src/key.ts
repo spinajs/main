@@ -90,7 +90,7 @@ export interface ResponseCacheRequest {
 
 export const responseCacheNamespace = (routeType: string, path: string): string => `http:${routeType.toUpperCase()} ${path}`;
 
-// hashKey of @spinajs/cache serializes with node:v8, which writes one string as other bytes when V8 holds it two-byte
+// Not hashKey() of @spinajs/cache: another encoding, so every stored key would change.
 const digest = (parts: readonly unknown[]): string => sha256(JSON.stringify(parts), 'base64url');
 
 /**
