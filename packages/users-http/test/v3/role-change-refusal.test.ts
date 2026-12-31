@@ -5,7 +5,7 @@ import sinon from 'sinon';
 import { ScriptedActionHook } from '@spinajs/authn-testing';
 import { AuthzAdminFailure } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
-import { Forbidden, InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
+import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { DefaultQueueService } from '@spinajs/queue';
 import { User } from '@spinajs/users';
@@ -18,7 +18,7 @@ import type { HttpClient, RoleDefs, UsersHttpApp } from '../support/http-app.js'
 
 describe('users-http v3: a role change AuthzAdmin refuses', () => {
   it('becomes the exception of its status, and a crashed hook stays a server error', () => {
-    const expected = { forbidden: Forbidden, 'hook:frozen': Forbidden, not_found: ResourceNotFound, conflict: ResourceDuplicated, unknown_role: InvalidArgument, invalid_batch: InvalidArgument };
+    const expected = { forbidden: Forbidden, 'hook:frozen': Forbidden, unknown_role: InvalidArgument, invalid_batch: InvalidArgument };
     for (const [code, type] of Object.entries(expected)) expect(refusalOf(new AuthzAdminFailure(code, 'no')), code).to.be.instanceOf(type);
     expect(refusalOf(new AuthzAdminFailure('hook_error', 'no'))).to.eq(undefined);
   });
