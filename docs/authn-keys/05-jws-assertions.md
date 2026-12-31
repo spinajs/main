@@ -154,7 +154,9 @@ export async function reportBuild(buildId: string, status: 'passed' | 'failed'):
 }
 ```
 
-For a socket handshake, pass the assertion as `token`: `new SocketClient({ url: API, auth: async () => ({ token: await runnerAssertion() }) })`. The server [checks a live connection again](../http-socket/09-revalidation.md) with the token of its handshake. The `jti` of an assertion is used up by then, so that check closes the connection.
+For a socket handshake, pass the assertion as `token`: `new SocketClient({ url: API, auth: async () => ({ token: await runnerAssertion() }) })`.
+
+Such a connection does **not** stay open. The server [checks it again](../http-socket/09-revalidation.md) after `http.socket.auth.revalidateMs` (60 seconds by default) with the token of its handshake. The `jti` is used up by then, so the server closes the connection. `SocketClient` goes `offline`, emits `auth_required` with the code `unauthenticated`, and does not reconnect by itself. The same happens to a handshake with an [HTTP signature](06-http-signatures.md).
 
 Any JWS library works as a client when it writes exactly the three header members and a raw 64-byte signature.
 
