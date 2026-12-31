@@ -118,6 +118,40 @@ describe('conditions: DefaultConditionCompiler', () => {
       expect(await filterOf({ attr: 'principal.attributes.pool', eq: { ref: 'env.nothing' } })).to.equal(CONDITION_UNKNOWN);
     });
 
+    it('compares env.now with an instant, not with its text', async () => {
+      const both = async (until: string): Promise<unknown[]> => {
+        const request = { env: { now: NOW, until } };
+        return [
+          await filterOf({ attr: 'env.now', lt: until }, request),
+          await filterOf({ attr: 'env.now', lt: { ref: 'env.until' } }, request),
+          await filterOf({ attr: 'env.until', gt: { ref: 'env.now' } }, request),
+        ];
+      };
+      const holds = [TRUE, TRUE, TRUE];
+      const ended = [FALSE, FALSE, FALSE];
+      // NOW is 2026-10-01T12:00:00.000Z.
+      expect(await both('2026-10-01T13:59:59+02:00')).to.deep.equal(ended);
+      expect(await both('2026-10-01T14:00:01+02:00')).to.deep.equal(holds);
+      expect(await both('2026-10-01T06:59:59.000-05:00')).to.deep.equal(ended);
+      expect(await both('2026-10-01T07:00:01.000-05:00')).to.deep.equal(holds);
+      expect(await both('2026-10-01T12:00:00Z')).to.deep.equal(ended);
+      expect(await both('2026-10-01T12:00:01Z')).to.deep.equal(holds);
+      expect(await both('2026-10-01')).to.deep.equal(ended);
+      expect(await both('2026-10-02')).to.deep.equal(holds);
+      expect(await filterOf({ attr: 'env.now', eq: '2026-10-01T14:00:00+02:00' })).to.equal(TRUE);
+    });
+
+    it('keeps an end in the last hours of year 9999 after env.now', async () => {
+      expect(await filterOf({ attr: 'env.now', lt: '9999-12-31T23:59:59-05:00' })).to.equal(TRUE);
+    });
+
+    it('keeps other text and a missing value as they are beside env.now', async () => {
+      expect(await filterOf({ attr: 'env.now', gt: '2026' })).to.equal(TRUE);
+      expect(await filterOf({ attr: 'env.now', like: '2026-10-01%' })).to.equal(TRUE);
+      expect(await filterOf({ attr: 'env.now', lt: { ref: 'env.until' } })).to.equal(CONDITION_UNKNOWN);
+      expect(await filterOf({ attr: 'principal.attributes.missing', gt: { ref: 'env.now' } })).to.equal(CONDITION_UNKNOWN);
+    });
+
     it('null tests are two-valued', async () => {
       expect(await filterOf({ attr: 'principal.attributes.missing', null: true })).to.equal(TRUE);
       expect(await filterOf({ attr: 'principal.attributes.pool', null: true })).to.equal(FALSE);

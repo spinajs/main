@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UNSAFE_KEYS } from '@spinajs/util';
+import { UNSAFE_KEYS, parseIsoInstant } from '@spinajs/util';
 
 import { ConditionCompiler, ConditionFunction } from './contracts.js';
 import type { Condition } from './contracts.js';
@@ -175,7 +175,7 @@ class Run {
       case 'not':
         return not(await this.node(p.item));
       case 'cmp':
-        return this.comparison(p.attr, p.op, p.operand.kind === 'ref' ? await this.read(p.operand.ref, 'value') : p.operand.value);
+        return this.comparison(p, p.operand.kind === 'ref' ? await this.read(p.operand.ref, 'value') : p.operand.value);
       case 'fn':
         return this.fn(p.name, p.args);
     }
@@ -188,7 +188,8 @@ class Run {
     return out;
   }
 
-  private async comparison(attr: ConditionPath, op: ConditionOp, operand: Resolved): Promise<ResourceFilter> {
+  private async comparison(p: Extract<ParsedCondition, { kind: 'cmp' }>, operand: Resolved): Promise<ResourceFilter> {
+    const { attr, op } = p;
     // Read before any early return: a scope read that cannot resolve must fault wherever it sits.
     const value = attr.root === 'resource' ? await this.ownAttribute(attr) : await this.read(attr, 'attr');
     if (operand === NEEDS_SUBJECT || value === NEEDS_SUBJECT) return this.unknownForSubject();
@@ -198,7 +199,10 @@ class Run {
     // the engine; it never reaches the residual, where an SQL compiler would have to guess.
     if (!operandFits(op, operand)) return CONDITION_UNKNOWN;
     if (attr.root === 'resource' && value === MISSING) return simplify(residualCmp(attr.path.join('.'), op, operand));
-    return truthFilter(await constantTruth(op, value === MISSING ? undefined : value, operand, this.req, this.ctx));
+    // Values compare as text, and only one spelling of an instant sorts in time order.
+    const timed = attr.text === 'env.now' || (p.operand.kind === 'ref' && p.operand.ref.text === 'env.now');
+    const [a, b] = timed ? [instantText(value), instantText(operand)] : [value, operand];
+    return truthFilter(await constantTruth(op, a === MISSING ? undefined : a, b, this.req, this.ctx));
   }
 
   private async fn(name: string, args: Readonly<Record<string, unknown>>): Promise<ResourceFilter> {
@@ -371,6 +375,12 @@ function valueOf(v: unknown): Value | typeof MISSING {
     return Object.freeze(out);
   }
   return MISSING;
+}
+
+/** The spelling a `Date` is compared in. After year 9999 that one starts with a sign and sorts first, so such a text stays as it is. */
+function instantText(v: unknown): unknown {
+  const at = parseIsoInstant(v, { dateOnly: true });
+  return at === undefined || at.getUTCFullYear() > 9999 ? v : at.toISOString();
 }
 
 function deepFrozen(v: unknown, depth = 0): boolean {

@@ -32,7 +32,7 @@ authz: {
 }
 ```
 
-- `expr` is a core `Condition`, the same JSON ABAC uses. `params` maps each **parameter path** the expression reads to its type: `string`, `int`, `double`, `bool`, `timestamp`, `ipaddress`, `list<string>`.
+- `expr` is a core `Condition`, the same JSON ABAC uses. `params` maps each **parameter path** the expression reads to its type: `string`, `int`, `double`, `bool`, `timestamp`, `ipaddress`, `list<string>`. Write a `timestamp` as ISO 8601 with `Z` or an offset (`2026-12-31T23:59:59+01:00`); a date alone is midnight UTC. Other date formats are not compared by time.
 - A path starts with `env.` or `principal.`. `init` refuses `resource.*`, `actor.*` and `scope.*`, an undeclared path in the expression, a type mismatch (`IR004` from `validateCaveats`), and a relation that names an undeclared caveat.
 - `'user with office_ip'` admits `user` subjects only with that caveat; plain `'user'` admits them without one. A relation may list both. The shapes are the ones of [Namespaces](02-namespaces.md#shape) with ` with <caveat>` appended.
 - A store must keep caveats (`TupleStore.caveats`, true for `MemoryTupleStore` and `DbTupleStore`); `init` refuses conditional subject types over one that does not, which would hold them unconditionally.
