@@ -18,7 +18,7 @@ export class OtelTracingBootstrapper extends Bootstrapper {
 
   public async bootstrap(): Promise<void> {
     // Not resolved here: a later bootstrapper may still register a configuration source.
-    const configuration = this.Container.isResolved(Configuration) ? this.Container.get(Configuration) : null;
+    const configuration = this.Container.isResolved(Configuration, false) ? this.Container.get(Configuration) : null;
     if (configuration) {
       await this.startExport(configuration);
       return;

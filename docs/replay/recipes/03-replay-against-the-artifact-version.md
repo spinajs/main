@@ -12,7 +12,7 @@ A quote was priced with the price list of its day; the list has been republished
 
 - Packages: `@spinajs/replay`, `@spinajs/di`, `@spinajs/orm` (for the stores below; any store works)
 - Artifacts stored by content hash and never overwritten.
-- One `StateSource` in the process, even when this replayer reads no state: the service requires exactly one. `@spinajs/replay-orm` registers it ([Make a decision replayable from the ORM history](01-make-a-decision-replayable.md)).
+- A `StateSource` in the process, even when this replayer reads no state: the service requires one. `@spinajs/replay-orm` registers it ([Make a decision replayable from the ORM history](01-make-a-decision-replayable.md)).
 
 ## Steps
 
@@ -167,7 +167,7 @@ See the full rule table in [Replay service](../03-replay-service.md#verdict-rule
 - **Overwriting a version in place.** An artifact store keyed by a name or "current" cannot replay anything older. Key it by content hash and never update a row.
 - **Hashing a different text than you store.** The hash must be computed over the exact bytes `load` returns, or every replay reports `artifact-hash`.
 - **A numeric column read back as text.** Some drivers return decimals as strings; `'1200'` never equals `1200`. Convert in `load`, as `Number(row.Total)` does above.
-- **No `StateSource` in the process.** The service refuses every replay with `InvalidOperation` until exactly one is registered, even for a domain that never reads state.
+- **No `StateSource` in the process.** The service refuses every replay with `InvalidOperation` until one is registered, even for a domain that never reads state.
 
 ## See also
 

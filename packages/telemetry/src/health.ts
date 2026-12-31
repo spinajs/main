@@ -1,5 +1,6 @@
 import { AsyncService, Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
+import type { BootedManifest } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
 import { withTimeout } from '@spinajs/util';
 
@@ -18,6 +19,24 @@ export interface IHealthCheckReport extends IHealthResult {
   name: string;
   /** How long the check took, in ms. */
   durationMs: number;
+}
+
+/**
+ * The body served by `GET /telemetry/health`. The optional fields are there only for a caller admitted by
+ * `telemetry.auth.policies.probeDetail`.
+ */
+export interface IHealthReport {
+  /** Always `up`: this endpoint runs no checks. */
+  status: 'up';
+  manifest: BootedManifest;
+  /** Process start, epoch ms. */
+  startedAt?: number;
+  uptimeMs?: number;
+  pid?: number;
+  /** Node runtime version. */
+  node?: string;
+  /** `telemetry.health.version`; omitted when unset. */
+  version?: string;
 }
 
 /** The body served by `GET /telemetry/ready`. */

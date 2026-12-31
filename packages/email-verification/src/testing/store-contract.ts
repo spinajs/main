@@ -8,6 +8,7 @@ export interface StoreContractOptions {
   dispose?: () => Promise<void>;
 }
 
+const adminBlock = (domain: string): ListEntry => ({ domain, kind: 'block', source: 'admin' });
 const keys = (entries: ListEntry[]) => entries.map((e) => `${e.kind}|${e.source}|${e.domain}`).sort();
 const domainsOf = (entries: ListEntry[], kind: string, source: string) =>
   entries
@@ -116,6 +117,11 @@ export function storeContract(title: string, makeStore: () => Promise<EmailVerif
         await store.upsertEntries([{ domain: 'a.com', kind: 'block', source: 'admin' }]);
         await store.upsertEntries([{ domain: 'a.com', kind: 'block', source: 'admin' }]);
         expect(keys(await store.loadLists())).to.deep.eq(['block|admin|a.com']);
+      });
+
+      it('keeps every entry of concurrent upserts to one source', async () => {
+        await Promise.all([store.upsertEntries([adminBlock('a.com')]), store.upsertEntries([adminBlock('b.com')]), store.upsertEntries([adminBlock('c.com')])]);
+        expect(keys(await store.loadLists())).to.deep.eq(['block|admin|a.com', 'block|admin|b.com', 'block|admin|c.com']);
       });
 
       it('removes entries of one kind and source only', async () => {
