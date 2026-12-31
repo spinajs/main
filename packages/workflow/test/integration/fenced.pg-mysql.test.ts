@@ -1,8 +1,11 @@
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { FaultInjector, RowLease } from '@spinajs/durable';
+import { FaultInjector } from '@spinajs/durable';
 import { QueryContext, type OrmDriver } from '@spinajs/orm';
-import { InstanceStore, LeaseLostError, Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService, deleteWorkflowTenantRows, scopedWorkflowDriver, workflowDriver, type WorkflowContext } from '../../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService, WorkflowTenantRows, type WorkflowContext } from '../../src/index.js';
+import { InstanceStore } from '../../src/store.js';
+import { LeaseLostError } from '../../src/errors.js';
+import { WorkflowConnection } from '../../src/connection.js';
 import { engine } from '../support/engine.js';
 import { disposeTestEnv } from '../support/env.js';
 import { TestCrash, TestFaults } from '../support/faults.js';
@@ -13,11 +16,13 @@ let commits = 0;
 const executions = new Map<string, number>();
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const purge = async (tenant: string): Promise<number> => (await DI.resolve(WorkflowTenantRows)).purge(tenant);
+
 type RawDriver = OrmDriver & { executeOnDb(stmt: string, params: unknown[], context: QueryContext): Promise<unknown> };
 
 /** Raw on purpose: the scratch table needs a DEFERRABLE unique constraint, which the schema builder cannot declare. */
 async function sql(stmt: string, context = QueryContext.Schema): Promise<unknown> {
-  return ((await workflowDriver()) as RawDriver).executeOnDb(stmt, [], context);
+  return ((await DI.resolve(WorkflowConnection)).root as RawDriver).executeOnDb(stmt, [], context);
 }
 
 @Workflow('it-sum')
@@ -102,9 +107,8 @@ for (const target of REAL_DB_TARGETS) {
 
     it('a fenced step write commits for the owner and is refused for a stale epoch', async () => {
       await seedInstance('f1');
-      const driver = await workflowDriver();
-      const a = new InstanceStore(new RowLease(driver), 'a');
-      const b = new InstanceStore(new RowLease(driver), 'b');
+      const a = await DI.resolve(InstanceStore, ['a']);
+      const b = await DI.resolve(InstanceStore, ['b']);
       const first = (await a.lease.claim(a.target('f1'), 'a', 1000, T0))!;
       const row = { instanceId: 'f1', seq: 1, kind: 'step' as const, status: 'succeeded' as const, attempt: 1, startedAt: T0, finishedAt: T0 };
       await a.fenced('f1', first.epoch, T0, () => a.saveStep(undefined, { ...row, key: 'step:a#1', result: { value: 1 } }));
@@ -211,14 +215,14 @@ for (const target of REAL_DB_TARGETS) {
       const held = deferred();
       const go = deferred();
       // what InstanceStore.fenced does: the fence UPDATE, then the journal row, in one transaction
-      const worker = scopedWorkflowDriver().transaction(async () => {
+      const worker = (await DI.resolve(WorkflowConnection)).scoped.transaction(async () => {
         expect((await WorkflowInstanceModel.update({ UpdatedAt: T0 + 1 }).where({ Id: 'race-1', ClaimedBy: 'w', ClaimEpoch: 1 })).RowsAffected).to.equal(1);
         held.resolve();
         await go.promise;
         await seedStep('race-1', 1, 'step:one#1');
       });
       await held.promise;
-      const deletion = deleteWorkflowTenantRows('acme');
+      const deletion = purge('acme');
       await pause(500);
       go.resolve();
       await worker;
@@ -231,14 +235,14 @@ for (const target of REAL_DB_TARGETS) {
       const held = deferred();
       const go = deferred();
       // what WorkflowService.signal does: the instance FOR UPDATE, then the event
-      const signal = scopedWorkflowDriver().transaction(async () => {
+      const signal = (await DI.resolve(WorkflowConnection)).scoped.transaction(async () => {
         expect(await WorkflowInstanceModel.where('Id', 'race-2').forUpdate().first()).to.not.equal(undefined);
         held.resolve();
         await go.promise;
         await seedEvent('race-2', 'go');
       });
       await held.promise;
-      const deletion = deleteWorkflowTenantRows('acme');
+      const deletion = purge('acme');
       await pause(500);
       go.resolve();
       await signal;

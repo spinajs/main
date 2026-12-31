@@ -88,15 +88,15 @@ function mayEnter(access: TenantAccess, principal: Principal, record: TenantReco
  */
 export async function admitTenant(proposal: TenantProposal, principal?: Principal, container: IContainer = DI.RootContainer): Promise<TenantRecord> {
   const services = await container.resolve(TenancyServices);
-  const read = services.settings.startRead();
   const record = await lookup(services.registry, proposal);
 
   if (!record) throw new TenantUnavailable('unknown', 'no such tenant');
   if (record.state !== 'active') throw new TenantUnavailable('inactive', `tenant "${record.id}" is ${record.state}`);
+  // Before the access check: a write during it loads newer settings, which must stay.
+  services.settings.remember(record);
   if (principal !== undefined && !(await mayEnter(services.access, principal, record))) {
     throw new TenantUnavailable('forbidden', `${principal.type}:${principal.id} may not enter tenant "${record.id}"`);
   }
-  services.settings.remember(record, read);
   return record;
 }
 

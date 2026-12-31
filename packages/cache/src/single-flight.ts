@@ -4,8 +4,8 @@ interface Flight<V> {
 }
 
 /**
- * The newest running computation of each key. singleFlight() of the util package joins by key alone; here a caller joins
- * only a computation that began from the same reading.
+ * The newest running computation of each key; a caller joins only one that began from the same reading. singleFlight() of
+ * the util package cannot tell an older computation that a newer one of its key took its place, and only the newest may store.
  */
 export class SingleFlight<V> {
   private readonly flights = new Map<string, Flight<V>>();

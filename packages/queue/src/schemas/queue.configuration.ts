@@ -1,4 +1,4 @@
-import { POSITIVE_DURATION_PATTERN } from './queue.outbox.configuration.js';
+import { POSITIVE_DURATION_PATTERN } from '@spinajs/util';
 
 const JOB_STATUSES = ['created', 'executing', 'retrying', 'success', 'error', 'dead'];
 
