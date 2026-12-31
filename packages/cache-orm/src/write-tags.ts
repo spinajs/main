@@ -8,7 +8,7 @@ import { valuesOn } from './read-set.js';
 import { blindTags } from './tags.js';
 
 /**
- * The affected rows a driver reported. `rowsAffected()` of the ORM answers 0 when none were, which here means "changed nothing".
+ * The affected rows a driver reported. `rowsAffected()` of the ORM answers 0 for an unknown count, which here means "changed nothing".
  * @internal
  */
 export function reportedCount(result: unknown): number | undefined {
