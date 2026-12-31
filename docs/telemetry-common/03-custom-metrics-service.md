@@ -33,7 +33,7 @@ Register the replacement **at import time, before anything resolves `Metrics`**.
 
 A registration made after the first resolve splits the app in two. The container drops the old instance, and the next resolve builds your class with a new, empty registry. Code that already holds the old instance, such as `MetricsController` or a metric set built from it, keeps using the old registry, so part of the metrics is missing from every render.
 
-Register in the root container. A `child.register(MyMetrics).as(Metrics)` is invisible to `ormMetrics()`, `socketMetrics()` and the telemetry middleware, which read the root `DI`.
+Register in the root container. A `child.register(MyMetrics).as(Metrics)` is invisible to `ormMetrics()`, `socketMetrics()` and `schedulerMetrics()`, which read the root `DI`, and to the telemetry middleware and `PromMetricSink`, which are singletons of the root. A child made with `isolateSingletons` builds its own middleware and sink.
 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';

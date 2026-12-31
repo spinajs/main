@@ -1,7 +1,8 @@
 import { DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction, parseResourceKey } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport, ResourceRef } from '@spinajs/authz';
 import { decisionLogRow, readDecisionRecord } from '@spinajs/authz-orm/audit';
-import { DI, Injectable, Singleton } from '@spinajs/di';
+import { Autoinject, Container, Injectable, Singleton } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { REPLAY_MAX_CHANGES_LIMIT, ReplayBusy as DomainReplayBusy, ReplayService, replayLimits } from '@spinajs/replay';
 import type { ReplayReport as DomainReport } from '@spinajs/replay';
 import { ReplayReadInTransaction } from '@spinajs/replay-orm';
@@ -36,36 +37,13 @@ async function recordDecision(id: string): Promise<Decision | undefined> {
   return decision;
 }
 
-/**
- * The report of a replay the replayer handed no authz report for: rule 1 for a row that is not readable, or a limit
- * the service stopped it at (at its timeout it answers without waiting for the evaluator). Nothing was read for it.
- */
-async function bareReport(id: string, domain: DomainReport, options: ReplayOptions, started: number): Promise<ReplayReport | undefined> {
-  const unreadable = domain.missing.some((m) => m.input === 'record');
-  const decision = unreadable ? await rowDecision(id) : await recordDecision(id);
-  if (decision === undefined) return undefined;
-  const limits = replayLimits(AUTHZ_REPLAY_DOMAIN);
-  const maxChanges = unreadable || options.maxChanges === undefined ? limits.maxChanges : Math.min(options.maxChanges, REPLAY_MAX_CHANGES_LIMIT);
-  const hashes = !unreadable && DI.check(PolicyHashSource) ? await DI.resolve(PolicyHashSource) : undefined;
-  const bare: ReplayReport = {
-    decision,
-    currentPolicy: hashes?.policyHash(decision.domain) === decision.policyHash,
-    replay: 'unreplayable',
-    outcome: { recorded: decision.allowed ? 'allow' : 'deny', replayed: null },
-    inputsHash: { recorded: decision.inputsHash, replayed: null },
-    missing: [],
-    divergence: [],
-    tree: null,
-    reads: [],
-    limits: { changes: 0, maxChanges, keys: 0, durationMs: Date.now() - started },
-  };
-  return authzReportOf(domain, bare);
-}
-
 /** The authz `DecisionReplay` over `ReplayService`: the route and the command keep their port, their report and their errors. */
 @Singleton()
 @Injectable(DecisionReplay)
 export class AuthzDecisionReplay extends DecisionReplay {
+  @Autoinject(Container)
+  protected Container!: IContainer;
+
   /**
    * @throws ReplayBusy of `@spinajs/authz` when `replay.domains.authz.concurrency` replays are running
    * @throws ReplayInTransaction inside a transaction open on the authz connection
@@ -76,7 +54,7 @@ export class AuthzDecisionReplay extends DecisionReplay {
     const started = Date.now();
     let report: DomainReport | undefined;
     try {
-      report = await (await DI.resolve(ReplayService)).replay(AUTHZ_REPLAY_DOMAIN, decisionId, options);
+      report = await (await this.Container.resolve(ReplayService)).replay(AUTHZ_REPLAY_DOMAIN, decisionId, options);
     } catch (err) {
       if (err instanceof DomainReplayBusy) throw new ReplayBusy(err.concurrency);
       // The route and the command answer authz's refusal; R-02's reader refuses on a model's own connection.
@@ -85,6 +63,32 @@ export class AuthzDecisionReplay extends DecisionReplay {
     }
     if (report === undefined) return undefined;
     if (report.tree instanceof AuthzReplayDetail) return authzReportOf(report, report.tree.report);
-    return bareReport(decisionId, report, options, started);
+    return this.bareReport(decisionId, report, options, started);
+  }
+
+  /**
+   * The report of a replay the replayer handed no authz report for: rule 1 for a row that is not readable, or a limit
+   * the service stopped it at (at its timeout it answers without waiting for the evaluator). Nothing was read for it.
+   */
+  private async bareReport(id: string, domain: DomainReport, options: ReplayOptions, started: number): Promise<ReplayReport | undefined> {
+    const unreadable = domain.missing.some((m) => m.input === 'record');
+    const decision = unreadable ? await rowDecision(id) : await recordDecision(id);
+    if (decision === undefined) return undefined;
+    const limits = replayLimits(AUTHZ_REPLAY_DOMAIN, this.Container);
+    const maxChanges = unreadable || options.maxChanges === undefined ? limits.maxChanges : Math.min(options.maxChanges, REPLAY_MAX_CHANGES_LIMIT);
+    const hashes = unreadable ? undefined : await this.Container.resolveOptional(PolicyHashSource);
+    const bare: ReplayReport = {
+      decision,
+      currentPolicy: hashes?.policyHash(decision.domain) === decision.policyHash,
+      replay: 'unreplayable',
+      outcome: { recorded: decision.allowed ? 'allow' : 'deny', replayed: null },
+      inputsHash: { recorded: decision.inputsHash, replayed: null },
+      missing: [],
+      divergence: [],
+      tree: null,
+      reads: [],
+      limits: { changes: 0, maxChanges, keys: 0, durationMs: Date.now() - started },
+    };
+    return authzReportOf(domain, bare);
   }
 }

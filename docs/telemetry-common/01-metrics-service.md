@@ -50,9 +50,9 @@ How the monorepo resolves it:
 
 | Consumer | How it resolves `Metrics` | When |
 | --- | --- | --- |
-| `TelemetryBootstrapper` (`@spinajs/telemetry`) | `DI.get(Metrics) ?? DI.resolve(Metrics)` | At bootstrap, to call `collectDefault()` |
+| `TelemetryBootstrapper` (`@spinajs/telemetry`) | `resolve(Metrics)` on its own container | At bootstrap, to call `collectDefault()` |
 | `MetricsController` (`@spinajs/telemetry`) | `@Autoinject(Metrics)` | When the controller is built |
-| `PromMetricSink`, telemetry HTTP middleware | `DI.get(Metrics) ?? DI.resolve(Metrics)` | Lazily, on the first measurement or request |
+| `PromMetricSink`, `TelemetryMiddleware` (`@spinajs/telemetry`) | `@Autoinject(Metrics)` | When the sink or the middleware is built |
 | `ormMetrics()` (`@spinajs/orm`), `socketMetrics()` (`@spinajs/http-socket`), `schedulerMetrics()` (`@spinajs/scheduler`) | `DI.get(Metrics) ?? DI.resolve(Metrics)`, inside `try`/`catch` returning `null` | Lazily, on the first probe tick, command or run |
 
 ## Important behaviour
