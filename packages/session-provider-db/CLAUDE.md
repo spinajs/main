@@ -6,7 +6,7 @@ alive after a logout or a ban, or lets a login skip its second factor.
 
 ## Test
 
-From `packages/session-provider-db`, one file or one test, in-memory SQLite, no server:
+From `packages/session-provider-db`, one file or one test, in-memory SQLite or PGlite, no server:
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
 - Boot with `bootStore()` from `test/support.ts`. It migrates the database and keeps the sweep timer from ticking.
@@ -15,7 +15,8 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite, no 
   after a contract change rebuild `authn-session`. The Redis and DynamoDB stores run the same suite.
 - `kit-conformance.test.ts` runs the session issuer suite of `@spinajs/authn-testing` over this store: rotation, second
   factor, revocation.
-- No suite runs on MySQL or PostgreSQL, whose drivers return `Data` as a parsed object; the `row()` fixture stands in.
+- `pglite.test.ts` runs both suites on PGlite, whose driver returns `Data` as a parsed object. Nothing runs on MySQL or on a
+  PostgreSQL server.
 
 ## Invariants
 
