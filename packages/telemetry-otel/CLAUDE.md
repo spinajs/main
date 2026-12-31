@@ -42,7 +42,6 @@ Without `--no-config` the whole suite runs. No live service: the tests use an in
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-configuration` and `using-testing`. Do not copy or extend them: tracing
-options read with `readTracingOptions()` in `tracing.ts` and `perf-sink.ts`; the schemas registered in these two files
-and not in `schemas/`; the three mode flags of `OtelPerfSink`; services built with `new` and `setField()` in
-`test/support.ts`.
+They break the rules of `using-di`, `using-configuration` and `using-testing`. Do not copy or extend them: the schemas
+registered in `tracing.ts` and `perf-sink.ts` and not in `schemas/`; the three mode flags of `OtelPerfSink`; services
+built with `new` and `setField()` in `test/support.ts`.
