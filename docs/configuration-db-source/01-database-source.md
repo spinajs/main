@@ -115,38 +115,38 @@ export default {
 
 Here `mail.smtp.host` stays `smtp.internal` whatever its row holds. A row of `mail.smtp.port` or `exports.perHour` applies, because no file sets them.
 
-- **What counts as set by a file** is [`Configuration.originOf(path) === 'file'`](../configuration/01-configuration-service.md#where-a-value-comes-from): a config file of the application, also when its value equals the one in the row. A default of a package or a schema does not count.
+- **What counts as set by a file** is [`Configuration.isSetByFile(path)`](../configuration/01-configuration-service.md#values-a-config-file-sets): a config file of the application, also when its value equals the one in the row, and also after code replaced the value with `set()`. A default of a package or a schema does not count; one in the application's own config file does.
 - **A listed section covers the keys below it**, each on its own: with `mail.smtp` listed, only the keys a file sets are kept.
-- **A section the file gives as a reference** (`smtp: 'aws-parameters://...'`) is one value while the source loads, so every row below it is ignored at the start. The poll sees the keys the reference gave and applies a watched row of any other key.
+- **A section the file gives as a reference** (`smtp: 'aws-parameters://...'`) is one value, so every row below it is ignored.
 - **A row is taken or ignored as a whole.** A `json` row of `mail.smtp` is ignored when `mail.smtp` or a key below it is listed and a file sets that path, also when the row holds other keys.
 - **Every scope follows the rule.** A [row of a branch](#rows-of-a-branch) is ignored too when a file sets the shared value. A value set only in the [branch files](../configuration/03-config-files.md) does not keep a row out.
 - **The poll and late registrations follow it too.** At every load the source logs one warning per ignored row whose `Value` differs from its `Default`, so not for the rows the [sweep](02-exposing-options.md) inserted and nobody edited. The [poll](03-watching-options.md) logs nothing.
-- **A value your code writes with `set()` or `merge()` at such a path comes from the file no more**, so the next poll applies the row. The lock is back after the next `Configuration.load()`.
 
 ## Show where a setting comes from
 
-A settings page that says "default", "config file" or "panel" needs the row next to [`originOf()`](../configuration/01-configuration-service.md#where-a-value-comes-from). The origin alone names the layer that wrote last: the source also loads rows nobody edited, and the poll writes with `set()`.
+A settings page that says where a value comes from asks for the lock first, then for the row, then for the file:
 
 ```ts sample
 import { Configuration } from '@spinajs/configuration';
 import { DbConfig, isConfigValueEqual } from '@spinajs/configuration-db-source';
 
-export function labelOf(configuration: Configuration, row: DbConfig): 'file' | 'panel' | 'default' {
-  if (configuration.originOf(row.Slug) === 'file') return 'file';
-  return isConfigValueEqual(row.Value, row.Default) ? 'default' : 'panel';
+export function labelOf(configuration: Configuration, path: string, row?: DbConfig): 'locked' | 'panel' | 'file' | 'default' {
+  const inFile = configuration.isSetByFile(path);
+  const listed = configuration.get<string[]>('configuration_db_source.fileWins', []);
+  if (inFile && listed.some((l) => path === l || path.startsWith(`${l}.`))) return 'locked';
+  if (row) return isConfigValueEqual(row.Value, row.Default) ? 'default' : 'panel';
+  return inFile ? 'file' : 'default';
 }
 ```
 
-| Situation | `originOf()` | Label |
-| --- | --- | --- |
-| A config file sets the value and [`fileWins`](#paths-a-config-file-keeps) lists the path | `file` | file: lock the field |
-| Nobody edited the row, from the second start on | `ConfiguratioDbSource` | default |
-| Nobody edited the row, the option was registered after the sweep | `runtime` | default |
-| Edited, then polled | `runtime` | panel |
-| Edited, then restarted | `ConfiguratioDbSource` | panel |
+| Label | Situation |
+| --- | --- |
+| `locked` | [`fileWins`](#paths-a-config-file-keeps) covers the path and a config file sets it: an edit has no effect |
+| `panel` | the row was edited |
+| `file` | there is no row and a config file sets the value: the first edit replaces it |
+| `default` | nobody set the value, or the row still holds the default the [sweep](02-exposing-options.md) wrote, which beats a file too |
 
-- **`file` is a lock only for a path in `fileWins`.** At any other path the row takes over at the next load, or at the next poll when it is watched.
-- **An edit the application has not read yet** is labelled `panel` too, unless a file sets the value. A row that is not watched waits for a restart or `Configuration.load()`.
+- **An edit the application has not read yet** is labelled `panel` too. A row that is not watched waits for a restart or `Configuration.load()`.
 - **An edit back to the default value** is labelled `default`.
 
 ## Rows of a branch

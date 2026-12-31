@@ -81,7 +81,7 @@ describe('configuration_db_source.fileWins', function () {
     await testHost.uninstallHost();
   });
 
-  async function boot(listed: string | string[], rows: ReturnType<typeof row>[]) {
+  async function boot(listed: string | string[], rows: ReturnType<typeof row>[], onLoad: unknown = null) {
     for (const r of rows) await asSystem(() => DbConfig.insert(r));
 
     const child = DI.child();
@@ -92,6 +92,10 @@ describe('configuration_db_source.fileWins', function () {
         class extends FrameworkConfiguration {
           protected loadSources(): void {
             this.Sources = [new FileLikeSource(listed), this.Container.resolve(ConfiguratioDbSource)];
+          }
+
+          protected onLoad(): unknown {
+            return onLoad;
           }
         },
       )
@@ -122,7 +126,6 @@ describe('configuration_db_source.fileWins', function () {
     await poll();
 
     expect(config.get('winSmtp.host')).to.equal('file');
-    expect(config.originOf('winSmtp.host')).to.equal('file');
     expect(config.get('winSmtp.password')).to.equal('panel again');
     expect(ignored()).to.deep.equal(['winSmtp.host']);
   });
@@ -158,6 +161,33 @@ describe('configuration_db_source.fileWins', function () {
     expect(config.get('winSmtp.from')).to.equal('panel');
   });
 
+  it('keeps the lock when code sets the whole section to save its other keys', async () => {
+    const { config, poll } = await boot(['winSmtp.host'], [row('winSmtp.host', 'panel'), row('winSmtp.password', 'panel')]);
+
+    config.set('winSmtp', { ...config.get<object>('winSmtp'), password: 'saved', from: 'saved' });
+    await change('winSmtp.password', 'saved');
+    await poll();
+
+    expect(config.get('winSmtp')).to.deep.equal({ host: 'file', password: 'saved', from: 'saved', port: 25 });
+  });
+
+  it('keeps the lock of a section when the row of another key in it applies', async () => {
+    const { config, poll } = await boot(['winSmtp'], [row('winSmtp', '{"host":"panel"}', { Type: 'json' }), row('winSmtp.port', '26', { Type: 'number' })]);
+
+    await poll();
+    await poll();
+
+    expect(config.get('winSmtp')).to.deep.equal({ host: 'file', password: 'file', port: 26 });
+  });
+
+  it('keeps the row out when onLoad() gives the path too', async () => {
+    const { config, poll } = await boot(['winSmtp.host'], [row('winSmtp.host', 'panel')], { winSmtp: { host: 'code' } });
+
+    await poll();
+
+    expect(config.get('winSmtp.host')).to.equal('code');
+  });
+
   it('drops the row of a section that holds a listed path the file sets', async () => {
     const { config, ignored, poll } = await boot(['winLimits.daily'], [row('winLimits', '{"daily":9,"hourly":1}', { Type: 'json' })]);
 
@@ -173,7 +203,7 @@ describe('configuration_db_source.fileWins', function () {
 
     expect(config.get('winRef.smtp')).to.deep.equal({ user: 'prod', password: 'file' });
 
-    await asSystem(() => DbConfig.insert(row('winRef.smtp.user', 'panel')));
+    for (const slug of ['winRef.smtp.user', 'winRef.smtp.region']) await asSystem(() => DbConfig.insert(row(slug, 'panel')));
     await poll();
 
     expect(config.get('winRef.smtp')).to.deep.equal({ user: 'prod', password: 'file' });
@@ -211,10 +241,10 @@ describe('configuration_db_source.fileWins', function () {
     expect((refused as InvalidConfiguration).violations.map((v) => v.path)).to.deep.equal(['configuration_db_source.fileWins']);
   });
 
-  it('asks any configuration that keeps origins while it loads', async () => {
+  it('asks any configuration while it loads', async () => {
     const host = testHost.config();
     host.set('configuration_db_source', { fileWins: ['winHost.a'] });
-    sinon.stub(host, 'originOf').callsFake((path) => (path.toString() === 'winHost,a' ? 'file' : undefined));
+    sinon.stub(host, 'isSetByFile').callsFake((path) => path.toString() === 'winHost,a');
     for (const slug of ['winHost.a', 'winHost.b']) await asSystem(() => DbConfig.insert(row(slug, 'panel')));
 
     const entries = await (await DI.resolve(FileWinsEntries)).read(host, DI.get(Orm)!.Connections.get('sqlite')!);
@@ -237,7 +267,7 @@ describe('configuration_db_source.fileWins', function () {
     const host = testHost.config();
     host.set('configuration_db_source', { fileWins: ['winLate.host', 'winLate.port'] });
     host.set('winLate', { host: 'file', from: 'file', port: 'package' });
-    sinon.stub(host, 'originOf').callsFake((path) => (path.toString() === 'winLate,port' ? 'default' : 'file'));
+    sinon.stub(host, 'isSetByFile').callsFake((path) => path.toString() !== 'winLate,port');
     const bootstrapper = new DbConfigSourceBotstrapper();
     const internals = bootstrapper as unknown as { Converter: DbConfigValueConverter; syncConfigOption(v: { path: string; options: Record<string, unknown> }): Promise<void> };
     internals.Converter = await DI.resolve(DbConfigValueConverter);

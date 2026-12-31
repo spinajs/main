@@ -3,9 +3,9 @@ import _ from 'lodash';
 /** The object a lazy-var proxy stands for, so that a walk lists keys without loading a var. */
 export type Unwrap = (value: object) => object;
 
-export const isRecord = (value: unknown): value is Record<string, unknown> => _.isPlainObject(value);
+const isRecord = (value: unknown): value is Record<string, unknown> => _.isPlainObject(value);
 
-export const rawOf = (value: unknown, unwrap: Unwrap): unknown => (typeof value === 'object' && value !== null ? unwrap(value) : value);
+const rawOf = (value: unknown, unwrap: Unwrap): unknown => (typeof value === 'object' && value !== null ? unwrap(value) : value);
 
 function childOf(node: unknown, segment: string): unknown {
   if (Array.isArray(node)) {

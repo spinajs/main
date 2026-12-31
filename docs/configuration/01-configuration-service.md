@@ -61,7 +61,7 @@ sequenceDiagram
 | `merge(path, value)` | Deep-merges `value` into the object at `path`; arrays are concatenated, also an array stored at `path` itself (`merge('http.middlewares', [mw])` appends `mw`). A no-op when `path` holds nothing or a scalar. Validated like `set()`. |
 | `load()` | Rebuilds the tree from the sources, as in step 5. Values set with `set()` are lost. After boot, the new tree is validated and gets its schema defaults; a violation, or a protocol string that cannot be loaded, throws `InvalidConfiguration` and keeps the previous tree. |
 | `mergeSource(sourceClass)` | Resolves a source, loads it and merges the result into the tree at once; its arrays replace. Validated like `set()`: a refused source is not added. Later `load()` calls run it after all other sources, whatever its `Order`. Its protocol strings resolve on the next `load()`. |
-| `originOf(path)` | The layer that set the value at `path`: `'default'`, `'file'`, `'runtime'` or the class name of a source; `undefined` when nothing did. See [Where a value comes from](#where-a-value-comes-from). |
+| `isSetByFile(path)` | Whether a config file of the application sets `path`, also when something replaced the value later. See [Values a config file sets](#values-a-config-file-sets). |
 | `RootConfig` | The whole tree. |
 | `RunApp`, `AppBaseDir`, `Env` | The app name, the apps directory and the environment from the options or the command line. |
 | `NamedEnv` | The environment name something named, or `undefined` when the configuration runs on its default. See [Environments](02-environments.md). |
@@ -225,9 +225,9 @@ To add to a package's value array instead of replacing it, call `merge()`, for e
 
 `mergeConfig(target, source, 'concat' | 'replace')` is the merge itself (`ArrayMerge` is the type of its last argument) and `isComposedConfigArray(path)` tells whether a path is composed, both exported for custom sources and tools.
 
-## Where a value comes from
+## Values a config file sets
 
-`originOf(path)` names the last layer that set the value at `path`, for example so that a settings page can show what a config file sets:
+`isSetByFile(path)` tells whether a config file of the application sets `path`, for example so that a settings page can mark such a value:
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -235,34 +235,22 @@ import { Configuration } from '@spinajs/configuration';
 
 export async function settingRow(path: string) {
   const configuration = await DI.resolve(Configuration);
-  return { path, value: configuration.get<unknown>(path), fromFile: configuration.originOf(path) === 'file' };
+  return { path, value: configuration.get<unknown>(path), inFile: configuration.isSetByFile(path) };
 }
 ```
 
-`fromFile` alone is no lock. With [`@spinajs/configuration-db-source`](../configuration-db-source/01-database-source.md#show-where-a-setting-comes-from) a file value stays only at the paths of `configuration_db_source.fileWins`, and that page shows how to label a setting.
-
-| Answer | Set by |
-| --- | --- |
-| `'default'` | a package config file, a `__configuration__` value, this package's defaults or a schema default |
-| `'file'` | a config file of the application: every [search directory](03-config-files.md#search-directories) but the package ones |
-| the class name of the source, such as `'ConfiguratioDbSource'` | any other `ConfigurationSource`, also one merged with `mergeSource()` |
-| `'runtime'` | `set()`, `merge()` or `onLoad()`; also `process.env`, which `load()` writes with `set()` |
-| `undefined` | nothing: `path` has no value |
-
-- The last layer wins also when it set the value that was there already.
-- An object answers the last layer that gave an object at `path`. A `set()` or `merge()` below it changes the answer of the key it wrote only, so an object that no layer gave as a whole answers `'default'`.
-- An array is one value. When several layers fill it ([Arrays](#arrays)), the answer is the last one that added to it, and a path into the array answers the same. A `set()` of one element does not change it.
-- A path below any other value that is no object, such as a string or `null`, answers for that value.
-- What a [protocol](05-config-var-protocols.md) answers for a reference has the origin of the reference, and so has each key of an object it answers.
-- It loads no lazy value: a [`ConfigVar`](05-config-var-protocols.md) answers the layer that holds it, and so does any path below it.
-- It looks at the shared value only, not at the values of [configuration branches](11-configuration-branches.md).
-- A refused `set()` or `load()` leaves the answers as they were. A `load()` that passes builds them anew.
+- **It is a question about the files, not about the value now.** The answer stays `true` when a later source, `onLoad()`, `set()` or `merge()` replaced the value. It is no lock either: with [`@spinajs/configuration-db-source`](../configuration-db-source/01-database-source.md#show-where-a-setting-comes-from) a file value beats the row only at the paths of `configuration_db_source.fileWins`.
+- **The files that count** are those of every [search directory](03-config-files.md#search-directories) but the package ones. Package config files, `__configuration__` values and schema defaults do not count.
+- **A default in the application's own config file counts.** Put a default into the schema instead, and leave the key `undefined` in the file when nothing sets it, as in `publicUrl: process.env.PUBLIC_URL`. `null` counts as set.
+- **An array, a [reference](05-config-var-protocols.md), a scalar or `null` is one value**: any path below it answers `true`. No lazy value is loaded.
+- **[Branch values](11-configuration-branches.md) do not count**, also when a file holds them.
+- A `load()` that is refused leaves the answers as they were.
 
 ## Important behaviour
 
 - Merge rules for every source, `onLoad()` and `merge()`: objects merge deeply, scalars from the later source win. Arrays follow the rules under [Arrays](#arrays).
 - `JsFileSource` and `JsonFileSource` both have `Order` `1`. Within one [layer](#arrays), the JSON value of a key wins over the JS value, even when the JS file is an environment file: `config/http.json` beats `config/http.prod.js`. An app JS file wins over a package JSON file.
-- A module loaded from a file holds only the keys of the file. The file is logged at trace level (`Trying to load file ...`), not stored: [`originOf()`](#where-a-value-comes-from) names the layer, not the file.
+- A module loaded from a file holds only the keys of the file. The file is logged at trace level (`Trying to load file ...`), not stored.
 - After boot, `set()`, `merge()`, `mergeSource()` and `load()` validate the modules they change. A refused change throws `InvalidConfiguration` and is not applied.
 - `merge(path, value)` writes nothing when `path` holds no object yet. Use `set()` for a new key.
 - The `system` section is not wrapped in a proxy: a `ConfigVar` anywhere under `system` is returned as the `ConfigVar` object, and so is one stored as an element of an array.

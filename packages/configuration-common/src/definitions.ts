@@ -32,12 +32,6 @@ export interface ConfigurationOptions {
   cfgCustomPaths?: string[];
 }
 
-/**
- * The layer a configuration value comes from: a package or schema default, a config file of the application, `set()` or
- * `merge()`, or the class name of another `ConfigurationSource`.
- */
-export type ConfigOrigin = 'default' | 'file' | 'runtime' | (string & {});
-
 export abstract class Configuration extends AsyncService {
   /**
    * Root config object, contains whole app configuration
@@ -87,12 +81,9 @@ export abstract class Configuration extends AsyncService {
    */
   public abstract merge(path: string[] | string, value: unknown): void;
 
-  /**
-   * The last layer that set the value at `path`; undefined when nothing did, or when this configuration keeps no origins.
-   * Loads no lazy value and looks at the shared value only, not at configuration branches.
-   */
-  public originOf(_path: string[] | string): ConfigOrigin | undefined {
-    return undefined;
+  /** Whether a config file of the application sets `path`, also when a later source, `set()` or `merge()` replaced the value. */
+  public isSetByFile(_path: string[] | string): boolean {
+    return false;
   }
 
   /** Whether a read of `path` can answer differently in a configuration branch. */

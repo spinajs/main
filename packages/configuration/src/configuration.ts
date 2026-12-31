@@ -16,7 +16,6 @@ import {
   ConfigPath,
   ConfigPaths,
   Configuration,
-  ConfigOrigin,
   ConfigurationOptions,
   IConfigurable,
   IConfigurationSchema,
@@ -45,7 +44,6 @@ import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { defaultLazyVars, isUnresolved } from './lazy-defaults.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
-import { ConfigOrigins } from './origins.js';
 import { branchedValue, flattenBranch, layInto, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
 import { createValidator } from './validator.js';
@@ -148,6 +146,16 @@ function takeBranchesOf(tree: Record<string, unknown>): Map<string, unknown> {
   return branches;
 }
 
+// An array, a reference, a scalar or null is one value: a path below it belongs to it.
+function setsPath(layer: unknown, path: readonly string[]): boolean {
+  let value = layer;
+  for (const key of path) {
+    if (!_.isPlainObject(value)) break;
+    value = Object.hasOwn(value as object, key) ? (value as Record<string, unknown>)[key] : undefined;
+  }
+  return value !== undefined;
+}
+
 const rootOf = (path: string): string => path.split('.')[0];
 
 /** `path` is at, under or above `module`. The root goes first: most modules share none with a branch value. */
@@ -190,8 +198,8 @@ export class FrameworkConfiguration extends Configuration {
    */
   protected Config: Record<string, unknown> = {};
 
-  /** Belongs to `Config`: what replaces or restores one does the same with the other. */
-  private Origins = new ConfigOrigins(unwrapLazy);
+  /** The app layer of each file source as it was loaded; a merge copies out of it, so no later write reaches it. */
+  private AppLayers: IConfigLike[] = [];
 
   protected CustomConfigPaths: string[];
 
@@ -281,8 +289,9 @@ export class FrameworkConfiguration extends Configuration {
     return this.merged(path, defaultValue);
   }
 
-  public override originOf(path: string[] | string): ConfigOrigin | undefined {
-    return this.Origins.of(this.Config, this.segmentsOf(path));
+  public override isSetByFile(path: string[] | string): boolean {
+    const segments = this.segmentsOf(path);
+    return this.AppLayers.some((layer) => setsPath(layer, segments));
   }
 
   public override isBranched(path: string[] | string): boolean {
@@ -566,7 +575,6 @@ export class FrameworkConfiguration extends Configuration {
     const schemas = this.schemasAt(path);
     this.checkChange(schemas, path, (root) => _.set(root, path, copyForCheck(value)));
     this.Config = _.set(this.Config, path, value);
-    this.Origins.set(this.segmentsOf(path), value, 'runtime');
     this.applySchemas(schemas);
   }
 
@@ -582,7 +590,6 @@ export class FrameworkConfiguration extends Configuration {
     this.checkChange(schemas, path, (root) => mergeInto(_.get(root, path), copyForCheck(value)));
     if (this.RefusedModules.size !== 0) this.throwIfRefused(path);
     mergeInto(this.merged(path), value);
-    this.Origins.merge(this.segmentsOf(path), value, 'runtime');
     this.applySchemas(schemas);
   }
 
@@ -734,7 +741,7 @@ export class FrameworkConfiguration extends Configuration {
 
     this.Sources.push(source);
 
-    this.mergeLayer(sCfg, source.constructor.name);
+    mergeConfig(this.Config, sCfg, 'replace');
     this.applySchemas(schemas);
     if (branches.size !== 0) this.addBranches(branches);
     this.forgetChecked();
@@ -744,10 +751,10 @@ export class FrameworkConfiguration extends Configuration {
    * Reloads configuration data
    */
   public async load() {
-    const previous = { config: this.Config, origins: this.Origins };
+    const previous = { config: this.Config, appLayers: this.AppLayers };
     const restore = () => {
       this.Config = previous.config;
-      this.Origins = previous.origins;
+      this.AppLayers = previous.appLayers;
     };
     let branches: Map<string, unknown>;
     this.Loading = true;
@@ -777,7 +784,7 @@ export class FrameworkConfiguration extends Configuration {
 
   private async loadTree(): Promise<Map<string, unknown>> {
     this.Config = {};
-    this.Origins = new ConfigOrigins(unwrapLazy);
+    this.AppLayers = [];
 
     // add env variables to config
     const env = this.Container.get<NodeJS.ProcessEnv>('process.env');
@@ -804,7 +811,8 @@ export class FrameworkConfiguration extends Configuration {
 
     await this.mergeSources(defaults);
 
-    this.mergeLayer(this.onLoad(), 'runtime');
+    mergeConfig(this.Config, this.onLoad(), 'replace');
+
 
     // Every source, onLoad and DI value may set system.manifest; what was decided before the package configs loaded wins.
     const manifestSettings = this.Container.get(MANIFEST_SETTINGS, false);
@@ -855,7 +863,7 @@ export class FrameworkConfiguration extends Configuration {
 
       const rCfg = await source.Load(this);
       if (rCfg) {
-        this.mergeLayer(rCfg, source.constructor.name);
+        mergeConfig(this.Config, rCfg, 'replace');
       }
     }
 
@@ -866,13 +874,10 @@ export class FrameworkConfiguration extends Configuration {
   private mergeFileLayers(files: ConfigLayers[], packages: IConfigLike) {
     files.forEach((f) => mergeConfig(packages, f.packages, 'concat'));
     mergeConfig(this.Config, packages, 'replace');
-    files.forEach((f) => this.mergeLayer(f.app, 'file'));
-  }
-
-  private mergeLayer(values: unknown, origin: ConfigOrigin) {
-    mergeConfig(this.Config, values, 'replace');
-    // A copy of the root: a merge takes the keys of any root object, a class instance included.
-    this.Origins.merge([], Object.assign({}, values), origin);
+    for (const { app } of files) {
+      mergeConfig(this.Config, app, 'replace');
+      this.AppLayers.push(app);
+    }
   }
 
   protected async loadProtocolVars() {
@@ -909,12 +914,9 @@ export class FrameworkConfiguration extends Configuration {
         return;
       }
 
-      const at = [...currentPath, key];
-      const fullPath = at.join('.');
-      const origin = this.Origins.of(this.Config, at);
+      const fullPath = [...currentPath, key].join('.');
       try {
         obj[key] = await protocol.getVar(match[2], this.Config);
-        if (origin !== undefined) this.Origins.set(at, obj[key], origin);
       } catch (err) {
         const reference = `${protocol.Protocol}${match[2].split('?')[0]}`;
         InternalLogger.error({ error: err, key: fullPath, protocol: protocol.Protocol, value: reference }, 'Error loading configuration var for key ${key} using protocol ${protocol}, value: ${value}', 'Configuration');
