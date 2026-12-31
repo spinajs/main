@@ -29,7 +29,7 @@ export abstract class RedisConnection extends AsyncService {
   public async resolve(): Promise<void> {
     const { url, ...options } = this.clientOptions();
     try {
-      this.client = this.watch(this.createClient(url, options), 'Redis connection error');
+      this.client = this.watch(this.createClient(url, options));
     } catch (error) {
       throw withoutArguments(error);
     }
@@ -79,15 +79,20 @@ export abstract class RedisConnection extends AsyncService {
     return url === undefined ? new Redis(options) : new Redis(url, options);
   }
 
-  /** One log line per outage: ioredis reports every failed reconnect attempt as an error. */
-  private watch(client: Redis, outage: string): Redis {
+  /** Called once per outage. Override it where an outage is no error, or to say what it costs. */
+  protected reportOutage(error: unknown, outage = 'Redis connection error'): void {
+    this.Log.error({ error }, outage);
+  }
+
+  /** One report per outage: ioredis emits every failed reconnect attempt as an error. */
+  private watch(client: Redis, outage?: string): Redis {
     let down = false;
     client.on('error', (error: unknown) => {
       // Cleaned on every attempt: the waiting commands are rejected with this same object.
       withoutArguments(error);
       if (down) return;
       down = true;
-      this.Log.error({ error }, outage);
+      this.reportOutage(error, outage);
     });
     client.on('ready', () => {
       down = false;

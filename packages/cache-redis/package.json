@@ -52,10 +52,12 @@
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/log-common": "3.0.23",
+    "@spinajs/redis": "3.0.23",
     "@spinajs/util": "3.0.23",
     "ioredis": "^5.11.1"
   },
   "devDependencies": {
+    "@spinajs/log": "3.0.23",
     "@spinajs/testing": "3.0.23",
     "ioredis-mock": "^8.13.1"
   },
