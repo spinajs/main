@@ -716,9 +716,9 @@ export declare abstract class MfaStep {
      */
     abstract disable(id: IdentityRef): Promise<void>;
     /**
-     * Steps that deliver a code out of band (email) send it here, for a pending session of `id` (POST /auth/mfa/challenge).
-     * Steps without it need no challenge. A step may resolve with what its own client needs (WebAuthn's assertion options,
-     * served by the passkey routes); the route ignores it.
+     * Steps that deliver a code out of band (email) send it here, for a session of `id`: a pending login or a step-up
+     * (POST /auth/mfa/challenge). Steps without it need no challenge. A step may resolve with what its own client needs
+     * (WebAuthn's assertion options, served by the passkey routes); the route ignores it.
      */
     challenge?(id: IdentityRef, ctx: AuthnContext): Promise<unknown>;
 }
@@ -853,8 +853,8 @@ export type PasskeyRegisterResult = {
  */
 export declare abstract class PasskeyService {
     /**
-     * Assertion options for a login. With `identity` (a pending session's), a challenge for the WebAuthn MFA step that
-     * allows only that identity's credentials.
+     * Assertion options for a login. With `identity` (that of the caller's own session), a challenge for the WebAuthn MFA
+     * step that allows only that identity's credentials.
      */
     abstract challenge(ctx: AuthnContext, identity?: IdentityRef): Promise<PasskeyCeremony>;
     /** Creation options for a discoverable credential bound to `id`. */

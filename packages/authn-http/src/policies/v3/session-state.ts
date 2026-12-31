@@ -18,6 +18,19 @@ export class PendingSessionOnly extends BasePolicy {
   }
 }
 
+/** 401 without a session, 403 `impersonating` for an impersonation, which must not have a code sent to its target. */
+export class OwnSessionOnly extends BasePolicy {
+  public isEnabled(_action: IRoute, _instance: IController): boolean {
+    return true;
+  }
+
+  public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
+    const session = req.storage.AuthnSession;
+    if (!session) throw unauthenticated('this route needs a session');
+    if (session.impersonator) throw refused('impersonating', 'the second factor belongs to the impersonated user');
+  }
+}
+
 /** 401 without a session, 403 `mfa_pending` for a pending one: the routes that raise an active session. */
 export class ActiveSessionOnly extends BasePolicy {
   public isEnabled(_action: IRoute, _instance: IController): boolean {

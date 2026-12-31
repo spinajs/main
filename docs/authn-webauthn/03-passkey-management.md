@@ -4,7 +4,7 @@
 
 | Route | Needs | Answers |
 | --- | --- | --- |
-| `POST /auth/passkeys/challenge` | nothing; a pending session gets an MFA challenge for its identity | `{ challengeId, options }` |
+| `POST /auth/passkeys/challenge` | nothing; a session, pending or active, gets an MFA challenge for its identity | `{ challengeId, options }` |
 | `POST /auth/passkeys/login` | `{ challengeId, response }` | the login answer |
 | `POST /user/passkeys/options` | a full session, fresh auth (`reauthPassword` when stale) | `{ challengeId, options }` for `navigator.credentials.create()` |
 | `POST /user/passkeys` | a full session, fresh auth; `{ challengeId, response, name? }` | `{ id, name, transports, createdAt, lastUsedAt }`; 403 `action_refused` when a hook refuses |

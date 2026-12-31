@@ -28,7 +28,7 @@ List the step like any other: `authn.mfa.steps: [{ name: 'email-code', service: 
 | `challenge(id, ctx)` | Mails a code to an enrolled identity. A throttled, unenrolled or ineligible request sends nothing and says nothing. |
 | `disable(id)` | Removes the mark. |
 
-A login flow with the step is: password login, `mfa_required` with `['email-code']`, `POST /auth/mfa/challenge` to get the code mailed, then `POST /auth/mfa/verify` with `{ code }`. The session becomes `aal2` with `mfa: ['email-code']`.
+A login flow with the step is: password login, `mfa_required` with `['email-code']`, `POST /auth/mfa/challenge` to get the code mailed, then `POST /auth/mfa/verify` with `{ code }`. The session becomes `aal2` with `mfa: ['email-code']`. An active session gets a code the same way and sends it to `POST /auth/mfa/step-up`.
 
 Enrolment is a mark per identity and step, kept as a confirmed `authn_mfa` row by `DbMfaEnrolmentMarks`. `MfaEnrolments` sees it, so an identity enrolled in `email-code` while `authn.mfa.steps` does not list it is refused at login, like any stored factor.
 

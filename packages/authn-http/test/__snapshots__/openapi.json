@@ -1636,7 +1636,7 @@
           "Authentication"
         ],
         "summary": "Send the code of an MFA step",
-        "description": "Body `{ step? }`: asks the pending step (as in `mfa/verify`) that delivers its code out of band, such as the email\ncode, to send it. 202 `{ Ok: true }` whether or not a step sends anything and whether or not the send worked, so the\nanswer tells nothing about the account; a step with no `challenge` needs none. Repeats are throttled by the step.\n\n**Policies applied:**\n- [`PendingSessionOnly`](#policy-pendingsessiononly) — 401 without a session, 403 `mfa_not_pending` for an active one: the routes that complete a pending login.",
+        "description": "Body `{ step? }`: asks a step that delivers its code out of band, such as the email code, to send it to the session's\nown identity: the pending step (as in `mfa/verify`), or for an active session, before `mfa/step-up`, an enrolled one. 202 `{ Ok: true }` whether or not a step sends anything and whether or not the send worked, so the\nanswer tells nothing about the account; a step with no `challenge` needs none. Repeats are throttled by the step.\n\n**Policies applied:**\n- [`OwnSessionOnly`](#policy-ownsessiononly) — 401 without a session, 403 `impersonating` for an impersonation, which must not have a code sent to its target.",
         "responses": {
           "202": {
             "description": "Always { Ok: true }",
@@ -1650,6 +1650,16 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "impersonating",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthnError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1667,7 +1677,7 @@
                 "properties": {
                   "step": {
                     "type": "string",
-                    "description": "one of the pending steps; default the first",
+                    "description": "a pending step, or an enrolled one of an active session; default the first",
                     "minLength": 1,
                     "maxLength": 64
                   }
@@ -1678,7 +1688,7 @@
           }
         },
         "x-policies": [
-          "PendingSessionOnly"
+          "OwnSessionOnly"
         ]
       }
     },
@@ -2134,7 +2144,7 @@
           "Authentication"
         ],
         "summary": "Passkey challenge",
-        "description": "Anonymous: assertion options for any discoverable credential. With a pending session, a challenge for the WebAuthn\nMFA step that allows only that identity's credentials; its answer goes to POST /auth/mfa/verify as the step code.\nAnswers `{ challengeId, options }`. An anonymous caller counts in the `login` throttle on its ip: 429 with Retry-After\nwhen refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)",
+        "description": "Anonymous: assertion options for any discoverable credential. With a session, a challenge for the WebAuthn MFA step\nthat allows only that identity's credentials and logs nobody in; its answer goes as the step code to POST\n/auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session).\nAnswers `{ challengeId, options }`. An anonymous caller counts in the `login` throttle on its ip: 429 with Retry-After\nwhen refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)",
         "responses": {
           "200": {
             "description": "The challenge and the options for navigator.credentials.get()",

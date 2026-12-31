@@ -37,11 +37,11 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `POST` | `/auth/mfa/verify` | `AuthnMfaController` | `PendingSessionOnly` | pending session |
 | `POST` | `/auth/mfa/recovery` | `AuthnMfaController` | `PendingSessionOnly` | pending session |
 | `POST` | `/auth/mfa/step-up` | `AuthnMfaController` | `ActiveSessionOnly` | active session |
-| `POST` | `/auth/mfa/challenge` | `AuthnMfaController` | `PendingSessionOnly` | pending session |
+| `POST` | `/auth/mfa/challenge` | `AuthnMfaController` | `OwnSessionOnly` | any session, pending included; no impersonation |
 | `POST` | `/auth/reauth` | `AuthnReauthController` | `ActiveSessionOnly` | active session |
 | `POST` | `/auth/code/request` | `AuthnCodeLoginController` | | none |
 | `POST` | `/auth/code/login` | `AuthnCodeLoginController` | | none |
-| `POST` | `/auth/passkeys/challenge` | `AuthnPasskeyController` | | none, or a pending session for the WebAuthn MFA step |
+| `POST` | `/auth/passkeys/challenge` | `AuthnPasskeyController` | | none, or a session for the WebAuthn MFA step |
 | `POST` | `/auth/passkeys/login` | `AuthnPasskeyController` | | none |
 | `POST` | `/user/passkeys/options` | `AuthnPasskeyController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal, fresh |
 | `POST` | `/user/passkeys` | `AuthnPasskeyController` | same | session principal, fresh |

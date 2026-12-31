@@ -75,8 +75,9 @@ export class AuthnPasskeyController extends BaseController {
 
   /**
    * Passkey challenge
-   * Anonymous: assertion options for any discoverable credential. With a pending session, a challenge for the WebAuthn
-   * MFA step that allows only that identity's credentials; its answer goes to POST /auth/mfa/verify as the step code.
+   * Anonymous: assertion options for any discoverable credential. With a session, a challenge for the WebAuthn MFA step
+   * that allows only that identity's credentials and logs nobody in; its answer goes as the step code to POST
+   * /auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session).
    * Answers `{ challengeId, options }`. An anonymous caller counts in the `login` throttle on its ip: 429 with Retry-After
    * when refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.
    * @returns {AuthnPasskeyCeremony} The challenge and the options for navigator.credentials.get()
@@ -88,7 +89,8 @@ export class AuthnPasskeyController extends BaseController {
   public async challenge(@ClientContext() client: AuthnClientContext) {
     const passkeys = await this.passkeys();
     const session = client.session;
-    if (session?.handle.state === 'pending') return ceremonyAnswer(await passkeys.challenge(contextOf(client, 'login', session.handle), session.identity));
+    // An impersonation gets the login challenge: the keys of the target are not the impersonator's to use.
+    if (session && !session.impersonator) return ceremonyAnswer(await passkeys.challenge(contextOf(client, 'login', session.handle), session.identity));
 
     const ctx = contextOf(client, 'login');
     const ip = ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));

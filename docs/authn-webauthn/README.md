@@ -38,4 +38,4 @@ authn: {
 }
 ```
 
-The browser then runs two ceremonies: `POST /user/passkeys/options` and `POST /user/passkeys` to register a passkey from a fresh session, and `POST /auth/passkeys/challenge` and `POST /auth/passkeys/login` to log in with it.
+The browser then runs two ceremonies: `POST /user/passkeys/options` and `POST /user/passkeys` to register a passkey from a fresh session, and `POST /auth/passkeys/challenge` and `POST /auth/passkeys/login`, without a session, to log in with it.

@@ -117,6 +117,7 @@ See [Passkey login](../02-passkey-login.md) for every check.
 - **429 or 503 on the challenge.** An anonymous challenge counts in the `login` throttle on the client ip, and the route answers 503 `challenge_store_full` while `authn.webauthn.challenges.maxRows` challenges are stored. Both carry `Retry-After`. Autofill pages that ask for a challenge on every load spend the throttle faster.
 - **Expecting a reason on failure.** A wrong origin, an expired challenge and an unknown passkey all answer the same 401, and the [audit](../../authn/06-audit-events.md) records each as a `login` failure with reason `invalid_credentials`. When every passkey login fails, check `origins` and `rpId` against the page's origin first.
 - **A passkey login still asks for TOTP.** It does not by default. It does when you list `webauthn` in `authn.mfa.policy.methods`; leave it out.
+- **Signing in over an active session.** A browser that still holds a session gets a second-factor challenge from `POST /auth/passkeys/challenge`, and `POST /auth/passkeys/login` refuses it. Call `POST /auth/logout` before you offer the passkey login to someone else.
 - **Using a challenge twice.** A second `POST /auth/passkeys/login` with the same `challengeId` fails; ask for a new challenge each attempt.
 
 ## See also

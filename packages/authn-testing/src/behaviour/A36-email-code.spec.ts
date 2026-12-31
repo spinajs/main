@@ -127,6 +127,24 @@ export const A36: AuthnRule = defineRule('A36', 'an email code is a second facto
     },
   }),
   defineCase({
+    name: 'A36 challenge and code step up an active session',
+    facet: 'A36/local',
+    needs: ['service', 'seed', 'mfa', 'outbox'],
+    async run(h, k) {
+      const a = await seedUser(h, ALICE, { addressVerified: true });
+      const login = await auth(h, k, pw(ALICE.login, ALICE.password));
+      expectSuccess(login);
+      assert.ok(login.session, 'an active aal1 session');
+      await h.mfa.enrol(a);
+      const ctx = k.ctx({ purpose: 'login', session: login.session });
+      await h.mfa.step.challenge!(a, ctx);
+      const done = await h.service.stepUp(login.session, 'email-code', await mailedCode(h as WithMail, a), ctx);
+      expectSuccess(done);
+      assert.strictEqual(done.facts.assurance, 'aal2');
+      assert.deepStrictEqual([...done.facts.mfa], ['email-code']);
+    },
+  }),
+  defineCase({
     name: 'A36 code login: request, mail, log in once with method email-code at aal1',
     facet: 'A36/local',
     needs: ['service', 'password', 'seed', 'outbox'],

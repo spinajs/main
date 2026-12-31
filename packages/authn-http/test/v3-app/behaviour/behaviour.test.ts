@@ -1,12 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
-import { FakeClock, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
-import type { Harness, HttpResponse } from '@spinajs/authn-testing';
+import { FakeClock, SoftAuthenticator, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
+import type { Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
 
+import { config } from '../app.js';
 import { LaneClient, expectFailureBody } from '../suites/mfa-enrolment.js';
 
 import { PORTS, ROUTES, bootBehaviourApp, httpHarness, laneHttpHarness, shutdownBehaviourApp, supports } from './harness.js';
-import { webauthnLane } from './webauthn-harness.js';
+import { LANE_RP, webauthnLane } from './webauthn-harness.js';
 
 /**
  * The README's N8a facets but A09/http: two of its cases need N8b's routes (tokenList, mfaEnrol) and the kit claims
@@ -95,6 +96,60 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       expect(errorOf(await register({ challengeId: 'c', response: RESPONSE, label: 'x' }))).to.deep.eq([400, 'invalid_field']);
       expect(errorOf(await c.send({ method: 'POST', path: '/user/passkeys/options', body: { label: 'x' } }))).to.deep.eq([400, 'invalid_field']);
       expect(errorOf(await c.send({ method: 'DELETE', path: '/user/passkeys/not.an.id' }))).to.deep.eq([404, 'passkey_not_found']);
+    });
+  });
+
+  describe('step-up of an active session with a passkey', () => {
+    type Ceremony<O> = { challengeId: string; options: O };
+    let h: Harness;
+    let steps: unknown;
+
+    beforeEach(async () => {
+      steps = config().get('authn.mfa.steps');
+      config().set('authn.mfa.steps', [{ name: 'webauthn', service: 'WebAuthnMfaStep' }]);
+      h = await laneHttpHarness(webauthnLane)({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} });
+    });
+
+    afterEach(async () => {
+      await h?.dispose?.();
+      config().set('authn.mfa.steps', steps);
+    });
+
+    /** Logged in with the password alone (aal1), then a passkey registered. */
+    async function signedIn(login: string): Promise<{ c: LaneClient; key: SoftAuthenticator }> {
+      const password = `Pass-${login}-1`;
+      await h.seed!.user({ login, password });
+      const c = new LaneClient(h);
+      expect((await c.send(ROUTES.login!(login, password))).status).to.eq(200);
+      const key = new SoftAuthenticator({ seed: login });
+      const { challengeId, options } = (await c.send({ method: 'POST', path: '/user/passkeys/options', body: {} })).body as Ceremony<SoftCreationOptions>;
+      const registered = await c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId, response: key.create(options, LANE_RP.origin) } });
+      expect(registered.status, JSON.stringify(registered.body)).to.eq(200);
+      return { c, key };
+    }
+
+    const challenge = async (c: LaneClient) => (await c.send({ method: 'POST', path: '/auth/passkeys/challenge' })).body as Ceremony<SoftRequestOptions>;
+    const signed = (ceremony: Ceremony<SoftRequestOptions>, key: SoftAuthenticator) => ({ challengeId: ceremony.challengeId, response: key.get(ceremony.options, LANE_RP.origin, { uv: true }) });
+    const stepUp = (c: LaneClient, answer: unknown) => c.send({ method: 'POST', path: '/auth/mfa/step-up', body: { step: 'webauthn', code: JSON.stringify(answer) } });
+
+    it('the challenge allows the keys of the session identity, and its answer steps the session up', async () => {
+      const { c, key } = await signedIn('passkey-step-up@example.test');
+      const ceremony = await challenge(c);
+      expect((ceremony.options as { allowCredentials?: { id: string }[] }).allowCredentials?.map((x) => x.id)).to.deep.eq([key.credentialId]);
+      const res = await stepUp(c, signed(ceremony, key));
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      const authn = ((await c.send({ method: 'GET', path: h.http!.probePath })).body as ProbeBody).principal?.authn;
+      expect(authn).to.include({ assurance: 'aal2' });
+      expect(authn).to.have.property('mfaAt');
+    });
+
+    it('refuses the challenge of another identity and an anonymous login challenge; a step-up challenge logs nobody in', async () => {
+      const alice = await signedIn('passkey-alice@example.test');
+      const bob = await signedIn('passkey-bob@example.test');
+      expectFailureBody(await stepUp(alice.c, signed(await challenge(bob.c), alice.key)));
+      expectFailureBody(await stepUp(alice.c, signed(await challenge(new LaneClient(h)), alice.key)));
+      expectFailureBody(await new LaneClient(h).send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await challenge(alice.c), alice.key) }));
+      expect((await stepUp(alice.c, signed(await challenge(alice.c), alice.key))).status).to.eq(200);
     });
   });
 

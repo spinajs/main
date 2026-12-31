@@ -10,7 +10,7 @@ import { ClientContext } from '../../args/authn.js';
 import { AuthnMfaChallengeBody, AuthnMfaCodeBody, AuthnMfaStepUpBody, AuthnMfaVerifyBody } from '../../dto/mfa.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { mfaPolicyOf } from '../../policies/v3/mfa.js';
-import { ActiveSessionOnly, PendingSessionOnly } from '../../policies/v3/session-state.js';
+import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
@@ -27,11 +27,12 @@ const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 const accepted = (): AcceptedResponse => new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
 
 /**
- * Completes the login of a pending (pre-MFA) session (A09, A10). Only a pending session reaches these routes: none
+ * Completes the login of a pending (pre-MFA) session (A09, A10). Only a pending session reaches those routes: none
  * answers 401, an active one 403. Success elevates the session to aal2 under a new id, keeping its data; a failure
  * answers the login failure body and leaves the session pending. The step-up route is the reverse: only an active
- * session reaches it (a pending one answers 403), and success reissues it at aal2 under a new id. Those session checks
- * are policies, so they answer before the body is read; a body the schema refuses then answers the login failure body.
+ * session reaches it (a pending one answers 403), and success reissues it at aal2 under a new id. The challenge
+ * route serves both. The session checks are policies, so they answer before the body is read; a body the schema refuses
+ * then answers the login failure body.
  * @tags Authentication
  */
 @BasePath('auth')
@@ -94,8 +95,8 @@ export class AuthnMfaController extends BaseController {
     if (!session) throw unauthenticated('this route needs a session');
     if (session.handle.state !== 'active') throw refused('mfa_pending', 'complete the pending second factor instead');
 
-    const step = body.step ?? (await this.firstEnrolledStep(session));
-    if (step === null) return authnFailureResponse();
+    const step = body.step ?? (await this.enrolledSteps(session))[0];
+    if (step === undefined) return authnFailureResponse();
 
     const authn = await this.Container.resolve(AuthnService);
     return this.answer(authn, await authn.stepUp(session.handle, step, body.code, contextOf(client, 'login', session.handle)), false);
@@ -103,20 +104,22 @@ export class AuthnMfaController extends BaseController {
 
   /**
    * Send the code of an MFA step
-   * Body `{ step? }`: asks the pending step (as in `mfa/verify`) that delivers its code out of band, such as the email
-   * code, to send it. 202 `{ Ok: true }` whether or not a step sends anything and whether or not the send worked, so the
+   * Body `{ step? }`: asks a step that delivers its code out of band, such as the email code, to send it to the session's
+   * own identity: the pending step (as in `mfa/verify`), or for an active session, before `mfa/step-up`, an enrolled one. 202 `{ Ok: true }` whether or not a step sends anything and whether or not the send worked, so the
    * answer tells nothing about the account; a step with no `challenge` needs none. Repeats are throttled by the step.
    * @response 202 {AuthnOk} Always { Ok: true }
+   * @response 403 {AuthnError} impersonating
    * @security cookieAuth
    */
   @Post('mfa/challenge')
   // Refused as every challenge answers, so a throttled send tells nothing either.
   @AuthnSessionRateLimit('mfaChallenge', { answer: accepted, key: pendingSessionKey })
-  @Policy(PendingSessionOnly)
+  @Policy(OwnSessionOnly)
   @OnInvalidInput(accepted)
   public async challenge(@Body() body: AuthnMfaChallengeBody, @ClientContext() client: AuthnClientContext) {
-    const session = this.pendingSession(client);
-    const steps = await pendingSteps(this.Container, session, this.MfaPolicyService);
+    const session = client.session;
+    if (!session) throw unauthenticated('this route needs a session');
+    const steps = session.handle.state === 'pending' ? await pendingSteps(this.Container, session, this.MfaPolicyService) : await this.enrolledSteps(session);
     const asked = (body as AuthnMfaChallengeBody | null)?.step;
     const name = asked !== undefined && steps.includes(asked) ? asked : steps[0];
     const step = name === undefined ? undefined : (await (await mfaPolicyOf(this.Container, this.MfaPolicyService)).steps()).get(name);
@@ -155,10 +158,11 @@ export class AuthnMfaController extends BaseController {
     return this.answer(authn, await authn.completeMfa(session.handle, step, code, contextOf(client, 'login', session.handle)), true);
   }
 
-  protected async firstEnrolledStep(session: Session): Promise<string | null> {
+  protected async enrolledSteps(session: Session): Promise<string[]> {
     const policy = await mfaPolicyOf(this.Container, this.MfaPolicyService);
-    for (const s of (await policy.steps()).values()) if (await s.enrolled(session.identity)) return s.name;
-    return null;
+    const names: string[] = [];
+    for (const s of (await policy.steps()).values()) if (await s.enrolled(session.identity)) names.push(s.name);
+    return names;
   }
 
   // A step-up reissues a session that already started: its ActiveRole, maybe switched since, stays.

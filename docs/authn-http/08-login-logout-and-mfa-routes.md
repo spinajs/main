@@ -131,16 +131,17 @@ The CSRF guard checks it like any other request with the session cookie.
 
 ### `POST /auth/mfa/challenge`
 
-For a step that delivers its code out of band, such as the [email code](../authn-local/15-email-codes.md): the client calls it after login answered `MfaRequired`, and the step mails the code. TOTP needs no challenge.
+For a step that delivers its code out of band, such as the [email code](../authn-local/15-email-codes.md): the client calls it after login answered `MfaRequired`, or before `POST /auth/mfa/step-up` with an active session, and the step mails the code. TOTP needs no challenge. A security key gets its challenge from [`POST /auth/passkeys/challenge`](../authn-webauthn/04-second-factor.md).
 
 | | |
 | --- | --- |
-| Request body | `{ "step"?: string }`: a pending step, else the first pending step |
+| Request body | `{ "step"?: string }`: a pending step, else the first pending step. With an active session, a step the identity is enrolled in, else the first enrolled one |
 | 202 | `{ "Ok": true }`, `Cache-Control: no-store` |
 | 401 | `unauthenticated` without a session |
-| 403 | `mfa_not_pending`: the session is already active |
+| 403 | `impersonating`: the code would go to the impersonated user |
 
-The pending session's identity is the one asked; the body names no identity. The answer is 202 whether the step has a `challenge`, whether it sent anything (an unenrolled, banned or throttled request sends nothing) and whether the send worked. A failing step is logged by its error name only. The step does its own throttling: a repeat inside the backoff sends no second mail.
+The session's own identity is the one asked; the body names no identity. The answer is 202 whether the step has a `challenge`, whether it sent anything (an unenrolled, banned or throttled request sends nothing) and whether the send worked. A failing step is logged by its error name only. The step does its own throttling: a repeat inside the backoff sends no second mail.
+
 ### `POST /auth/reauth`
 
 Re-authenticates the active session with its password and refreshes its `authenticatedAt`, so routes behind `FreshAuth` pass without `reauthPassword` for `authn.freshAuth.maxAgeSeconds`. It calls `AuthnService.reauthenticate` (purpose `reauth`, counted in the `reauth` throttle), then `SessionIssuer.reissue(h, { authenticatedAt: now })`. The session keeps its identity, assurance, MFA steps and data under a new id. `AuthnReauthController` serves it.

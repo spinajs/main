@@ -9,7 +9,7 @@ These limits cap volume. The service-side `AuthnThrottle` backoff (the `mfa` and
 | Config key `authn.http.rateLimit.` | Routes | Default | Counted by | Throttled answer |
 | --- | --- | --- | --- | --- |
 | `mfaVerify` | `POST /auth/mfa/verify`, `POST /auth/mfa/recovery` | 10 per 300 s | the pending session; the client address without one | 401, the login failure body, `Retry-After` |
-| `mfaChallenge` | `POST /auth/mfa/challenge` | 5 per 600 s | the pending session; the client address without one | 202 `{ Ok: true }`, what every challenge answers |
+| `mfaChallenge` | `POST /auth/mfa/challenge` | 5 per 600 s | principal; a pending session counts on the session | 202 `{ Ok: true }`, what every challenge answers |
 | `mfaStepUp` | `POST /auth/mfa/step-up` | 10 per 300 s | principal | 401, the login failure body, `Retry-After` |
 | `reauth` | `POST /auth/reauth` | 10 per 300 s | principal | 401, the login failure body without `Retry-After`, as a throttled password |
 | `activeRole` | `POST /auth/active-role` | 20 per 60 s | principal | 429 |
