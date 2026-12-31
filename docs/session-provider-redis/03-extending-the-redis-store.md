@@ -54,7 +54,7 @@ Overridable members:
 | `sessionKey()`, `indexKey()`, `externalIndexKey()`, `tenantIndexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
 | `toSession()`, `expirationOf()`, `instant()`, `creationOf()`, `hasReadableCreation()` | protected | Read another stored shape; keep returning `null` for a value without a readable `Subject`, and an expired session for one whose `Impersonator`, `ExternalKey` or `Tenant` cannot be read |
 | `revoke()` | protected | End every session of a set you added in `indexSetsOf()`: `return this.run(() => this.revoke([{ key, role }]))`, with the `role` you gave it there. It works in batches, repeats until no new id shows up and answers the number of live sessions ended |
-| `lookup()`, `prune()`, `scanSessionKeys()`, `expireAt()`, `expirationEquals()` | protected | Low-level helpers the operations share |
+| `lookup()`, `prune()`, `expireAt()`, `expirationEquals()` | protected | Low-level helpers the operations share |
 | `run()` | protected | Run the body of a method you add that calls `this.Client`: `return this.run(async () => { … })`. It removes ioredis's `command` (session keys, stored values, the `AUTH` password) from the error it rethrows |
 | `Log`, `Connection`, `Client`, `Expiration` | protected fields | The logger, the `RedisSessionConnection` (its `transaction()` runs a `MULTI`), its ioredis client, the expiration strategy |
 
@@ -115,7 +115,7 @@ In 3.x this hook was `createClient()` of the store. The compiler reports an old 
 
 Use `authn.session.redis.keyPrefix` to separate applications, tenants or environments in one Redis. It applies to every command, the Lua script, `SCAN` and `truncate()`.
 
-`truncate()` runs `scanSessionKeys()` over `keyPatterns()`, which calls each key method with `*` in place of the id, `{ type: '*', id: '*' }` for `indexKey()`. Overriding the key methods is safe as long as those are valid glob patterns for your layout; override `keyPatterns()` when they are not. `scanSessionKeys(each, patterns)` escapes the glob characters of `keyPrefix` and visits each key once across the patterns.
+`truncate()` scans `keyPatterns()`, which calls each key method with `*` in place of the id, `{ type: '*', id: '*' }` for `indexKey()`. Overriding the key methods is safe as long as those are valid glob patterns for your layout; override `keyPatterns()` when they are not. The patterns go without `keyPrefix`: `truncate()` puts it in front, with its glob characters escaped.
 
 ```ts
 // Works with truncate(), but a prefix is simpler:

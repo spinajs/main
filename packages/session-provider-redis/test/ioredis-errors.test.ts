@@ -19,9 +19,10 @@ const fake = new FakeRedis();
 /** Real ioredis, pointed at the fake server. */
 class IoredisConnection extends RedisSessionConnection {
   public password: string | undefined;
+  public prefix = 'app:';
 
   protected createClient(): Redis {
-    return new Redis({ host: '127.0.0.1', port: fake.port, keyPrefix: 'app:', password: this.password, lazyConnect: true, retryStrategy: () => null });
+    return new Redis({ host: '127.0.0.1', port: fake.port, keyPrefix: this.prefix, password: this.password, lazyConnect: true, retryStrategy: () => null });
   }
 }
 
@@ -255,4 +256,39 @@ describe('errors that leave the redis session store carry none of the command ar
       expect(lines.flatMap(leaks), 'in a log line').to.deep.equal([]);
     });
   }
+});
+
+describe('truncate of the redis session store', () => {
+  // ioredis-mock can do neither: it skips keys that are deleted between two pages and has no escaped glob characters.
+  it('deletes the keys of every SCAN page, and sends glob characters of the keyPrefix escaped', async () => {
+    await fake.open();
+    const app = await boot();
+    try {
+      const connection = (await app.resolve(RedisSessionConnection)) as IoredisConnection;
+      await connection.dispose();
+      connection.prefix = 'app[1]*:';
+      await connection.resolve();
+
+      const patterns = new Set<string>();
+      const deleted = new Set<string>();
+      fake.rule = replies({
+        scan: ([cursor, , pattern]) => {
+          patterns.add(pattern);
+          return array([bulk(cursor === '0' ? '7' : '0'), array([bulk(`app[1]*:session:page-${cursor}`)])]);
+        },
+        del: (keys) => {
+          keys.forEach((key) => deleted.add(key));
+          return ':1\r\n';
+        },
+      });
+      await (await app.resolve(RedisSessionStore)).truncate();
+
+      expect([...deleted]).to.deep.equal(['app[1]*:session:page-0', 'app[1]*:session:page-7']);
+      expect([...patterns][0]).to.equal('app\\[1\\]\\*:session:*');
+    } finally {
+      await app.dispose();
+      fake.rule = () => undefined;
+      await fake.close();
+    }
+  });
 });

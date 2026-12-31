@@ -85,7 +85,7 @@ Both work as `deleteBySubject` over one set, `session:external:<key>` or `sessio
 
 ### Truncate, `truncate()`
 
-`SCAN` with `MATCH` on the session rows and on the pattern of each kind of index set (`keyPatterns()`, behind the escaped `keyPrefix`) in batches of 500, then `DEL` of each batch. It never runs `FLUSHDB`, and keys outside the store's prefix stay.
+`SCAN` with `MATCH` on the session rows and on the pattern of each kind of index set (`keyPatterns()`, behind the escaped `keyPrefix`) in batches of about 500, then `DEL` of each batch. It never runs `FLUSHDB`, and keys outside the store's prefix stay.
 
 ## Configuration
 
@@ -104,7 +104,7 @@ Both work as `deleteBySubject` over one set, `session:external:<key>` or `sessio
 | `authn.session.redis.db` | `integer` | `0` (ioredis) | `>= 0`; `0`-`15` on a default server | Database index |
 | `authn.session.redis.keyPrefix` | `string` | `''` | | Prefix of every key the store writes, scans and truncates |
 | `authn.session.redis.tls` | `object` | none | Node `tls.connect` options | Turns on TLS |
-| `authn.session.redis.sentinels`, `authn.session.redis.name` | `{ host, port }[]`, `string` | none | | Connects through Redis Sentinel to the named master |
+| `authn.session.redis.sentinels`, `authn.session.redis.name` | `{ host, port }[]`, `string` | none | at least one node, a port as above; not empty | Connects through Redis Sentinel to the named master. `name` is required with `sentinels` |
 | `authn.session.expiration.service` | `string` | `'SlidingCappedExpiration'` | `'AbsoluteExpiration'`, `'SlidingExpiration'`, `'SlidingCappedExpiration'`, a custom class name | Expiration strategy the store applies on `save` and `touch` |
 | `authn.session.expiration.ttl` | `integer` | `30` | `>= 1` | Idle timeout, minutes |
 | `authn.session.expiration.maxLifetime` | `integer` | `480` | `>= 1` | Hard cap of `SlidingCappedExpiration`, minutes |
