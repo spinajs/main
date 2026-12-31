@@ -136,7 +136,7 @@ export class DefaultMfaPolicy extends ConfiguredMfaPolicy {
       return roles.some((r) => this.forceForRoles.includes(r.role));
     } catch (err) {
       // Fail closed: without the roles, ask for the step.
-      this.Log.warn({ errorName: errorClassOf(err) }, 'authn.mfa.policy.forceForRoles: the roles of a user could not be read (${errorName}), so the login must pass a second factor');
+      this.Log.warn({ errorClass: errorClassOf(err) }, 'authn.mfa.policy.forceForRoles: the roles of a user could not be read (${errorClass}), so the login must pass a second factor');
       return true;
     }
   }

@@ -279,7 +279,7 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       const lines = TestLog.of('authn-mfa');
       assert.deepStrictEqual(
         lines.map((l) => [l.level, l.fields]),
-        [['warn', { errorName: 'RangeError' }]],
+        [['warn', { errorClass: 'RangeError' }]],
       );
       assert.ok(lines[0].message.includes('authn.mfa.policy.forceForRoles') && lines[0].message.includes('RangeError'), lines[0].message);
       assert.ok(!lines[0].message.includes('tenat'), lines[0].message);
