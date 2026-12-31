@@ -58,4 +58,4 @@ They break the rules of `using-di` and "Use what the framework has". Do not copy
 `TotpServiceDeps`, `TotpMfaStepDeps` and the `deps.x ?? this.X ?? missing()` getters, `MfaKeyRing` and `mfaKeyRingFrom`,
 the `let result` around `refusable`, `fresh()`, `ipv6Prefix()`, the recovery code methods of `MfaSecretStore`.
 
-Only `TotpService` is documented for use with `new`.
+Only `TotpService` and `TotpMfaStep` are documented for use with `new`.

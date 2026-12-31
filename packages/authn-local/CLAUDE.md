@@ -29,8 +29,8 @@ From `packages/authn-local`, one file or one test:
   before the answer shows by its time which logins exist (`reset.test.ts` SR-04).
 - **`assertRevocable()` runs before `set` stores a password and before a reset secret is redeemed.** A process that
   cannot end the sessions and tokens must change nothing (`revocation-services.test.ts`). Skipped for `set` with
-  `newIdentity` and for an aged expiry, which ends the sessions first. `change` keeps the tokens, so it needs only the session
-  service.
+  `newIdentity` and for an aged expiry, which ends the sessions first. `change` keeps the tokens, so it needs only the
+  session service.
 - **An aged expiry ends the sessions before it writes the marker; an admin expiry the other way round.** The job skips
   marked identities, so a failed revoke must leave the identity unmarked (`expiry.test.ts`).
 - **The login accepts 8 to 128 characters, whatever `policy.minLength` says**, or raising the setting locks people
@@ -59,4 +59,4 @@ They break the rules of `using-di`, `using-log`, `using-queue` and `shared-helpe
 `DeferredWork`, `authnMailDeliveryOf`, `new EmailCodes()`, `DI` in `policy.ts` and `queue/dispatcher.ts`, the
 `authn-mail` route.
 
-Only `Argon2PasswordHasher` is documented for use with `new`.
+`Argon2PasswordHasher`, `LocalPasswordPolicy` and `LocalPasswordService` are documented for use with `new`.
