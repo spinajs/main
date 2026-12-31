@@ -8,6 +8,42 @@ import security from 'eslint-plugin-security';
 import tsdoc from 'eslint-plugin-tsdoc';
 import authz from '@spinajs/eslint-plugin-authz';
 import orm from '@spinajs/eslint-plugin-orm';
+import { noHelperCopies } from './scripts/no-helper-copies.mjs';
+
+// Files that had a copy before the rule existed: a warning there, an error everywhere else. Take files out, never add one.
+const OLD_HELPER_COPIES = [
+  'packages/audit-http/src/capture.ts',
+  'packages/audit-orm/src/{retention.ts,seal/seal.ts,ship/backlog.ts,table-reader.ts}',
+  'packages/authn/src/{contracts/session-state.ts,service/boot/check-config.ts,throttle/memory-throttle.ts}',
+  'packages/authn-oidc/src/token/logout-token.ts',
+  'packages/authz/src/{admin/forget.ts,admin/list-guard.ts,cli/base.ts,conditions/parse.ts,describe.ts,host/contributor.ts,host/push.ts}',
+  'packages/authz-abac/src/model/policies.ts',
+  'packages/authz-orm/src/{adapter.ts,cli/commands/compile.ts}',
+  'packages/authz-rbac/src/{admin/memory/link-store.ts,admin/rules.ts}',
+  'packages/authz-rebac/src/model/caveats.ts',
+  'packages/authz-testing/src/{behaviour/expect.ts,conformance/common.ts,conformance/model.ts}',
+  'packages/configuration/src/util.ts',
+  'packages/configuration-aws-secretmanager-protocol/src/utils.ts',
+  'packages/configuration-db-source/src/bootstrap.ts',
+  'packages/di/src/describe.ts',
+  'packages/electron/src/{ipc-bridge.ts,ipc.ts}',
+  'packages/email/src/events/EmailSendFailed.ts',
+  'packages/email-verification/src/verifiers/dns.ts',
+  'packages/fs/src/actions.ts',
+  'packages/http/src/{error.ts,problem.ts}',
+  'packages/http-socket/src/registry.ts',
+  'packages/orm/src/{converters.ts,migrator.ts,schema-diff/render-sql.ts}',
+  'packages/orm-conformance/src/runner.ts',
+  'packages/orm-history/src/coverage.ts',
+  'packages/orm-postgres/src/statements.ts',
+  'packages/orm-sql/src/literals.ts',
+  'packages/privacy/src/{cli/output.ts,erase.ts,per-tenant.ts,retention.ts}',
+  'packages/reflection/src/index.ts',
+  'packages/scheduler/src/{cli-support/SchedulerCommand.ts,cli-support/follow.ts}',
+  'packages/simulation/src/harness.ts',
+  'packages/tenancy-orm/src/{lifecycle/announce.ts,lifecycle/known-bridges.ts}',
+  'packages/testing-orm/src/tenancy/run.ts',
+];
 
 export default defineConfig(
   {
@@ -86,6 +122,17 @@ export default defineConfig(
       'max-depth': ['error', 4],
       'max-nested-callbacks': ['error', 3],
     },
+  },
+  {
+    files: ['packages/*/src/**/*.ts'],
+    // Packages without @spinajs/di among their dependencies.
+    ignores: ['packages/{asyncapi,authn-testing,authz-ir,authz-verify,client,codemods,compiler,compiler-api,create-spinajs,eslint-plugin-authz,eslint-plugin-orm,exceptions,http-socket-client,http-socket-common,manifest,openapi,principal,usage,util}/**'],
+    plugins: { repo: { rules: { 'no-helper-copies': noHelperCopies } } },
+    rules: { 'repo/no-helper-copies': 'error' },
+  },
+  {
+    files: OLD_HELPER_COPIES,
+    rules: { 'repo/no-helper-copies': 'warn' },
   },
   {
     // One TypeScript per compile: the engine and every compiler plugin take `ts` from @spinajs/compiler-api.
