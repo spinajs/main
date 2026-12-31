@@ -53,7 +53,7 @@ sequenceDiagram
 - It does not go through `admitTenant`: tenants in the given states are visited without an access check, as whatever principal is ambient.
 - An error thrown by the registry's iterator (`next()` rejects) rejects the whole call, and the report is lost. Workers still running are not stopped.
 - With `concurrency: 1` the tenants run in list order. With more, they start in list order and finish in any order; `failed` is in finish order.
-- `fn` gets the record as `list` yielded it; a configuration read inside `fn` answers the tenant's current settings. The shipped registries take their snapshot when `list` is called, so a tenant suspended during the run is still visited.
+- `fn` gets the record as `list` yielded it; a configuration read inside `fn` answers the tenant's settings, at most `tenancy.registryCacheMs` old. The shipped registries take their snapshot when `list` is called, so a tenant suspended during the run is still visited.
 
 ## Best practices
 
