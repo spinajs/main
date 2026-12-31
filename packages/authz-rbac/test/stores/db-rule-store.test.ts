@@ -13,7 +13,7 @@ import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/or
 
 import { AdminRuleStore, AuthzRbac_2026_10_01_00_00_00, DbRuleStore, readVersion, RULE_LIST_MAX_LIMIT, RuleStore, toRuleRows, RuleRecord, fromDateTime } from '../../src/index.js';
 import { bootDb, DB_KINDS, rawQuery, TestDb } from '../support/db.js';
-import { CANVAS_RULES, F1, kitRuleSets, O1, P1 } from '../support/rules.js';
+import { CANVAS_RULES, F1, O1, P1, RULE_KINDS } from '../support/rules.js';
 import type { Rule } from '../support/rules.js';
 import { statementsOf } from '../support/statements.js';
 
@@ -190,8 +190,8 @@ for (const kind of DB_KINDS) {
     });
 
     describe('put', () => {
-      it('stores every kit and §8.5 rule as its definition and reads it back unchanged', async () => {
-        for (const rule of [...kitRuleSets().flatMap((s) => s.rules), ...CANVAS_RULES]) {
+      it('stores every rule kind and §8.5 rule as its definition and reads it back unchanged', async () => {
+        for (const rule of [...RULE_KINDS, ...CANVAS_RULES]) {
           await put(rule);
           expect(await store.byId(rule.id), rule.id).to.deep.eq(stored(rule));
           const [row] = (await db.driver.select().from('authz_rule').where('id', rule.id)) as Row[];

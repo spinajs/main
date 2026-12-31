@@ -96,7 +96,7 @@ A `CheckRequest` is `{ as, permission, resource?, subject?, actor?, env?, domain
 - A fixture depends on no engine or model code; only the harness does.
 - Expected messages write `$domain` where they name the domain: test domains are rarely called `root`.
 - A part with no cases runs as pending with its `note`; under `strict` it fails.
-- Export names follow D-F5-11: `Bxx` for a rule's own fixture, `Bxx<Part>` in PascalCase for an extension (`B02Lanes`, `B06Rules`).
+- Export names follow D-F5-11: `Bxx` for a rule's own fixture, `Bxx<Part>` in PascalCase for an extension (`B02Lanes`, `B27Events`).
 
 ## Best practices
 

@@ -1,5 +1,4 @@
 import type { BehaviourFixture, FixtureExtension } from './types.js';
-import { B06Rules } from './B06-check-filter-rules.spec.js';
 import { B11 } from './B11-effective-roles.spec.js';
 import { B12 } from './B12-extends.spec.js';
 import { B13 } from './B13-scoped-assignments.spec.js';
@@ -26,5 +25,5 @@ import { B46 } from './B46-external-sharing.spec.js';
 import { B49 } from './B49-rebac.spec.js';
 import { B50 } from './B50-admin-hooks.spec.js';
 
-/** The model, store and admin fixtures, and their parts for B06, B27, B36 and B39. */
-export const MODEL_FIXTURES: readonly (BehaviourFixture | FixtureExtension)[] = Object.freeze([B06Rules, B11, B12, B13, B15, B16, B18, B19, B26, B27Events, B31, B32, B33, B34, B35, B36Rbac, B38, B39Store, B40, B42, B43, B44, B45, B46, B49, B50]);
+/** The model, store and admin fixtures, and their parts for B27, B36 and B39. */
+export const MODEL_FIXTURES: readonly (BehaviourFixture | FixtureExtension)[] = Object.freeze([B11, B12, B13, B15, B16, B18, B19, B26, B27Events, B31, B32, B33, B34, B35, B36Rbac, B38, B39Store, B40, B42, B43, B44, B45, B46, B49, B50]);
