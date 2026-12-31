@@ -1,13 +1,51 @@
 # Checking permissions
 
-`AuthzService` is the one API every check goes through. Resolve it at boot, then reach it anywhere with the synchronous `authz()` helper. Adapters (HTTP routes, ORM lists, queue jobs, file systems) call the same service for you.
+`AuthzService` is the one API every check goes through. In a class that DI makes, inject `AuthzDomains` and take the service from it. Code outside DI, such as a plain function or a model method, uses the synchronous shortcut `authz()`. Adapters (HTTP routes, ORM lists, queue jobs, file systems) call the same service for you.
 
 ## How it works
 
-1. At boot, `await DI.resolve(AuthzService)` boots the root domain; `await (await DI.resolve(AuthzDomains)).service(name)` boots another ([Domains](05-domains.md)).
-2. `authz(domain = 'root')` returns the booted service of that domain. It never resolves anything: before the boot it throws `AuthzConfigError`.
-3. `authz().current()` returns the principal of the current request or job (the `Principal` key of the async request store), else `UNATTENDED`.
+1. `AuthzDomains.service(name)` returns a promise of the domain's service and boots the domain on the first call ([Domains](05-domains.md)). The root domain is `service('root')`; an application boots it at start with `await DI.resolve(AuthzService)`.
+2. `authz(domain = 'root')` returns the same service without a promise. It never resolves anything: before the boot it throws `AuthzConfigError`.
+3. `current()` of the service returns the principal of the current request or job (the `Principal` key of the async request store), else `UNATTENDED`.
 4. A method such as `assert(principal, permission, resource, subject?)` runs the check flow ([How a check works](01-check-flow.md)) and returns a `Decision`, a boolean or an access plan.
+
+## Getting the service
+
+Inject `AuthzDomains` in a service, controller or job, and call `service('root')` in the method that checks:
+
+```ts sample
+import { AuthzDomains } from '@spinajs/authz';
+import { Autoinject, Injectable } from '@spinajs/di';
+
+interface Invoice {
+  id: string;
+  approved: boolean;
+}
+
+@Injectable()
+export class InvoiceApproval {
+  @Autoinject(AuthzDomains)
+  protected Domains: AuthzDomains;
+
+  public async approve(invoice: Invoice): Promise<void> {
+    const authz = await this.Domains.service('root');
+    await authz.assert(authz.current(), 'invoice:approve', { type: 'invoice', id: invoice.id }, invoice);
+    invoice.approved = true;
+  }
+}
+```
+
+Outside DI, call `authz()` in the function, never at import:
+
+```ts sample
+import { authz } from '@spinajs/authz';
+
+export async function mayApprove(invoice: { id: string }): Promise<boolean> {
+  return authz().can(authz().current(), 'invoice:approve', { type: 'invoice', id: invoice.id }, invoice);
+}
+```
+
+The short snippets on this page use `authz()`. In a class, call the same methods on the injected service.
 
 ## The service API
 
@@ -105,7 +143,7 @@ Other packages call the service for you. One line each; their docs hold the deta
 
 | Export | Use |
 | --- | --- |
-| `authz(domain?)` | The booted `AuthzService` of a domain, synchronously. |
+| `authz(domain?)` | The booted `AuthzService` of a domain, synchronously, for code outside DI. |
 | `definite(decision)` | True only for an allow whose residual is `TRUE`. |
 | `currentPrincipal()` | The request store's principal, else `UNATTENDED`, without a service. |
 | `filterObject(fields, data)` | Keeps the fields of an object (or array) that `decision.fields.read` allows; values come back as `JSON.stringify` sees them. |
@@ -169,7 +207,8 @@ if (await authz().can(me, 'task:update', { type: 'task', id }, task)) await save
 ### Return only the invoice fields the caller may read
 
 ```ts sample
-import { authz, filterObject } from '@spinajs/authz';
+import { AuthzDomains, filterObject } from '@spinajs/authz';
+import { Autoinject, Injectable } from '@spinajs/di';
 
 interface Invoice {
   id: string;
@@ -178,15 +217,22 @@ interface Invoice {
   internalNote: string;
 }
 
-export async function readInvoice(invoice: Invoice): Promise<Partial<Invoice>> {
-  const decision = await authz().check({
-    principal: authz().current(),
-    permission: 'invoice:read',
-    resource: { type: 'invoice', id: invoice.id },
-    subject: invoice,
-  });
-  if (!decision.allowed) return {};
-  return filterObject(decision.fields.read, invoice);
+@Injectable()
+export class InvoiceReader {
+  @Autoinject(AuthzDomains)
+  protected Domains: AuthzDomains;
+
+  public async read(invoice: Invoice): Promise<Partial<Invoice>> {
+    const authz = await this.Domains.service('root');
+    const decision = await authz.check({
+      principal: authz.current(),
+      permission: 'invoice:read',
+      resource: { type: 'invoice', id: invoice.id },
+      subject: invoice,
+    });
+    if (!decision.allowed) return {};
+    return filterObject(decision.fields.read, invoice);
+  }
 }
 ```
 

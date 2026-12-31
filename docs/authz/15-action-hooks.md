@@ -82,7 +82,7 @@ With the switch off, `check`, `can` and `assert` never touch `Hooks`. With it on
 - The hook runs after the decision cache lookup, on the decision the engine returns. `resource` is the normalised `ResourceRef` of that decision.
 - A refusal returns a deny `Decision` with `reason.code` `hook:<code>` (`hook_error` when the hook threw). It is built after the caches, so it is never stored in L1 or L2: the next check without the refusing hook is served from the cache as before.
 - A hook never turns a deny into an allow. A deny the engine made stays as it is, with its own reason, whatever the hooks do.
-- `after` hooks see the `Decision`. `explain`, `inspect`, `checkMany`, `checkAll` and `filter` are not hooked.
+- `after` hooks see the `Decision`. Only `check`, `can` and `assert` are hooked.
 - The permission check of `AuthzAdmin` goes through `AuthzService.check`, so with the switch on a refusal also makes admin calls fail with `forbidden`: the actor's permission check is hooked like any other check. A hook that refuses broadly can therefore lock admins out; limit it to the principals or permissions it means to stop.
 - A forced deny is audited as a `deny` entry with reason `hook:<code>` when `authz.audit.denials` is on, and keeps the `trace` of an explain request.
 

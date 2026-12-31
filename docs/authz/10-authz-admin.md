@@ -172,7 +172,7 @@ export class QuotaHandler extends AuthzWriteHandler {
   }
 
   permission(c: AuthzCommand): { permission: Permission; resource: ResourceRef } {
-    return { permission: 'app:quota.manage', resource: readScope((c as QuotaSetCommand).scope) };
+    return { permission: 'app:quota.manage', resource: readScope((c as QuotaSetCommand).scope, 'scope') };
   }
 
   async apply(c: AuthzCommand, ctx: AdminContext, tx: AuthzTx): Promise<{ affected: number; tags: readonly string[]; events: readonly AuthzEvent[] }> {

@@ -65,7 +65,7 @@ The root domain's `AccessChangeRouter` turns each change into one `AccessChanged
 export default {
   authz: {
     cache: { maxEntries: 10000, ttlSeconds: 60 },
-    bus: { service: 'QueueChangeBus' },   // several nodes: from @spinajs/authz-queue
+    bus: { service: 'MessageBusChangeBus' },   // several nodes: from @spinajs/authz-cache; or 'QueueChangeBus' from @spinajs/authz-queue
     permissions: { 'invoice:delete': { consistency: 'fresh' } },
   },
 };
@@ -123,9 +123,10 @@ DI.register((_c, opts?: LruDecisionCacheOptions) => new CountingDecisionCache(op
 
 ## Important behaviour
 
-- **The in-process bus does not cross nodes.** With `InProcessChangeBus`, a change written on one node never invalidates another node's caches; they serve old decisions until their TTL, and an ABAC model with a database store keeps its policies until its next store check (`authz.abac.cache.policiesCheckSeconds`, 60 s) ([What a missed change costs](../authz-cache/README.md#what-a-missed-change-costs)). An app on several nodes sets `authz.bus.service: 'QueueChangeBus'`, or `'MessageBusChangeBus'` with the cache packages ([`@spinajs/authz-cache`](../authz-cache/README.md)).
+- **The in-process bus does not cross nodes.** With `InProcessChangeBus`, a change written on one node never invalidates another node's caches; they serve old decisions until their TTL, and an ABAC model with a database store keeps its policies until its next store check (`authz.abac.cache.policiesCheckSeconds`, 60 s) ([What a missed change costs](../authz-cache/README.md#what-a-missed-change-costs)). An app on several nodes sets `authz.bus.service: 'QueueChangeBus'`, or `'MessageBusChangeBus'` with the cache packages ([`@spinajs/authz-cache`](../authz-cache/README.md)). With `MessageBusChangeBus` install a [message transport](../authz-cache/README.md#message-transport) that reaches every node. `QueueChangeBus` drops no cache after a broker reconnect ([limits of the queue bus](../authz-queue/04-queue-change-bus.md#important-behaviour)).
 - **Each node pushes to its own clients only.** The router runs on every node that hears the change.
 - **Fresh is not free.** A `fresh` check reads the store on every call. Model snapshots (role definitions, rules) may still be served until the bus delivers a change.
+- **Check a permission before you write.** An answer read after a write in the same transaction can stay in the cache when the transaction rolls back. A permission declared with `consistency: 'fresh'` never reads that cache.
 - **A failing cache never fails a check.** A `get` or `set` that throws is logged; an `invalidate` that throws stops L2 use until a full invalidation succeeds.
 - **A decision with a subject is never cached**, and neither is any decision of an `explain` call.
 
