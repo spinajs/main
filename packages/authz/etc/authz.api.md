@@ -1248,6 +1248,8 @@ export declare abstract class AuthzDomains {
     abstract create(name: string, parent?: string): IContainer;
     abstract container(name: string): IContainer;
     abstract service(name: string): Promise<AuthzService>;
+    /** The AuthzService of a domain once it has booted, else undefined. Never boots one; `service()` does. */
+    abstract resolved(name: string): AuthzService | undefined;
     abstract names(): readonly string[];
     /** The domain a container belongs to; undefined for a container that is not a domain. */
     abstract describe(container: IContainer): DomainIdentity | undefined;
