@@ -20,7 +20,7 @@ file needs a network or a server.
 
 - **Only the domain leaves `check()` and `explain()`**, to verifiers, stores and logs. Never pass on or log the address.
 - **Errors and logs quote no URL, header value or response body.** A list URL may hold a token, a header an API key.
-  That is why `SafeFetch`, `parseList` and `parseRdapBootstrap` replace the errors of `fetch` and `JSON.parse`.
+  That is why `SafeFetch`, `parseList` and `RdapVerifier.parseBootstrap()` replace the errors of `fetch` and `JSON.parse`.
 - **A store failure never decides a check.** `readStore` and `writeStore` log it and go on; `onError` is for verifiers.
 - **An answer that came from a failure is `UNKNOWN`, without a `reason`.** That is what keeps it out of the caches;
   `rate_limited` of RDAP is the one exception. A new reason in `DnsVerifier` is cached for 24 h unless it is added to
