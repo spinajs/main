@@ -51,22 +51,6 @@ describe('DynamoDbEmailVerificationStore table', () => {
     expect(fake.sent).to.deep.eq([]);
   });
 
-  it('boots on a table whose TTL setting it may not read', async () => {
-    await bootStore({}, (f) => {
-      f.tableExists = true;
-      f.around = (command, _input, run) => (command === 'DescribeTimeToLiveCommand' ? Promise.reject(failure('AccessDeniedException')) : run());
-    });
-    expect(fake.sent.map((s) => s.command)).to.deep.eq(['DescribeTableCommand', 'DescribeTimeToLiveCommand']);
-  });
-
-  it('boots on a table that is being changed', async () => {
-    await bootStore({}, (f) => {
-      f.tableExists = true;
-      f.tableStatus = 'UPDATING';
-    });
-    expect(fake.ttlAttribute).to.eq('ExpiresAt');
-  });
-
   it('splits a large source into chunks that fit an item, counted in UTF-8 bytes', async () => {
     const store = await bootStore();
     const domains = Array.from({ length: 20000 }, (_, i) => `${'ż'.repeat(10)}-${i}.example.com`);

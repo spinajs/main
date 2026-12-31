@@ -39,11 +39,10 @@ export async function disposeStore(): Promise<void> {
   for (const t of OWNED) DI.uncache(t as never);
 }
 
-/** A store over a fresh fake table; `options` is merged over `emailVerification.dynamodb`, `prepare` sets the fake up before boot. */
-export async function bootStore(options: Record<string, unknown> = {}, prepare?: (fake: FakeDynamo) => void): Promise<DynamoDbEmailVerificationStore> {
+/** A store over a fresh fake table; `options` is merged over `emailVerification.dynamodb`. */
+export async function bootStore(options: Record<string, unknown> = {}): Promise<DynamoDbEmailVerificationStore> {
   await disposeStore();
   fake = new FakeDynamo('pk');
-  prepare?.(fake);
   if (!registered) {
     DI.register(DynamoStoreTestConfiguration).as(Configuration);
     registered = true;

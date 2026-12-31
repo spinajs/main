@@ -3,6 +3,8 @@ import { LruTtlCache } from '@spinajs/util';
 import { EmailVerificationStore } from '../contracts.js';
 import type { CachedVerdict, ListEntry, ListKind } from '../contracts.js';
 
+const listKey = (kind: ListKind, source: string) => `${kind}|${source}`;
+
 /** One process only, lost on restart: for tests and single-node apps. */
 @Injectable(EmailVerificationStore)
 export class MemoryEmailVerificationStore extends EmailVerificationStore {
@@ -32,7 +34,7 @@ export class MemoryEmailVerificationStore extends EmailVerificationStore {
 
   public async upsertEntries(entries: readonly ListEntry[]): Promise<void> {
     for (const e of entries) {
-      const key = this.listKey(e.kind, e.source);
+      const key = listKey(e.kind, e.source);
       let list = this.Lists.get(key);
       if (!list) this.Lists.set(key, (list = { kind: e.kind, source: e.source, domains: new Set() }));
       list.domains.add(e.domain);
@@ -41,7 +43,7 @@ export class MemoryEmailVerificationStore extends EmailVerificationStore {
   }
 
   public async removeEntries(kind: ListKind, domains: readonly string[], source: string): Promise<void> {
-    const key = this.listKey(kind, source);
+    const key = listKey(kind, source);
     const list = this.Lists.get(key);
     if (list) {
       domains.forEach((d) => list.domains.delete(d));
@@ -51,7 +53,7 @@ export class MemoryEmailVerificationStore extends EmailVerificationStore {
   }
 
   public async replaceSource(source: string, kind: ListKind, domains: readonly string[]): Promise<void> {
-    const key = this.listKey(kind, source);
+    const key = listKey(kind, source);
     if (domains.length === 0) this.Lists.delete(key);
     else this.Lists.set(key, { kind, source, domains: new Set(domains) });
     this.Version++;
@@ -63,9 +65,5 @@ export class MemoryEmailVerificationStore extends EmailVerificationStore {
 
   public async setMeta(key: string, value: string): Promise<void> {
     this.Meta.set(key, value);
-  }
-
-  protected listKey(kind: ListKind, source: string): string {
-    return `${kind}|${source}`;
   }
 }
