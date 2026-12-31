@@ -3,7 +3,7 @@ import 'mocha';
 import { Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
-import { CacheScope, cache, cacheKey, scopeSegments } from '../src/index.js';
+import { CacheKeys, CacheScope, cache } from '../src/index.js';
 
 const answers = new Map<string, readonly string[] | null>();
 
@@ -37,23 +37,23 @@ const ATOMS = ['', '/', '//', '%', '%25', '0', '1', '2', '5', '10', 'undefined',
 describe('CacheScope keys', () => {
   afterEach(() => answers.clear());
 
-  it('never gives two different scope answers one store key, and one answer always the same key', async () => {
+  it('never gives two different scope answers one store key, and one answer always the same key', () => {
     const scopes = [ScopeA, ScopeB, ScopeC];
     // Every subset of the three scopes, so that processes registering different scopes are compared too.
     const cases = [0, 1, 2, 3, 4, 5, 6, 7].map((mask) => {
       const subset = scopes.filter((_, i) => Math.floor(mask / 2 ** i) % 2 === 1);
-      return { subset, container: containerOf(...subset) };
+      return { subset, keys: containerOf(...subset).resolve(CacheKeys) };
     });
     const next = random(20_261_126);
     const text = (): string => Array.from({ length: next(4) }, () => ATOMS.at(next(ATOMS.length)) ?? '').join('');
     const seen = new Map<string, string>();
     for (let round = 0; round < 500; round += 1) {
-      for (const { subset, container } of cases) {
+      for (const { subset, keys } of cases) {
         const input = subset.map((scope) => [scope.name, Array.from({ length: next(4) }, text)] as const);
         for (const [name, parts] of input) answers.set(name, parts);
         const own = text();
-        const key = cacheKey('default', own, (await scopeSegments(container)) ?? []);
-        expect(cacheKey('default', own, (await scopeSegments(container)) ?? [])).to.eq(key);
+        const key = String(keys.storeKey('default', own));
+        expect(keys.storeKey('default', own)).to.eq(key);
         const identity = JSON.stringify([input, own]);
         expect(seen.get(key) ?? identity, key).to.eq(identity);
         seen.set(key, identity);
@@ -74,34 +74,19 @@ describe('CacheScope keys', () => {
     }
   });
 
-  it('keeps the scope of the root container in the key when a child container adds its own', async () => {
-    const app = await createTestApp({ config: { cache: { caches: { default: {} } } }, register: (container) => container.register(ScopeA).as(CacheScope) });
-    try {
-      const child = app.container.child({ isolateSingletons: true });
-      child.register(ScopeB).as(CacheScope);
-      answers.set('ScopeA', ['tenant:t1']).set('ScopeB', ['region:eu']);
-      expect(await scopeSegments(child)).to.deep.eq(['ScopeA', '1', 'tenant:t1', 'ScopeB', '1', 'region:eu']);
-
-      await cache('default', child).set('k', 'of t1', { ttl: '1m' });
-      expect(await cache('default', child).get('k')).to.eq('of t1');
-      answers.set('ScopeA', ['tenant:t2']);
-      expect(await cache('default', child).get('k')).to.eq(undefined);
-      await child.dispose();
-    } finally {
-      await app.dispose();
-    }
-  });
-
-  it('asks a scope whose factory is asynchronous from the first call on', async () => {
+  // Fails when the scopes are read once: two tenants would share the entries of a cache used before the scope arrived.
+  it('asks a scope registered after the first key', () => {
     const container = new Container();
-    container.register(() => Promise.resolve(new ScopeA())).as(CacheScope);
+    const keys = container.resolve(CacheKeys);
+    expect(keys.storeKey('default', 'k')).to.eq('default//k');
+    container.register(ScopeA).as(CacheScope);
     answers.set('ScopeA', ['a']);
-    expect(await scopeSegments(container)).to.deep.eq(['ScopeA', '1', 'a']);
+    expect(keys.storeKey('default', 'k')).to.eq('default/ScopeA/1/a//k');
   });
 
   // Fails with localeCompare, which puts 'Scopea' before 'ScopeB'.
-  it('orders scopes by the code units of their class names', async () => {
+  it('orders scopes by the code units of their class names', () => {
     answers.set('ScopeB', ['b']).set('Scopea', ['a']);
-    expect(await scopeSegments(containerOf(Scopea, ScopeB))).to.deep.eq(['ScopeB', '1', 'b', 'Scopea', '1', 'a']);
+    expect(containerOf(Scopea, ScopeB).resolve(CacheKeys).storeKey('default', 'k')).to.eq('default/ScopeB/1/b/Scopea/1/a//k');
   });
 });

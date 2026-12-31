@@ -4,12 +4,15 @@ import { InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { FaultInjector } from '@spinajs/durable';
 import type { FakeClock } from '@spinajs/durable/testing';
+import { ormConnection } from '@spinajs/orm';
 import { Event, OUTBOX_TABLE, OutboxRelay, QueueEvent, QueueService } from '@spinajs/queue';
 // a value import: the module registers the client the configuration names
 import { MemoryQueueClient } from '@spinajs/queue/testing';
 import { resetTracing, useInMemorySpans } from '@spinajs/tracing/testing';
 import { v5 as uuidv5 } from 'uuid';
-import { Workflow, WORKFLOW_NAMESPACE, WorkflowDefinition, WorkflowEngine, WorkflowInstanceModel, WorkflowOutboxNotConfigured, WorkflowService, workflowDriver, type WorkflowContext } from '../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowEngine, WorkflowInstanceModel, WorkflowOutboxNotConfigured, WorkflowService, type WorkflowContext } from '../src/index.js';
+import { WORKFLOW_NAMESPACE } from '../src/context.js';
+import { WorkflowConnection } from '../src/connection.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { TestFaults } from './support/faults.js';
@@ -59,7 +62,7 @@ const queueConfig =(outboxEnabled: boolean, outboxConnections: string[]) => ({
 const relay = (): Promise<OutboxRelay> => DI.resolve(OutboxRelay, [{ replicaId: 'wf-emit', autoStart: false }]);
 
 async function outboxIds(): Promise<string[]> {
-  const rows = await (await workflowDriver()).select<{ MessageId: string }[]>().from(OUTBOX_TABLE).orderBy('Id');
+  const rows = await (await DI.resolve(WorkflowConnection)).root.select<{ MessageId: string }[]>().from(OUTBOX_TABLE).orderBy('Id');
   return rows.map((r) => r.MessageId);
 }
 
@@ -154,7 +157,7 @@ describe('ctx.emit through the outbox (W7)', () => {
     const r1 = await engine();
     await r1.tick();
     expect((await instance(id)).Status).to.equal('completed');
-    const driver = await workflowDriver();
+    const driver = (await DI.resolve(WorkflowConnection)).root;
     // The engine cannot get here by itself: the outbox row and the journal row commit together. This is a journal
     // removed by hand after the relay gave the message up.
     await driver
@@ -178,6 +181,23 @@ describe('ctx.emit through the outbox (W7)', () => {
     expect(await rejects(Promise.resolve(DI.resolve(WorkflowEngine, [{ replicaId: 'strict' }])))).to.be.instanceOf(WorkflowOutboxNotConfigured);
     await boot(true, { outbox: 'required' }, ['queue']);
     expect(await rejects(Promise.resolve(DI.resolve(WorkflowEngine, [{ replicaId: 'strict' }])))).to.be.instanceOf(WorkflowOutboxNotConfigured);
+  });
+
+  it('an engine in an isolating child container works on the Orm of the root, and its disposal leaves the root working', async () => {
+    await boot(true, { outbox: 'required' });
+    const { root } = await DI.resolve(WorkflowConnection);
+    const child = DI.child({ isolateSingletons: true });
+    try {
+      const own = await child.resolve(WorkflowEngine, [{ replicaId: 'child' }]);
+      expect(ormConnection('workflow')).to.equal(root);
+      await service.start('em-order', { order: 'A-11' }, { id: 'em-11' });
+      await own.tick();
+      expect((await instance('em-11')).Status).to.equal('completed');
+      expect(await outboxIds()).to.deep.equal([uuidv5('em-11:emit:placed#1', WORKFLOW_NAMESPACE)]);
+    } finally {
+      await child.dispose();
+    }
+    expect((await service.start('em-order', { order: 'A-12' })).created).to.equal(true);
   });
 
   it("runs an emit attempt under a span 'emit <name>', the parent of the queue's create span", async () => {
@@ -223,7 +243,7 @@ describe('ctx.emit through the outbox (W7)', () => {
 
   it('runs every emit of ctx.all and ctx.branch in a top-level transaction of its own, never a savepoint', async () => {
     await boot();
-    const driver = await workflowDriver();
+    const driver = (await DI.resolve(WorkflowConnection)).root;
     const seen: { depth: number | undefined; tx: object | undefined }[] = [];
     TestFaults.failure = (point) => {
       if (point === 'outbox.after-insert') seen.push({ depth: driver.Transactions.Current?.depth, tx: driver.Transactions.Current });

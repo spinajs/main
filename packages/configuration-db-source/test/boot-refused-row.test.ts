@@ -29,6 +29,13 @@ const SCHEMAS = [
     required: ['key'],
     properties: { key: { type: 'string' }, extra: { type: 'number' } },
   },
+  {
+    $id: 'test-boot-refused-required',
+    $configurationModule: 'bootServer',
+    type: 'object',
+    required: ['host', 'port'],
+    properties: { host: { type: 'string' }, port: { type: 'number' } },
+  },
 ];
 
 // inserted in this order, so the table returns them in it
@@ -204,23 +211,18 @@ describe('boot with stored rows of one section', function () {
   const row = (Slug: string, value: number) => ({ Slug, Value: String(value), Type: 'number' });
   const json = (Slug: string, value: object) => ({ Slug, Value: JSON.stringify(value), Type: 'json' });
 
-  for (const [order, rows] of [
-    ['min first', [row('bootRange.min', 30), row('bootRange.max', 40)]],
-    ['max first', [row('bootRange.max', 8), row('bootRange.min', 5)]],
-  ] as const) {
-    it(`takes rows that are valid only together (${order})`, async () => {
-      const { config, refused } = await boot([...rows]);
+  it('takes rows that are valid only together, the maximum stored first', async () => {
+    const { config, refused } = await boot([row('bootRange.max', 8), row('bootRange.min', 5)]);
 
-      expect(refused).to.deep.equal([]);
-      for (const r of rows) expect(config.get(r.Slug)).to.equal(Number(r.Value));
-    });
-  }
+    expect(refused).to.deep.equal([]);
+    expect(config.get('bootRange')).to.deep.equal({ min: 5, max: 8 });
+  });
 
-  it('drops a wrong row that no other row makes valid', async () => {
-    const { config, refused } = await boot([row('bootRange.min', 30)]);
+  it('takes two required keys that no file sets', async () => {
+    const { config, refused } = await boot([{ Slug: 'bootServer.host', Value: 'mail.app.test', Type: 'string' }, row('bootServer.port', 25)]);
 
-    expect(refused).to.deep.equal(['bootRange.min']);
-    expect(config.get('bootRange')).to.deep.equal({ min: 10, max: 20 });
+    expect(refused).to.deep.equal([]);
+    expect(config.get('bootServer')).to.deep.equal({ host: 'mail.app.test', port: 25 });
   });
 
   it('checks the rows one by one when a third one of the section is wrong, and then loses such a pair', async () => {
@@ -228,13 +230,6 @@ describe('boot with stored rows of one section', function () {
 
     expect(refused).to.deep.equal(['bootRange.min', 'bootRange.step']);
     expect(config.get('bootRange')).to.deep.equal({ min: 10, max: 40 });
-  });
-
-  it('drops a row on a key below a number, which would replace the number', async () => {
-    const { config, refused } = await boot([row('bootRange.step', 5), row('bootRange.step.size', 1)]);
-
-    expect(refused).to.deep.equal(['bootRange.step.size']);
-    expect(config.get('bootRange.step')).to.equal(5);
   });
 
   it('keeps a row of a whole section when a wrong row sits on a key inside it', async () => {

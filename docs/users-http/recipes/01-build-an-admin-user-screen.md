@@ -167,7 +167,7 @@ export class UserAdminActions {
 7. Show refusals by their `error` field. Besides `fresh_auth_required`, a `403` names who refused:
    - `forbidden`, `protected_role`, `escalation`: the credential admin rule, or `AuthzAdmin` on a role change;
    - `self_lockout`, `last_holder`: `AuthzAdmin`'s guard on a role change;
-   - `action_refused` with a `code`: a `users.*` hook, yours included.
+   - `action_refused` with a `code`: a `users.*` hook, or on a role change an `authz.admin.command` or `authz.admin.batch` hook, yours included.
 
    The account guard (your own account, the last privileged account) answers a plain `403` with the reason as the message.
 

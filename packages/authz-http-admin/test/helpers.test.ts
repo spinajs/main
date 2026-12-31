@@ -1,7 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
 import { AuthzAdminFailure, GLOBAL } from '@spinajs/authz';
-import { adminErrorStatus } from '@spinajs/authz-http';
 // The RBAC commands join AuthzCommand through authz-rbac's types.
 import type {} from '../../authz-rbac/src/admin/commands.js';
 
@@ -84,16 +83,7 @@ describe('JSON to command', () => {
 });
 
 describe('status mapping', () => {
-  it('maps refusal codes to 403, not_found to 404, conflict to 409 and anything else to 400', () => {
-    for (const code of ['forbidden', 'escalation', 'last_holder', 'self_lockout', 'protected_role']) expect(adminErrorStatus(code), code).to.equal(403);
-    expect(adminErrorStatus('not_found')).to.equal(404);
-    expect(adminErrorStatus('conflict')).to.equal(409);
-    for (const code of ['unknown_role', 'invalid_command', 'invalid_batch', 'invalid_query', 'external_sharing_off', 'rule_not_compilable', 'set_cycle', 'set_too_deep']) expect(adminErrorStatus(code), code).to.equal(400);
-  });
-
   it('answers a hook refusal with 403 and a failing hook with 500', () => {
-    expect(adminErrorStatus('hook:frozen')).to.equal(403);
-    expect(adminErrorStatus('hook_error')).to.equal(500);
     expect(resultsStatus([{ ok: false, kind: 'assignment.revoke', error: { code: 'hook:frozen', message: 'x' } }])).to.equal(403);
     expect(resultsStatus([{ ok: false, kind: 'assignment.revoke', error: { code: 'hook_error', message: 'x' } }])).to.equal(500);
   });
