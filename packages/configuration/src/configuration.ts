@@ -909,9 +909,12 @@ export class FrameworkConfiguration extends Configuration {
         return;
       }
 
-      const fullPath = [...currentPath, key].join('.');
+      const at = [...currentPath, key];
+      const fullPath = at.join('.');
+      const origin = this.Origins.of(this.Config, at);
       try {
         obj[key] = await protocol.getVar(match[2], this.Config);
+        if (origin !== undefined) this.Origins.set(at, obj[key], origin);
       } catch (err) {
         const reference = `${protocol.Protocol}${match[2].split('?')[0]}`;
         InternalLogger.error({ error: err, key: fullPath, protocol: protocol.Protocol, value: reference }, 'Error loading configuration var for key ${key} using protocol ${protocol}, value: ${value}', 'Configuration');

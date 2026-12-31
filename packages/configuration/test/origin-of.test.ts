@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI, IContainer } from '@spinajs/di';
-import { Configuration, ConfigurationSource, ConfigVar, IConfigLike } from '@spinajs/configuration-common';
+import { Configuration, ConfigurationSource, ConfigVar, ConfigVarProtocol, IConfigLike } from '@spinajs/configuration-common';
 
 import { NoSource } from './fixtures.js';
 import { FrameworkConfiguration } from '../src/configuration.js';
@@ -42,6 +42,16 @@ class FileLikeSource extends ConfigurationSource {
   }
 }
 
+class AccountProtocol extends ConfigVarProtocol {
+  public get Protocol() {
+    return 'account://';
+  }
+
+  public getVar(path: string): Promise<object> {
+    return Promise.resolve({ user: path, keys: { main: 'm' } });
+  }
+}
+
 class PanelSource extends ConfigurationSource {
   public Values: IConfigLike = {};
 
@@ -65,6 +75,7 @@ describe('originOf', () => {
     booted.push(container);
     container.register(MAIL).asValue('__configurationSchema__');
     container.register(NoSource).as(ConfigurationSource);
+    container.register(AccountProtocol).as(ConfigVarProtocol);
     container
       .register(
         class extends FrameworkConfiguration {
@@ -95,7 +106,29 @@ describe('originOf', () => {
     expect(config.originOf(['mail', 'host'])).to.equal('file');
     expect(config.originOf('mail.bcc')).to.equal('PanelSource');
     expect(config.originOf('mail.nothing')).to.equal(undefined);
-    expect(config.originOf('mail.host.below')).to.equal(undefined);
+    expect(config.originOf('mail.nothing.below')).to.equal(undefined);
+  });
+
+  it('answers a path below a scalar or null for that value', async () => {
+    const { config, files } = await boot();
+    files.Layers = () => ({ packages: { mail: { sender: 'package' } }, app: { mail: { host: 'file', relay: null } } });
+    await config.load();
+
+    expect(config.originOf('mail.host.below')).to.equal('file');
+    expect(config.originOf('mail.relay.below')).to.equal('file');
+    expect(config.originOf('mail.sender.below')).to.equal('default');
+  });
+
+  it('gives what a protocol answered the layer of its reference', async () => {
+    const { config, files } = await boot({ panel: { account: 'account://p' } });
+    files.Layers = () => ({ packages: { queue: { account: 'account://q' } }, app: { mail: { account: 'account://f' } } });
+    await config.load();
+
+    expect(config.get('mail.account.keys.main')).to.equal('m');
+    for (const path of ['mail.account', 'mail.account.user', 'mail.account.keys.main']) expect(config.originOf(path), path).to.equal('file');
+    expect(config.originOf('mail.account.nothing')).to.equal(undefined);
+    expect(config.originOf('panel.account.user')).to.equal('PanelSource');
+    expect(config.originOf('queue.account.user')).to.equal('default');
   });
 
   it('answers the last layer that set a value, also when the layers agree', async () => {
@@ -115,11 +148,18 @@ describe('originOf', () => {
     expect(config.originOf('mail')).to.equal('runtime');
   });
 
-  it('a set() below a section does not change where the section comes from', async () => {
+  it('a set() below a section or into an array does not change where the section or the array comes from', async () => {
     const { config } = await boot();
     config.set('mail.from', 'code');
+    config.set('mail.hosts[0]', 'code');
+    config.set('fs.other', 'code');
+    config.set('fs.providers[0]', 'code');
 
     expect(config.originOf('mail')).to.equal('file');
+    expect(config.originOf('mail.hosts')).to.equal('file');
+    expect(config.originOf('fs')).to.equal('default');
+    expect(config.originOf('fs.other')).to.equal('runtime');
+    expect(config.originOf('fs.providers')).to.equal('default');
   });
 
   it('a set() of a section drops what the file set in it, and its schema defaults are defaults', async () => {
