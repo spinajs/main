@@ -61,7 +61,8 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 1. `insert()`, `update()`, `archive()` and the unit of work call `model.toSql()`.
 2. `toSql()` resolves `ModelToSqlConverter` from the connection's container. `StandardModelToSqlConverter`:
    - skips `Virtual` columns and the foreign-key columns a `@BelongsTo` or recursive relation writes (`relationKeyColumns(descriptor)`). The model's own key is written even when a many-to-many names a column of the same name as its `targetModelPKey`;
-   - throws `OrmException` (`Field <name> cannot be null`) for a non-key, non-nullable column holding `null`, `undefined` or `''`;
+   - leaves out an `undefined` column whose default is an expression (`DefaultValue` is a `RawQuery`), so the database fills it. The model holds no value for it until `refresh()`;
+   - throws `OrmException` (`Field <name> cannot be null`) for any other non-key, non-nullable column holding `null`, `undefined` or `''`;
    - writes `column.Converter.toDB(value, model, column, options)`, or the raw value;
    - writes each `@BelongsTo` foreign key from the related model's join column. Without a related model it writes the raw column; after a detach, `NULL`. The key goes through the foreign-key column's converter like any other column (`NULL` stays `NULL`); a driver's converter gets these keys from the protected `relationForeignKeys(model)` of the `ModelToSqlConverter` base class.
 3. `toSql(true)` keeps only the columns in `changeSet()`.
@@ -74,7 +75,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
    - skips columns in `omit`;
    - reads an empty foreign-key column from the related model's join column, when the relation holds one;
    - skips a `Virtual` column without a value;
-   - throws `OrmException` (`Field <name> cannot be null`) for a non-key, non-nullable column holding `null`, `undefined` or `''`, unless `ignoreNullable` is set;
+   - throws `OrmException` (`Field <name> cannot be null`) for a non-key, non-nullable column holding `null`, `undefined` or `''`, unless `ignoreNullable` is set. An `undefined` one whose default is an expression is left out of the result instead;
    - writes `column.Converter.toDB(value, model, column, converterOptions, options)`, then applies `skipNull`, `skipUndefined` and `skipEmptyArray`.
 
    For a model whose table was missing when the Orm read it (`descriptor.TableMissing`), it then adds the model's other own properties as they are, without a converter: a row read after the table appeared hydrates every column it returns, while the descriptor knows only the declared ones. This includes any other key a query put on the model (a joined or aliased column) and any field the application set; declare such a property `@Hidden()` to keep it out. It skips declared columns (an `@Ignore()` property too), `@JunctionTable()` properties, names starting with `_`, relations, functions and names in `omit`, and applies `skipNull`, `skipUndefined` and `skipEmptyArray`. A value comes out as the database returned it: a JSON column without a declared column is its text (`'{"a":1}'`), a SQLite boolean is `0` or `1`.

@@ -18,7 +18,7 @@ The package has three pieces, each for one Electron process.
 
 | Piece | Process | How you load it | What it does on load |
 | --- | --- | --- | --- |
-| `@spinajs/electron` (condition `node`) | main | `import '@spinajs/electron'` | Registers the three IPC handlers (`exposeIpcBridge()`) and the `ElectronPathVariables` config variable. |
+| `@spinajs/electron` (condition `node`) | main | `import '@spinajs/electron'` | Registers the four IPC handlers (`exposeIpcBridge()`) and the `ElectronPathVariables` config variable. |
 | `lib/preload.js` | preload | `webPreferences.preload` path | Exposes `window.ipc.__spinaJsIpcBridge` through `contextBridge`. |
 | `@spinajs/electron` (condition `browser`) | renderer | `import ... from '@spinajs/electron'` in a bundled renderer | Registers renderer proxies for `Configuration`, `Intl`, `Log`, `Orm`, `Templates`, `EmailService` and the ORM driver tokens. |
 
@@ -28,7 +28,7 @@ The package has three pieces, each for one Electron process.
 
 | Feature | What it does |
 | --- | --- |
-| [Main process IPC bridge](01-main-process-bridge.md) | Three IPC channels that resolve a service or ORM connection by name and call a method on it, as `SYSTEM` under authz. |
+| [Main process IPC bridge](01-main-process-bridge.md) | Four IPC channels that resolve a service, an ORM connection or its schema builder by name and call a method on it, all but `callSync` as `SYSTEM` under authz. |
 | [Preload script](02-preload-script.md) | The `window.ipc.__spinaJsIpcBridge` contract between renderer and main, and how to replace it with a restricted one. |
 | [Renderer service proxies](03-renderer-services.md) | `ElectronRendererConfiguration`, `ElectronRendererIntl`, `Templates` and `EmailService`, and how to write your own proxy. |
 | [Renderer logging](04-renderer-logging.md) | The renderer `Log` factory and `ElectronRendererLogger`, which forward log calls to main-process loggers. |

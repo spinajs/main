@@ -89,7 +89,7 @@ See [Writes the ORM cannot see](../02-invalidation.md#writes-the-orm-cannot-see)
 
 ## Variations
 
-- **Several processes.** `invalidateRow` and `invalidateModel` reach every process the cache's tag bus reaches. The default bus reaches this process only; see [Tag bus over Redis pub/sub](../../cache-redis/01-tag-bus.md).
+- **Several processes.** `invalidateRow` and `invalidateModel` reach every process the cache's tag bus reaches. The default bus, `DbTagBus`, reaches every process that reads the `cache_tag_log` table of the model's connection; see [The tag log](../03-tag-log.md).
 - **Your own tags.** When a raw job changes something you cached under your own `.cache({ tags })`, bump those tags with `cache().invalidate([...])` of `@spinajs/cache`. It applies at once, so call it after the commit.
 
 ## Pitfalls

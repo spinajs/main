@@ -2,7 +2,7 @@ import { Page, LaunchOptions, ConsoleMessage, HTTPRequest, HTTPResponse } from '
 import { errorMessage, NotSupported } from '@spinajs/exceptions';
 import { ensureParentDir, TemplateRenderer, Templates, IRenderOptions, RenderPhase, RenderProgressCallback } from '@spinajs/templates';
 import { IInstanceCheck, LazyInject } from '@spinajs/di';
-import { basename, dirname, extname, join } from 'path';
+import { dirname, extname } from 'path';
 import { Log, Logger } from '@spinajs/log';
 import * as http from 'http';
 import { existsSync } from 'fs';
@@ -212,10 +212,12 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
   }
 
   public async renderToFile(template: string, model: any, filePath: string, language?: string, options?: IRenderOptions): Promise<void> {
-    const templateBasePath = dirname(template);
+    const assetBasePath = this.isUri(template) ? undefined : dirname(template);
 
-    await this.renderContentToFile(filePath, { assetBasePath: templateBasePath, onProgress: options?.onProgress }, async (page, httpPort, markLoading) => {
-      const compiledTemplate = await this.TemplatingService.render(
+    await this.renderContentToFile(filePath, { assetBasePath, onProgress: options?.onProgress }, async (page, httpPort, markLoading) => {
+      // an async service reads as a promise until it is resolved
+      const templates = await this.TemplatingService;
+      const compiledTemplate = await templates.render(
         this.templateSourcePath(template),
         {
           // add template temporary server port so templates can reference local images
@@ -248,7 +250,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
     }
 
     const isOutputExtension = ext === this.Extension || engine instanceof PuppeteerRenderer;
-    return join(dirname(template), basename(template, isOutputExtension ? ext : '')) + '.pug';
+    return (isOutputExtension ? template.slice(0, -ext.length) : template) + '.pug';
   }
 
   /**

@@ -171,7 +171,7 @@ describe('MessageBus', () => {
       await bus.dispose();
       const late = new Seen(bus);
       expect(await outcome(bus.publish(['t:1']))).to.contain('disposed');
-      expect([bus.Disposed, late.gaps, wire.receivers.size, wire.sent.length]).to.deep.eq([true, 0, 0, 0]);
+      expect([late.gaps, wire.receivers.size, wire.sent.length]).to.deep.eq([0, 0, 0]);
     });
 
     it('ends the wait for the next try, which never keeps the process alive', async () => {
@@ -271,7 +271,7 @@ describe('MessageBus', () => {
     it('ends with its container', async () => {
       const bus = await busWith([]);
       await disposeTestApps();
-      expect(bus.Disposed).to.eq(true);
+      expect(await outcome(bus.publish(['t:1']))).to.contain('disposed');
     });
   });
 });
