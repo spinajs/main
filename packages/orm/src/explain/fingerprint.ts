@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import { QUOTED } from './sql-tokens.js';
 
 const NUMBER = /\b(?:0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)\b/;
@@ -34,5 +34,5 @@ export function sanitizeSql(sql: string, ansiQuotedIdentifiers = false): string 
  */
 export function fingerprint(sql: string, ansiQuotedIdentifiers = false): string {
   const shape = sanitizeSql(sql, ansiQuotedIdentifiers).replace(/\s+/g, ' ').replace(PLACEHOLDER_LIST, '(?)').replace(ROW_LIST, '(?)').trim().toLowerCase();
-  return createHash('sha256').update(shape).digest('hex').slice(0, 16);
+  return sha256(shape).slice(0, 16);
 }

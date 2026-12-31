@@ -1,4 +1,4 @@
-import { quote } from '@spinajs/util';
+import { quote, isObjectLike } from '@spinajs/util';
 import { Perf } from '@spinajs/log-common';
 import { AuthzConfigError } from '../../contracts/errors.js';
 import { TRUE } from '../../contracts/filter.js';
@@ -8,7 +8,6 @@ import type { Principal, PrincipalRef, ResourceRef } from '../../contracts/princ
 import { resourceKey } from '../../contracts/resource.js';
 import type { CheckInput } from '../../contracts/service.js';
 import { decisionKey } from '../cache-key.js';
-import { isObject } from '../internal/util.js';
 import { tokenGeneration } from '../../contracts/consistency.js';
 import type { Pipeline } from '../run.js';
 import { cached } from '../cache/lookup.js';
@@ -68,7 +67,7 @@ const tracer =
 /** The permission, the resource and its route. */
 function* prepare(engine: Engine, input: CheckInput, run: Run, resolved: Resolved | undefined): Pipeline<Head> {
   const started = performance.now();
-  if (!isObject(input)) throw new AuthzConfigError(`${engine.where}: check input must be an object`);
+  if (!isObjectLike(input)) throw new AuthzConfigError(`${engine.where}: check input must be an object`);
   const explain = run.depth === 0 && input.explain === true;
   if (explain) run = { ...run, bypass: true };
   const steps: TraceStep[] | undefined = explain || engine.config.explain ? [] : undefined;
@@ -92,7 +91,7 @@ function* prepare(engine: Engine, input: CheckInput, run: Run, resolved: Resolve
 function observeConsistency(engine: Engine, input: CheckInput, run: Run): Run {
   const c: unknown = input.consistency;
   if (c === undefined) return run;
-  if (!isObject(c) || typeof c.atLeast !== 'string') throw new AuthzConfigError(`${engine.where}: consistency must be { atLeast: string }`);
+  if (!isObjectLike(c) || typeof c.atLeast !== 'string') throw new AuthzConfigError(`${engine.where}: consistency must be { atLeast: string }`);
   const generation = tokenGeneration(c.atLeast);
   if (generation === undefined) return { ...run, fresh: true };
   if (generation > engine.storeGeneration) engine.storeGeneration = generation;

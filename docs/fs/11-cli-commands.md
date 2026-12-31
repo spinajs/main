@@ -8,8 +8,8 @@ The package ships `spinajs fs-*` commands that run any provider operation from a
 2. You run `spinajs <command> <fs> ...`; the first argument is a provider name.
 3. The `spinajs` binary runs every `Bootstrapper`, `FsBootstrapper` included, and boots the configuration.
 4. Each command lists `fsService` in its `@Command` `dependencies`, so `@spinajs/cli` resolves it before it creates the command. An application that already resolved `fsService` gets the same instance back.
-5. The command calls the matching helper or provider method, eg. `fs-cp` calls `_copy(src, dst, fs, dstFs)`.
-6. Results go to the `fs` logger. Errors are logged with `Log.error` and **not** rethrown; the command sets `process.exitCode` to `1`.
+5. The command calls the matching helper or provider method, eg. `fs-cp` calls `copy(src, dst, fs, dstFs)`.
+6. Results go to the `fs` logger. The commands do not catch errors: `@spinajs/cli` logs a failure with its cause to the `CLI` logger, prints the message to stderr and ends with exit code `255` ([exit codes](../cli/01-running-the-cli.md#exit-codes)).
 
 ## Commands
 
@@ -19,7 +19,7 @@ The package ships `spinajs fs-*` commands that run any provider operation from a
 | `fs-ls` | `<fs> [path]` | | Lists a directory; `path` defaults to `/`. |
 | `fs-stat` | `<fs> <path>` | | Prints type, size and the three dates. |
 | `fs-cat` | `<fs> <path>` | `-e, --encoding <encoding>` (default `utf-8`) | Prints a file. |
-| `fs-exists` | `<fs> <path>` | | Prints whether the path exists. |
+| `fs-exists` | `<fs> <path>` | | Prints whether the path exists. The exit code is `0` either way. |
 | `fs-hash` | `<fs> <path>` | `-a, --algo <algo>` | Prints the file digest. |
 | `fs-info` | `<fs> <path>` | | Prints `metadata()` as JSON. |
 | `fs-mkdir` | `<fs> <path>` | | Creates a directory with its parents. |
@@ -30,7 +30,7 @@ The package ships `spinajs fs-*` commands that run any provider operation from a
 | `fs-upload` | `<fs> <src> [dst]` | | Uploads a local file; `dst` defaults to its base name. |
 | `fs-download` | `<fs> <path>` | | Prints a local path to the file. |
 | `fs-zip` | `<fs> <paths>` | `-o, --out <out>`, `-d, --dst-fs <dstFs>` | Zips comma-separated paths. Without `-d` the archive goes to `fs-temp` (for `fsNative` sources). |
-| `fs-unzip` | `<fs> <src> [dst]` | `-d, --dst-fs <dstFs>` | Extracts an archive, into another provider with `-d`. |
+| `fs-unzip` | `<fs> <src> [dst]` | `-d, --dst-fs <dstFs>` | Extracts an archive, into another provider with `-d`. Without `dst` it goes to a new UUID directory. |
 
 ```sh
 spinajs fs-describe
@@ -46,8 +46,27 @@ spinajs fs-hash uploads incoming/video.mp4 --algo sha512
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `system.dirs.cli` | `string[]` | includes `node_modules/@spinajs/fs/lib/cli` under `WORKSPACE_ROOT_PATH` (or `cwd`) and one directory up | directory paths | Where `@spinajs/cli` finds commands. Set `WORKSPACE_ROOT_PATH` when you run `spinajs` from another directory. |
+| `system.cli.imports` | `string[]` | `[]` | file paths | List a module that imports `@spinajs/log` and the package of every other provider you use, such as `@spinajs/fs-s3`. See [Running the CLI](../cli/01-running-the-cli.md#configuration). |
 
 Provider configuration is the same as for the application: see [Providers and configuration](01-providers-and-configuration.md#configuration).
+
+The `spinajs` binary loads your config files, not your application. When nothing loads `@spinajs/log`, a command does its work but prints no result, because it writes the result with its logger. A module that only has imports is enough:
+
+```ts title="src/files.ts"
+import '@spinajs/log';
+import '@spinajs/fs-s3'; // only when a provider uses it
+```
+
+```ts title="src/config/cli.ts"
+export default {
+  system: {
+    cli: {
+      // the built file, since the binary runs on lib/
+      imports: ['./lib/files.js'],
+    },
+  },
+};
+```
 
 ## Services and extension points
 
@@ -74,13 +93,8 @@ export class FsDuCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path?: string): Promise<void> {
-    try {
-      const total = await this.size(getFs(fsName), path ?? '/');
-      this.Log.info(`${path ?? '/'} ( fs: ${fsName} ): ${total} bytes`);
-    } catch (err) {
-      this.Log.error({ error: err, fsName }, 'Cannot measure ${fsName}');
-      process.exitCode = 1;
-    }
+    const total = await this.size(getFs(fsName), path ?? '/');
+    this.Log.info({ path: path ?? '/', fsName, total }, '${path} ( fs: ${fsName} ): ${total} bytes');
   }
 
   protected async size(provider: fs, dir: string): Promise<number> {
@@ -99,9 +113,10 @@ Compile it into a directory you add to `system.dirs.cli`, then run `spinajs fs-d
 
 ## Important behaviour
 
-- A failing command logs the error, sets `process.exitCode` to `1` and returns normally, so `spinajs` exits with code `1`. A custom command can set `process.exitCode` the same way.
-- `fs-hash` without `--algo` labels the digest with `fs.hasher.defaultAlgorithm`, or `sha256` when it is not set.
+- A failing command throws, and `spinajs` exits with code `255`. A custom command should throw too, and set `process.exitCode` only for a result of its own, eg. `1` for "found something".
+- `fs-hash` without `--algo` labels the digest with `fs.hasher.defaultAlgorithm` (`sha256` unless set).
 - `fs-write --from-file` writes the bytes unchanged; `--encoding` applies to `--content` only.
+- `fs-cat` prints through the `fs` logger, whose layout may change the text. Use it to look at a text file you trust; use `fs-download` to get the exact content of any other file.
 - `fs-download` on a local provider prints the existing path and copies nothing.
 - The commands call the providers, so registered [middlewares](07-middlewares.md) (eg. `AuthzFsMiddleware`) apply to them.
 

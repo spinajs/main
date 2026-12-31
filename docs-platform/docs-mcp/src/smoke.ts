@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { readFrameworkVersion } from '@docs-platform/model/framework-version';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
-import { readFrameworkVersion } from './framework-version.ts';
 import { checkPackResult, parsePackJson } from './pack-check.ts';
 import { stagePackage } from './stage.ts';
 

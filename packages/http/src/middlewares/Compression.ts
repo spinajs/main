@@ -19,13 +19,13 @@ import { isCompressionSkipped } from './NoCompression.js';
  */
 @Injectable(ServerMiddleware)
 export class Compression extends ServerMiddleware {
-  @Config('http.compression.enabled', { defaultValue: true })
+  @Config('http.compression.enabled')
   protected Enabled!: boolean;
 
-  @Config('http.compression.threshold', { defaultValue: 1024 })
-  protected Threshold!: number;
+  @Config('http.compression.threshold')
+  protected Threshold!: number | string;
 
-  @Config('http.compression.level', { defaultValue: -1 })
+  @Config('http.compression.level')
   protected Level!: number;
 
   constructor() {

@@ -1232,7 +1232,7 @@ describe('Relations query builder', () => {
     expect(relStub.calledTwice).to.be.true;
     expect(result).to.be.not.null;
     expect(relStub.firstCall.args[0]).to.equal('SELECT * FROM `RelationTable3`');
-    expect(relStub.secondCall.args[0]).to.equal('SELECT `$JoinTable$`.`Id`,`$JoinTable$`.`owner_id`,`$JoinTable$`.`target_id`,`$Models$`.`Id` as `$Models$.Id`,`$Models$`.`Model4Property` as `$Models$.Model4Property` FROM `JoinTable` as `$JoinTable$` LEFT JOIN `RelationTable4` as `$Models$` ON `$JoinTable$`.`target_id` = `$Models$`.`Id` WHERE `$JoinTable$`.`owner_id` IN (?,?)');
+    expect(relStub.secondCall.args[0]).to.equal('SELECT `$JoinTable$`.`Id`,`$JoinTable$`.`owner_id`,`$JoinTable$`.`target_id`,`$Models$`.`Id` as `$Models$.Id`,`$Models$`.`Model4Property` as `$Models$.Model4Property` FROM `JoinTable` as `$JoinTable$` INNER JOIN `RelationTable4` as `$Models$` ON `$JoinTable$`.`target_id` = `$Models$`.`Id` WHERE `$JoinTable$`.`owner_id` IN (?,?)');
   });
 });
 
@@ -1463,6 +1463,13 @@ describe('Select query builder', () => {
   it('group by raw', () => {
     const result = sqb().groupBy(new RawQuery('DATE(`CreatedAt`)')).from('roles').columns(['id', 'parent_id', 'slug']).toDB();
     expect(result.expression).to.equal('SELECT `id`,`parent_id`,`slug` FROM `roles` GROUP BY DATE(`CreatedAt`)');
+  });
+
+  it('group by raw binds its parameters after the where values', () => {
+    const result = sqb().from('roles').count('id').where('parent_id', 1).groupBy(RawQuery.create('DATE_FORMAT(`CreatedAt`, ?)', ['%Y'])).groupBy('slug').take(3).toDB();
+
+    expect(result.expression).to.equal('SELECT COUNT(`id`) as `count` FROM `roles` WHERE `parent_id` = ? GROUP BY DATE_FORMAT(`CreatedAt`, ?),`slug` LIMIT ?');
+    expect(result.bindings).to.deep.equal([1, '%Y', 3]);
   });
 
   it('clone() preserves group by (B18)', () => {
@@ -2411,6 +2418,24 @@ describe('schema building', () => {
 
     expect(result.every((r) => (r.expression ?? '').trim().length > 0)).to.be.true;
     expect(result.every((r) => !/^ALTER TABLE `\w+`\s*$/.test(r.expression ?? ''))).to.be.true;
+  });
+
+  it('Should rename table after the column changes, which name the old table', () => {
+    const result = schqb()
+      .alterTable('test', (table) => {
+        table.rename('test_new');
+        table.dropColumn('Id');
+        table.int('Counter');
+        table.string('Id2').rename('Id3');
+      })
+      .toDB();
+
+    expect(result.map((x) => x.expression!.trim())).to.deep.equal([
+      'ALTER TABLE `test` DROP COLUMN `Id`',
+      'ALTER TABLE `test` ADD `Counter` INT',
+      'ALTER TABLE `test` RENAME COLUMN `Id2` TO `Id3`',
+      'ALTER TABLE `test` RENAME TO `test_new`',
+    ]);
   });
 
   it('Should rename column', () => {

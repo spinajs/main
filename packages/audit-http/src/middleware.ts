@@ -1,21 +1,21 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { AUDIT_WIDTHS, AuditConfigError, DEFAULT_TRAIL, audit, auditStore, trailConfig } from '@spinajs/audit';
+import { AUDIT_WIDTHS, AuditConfigError, audit, auditStore, trailConfig } from '@spinajs/audit';
 import type { AuditInput, AuditOutcome, AuditWriteOptions } from '@spinajs/audit';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Container, DI, Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CodedHttpException, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
-import { HttpServer, LifecycleState, REDACTED, RouteMiddleware, RouteType, answeredAsServerError, redactFields, redactUrl, sensitiveKeyMatcher, stageOf } from '@spinajs/http';
+import { HttpServer, LifecycleState, REDACTED, RouteMiddleware, RouteType, answeredAsServerError, redactFields, redactUrl, routeChainName, sensitiveKeyMatcher, stageOf } from '@spinajs/http';
 import type { IFinishContext, IMiddlewareContext, IReplyContext, IRoute, MiddlewareStage } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log-common';
-import { isStringArray } from '@spinajs/util';
+import { isStringArray, omitUndefined } from '@spinajs/util';
 
 import { captureBody, describeError, isEmptyObject, redactPathParams } from './capture.js';
 import type { IAuditError } from './capture.js';
-import { ruleFor, rulesOf } from './match.js';
-import { DEFAULT_ABORT_WAIT_MS, DEFAULT_AUDIT_REDACT, DEFAULT_MAX_BODY_BYTES, MAX_ABORT_WAIT_MS } from './options.js';
+import { ruleFor } from './match.js';
+import { MAX_ABORT_WAIT_MS } from './options.js';
 import type { IAuditHttpConfig, IAuditOptions, IAuditRule } from './options.js';
 
 interface IAuditSettings {
@@ -71,7 +71,6 @@ function stringArray(value: unknown, name: string): string[] | undefined {
   return value;
 }
 
-const compact = (data: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
 
 function checkedAction(action: string): string {
   if (action.trim() === '' || action.length > AUDIT_WIDTHS.action) {
@@ -91,12 +90,21 @@ function actionOf(declared: string | undefined, own: boolean, rule: IAuditRule |
   return name.slice(0, AUDIT_WIDTHS.action);
 }
 
-function abortWaitOf(declared: number | undefined, configured: number | undefined): number {
-  const value = declared ?? configured ?? DEFAULT_ABORT_WAIT_MS;
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX_ABORT_WAIT_MS) {
+// The options of a mount are code, which no schema checks.
+function maxBodyBytesOf(declared: number | undefined, configured: number): number {
+  if (declared === undefined) return configured;
+  if (typeof declared !== 'number' || !(declared >= 0)) {
+    throw new InvalidOption('Audit: maxBodyBytes must be a number of bytes, 0 or more');
+  }
+  return declared;
+}
+
+function abortWaitOf(declared: number | undefined, configured: number): number {
+  if (declared === undefined) return configured;
+  if (typeof declared !== 'number' || !Number.isInteger(declared) || declared < 0 || declared > MAX_ABORT_WAIT_MS) {
     throw new InvalidOption(`Audit: abortWaitMs must be a whole number of milliseconds, 0 to ${MAX_ABORT_WAIT_MS}`);
   }
-  return value;
+  return declared;
 }
 
 type Settlement = Awaited<IFinishContext['settled']>;
@@ -168,8 +176,8 @@ export class Audit extends RouteMiddleware {
   // before the policy gate, so a policy refusal is recorded too
   public override readonly Stage: MiddlewareStage = 'beforePolicy';
 
-  @Config('audit.http', { defaultValue: {} })
-  protected Config!: IAuditHttpConfig | null;
+  @Config('audit.http')
+  protected Config!: IAuditHttpConfig;
 
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -189,21 +197,16 @@ export class Audit extends RouteMiddleware {
   protected get Settings(): IAuditSettings {
     if (this.settings) return this.settings;
 
-    const cfg = this.Config ?? {};
+    const cfg = this.Config;
     const options = this.Options ?? {};
-    const methods = stringArray(options.methods, 'methods') ?? stringArray(cfg.methods, 'audit.http.methods');
-    const maxBodyBytes = options.maxBodyBytes ?? cfg.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
-    if (typeof maxBodyBytes !== 'number' || !(maxBodyBytes >= 0)) {
-      throw new InvalidOption('Audit: maxBodyBytes must be a number of bytes, 0 or more');
-    }
-
-    const redact = [...(stringArray(cfg.redact, 'audit.http.redact') ?? DEFAULT_AUDIT_REDACT), ...(stringArray(options.redact, 'redact') ?? [])];
+    const methods = stringArray(options.methods, 'methods') ?? cfg.methods;
+    const redact = [...cfg.redact, ...(stringArray(options.redact, 'redact') ?? [])];
     return (this.settings = {
       methods: methods ? new Set(methods.map((m) => m.toUpperCase())) : undefined,
       redact,
       sensitive: sensitiveKeyMatcher(redact),
-      includeBody: options.includeBody ?? cfg.includeBody ?? true,
-      maxBodyBytes,
+      includeBody: options.includeBody ?? cfg.includeBody,
+      maxBodyBytes: maxBodyBytesOf(options.maxBodyBytes, cfg.maxBodyBytes),
       abortWaitMs: abortWaitOf(options.abortWaitMs, cfg.abortWaitMs),
     });
   }
@@ -235,7 +238,7 @@ export class Audit extends RouteMiddleware {
     if (!target?.rejecting) return;
 
     state.invocation = randomUUID();
-    const attempt: AuditInput = { kind: 'action', action: target.action, outcome: 'attempt', at: state.at, data: compact(this.request(ctx, state)) };
+    const attempt: AuditInput = { kind: 'action', action: target.action, outcome: 'attempt', at: state.at, data: omitUndefined(this.request(ctx, state)) };
     return this.confirm(attempt, target, storage);
   }
 
@@ -258,7 +261,7 @@ export class Audit extends RouteMiddleware {
     const ms = Math.round((performance.now() - state.started) * 100) / 100;
     const outcome = aborted ? await this.abortedOutcome(ctx, state) : outcomeOf(state.error, res);
 
-    const data = compact({ ...this.request(ctx, state), status, ms, aborted: aborted ? true : undefined, error: state.error });
+    const data = omitUndefined({ ...this.request(ctx, state), status, ms, aborted: aborted ? true : undefined, error: state.error });
     const event: AuditInput = { kind: 'action', action: target.action, outcome, at: state.at, data };
     // The response is finished, so the outcome can no longer stop anything: a failed write is logged by the audit
     // service, also on a rejecting trail, where it leaves an attempt without an outcome.
@@ -292,13 +295,13 @@ export class Audit extends RouteMiddleware {
   }
 
   protected targetOf(route: IRoute, path: string): Omit<IAuditTarget, 'rejecting'> {
-    const cfg = this.Config ?? {};
+    const cfg = this.Config;
     const options = this.Options ?? {};
-    const name = `http:${String(route.Type).toUpperCase()} ${path}`;
+    const name = routeChainName(route, path);
     // A route's own @Middleware(Audit, options) built this instance with the very object it declared.
     const own = (route.Middlewares ?? []).some((m) => m.Type === Audit && m.Options[0] === this.Options);
-    const rule = ruleFor(rulesOf(cfg.rules), String(route.Type), path);
-    return { action: actionOf(options.action, own, rule, cfg.action, route, name), trail: options.trail ?? rule?.trail ?? cfg.trail ?? DEFAULT_TRAIL };
+    const rule = ruleFor(cfg.rules, String(route.Type), path);
+    return { action: actionOf(options.action, own, rule, cfg.action, route, name), trail: options.trail ?? rule?.trail ?? cfg.trail };
   }
 
   // onBefore runs outside the request's AsyncLocalStorage context, where the audit context finds the actor, the trace id and the origin.

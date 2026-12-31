@@ -11,7 +11,7 @@ import { fsNative } from '@spinajs/fs';
 
 import './common.js';
 import { fsS3 } from './../src/index.js';
-import { quiet } from './backends.js';
+import { newProvider, quiet } from './backends.js';
 
 const RESET = new Error('connection reset');
 
@@ -41,7 +41,7 @@ describe('fs s3 stream errors (no server)', function () {
     Object.defineProperty(client, 'send', { value: async (command: unknown) => reply(command) });
     const temp = new fsNative({ name: 'temp', basePath: tempDir });
     Object.defineProperty(temp, 'Logger', { value: quiet });
-    const s3 = new fsS3({ name: 's3-streams', bucket: 'b' });
+    const s3 = newProvider({ name: 's3-streams', bucket: 'b' });
     Object.defineProperty(s3, 'S3', { value: client });
     Object.defineProperty(s3, 'Logger', { value: quiet });
     Object.defineProperty(s3, 'TempFs', { value: temp });
@@ -87,6 +87,42 @@ describe('fs s3 stream errors (no server)', function () {
     });
   });
 
+  describe('read', () => {
+    const body = () => Readable.from([Buffer.from('zażó'), Buffer.from('łć')], { objectMode: false });
+
+    it('returns a Buffer, or text with an encoding', async () => {
+      expect(await provider(answers(body())).read('a.txt')).to.deep.equal(Buffer.from('zażółć'));
+      expect(await provider(answers(body())).read('a.txt', 'utf-8')).to.equal('zażółć');
+    });
+
+    it('writes no temp file', async () => {
+      const s3 = provider(answers(body()), join(sandbox, 'missing'));
+
+      expect(await s3.read('a.txt', 'utf-8')).to.equal('zażółć');
+      expect(readdirSync(sandbox)).to.deep.equal([]);
+    });
+
+    it('rejects with the error of a body that breaks off', async () => {
+      const err: unknown = await provider(answers(droppedBody())).read('a.txt').catch((e: unknown) => e);
+
+      expect(err).to.be.instanceOf(IOFail);
+      expect((err as IOFail).inner).to.equal(RESET);
+    });
+
+    it('rejects with an IOFail for an answer without a body', async () => {
+      await expect(provider(answers(undefined)).read('a.txt')).to.be.rejectedWith(IOFail);
+    });
+
+    it('passes the error of a refused request through', async () => {
+      const missing = new Error('NoSuchKey');
+      const s3 = provider(() => {
+        throw missing;
+      });
+
+      expect(await s3.read('a.txt').catch((e: unknown) => e)).to.equal(missing);
+    });
+  });
+
   describe('readStream with an encoding', () => {
     it('decodes the body', async () => {
       const stream = await provider(answers(Readable.from([Buffer.from('zażółć', 'utf16le')], { objectMode: false }))).readStream('a.txt', 'utf16le');
@@ -94,6 +130,15 @@ describe('fs s3 stream errors (no server)', function () {
       let text = '';
       for await (const chunk of stream) text += chunk.toString();
       expect(text).to.equal('zażółć');
+    });
+
+    it('keeps a character split between chunks, and a byte order mark as the other providers do', async () => {
+      const bytes = Buffer.from('\ufeffzażółć');
+      const stream = await provider(answers(Readable.from([bytes.subarray(0, 6), bytes.subarray(6)], { objectMode: false }))).readStream('a.txt', 'utf-8');
+
+      let text = '';
+      for await (const chunk of stream) text += chunk.toString();
+      expect(text).to.equal('\ufeffzażółć');
     });
 
     it('fails the returned stream when the body breaks off', async () => {

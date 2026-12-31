@@ -48,8 +48,8 @@ describe('authz.http.admin.basePath', function () {
     expect(await mountedPaths({ admin: { basePath: 'internal/authz' } }, 'api')).to.deep.eq(under('/api/internal/authz'));
   });
 
-  it('adds no default to the effective authz.http.admin', async () => {
-    expect((await boot(undefined)).get('authz.http.admin')).to.deep.eq({ domain: 'root', rateLimit: AUTHZ_HTTP_ADMIN_RATE_LIMITS });
+  it('holds the default prefix in the effective authz.http.admin', async () => {
+    expect((await boot(undefined)).get('authz.http.admin')).to.deep.eq({ domain: 'root', basePath: 'authz', rateLimit: AUTHZ_HTTP_ADMIN_RATE_LIMITS });
   });
 
   it('refuses an empty basePath at boot, naming its full path', async () => {

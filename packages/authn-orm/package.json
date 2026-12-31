@@ -8,10 +8,6 @@
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
     },
-    "./cipher": {
-      "types": "./lib/mfa/cipher.d.ts",
-      "import": "./lib/mfa/cipher.js"
-    },
     "./identity": {
       "types": "./lib/identity.d.ts",
       "import": "./lib/identity.js"
@@ -23,9 +19,6 @@
   },
   "typesVersions": {
     "*": {
-      "cipher": [
-        "lib/mfa/cipher.d.ts"
-      ],
       "identity": [
         "lib/identity.d.ts"
       ],
@@ -44,17 +37,13 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "rimraf": "./node_modules/rimraf/bin.js",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "pretest": "npm run compile",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
     "coverage": "c8 npm run test",
-    "build-docs": "rimraf docs && typedoc --options typedoc.json src/",
     "format": "prettier --write \"src/**/*.ts\"",
-    "lint": "cd ../.. && npm run lint -- packages/authn-orm",
-    "preversion": "npm run lint",
-    "version": "npm run format && git add -A src"
+    "lint": "cd ../.. && npm run lint -- packages/authn-orm"
   },
   "files": [
     "lib/**/*"

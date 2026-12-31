@@ -1,8 +1,20 @@
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { POSITIVE_DURATION_PATTERN } from '@spinajs/util';
 
-// parseDuration's grammar (src/duration.ts), units case-insensitive; the lookahead refuses a zero amount.
-const DURATION = { type: 'string', pattern: '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
+const DURATION = { type: 'string', pattern: POSITIVE_DURATION_PATTERN };
 const MILLISECONDS = { type: 'integer', minimum: 1 };
+
+const CACHE_ENTRY = {
+  type: 'object',
+  properties: {
+    store: { type: 'string', minLength: 1, default: 'MemoryCacheStore', description: 'Class name of the CacheStore' },
+    maxEntries: { type: 'integer', minimum: 0, default: 50_000 },
+    maxBytes: { type: 'integer', minimum: 0, default: 134_217_728 },
+    consistency: { enum: ['eventual', 'strict'], default: 'eventual' },
+    upper: { type: 'string', minLength: 1, description: 'TieredCacheStore: the upper tier, a MemoryCacheStore' },
+    lower: { type: 'string', minLength: 1, description: 'TieredCacheStore: the shared store behind it' },
+  },
+};
 
 /** Open at its root: cache.orm, cache.redis and later sections have schemas of their own. */
 export const CACHE_CONFIGURATION_SCHEMA = {
@@ -16,6 +28,7 @@ export const CACHE_CONFIGURATION_SCHEMA = {
     bus: { type: 'string', minLength: 1, description: 'Class name of the TagBus; unset: the registered bus with the highest preferTagBus rank' },
     breaker: {
       type: 'object',
+      default: {},
       additionalProperties: false,
       properties: {
         failures: { type: 'integer', minimum: 1, default: 5, description: 'Store failures in a row after which it is not called for resetAfter' },
@@ -25,17 +38,12 @@ export const CACHE_CONFIGURATION_SCHEMA = {
     caches: {
       type: 'object',
       description: 'Named caches; an entry is open for the keys of its store',
-      additionalProperties: {
-        type: 'object',
-        properties: {
-          store: { type: 'string', minLength: 1, description: 'Class name of the CacheStore; default MemoryCacheStore' },
-          maxEntries: { type: 'integer', minimum: 0 },
-          maxBytes: { type: 'integer', minimum: 0 },
-          consistency: { enum: ['eventual', 'strict'] },
-          upper: { type: 'string', minLength: 1, description: 'TieredCacheStore: the upper tier, a MemoryCacheStore' },
-          lower: { type: 'string', minLength: 1, description: 'TieredCacheStore: the shared store behind it' },
-        },
-      },
+      default: {},
+      // A name is a part of the path cache.caches.<name>.store.
+      propertyNames: { pattern: '^[^.[\\]]+$' },
+      // The cache `default` is always there, with the entry defaults, also when cache.caches names only others.
+      properties: { default: { ...CACHE_ENTRY, default: {} } },
+      additionalProperties: CACHE_ENTRY,
     },
   },
 };

@@ -8,6 +8,7 @@ import { resolveOrphanPolicy } from './orphan.js';
 import { SingleRelation } from './relation-objects.js';
 import type { Relation } from './relation-objects.js';
 import { OrmException } from './exceptions.js';
+import { leaveStoredOwner } from './relation-keys.js';
 import { Subject, SubjectOperation, SubjectSet } from './subject.js';
 import { refuseWriteOfMissingTable } from './versioning.js';
 import type { IJunctionDelta, IOrphanDelta, IRelationDelta } from './subject.js';
@@ -219,6 +220,7 @@ export class SubjectBuilder {
       for (const member of members) {
         const memberSubject = set.find(member);
         if (memberSubject) {
+          leaveStoredOwner(memberSubject.Model, relation, subject.Model);
           memberSubject.PendingForeignKeys.push({ Column: relation.ForeignKey, Target: subject.Model, JoinColumn: relation.PrimaryKey });
         }
       }
@@ -257,19 +259,24 @@ export class SubjectBuilder {
 
       const members = [...(rel as Iterable<ModelBase>)];
       const snapshotKeys = subject.Model.Snapshot?.Relations.get(name) ?? [];
-      const snapshotSet = new Set(snapshotKeys.map((k) => identityKey(k)).filter((k) => k !== null));
+      const linked = new Set<unknown>(snapshotKeys.map((k) => identityKey(k)));
       const presentKeys = new Set(members.map((m) => identityKey(m.PrimaryKeyValue)).filter((k) => k !== null));
 
       const delta: IJunctionDelta = {
         Descriptor: relation,
         JunctionDescriptor: junctionDescriptor,
         Owner: subject.Model,
-        // A member with no key yet cannot have been linked before, so it is always an add.
+        // A member with no key yet cannot have been linked before; the instance stands for its key, so a repeated one is one link.
         Added: members.filter((m) => {
-          const key = identityKey(m.PrimaryKeyValue);
-          return key === null || !snapshotSet.has(key);
+          const key = identityKey(m.PrimaryKeyValue) ?? m;
+          if (linked.has(key)) {
+            return false;
+          }
+
+          linked.add(key);
+          return true;
         }),
-        RemovedKeys: snapshotKeys.filter((k) => !presentKeys.has(identityKey(k)!)),
+        RemovedKeys: snapshotKeys.flatMap((k, i) => (presentKeys.has(identityKey(k)!) ? [] : [subject.Model.Snapshot?.LinkKeys.get(name)?.[i]])),
         Junctions: new Map(),
         Changed: [],
       };
@@ -345,8 +352,10 @@ export class SubjectBuilder {
           continue;
         }
 
+        const sourceColumn = delta.Descriptor.PrimaryKey;
         const orphan: IOrphanDelta = {
           Descriptor: delta.Descriptor,
+          OwnerKeys: [subject.Model.Snapshot?.Columns.get(sourceColumn), Reflect.get(subject.Model, sourceColumn)].filter((k) => k !== null && k !== undefined),
           TargetDescriptor: targetDescriptor,
           Policy: policy,
           PrimaryKeys: keys,
@@ -358,13 +367,6 @@ export class SubjectBuilder {
   }
 }
 
-/**
- * `Insert` when the model has never been in the database, `Update` when its snapshot diff is
- * non-empty, `None` otherwise.
- *
- * Deliberately not keyed on the primary key: `setDefaults()` pre-fills @Uuid keys on
- * construction, so a brand-new UUID-keyed model already has one.
- */
 /**
  * Whether `save()` follows a hasMany / manyToMany relation of `owner`: one the caller populated,
  * or any relation of an owner being inserted. Such a relation holds everything the owner has, so
@@ -378,6 +380,13 @@ function followed(owner: ModelBase, relation: Relation<ModelBase, ModelBase>): b
   return relation.Populated === true;
 }
 
+/**
+ * `Insert` when the model has never been in the database, `Update` when its snapshot diff is
+ * non-empty, `None` otherwise.
+ *
+ * Deliberately not keyed on the primary key: `setDefaults()` pre-fills @Uuid keys on
+ * construction, so a brand-new UUID-keyed model already has one.
+ */
 function classify(model: ModelBase): SubjectOperation {
   if (model.IsNew) {
     return SubjectOperation.Insert;

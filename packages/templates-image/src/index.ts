@@ -4,6 +4,8 @@ import { TemplateRenderer } from '@spinajs/templates';
 import { Config } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 
+export * from './schemas/image.configuration.js';
+
 @Injectable(TemplateRenderer)
 @PerInstanceCheck()
 export class ImageRenderer extends PuppeteerRenderer {
@@ -31,8 +33,8 @@ export class ImageRenderer extends PuppeteerRenderer {
 
   protected async performRender(page: Page, filePath: string): Promise<void> {
     await page.screenshot({
-      path: filePath,
       ...this.screenshotOptions,
+      path: filePath,
     });
   }
 }

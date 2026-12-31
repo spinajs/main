@@ -2,9 +2,9 @@ import { resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { extractModelDescriptor } from '@spinajs/orm';
 import type { OrmDriver, RowChange } from '@spinajs/orm';
+import { idText } from '@spinajs/util';
 
 import { changeBusOf, ormDomain } from '../host.js';
-import { idText } from '../ids.js';
 import type { ResourceEntry } from '../registry.js';
 import { SYSTEM_REF } from './cleanup.js';
 import { afterCommit } from './commit.js';

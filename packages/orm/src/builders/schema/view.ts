@@ -1,44 +1,15 @@
 import { Container, NewInstance } from '@spinajs/di';
-import { QueryMethod } from '../../enums.js';
 import { QueryContext, DropViewCompiler, CreateViewCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
 import { assertOneOf, foldSelect } from '../internal.js';
 import type { RawQuery } from '../raw.js';
-import { QueryBuilder } from '../base.js';
 import { SelectQueryBuilder } from '../select.js';
+import { DropRelationStatement, SchemaStatement } from './statement.js';
 
 @NewInstance()
-export class DropViewQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
-  public Exists: boolean;
-
-  constructor(container: Container, driver: OrmDriver, name: string, database?: string) {
-    super(container, driver, undefined);
-
-    this.setTable(name);
-
-    if (database) {
-      this.database(database);
-    }
-
-    this.Exists = false;
-    this.QueryContext = QueryContext.Schema;
-  }
-
-  public ifExists() {
-    this.Exists = true;
-    return this;
-  }
-
-  protected schemaTouches(): SchemaTouch {
-    return [this.Table];
-  }
-
+export class DropViewQueryBuilder extends DropRelationStatement {
   public toDB(): ICompilerOutput {
     return this._container.resolve<DropViewCompiler>(DropViewCompiler, [this]).compile();
   }
@@ -61,11 +32,7 @@ const VIEW_CHECK_OPTIONS: readonly string[] = ['CASCADED', 'LOCAL'];
  * throws MethodNotImplemented for a clause its engine does not have.
  */
 @NewInstance()
-export class CreateViewQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class CreateViewQueryBuilder extends SchemaStatement {
   public Replace = false;
   public IfNotExists = false;
   public Temporary = false;

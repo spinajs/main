@@ -1,8 +1,8 @@
 # Crypto helpers
 
-Hashing, constant-time comparison, strict base64/base64url/base32 codecs, random tokens and key parsing, shared by the authn packages.
+Hashing, constant-time comparison, strict base64/base64url/base32 codecs, random tokens, key parsing, encryption and webhook signatures.
 
-They live in the Node-only subpath `@spinajs/util/crypto`, not in the package root, so the root stays importable where `node:crypto` is not available:
+They live in the Node-only subpath `@spinajs/util/crypto`, not in the package root, so the root never loads `node:crypto`:
 
 ```ts
 import { sha256, randomToken, timingSafeEqualDigest } from '@spinajs/util/crypto';
@@ -10,7 +10,7 @@ import { sha256, randomToken, timingSafeEqualDigest } from '@spinajs/util/crypto
 
 ## How it works
 
-Strings passed as data are taken as their UTF-8 bytes. Digests are hex unless `enc` says `'base64url'` or `'buffer'`. A bad argument (wrong type, unknown encoding, size out of range) throws `InvalidArgument`. The decoders never throw: they return `null` for anything but the one form they accept.
+Data is a `BinaryInput`: a `Uint8Array`, or a string taken as its UTF-8 bytes. Digests are hex unless `enc` (`DigestEncoding`) says `'base64url'` or `'buffer'`. A bad argument (wrong type, unknown encoding, size out of range) throws `InvalidArgument`; the two encoders, `encodeB64url` and `base32Encode`, do not check theirs. The decoders never throw: they return `null` for anything but the one form they accept.
 
 ### Hashing and comparison
 
@@ -27,7 +27,6 @@ Strings passed as data are taken as their UTF-8 bytes. Digests are hex unless `e
 | Function | Accepts |
 | --- | --- |
 | `encodeB64url(data)` / `decodeB64url(text)` | Unpadded base64url (RFC 4648 §5). The decoder refuses padding, the standard alphabet and non-zero unused bits, so every value has exactly one text form |
-| `decodeBase64Strict(text)` | Padded standard base64 (RFC 4648 §4) with zero unused bits, the form RFC 8941 byte sequences use |
 | `base32Encode(data, { pad })` / `base32Decode(text)` | RFC 4648 §6 base32. The encoder writes upper case, unpadded unless `pad: true`. The decoder takes upper case only, with no padding or exactly the padding the length needs, and zero unused bits |
 
 ### Random values and keys
@@ -37,6 +36,58 @@ Strings passed as data are taken as their UTF-8 bytes. Digests are hex unless `e
 | `randomToken(bytes = 32, enc = 'base64url')` | `bytes` random bytes as unpadded base64url or hex |
 | `processSecret()` | A 32-byte random key made on first use and kept for the life of the process, for keying in-process HMACs (throttle keys, audit fingerprints) when no secret is configured. Each call returns a copy |
 | `parseKeyMaterial(text, bytes = 32)` | A key of exactly `bytes` bytes given as hex (either case), standard base64 (padded or not) or unpadded base64url; `null` for anything else, including a mix of the two base64 alphabets and non-zero unused bits |
+
+### Encrypt a value
+
+`CipherKeyRing` encrypts a text with AES-256-GCM, for a secret the application must read back. It holds the current key and earlier ones, so a key can be changed while old rows still decrypt.
+
+| Function | Behaviour |
+| --- | --- |
+| `cipherKeyRingFrom(options, configPath)` | Builds a `CipherKeyRing` from `CipherKeyOptions`: `{ secret, previous? }`, each key in a form `parseKeyMaterial` accepts for 32 bytes. A missing or malformed key throws `InvalidOption` that names `configPath` and never the value. util reads no configuration: pass the options and the path you read them from |
+| `ring.encrypt(context, plain)` | `{ enc, keyId }`, always under the current key and with a new random IV. `enc` is `v1.<iv>.<tag>.<ct>`, each part base64url |
+| `ring.decrypt(context, enc, keyId)` | The plain text, with the key whose id is `keyId`. Throws `InvalidArgument` for an unknown key id, a malformed or changed text, or another context |
+| `ring.currentKeyId` | The first 16 characters of base64url(SHA-256(key)), so one key has the same id in every form and process |
+| `ring.toJSON()` | `{ keyIds }`. The key bytes show neither in JSON nor in `util.inspect` |
+
+`context` binds the cipher text to its place: it is authenticated but not stored, and `decrypt` needs the same text. Name the table, the column and the row. The ring does not check that two rows have different contexts; that is up to you. Join the parts with a separator that at most one of them can contain, or `a|b` and `c` give the same text as `a` and `b|c`.
+
+```ts sample
+import { cipherKeyRingFrom, randomToken } from '@spinajs/util/crypto';
+
+const oldKey = randomToken(32, 'hex');
+const ring = cipherKeyRingFrom({ secret: oldKey }, 'app.secrets.encryptionKey');
+const { enc, keyId } = ring.encrypt('shop_credentials.ValueEnc|42|smtp', 'an-smtp-password');
+
+const rotated = cipherKeyRingFrom({ secret: randomToken(32, 'hex'), previous: [oldKey] }, 'app.secrets.encryptionKey');
+console.log(rotated.decrypt('shop_credentials.ValueEnc|42|smtp', enc, keyId), keyId === rotated.currentKeyId);
+// an-smtp-password false
+```
+
+[Keep a secret in a table](recipes/08-keep-a-secret-in-a-table.md) shows the columns, the service and the rotation.
+
+### Sign a webhook
+
+`signWebhook(secret, body, now = Date.now())` returns the value of the signature header SpinaJS webhooks carry: `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`. `WEBHOOK_SIGNATURE_HEADER` is the header's name, `Spinajs-Signature`. `now` is a `Date` or milliseconds. An empty or non-string `secret` throws `InvalidArgument`.
+
+`@spinajs/authn-http` and `@spinajs/authz-http` sign their [webhooks](../authn-http/20-webhooks.md) with it. Use it for your own, so a receiver checks them all with one function:
+
+```ts sample
+import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
+
+export async function sendWebhook(url: string, secret: string, event: object): Promise<boolean> {
+  const body = JSON.stringify(event);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', [WEBHOOK_SIGNATURE_HEADER]: signWebhook(secret, body) },
+    body, // the exact string that was signed
+    redirect: 'manual',
+    signal: AbortSignal.timeout(5_000),
+  });
+  return response.ok;
+}
+```
+
+util has no verifying function. The receiver recomputes the HMAC over the raw body, compares it in constant time and refuses an old `t`, so a captured request cannot be replayed later: see [Check the signature in the receiver](../authn-http/20-webhooks.md#check-the-signature-in-the-receiver).
 
 ### Compare a presented token with configured ones
 
@@ -64,6 +115,7 @@ console.log(matches('svc-token-1'), taggedHash('app:log', 'session-123', 16));
 - Nothing here is exported from `@spinajs/util`; import from `@spinajs/util/crypto`.
 - `processSecret()` is per module copy: a process that loads two copies of the module gets two different secrets. Values keyed with it do not survive a restart, so never store them.
 - `parseKeyMaterial` returns `null` rather than throwing, so the caller words the error for its own config key. Do not put the rejected value in that message.
+- `CipherKeyRing` refuses an empty plain text with `InvalidArgument`. Store no row, or `NULL`, for a secret that is not set.
 - `taggedHash` output is a fingerprint, not a MAC: anyone who knows the input can recompute it. Use `hmacSha256` under a secret when the input is guessable.
 
 ## Related

@@ -12,7 +12,7 @@ import { Connection, Migration, Model, ModelBase, Orm, OrmMigration, OrmMigratio
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import type { OrmDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
@@ -24,6 +24,7 @@ import { LocalPasswordService } from '../src/service.js';
 import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
 import { ExpirePasswords } from '../src/cli/ExpirePasswords.js';
 import { SetUserPassword } from '../src/cli/SetUserPassword.js';
+import { RecordingTokenService } from './recording-token-service.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -121,6 +122,7 @@ describe('authn-local cli commands boot the Orm', function () {
     [DbBackedIdentityStore, IdentityStore],
     [MemoryPasswordCredentialStore, PasswordCredentialStore],
     [MemorySessionIssuer, SessionIssuer],
+    [RecordingTokenService, TokenService],
     [RecordingEventListener, AuthnEventListener],
     [CliOrmBackoffThrottle, AuthnThrottle],
     [MemorySecretStore, SecretStore],
@@ -131,7 +133,7 @@ describe('authn-local cli commands boot the Orm', function () {
   before(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spinajs-local-cli-'));
     dbFile = path.join(dir, 'local-cli.sqlite');
-    for (const [type, as] of registered) DI.register(type).as(as as never);
+    for (const [type, as] of registered) DI.register(type).as(as);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     Migration(CONNECTION)(CliIdentities_2026_10_21_00_00_00);
     await DI.resolve(Configuration);

@@ -1,0 +1,207 @@
+---
+// Replaces Starlight 0.43's version, which has no place for tabs. On phones MobileMenu.astro holds the tabs and the buttons.
+import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
+import { currentTab, repoUrl, siteTabs } from '../../navigation/shell.ts';
+import Button from '../ui/Button.astro';
+import VersionLabel from '../VersionLabel.astro';
+import Search from './Search.astro';
+import ThemeSelect from './ThemeSelect.astro';
+
+const active = currentTab(Astro.locals.starlightRoute.entry);
+---
+
+<div class="bar">
+  <SiteTitle />
+  <nav class="tabs" aria-label="Sections">
+    <ul role="list">
+      {siteTabs.map(({ id, label, url }) => <li><a href={url} aria-current={id === active ? 'true' : undefined}>{label}</a></li>)}
+    </ul>
+  </nav>
+  <div class="tools">
+    <Search />
+    <div class="buttons"><VersionLabel /><ThemeSelect /><Button href={repoUrl}>GitHub</Button></div>
+  </div>
+</div>
+
+<style>
+  .bar,
+  .tools {
+    display: flex;
+    align-items: center;
+  }
+
+  .bar {
+    gap: 1.5rem;
+    height: 100%;
+  }
+
+  .bar :global(.site-title) {
+    min-height: 2.75rem;
+  }
+
+  .tools {
+    flex: 1;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  /* The browser can paint after the script in Search, before it has the buttons; the search would then jump to the left. */
+  .tools:not(:has(:global(.button))) {
+    visibility: hidden;
+  }
+
+  .tabs,
+  .buttons,
+  .buttons :global(.version) {
+    display: none;
+  }
+
+  ul {
+    display: flex;
+    gap: 1rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tabs a {
+    display: flex;
+    align-items: center;
+    /* From edge to edge of the header, without its border. */
+    height: calc(var(--sl-nav-height) - 1px);
+    color: var(--docs-text-muted);
+    font: var(--docs-type-tab);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .tabs a:hover,
+  .tabs a[aria-current] {
+    color: var(--docs-text);
+  }
+
+  .tabs a[aria-current] {
+    box-shadow: inset 0 -2px var(--docs-accent-ui);
+    font-weight: 500;
+  }
+
+  /* The ring stays inside the header and off the letters. */
+  .tabs a:focus-visible {
+    margin-inline: -0.375rem;
+    padding-inline: 0.375rem;
+    outline-offset: -2px;
+  }
+
+  .tools :global(button[data-open-modal]) {
+    flex: none;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    color: var(--docs-text);
+    font: var(--docs-type-small);
+  }
+
+  .tools :global(button[data-open-modal] > svg) {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+
+  .tools :global(button[data-open-modal] > kbd) {
+    display: none;
+  }
+
+  /* Out of sight, but still the name of the button. */
+  @media (width < 72rem) {
+    .tools :global(button[data-open-modal] > span) {
+      position: absolute;
+      width: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  /* Starlight's search does nothing without its script. */
+  @media (scripting: none) {
+    .tools :global(site-search) {
+      display: none;
+    }
+  }
+
+  @media (min-width: 50rem) {
+    .tabs {
+      display: block;
+    }
+
+    .buttons {
+      display: flex;
+      flex: none;
+      gap: 0.75rem;
+    }
+
+    .tools :global(button[data-open-modal]) {
+      width: 2.25rem;
+      height: 2.25rem;
+      border: var(--docs-border);
+      border-radius: var(--docs-radius);
+      background-color: var(--docs-surface);
+      color: var(--docs-text-soft);
+    }
+
+    .tools :global(button[data-open-modal]:hover) {
+      border-color: var(--docs-control-line);
+      color: var(--docs-text);
+    }
+
+    .tools :global(button[data-open-modal] > svg) {
+      width: 1rem;
+      height: 1rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .bar {
+      gap: 2.5rem;
+    }
+
+    .buttons :global(.version) {
+      display: inline-flex;
+    }
+
+    ul {
+      gap: 1.75rem;
+    }
+
+    .tools :global(button[data-open-modal]) {
+      flex: 0 1 20rem;
+      justify-content: flex-start;
+      gap: 0.75rem;
+      min-width: 2.25rem;
+      padding-inline: 0.75rem 0.5rem;
+      overflow: hidden;
+    }
+
+    .tools :global(button[data-open-modal] > kbd) {
+      display: flex;
+      gap: 1ch;
+      padding: 0.1875rem 0.5rem;
+      border: var(--docs-border);
+      border-radius: var(--docs-radius);
+      background: none;
+      font: var(--docs-type-chip);
+    }
+
+    .tools :global(button[data-open-modal] kbd kbd) {
+      font: inherit;
+    }
+  }
+
+  @media print {
+    .tabs,
+    .tools {
+      display: none;
+    }
+  }
+</style>

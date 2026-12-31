@@ -1,9 +1,6 @@
+import { isDataRef, isJson, unescapePointer, validPattern, type Json } from '../json.js';
 import type { TypeContext } from '../ts-type.js';
 import { compare } from './diagnostics.js';
-
-export type Json = Record<string, unknown>;
-
-export const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The server validates an `x-explicit: 'partial'` schema as `{}`: the analyzer could not read the explicit `@Schema`. */
 export const isPartial = (schema: unknown): boolean => isJson(schema) && schema['x-explicit'] === 'partial';
@@ -43,16 +40,6 @@ const DATA = new Set([
   'const', 'enum', 'default', 'examples', '$merge', '$patch', 'regexp', 'transform', 'range', 'exclusiveRange', 'dynamicDefaults', 'select', 'selectCases', 'selectDefault',
 ]);
 
-function validPattern(pattern: string): boolean {
-  try {
-    return new RegExp(pattern, 'u') instanceof RegExp;
-  } catch {
-    return false;
-  }
-}
-
-// `{ $data }` stands for a number in the keywords that take one: `DataValidator` builds Ajv with `$data: true`.
-const isDataRef = (value: unknown): boolean => isJson(value) && typeof value.$data === 'string' && Object.keys(value).length === 1;
 const isNumber = (value: unknown): boolean => (typeof value === 'number' && Number.isFinite(value)) || isDataRef(value);
 const isCount = (value: unknown): boolean => (Number.isInteger(value) && (value as number) >= 0) || isDataRef(value);
 const isSchema = (value: unknown): boolean => isJson(value) || typeof value === 'boolean';
@@ -84,7 +71,7 @@ const META: [keys: string[], valid: (value: unknown) => boolean, rule: string][]
 
 const PROTO = '__proto__';
 const namesProto = (value: unknown): boolean => Array.isArray(value) && value.includes(PROTO);
-const pointsAtProto = (pointer: unknown): boolean => typeof pointer === 'string' && pointer.split('/').some((s) => s.replace(/~1/g, '/').replace(/~0/g, '~') === PROTO);
+const pointsAtProto = (pointer: unknown): boolean => typeof pointer === 'string' && pointer.split('/').some((s) => unescapePointer(s) === PROTO);
 
 /** A property named `__proto__`, which the fixed server cannot validate (`declaresProto` in @spinajs/validation). */
 const declaresProto = (schema: Json): boolean =>

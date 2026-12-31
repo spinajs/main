@@ -1,7 +1,7 @@
 declare function BasePath(p: string): ClassDecorator;
 declare function Get(p?: string): MethodDecorator;
-declare function Access(p: string | string[]): ClassDecorator & MethodDecorator;
-declare function AllowAnonymous(): ClassDecorator & MethodDecorator;
+import { Access } from '@spinajs/authz-http';
+import { AllowAnonymous } from '@spinajs/authz-http';
 
 @BasePath('open')
 @Access('admin:all')

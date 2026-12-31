@@ -6,7 +6,7 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
-import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
+import { _check_arg, _is_string, _non_empty, isValidDate } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 
 import { checkFsName } from '../checks.js';
@@ -72,7 +72,7 @@ export function aclOwnerKey(owner: PrincipalRef): string {
 
 export function aclExpiry(expiresAt: unknown): Date | null {
   if (expiresAt === undefined || expiresAt === null) return null;
-  if (!(expiresAt instanceof Date) || Number.isNaN(expiresAt.getTime())) throw new InvalidArgument(`expiresAt must be a valid Date, got ${String(expiresAt)}`, 'expiresAt');
+  if (!isValidDate(expiresAt)) throw new InvalidArgument(`expiresAt must be a valid Date, got ${String(expiresAt)}`, 'expiresAt');
   return expiresAt;
 }
 

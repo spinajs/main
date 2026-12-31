@@ -1,16 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
-import { CACHE_ORM_DEFAULTS, Cacheable, CacheableModels, blindTags, cacheOrmSettings, registerCacheable } from '../src/index.js';
-
-class CacheOrmConfiguration extends FrameworkConfiguration {
-  protected onLoad(): unknown {
-    return { cache: { orm: { replicaGuardMs: 10, onOpaque: 'skip', tagLog: { batch: 7, connection: 'logs' } } } };
-  }
-}
+import { Cacheable, CacheableModels, blindTags, registerCacheable } from '../src/index.js';
 
 @Connection('reg')
 @Model('Reg_Order')
@@ -104,20 +97,6 @@ describe('cacheable models', () => {
     registerCacheable(RegOther, { partitionBy: ['a'] });
 
     expect(() => registerCacheable(RegOther, { partitionBy: ['b'] })).to.throw(InvalidArgument, 'RegOther is already declared cacheable with other options');
-  });
-
-  it('reads cache.orm over its defaults, and the defaults without a configuration', async () => {
-    expect(cacheOrmSettings()).to.deep.eq(CACHE_ORM_DEFAULTS);
-
-    DI.register(CacheOrmConfiguration).as(Configuration);
-    try {
-      await DI.resolve(Configuration);
-
-      expect(cacheOrmSettings()).to.deep.eq({ ...CACHE_ORM_DEFAULTS, replicaGuardMs: 10, onOpaque: 'skip', tagLog: { ...CACHE_ORM_DEFAULTS.tagLog, batch: 7, connection: 'logs' } });
-    } finally {
-      DI.unregister(Configuration, CacheOrmConfiguration);
-      DI.clearCache();
-    }
   });
 });
 

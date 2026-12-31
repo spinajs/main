@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Job, QueueJob, QueueHeaders, QueueMessageType, queueRedelivery, type IMessageRoutingOption, type IQueueJob, type IQueueMessage } from '@spinajs/queue';
@@ -32,8 +33,8 @@ const transport = (queue: string, dlq?: string, routing: Record<string, unknown>
 describe('sqs transport: retryMode', () => {
   afterEach(() => DI.clearCache());
 
-  it('rejects resolve() for an unknown options.retryMode', async () => {
-    expect(await failure(recordingClient({ queue: STANDARD, options: { retryMode: 'both' } }))).to.be.instanceOf(InvalidArgument);
+  it('refuses an unknown options.retryMode', async () => {
+    expect(await failure(recordingClient({ queue: STANDARD, options: { retryMode: 'both' } }))).to.be.instanceOf(InvalidConfiguration);
   });
 
   it('standard queue: retries with a delayed copy that carries the decision headers, and deletes the original', async () => {
@@ -165,6 +166,13 @@ describe('sqs transport: retryMode', () => {
     expect(c.deleted).to.deep.equal(['rh-1']);
   });
 
+  it('FIFO: hashes a dedup id SQS would refuse into the same sha256 hex digest as before', async () => {
+    const c = await transport(FIFO, FIFO_DLQ);
+    await c.receive(FIFO, job({ MessageId: 'héllo wörld 日本' }), { system: { ApproximateReceiveCount: '3', MessageGroupId: 'c-7' }, handler: fails(new Error('boom')) });
+
+    expect(c.sent[0].MessageDeduplicationId).to.equal('b2bf50feff368fff6c929d1f29d2f2446865dd04eda5118f46e573a2afcf1399');
+  });
+
   it('FIFO: a forced redelivery extends the visibility, and the receive it causes counts as an attempt', async () => {
     const c = await transport(FIFO, FIFO_DLQ);
     await c.receive(FIFO, job(), { system: { ApproximateReceiveCount: '1', MessageGroupId: 'c-7' }, handler: fails(queueRedelivery(5000, new Error('claim failed'))) });
@@ -265,6 +273,16 @@ describe('sqs transport: retryMode', () => {
     expect(c.sent[0].MessageAttributes?.[QueueHeaders.MessageId]?.StringValue).to.equal('m-7');
     expect(c.sent[0].MessageAttributes?.[QueueHeaders.OriginalDestination]?.StringValue).to.equal(STANDARD);
     expect(c.deleted).to.deep.equal(['rh-1']);
+  });
+
+  it('standard queue: dead-letters a JSON body that is not an object, before the handler sees it', async () => {
+    const c = await transport(STANDARD, DLQ);
+    const seen: unknown[] = [];
+    const bodies = ['null', '5', '"text"', '[]'];
+    for (const body of bodies) await c.deliver(STANDARD, body, { handler: async (m) => void seen.push(m) });
+
+    expect(seen).to.deep.equal([]);
+    expect(c.sent.map((s) => [s.QueueUrl, s.MessageBody])).to.deep.equal(bodies.map((body) => [DLQ, body]));
   });
 
   it('FIFO: dead-letters an unparseable body into the group it was received in, deduplicated by the SQS message id', async () => {

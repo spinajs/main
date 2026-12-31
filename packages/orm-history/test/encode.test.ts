@@ -26,6 +26,18 @@ describe('history encoding', () => {
     expect(toHistoryValue({ a: 1 })).to.deep.eq({ a: 1 });
   });
 
+  it('recurses into plain and null-prototype objects only, so a class instance keeps its identity', () => {
+    class Box {
+      public n = 1n;
+    }
+    const box = new Box();
+    const bare = Object.assign(Object.create(null) as Record<string, unknown>, { n: 2n });
+    expect(toHistoryValue({ n: 3n, inner: { n: 4n } })).to.deep.eq({ n: '3', inner: { n: '4' } });
+    expect(toHistoryValue(bare)).to.deep.eq({ n: '2' });
+    expect(toHistoryValue(box)).to.eq(box);
+    expect(toHistoryValue(new Map([['a', 1]]))).to.be.instanceOf(Map);
+  });
+
   // mysql2 hands a zero DATETIME over as an invalid date; null would read back as SQL NULL (an expiry of none).
   it('writes an invalid date as a marker that is no value, not as null, and reads it as unchanged', () => {
     expect(toHistoryValue(new Date(NaN))).to.deep.eq({ $invalidDate: true });

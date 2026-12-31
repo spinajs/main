@@ -48,26 +48,23 @@ sequenceDiagram
 | `CliCommand.onCreation(command: CommanderCommand): void \| Promise<void>` | method on the command instance | no-op | none | Override; may be async, `Cli` awaits it before the command parses |
 | `CliCommand.onPreAction(thisCommand, actionCommand): void \| Promise<void>` | method on the command instance | no-op | none | Override; may be async, commander awaits it |
 | `CliCommand.onPostAction(thisCommand, actionCommand): void \| Promise<void>` | method on the command instance | no-op | none | Override; may be async, commander awaits it |
-| `CliCommandHook` (`order`, `options()`, `aroundExecute(command, next)`) | `DI.resolve(Array.ofType(CliCommandHook))`, once per run before the program is built | none registered | `TenantCliHook` of `@spinajs/tenancy/cli` | Register a subclass with `@Injectable(CliCommandHook)` in a file of `system.dirs.cli`; the lowest `order` runs outermost |
+| `CliCommandHook` (`order`, `options()`, `aroundExecute(command, next)`) | `DI.resolve(Array.ofType(CliCommandHook))`, once per run before the program is built | none registered | `TenantCliHook` of `@spinajs/tenancy/cli` (`order` `-100`), `AuthzRebuildTenantGuard` of `@spinajs/tenancy-orm` | Register a subclass with `@Injectable(CliCommandHook)` in a file of `system.dirs.cli`; the lowest `order` runs outermost |
 
 ### Re-exported commander API
 
-`@spinajs/cli` re-exports commander 10 so commands do not depend on `commander` directly. The three classes whose names collide with this package's decorators get a `Commander` prefix.
+`@spinajs/cli` re-exports commander 10 so commands do not depend on `commander` directly. The two classes whose names collide with this package's decorators get a `Commander` prefix. Import anything else from `commander`.
 
 | Export | commander name | Kind |
 | --- | --- | --- |
 | `CommanderCommand` | `Command` | class |
 | `CommanderOption` | `Option` | class |
-| `CommanderArgument` | `Argument` | class |
-| `Help` | `Help` | class |
 | `CommanderError` | `CommanderError` | class |
 | `InvalidArgumentError` | `InvalidArgumentError` | class |
-| `createCommand`, `createOption`, `createArgument` | same | functions |
-| `CommandOptions`, `ExecutableCommandOptions`, `OptionValues`, `OptionValueSource`, `HookEvent`, `HelpConfiguration`, `OutputConfiguration`, `ParseOptions`, `AddHelpTextPosition` | same | types |
+| `CommandOptions`, `HelpConfiguration`, `AddHelpTextPosition` | same | types |
 
 ### `onCreation`: add what the decorators cannot express
 
-Use it for commander features without a decorator field: hidden options, variadic options, an `Option` built with `createOption`, extra help sections that depend on runtime state.
+Use it for commander features without a decorator field: hidden options, variadic options, a `CommanderOption` you build yourself, extra help sections that depend on runtime state.
 
 ```ts sample
 import { Autoinject } from '@spinajs/di';
@@ -156,7 +153,7 @@ export class ImportProductsCommand extends CliCommand {
 
 A hook wraps `execute()` of every command, of every package, with one function, and may add options that every command accepts. It is the only place where code can run *around* an action: `onPreAction` and `onPostAction` run before and after it, so an `AsyncLocalStorage` scope set there does not reach `execute()`. `@spinajs/tenancy/cli` uses it for `--tenant` and `--all-tenants`.
 
-```ts
+```ts sample
 import { Injectable } from '@spinajs/di';
 import { CliCommandHook } from '@spinajs/cli';
 import type { CliHookCommand, IOption } from '@spinajs/cli';

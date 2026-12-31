@@ -13,10 +13,9 @@ spinajs render-pdf <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--forma
 3. `resolveInputHtml()` (from `@spinajs/templates`) produces the HTML:
    - raw mode: reads `<input>`; a missing file throws `Input HTML file ... does not exist`;
    - template mode (`-t`): `Templates.render(input, model, lang)`, the engine picked by the input's extension.
-4. `ensureParentDir()` creates the output directory.
-5. `renderer.renderHtmlToFile(html, output, { assetBasePath: dirname(input), onProgress: cliProgressReporter() })` prints the PDF and the progress line.
-6. Success logs at `success` level on the `templates-pdf` logger. A failure logs at `error` and rethrows to `@spinajs/cli`.
-7. `renderer.dispose()` always runs and closes Chromium, so the process can exit.
+4. `renderer.renderHtmlToFile(html, output, { assetBasePath: dirname(input), onProgress: cliProgressReporter() })` creates the output directory, prints the PDF and the progress line.
+5. Success logs at `success` level on the `templates-pdf` logger. A failure logs at `error` and rethrows to `@spinajs/cli`.
+6. `renderer.dispose()` always runs and closes Chromium, so the process can exit.
 
 ## Arguments and options
 
@@ -25,7 +24,7 @@ spinajs render-pdf <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--forma
 | `<input>` | yes | none | An `.html` file, or a template file with `-t` |
 | `-o, --output <file>` | yes | none | Output PDF path; its directory is created |
 | `-t, --template` | no | off | Render `<input>` through `Templates` first |
-| `-m, --model [model]` | no | `{}` | JSON model file, template mode only. A missing file gives `{}` silently |
+| `-m, --model [model]` | no | `{}` | JSON model file, template mode only. A missing file fails the command |
 | `-l, --lang [lang]` | no | none | Language for translations, template mode only |
 | `--format [format]` | no | `A4` | Puppeteer paper format: `A4`, `Letter`, `Legal`, `A3`, ... |
 | `--landscape` | no | off | Landscape orientation |
@@ -43,8 +42,8 @@ spinajs render-pdf <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--forma
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | The command | `RenderPdfCommand`, discovered from `system.dirs.cli`, resolved by `@spinajs/cli`; not exported from the package entry | `RenderPdfCommand` | Your own `CliCommand` | Write a command in your app's CLI directory; see [`@spinajs/cli` commands](../cli/02-commands.md) |
-| The renderer it uses | `PdfRenderer`, resolved with `[pdfOptions]` | `PdfRenderer` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)` in a module your CLI loads; see [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md#replace-pdfrenderer-for-code-that-resolves-it-by-class) |
-| The HTML source | `resolveInputHtml()` with `Templates` | Engine by file extension | Any `TemplateRenderer` package you install | Install the engine package; template mode uses it by extension |
+| The renderer it uses | `PdfRenderer`, resolved with `[pdfOptions]` | `PdfRenderer` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)` in a module your CLI loads; see [Extending the renderer](06-customizing-the-pdf-renderer.md#replace-the-renderer) |
+| The HTML source | `resolveInputHtml()` with `Templates` | Engine by file extension | Any `TemplateRenderer` package you install | Install the engine package and import it in a module that `system.cli.imports` lists ([Configuration](../templates/09-cli-command-and-helpers.md#configuration)): the bin loads only Pug by itself |
 
 ### The command: a CI command with project defaults
 
@@ -54,7 +53,7 @@ spinajs render-pdf <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--forma
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
-import { Templates, loadJsonModel, ensureParentDir } from '@spinajs/templates';
+import { Templates, loadJsonModel } from '@spinajs/templates';
 import { dirname, resolve } from 'path';
 
 interface ContractPreviewOptions {
@@ -84,7 +83,6 @@ export class ContractPreviewCommand extends CliCommand {
     ]);
 
     try {
-      ensureParentDir(options.output);
       await renderer.renderHtmlToFile(html, options.output, { assetBasePath: dirname(resolve(template)) });
     } finally {
       await renderer.dispose();
@@ -95,10 +93,9 @@ export class ContractPreviewCommand extends CliCommand {
 
 ## Important behaviour
 
-- The command always sets `printBackground: true`, unlike `Templates.renderToFile()`.
+- The command always sets `format`, `landscape` and `printBackground: true`, so these three keys of `templates.pdf.options` have no effect here; its other keys, eg. `margin`, do.
 - Template mode renders to HTML first and then uses `renderHtmlToFile()`, so relative asset URLs resolve against the input's directory through the injected `<base href>`. The `.pdf`-named path of [Rendering PDFs](01-rendering-pdfs.md) is not used here: pass the `.pug` (or `.handlebars`, ...) file itself.
 - Template mode does not pass `__http_template_address__` to the template; relative URLs are the way to reference assets.
-- A model path that does not exist is not an error: the template renders with `{}`.
 - `--scale` outside `0.1` to `2`, or a non-number, aborts the command with an error before rendering.
 
 ## Best practices
@@ -124,4 +121,4 @@ spinajs render-pdf ./build/report.html -o ./artifacts/report.pdf --format A3 --l
 
 - [`@spinajs/cli`](../cli/README.md): running commands and command discovery.
 - [Render progress](04-render-progress.md): the progress line the command prints.
-- [`@spinajs/templates`](../templates/README.md): `resolveInputHtml()`, `loadJsonModel()`, `ensureParentDir()` and `cliProgressReporter()`.
+- [`@spinajs/templates`](../templates/README.md): `resolveInputHtml()`, `loadJsonModel()` and `cliProgressReporter()`.

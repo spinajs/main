@@ -1,4 +1,5 @@
 import { Injectable } from '@spinajs/di';
+import { inRootContext } from '@spinajs/durable';
 import { Log, Logger } from '@spinajs/log';
 import { Config } from '@spinajs/configuration';
 import { DateTime } from 'luxon';
@@ -7,15 +8,9 @@ import { tracked } from '../hook-runner.js';
 import { JobModel, JobStatus, JOB_TERMINAL_STATUSES } from '../models/JobModel.js';
 
 /**
- * How often ( ms ) to run the purge when `queue.retention.interval` is not set.
- */
-const DEFAULT_INTERVAL_MS = 60 * 60 * 1000;
-
-/**
  * Built-in {@link JobRetentionService}. Periodically deletes terminal jobs older than the
  * configured `maxAge` so the `queue_jobs` table doesn't grow unbounded. All timings / statuses
- * come from the injected `queue.retention` config block - nothing is hardcoded except the
- * fallback interval used when none is configured.
+ * come from the injected `queue.retention` config block.
  */
 @Injectable(JobRetentionService)
 export class DefaultJobRetentionService extends JobRetentionService {
@@ -50,10 +45,10 @@ export class DefaultJobRetentionService extends JobRetentionService {
       return;
     }
 
-    const interval = options.interval ?? DEFAULT_INTERVAL_MS;
+    const interval = options.interval;
     const maxAge = options.maxAge;
 
-    this.RetentionTimer = setInterval(() => {
+    const purge = () => {
       const cutoff = DateTime.now().minus({ milliseconds: maxAge });
       this.purgeJobs(cutoff, options.statuses)
         .then((n) => {
@@ -62,7 +57,9 @@ export class DefaultJobRetentionService extends JobRetentionService {
           }
         })
         .catch((err) => this.Log.error(err, 'Job retention purge failed'));
-    }, interval);
+    };
+    // the first emit() resolves this service, often inside a request with a transaction open
+    this.RetentionTimer = setInterval(() => inRootContext(purge), interval);
 
     // don't keep the process alive just for the purge timer
     (this.RetentionTimer as { unref?: () => void }).unref?.();

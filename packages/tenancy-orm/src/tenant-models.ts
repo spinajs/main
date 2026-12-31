@@ -1,10 +1,10 @@
 import { Config } from '@spinajs/configuration';
-import { DI, Injectable, Singleton, token } from '@spinajs/di';
+import { Injectable, Singleton, token } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { MODELS, Orm, extractModelDescriptor } from '@spinajs/orm';
-import type { ModelBase } from '@spinajs/orm';
+import { DeclaredModels, extractModelDescriptor } from '@spinajs/orm';
+import type { IModelDescriptor, ModelBase, ModelDeclaration } from '@spinajs/orm';
 
-import { TENANCY_ORM_DEFAULTS } from './schema.js';
+import './schema.js';
 
 export type TenantIsolation = 'row' | 'schema';
 
@@ -27,9 +27,7 @@ export interface TenantModelEntry {
 }
 
 /** What `@Tenant()` and `registerTenantModel()` write on a model descriptor. */
-export interface TenantDeclaration {
-  /** The class that declared it. The descriptor of a subclass holds a copy of its base's fields, this one too. */
-  readonly model: object;
+export interface TenantDeclaration extends ModelDeclaration {
   readonly options: Readonly<TenantModelOptions>;
 }
 
@@ -52,23 +50,7 @@ export function tableOf(model: unknown): string | undefined {
   return table === undefined || table === '' ? undefined : table;
 }
 
-/** A declared class that maps a table but is not listed runs its statements as the listed model it extends, unconfined. */
-function refuseUnlisted(listed: readonly unknown[]): void {
-  for (const model of DI.getRegisteredTypes<unknown>(DECLARED_TENANT_MODELS.key) ?? []) {
-    if (listed.includes(model) || tableOf(model) === undefined) continue;
-    let parent: unknown = Object.getPrototypeOf(model);
-    while (typeof parent === 'function' && !listed.includes(parent)) parent = Object.getPrototypeOf(parent);
-    const name = nameOf(model);
-    if (typeof parent !== 'function') throw new InvalidOperation(`${name} is declared a tenant model, but the Orm does not list it; give ${name} its own @Model()`);
-    const base = nameOf(parent);
-    throw new InvalidOperation(
-      `${name} is declared a tenant model, but the Orm does not list it, so its statements run as ${base}, the listed model it extends; give ${name} its own @Model(), or declare ${base} a tenant model before the application boots`,
-    );
-  }
-}
-
-interface ModelIndex {
-  readonly orm: Orm;
+interface TenantIndex {
   readonly byTable: ReadonlyMap<string, object[]>;
   /** The models of the Orm that have a table and are tenant models. */
   readonly tenant: readonly object[];
@@ -80,18 +62,17 @@ interface ModelIndex {
 // nowhere is created in whichever container asks for it first.
 @Singleton()
 @Injectable()
-export class TenantModels {
-  @Config('tenancy.orm.isolation', { defaultValue: TENANCY_ORM_DEFAULTS.isolation })
+export class TenantModels extends DeclaredModels<TenantDeclaration, TenantIndex> {
+  protected readonly Recorded = DECLARED_TENANT_MODELS;
+
+  @Config('tenancy.orm.isolation')
   protected Isolation: TenantIsolation;
 
-  @Config('tenancy.orm.column', { defaultValue: TENANCY_ORM_DEFAULTS.column })
+  @Config('tenancy.orm.column')
   protected Column: string | false;
 
-  @Config('tenancy.orm.rls', { defaultValue: TENANCY_ORM_DEFAULTS.rls })
+  @Config('tenancy.orm.rls')
   protected Rls: boolean;
-
-  // Orm.Models is fixed once the Orm resolved, and @Tenant() / registerTenantModel() refuse every new declaration from then on.
-  protected indexed: ModelIndex | undefined;
 
   /** Whether any model of the Orm is a tenant model. Read for every statement. */
   public get Any(): boolean {
@@ -143,48 +124,39 @@ export class TenantModels {
     return this.tenantClasses().filter((model) => this.of(model)?.rls === true);
   }
 
-  /** The declaration of `model` or of its nearest declaring ancestor. */
-  protected declared(model: unknown): TenantDeclaration | undefined {
-    for (let c: unknown = model; typeof c === 'function' && c !== Function.prototype; c = Object.getPrototypeOf(c)) {
-      const declared = extractModelDescriptor(c)?.Tenant;
-      // A decorated subclass holds a copy of what its base declared, an old one when the base was declared later.
-      if (declared?.model === c) return declared;
-    }
-    return undefined;
-  }
-
-  /** The Orm's models; before the Orm resolved, every class `@Model()` registered. */
-  protected classes(): object[] {
-    const orm = DI.get(Orm);
-    const types: unknown[] = orm ? orm.Models.map((m): unknown => m.type) : (DI.getRegisteredTypes<unknown>(MODELS.key) ?? []);
-    return types.filter((type): type is object => typeof type === 'function');
+  protected declarationOn(descriptor: IModelDescriptor): TenantDeclaration | undefined {
+    return descriptor.Tenant;
   }
 
   protected tenantClasses(): readonly object[] {
     return this.index()?.tenant ?? this.classes().filter((model) => tableOf(model) !== undefined && this.has(model));
   }
 
-  protected index(): ModelIndex | undefined {
-    const orm = DI.get(Orm);
-    if (!orm) return undefined;
-    if (this.indexed?.orm !== orm) {
-      const classes = this.classes();
-      refuseUnlisted(classes);
-      const byTable = new Map<string, object[]>();
-      for (const model of classes) {
-        const table = tableOf(model)?.toLowerCase();
-        if (table !== undefined) byTable.set(table, [...(byTable.get(table) ?? []), model]);
-      }
-      const tenant = classes.filter((model) => tableOf(model) !== undefined && this.has(model));
-      this.indexed = {
-        orm,
-        byTable,
-        tenant,
-        any: classes.some((model) => this.has(model)),
-        declaresRls: tenant.some((model) => this.declared(model)?.options.rls === true),
-      };
+  protected createIndex(models: readonly object[]): TenantIndex {
+    const byTable = new Map<string, object[]>();
+    for (const model of models) {
+      const table = tableOf(model)?.toLowerCase();
+      if (table !== undefined) byTable.set(table, [...(byTable.get(table) ?? []), model]);
     }
-    return this.indexed;
+    const tenant = models.filter((model) => tableOf(model) !== undefined && this.has(model));
+    return {
+      byTable,
+      tenant,
+      any: models.some((model) => this.has(model)),
+      declaresRls: tenant.some((model) => this.declared(model)?.options.rls === true),
+    };
+  }
+
+  /** It would run unconfined. */
+  protected unlisted(model: object, listed: readonly object[]): Error {
+    const name = nameOf(model);
+    let parent: unknown = Object.getPrototypeOf(model);
+    while (typeof parent === 'function' && !listed.includes(parent)) parent = Object.getPrototypeOf(parent);
+    if (typeof parent !== 'function') return new InvalidOperation(`${name} is declared a tenant model, but the Orm does not list it; give ${name} its own @Model()`);
+    const base = nameOf(parent);
+    return new InvalidOperation(
+      `${name} is declared a tenant model, but the Orm does not list it, so its statements run as ${base}, the listed model it extends; give ${name} its own @Model(), or declare ${base} a tenant model before the application boots`,
+    );
   }
 
   // An unknown isolation from an untyped caller is row mode, as the middlewares read it.

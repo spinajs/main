@@ -2,7 +2,7 @@
 
 `TemplateRenderer` is the plugin contract of this package. Subclass it and register it with `@Injectable(TemplateRenderer)` to add a template engine or an output format; `Templates` then selects it by its `Extension` or `Type`.
 
-For an engine that compiles a template file into a reusable function, extend [`CompiledTemplateRenderer`](07-compiled-template-renderer.md) instead; it implements `render()` and `renderToFile()` for you.
+For an engine that compiles a template file into a reusable function, extend [`CompiledTemplateRenderer`](07-compiled-template-renderer.md) instead; it implements `render()` for you.
 
 ## How it works
 
@@ -19,7 +19,7 @@ For an engine that compiles a template file into a reusable function, extend [`C
 | `Extension` | abstract getter | File extension with the dot (`.ics`), used by `render()` / `renderToFile()` |
 | `ServiceName` | getter | Returns `Extension`; implements `IMappableService` for map injection |
 | `render(templatePath, model, language?, options?)` | abstract | Output as a string. Throw `NotSupported` for file-only formats |
-| `renderToFile(templatePath, model, filePath, language?, options?)` | abstract | Writes the output to `filePath` |
+| `renderToFile(templatePath, model, filePath, language?, options?)` | public | Calls `render()`, creates the output folder and writes the string as UTF-8. The write is asynchronous: do not render to one path twice at the same time. Override the method for an output that is not text |
 | `Log` | protected, `@Logger('renderer')` | Logger shared by renderers; override with your own `@Logger(...)` |
 | `ConfiguredCacheMode`, `DevMode`, `CacheMode`, `Cache`, `withCache()` | protected | [Compiled-template cache](03-compiled-template-cache.md) |
 | `isUri()`, `normalizeTemplate()`, `resolveContent()`, `resolveLocalPath()`, `changeToken()`, `tokenFromStat()` | protected | [Template sources](02-template-sources.md) |
@@ -29,7 +29,7 @@ For an engine that compiles a template file into a reusable function, extend [`C
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `TemplateRenderer` | The abstract class `TemplateRenderer`, as a list. Each element keeps its own lifetime: no decorator means singleton; `HandlebarsRenderer` is `@Singleton()`; `PdfRenderer` and `ImageRenderer` are `@PerInstanceCheck()` | none in this package | handlebars, pug, mjml, csv, xlsx, pdf, image (see [Shipped renderers](01-rendering-templates.md#shipped-renderers)) | **Add**: `@Injectable(TemplateRenderer)`. **Replace a shipped one**: `DI.unregister(ShippedRenderer)` and register yours. **Extend a shipped one**: subclass it, register the subclass, unregister the parent |
+| `TemplateRenderer` | The abstract class `TemplateRenderer`, as a list. Each element keeps its own lifetime: no decorator means singleton; `HandlebarsRenderer` is `@Singleton()`; `PdfRenderer` and `ImageRenderer` are `@PerInstanceCheck()` | none in this package | handlebars, pug, mjml, csv, xlsx, pdf, image (see [Shipped renderers](01-rendering-templates.md#shipped-renderers)) | **Add**: `@Injectable(TemplateRenderer)`. **Replace or extend a shipped one**: `DI.register(MyRenderer).as(ShippedRenderer)`, or `DI.unregister(ShippedRenderer)` and `@Injectable(TemplateRenderer)` on yours |
 | `CompiledTemplateRenderer` | abstract base, no token | — | `HandlebarsRenderer`, `PugRenderer` | See [Compiled template renderer](07-compiled-template-renderer.md) |
 
 ### `TemplateRenderer`: an output format built from the model
@@ -37,10 +37,9 @@ For an engine that compiles a template file into a reusable function, extend [`C
 A renderer does not have to read a template file. `Csv` builds its output from the model and ignores the path; the sample does the same for calendar invites.
 
 ```ts sample
-import { writeFile } from 'fs/promises';
 import { DI, Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { ensureParentDir, TemplateRenderer, Templates } from '@spinajs/templates';
+import { TemplateRenderer, Templates } from '@spinajs/templates';
 
 interface IMeetingInvite {
   uid: string;
@@ -52,6 +51,10 @@ interface IMeetingInvite {
 
 function icsDate(d: Date) {
   return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+}
+
+function icsText(value: string) {
+  return value.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
 }
 
 @Injectable(TemplateRenderer)
@@ -74,22 +77,16 @@ export class IcsRenderer extends TemplateRenderer {
       'VERSION:2.0',
       'PRODID:-//example//meetings//EN',
       'BEGIN:VEVENT',
-      `UID:${model.uid}`,
+      `UID:${icsText(model.uid)}`,
       `DTSTAMP:${icsDate(new Date())}`,
       `DTSTART:${icsDate(model.start)}`,
       `DTEND:${icsDate(model.end)}`,
-      `SUMMARY:${model.summary}`,
-      `ORGANIZER:mailto:${model.organizer}`,
+      `SUMMARY:${icsText(model.summary)}`,
+      `ORGANIZER:mailto:${encodeURI(model.organizer)}`,
       'END:VEVENT',
       'END:VCALENDAR',
       '',
     ].join('\r\n');
-  }
-
-  public async renderToFile(template: string, model: IMeetingInvite, filePath: string): Promise<void> {
-    const content = await this.render(template, model);
-    ensureParentDir(filePath);
-    await writeFile(filePath, content, 'utf-8');
   }
 }
 
@@ -116,7 +113,13 @@ void main();
 
 ### `TemplateRenderer`: replace a shipped renderer
 
-Two renderers with one extension do not merge: the first registered wins. To take over `.pug`, unregister the shipped class before `Templates` is first resolved, eg. in your app's entry module.
+Two renderers with one extension do not merge: the first registered wins. Override the shipped class before `Templates` is first resolved, eg. in your app's entry module. Your class takes the shipped one's place in the list and needs no `@Injectable()`:
+
+```ts
+DI.register(MyPugRenderer).as(PugRenderer);
+```
+
+The second way is to unregister the shipped class and register yours under `TemplateRenderer`:
 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';
@@ -158,13 +161,16 @@ void main();
 
 ### `TemplateRenderer`: extend a shipped renderer
 
-Subclass the shipped class when you need its behaviour plus a change. The parent stays registered under `TemplateRenderer` by its own decorator, so unregister it; `unregister()` matches by class name and leaves your subclass in place. A full example is the hashed change token in [Compiled-template cache](03-compiled-template-cache.md#change-token-revalidate-by-content-hash); for compiled engines see [Compiled template renderer](07-compiled-template-renderer.md#extend-a-shipped-engine).
+Subclass the shipped class when you need its behaviour plus a change. Register it with `.as(<ShippedRenderer>)` as above, or decorate it and unregister the parent: the parent is registered under `TemplateRenderer` by its own decorator and comes first. `unregister()` matches by class name and leaves your subclass in place. A full example is the hashed change token in [Compiled-template cache](03-compiled-template-cache.md#change-token-revalidate-by-content-hash); for compiled engines see [Compiled template renderer](07-compiled-template-renderer.md#extend-a-shipped-engine).
 
 ## Important behaviour
 
 - Register every renderer before the first `DI.resolve(Templates)`. `Templates.Renderers` is filled once.
 - Do **not** decorate a renderer with `@NewInstance()`. `Array.ofType` builds such a registration but leaves it out of the list, so `Templates` never sees it.
 - A renderer registered with a factory (`DI.register(() => ...)`) is left out of the list for the same reason.
+- Give your class its own name. Registering a class with the name of one already in the list throws `BindException`.
+- `Templates` escapes nothing. A renderer for HTML, XML or another structured format must escape model values itself; `escapeHtml()` from `@spinajs/util` covers HTML and XML text.
+- A renderer that calls another engine through `Templates`, as mjml does, must pass `options` on. Without it the inner span records the error without redaction.
 - `Extension` is compared with `path.extname()`, which returns only the last extension: `report.html.pug` matches `.pug`.
 - `render()` receives `options` but nothing enforces its use; document whether your renderer reports progress.
 
@@ -172,7 +178,7 @@ Subclass the shipped class when you need its behaviour plus a change. The parent
 
 - Give `Type` and `Extension` distinct, specific names; they are global for the whole app.
 - Throw `InvalidArgument` from `@spinajs/exceptions` for a bad model, as `Csv` does, instead of letting a library throw a bare `TypeError`.
-- Call `ensureParentDir()` before writing in `renderToFile()`; `Templates` does not create directories.
+- Call `ensureParentDir()` before writing when you override `renderToFile()`; `Templates` does not create directories.
 - Read config with `@Config('templates.<type>')`, the convention of the shipped renderers (`templates.pug`, `templates.handlebars`, `templates.csv`).
 
 ## Patterns and antipatterns

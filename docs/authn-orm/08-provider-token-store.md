@@ -16,7 +16,7 @@ Importing `@spinajs/authn-orm` registers `DbProviderTokenStore` as `ProviderToke
 
 ### Encryption
 
-Each token is encrypted with AES-256-GCM through the package's `CipherKeyRing` (see [The cipher key ring](05-mfa-store.md#the-cipher-key-ring)) under the current key of `authn.providerTokens.encryptionKey`. The cipher text is `v1.<iv>.<tag>.<ct>` and the row stores the key's id in `key_id`. The additional data binds a text to its row and column: `<identity>|ptok:<provider>:access` for the access token, `<identity>|ptok:<provider>:refresh` for the refresh token. A cipher text copied into another row, another provider or the other column does not decrypt.
+Each token is encrypted with AES-256-GCM through the [`CipherKeyRing`](../util/14-crypto.md#encrypt-a-value) of `@spinajs/util/crypto` under the current key of `authn.providerTokens.encryptionKey`. The cipher text is `v1.<iv>.<tag>.<ct>` and the row stores the key's id in `key_id`. The additional data binds a text to its row and column: `<identity>|ptok:<provider>:access` for the access token, `<identity>|ptok:<provider>:refresh` for the refresh token. A cipher text copied into another row, another provider or the other column does not decrypt.
 
 The subject, the scopes, the expiry and the revocation are stored in clear: they are not credentials, and a use needs them to decide whether the tokens are still usable.
 
@@ -94,7 +94,7 @@ A revoked row, and a row nobody uses, stays in the table, with its subject and s
 
 - `get` returns a frozen record. It reads the row with one `SELECT` and decrypts in Node.
 - `save` and `saveIf` return what they wrote without reading the row back, with the dates at millisecond precision. On MySQL (whole seconds) and MSSQL (about 3 ms) a later `get` can read a slightly different `updatedAt` and `accessTokenExpiresAt`; compare versions, not dates.
-- The store holds the input rules of the `ProviderTokenStore` contract (see [`@spinajs/authn`](../authn/02-contracts-and-packages.md#stored-provider-tokens)) and refuses anything else with `InvalidArgument` before it touches the table: a provider of 1 to 64 characters without `|`, which separates identity and purpose in the cipher's additional data (every method); a subject of 1 to 255 characters; tokens that are `null` or non-empty; scopes that are non-empty and hold no white space, since the column joins them with a space; a `markRevoked` reason of 1 to 64 characters. The messages name the store, never the cipher.
+- The store holds the input rules of the `ProviderTokenStore` contract (see [`@spinajs/authn`](../authn/02-contracts-and-packages.md#stored-provider-tokens)) and refuses anything else with `InvalidArgument` before it touches the table: a provider of 1 to 64 characters without `|`, which ends the identity in the cipher's additional data (every method); a subject of 1 to 255 characters; tokens that are `null` or non-empty; scopes that are non-empty and hold no white space, since the column joins them with a space; a `markRevoked` reason of 1 to 64 characters. The messages name the store, never the cipher.
 - Two storage limits of every authn-orm store apply as well and are not part of the contract: an identity key (`<type>:<id>`) over 100 characters and an `accessTokenExpiresAt` outside the years 1000 to 9999 throw `InvalidArgument`. See [Models and schema](07-models-and-schema.md#identity-keys-and-time-helpers).
 - On MySQL and MSSQL the default collations ignore case, and some also accents or trailing spaces. `get` checks identity and provider exactly in Node, but `saveIf`, `markRevoked`, `dropAccessToken` and `remove` match by the collation; give the key columns a binary collation there. `save` finds a row whose identity or provider the database collation treats as equal to its own (letter case, accents, trailing spaces) and throws `InvalidOperation` saying so, instead of retrying an insert the primary key refuses.
 - `save` inside your own `transaction()` on PostgreSQL: when a parallel call inserts the same new row first, the insert fails, which aborts your transaction, and the retry fails with "current transaction is aborted". The error reaches you and your transaction rolls back. This race happens only on the first save of a row; outside a transaction the retry reads and updates the other call's row.
@@ -125,6 +125,6 @@ export async function forgetProviderTokens(userUuid: string): Promise<number> {
 
 ## Related
 
-- [MFA store](05-mfa-store.md#the-cipher-key-ring): the cipher and the key ring this store encrypts with.
+- [Crypto helpers](../util/14-crypto.md#encrypt-a-value): the key ring this store encrypts with.
 - [Models and schema](07-models-and-schema.md): the other tables, identity keys and driver support.
 - [`@spinajs/authn`](../authn/README.md): the `ProviderTokenStore` port and `removeProviderTokens`.

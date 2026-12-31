@@ -91,10 +91,10 @@ authn: {
 }
 ```
 
-`JwtBearerStrategy.resolve()` fails boot with `InvalidOperation` when `authn.jwt.issuers` is unset, which means the `@spinajs/authn` schema is not registered. It throws `InvalidOption`, naming the issuer's path, when:
+The schema fails boot with `InvalidConfiguration` on an empty `audience`, a `clockSkewSeconds` outside 0 to 60, an explicit provider over 128 characters, or two issuers with one `issuer`. `JwtBearerStrategy.resolve()` throws `InvalidOption`, naming the issuer's path, when:
 
-- an issuer has an empty `audience`, a `clockSkewSeconds` outside 0 to 60, or a provider over 128 characters (an explicit one, or `jwt:` plus a long issuer);
-- two issuers share an issuer or a provider (explicit or derived);
+- a derived provider (`jwt:` plus a long issuer) is over 128 characters;
+- two issuers share a provider (explicit or derived);
 - a `jwksUri` is not a URL, or is plain `http:` to a host that is not loopback;
 - a key is not a valid public JWK, is an RSA key under 2048 bits, or fits none of the issuer's algorithms (EC keys need the curve of the algorithm: `P-256`, `P-384`, `P-521`; `EdDSA` needs `Ed25519`).
 

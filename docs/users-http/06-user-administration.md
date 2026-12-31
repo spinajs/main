@@ -15,7 +15,7 @@ The `Users` controller is the administrative API for accounts at `/users`: list 
 | `DELETE` | `/users/:uuid` | `users:delete` on that row | fresh auth; the `authn.admin.credentials` action (`sessions`); `AccountDisableHook` on `users.delete` | `200` |
 | `PATCH` | `/users/:uuid/restore` | `users:delete` on every user | | `200` |
 
-`GET /users`, `GET /users/:uuid` and `GET /users/byLogin/:login` take the `include` query argument (`@Include(User, ['Metadata'])`: `?include=Metadata`, repeated, or a JSON array; any other name `400`) to populate the metadata relation, and answer only the fields the `users:read` grant reads.
+`GET /users`, `GET /users/:uuid` and `GET /users/byLogin/:login` take the `include` query argument (`@Include(User, ['Metadata'])`: `?include=Metadata`, repeated, or a JSON array; any other name `400`) to populate the metadata relation, and answer only the fields the `users:read` grant reads. `GET /users/byLogin/:login` works for every `users:read` grant, also one that does not read `Login`.
 
 ## List: filtering, sorting, paging
 
@@ -40,13 +40,20 @@ Each of `pagination`, `order` and `filter` is one JSON-encoded query argument: `
 | `Role` | `eq`, `in-set` (holds any), `neq`, `nin-set` (holds none) | Live GLOBAL assignments of the named roles in `authz_assignment`. `Value` is one role name or a list of them; a missing value, an empty list, or a value or member that is not a non-empty string (`null`, `''`, a number) answers `400` (`Operator '<op>' for column 'Role' takes one or more role names`). An unknown role name is no error: no one holds it |
 | `user:niceName` | `eq`, `neq`, `like`, `b-like`, `e-like` | The `user:niceName` metadata value; `like` contains, `b-like` ends with, `e-like` begins with the value, matched literally as for a model column |
 
+A caller whose `users:read` grant reads only some fields may filter only by those, and sort only by those and by the default `CreatedAt`. Anything else, nested filter groups included, answers `400` (`Column 'Email' is not answered by this list, so it cannot be filtered on`, or `sorted by`). Two filter columns are not columns of the user:
+
+- `Role` needs the field `Role` in the grant. The answer never holds the roles, so name it only for callers who may learn them.
+- `user:niceName` needs `Metadata.Value` (`Metadata` covers it), the field that shows the value with `include=Metadata`.
+
+The list sorts by `CreatedAt` by default, for every caller, so any caller may also ask for that sort.
+
 ## How it works
 
 ### Create: `POST /users`
 
 1. `userActor(caller)` refuses anything but a signed-in user principal (`403`); `requireEveryUser(users:create)` refuses a conditional grant (`403`).
 2. `roleList()` (from `@spinajs/users`) normalises `Role` (one name or a list) to unique, trimmed names.
-3. `create()` of `@spinajs/users` creates the account **inactive** and without a password, grants the roles at GLOBAL through `AuthzAdmin` as the caller, and sends the owner an invite through authn's `PasswordService`. One refused role refuses the request; nothing is created.
+3. `create()` of `@spinajs/users` creates the account **inactive** and without a password, grants the roles at GLOBAL through `AuthzAdmin` as the caller, and sends the owner an invite through authn's `PasswordService`. One refused role refuses the request, with the statuses of [step 6 of the update](#update-patch-usersuuid); nothing is created.
 4. `UserAlreadyExists` becomes `409` with `parameter: [{ instancePath: '/Email', keyword: 'duplicate', ... }]` naming the clashing fields.
 5. `UserCreatedIncomplete` (a step after the role grants failed): the account exists, so the answer is still `200` with the account and `Incomplete: { resendInvite }`.
 6. A refusal by a `users.create` [action hook](../users/04-action-hooks.md) answers `403` `{ error: 'action_refused', code }` (`hook_error` for a hook that failed); nothing is created. `PATCH /users/:uuid` (`users.update`), `PATCH /users/:uuid/restore` (`users.restore`) and `DELETE /users/:uuid` (`users.delete`) answer their own refusals the same way; a refused `PATCH /users/:uuid` changes nothing, roles included.
@@ -60,7 +67,7 @@ Each of `pagination`, `order` and `filter` is one JSON-encoded query argument: `
    2. on another account, steps 5 to 10 run inside `withCredentialAdmin(caller, uuid, 'password-reset', ...)`, as authn's `authn.admin.credentials` action. Its `CredentialAdminRule` refuses with `403 forbidden`, `protected_role` or `escalation`, or `404 not_found`; another hook of the action answers `403 { error: 'action_refused', code }`.
 4. `reauthPassword` is dropped from the DTO.
 5. With `Role`: `target.globalRoles()` of `@spinajs/users` reads the current GLOBAL roles, `replacementCommands()` builds a grant per added role and a `revokeWhere` per removed one. A removal first asks `AccountGuard.assertCanDemote(caller, target, kept)`.
-6. The `AuthzAdmin` batch runs as a **dry run**: a refusal answers `403` (`escalation`, `protected_role`, `forbidden`, `self_lockout`, `last_holder`) or `400` (`unknown_role`, `not_assignable`, `wrong_scope_type`) before anything is written.
+6. The `AuthzAdmin` batch runs as a **dry run**: a refusal answers the [status of its code](../authz-http/01-protecting-routes.md#refused-admin-commands) before anything is written: `403` (`escalation`, `protected_role`, `forbidden`, `self_lockout`, `last_holder`, or an `authz.admin.command` or `authz.admin.batch` [action hook](../authz/15-action-hooks.md) that refuses, with `error: 'action_refused'` and the hook's `code` in the body), or `400` (`unknown_role`, `not_assignable`, `wrong_scope_type`). A hook that crashes answers `500`. A removed role the caller could not grant is refused here too (`escalation`).
 7. `assertUserUnique()` checks a changed login, and a changed email of another account (`409`). On the caller's own account a taken email is not reported and a new `Email` is not written: `requestEmailChange()` of `@spinajs/users` keeps it pending and mails it a confirmation link; see [Own email change](#own-email-change-waits-for-confirmation). A refusal by a `users.email.change` hook answers `403` `{ error: 'action_refused', code }`, too many requests answer `429` with `Retry-After`, and in both cases nothing is written, the `Login` and `Role` beside it included.
 8. `updateUser()` of `@spinajs/users` writes `Login`, and the `Email` of another account, so the `users.update` [action hooks](../users/04-action-hooks.md) run. A refusal answers `403` `{ error: 'action_refused', code }` and nothing is written, roles included; a login or email a hook changed is checked again (`409` when taken).
 9. The batch runs for real. When it fails, the row gets its previous `Login`, `Email` and verified mark (`EmailVerifiedAt`) back.
@@ -154,6 +161,7 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 ## Important behaviour
 
 - A conditional `users:<action>` grant (for example `self`) works on `GET /users/:uuid`, `GET /users/byLogin/:login`, `PATCH /users/:uuid` and `DELETE /users/:uuid`, decided on the row. The list, create and restore refuse it.
+- A role assigned in one scope (`-s org:7`), or a token limited to one, is a conditional grant too: the row routes decide it on the user's row (a user outside that scope is refused), and the list, create, restore and lifecycle routes refuse it. So is a `$global` role with a deny role in one org: its residual on the type is `not under org:7`, and the routes that need every user refuse it.
 - Every row is read as `SYSTEM`; the list runs its query and count as `SYSTEM` after `requireEveryUser()`.
 - `Role` **replaces** the GLOBAL roles. Roles at other scopes are not touched. A list with the current roles plus one adds that one.
 - The update is not one transaction: the row is written first, then the role batch. The dry run before them catches every refusal `AuthzAdmin` can give in advance; if the batch still fails, the login, the email and its verified mark are written back to their previous values and the error is returned. Secrets mailed to the new address meanwhile are void. What the write already did is not undone: the links mailed to the address before stay void, and the `emailChanged` mail was sent.
@@ -163,7 +171,7 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 - An `Email` an administrator changed is unverified until its owner proves it: `updateUser()` clears `EmailVerifiedAt` and voids the verify, reset and invite links and the email code mailed to the old address. The old address gets the [`emailChanged` mail](../users/05-lifecycle-mails.md). Send the invite again after you fix the address of an invited account.
 - `Metadata` is not accepted on `PATCH`; use the [metadata routes](04-user-metadata-routes.md).
 - What `PATCH /users/:uuid` writes goes through `updateUser()`, so the `users.update` [action hooks](../users/04-action-hooks.md) run on it (step 8), on a role-only change too. `POST /users` runs `users.create`, `DELETE /users/:uuid` runs `users.delete`, and `PATCH /users/:uuid/restore` runs `users.update`.
-- Only the route's own action maps to `403 action_refused`. A refusal of an action it runs inside it is answered as that error is.
+- Only the route's own action and the role change (`authz.admin.command`, `authz.admin.batch`) map to `403 action_refused`. A refusal of another action it runs inside it is answered as that error is.
 - The `Role` filter reads `authz_assignment` on the users model's connection; assignments kept on another connection are missed. `Role` is not sortable.
 - The list always joins the `user:niceName` metadata value.
 

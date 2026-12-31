@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 import { OrmMigration, OrmDriver, Migration } from '@spinajs/orm';
 
 @Migration('default')
@@ -32,7 +31,8 @@ export class RBACInitial_2022_06_28_01_13_00 extends OrmMigration {
     await connection.index().unique().table('users').name('user_login_idx').columns(['Login']);
   }
 
-  // tslint:disable-next-line: no-empty
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
-  public async down(_connection: OrmDriver): Promise<void> {}
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('users_metadata');
+    await connection.schema().dropTable('users');
+  }
 }

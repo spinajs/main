@@ -5,21 +5,10 @@ import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
 import { IOFail } from '@spinajs/exceptions';
+import { noop } from '@spinajs/util';
 import { existsSync } from 'fs';
 import { FileInfoService, IFileInfo } from './interfaces.js';
 import { DateTime } from 'luxon';
-
-/**
- * Default process timeout ( ms ) for the exiftool invocation.
- */
-const DEFAULT_TIMEOUT = 30_000;
-
-/**
- * Default exiftool arguments. `-n` disables print-conversion ( numeric values ).
- * Extend via the `fs.fileInfo.args` configuration ( eg. add `-a`, `-G`, `-ee`,
- * `-All` ) to widen what is extracted.
- */
-const DEFAULT_ARGS = ['-n'];
 
 /**
  * A single extracted metadata value.
@@ -152,15 +141,15 @@ export class DefaultFileInfo extends FileInfoService {
   /**
    * Timeout ( ms ) for the exiftool process, from configuration.
    */
-  @Config('fs.fileInfo.timeout', { defaultValue: DEFAULT_TIMEOUT })
+  @Config('fs.fileInfo.timeout')
   protected Timeout!: number;
 
   /**
    * exiftool arguments controlling extraction breadth, from configuration
-   * ( default {@link DEFAULT_ARGS} ). The file spec ( path or `-` ) is appended
+   * ( default `['-n']`, numeric values ). The file spec ( path or `-` ) is appended
    * automatically. NOTE: some flags ( eg. `-G` ) change the output tag names.
    */
-  @Config('fs.fileInfo.args', { defaultValue: DEFAULT_ARGS })
+  @Config('fs.fileInfo.args')
   protected ExifArgs!: string[];
 
   /**
@@ -270,6 +259,8 @@ export class DefaultFileInfo extends FileInfoService {
             reject(new IOFail('Error reading input stream for exiftool', err));
           }),
         );
+        // exiftool may stop reading before the stream ends; its exit code or the timeout reports a failure
+        child.stdin.on('error', noop);
         input.pipe(child.stdin);
       }
     });

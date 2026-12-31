@@ -31,7 +31,7 @@ them fails the pull request that makes it.
 
 - Two processes that read a tag without a version at the same moment get one token: in one process two readers
   cannot interleave, so this suite proves the single-process case only. The race is proved for Redis by the server
-  suite of `@spinajs/cache-redis` (two connections) from `v4-ca-03b` on. It runs against a Redis named by
+  suite of `@spinajs/cache-redis` (two connections). It runs against a Redis named by
   `CACHE_REDIS_URL`: the workflow `cache-redis.yml` gives it a Redis service on every pull request that changes
   `packages/cache` or `packages/cache-redis`, and fails a run that skipped itself; anywhere else it is reported
   as pending.
@@ -45,9 +45,12 @@ them fails the pull request that makes it.
 - An entry written after nothing of `cache.maxTtl` is left is tested on a miss's fill and on `wrap()`, not on the
   refresh of a stale entry: a refresh that correctly stores nothing leaves the test nothing to wait for. All three
   ways end in the cache's one write, which makes the cut.
+- A commit that the database made but whose answer was lost (the connection broke during `COMMIT`) is not injected. The
+  write fails for its caller, `DbTagBus` tells every other process, and the writer keeps its own old entries until their
+  TTL.
 - A shared tier restored to an earlier state (a failover to a lagging replica, an older snapshot) is not injected:
   no store of these suites can be restored. Its bound is `cache.maxTtl` after the write.
-- Raw SQL followed by `invalidateModel` / `invalidateRow` (forgetting the call leaves entries stale until their
+- Raw SQL followed by a call of `CachedModelInvalidator` (forgetting the call leaves entries stale until their
   TTL), reads with `consistency: 'strict'`, explicit `tags` on a statement the cache cannot describe, soft-deleted
   models, a declared junction written through `sync()` and a model on a second connection are not generated; the
   suites of `@spinajs/cache-orm` test them on their own.

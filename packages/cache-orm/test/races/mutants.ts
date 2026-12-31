@@ -1,5 +1,6 @@
 import sinon from 'sinon';
-import { Cache, CacheService, CacheStore, MemoryCacheStore, NamedCache, decodeValue, encodeValue, parseDuration } from '@spinajs/cache';
+import { Cache, CacheService, CacheStore, MemoryCacheStore, NamedCache, decodeValue, encodeValue } from '@spinajs/cache';
+import { parseDuration } from '@spinajs/util';
 import type { CacheLookup, CacheOptions, CacheReadOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { Builder } from '@spinajs/orm';

@@ -8,7 +8,9 @@ export { IdempotencyMiddleware, ReplayedResponse } from './idempotency/middlewar
 export * from './idempotency/scope-part.js';
 export { sendReply } from './reply-pipeline.js';
 export type { ErrorReplier, IErrorReply, ISendReplyOptions } from './reply-pipeline.js';
-export * from './errors/on-error.js';
+// markStage, noteRouteError, routeErrorOf and toErrorDescriptor are left out: only the route chain calls them.
+export { ErrorHandlerService, createOnErrorHandler, resolveConfigErrorHandlers, runErrorHandlers, stageOf } from './errors/on-error.js';
+export type { ErrorClass, ErrorContext, ErrorStage, IHandledError, OnErrorHandler, OnErrorOptions, OnErrorResult } from './errors/on-error.js';
 export { answeredAsServerError } from './error.js';
 export { REDACTED, redactFields, sensitiveKeyMatcher } from './util/redact.js';
 export { redactUrl, urlPath } from './util/redact-url.js';
@@ -21,18 +23,16 @@ export * from './headers.js';
 export * from './caching.js';
 export * from './cookie.js';
 export { defaultMiddlewares, missingDefaultMiddlewares } from './default-middlewares.js';
-export * from './cidr.js';
 export * from './route-args/index.js';
 export * from './arg-input-filter.js';
 export * from './exceptions.js';
 export * from './base-controller.js';
 export * from './controller-sources.js';
-export * from './manifest-controller-source.js';
 // createBeforeHandler and createEntryHandler drive the reply pipeline state of a request: internal to the route chain
 export { buildRoutePath, resolveRouteMiddlewares, resolveRoutePolicies, createPolicyGate, createActionHandler, buildRouteHandlers, extractRouteArgs } from './route-builder.js';
 export type { ControllerActionHost, IResolvedRoutePolicies, IRouteChainOptions } from './route-builder.js';
 export type { GlobalRouteMiddlewareEntry } from './global-route-middlewares.js';
-export { RouteIndex, RoutePathMatcher, checkRouterInternals } from './route-index.js';
+export { RouteIndex, RoutePathMatcher, checkRouterInternals, routeChainName } from './route-index.js';
 export type { IRouteMatch } from './route-index.js';
 export { resolveConfiguredTypes } from './configured-types.js';
 export type { IConfiguredType, ServiceBase } from './configured-types.js';
@@ -80,6 +80,5 @@ export * from './middlewares/Deprecation.js';
 export * from './middlewares/Consumes.js';
 export * from './middlewares/Tracing.js';
 export { RequestId as RequestIdMiddleware } from './middlewares/RequestId.js';
-export * from './cookie.js';
 export * from './hydrators/DateTimeHydrator.js';
 export * from './uploaders/ImmediateFileUploader.js';

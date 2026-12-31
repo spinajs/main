@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Archived, BelongsTo, Connection, extractModelDescriptor, Ignore, JunctionTable, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, Primary, QueryContext, resolveMigrationTool, SingleRelation, Uuid } from '@spinajs/orm';
 import { expect } from 'chai';
@@ -12,21 +13,22 @@ import sinon from 'sinon';
 import '@spinajs/log';
 import { SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf, db } from './common.js';
-import { mergeArrays } from './util.js';
 
 class AttachedConf extends ConnectionConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.set(this.Config, 'db.Connections[0].Database', 's');
+  protected onLoad(): IConfigLike {
+    const config = super.onLoad();
+    _.set(config, 'db.Connections[0].Database', 's');
+    return config;
   }
 }
 
 let dbFile = '';
 
 class FileConf extends ConnectionConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.set(this.Config, 'db.Connections[0].Filename', dbFile);
+  protected onLoad(): IConfigLike {
+    const config = super.onLoad();
+    _.set(config, 'db.Connections[0].Filename', dbFile);
+    return config;
   }
 }
 
@@ -393,16 +395,11 @@ const REF = '6f1c1b1e-5d2a-4c3b-9a8e-1f2d3c4b5a69';
 let writeIn: 'up' | 'data' = 'up';
 
 class MigratingConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: { Connections: [{ Driver: 'orm-driver-sqlite', Filename: dbFile, Name: MIGRATING, Migration: { Table: 'orm_migrations_missing_up' } }] },
-      },
-      mergeArrays,
-    );
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: { Connections: [{ Driver: 'orm-driver-sqlite', Filename: dbFile, Name: MIGRATING, Migration: { Table: 'orm_migrations_missing_up' } }] },
+    };
   }
 }
 

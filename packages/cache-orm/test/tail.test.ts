@@ -3,46 +3,32 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
+import { ConnectionState } from '@spinajs/orm';
 import { stampBumps } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
-import { CacheTagLog_2026_11_17_00_00_00, DbTagBus } from '../src/index.js';
-import { bootCacheApp, driverNamed, mainDriver, sqlite } from './support/app.js';
+import { CacheTagLog, CacheTagLog_2026_11_17_00_00_00, TagLogTail } from '../src/index.js';
+import type { DbTagBus, TagLogConnection } from '../src/index.js';
+import { addRuntimeConnection, bootCacheApp, driverNamed, mainDriver, otherProcess, sqlite } from './support/app.js';
 import { appendForeign } from './support/log.js';
 import { until } from './support/timing.js';
-
-class ClockedBus extends DbTagBus {
-  public at = Date.now();
-
-  protected now(): number {
-    return this.at;
-  }
-}
-
-class ProbeBus extends DbTagBus {
-  public readonly inTransaction: boolean[] = [];
-
-  public poll(): Promise<number> {
-    this.inTransaction.push(mainDriver().Transactions.Current !== undefined);
-    return super.poll();
-  }
-}
 
 describe('DbTagBus: the tail', function () {
   this.timeout(30_000);
 
   let app: TestApp;
-  let bus: ClockedBus;
+  let bus: DbTagBus;
   let got: string[];
   let stop: () => void;
 
   beforeEach(async () => {
     app = await bootCacheApp();
-    bus = new ClockedBus();
+    bus = otherProcess();
     got = [];
     stop = bus.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
   });
 
   afterEach(async () => {
+    sinon.restore();
     stop();
     await app.dispose();
   });
@@ -71,7 +57,7 @@ describe('DbTagBus: the tail', function () {
     await appendForeign(1, 'a');
     await appendForeign(3, 'c');
     await bus.poll();
-    bus.at += 30_001;
+    sinon.useFakeTimers({ now: Date.now() + 30_001, toFake: ['Date'] });
     await bus.poll();
     await appendForeign(2, 'b');
     await bus.poll();
@@ -85,6 +71,16 @@ describe('DbTagBus: the tail', function () {
     await bus.poll();
 
     expect(got).to.deep.eq(['recent']);
+  });
+
+  it('delivers what was appended since it started, also when the first poll comes after the lag window', async () => {
+    await appendForeign(1, 'since the start');
+    sinon.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] });
+    const second = bus.subscribe(() => undefined);
+    await bus.poll();
+    second();
+
+    expect(got).to.deep.eq(['since the start']);
   });
 
   it('reads the log of every connection with a cacheable model', async () => {
@@ -103,6 +99,13 @@ describe('DbTagBus: the tail', function () {
     await bus.poll();
 
     expect(got).to.deep.eq(['any:invoice']);
+  });
+
+  it('leaves a connection added at run time closed', async () => {
+    const tenant = addRuntimeConnection('main@acme');
+    await bus.poll();
+
+    expect(tenant.Lifecycle.State).to.eq(ConnectionState.Disconnected);
   });
 
   it('warns once when a write reaches an open connection without the log, after the tail read it quietly', async () => {
@@ -137,15 +140,23 @@ describe('DbTagBus: the tail', function () {
     stop = () => undefined;
     await app.dispose();
     app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 20 } } } });
-    const probe = new ProbeBus();
-    let stopProbe: () => void = () => undefined;
+    const inTransaction: boolean[] = [];
+    class ProbeLog extends CacheTagLog {
+      public connections(): TagLogConnection[] {
+        inTransaction.push(mainDriver().Transactions.Current !== undefined);
+        return [];
+      }
+    }
+    const container = DI.child();
+    container.register(ProbeLog).as(CacheTagLog);
+    const tail = container.resolve(TagLogTail);
     await mainDriver().transaction(async () => {
-      stopProbe = probe.subscribe(() => undefined);
-      await until(() => probe.inTransaction.length > 0);
+      tail.start(() => 0);
+      await until(() => inTransaction.length > 0);
     });
-    await until(() => probe.inTransaction.length > 1);
-    stopProbe();
+    await until(() => inTransaction.length > 1);
+    tail.stop();
 
-    expect(probe.inTransaction.every((inside) => !inside)).to.eq(true);
+    expect(inTransaction.every((inside) => !inside)).to.eq(true);
   });
 });

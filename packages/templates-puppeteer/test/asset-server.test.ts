@@ -42,6 +42,17 @@ describe('LocalAssetServer', () => {
     }
   });
 
+  it('serves no file without a base path', async () => {
+    const server = new LocalAssetServer(log, () => undefined);
+    const s = await server.serve();
+    try {
+      const res = await get((s.address() as AddressInfo).port, '/package.json');
+      expect(res.status).to.eq(404);
+    } finally {
+      await server.close(s);
+    }
+  });
+
   it('binds to loopback only (OS-assigned port when no range)', async () => {
     const server = new LocalAssetServer(log, () => undefined);
     const s = await server.serve(process.cwd());
@@ -64,13 +75,16 @@ describe('LocalAssetServer', () => {
     }
   });
 
-  it('reads the last range when config merging appended an app range to the shipped one', async () => {
-    const server = new LocalAssetServer(log, () => [3000, 4000, 8171, 8180]);
+  it('leaves no timer behind once the server listens', async () => {
+    const timers = () => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+    // mocha arms its own timeout when the test function returns its promise
+    await new Promise((resolve) => setImmediate(resolve));
+    const before = timers();
+
+    const server = new LocalAssetServer(log, () => undefined);
     const s = await server.serve(process.cwd());
     try {
-      const port = (s.address() as AddressInfo).port;
-      expect(port).to.be.gte(8171);
-      expect(port).to.be.lte(8180);
+      expect(timers()).to.eq(before);
     } finally {
       await server.close(s);
     }

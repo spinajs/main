@@ -84,9 +84,9 @@ export async function devicesOf(userUuid: string): Promise<Device[]> {
 ## How it works
 
 - `DefaultSessionIssuer` picks its store by class name from `authn.session.service`. The store is a singleton, so `DI.resolve(RedisSessionStore)` returns the instance the issuer uses.
-- On first resolve, `RedisSessionStore.resolve()` builds the client with `createClient()` and sends no command. The boot does not wait for Redis.
+- The store opens its connection, `RedisSessionConnection`, when it is first resolved, and sends no command. The boot does not wait for Redis.
 - `save` writes the session row, its `PEXPIREAT` and its index sets in one `MULTI`. `touch` renews a session through a compare-and-set Lua script, so a session deleted by a logout or a ban stays deleted.
-- Whether a session is alive is decided in Node from its `Expiration`. The Redis TTL only frees memory, so clock skew between the app and Redis does not matter.
+- Whether a session is alive is decided in Node from its `Expiration`. The Redis TTL frees memory by the Redis clock, so keep that clock in sync: one that is ahead ends sessions early.
 
 The key layout and every operation are on [Redis session store](../01-redis-session-store.md). The issuer side, with ids, rotation and states, is on [Issuing and restoring sessions](../../authn-session/01-issuing-and-restoring-sessions.md).
 
@@ -106,7 +106,7 @@ The key layout and every operation are on [Redis session store](../01-redis-sess
 
 - **Fail fast while Redis is down.** A store call waits until ioredis gives up the command. Set the ioredis option `maxRetriesPerRequest` (for example `2`) in `authn.session.redis` to fail requests sooner.
 - **Another lifetime.** `AbsoluteExpiration` ends a session `ttl` minutes after login, `SlidingExpiration` after `ttl` idle minutes with no cap. See [Expiration strategies](../../authn-session/03-expiration-strategies.md).
-- **A connection built in code.** A connection name, a retry strategy or audit logging need a subclass that overrides `createClient()` or wraps the operations. See [Extending the Redis store](../03-extending-the-redis-store.md).
+- **A connection built in code.** A retry strategy needs a subclass of `RedisSessionConnection`; audit logging needs a subclass of the store that wraps the operations. See [Extending the Redis store](../03-extending-the-redis-store.md).
 - **Sign a user out everywhere.** `store.deleteBySubject({ type: 'user', id }, { includeImpersonations: true })` ends every session of the user across all instances. See the [examples](../01-redis-session-store.md#examples) and [Revocation and the session list](../../authn-session/02-revocation-and-session-list.md).
 
 ## Pitfalls

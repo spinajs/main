@@ -1,0 +1,9 @@
+---
+import type { TextPart } from '@docs-platform/model/index-page';
+
+interface Props {
+  parts: readonly TextPart[];
+}
+---
+
+{Astro.props.parts.map(({ text, code }) => (code ? <code>{text}</code> : text))}

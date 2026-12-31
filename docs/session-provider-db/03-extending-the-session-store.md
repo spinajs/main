@@ -19,8 +19,8 @@ A replacement class must be imported, so that its decorator runs, before the con
 | `DbSessionStore` hooks | protected members of the class | the shipped bodies | | Override `cleanupExpired()`, `toSession()`, `matching()`, `resolve()` / `dispose()`, or `CleanupInterval`. |
 | Expiration strategy | `SessionExpirationProvider`, singleton, by class name from `authn.session.expiration.service` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | `@Injectable(SessionExpirationProvider)` on your class, then name it in config. |
 | Connection binding | ORM connection name `session-provider-connection` | none | any configured connection | `db.Aliases`, or a connection with that `Name`. |
-| Table migrations | `@Migration('session-provider-connection')`, registered in DI at import | `UserSessionDBSqlMigration_2022_06_28_01_20_00` | | Add your own migration on the same connection name, with a later timestamp. |
-| Log output | logger category `db-session-store` (`@Logger`) | the application's log rules | | Add a `logger.rules` entry for `db-session-store`. |
+| Table migrations | `@Migration('session-provider-connection')`, registered in DI at import | the four [shipped migrations](02-session-table-and-migrations.md#the-migrations) | | Add your own migration on the same connection name, with a later timestamp. |
+| Log output | logger category `db-session-store` (`@Logger`) | the application's log rules | | Add a `logger.rules` entry for `db-session-store`, and for `session-store` (damaged rows). |
 
 ### Session store: subclass `DbSessionStore`
 
@@ -29,12 +29,12 @@ Subclass when the storage stays `user_sessions` but one behaviour changes. The m
 | Member | Override to |
 | --- | --- |
 | `cleanupExpired(): Promise<number>` | change what the sweep deletes, or report it elsewhere. |
-| `toSession(row, lenient)` | build the `ISession` differently, for example from extra columns. Keep returning `null` for a row without a readable `Subject`. |
-| `matching(subject, includeImpersonations)` | narrow or widen which rows a revocation or listing reaches. |
+| `toSession(row)` | build the `ISession` differently, for example from extra columns. Call `super.toSession(row)` and pass its `null` on; it gives a damaged row an `Expiration` that has passed, keep that. |
+| `matching(subject, includeImpersonations)` | change which sessions `listBySubject()` answers. `deleteBySubject()` does not use it: override that method to end more sessions. |
 | `resolve()` / `dispose()` | start or stop extra work. Call `super` to keep the sweep timer. |
-| `CleanupInterval` | fix the sweep period in code instead of config. |
+| `CleanupInterval` | fix the sweep period in code instead of config; `0` starts no timer. |
 
-The public storage methods (`restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`) carry the security rules of the session contract: update-only `touch`, fail-closed `State`, exact revocation counts. Wrap them with `super` calls rather than rewriting them.
+The public storage methods (`restore`, `save`, `touch`, `delete`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `listBySubject`) carry the security rules of the session contract: update-only `touch`, fail-closed `State`, exact revocation counts. Wrap them with `super` calls rather than rewriting them.
 
 ```ts sample
 import { Config } from '@spinajs/configuration';
@@ -180,22 +180,22 @@ The migration does not check the driver name: a driver subclass registered under
 
 ### Extra migrations
 
-Add your own migration on `session-provider-connection` to change `user_sessions`. Give it a timestamp later than `2022_06_28_01_20_00`, so it runs after the shipped one.
+Add your own migration on `session-provider-connection` to change `user_sessions`. Give it a timestamp later than `2026_12_04_00_00_00`, so it runs after the shipped ones, and an index name they do not use.
 
 ```ts sample
 import { Migration, OrmDriver, OrmMigration } from '@spinajs/orm';
 import '@spinajs/session-provider-db';
 
-/** The expired-session sweep filters on Expiration; index it for large tables. */
+/** A sign-in report of the application reads sessions by their creation time. */
 @Migration('session-provider-connection')
-export class UserSessionsExpirationIndex_2026_10_20_00_00_00 extends OrmMigration {
+export class UserSessionsCreatedIndex_2026_12_30_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
-    await connection.index().table('user_sessions').name('user_sessions_expiration_idx').columns(['Expiration']);
+    await connection.index().table('user_sessions').name('user_sessions_created_idx').columns(['CreatedAt']);
   }
 
   public async down(connection: OrmDriver): Promise<void> {
     // the driver decides whether DROP INDEX names the table
-    await connection.index().table('user_sessions').name('user_sessions_expiration_idx').drop();
+    await connection.index().table('user_sessions').name('user_sessions_created_idx').drop();
   }
 }
 ```
@@ -204,12 +204,13 @@ Import the module that declares it from your application, so `@Migration()` regi
 
 ### Log output
 
-`DbSessionStore` logs under the category `db-session-store`: one `info` line per sweep, an `error` line when a sweep fails, and a `warn` line for each undecodable row a revocation or listing skips.
+`DbSessionStore` logs under the category `db-session-store`: one `info` line per timed sweep that deleted rows and an `error` line when one fails. The `warn` line for each read of a [damaged row](01-db-session-store.md#restore-restoresessionid) comes from `StoredSessionReader`, under the category `session-store`.
 
 ```ts
 logger: {
   rules: [
     { name: 'db-session-store', level: 'warn', target: 'Console' },
+    { name: 'session-store', level: 'warn', target: 'Console' },
   ],
 },
 ```
@@ -225,13 +226,14 @@ logger: {
 
 ```ts
 // Don't: SessionIssuer.set() persists Data through touch(); skipping super.touch() drops those writes.
-public async touch(session: ISession): Promise<boolean> {
+public async touch(session: ISession, only?: string): Promise<boolean> {
   return false;
 }
 
-// Do: call super, add your side effect around it.
-public async touch(session: ISession): Promise<boolean> {
-  const renewed = await super.touch(session);
+// Do: call super with both arguments, add your side effect around it. Without `only`, super writes all Data and
+// can replace a value another request stored meanwhile.
+public async touch(session: ISession, only?: string): Promise<boolean> {
+  const renewed = await super.touch(session, only);
   this.Log.trace(`touch ${renewed}`);
   return renewed;
 }
@@ -250,6 +252,6 @@ export class TenantSessionStore extends DbSessionStore {}
 
 - [Database session store](01-db-session-store.md): the flows these hooks sit in.
 - [Session table and migrations](02-session-table-and-migrations.md): the table your extra migrations change.
-- [`@spinajs/authn` sessions](../authn-session/README.md): the issuer and the session contract.
+- [`@spinajs/authn-session`](../authn-session/README.md): the issuer and the session contract.
 - [Migrations](../orm/10-migrations.md#ship-migrations-from-a-plugin-package): registering migrations from a package.
 - [`@spinajs/log`](../log/README.md): logger categories and rules.

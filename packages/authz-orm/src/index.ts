@@ -3,6 +3,7 @@ import './once.js';
 export * from './api.js';
 export * from './scope-attributes/index.js';
 export * from './schema.js';
+export * from './migrations/index.js';
 export * from './plan/index.js';
 export { AccessResource, Parent, Owner, Self, Relation, registerAccessResource } from './decorators.js';
 export { reparent } from './ancestors/reparent.js';

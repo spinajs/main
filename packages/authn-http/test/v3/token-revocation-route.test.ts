@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { CONFIGURATION_CONTAINER_KEY } from '@spinajs/configuration';
+import { CONFIGURATION_CONTAINER_KEY, bindConfigurationContainer } from '@spinajs/configuration';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, RouteType } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
@@ -13,7 +13,7 @@ import { TokenServiceRegistered } from '../../src/token/gate.js';
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
 import { callRoute } from '../support/route-call.js';
 import { mounted } from '../support/server-hooks.js';
-import { fakeContainer, readingFrom } from '@spinajs/testing';
+import { fakeContainer } from '@spinajs/testing';
 
 const ROUTE = '/auth/tokens/revoke';
 const IP = '192.0.2.7';
@@ -101,7 +101,7 @@ function world(): World {
     [AuthnThrottle, throttle],
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
-  const controller = readingFrom(new AuthnTokenRevocationController(), fakeContainer({}));
+  const controller = bindConfigurationContainer(new AuthnTokenRevocationController(), fakeContainer({}));
   (controller as unknown as { Container: IContainer }).Container = container;
 
   // No session, no principal and no cookie: the route is for a caller who holds nothing but the secret.
@@ -245,7 +245,12 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
 
     function guard(): CsrfOriginGuard {
       const mw = new CsrfOriginGuard();
+      // The fake container applies no schema defaults, so the http.csrf ones are listed.
       const values = {
+        'http.csrf.enabled': true,
+        'http.csrf.allowedOrigins': [],
+        'http.csrf.exempt': [],
+        'http.csrf.ambientCookies': [],
         'authn.http.csrf.enabled': true,
         'authn.http.csrf.allowedOrigins': [],
         'authn.session.cookie': { name: 'ssid' },
@@ -262,7 +267,7 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
       const res = { status: () => res, json: () => res };
       const next = sinon.spy();
       const req = { method: 'POST', path: ROUTE, headers: { host: 'app.example.test', ...headers }, socket: { remoteAddress: '127.0.0.1' }, storage: {} } as any;
-      mounted(guard())!(req, res as any, next);
+      mounted(guard())!(req, res, next);
       return next.calledOnce;
     }
 

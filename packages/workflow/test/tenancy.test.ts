@@ -11,7 +11,6 @@ import {
   Workflow,
   Workflow_2026_11_26_00_00_00,
   WorkflowDefinition,
-  workflowDriver,
   WorkflowService,
   WorkflowTenancy,
   type WorkflowContext,
@@ -20,6 +19,7 @@ import {
   type WorkflowVisibility,
   type WorkflowWriteAction,
 } from '../src/index.js';
+import { WorkflowConnection } from '../src/connection.js';
 import { TestSignalAuthorizer } from './support/authorizer.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
@@ -172,7 +172,8 @@ describe('workflow instances and tenants', () => {
     confining = true;
     const { id } = await scope.run('acme', () => service.start('tn-wait', null));
 
-    for (const write of [() => service.signal(id, 'go', null), () => service.cancel(id), () => service.retry(id), () => service.start('tn-wait', null, { id })]) {
+    const writes: (() => Promise<unknown>)[] = [() => service.signal(id, 'go', null), () => service.cancel(id), () => service.retry(id), () => service.start('tn-wait', null, { id })];
+    for (const write of writes) {
       expect(String(await failureOf(scope.run('globex', write)))).to.match(/refused: .* belongs to another tenant/);
     }
     expect((await instance(id)).CancelRequested).to.eq(false);
@@ -212,11 +213,11 @@ describe('workflow instances and tenants', () => {
 
   it('adds the tenant column to instances of the old shape, which run with no tenant', async () => {
     const migration = new Workflow_2026_11_26_00_00_00();
-    const driver = await workflowDriver();
+    const driver = (await DI.resolve(WorkflowConnection)).root;
     // seeded first: the model writes every column it knows, Tenant among them
     await seedInstance('old-1', { Workflow: 'tn-wait' });
     await migration.down(driver);
-    expect(Object.keys((await driver.select().from('__workflow').where('Id', 'old-1'))[0] as object)).to.not.include('Tenant');
+    expect(Object.keys((await driver.select<object[]>().from('__workflow').where('Id', 'old-1'))[0])).to.not.include('Tenant');
     await migration.up(driver);
     confining = true;
 

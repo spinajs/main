@@ -30,7 +30,7 @@ export class RunEventHub {
   @Autoinject(LatestProgress)
   protected Latest: LatestProgress;
 
-  @Config('scheduler.events.pollInterval', { defaultValue: 1000 })
+  @Config('scheduler.events.pollInterval')
   protected PollInterval: number;
 
   protected emitter = new EventEmitter().setMaxListeners(0);

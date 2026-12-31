@@ -84,7 +84,7 @@ Every `authz.http.*` key, with its page. AJV validates the section at boot.
 | `authz.http.rateLimit.checks`, `.events`, `.explain` | 120, 10, 30 per 60 s by principal | [Rate limits](11-rate-limits.md) |
 | `authz.http.webhooks` | `[]` | [Webhooks](../authn-http/20-webhooks.md#authorization-changes) |
 | `authz.http.admin.domain` | `'root'` | The domain whose `AuthzAdmin` the `@spinajs/authz-http-admin` routes use. |
-| `authz.http.admin.basePath` | not set (`'authz'`) | Where the `@spinajs/authz-http-admin` routes mount. |
+| `authz.http.admin.basePath` | `'authz'` | Where the `@spinajs/authz-http-admin` routes mount. |
 
 The package also reads the core keys `authz.principals.anonymous.enabled`, `authz.fields.*`, `authz.engine.explain` and `authz.audit.unscoped`; each page lists the ones it uses.
 

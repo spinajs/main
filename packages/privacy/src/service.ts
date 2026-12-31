@@ -19,6 +19,7 @@ import type { ErasureReport } from './listener.js';
 import type { ErasurePlan, PersonalModels } from './plan.js';
 import { PersonalDataRegistry, dataSubjectKey, subjectErased } from './registry.js';
 import { ModelRows } from './rows.js';
+import './schema.js';
 import { describedScope as described, PersonalDataScope, scopeOf, tenantScopeCheck } from './scope.js';
 
 /**
@@ -71,7 +72,7 @@ export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels
 @Singleton()
 @Injectable(PrivacyService)
 export class DefaultPrivacyService extends PrivacyService {
-  @Config('privacy.erase.chunk', { defaultValue: 500 })
+  @Config('privacy.erase.chunk')
   protected chunk: number;
 
   private logger: Log | undefined;

@@ -1,12 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
-import { Breaker, DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore, cacheSettings } from '@spinajs/cache';
+import { DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
+import { DI } from '@spinajs/di';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { SimClock, SimCrash, SimFaults, SimRandom, SimReplicas, currentContext, runInContext } from '@spinajs/simulation';
 import type { FaultRule } from '@spinajs/simulation';
-import { DbTagBus, planStatement, statementKey } from '../../src/index.js';
-import { mainDriver, seed } from '../support/app.js';
+import { DbTagBus, SelectCachePlanner, statementKey } from '../../src/index.js';
+import { mainDriver, otherProcess, seed } from '../support/app.js';
 import { logRows } from '../support/log.js';
 import { Customer, Invoice } from '../support/models.js';
 
@@ -125,7 +126,7 @@ export interface FaultWorldOptions {
   readonly seed: number;
   readonly rules: readonly FaultRule[];
   /** The cache of every replica; a mutant test passes a broken one. */
-  readonly cache?: (name: string, host: CacheHost) => NamedCache;
+  readonly cache?: typeof NamedCache;
   /** The shared tier; a mutant test passes a broken one. */
   readonly lower?: OutageStore;
   /** What each replica's tiered store talks to in place of the shared tier itself: a broken client. */
@@ -147,9 +148,9 @@ export class CacheReplica {
 
   public start(): void {
     const host = this.world.host(this.world.storeFor());
-    this.cache = this.world.options.cache?.(DEFAULT_CACHE, host) ?? new NamedCache(DEFAULT_CACHE, host);
+    this.cache = this.world.cacheOver(host);
     if (this.world.options.transport !== 'db') return;
-    const tail = new DbTagBus();
+    const tail = otherProcess();
     this.untail = tail.subscribe((bumps) => this.world.applyTo(this, bumps));
     this.tail = tail;
   }
@@ -163,7 +164,7 @@ export class CacheReplica {
   /** The statement as plan C keys and tags it, through this replica's cache. */
   public async read(build: () => unknown): Promise<unknown[]> {
     const query = selectOf(build());
-    const plan = planStatement(query);
+    const plan = DI.resolve(SelectCachePlanner).plan(query);
     if (plan === undefined) throw new Error('a read of the fault suite must ask for the cache');
     const key = statementKey('main', query.toDB(), undefined);
     return this.cache.wrap(key, plan.options, async () => rowsOf(await query.Driver.execute(query)));
@@ -281,15 +282,19 @@ export class FaultWorld {
     if (this.options.tiering === 'memory') return new MemoryCacheStore();
     // Date moves only when a test expires entries, so a breaker with a reset period would stay open until then and send
     // every read to the database, past the shared tier a fault left behind.
-    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, new Breaker(5, 0));
+    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { ...this.service.settings(DEFAULT_CACHE), breakerResetMs: 0 });
+  }
+
+  public cacheOver(host: CacheHost): NamedCache {
+    return this.service.Container.resolve(this.options.cache ?? NamedCache, [DEFAULT_CACHE, host]);
   }
 
   public host(store: CacheStore): CacheHost {
-    const settings = cacheSettings(this.service.config, DEFAULT_CACHE);
+    const settings = this.service.settings(DEFAULT_CACHE);
     return {
-      Container: this.service.Container,
-      config: this.service.config,
-      openStore: () => Promise.resolve({ store, settings }),
+      maxTtlMs: this.service.maxTtlMs,
+      settings: () => settings,
+      openStore: () => Promise.resolve(store),
       invalidate: (tags) => this.service.invalidate(tags),
     };
   }
@@ -355,7 +360,7 @@ export async function resetFaultData(): Promise<void> {
 
 /** The tags plan C gives a fault read. */
 export function tagsOf(read: FaultRead): readonly string[] {
-  return planStatement(selectOf(read.build()))?.options.tags ?? [];
+  return DI.resolve(SelectCachePlanner).plan(selectOf(read.build()))?.options.tags ?? [];
 }
 
 /** Rows of the tag log, to tell whether a write reached it. */

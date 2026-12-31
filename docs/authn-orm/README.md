@@ -20,7 +20,7 @@ Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`
 | [Single-use secrets](02-secret-store.md) | `DbSecretStore`: reset, invite and key-challenge secrets in `authn_secret`, stored as SHA-256, redeemed once |
 | [Identity links](03-identity-links.md) | `DbIdentityLinkStore`: external subjects (OIDC, JWT issuers) linked to identities in `authn_identity` |
 | [Nonce store](04-nonce-store.md) | `DbNonceStore`, and the re-exported `NonceStore` and `MemoryNonceStore` of `@spinajs/authn`: values claimed exactly once until they expire, in `authn_nonce` |
-| [MFA store](05-mfa-store.md) | `DbMfaStore`, `DbMfaEnrolments`, the MFA cipher and `CipherKeyRing`, the same cipher over a rotating key: encrypted MFA secrets, replay-safe time steps and recovery codes in `authn_mfa` and `authn_recovery_code` |
+| [MFA store](05-mfa-store.md) | `DbMfaStore` and `DbMfaEnrolments`: encrypted MFA secrets, replay-safe time steps and recovery codes in `authn_mfa` and `authn_recovery_code` |
 | [Login history](06-audit-sink.md) | No store here: a login history is a table trail of `@spinajs/audit-authn`; an existing `authn_audit` table |
 | [Provider token store](08-provider-token-store.md) | `DbProviderTokenStore`: the OAuth refresh and access tokens of an identity's provider link in `authn_provider_token`, encrypted under a rotating key, with compare-and-set writes for concurrent refreshes |
 | [Models and schema](07-models-and-schema.md) | The seven models, their tables and columns, the migrations, the `default` connection, identity keys, datetimes and driver support |
@@ -95,7 +95,7 @@ Importing `@spinajs/authn-orm` registers the stores, the seven models and the mi
 - [Authentication internals](../authn-orm/07-models-and-schema.md): where each table sits in the login flow.
 - [`@spinajs/authn-local`](../authn-local/README.md): password reset and invite secrets, and the `reset` and `reauth` throttle flows.
 - [`@spinajs/authn-oidc`](../authn-oidc/README.md): links external subjects through `authn_identity` and claims each OIDC `state` in `authn_nonce`.
-- [`@spinajs/authn-totp`](../authn-totp/README.md): `DbMfaSecretStore` over `DbMfaStore`, and the MFA cipher.
+- [`@spinajs/authn-totp`](../authn-totp/README.md): `DbMfaSecretStore` over `DbMfaStore`, and the encryption of the TOTP secrets.
 - [`@spinajs/authn-keys`](../authn-keys/README.md): key challenges in `authn_secret`; its `jti` and signature nonce claims go through `DbNonceStore` into `authn_nonce`.
 - [`@spinajs/authn-token`](../authn-token/README.md): JWT bearer subjects that the core maps through `authn_identity`.
 - [`@spinajs/orm`](../orm/README.md): models, [connections](../orm/01-connections.md) and [migrations](../orm/10-migrations.md) the stores run on.

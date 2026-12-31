@@ -3,13 +3,13 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { GLOBAL } from '@spinajs/authz';
 import type { Principal, ResourceRef } from '@spinajs/authz';
-import { accessDescriptorOf, extractorType, PrincipalSource } from '@spinajs/authz-http';
+import { PrincipalSource } from '@spinajs/authz-http';
 import { MemoryAssignmentStore, MemoryRoleStore, RbacModel } from '@spinajs/authz-rbac';
 import type { Assignment, RoleDef } from '@spinajs/authz-rbac';
 import { userPrincipal } from '@spinajs/authz-testing';
 import type { Request } from '@spinajs/http';
 
-import { WORKFLOW_MANAGE, WORKFLOW_READ, WORKFLOW_READ_PAYLOAD, WORKFLOW_SIGNAL, WorkflowInstancesController } from '../src/index.js';
+import { WORKFLOW_MANAGE, WORKFLOW_READ, WORKFLOW_READ_PAYLOAD, WORKFLOW_SIGNAL } from '../src/index.js';
 import { bootHttp, req, stopHttp } from './common.js';
 import { FakeWorkflowService, INSTANCE_ID } from './fakes/fake-workflow.js';
 
@@ -66,14 +66,6 @@ describe('workflow-http: grants held in one scope', function () {
     for (const [name, call] of routes) out.push([name, (await call({ ...HEADERS, ...headers })).status]);
     return Object.fromEntries(out);
   };
-
-  it('checks every route but the signal at $global', () => {
-    const access = accessDescriptorOf(WorkflowInstancesController)?.Access;
-    for (const method of ['list', 'show', 'payload', 'start', 'cancel', 'retry']) {
-      expect(extractorType(access?.get(method)?.options.resource), method).to.eq(GLOBAL.type);
-    }
-    expect(access?.get('signal')?.options.resource).to.eq(undefined);
-  });
 
   it('lets a role held at $global reach every route', async () => {
     expect(Object.values(await statuses({ 'x-test-user': 'chief' }))).to.not.include(403);

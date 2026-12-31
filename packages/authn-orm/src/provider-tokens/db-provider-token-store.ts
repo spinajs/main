@@ -8,10 +8,10 @@ import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { Orm, UniqueViolation } from '@spinajs/orm';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import type { CipherKeyOptions, CipherKeyRing } from '@spinajs/util/crypto';
 
 import { identityKey } from '../identity.js';
-import { keyRingFrom } from '../mfa/cipher.js';
-import type { CipherKeyOptions, CipherKeyRing } from '../mfa/cipher.js';
 import { AuthnProviderToken } from '../models/AuthnProviderToken.js';
 import { checkedMs, checkedText, dateOf, instant } from '../support/sql.js';
 import { columnValues } from '../support/values.js';
@@ -25,9 +25,10 @@ const FIRST_VERSION_MAX = 2 ** 30;
 
 type TokenKind = 'access' | 'refresh';
 
-const purpose = (provider: string, which: TokenKind): string => `ptok:${provider}:${which}`;
+/** One text for exactly one row and column: a provider name holds no "|", so the last "|" ends the identity. */
+const cipherContext = (key: string, provider: string, which: TokenKind): string => `${key}|ptok:${provider}:${which}`;
 
-/** The cipher's AAD splits identity and purpose at the last "|", so a provider name must not hold one. */
+/** Refuses "|", which `cipherContext` needs as its separator. */
 function providerName(provider: unknown): string {
   const name = checkedText(provider, 64, 'DbProviderTokenStore: provider');
   if (name.includes('|')) throw new InvalidArgument('DbProviderTokenStore: provider must not contain "|"');
@@ -43,7 +44,7 @@ function scopeList(scopes: readonly string[]): string {
 }
 
 /**
- * `authn_provider_token` (plan 2, K3). Both tokens are encrypted with AAD `identity|ptok:<provider>:<access|refresh>`, so a
+ * `authn_provider_token`. Both tokens are encrypted with the context `identity|ptok:<provider>:<access|refresh>`, so a
  * cipher text copied into another row or column does not decrypt. No transaction: `saveIf`, `markRevoked` and
  * `dropAccessToken` are conditional updates on `version`, which settles concurrent refreshes across processes.
  */
@@ -63,7 +64,7 @@ export class DbProviderTokenStore extends ProviderTokenStore {
   private keyRing: CipherKeyRing | null = null;
 
   protected get ring(): CipherKeyRing {
-    this.keyRing ??= keyRingFrom(this.KeyOptions, CONFIG_PATH);
+    this.keyRing ??= cipherKeyRingFrom(this.KeyOptions, CONFIG_PATH);
     return this.keyRing;
   }
 
@@ -118,7 +119,7 @@ export class DbProviderTokenStore extends ProviderTokenStore {
     const open = (enc: string | null | undefined, which: TokenKind): string | null => {
       if (!enc) return null;
       try {
-        return ring.decrypt(key, purpose(name, which), enc, r.key_id);
+        return ring.decrypt(cipherContext(key, name, which), enc, r.key_id);
       } catch (err) {
         if (!(err instanceof InvalidArgument)) throw err;
         // Its key left `previous`, or the row was changed: the token reads as absent, so a new login or consent replaces the row.
@@ -182,20 +183,20 @@ export class DbProviderTokenStore extends ProviderTokenStore {
   /** The columns a save writes, and the time it writes as `updated_at`. */
   private columnsOf(key: string, provider: string, r: ProviderTokenWrite): [Partial<AuthnProviderToken>, Date] {
     checkedText(r.subject, 255, 'DbProviderTokenStore: subject');
-    // Checked here so that the cipher's own refusal, which names its MFA arguments, never reaches a caller.
+    // Checked here so that the cipher's own refusal, which names its arguments, never reaches a caller.
     if (r.accessToken !== null) checkedText(r.accessToken, Number.MAX_SAFE_INTEGER, 'DbProviderTokenStore: accessToken');
     if (r.refreshToken !== null) checkedText(r.refreshToken, Number.MAX_SAFE_INTEGER, 'DbProviderTokenStore: refreshToken');
     const scopes = scopeList(r.scopes);
     const expiresMs = r.accessTokenExpiresAt ? checkedMs(r.accessTokenExpiresAt, 'DbProviderTokenStore: accessTokenExpiresAt') : null;
     const ring = this.ring;
-    const seal = (plain: string | null, which: TokenKind): string | null => (plain === null ? null : ring.encrypt(key, purpose(provider, which), plain).enc);
+    const seal = (plain: string | null, which: TokenKind): string | null => (plain === null ? null : ring.encrypt(cipherContext(key, provider, which), plain).enc);
     const now = new Date(checkedMs(new Date(), 'DbProviderTokenStore: the clock'));
     const fields = columnValues<AuthnProviderToken>({
       subject: r.subject,
       access_enc: seal(r.accessToken, 'access'),
       access_expires_at: expiresMs === null ? null : instant(expiresMs),
       refresh_enc: seal(r.refreshToken, 'refresh'),
-      key_id: ring.current.keyId,
+      key_id: ring.currentKeyId,
       scopes,
       revoked_at: null,
       revoked_reason: null,

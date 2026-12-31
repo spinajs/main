@@ -1,5 +1,5 @@
 import { AUDIT_WIDTHS } from '@spinajs/audit';
-import { Migration, OrmMigration } from '@spinajs/orm';
+import { OrmMigration } from '@spinajs/orm';
 import type { OrmDriver, TableQueryBuilder } from '@spinajs/orm';
 
 export const AUDIT_EVENT_TABLE = 'audit_event';
@@ -51,6 +51,3 @@ export class AuditTrailTableMigration extends OrmMigration {
     await connection.schema().dropTable(this.table()).ifExists();
   }
 }
-
-@Migration('default')
-export class AuditEvent_2026_11_16_00_00_00 extends AuditTrailTableMigration {}

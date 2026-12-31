@@ -137,34 +137,15 @@ export class MinimumCodesMfaStore extends DbMfaStore {
 DI.register(MinimumCodesMfaStore).as(DbMfaStore);
 ```
 
-## The MFA cipher
+## The stored secret
 
-The package also exports the AES-256-GCM cipher a step uses before it calls the store. The same exports are at `@spinajs/authn-orm/cipher`, which loads no store, model or migration (it registers only the `@spinajs/authn` configuration schema, which owns `authn.mfa.encryptionKey`); `@spinajs/authn-totp` imports them from there.
+The store keeps the cipher text and the key id it is given. A step makes both with the [`CipherKeyRing`](../util/14-crypto.md#encrypt-a-value) of `@spinajs/util/crypto`:
 
-| Export | Meaning |
-| --- | --- |
-| `mfaKeyFrom(secret)` | Reads `authn.mfa.encryptionKey.secret`: 32 bytes as 64 hex characters, base64 (44, or 43 unpadded) or base64url (43). Anything else throws `InvalidOption`, whose message never contains the value. |
-| `MfaKey` | `{ key, keyId }`, frozen. `key` is not enumerable, so it stays out of logs and JSON. `keyId` is the first 16 characters of base64url(SHA-256(key)); it goes to `authn_mfa.key_id`. |
-| `encryptMfaSecret(key, identity, step, plain)` | AES-256-GCM with a random 12-byte IV and the additional data `<identity>\|<step>`. Returns `v1.<iv>.<tag>.<ct>`, each part base64url. |
-| `decryptMfaSecret(key, identity, step, enc)` | The plain text. Throws `InvalidArgument` on a malformed text, another key, a changed text, or another identity or step. |
+- `secret_enc` is `v1.<iv>.<tag>.<ct>`, AES-256-GCM, and `key_id` is the first 16 characters of base64url(SHA-256(key)).
+- The context is `<identity>|<step>`, with the identity as `identityKey()` builds it. A cipher text copied to another identity or step does not decrypt.
+- A step name must not contain `|`. An identity may, and the last `|` then still splits the context into exactly one identity and step.
 
-`identity` is an `IdentityRef`, turned into `<type>:<id>` by `identityKey()`, or that key as a string. A step name containing `|` throws `InvalidArgument`.
-
-### The cipher key ring
-
-`CipherKeyRing` runs the same cipher over several keys, so that a key can rotate while rows written under the old one still read. It encrypts under the current key and decrypts with the key whose id the row stores. `keyRingFrom(options, configPath)` builds it from a config section of the shape `CipherKeyOptions`:
-
-| Export | Meaning |
-| --- | --- |
-| `CipherKeyOptions` | `{ secret, previous? }`: the current key and the keys still accepted for reading, each in a form `mfaKeyFrom` reads. |
-| `keyRingFrom(options, configPath)` | The ring. A missing `secret` throws `InvalidOption` "`<configPath>.secret` is not set"; a malformed key throws `InvalidOption` naming `<configPath>.secret` or `<configPath>.previous[<i>]`, never the value; a `previous` that is not a list throws `InvalidOption` "`<configPath>.previous` must be a list of keys". |
-| `new CipherKeyRing(current, previous?, configPath?)` | The same from `MfaKey`s; `configPath` defaults to `authn.mfa.encryptionKey`. |
-| `ring.encrypt(identity, purpose, plain)` | `{ enc, keyId }`: `encryptMfaSecret` under the current key and that key's id. Store both. |
-| `ring.decrypt(identity, purpose, enc, keyId)` | The plain text. An unknown `keyId` throws `InvalidArgument` telling to add the key to `<configPath>.previous`; otherwise as `decryptMfaSecret`. |
-
-`purpose` takes the place of the step in the additional data, so a text decrypts only for the identity and purpose it was written for. `JSON.stringify(ring)` gives only the key ids.
-
-To rotate: set the new key as `secret`, move the old one to `previous`, and keep it there while rows written under it remain.
+[Store a pending authenticator secret, encrypted](#store-a-pending-authenticator-secret-encrypted) shows the call.
 
 ## Recovery code format
 
@@ -238,46 +219,24 @@ export async function recoveryCodesRunningLow(userUuid: string): Promise<boolean
 ### Store a pending authenticator secret, encrypted
 
 ```ts sample
-import { DbMfaStore, encryptMfaSecret, mfaKeyFrom } from '@spinajs/authn-orm';
+import { DbMfaStore, identityKey } from '@spinajs/authn-orm';
 import { DI } from '@spinajs/di';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 
 /** False when the user already has a confirmed authenticator; the plain secret never reaches the table. */
 export async function startAuthenticatorEnrolment(userUuid: string, plainSecret: string, encryptionKey: string): Promise<boolean> {
   const user = { type: 'user', id: userUuid };
-  const key = mfaKeyFrom(encryptionKey);
-  const secretEnc = encryptMfaSecret(key, user, 'totp', plainSecret);
+  const keys = cipherKeyRingFrom({ secret: encryptionKey }, 'authn.mfa.encryptionKey');
+  const { enc, keyId } = keys.encrypt(`${identityKey(user)}|totp`, plainSecret);
 
   const mfa = await DI.resolve(DbMfaStore);
-  return await mfa.putPending(user, 'totp', secretEnc, key.keyId);
-}
-```
-
-### Encrypt a value under a rotating key
-
-```ts sample
-import { keyRingFrom } from '@spinajs/authn-orm/cipher';
-
-interface StoredSecret {
-  enc: string;
-  keyId: string;
-}
-
-const oldKey = process.env.APP_SECRET_KEY_OLD;
-const ring = keyRingFrom({ secret: process.env.APP_SECRET_KEY ?? null, previous: oldKey ? [oldKey] : [] }, 'app.secretKey');
-
-export function seal(userUuid: string, plain: string): StoredSecret {
-  return ring.encrypt({ type: 'user', id: userUuid }, 'api-key', plain);
-}
-
-/** Reads a row written under the current key or under one still listed in `app.secretKey.previous`. */
-export function unseal(userUuid: string, stored: StoredSecret): string {
-  return ring.decrypt({ type: 'user', id: userUuid }, 'api-key', stored.enc, stored.keyId);
+  return await mfa.putPending(user, 'totp', enc, keyId);
 }
 ```
 
 ## Related
 
 - [`@spinajs/authn` MFA](../authn/04-mfa-policy-and-steps.md): the policy, the TOTP step and its owner-side service.
-- [`@spinajs/authn-totp`](../authn-totp/README.md): `DbMfaSecretStore`, `TotpMfaStep` and the key ring over the MFA cipher.
+- [`@spinajs/authn-totp`](../authn-totp/README.md): `DbMfaSecretStore`, `TotpMfaStep` and the encryption keys.
 - [Authentication internals: MFA step](../authn/04-mfa-policy-and-steps.md): where `acceptStep` and recovery codes run in a login.
 - [Models and schema](07-models-and-schema.md#authn_mfa): the `AuthnMfa` and `AuthnRecoveryCode` models.

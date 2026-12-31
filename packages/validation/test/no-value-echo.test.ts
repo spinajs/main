@@ -195,7 +195,6 @@ describe('ValidationFailed carries no request value', function () {
     it('keeps the schema for server-side use but never serialises it', () => {
       const err = new ValidationFailed('validation error', [verbose], schema);
 
-      expect(err.getExpectedSchema()).to.eq(schema);
       expect(err.schema).to.eq(schema);
       expect(err.getFieldRequirements('reauthPassword')).to.deep.eq(schema.properties.reauthPassword);
       expect(Object.keys(err)).to.not.include('schema');

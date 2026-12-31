@@ -1,16 +1,15 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Migration, Orm, OrmDriver, OrmMigration, OrmMigrator, resolveMigrationTool } from '@spinajs/orm';
 import { expect } from 'chai';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import _ from 'lodash';
 import 'mocha';
 import '@spinajs/log';
 
 import { SqliteOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const CONNECTION = 'sqlite-run-lock';
 
@@ -27,20 +26,14 @@ class RunLockConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          Connections: [{ Driver: 'orm-driver-sqlite', Filename: dbFile, Name: CONNECTION, Migration: { Table: 'run_lock_migrations', Lock: { Timeout: 10_000 } } }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [{ Driver: 'orm-driver-sqlite', Filename: dbFile, Name: CONNECTION, Migration: { Table: 'run_lock_migrations', Lock: { Timeout: 10_000 } } }],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 

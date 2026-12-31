@@ -15,6 +15,10 @@
     "./register-schema": {
       "types": "./lib/register-schema.d.ts",
       "import": "./lib/register-schema.js"
+    },
+    "./testing": {
+      "types": "./lib/testing/index.d.ts",
+      "import": "./lib/testing/index.js"
     }
   },
   "typesVersions": {
@@ -24,6 +28,9 @@
       ],
       "register-schema": [
         "lib/register-schema.d.ts"
+      ],
+      "testing": [
+        "lib/testing/index.d.ts"
       ]
     }
   },
@@ -37,17 +44,13 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "rimraf": "./node_modules/rimraf/bin.js",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "pretest": "npm run compile",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
     "coverage": "c8 npm run test",
-    "build-docs": "rimraf docs && typedoc --options typedoc.json src/",
     "format": "prettier --write \"src/**/*.ts\"",
-    "lint": "cd ../.. && npm run lint -- packages/authn-session",
-    "preversion": "npm run lint",
-    "version": "npm run format && git add -A src"
+    "lint": "cd ../.. && npm run lint -- packages/authn-session"
   },
   "files": [
     "lib/**/*"
@@ -78,7 +81,21 @@
   },
   "devDependencies": {
     "@spinajs/authn-testing": "3.0.23",
-    "@spinajs/testing": "3.0.23"
+    "@spinajs/testing": "3.0.23",
+    "chai": "^4.3.7",
+    "mocha": "^10.2.0"
+  },
+  "peerDependencies": {
+    "chai": "^4.3.7",
+    "mocha": "^10.2.0"
+  },
+  "peerDependenciesMeta": {
+    "chai": {
+      "optional": true
+    },
+    "mocha": {
+      "optional": true
+    }
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

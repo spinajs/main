@@ -20,8 +20,7 @@ Store files in an AWS S3 bucket in production and in LocalStack or MinIO on a de
 1. Import `@spinajs/fs-s3` once in your entry file, before `fsService` resolves. The import registers `fsS3` as a provider class and ships the `fs-temp-s3` local temp filesystem it downloads into.
 2. Describe production in the shared config file. `fs.s3.config` goes to the AWS SDK `S3Client` as it is. Leave `credentials` out: the SDK then takes them from its default chain (`AWS_*` environment variables, `AWS_PROFILE`, an instance or task role). `createBucketIfNotExists: false` makes a missing bucket stop the boot instead of creating one.
 
-```js
-// config/fs.js
+```js title="config/fs.js"
 export default {
   fs: {
     defaultProvider: 'contracts',
@@ -35,8 +34,7 @@ export default {
 
 3. Override it for development. `fs.s3.config` merges deeply, so the file names only what changes: the local endpoint, path-style addressing and the store's test keys. The provider entry with the same `name` replaces the shared one; without `createBucketIfNotExists` the provider creates its bucket at the first start.
 
-```js
-// config/fs.dev.js
+```js title="config/fs.dev.js"
 export default {
   fs: {
     s3: {
@@ -54,8 +52,7 @@ export default {
 
 4. Start the local store. The package's own tests run against this image; newer LocalStack images exit without an auth token.
 
-```yaml
-# docker-compose.yml
+```yaml title="docker-compose.yml"
 services:
   localstack:
     image: localstack/localstack:3.8.1
@@ -110,7 +107,7 @@ See [S3 file provider](../01-s3-file-provider.md) for every operation and [Confi
 - **MinIO instead of LocalStack.** Point `endpoint` at MinIO's S3 port (`http://localhost:9000` by default), keep `forcePathStyle: true` and use the MinIO user and password as `accessKeyId` and `secretAccessKey`.
 - **A hosted S3-compatible store.** Set its `endpoint` and `region` in `fs.s3.config` and `createBucketIfNotExists: false`: create buckets with the store's own tools.
 - **Static keys from AWS Secrets Manager.** Write `'aws-secrets://prod/files#accessKeyId'` as the value and import `@spinajs/configuration-aws-secretmanager-protocol`: see [Load secrets and settings from AWS](../../configuration-aws-secretmanager-protocol/recipes/01-load-secrets-and-settings.md).
-- **A bucket in another account or region.** `fs.s3.config` is shared by every `fsS3` provider. Give that provider its own client settings with a small subclass: [Custom S3 provider](../05-custom-s3-provider.md#s3-provider-credentials-per-provider).
+- **A bucket in another account or region.** `fs.s3.config` is shared by every `fsS3` provider. Give that provider its own client settings with a small subclass: [Extending the S3 provider](../05-custom-s3-provider.md#s3-provider-credentials-per-provider).
 - **Integration tests.** Boot against the LocalStack container and call `dispose()` on each S3 provider in `after()`, or Mocha keeps running on the open sockets.
 
 ## Pitfalls

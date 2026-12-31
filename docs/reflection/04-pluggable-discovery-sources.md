@@ -154,6 +154,7 @@ DI.unregister(FilesystemReportJobSource);
 - **A subclass shares the parent's scan.** The `@ListFromFiles` accessor sits on the parent prototype with one cached `Promise`, so the parent and every subclass read the same result.
 - **The source list is cached.** Registering another source under the base rebuilds it on the next resolve; `DI.unregister()` does not touch the cache, so unregister before the first resolve.
 - **`@ListFromFiles` still imports every file.** Imports run class decorators, so a source can register classes as a side effect even when its discovery method filters them out.
+- **A file that fails to import rejects the source.** `getJobs()` rejects, and with `Promise.all` the consumer gets no jobs from the other sources either. See [Important behaviour](01-loading-classes-from-directories.md#important-behaviour) of the scan.
 - **Duplicates are your job.** Two sources can return the same class; `@spinajs/http` dedupes by `type` and prefers an entry with a real file path.
 
 ## Best practices

@@ -19,15 +19,12 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "rimraf": "./node_modules/rimraf/bin.js",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "test": "ts-mocha -p tsconfig.json --exit \"test/**/*.test.ts\"",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
-    "lint": "cd ../.. && npm run lint -- packages/workflow-http",
-    "preversion": "npm run lint",
-    "version": "npm run format && git add -A src"
+    "lint": "cd ../.. && npm run lint -- packages/workflow-http"
   },
   "files": [
     "lib/**/*"
@@ -54,6 +51,7 @@
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/http": "3.0.23",
     "@spinajs/principal": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "@spinajs/validation": "3.0.23",
     "@spinajs/workflow": "3.0.23"
   },
@@ -64,6 +62,8 @@
     "@spinajs/fs": "3.0.23",
     "@spinajs/orm": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/tenancy": "3.0.23",
+    "@spinajs/tenancy-http": "3.0.23",
     "express": "^5.1.0"
   },
   "types": "./lib/index.d.ts",

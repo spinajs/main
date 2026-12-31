@@ -132,7 +132,7 @@ The full list of rules is on the [package page](../README.md). The wait itself i
 
 ## Variations
 
-- **Approvers per organisation**: give the role `scopeTypes: ['org']` and assign it with `-s org:7`. The engine must know that an order lies under its org: `@Parent` columns of `@spinajs/authz-orm` models or a resource adapter ([Authorize objects that live outside your database](../../authz/recipes/07-authorize-resources-outside-the-orm.md)). Keep the `id` in the wait's resource: without it no org's approvers pass (see Pitfalls).
+- **Approvers per organisation**: give the role `scopeTypes: ['org']` and assign it with `-s org:7`. The engine must know that an order lies under its org: `@Parent` columns of `@spinajs/authz-orm` models or a resource adapter ([Authorize objects that live outside your database](../../authz/recipes/07-authorize-resources-outside-the-orm.md)). Keep the `id` in the wait's resource: without it no org's approvers pass (see Pitfalls). Inside a tenant of a multi-tenant app the HTTP signal route checks `workflow:signal` at the tenant, so grant it there (`-s tenant:acme`) and keep the approval permission in the narrower scope.
 - **Automation signals as `SYSTEM`**: a job may call `signal(id, 'decision', payload, { principal: 'system:system' })`. The shipped principal factories turn a `system` stamp into the `SYSTEM` principal, which authz allows everything. `@spinajs/workflow-http` never writes one, so only your own code can.
 - **Wait without a resource**: `waitForEvent('decision', { permission: 'order:approve' })` checks the type `order` from the permission. Only a role held at `$global` passes; a role scoped to an org is rejected.
 - **Another domain**: set `authz.workflow.domain` to the domain whose models decide signals.

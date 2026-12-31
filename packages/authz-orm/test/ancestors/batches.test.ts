@@ -134,8 +134,8 @@ describe('reads of many resources', function () {
       });
 
       it('an insert of a type a @Parent column names reads that column once more', async () => {
-        const Project = (await db.define({ name: 'Project', columns: {}, decorate: (c) => AccessResource('project')(c) }, dialect)) as M;
-        const Note = (await db.define({ name: 'Note', columns: {}, decorate: (c) => AccessResource('note')(c) }, dialect)) as M;
+        const Project = await db.define({ name: 'Project', columns: {}, decorate: (c) => AccessResource('project')(c) }, dialect);
+        const Note = await db.define({ name: 'Note', columns: {}, decorate: (c) => AccessResource('note')(c) }, dialect);
         const d = db.driver(dialect);
         const note = (await statements(d, () => Note.insert({ id: 'n1' }))).count;
         // A root type no column names is not observed. One that a column names: the capture's key read, then the children (no task names p0).

@@ -25,6 +25,12 @@ describe('SecureRandomTokenProvider', () => {
     expect(t.Hash).to.equal(createHash('sha256').update(t.Plaintext).digest('hex'));
   });
 
+  it('hashes to fixed SHA-256 hex vectors (the stored token hash)', () => {
+    const p = make();
+    expect(p.hash('spt_abc')).to.equal('a2f2121ea64687cfced4dfa9cdd14c61acf4ed17d3679caa000c647e4297faf3');
+    expect(p.hash('zażółć')).to.equal('7eefe5e3046c86cec19ce1215e0a04724124d948468005a1ebc4adf2643bea13');
+  });
+
   it('generates unique tokens', async () => {
     const p = make();
     const a = await p.generate();
@@ -40,27 +46,13 @@ describe('SecureRandomTokenProvider', () => {
   });
 
   // An empty prefix or a length under 32 or not whole is refused by the authn schema (test/v3/config-schema.test.ts).
-  it('refuses to mint without a configured format or over 1024 characters', async () => {
-    const rows: Array<[unknown, unknown]> = [
-      [undefined, 32],
-      ['spt_', undefined],
-      ['spt_', 16],
-      ['spt_', 32.5],
-      // 4 + 1023 characters: TokenStrategy would never accept it
-      ['spt_', 767],
-    ];
-
-    for (const [prefix, length] of rows) {
-      const p = make();
-      Object.defineProperty(p, 'Prefix', { value: prefix, writable: true });
-      Object.defineProperty(p, 'Length', { value: length, writable: true });
-      const err = await p.generate().catch((e: unknown) => e);
-      expect(err, `prefix ${String(prefix)}, length ${String(length)}`).to.be.instanceOf(Error);
-      if (typeof prefix === 'string') {
-        expect((err as Error).constructor).to.equal(InvalidOption);
-        expect((err as Error).message).to.match(/authn\.token\.length|authn\.token\.prefix and/);
-      }
-    }
+  it('refuses to mint over 1024 characters', async () => {
+    const p = make();
+    // 4 + 1023 characters: TokenStrategy would never accept it
+    Object.defineProperty(p, 'Length', { value: 767, writable: true });
+    const err = await p.generate().catch((e: unknown) => e);
+    expect((err as Error).constructor).to.equal(InvalidOption);
+    expect((err as Error).message).to.match(/authn\.token\.prefix and/);
   });
 });
 

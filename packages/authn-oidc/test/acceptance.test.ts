@@ -73,8 +73,9 @@ class HookLog extends ActionHook<'authn.login.identified'> {
 
 function configurationFor(connection: Record<string, unknown>) {
   return class AcceptanceConfiguration extends FrameworkConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
+    // load(), not onLoad(): the values are built over the loaded package configs, and the schemas check the result.
+    public async load(): Promise<void> {
+      await super.load();
       const c = this.Config as Record<string, any>;
       c.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
       c.http = { ...c.http, port: 0, cookie: { ...c.http?.cookie, secret: COOKIE_SECRET } };

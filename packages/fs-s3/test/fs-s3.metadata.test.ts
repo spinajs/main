@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
 import { fsS3 } from './../src/index.js';
-import { LOCALSTACK, quiet, requireLocalstack } from './backends.js';
+import { newProvider, LOCALSTACK, quiet, requireLocalstack } from './backends.js';
 
 describe('fs s3 setMetadata', function () {
   this.timeout(60000);
@@ -15,7 +15,7 @@ describe('fs s3 setMetadata', function () {
 
   before(async function () {
     await requireLocalstack(this, 'fs s3 setMetadata');
-    s3 = new fsS3({ name: 's3-meta', bucket } as never);
+    s3 = newProvider({ name: 's3-meta', bucket });
     Object.defineProperty(s3, 'Logger', { value: quiet });
     Object.defineProperty(s3, 'AwsConfig', { value: LOCALSTACK.config });
     await s3.resolve();
@@ -68,7 +68,7 @@ describe('fs s3 without a server', function () {
   let replies: unknown[] = [];
 
   function provider() {
-    const s3 = new fsS3({ name: 's3-stub', bucket: 'b' } as never);
+    const s3 = newProvider({ name: 's3-stub', bucket: 'b' });
     Object.defineProperty(s3, 'Logger', { value: quiet });
     Object.defineProperty(s3, 'S3', { value: { send: async (c: { input: Record<string, unknown> }) => (sent.push(c), replies.shift() ?? {}), destroy: () => undefined } });
     return s3;

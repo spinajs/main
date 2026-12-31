@@ -10,7 +10,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the query extension and the result cache before the Orm resolves
-import '../../src/index.js';
+import { CacheTagLog, DbTagBus } from '../../src/index.js';
 import './migrations.js';
 import { Customer, Invoice } from './models.js';
 
@@ -107,4 +107,18 @@ export function driverNamed(name: string): OrmDriver {
   const driver = DI.get(Orm)?.Connections.get(name);
   if (driver === undefined) throw new Error(`connection ${name} is not open`);
   return driver;
+}
+
+/** The bus of another process on the same databases: its own origin, cursors and knowledge of the log. */
+export function otherProcess(): DbTagBus {
+  const container = DI.child();
+  container.register(CacheTagLog).asSelf();
+  container.register(DbTagBus).asSelf();
+  return container.resolve(DbTagBus);
+}
+
+/** A second connection to the database of `main`, as tenancy-orm adds one per tenant: it opens on its first statement. */
+export function addRuntimeConnection(name: string): OrmDriver {
+  DI.get(Orm)?.addConnection(name, { ...driverNamed('main').Options, Migration: undefined });
+  return driverNamed(name);
 }

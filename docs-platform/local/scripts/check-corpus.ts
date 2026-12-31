@@ -15,7 +15,7 @@ const EXPECTATIONS: readonly { query: string; pageId: string; within: number }[]
   { query: 'child container', pageId: 'di/05-child-containers', within: 1 },
   { query: 'route middleware', pageId: 'http/14-route-middlewares', within: 1 },
   { query: 'singleton lifetime', pageId: 'di/04-lifetimes', within: 3 },
-  { query: 'migration rollback', pageId: 'orm/10-migrations', within: 3 },
+  { query: 'migration rollback', pageId: 'orm/31-running-migrations', within: 3 },
   { query: 'inject config value', pageId: 'configuration/07-injecting-config-values', within: 1 },
   { query: 'asValue', pageId: 'di/09-values-and-value-maps', within: 1 },
 ];

@@ -34,20 +34,20 @@ export class TelemetryAccessPolicy extends SlotAccessPolicy {
   @Logger('Security')
   protected Log: Log;
 
-  @Config('telemetry.endpoints', { defaultValue: {} })
+  @Config('telemetry.endpoints')
   protected Endpoints: Record<string, { enabled?: boolean } | undefined>;
 
-  @Config('telemetry.auth.policies', { defaultValue: {} })
+  @Config('telemetry.auth.policies')
   protected Policies: Record<string, string>;
 
-  @Config('telemetry.auth.permissions', { defaultValue: {} })
+  @Config('telemetry.auth.permissions')
   protected Permissions: Record<string, string | string[]>;
 
-  @Config('telemetry.auth.domain', { defaultValue: 'root' })
+  @Config('telemetry.auth.domain')
   protected Domain: string;
 
   @Config('telemetry.auth.skipInDevelopment')
-  protected SkipInDevelopment: unknown;
+  protected SkipInDevelopment: boolean;
 
   @Config('configuration.isProduction')
   protected IsProduction: unknown;
@@ -93,13 +93,13 @@ export function TelemetryAccess(endpoint: string) {
 export class TelemetryAccessContributor extends SlotAccessContributor {
   protected readonly module = 'telemetry';
 
-  @Config('telemetry.auth.domain', { defaultValue: 'root' })
+  @Config('telemetry.auth.domain')
   protected Domain: string;
 
-  @Config('telemetry.auth.policies', { defaultValue: {} })
+  @Config('telemetry.auth.policies')
   protected Policies: Record<string, string>;
 
-  @Config('telemetry.auth.permissions', { defaultValue: {} })
+  @Config('telemetry.auth.permissions')
   protected Permissions: Record<string, string | string[]>;
 
   protected slotSettings() {

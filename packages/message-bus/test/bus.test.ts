@@ -1,0 +1,277 @@
+import 'mocha';
+import { expect } from 'chai';
+import sinon from 'sinon';
+import { AsyncService, Autoinject, Container } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
+import { Perf } from '@spinajs/log-common';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import type { TestApp, TestAppOptions } from '@spinajs/testing';
+import { InProcessTransport, MessageBus, MessageTransport } from '../src/index.js';
+import type { BusMessage } from '../src/index.js';
+import { FakeTransport, FakeWire, ProcessBus } from '../src/testing/index.js';
+
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+const outcome = (work: Promise<unknown>): Promise<string> => work.then(() => 'ok', String);
+
+class Seen {
+  public readonly heard: BusMessage[] = [];
+  public gaps = 0;
+
+  constructor(bus: MessageBus) {
+    bus.subscribe(
+      (message) => this.heard.push(message),
+      () => (this.gaps += 1),
+    );
+  }
+}
+
+describe('MessageBus', () => {
+  let wire: FakeWire;
+  let lines: string[];
+  const buses: MessageBus[] = [];
+
+  const over = (transport: MessageTransport): ProcessBus => {
+    const bus = new ProcessBus(transport);
+    Object.defineProperty(bus, 'Log', { value: { error: ({ error }: { error: Error }, text: string) => lines.push(`${text}: ${error.message}`) } });
+    buses.push(bus);
+    return bus;
+  };
+  const start = (refusals = 0): ProcessBus => over(new FakeTransport(wire, refusals));
+
+  beforeEach(() => {
+    wire = new FakeWire();
+    lines = [];
+  });
+
+  afterEach(async () => {
+    sinon.restore();
+    for (const bus of buses.splice(0)) await bus.dispose();
+  });
+
+  it('every process hears a message once; only the one that published it learns from whom', async () => {
+    const [a, b] = [start(), start()];
+    const [here, there] = [new Seen(a), new Seen(b)];
+    await Promise.all([a.live(), b.live()]);
+
+    await a.publish(['t:1'], { from: a });
+
+    expect(here.heard).to.have.length(1);
+    expect(here.heard[0]?.from).to.eq(a);
+    expect(there.heard).to.deep.eq([{ tags: ['t:1'] }]);
+  });
+
+  it('inside a transaction this process hears it at once and again after the commit', async () => {
+    let commit = (): Promise<void> => Promise.resolve();
+    class TransactionTransport extends FakeTransport {
+      public override async afterCommit(work: () => Promise<void>): Promise<void> {
+        commit = work;
+      }
+    }
+    const bus = over(new TransactionTransport(wire));
+    const { heard } = new Seen(bus);
+
+    await bus.publish(['t:1']);
+    expect(heard).to.have.length(1);
+    await commit();
+    expect(heard).to.have.length(2);
+  });
+
+  it('publish waits for the listeners of this process, the message does not', async () => {
+    const bus = start();
+    const gate = Promise.withResolvers<void>();
+    bus.subscribe(
+      () => gate.promise,
+      () => undefined,
+    );
+    let done = false;
+    const publishing = bus.publish(['t:1']).then(() => (done = true));
+    await settle();
+    expect([done, wire.sent.length]).to.deep.eq([false, 1]);
+    gate.resolve();
+    await publishing;
+  });
+
+  it('a refused message rejects and is counted; this process heard it', async () => {
+    const count = sinon.spy(Perf, 'count');
+    const bus = start();
+    const { heard } = new Seen(bus);
+    wire.down = true;
+    expect(await outcome(bus.publish(['t:1']))).to.contain('the wire is down');
+    expect(heard).to.have.length(1);
+    expect(count.calledOnceWithExactly('messageBus.publishFailed', 1)).to.eq(true);
+  });
+
+  it('hands on the tags of a foreign message and no field it does not know', async () => {
+    const bus = start();
+    const { heard } = new Seen(bus);
+    await bus.live();
+    wire.receivers.emit(Object.assign({ origin: 'newer', tags: ['t:1'] }, { version: 2, from: 'x' }));
+    expect(heard).to.deep.eq([{ tags: ['t:1'] }]);
+  });
+
+  it('tries again until the transport listens, once for all listeners; each then hears one gap', async () => {
+    const bus = start(2);
+    const [first, second] = [new Seen(bus), new Seen(bus)];
+    expect([first.gaps, second.gaps]).to.deep.eq([0, 0]);
+    await bus.live();
+    expect([first.gaps, second.gaps, wire.receivers.size]).to.deep.eq([1, 1, 1]);
+    expect(lines).to.deep.eq(new Array(2).fill('message bus: cannot listen to the other processes, trying again: the wire refuses to listen'));
+  });
+
+  it('a listener that joins later hears a gap of its own, and a gap of the transport reaches all', async () => {
+    const bus = start();
+    const first = new Seen(bus);
+    await bus.live();
+    const second = new Seen(bus);
+    expect([first.gaps, second.gaps]).to.deep.eq([1, 1]);
+    wire.gaps.emit();
+    expect([first.gaps, second.gaps]).to.deep.eq([2, 2]);
+  });
+
+  it('a gap listener that fails when it joins later is logged and can still leave', async () => {
+    const bus = start();
+    await bus.live();
+    const heard: string[] = [];
+    const failing: (() => void)[] = [
+      () => {
+        throw new Error('gap threw');
+      },
+      () => Promise.reject(new Error('gap rejected')),
+    ];
+
+    const leave = failing.map((onGap) => bus.subscribe(({ tags }) => heard.push(...tags), onGap));
+    leave.forEach((off) => off());
+    await settle();
+    await bus.publish(['t:1']);
+
+    expect(lines).to.deep.eq(['message bus: a gap listener failed: gap threw', 'message bus: a gap listener failed: gap rejected']);
+    expect(heard).to.deep.eq([]);
+  });
+
+  it('logs a listener that fails, and calls none that left', async () => {
+    const bus = start();
+    const fail = (): never => {
+      throw new Error('broken');
+    };
+    bus.subscribe(fail, fail);
+    const leave = bus.subscribe(
+      () => lines.push('called'),
+      () => lines.push('called'),
+    );
+    leave();
+    await bus.live();
+    await bus.publish(['t:1']);
+    expect(lines).to.deep.eq(['message bus: a gap listener failed: broken', 'message bus: a listener failed: broken']);
+  });
+
+  describe('dispose', () => {
+    it('leaves the transport, refuses to publish and takes no listener', async () => {
+      const bus = start();
+      await bus.live();
+      await bus.dispose();
+      const late = new Seen(bus);
+      expect(await outcome(bus.publish(['t:1']))).to.contain('disposed');
+      expect([late.gaps, wire.receivers.size, wire.sent.length]).to.deep.eq([0, 0, 0]);
+    });
+
+    it('ends the wait for the next try, which never keeps the process alive', async () => {
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const bus = start(1);
+      const timers = sinon.spy(clock, 'setTimeout');
+      new Seen(bus);
+      await settle();
+      expect(clock.countTimers()).to.eq(1);
+      expect(timers.firstCall.returnValue).to.satisfy((timer: NodeJS.Timeout) => !timer.hasRef());
+      await bus.dispose();
+      expect(clock.countTimers()).to.eq(0);
+    });
+
+    it('uses no transport that starts later, leaves one that listens later, and does not try a late refusal again', async () => {
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const left = sinon.spy();
+      const answers = [Promise.withResolvers<() => void>(), Promise.withResolvers<() => void>()] as const;
+      const listening = answers.map(({ promise }) => {
+        const transport = new FakeTransport(wire);
+        sinon.stub(transport, 'listen').returns(promise);
+        return over(transport);
+      });
+      const started = Promise.withResolvers<MessageTransport>();
+      const never = new FakeTransport(wire);
+      const listen = sinon.spy(never, 'listen');
+      const starting = start();
+      Object.assign(starting, { transport: () => started.promise });
+      for (const bus of [...listening, starting]) new Seen(bus);
+      await settle();
+      for (const bus of buses) await bus.dispose();
+
+      answers[0].resolve(left);
+      answers[1].reject(new Error('too late'));
+      started.resolve(never);
+      await settle();
+
+      expect([left.callCount, listen.callCount, clock.countTimers(), lines]).to.deep.eq([1, 0, 0, []]);
+    });
+  });
+
+  describe('in an application', () => {
+    class OneTransport extends FakeTransport {
+      constructor() {
+        super(new FakeWire());
+      }
+    }
+    class OtherTransport extends OneTransport {}
+    const appWith = (transports: (typeof OneTransport)[], transport?: string): Promise<TestApp> => {
+      const register: TestAppOptions['register'] = (container) => transports.forEach((type) => container.register(type).as(MessageTransport));
+      return createTestApp({ scope: 'child', register, config: transport === undefined ? {} : { messageBus: { transport } } });
+    };
+    const busWith = async (transports: (typeof OneTransport)[], transport?: string): Promise<MessageBus> => (await appWith(transports, transport)).resolve(MessageBus);
+
+    afterEach(() => disposeTestApps());
+
+    it('takes the only transport that leaves the process, else the one that stays in it', async () => {
+      expect(await (await busWith([])).transport()).to.be.instanceOf(InProcessTransport);
+      expect(await (await busWith([OneTransport])).transport()).to.be.instanceOf(OneTransport);
+    });
+
+    it('with two of them the application does not start without the name of one, and takes the named one', async () => {
+      const both = [OneTransport, OtherTransport];
+      expect(await outcome(appWith(both))).to.match(/messageBus\.transport is not set.*OneTransport, OtherTransport.*name one/);
+      expect(await outcome(appWith(both, 'ThirdTransport'))).to.match(/messageBus\.transport names 'ThirdTransport'.*OneTransport, OtherTransport\).*system\.cli\.imports/);
+      expect(await (await busWith(both, 'OtherTransport')).transport()).to.be.instanceOf(OtherTransport);
+    });
+
+    it('takes the message a service sends while it ends, when the application resolved that service before it used the bus', async () => {
+      const wireOfApp = new FakeWire();
+      class AppTransport extends FakeTransport {
+        constructor() {
+          super(wireOfApp);
+        }
+      }
+      class Server extends AsyncService {
+        @Autoinject(Container)
+        protected Container: IContainer;
+
+        public override async dispose(): Promise<void> {
+          await this.Container.resolve(MessageBus).publish(['t:last']);
+        }
+      }
+      const app = await appWith([AppTransport]);
+      await app.resolve(Server);
+      expect(app.container.isResolved(AppTransport), 'the start opens no transport').to.eq(false);
+      await (await app.resolve(MessageBus)).publish(['t:1']);
+      await app.dispose();
+      expect(wireOfApp.sent.map(({ tags }) => tags)).to.deep.eq([['t:1'], ['t:last']]);
+    });
+
+    it('starts in a child container beside a running application, with the configuration of its own', async () => {
+      await createTestApp();
+      expect(await (await busWith([OneTransport, OtherTransport], 'OtherTransport')).transport()).to.be.instanceOf(OtherTransport);
+    });
+
+    it('ends with its container', async () => {
+      const bus = await busWith([]);
+      await disposeTestApps();
+      expect(await outcome(bus.publish(['t:1']))).to.contain('disposed');
+    });
+  });
+});

@@ -19,7 +19,7 @@ Give a service its own named logger and write entries that stay useful after the
 1. Resolve `Configuration` before the first log line. Until it is resolved, `DI.resolve(Log, ...)` returns a buffering proxy, not the real logger.
 2. Add a `@Logger('<name>')` property to the service. Use a dotted name (`billing.invoices`) so rules can match the whole area with `billing.*`.
 3. Log with one of the three call shapes:
-   - a string: `log.info('sent %d reminders', count)`, printf style;
+   - a string: `log.info('sent %d reminders', count)`, printf style, for constant text and numbers;
    - an object, then a message: `log.info({ invoiceId }, 'invoice ${invoiceId} sent')`. The fields go into the entry, and `${...}` in the message reads them;
    - an `Error`, then a message: `log.error(err, 'cannot send invoice %d', id)`.
 4. Pick the level by meaning: `trace` and `debug` for detail, `info` and `success` for normal events, `warn` for something odd, `error` and `fatal` for failures, `security` for audit events.
@@ -107,7 +107,7 @@ See [Logging API](../01-logging-api.md) for every call shape, the printf specifi
 
 ## Pitfalls
 
-- **Untrusted input in a printf argument.** Text targets render the finished message through the layout again, so `log.warn('login failed for %s', email)` with `email = '${env:DB_PASSWORD}'` prints the variable. Put input into fields: `log.warn({ email }, 'login failed for ${email}')`. Field templates escape `$`.
+- **Untrusted text in the message or its arguments.** Only fields are escaped. Log text from a client, a file or another system as a field: `log.warn({ email }, 'login failed for ${email}')`.
 - **An `Error` as a printf argument.** `log.error('save failed: %s', err)` turns the error into text and loses its stack in JSON targets. Pass it first: `log.error(err, 'save failed')`.
 - **Variables on a second resolve.** `DI.resolve(Log, ['billing', { region: 'eu' }])` returns the existing `billing` logger and ignores the variables. Call `addVariable()` on it.
 - **A logger taken before `Configuration` resolves** stays a proxy: its entries are replayed later, but `setLevel()`, `addTarget()` and `flush()` on it do nothing. Resolve loggers after configuration, or use `@Logger`, which resolves lazily.

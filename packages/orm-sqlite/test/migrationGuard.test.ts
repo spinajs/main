@@ -1,14 +1,13 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Migration, MIGRATION_TABLE_NAME, Orm, OrmDriver, OrmMigration, OrmMigrationGuard, PendingMigrationsException, resolveMigrationTool } from '@spinajs/orm';
 import { expect } from 'chai';
-import _ from 'lodash';
 import 'mocha';
 import * as sinon from 'sinon';
 import '@spinajs/log';
 
 import { SqliteOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const MAIN = 'sqlite-guard';
 const IDLE = 'sqlite-guard-idle';
@@ -21,23 +20,17 @@ class GuardSqliteConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          Connections: [
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: MAIN },
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: IDLE },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: MAIN },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: IDLE },
+        ],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 

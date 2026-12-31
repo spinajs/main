@@ -1,12 +1,18 @@
 import 'mocha';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { CacheControl, etagMatches, mergeVary } from '../src/index.js';
+import { CacheControl, etagMatches, headerFields, mergeVary } from '../src/index.js';
 
 describe('caching helpers', () => {
   it('merges Vary values once each, keeping the first spelling', () => {
     expect(mergeVary('Origin', ['accept', 'ORIGIN'], undefined, 'Accept, X-Late')).to.deep.eq(['Origin', 'accept', 'X-Late']);
     expect(mergeVary(' , Origin ,', [])).to.deep.eq(['Origin']);
+  });
+
+  it('splits a header that lists names, sent once or more than once', () => {
+    expect(headerFields(' max-age=60, No-Store ,')).to.deep.eq(['max-age=60', 'No-Store']);
+    expect(headerFields(['a, b', 'c'])).to.deep.eq(['a', 'b', 'c']);
+    expect(headerFields(undefined)).to.deep.eq([]);
   });
 
   it('lets * stand for every field', () => {

@@ -105,7 +105,7 @@ curl localhost:3000/api/docs/swagger.json
 
 - `SwaggerController` lives under `@BasePath('docs')` and gets the global `http.controllers.route.prefix` like every controller. The page loads its assets from `/docs/ui` and `/docs/static`, which are static routes and get no prefix.
 - The first `GET /api/docs/swagger.json` runs `SwaggerService.getSpec()`. It builds the document once from every loaded controller and caches it for the life of the process; concurrent first requests share one build.
-- Documented paths get `http.swagger.basePath`, or `http.controllers.route.prefix` when `basePath` is empty, so "Try it out" calls the URL the router answers.
+- Documented paths get `http.controllers.route.prefix`, so "Try it out" calls the URL the router answers. Behind a proxy that adds and removes a prefix, set `http.swagger.basePath` to it; it goes in front.
 - With `enabled: false` both routes answer 404 and `getSpec()` returns `null`.
 
 All keys and routes: [Spec and UI endpoints](../01-spec-and-ui-endpoints.md); the build and its cache: [Swagger service](../06-swagger-service.md).
@@ -128,11 +128,11 @@ export async function assertApiIsDocumented() {
 - **Assets from a CDN.** When `swagger-ui-dist` is not deployed, set `http.swagger.ui.cssUrl`, `bundleUrl` and `presetUrl` to `''`: the page then loads Swagger UI 5 from jsDelivr.
 - **Your own page.** Declare an `fs` provider named `__fs_swagger_views__` with your own `swagger.pug` for branding or Swagger UI options; see [UI template: custom page](../01-spec-and-ui-endpoints.md#ui-template-custom-page).
 - **No JSDoc parsing on the first request.** Run `spinajs http:swagger:cache` while building the image; it writes the parsed JSDoc of every controller to `__cache__/__controllers__` ([CLI](../08-documentation-cache.md#cli)).
-- **OpenAPI 3.1 from the manifest.** Set `system.manifest.mode` to `prefer` and run `spinajs build`: the same routes serve the `@spinajs/openapi` document. It has `application/problem+json` errors and exact response schemas from TypeScript types, and no `@param` descriptions, `@example`s, `@produces` media types or middleware answers such as the `429` of `@RateLimit`. See [One switch](../../manifest/README.md#one-switch) and [`@spinajs/openapi`](../../openapi/README.md).
+- **OpenAPI 3.1 from the manifest.** Set `system.manifest.mode` to `prefer` and run `spinajs build`: the same routes serve the `@spinajs/openapi` document. It has `application/problem+json` errors and exact response schemas from TypeScript types, and no `@param` descriptions, `@example`s, `@produces` media types or middleware answers such as the `429` of `@RateLimit`. See [What changes when you switch manifest mode on](../../manifest/04-runtime-modes.md#what-changes-when-you-switch-manifest-mode-on) and [`@spinajs/openapi`](../../openapi/README.md).
 
 ## Pitfalls
 
-- `basePath: '/api'` doubles the slash in every path. Write `basePath: 'api'`, or leave it empty to follow the route prefix.
+- `basePath: 'api'` next to the route prefix `api` documents `/api/api/products`. The route prefix is always added; leave `basePath` empty without a proxy prefix.
 - With `declaration: false` the build fails with `IOFail`, because the `.d.ts` file is missing. With `removeComments: true` it succeeds, with no summaries, tags or responses.
 - A path argument whose name is no placeholder of the route (`@Param() _id` on `:id`) fails the whole build: `/docs/swagger.json` answers 500 and names the controller. Name the argument after the placeholder, or drop it.
 - `enabled: false` hides the two docs routes only; `/docs/ui` and `/docs/static` keep serving their files. The docs routes have no guard of their own, so switch them off where the API must stay unlisted.

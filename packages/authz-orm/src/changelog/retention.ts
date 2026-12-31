@@ -1,19 +1,16 @@
 import { AuthzConfigError } from '@spinajs/authz';
-import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { cfg } from '@spinajs/configuration';
 import { DateTime } from 'luxon';
 
 import { recordDriver } from '../records.js';
 import { HorizonRecord, LostRecord } from './horizon.js';
 import { ChangeLogRecord } from './record.js';
-import { CHANGELOG_RETENTION_DAYS_DEFAULT } from './schema.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** `authz.changelog.retentionDays`, the schema default when the configuration has none. */
+/** `authz.changelog.retentionDays`. */
 export function changeLogRetentionDays(): number {
-  const days = (DI.get(Configuration) as Configuration | undefined)?.get<unknown>(['authz', 'changelog', 'retentionDays']);
-  return typeof days === 'number' ? days : CHANGELOG_RETENTION_DAYS_DEFAULT;
+  return cfg<number>('authz.changelog.retentionDays');
 }
 
 /**

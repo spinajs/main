@@ -117,7 +117,7 @@ app.get('/profile', async (req, res) => {
 - `fetch` defaults to `globalThis.fetch`, looked up on every call, so a wrapper or a test double replaces it per client.
 - A reply that is not 2xx becomes a `ProblemDetails`, goes to `onProblem`, and rejects the call as `ProblemError`.
 
-Option reference: [`@spinajs/client` options](../README.md#options). Server forwarding, its blocklist and Next.js: [Server rendering and prefetching](../ssr.md#the-server-client).
+Option reference: [`@spinajs/client` options](../calling-the-api.md#options). Server forwarding, its blocklist and Next.js: [Server rendering and prefetching](../ssr.md#the-server-client).
 
 ## Variations
 
@@ -137,7 +137,7 @@ Option reference: [`@spinajs/client` options](../README.md#options). Server forw
 
 ## See also
 
-- [`@spinajs/client` options](../README.md#options)
+- [`@spinajs/client` options](../calling-the-api.md#options)
 - [Server rendering and prefetching](../ssr.md)
 - [CORS](../../http/16-cors.md)
 - [CSRF guard](../../http/23-csrf-guard.md)

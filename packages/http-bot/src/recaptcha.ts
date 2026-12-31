@@ -1,5 +1,5 @@
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
 import { BotVerifier } from '@spinajs/http';
 import type { BotCheckInput, BotVerdict, IBotVerifierOptions } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
@@ -8,11 +8,12 @@ import { BotHttpError, postFormForJson } from './fetch.js';
 
 export const RECAPTCHA_SITEVERIFY_URL = 'https://www.google.com/recaptcha/api/siteverify';
 
+/** An `http.bot.verifiers` entry. The constructor takes it with the defaults filled in, as `checkOptions()` returns it. */
 export interface IRecaptchaOptions extends IBotVerifierOptions {
   readonly secret: string;
   /** Hostnames the token may have been issued on; empty or absent accepts any. */
   readonly expectedHostnames?: readonly string[];
-  /** Oldest accepted `challenge_ts`, default 120. */
+  /** Oldest accepted `challenge_ts`, 1 to 3600, default 120. */
   readonly maxAgeSeconds?: number;
   /** Default 3000. */
   readonly timeoutMs?: number;
@@ -41,6 +42,19 @@ function isAnswer(value: unknown): value is ISiteverifyAnswer {
 }
 
 /** Shared `siteverify` call and checks; the secret goes only into the request form. */
+@OptionsSchema({
+  type: 'object',
+  required: ['secret'],
+  properties: {
+    secret: { type: 'string', minLength: 1, description: 'Secret key of the reCAPTCHA key pair.' },
+    expectedHostnames: { type: 'array', items: { type: 'string', minLength: 1 }, default: [], description: 'Hostnames the token may have been issued on; empty accepts any.' },
+    // The maximum catches milliseconds given for seconds, which would let old tokens through.
+    maxAgeSeconds: { type: 'number', minimum: 1, maximum: 3600, default: 120, description: 'Oldest accepted challenge_ts.' },
+    // The longest delay of a Node timer; a longer one fires at once.
+    timeoutMs: { type: 'integer', minimum: 1, maximum: 2147483647, default: 3000, description: 'Timeout of the siteverify call.' },
+    endpoint: { type: 'string', format: 'uri', pattern: '^https://', default: RECAPTCHA_SITEVERIFY_URL, description: 'The siteverify URL, https only.' },
+  },
+})
 abstract class RecaptchaVerifier extends BotVerifier {
   @Logger('http-bot')
   protected Log: Log;
@@ -51,19 +65,14 @@ abstract class RecaptchaVerifier extends BotVerifier {
   protected readonly TimeoutMs: number;
   protected readonly Endpoint: string;
 
-  constructor(options: IRecaptchaOptions) {
+  constructor(options: Required<IRecaptchaOptions>) {
     super(options);
-    if (typeof options?.secret !== 'string' || options.secret.length === 0) {
-      throw new InvalidOption(`http.bot.verifiers ${JSON.stringify(this.Name)}: secret is not set`);
-    }
     this.Secret = options.secret;
-    this.ExpectedHostnames = options.expectedHostnames ?? [];
-    this.MaxAgeSeconds = options.maxAgeSeconds ?? 120;
-    this.TimeoutMs = options.timeoutMs ?? 3000;
-    this.Endpoint = options.endpoint ?? RECAPTCHA_SITEVERIFY_URL;
-    if (new URL(this.Endpoint).protocol !== 'https:') {
-      throw new InvalidOption(`http.bot.verifiers ${JSON.stringify(this.Name)}: endpoint must be https`);
-    }
+    this.ExpectedHostnames = options.expectedHostnames;
+    this.MaxAgeSeconds = options.maxAgeSeconds;
+    this.TimeoutMs = options.timeoutMs;
+    // Parsed here so that what the uri format lets through (a port over 65535) fails at startup, not on each request.
+    this.Endpoint = new URL(options.endpoint).href;
   }
 
   public async verify(input: BotCheckInput): Promise<BotVerdict> {
@@ -100,7 +109,8 @@ abstract class RecaptchaVerifier extends BotVerifier {
       return { result: 'failed', reason: 'hostname_mismatch' };
     }
     const issued = typeof answer.challenge_ts === 'string' ? Date.parse(answer.challenge_ts) : NaN;
-    if (Number.isNaN(issued) || Date.now() - issued > this.MaxAgeSeconds * 1000) {
+    // Negated, so that NaN on either side (no valid date, options that were never checked) counts as stale.
+    if (!(Date.now() - issued <= this.MaxAgeSeconds * 1000)) {
       return { result: 'failed', reason: 'stale_token' };
     }
     return this.judge(answer, input);
@@ -112,12 +122,18 @@ abstract class RecaptchaVerifier extends BotVerifier {
 /** reCAPTCHA v3: an invisible score check. Passes at `score >= minScore` for the check's action. */
 @Injectable(BotVerifier)
 @NewInstance()
+@OptionsSchema({
+  type: 'object',
+  properties: {
+    minScore: { type: 'number', minimum: 0, maximum: 1, default: 0.5, description: 'Lowest passing score, 0.0 (bot) to 1.0 (human).' },
+  },
+})
 export class RecaptchaV3Verifier extends RecaptchaVerifier {
   protected readonly MinScore: number;
 
-  constructor(options: IRecaptchaV3Options) {
+  constructor(options: Required<IRecaptchaV3Options>) {
     super(options);
-    this.MinScore = options.minScore ?? 0.5;
+    this.MinScore = options.minScore;
   }
 
   protected judge(answer: ISiteverifyAnswer, input: BotCheckInput): BotVerdict {
@@ -127,7 +143,7 @@ export class RecaptchaV3Verifier extends RecaptchaVerifier {
     if (typeof answer.score !== 'number') {
       return { result: 'failed', reason: 'no_score' };
     }
-    if (answer.score < this.MinScore) {
+    if (!(answer.score >= this.MinScore)) {
       return { result: 'failed', reason: 'low_score', score: answer.score };
     }
     return { result: 'passed', score: answer.score };

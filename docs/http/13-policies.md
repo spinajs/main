@@ -90,7 +90,7 @@ Members:
 
 | Member | Meaning |
 | --- | --- |
-| `isEnabled(route, controller): boolean` | Whether the policy takes part for this route. Called per request. Return `false` to step aside, not to deny. |
+| `isEnabled(route, controller): boolean` | Whether the policy takes part for this route. Called per request. Return `false` to step aside, not to deny. `route.Policies` holds the route's own groups: one `IPolicyGroup` per `@Policy()` call, each a list of `IPolicyDescriptor` (`Type`, `Options`). |
 | `execute(req, route, controller): Promise<void>` | Resolve to allow; reject (throw) to deny. The rejection is the answer. |
 
 ### `BasePolicy`: custom implementation

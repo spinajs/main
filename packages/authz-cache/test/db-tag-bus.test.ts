@@ -4,7 +4,8 @@ import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import type { AuthzChange } from '@spinajs/authz';
 import { CacheService } from '@spinajs/cache';
-import { DbTagBus, readAfter, tagLogDriver } from '@spinajs/cache-orm';
+import { CacheTagLog, DbTagBus } from '@spinajs/cache-orm';
+import { DI } from '@spinajs/di';
 import { MigrationTransactionMode } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -26,9 +27,17 @@ const DB = {
 const change: AuthzChange = { domain: 'fs', tags: ['subject:user:alice', 'role:editor'], at: new Date() };
 
 function logDriver(): OrmDriver {
-  const driver = tagLogDriver();
+  const driver = DI.resolve(CacheTagLog).connection();
   if (driver === undefined) throw new Error('no tag-log connection');
   return driver;
+}
+
+/** The bus of another process on the same database: its own origin and cursors. */
+function otherProcess(): DbTagBus {
+  const container = DI.child();
+  container.register(CacheTagLog).asSelf();
+  container.register(DbTagBus).asSelf();
+  return container.resolve(DbTagBus);
 }
 
 describe('TagBusChangeBus over DbTagBus', function () {
@@ -48,7 +57,7 @@ describe('TagBusChangeBus over DbTagBus', function () {
     here = await app.resolve(TagBusChangeBus);
     heardHere = [];
     here.subscribe((c) => heardHere.push(c));
-    elsewhere = new DbTagBus();
+    elsewhere = otherProcess();
     there = new Node(elsewhere);
     await there.ready();
     // The local re-sync of a late first connection; each case starts after it.
@@ -70,7 +79,7 @@ describe('TagBusChangeBus over DbTagBus', function () {
 
     await here.publish(change);
 
-    const rows = await readAfter(logDriver(), 0, 100);
+    const rows = await DI.resolve(CacheTagLog).readAfter(logDriver(), 0, 100);
     expect(rows.map((row) => row.tag)).to.include.members(['authz:fs:change:subject:user:alice', 'authz:fs:change:role:editor', 'authz:fs:*', 'authz:fs:subject:user:alice']);
     expect(rows.map((row) => row.origin)).to.not.include(elsewhere.origin);
     expect(await elsewhere.poll()).to.be.above(0);
@@ -81,7 +90,7 @@ describe('TagBusChangeBus over DbTagBus', function () {
   // The local re-sync covers what was published before the tag bus subscription; this pins that DbTagBus delivers what
   // commits after subscribe() returned, before the first poll fixed its cursor.
   it('a change committed after the other engine subscribed, before its first poll, reaches it', async () => {
-    const late = new DbTagBus();
+    const late = otherProcess();
     const subscriber = new Node(late);
     await subscriber.ready();
     subscriber.heard.splice(0);
@@ -106,7 +115,7 @@ describe('TagBusChangeBus over DbTagBus', function () {
       // the rollback the case is about
     }
 
-    expect(await readAfter(logDriver(), 0, 100)).to.deep.eq([]);
+    expect(await DI.resolve(CacheTagLog).readAfter(logDriver(), 0, 100)).to.deep.eq([]);
     expect(await elsewhere.poll()).to.eq(0);
     expect(there.heard).to.have.length(0);
     expect(heardHere).to.have.length(1);

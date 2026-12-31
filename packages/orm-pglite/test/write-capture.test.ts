@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, InsertQueryBuilder, Model, ModelBase, Orm, Primary, QueryContext, WriteObserver, createQuery } from '@spinajs/orm';
@@ -8,12 +9,11 @@ import 'mocha';
 import { PgliteOrmDriver } from '../src/index.js';
 
 class PgliteCaptureConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    Object.assign(this.Config, {
+  protected onLoad(): IConfigLike {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
       db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-pglite', Name: 'pglite-capture', Filename: ':memory:' }] },
-    });
+    };
   }
 }
 

@@ -8,13 +8,14 @@ import { AuthenticationStrategy, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey, TokenRecord } from '@spinajs/authn/contracts';
 
 import { MAX_TOKEN_LENGTH, checkTokenSize } from '../generator.js';
+import { hasMethod } from '../service/has-method.js';
 
 /** Implemented by DbTokenService; a TokenService without it gets no last-used stamps. */
 export interface TokenUseRecorder {
   touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean>;
 }
 
-const recordsUse = (s: unknown): s is TokenUseRecorder => typeof (s as Partial<TokenUseRecorder> | null)?.touch === 'function';
+const recordsUse = hasMethod<TokenUseRecorder>('touch');
 
 /**
  * API tokens (`spt_…`) sent as `bearer` credentials; authn-http turns the `x-api-key` header into one too.

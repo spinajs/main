@@ -1,8 +1,4 @@
-/** The grammar of parseDuration (durable/src/duration.ts), units in either case. */
-export const DURATION_PATTERN = '^\\s*\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$';
-
-/** The same, without a zero amount: the lookahead wants a digit from 1 to 9 somewhere in the number. */
-export const POSITIVE_DURATION_PATTERN = '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$';
+import { DURATION_PATTERN, POSITIVE_DURATION_PATTERN } from '@spinajs/util';
 
 // The order and the pattern both carry weight under the validator's type coercion. The string branch is first and
 // passes only a duration with a unit; a number is coerced to a string there, fails the pattern, and the integer branch
@@ -16,21 +12,26 @@ export const QUEUE_OUTBOX_CONFIGURATION_SCHEMA = {
   description: 'Transactional outbox of @spinajs/queue (queue.outbox.*)',
   type: 'object',
   properties: {
-    enabled: { type: 'boolean' },
-    relay: { type: 'boolean' },
-    connections: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
-    mode: { type: 'string', enum: ['when-in-transaction', 'always'] },
-    tick: { type: 'integer', minimum: 10 },
-    batchSize: { type: 'integer', minimum: 1, maximum: 1000 },
-    claimTtl: { type: 'integer', minimum: 1000 },
-    maxPublishMs: { type: 'integer', minimum: 1 },
-    maxAge: positiveDuration,
+    enabled: { type: 'boolean', default: false },
+    relay: { type: 'boolean', default: true },
+    connections: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, default: ['default'] },
+    mode: { type: 'string', enum: ['when-in-transaction', 'always'], default: 'when-in-transaction' },
+    tick: { type: 'integer', minimum: 10, default: 1000 },
+    batchSize: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
+    claimTtl: { type: 'integer', minimum: 1000, default: 30_000 },
+    maxPublishMs: { type: 'integer', minimum: 1, default: 10_000 },
+    maxAge: { ...positiveDuration, default: '24h' },
     backoff: {
       type: 'object',
-      properties: { backoff: { type: 'string', enum: ['fixed', 'exponential'] }, delay: duration, maxDelay: duration },
+      properties: {
+        backoff: { type: 'string', enum: ['fixed', 'exponential'], default: 'exponential' },
+        delay: { ...duration, default: '1s' },
+        maxDelay: { ...duration, default: '5m' },
+      },
       additionalProperties: false,
+      default: {},
     },
-    retention: duration,
+    retention: { ...duration, default: '7d' },
   },
   additionalProperties: false,
 };

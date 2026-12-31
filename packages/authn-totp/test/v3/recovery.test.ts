@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
-import { mfaKeyRingFrom } from '../../src/cipher/index.js';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import type { MfaRecord } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
@@ -33,7 +33,7 @@ describe('v3 step: recovery codes', () => {
   let clock: FakeClock;
   let store: CountingStore;
 
-  const make = (recoveryCodes?: number) => new TotpMfaStep({ store, keys: mfaKeyRingFrom({ secret: KEY }), options: totpOpts(recoveryCodes === undefined ? {} : { recoveryCodes }), identities: null });
+  const make = (recoveryCodes?: number) => new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(recoveryCodes === undefined ? {} : { recoveryCodes }), identities: null });
 
   async function enrol(step: TotpMfaStep): Promise<{ provisioning: string; codes: readonly string[] }> {
     const { provisioning } = await step.beginEnrolment(ALICE);

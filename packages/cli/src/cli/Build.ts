@@ -4,10 +4,10 @@ import { Configuration, defaultMigrationDirs } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { publishedManifest, validateManifest } from '@spinajs/manifest';
 import type { Manifest } from '@spinajs/manifest';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { errorMessage } from '@spinajs/exceptions';
 import { CliCommand, Command, Option } from '../index.js';
-import { loadIr } from './AuthzExport.js';
-import type { AuthzIrModule } from './AuthzExport.js';
+import { AUTHZ_IR, importIr, type AuthzIrModule } from '../authz-ir.js';
+import { optionalPeer } from '../optional-peer.js';
 
 interface BuildOptions {
   tsconfig: string;
@@ -32,8 +32,6 @@ function physical(path: string): string {
 const dirOf = (dir: string): string => (resolve(dir).split(sep).includes('node_modules') ? resolve(dir) : physical(resolve(dir)));
 
 const entriesOf = (m: Manifest): number => m.controllers.length + m.socketControllers.length + m.schedules.length + m.commands.length + m.migrations.length;
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 type Compiler = typeof import('@spinajs/compiler');
 type AppDirs = import('@spinajs/compiler').AppDirs;
@@ -63,32 +61,11 @@ export class Build extends CliCommand {
 
   // Optional peer, loaded only when the app has the file.
   protected importIr(): Promise<AuthzIrModule> {
-    return loadIr();
-  }
-
-  private async loadIrForBuild(): Promise<AuthzIrModule> {
-    try {
-      return await this.importIr();
-    } catch (e) {
-      if (e instanceof Error && isRecord(e.cause) && e.cause.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/authz-ir so that spinajs build can record the policy IR', { cause: e });
-      throw e;
-    }
-  }
-
-  private async loadCompiler(): Promise<Compiler> {
-    try {
-      return await this.importCompiler();
-    } catch (e) {
-      const err = e as NodeJS.ErrnoException;
-      if (err.code === 'ERR_MODULE_NOT_FOUND' && err.message.includes('@spinajs/compiler')) {
-        throw new InvalidOperation('install @spinajs/compiler to use build');
-      }
-      throw e;
-    }
+    return importIr();
   }
 
   public async execute(options: BuildOptions): Promise<void> {
-    const { buildAppManifest, summarize, summaryText, packageMark, ownFinding, readOwnPackages, NoAppDirs } = await this.loadCompiler();
+    const { buildAppManifest, summarize, summaryText, packageMark, ownFinding, readOwnPackages, NoAppDirs } = await optionalPeer('@spinajs/compiler', 'to use build', () => this.importCompiler());
 
     const tsconfig = physical(resolve(options.tsconfig));
     const appRoot = dirname(tsconfig);
@@ -129,7 +106,7 @@ export class Build extends CliCommand {
   private async policy(file: string): Promise<ManifestPolicy | undefined> {
     if (!existsSync(file)) return undefined;
     try {
-      const ir = await this.loadIrForBuild();
+      const ir = await optionalPeer(AUTHZ_IR, 'so that spinajs build can record the policy IR', () => this.importIr());
       const parsed = ir.parsePolicyIR(readFileSync(file, 'utf8'));
       if (parsed === undefined) return { problem: 'not a policy IR' };
       // Below the top level validateIR still expects schema-valid input: a malformed type or binding throws, and the catch reports it.
@@ -137,7 +114,7 @@ export class Build extends CliCommand {
       if (invalid.length > 0) return { problem: `invalid IR: ${invalid.map((d) => d.code).join(', ')}` };
       return { ir: ir.canonicalize(parsed), policyHash: ir.policyHash(parsed) };
     } catch (e) {
-      return { problem: e instanceof Error ? e.message : String(e) };
+      return { problem: errorMessage(e) };
     }
   }
 
@@ -154,7 +131,7 @@ export class Build extends CliCommand {
    */
   private appDirs(options: BuildOptions): AppDirs | undefined {
     if (!this.Config) return undefined;
-    const dirs = this.Config.get<Record<string, unknown>>(['system', 'dirs'], {});
+    const dirs = this.Config.get<Record<string, unknown>>(['system', 'dirs']);
     const paths = (value: unknown): string[] => [value].flat().filter((d) => typeof d === 'string').map(dirOf);
     const effectiveDirs = Object.fromEntries(Object.entries(dirs).map(([key, value]) => [key, paths(value)]));
     const { RunApp, AppBaseDir } = this.Config;

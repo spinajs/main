@@ -1,40 +1,9 @@
-import { join, normalize, resolve } from 'path';
-
-function dir(path: string) {
-  return [
-    resolve(
-      normalize(
-        join(
-          process.env.WORKSPACE_ROOT_PATH ?? process.cwd(),
-          'node_modules',
-          '@spinajs',
-          'scheduler',
-          'lib',
-          path,
-        ),
-      ),
-    ),
-    // one up, for when the process runs from an app or build folder
-    resolve(
-      normalize(
-        join(
-          process.env.WORKSPACE_ROOT_PATH ?? process.cwd(),
-          '../',
-          'node_modules',
-          '@spinajs',
-          'scheduler',
-          'lib',
-          path,
-        ),
-      ),
-    ),
-  ];
-}
+import { packageLibDirs } from '@spinajs/util';
 
 const scheduler = {
   system: {
     dirs: {
-      cli: [...dir('cli')],
+      cli: [...packageLibDirs('scheduler', 'cli')],
       // Apps append their schedule folders; the files are imported so their @Schedule decorators run.
       schedules: [] as string[],
     },
@@ -58,21 +27,6 @@ const scheduler = {
         defaultTopicChannel: 'scheduler-events',
       },
     ],
-  },
-  scheduler: {
-    enabled: true,
-    tick: 1000,
-    leaseTtl: 60000,
-    shutdownGrace: 30000,
-    progressFlush: 1000,
-    runLogLimit: 1000,
-    maxStepResultBytes: 65536,
-    emitTimeout: '24h',
-    retention: { enabled: true, schedule: '30 3 * * *', runs: '30d', logs: '7d', errors: '90d' },
-    events: { pollInterval: 1000 },
-    cli: {},
-    tenancy: { reconcileInterval: 60000, concurrency: 10 },
-    schedules: [] as unknown[],
   },
 };
 

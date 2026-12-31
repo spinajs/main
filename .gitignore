@@ -62,9 +62,6 @@ jspm_packages/
 tsconfig.tsbuildinfo
 packages/orm/test/types/.budget.tsconfig.json
 
-# doc ( generated typedoc output, per package )
-packages/*/api-docs/
-
 lib/
  
 lerna-debug.log
@@ -156,6 +153,7 @@ graphify-out/
 !/docs/create-spinajs/
 !/docs/di/
 !/docs/durable/
+!/docs/dynamodb/
 !/docs/electron/
 !/docs/email/
 !/docs/email-smtp-transport/
@@ -190,6 +188,7 @@ graphify-out/
 !/docs/log-otlp/
 !/docs/log-source-graphana-loki/
 !/docs/manifest/
+!/docs/message-bus/
 !/docs/openapi/
 !/docs/orm/
 !/docs/orm-cli/
@@ -211,6 +210,7 @@ graphify-out/
 !/docs/queue-sqs-transport/
 !/docs/queue-stomp-transport/
 !/docs/queue-templates-pdf/
+!/docs/redis/
 !/docs/reflection/
 !/docs/replay/
 !/docs/replay-orm/
@@ -256,10 +256,7 @@ graphify-out/
 # Cross-package recipes ( not a package docs folder )
 !/docs/recipes/
 # Top-level docs pages
-!/docs/getting-started.md
-!/docs/README.md
-!/docs/whats-new-4.0.md
-!/docs/ai-agents.md
+!/docs/*.md
 !/docs/migrating/
 !/docs/integrations/
 # Guide folders (not package docs)

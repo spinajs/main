@@ -120,15 +120,15 @@ describe('DefaultAdminGuard on the RbacModel: other paths and holders the model 
     });
 
     it('an unconditional holder, or a grantedAt that lists $global, counts', async () => {
-      await open([assignment('w-dave', dave, 'wide', GLOBAL)]);
+      await open([assignment('w-dave', dave, 'wide', GLOBAL), assignment('a-root2', root2, 'admin', GLOBAL, { expiresAt: SOON })]);
       expect(await holds(dave)).to.equal(true);
-      expect(code(await admin.execute(ops, [revoke('a-root')]))).to.equal('ok');
+      expect(code(await admin.execute(root2, [revoke('a-root')]))).to.equal('ok');
     });
 
     it('a holder that lasts at least as long as the removed row counts', async () => {
       const expiring = assignment('a-root', root, 'admin', GLOBAL, { expiresAt: SOON });
-      await open([assignment('a2-dave', dave, 'admin2', GLOBAL, { expiresAt: SOON })], [], expiring);
-      expect(code(await admin.execute(ops, [revoke('a-root')]))).to.equal('ok');
+      await open([assignment('a2-dave', dave, 'admin2', GLOBAL, { expiresAt: SOON }), assignment('o-dave', dave, 'ops', GLOBAL)], [], expiring);
+      expect(code(await admin.execute(dave, [revoke('a-root')]))).to.equal('ok');
       await open([assignment('a2-dave', dave, 'admin2', GLOBAL, { expiresAt: new Date(SOON.getTime() - 1000) })], [], expiring);
       expect(code(await admin.execute(ops, [revoke('a-root')]))).to.equal('last_holder');
     });

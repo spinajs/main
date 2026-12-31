@@ -17,8 +17,7 @@ Point a scan at a fixture folder in a test, without config files. `createTestApp
 
 1. Put fixture plugins in a folder of the test tree. They import the base class from the app's source, like real plugins.
 
-```ts
-// test/fixtures/export-formats/TsvExportFormat.ts
+```ts title="test/fixtures/export-formats/TsvExportFormat.ts"
 import { ExportFormat } from '../../../src/export/ExportFormat.js';
 
 export class TsvExportFormat extends ExportFormat {
@@ -93,7 +92,7 @@ const formats = await holder.formats;
 ```
 
 - **Check what was skipped.** Put a folder that does not exist into the key: the scan logs a `warn` and returns `[]`, it does not fail.
-- **A broken plugin.** A fixture whose constructor throws is logged at `error` and left out of the list; assert that the other plugins are still there.
+- **A broken plugin.** A fixture whose constructor throws is logged at `error` and left out of the list; assert that the other plugins are still there. A fixture that throws while it is imported rejects the whole property instead.
 - **A `FrameworkConfiguration` subclass.** When the app's tests already use one, pass it as `configuration` and return the fixture dirs from its `onLoad()`. See [Configuration: custom implementation](../03-scan-services.md#configuration-custom-implementation).
 
 ## Pitfalls

@@ -71,7 +71,7 @@ describe('deleting a schema-mode tenant on PostgreSQL', function () {
     await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme' });
     await runInTenant('acme', () => LcpDocument.insert({ Id: 1, title: 'acme contract' }));
     await lifecycle.suspend('acme', 'contract ended');
-    pg.orm.addConnection('holder', { ...pg.base.Options, Name: 'holder', DefaultConnection: false, Replicas: undefined, Options: { Schema: ['t_acme', 'public'] } });
+    pg.orm.addConnection('holder', { ...pg.base.Options, Name: 'holder', Replicas: undefined, Options: { Schema: ['t_acme', 'public'] } });
     const holder = pg.orm.Connections.get('holder');
     if (holder === undefined) throw new Error('no holder connection');
     try {
@@ -122,7 +122,7 @@ describe('deleting a schema-mode tenant on PostgreSQL', function () {
     await sql('CREATE TABLE public.lcp_document ("Id" int, title varchar(64))');
     await sql(`INSERT INTO public.lcp_document ("Id", title) VALUES (7, 'shared row')`, QueryContext.Insert);
     // Its own pool: on PostgreSQL a backend of its own, which PGlite's one session cannot show.
-    pg.orm.addConnection('holder', { ...pg.base.Options, Name: 'holder', DefaultConnection: false, Replicas: undefined, Options: { Schema: ['t_acme', 'public'] } });
+    pg.orm.addConnection('holder', { ...pg.base.Options, Name: 'holder', Replicas: undefined, Options: { Schema: ['t_acme', 'public'] } });
     const holder = pg.orm.Connections.get('holder');
     if (holder === undefined) throw new Error('no holder connection');
     try {

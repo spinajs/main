@@ -1,17 +1,11 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable @typescript-eslint/unbound-method */
 import * as fs from 'fs';
-import { dirname, join, resolve } from 'path';
+import { dirname, join } from 'path';
 import { DI } from '@spinajs/di';
 import { InternalLogger } from '@spinajs/internal-logger';
 import type { IConfigLike } from '@spinajs/configuration-common';
 import { InvalidConfiguration } from './exception.js';
-
-/**
- * Hack to inform ts that jasmine var is declared to skip syntax error
- */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-declare let jasmine: never;
 
 export function parseArgv(param: string, argv: readonly string[] = process.argv): string | undefined {
   const inline = argv.find((arg) => arg.startsWith(`${param}=`));
@@ -46,20 +40,15 @@ export function chooseEnvironment(argv: readonly string[] = process.argv, env: N
   return { name: 'development', from: 'default' };
 }
 
-export function findBasePath(path: string): string | null {
-  if (fs.existsSync(join(path, 'node_modules'))) {
-    return path;
+/** The nearest directory from `start` upwards that holds a node_modules; `start` itself when none does, eg. in electron. */
+export function findBasePath(start: string): string {
+  let dir = start;
+  while (!fs.existsSync(join(dir, 'node_modules'))) {
+    const parent = dirname(dir);
+    if (parent === dir) return start;
+    dir = parent;
   }
-
-  const parentPath = dirname(path);
-
-  // if we reach root eg c:\
-  // and nothing is found return null
-  if (parentPath === path) {
-    return null;
-  }
-
-  return findBasePath(resolve(path, '..'));
+  return dir;
 }
 
 type SchemaIds = { $id?: string; $configurationModule: string };

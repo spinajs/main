@@ -23,7 +23,7 @@ npx spinajs build
 ```
 
 ```text
-warning CMP006 src/legacy/reports.ts:9 ReportsController (src/legacy/reports.ts) is not loaded from the manifest: no file under src/controllers (system.dirs.controllers) imports it, so a directory scan does not bring it in. It runs only if something registers it; otherwise move it there or declare its folder
+warning CMP006 src/legacy/reports.ts:9 ReportsController (src/legacy/reports.ts) is not loaded from the manifest: no file under src/controllers (system.dirs.controllers) exports it, so a directory scan does not bring it in. It runs only if something registers it; otherwise move it there or declare its folder
 services    14
 controllers 3
 routes      11
@@ -35,7 +35,7 @@ hash        5f0c...
 manifest written to /srv/shop/app.manifest.json
 ```
 
-   `not loaded` counts classes that no `system.dirs` scan brings in (`CMP006`). They stay in the manifest with `mountedBy: 'di'` and run only if something registers them. Move the file under a configured dir, or add the dir; see [The app's own classes](../../manifest/README.md#the-apps-own-classes).
+   `not loaded` counts classes that no `system.dirs` scan brings in (`CMP006`). It leaves out workflows, which `CMP006` also reports. The classes stay in the manifest with `mountedBy: 'di'` and run only if something registers them. Move the file under a configured dir, or add the dir; see [The app's own classes](../../manifest/05-the-apps-own-classes.md).
 
 2. Run the doctor on the manifest. The text format prints one line per finding: severity, code, `file:line:col`, message. Errors come first.
 
@@ -130,7 +130,7 @@ export class OrdersController extends BaseController {
 }
 ```
 
-4. Rebuild and check again, this time against the loaded configuration too. `--config` adds the checks that need it: `system.dirs` entries that do not exist (`CFG002`), registrations whose config condition is unmet (`CFG003`), names in `http.routes.middlewares` no middleware has (`CFG004`), and the configuration parts of the authorization, SQL and tenancy rules. Pass the `--env` (and `--app`) the deployment uses.
+4. Rebuild and check again, this time against the loaded configuration too. `--config` adds the checks that need it: `system.dirs` entries that do not exist (`CFG002`), registrations whose config condition is unmet (`CFG003`), and the configuration parts of the authorization, SQL and tenancy rules. `CFG004` then checks the `http.routes.middlewares` of the loaded configuration instead of the names the build recorded. Pass the `--env` (and `--app`) the deployment uses.
 
 ```bash
 npx spinajs build
@@ -141,20 +141,20 @@ npx spinajs doctor --config --env production
 
 `spinajs build` calls `buildAppManifest`: it reads the app's TypeScript through its `tsconfig` with the TypeScript 5.9 compiler API, never runs your code, merges the manifest fragments your `@spinajs/*` dependencies ship, and writes `app.manifest.json`. `spinajs doctor` reads that file and runs `runDoctor` with the default rules. Each rule is a pure function of the manifest (and the configuration with `--config`), so the doctor checks the build, not the source: an edit is seen after the next `spinajs build`.
 
-The doctor exits with `1` when a finding reaches the `--fail-on` severity (`error` by default), else `0`. A manifest it cannot read is the finding `DOCTOR`. Every rule and its severity is listed in [spinajs doctor](../doctor.md#rules); the build diagnostics are in [Diagnostics](../README.md#diagnostics).
+The doctor exits with `1` when a finding reaches the `--fail-on` severity (`error` by default), else `0`. A warning in an installed package never counts. A manifest it cannot read is the finding `DOCTOR`. Every rule and its severity is listed in [spinajs doctor](../doctor.md#rules); the build diagnostics are in [Diagnostic codes](../diagnostics/README.md).
 
 ## Variations
 
 - **CI annotations.** `--format github` prints `::error file=…,line=…::` lines that GitHub shows on the pull request; `info` becomes `::notice`. `--format json` prints one line `{"diagnostics":[…],"summary":{…}}` for other tools. The full pipeline is in [Gate a CI pipeline on spinajs commands](../../cli/recipes/08-gate-ci.md).
 - **Fail on warnings.** `--fail-on warning` makes `HTTP004`, `CFG001` and the other warnings fail the run; `info` never fails it.
 - **Another manifest path.** `--manifest dist/app.manifest.json` reads the file `spinajs build --out` wrote.
-- **Workspace libraries.** The `AUTHZ` and most `TEN` rules report only the app's own code. List your own libraries in the app's `package.json` so their findings count as the app's (each library needs its own manifest fragment):
+- **Workspace libraries.** The `AUTHZ` rules except `AUTHZ003`, and most `TEN` rules, report only the app's own code. List your own libraries in the app's `package.json` so their findings count as the app's (each library needs its own manifest fragment):
 
 ```json
 { "spinajs": { "doctor": { "ownPackages": ["@acme/*"] } } }
 ```
 
-- **Accepted findings.** Some rule families take a comment with a required reason on the reported line or the line above it: `// spinajs-authz-ignore <code>: <reason>`, `// spinajs-tenancy-ignore <code>: <reason>`, `// spinajs-orm-ignore ORM102: <reason>`, and `-- spinajs-sql-ignore` inside an `sql` template. The `DI`, `HTTP` and `CFG` rules have no ignore comment: fix the code, or for an open route add `@Public(reason)`.
+- **Accepted findings.** Some rule families take a comment with a required reason on the reported line or the line above it: `// spinajs-authz-ignore <code>: <reason>`, `// spinajs-tenancy-ignore <code>: <reason>`, `// spinajs-orm-ignore <code>: <reason>`, and `-- spinajs-sql-ignore` inside an `sql` template. The `DI`, `HTTP` and `CFG` rules have no ignore comment: fix the code, or for an open route add `@Public(reason)`.
 
 ## Pitfalls
 

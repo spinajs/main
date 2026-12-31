@@ -4,7 +4,7 @@ import type { BehaviourHarness, Facet, HostSetup } from '@spinajs/authz-testing'
 import { AuthzContributor } from '@spinajs/authz';
 import type { AuthzService, Principal } from '@spinajs/authz';
 
-import { ConfigRuleStore, MemoryRoleStore, RbacContributor, RbacModel, RbacService, createRbacExtensions } from '../../src/index.js';
+import { AdminMembershipStore, ConfigRuleStore, MembershipStore, MemoryMembershipStore, MemoryRoleStore, RbacContributor, RbacModel, RbacService, createRbacExtensions } from '../../src/index.js';
 import type { RbacModelOptions } from '../../src/index.js';
 import { registerAdminSide, worldRoles } from './admin-harness.js';
 import type { AdminSideStores } from './admin-harness.js';
@@ -20,6 +20,8 @@ export interface RbacAdminStores extends AdminSideStores {
 
 export interface RbacAdminHarnessOptions {
   readonly facets?: readonly Facet[];
+  /** Sets nest: the model and the admin side share a MembershipStore. It starts empty, so nest sets through AuthzAdmin, not through world rows. */
+  readonly nestedSets?: boolean;
   /** Runs after the harness's own registrations in the test domain. */
   register?(host: HostSetup): void;
 }
@@ -50,8 +52,10 @@ export function rbacAdminHarness(opts: RbacAdminHarnessOptions = {}): BehaviourH
       const roles = new MemoryRoleStore(defs, ladders);
       const side = registerAdminSide(host, roles, { configRules: true });
       const configRules = new ConfigRuleStore(host.world.rbac?.rules ?? []);
+      const membership = new MemoryMembershipStore();
+      if (opts.nestedSets) for (const port of [MembershipStore, AdminMembershipStore]) host.container.register(instance(membership)).as(port);
       // The kit clock moves the assignment cache TTL with the case's `advance` steps.
-      const options: RbacModelOptions = { roles, assignments: side.assignments, links: side.links, rules: [configRules, side.rules], clock: host.kit.clock };
+      const options: RbacModelOptions = { roles, assignments: side.assignments, links: side.links, rules: [configRules, side.rules], clock: host.kit.clock, ...(opts.nestedSets ? { membership } : {}) };
       const model = new RbacModel({ ...options, extensions: createRbacExtensions(options) });
       testHost.activate(host.container, host.domain, model);
       host.container.register(instance(new RbacContributor(model))).as(AuthzContributor);

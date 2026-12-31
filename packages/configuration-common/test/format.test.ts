@@ -8,6 +8,7 @@ import { DateTime } from 'luxon';
 
 import { DI, Injectable } from '@spinajs/di';
 import { ConfigVariable, format } from '../src/variables-common.js';
+import '../src/variables-node.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
 chai.use(chaiAsPromised);
@@ -158,15 +159,21 @@ describe('Variable forma test', () => {
     expect(format({ x: 'Q' }, '${x}-${x}-${x}')).to.eq('Q-Q-Q');
   });
 
-  it('Should recursively format the message field before interpolation', () => {
-    const formatted = format(
-      {
-        message: 'hello ${who}',
-        who: 'world',
-      },
-      '[${message}]',
-    );
-    expect(formatted).to.eq('[hello world]');
+  it('Should expand placeholders of the layout only, never those of a value', () => {
+    process.env.SPINAJS_FORMAT_TEST = 'made-up-secret';
+    try {
+      const text = 'x ${env:SPINAJS_FORMAT_TEST} ${who} ${?who}y${/who}';
+      expect(format({ message: text, who: 'world' }, '[${message}]')).to.eq(`[${text}]`);
+      expect(format({ note: text, who: 'world' }, '[${note}]')).to.eq(`[${text}]`);
+      expect(format({ error: { message: text }, fn: () => text }, '${error:message}|${fn}')).to.eq(`${text}|${text}`);
+    } finally {
+      delete process.env.SPINAJS_FORMAT_TEST;
+    }
+  });
+
+  it('Should keep a field in its place when an earlier value holds its placeholder', () => {
+    expect(format({ message: 'user sent ${logger}', logger: 'app' }, '${message} (${logger})')).to.eq('user sent ${logger} (app)');
+    expect(format({ a: '${pid:x}', pid: () => '7' }, '${a} ${pid:x}')).to.eq('${pid:x} 7');
   });
 
   it('Should render 0 and empty string custom values instead of falling through', () => {
@@ -203,6 +210,25 @@ describe('Variable forma test', () => {
     }
   });
 
+  it('Should pass no option as undefined, so a default parameter applies', () => {
+    @Injectable(ConfigVariable)
+    class DefaultOptionVariable extends ConfigVariable {
+      public get Name(): string {
+        return 'defaultopt';
+      }
+      public Value(option = 'short'): string {
+        return option;
+      }
+    }
+
+    try {
+      const pad = (width = '3') => '7'.padStart(Number(width), '0');
+      expect(format({ pad }, '${defaultopt} ${defaultopt:long} ${pad} ${pad:5}')).to.eq('short long 007 00007');
+    } finally {
+      DI.unregister(DefaultOptionVariable);
+    }
+  });
+
   it('Should format against DI variables when custom vars are null', () => {
     expect(format(null, '${date}')).to.eq(DateTime.now().toFormat('dd/MM/yyyy'));
   });
@@ -219,8 +245,8 @@ describe('Variable forma test', () => {
 
   it('Should format text with unclosed tags in linear time', () => {
     const started = performance.now();
-    expect(format({ message: '${?0}' + '${?0}a'.repeat(20_000) }, '${message}')).to.eq('a'.repeat(20_000));
-    expect(format({ message: '${'.repeat(50_000) }, '[${message}]')).to.eq('[' + '${'.repeat(50_000) + ']');
+    expect(format(null, '${?0}' + '${?0}a'.repeat(20_000))).to.eq('a'.repeat(20_000));
+    expect(format(null, '${'.repeat(50_000))).to.eq('${'.repeat(50_000));
     expect(format(null, '${?a}'.repeat(50_000) + '${/b}')).to.eq('');
     expect(performance.now() - started).to.be.below(1000);
   });

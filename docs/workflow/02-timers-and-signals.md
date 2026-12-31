@@ -5,6 +5,9 @@
 `ctx.sleep('3d', name?)` and `ctx.sleepUntil(date, name?)` journal their wake time on the database clock. Every
 replay reads it back, so a sleep wakes once, whatever the replica clocks say.
 
+Durations are whole milliseconds. A fraction in a sleep, a wait `timeout` or a workflow `timeout` is rounded up; a
+fraction in a retry `delay` is not supported.
+
 ## Markers
 
 `ctx.now()`, `ctx.uuid()` and `ctx.random()` journal their value at the first call and return it on every replay.

@@ -1,13 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
-import { CacheConfigError } from '@spinajs/cache';
+import { CacheConfigError, CacheScope } from '@spinajs/cache';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { BaseController, BasePath, CacheControl, Get, IdempotencyScopePart, Middleware, Ok, ParameterType, RouteMiddleware, RouteType } from '@spinajs/http';
 import type { IController, IMiddlewareDescriptor, IRoute, IRouteParameter } from '@spinajs/http';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { ResponseCache, ResponseCacheMiddleware, resolveResponseCacheOptions } from '../src/index.js';
+import { ResponseCache, ResponseCacheMiddleware, ResponseValidatorMiddleware, resolveResponseCacheOptions } from '../src/index.js';
 import type { ResponseCacheOptions } from '../src/index.js';
+import { ResponseCacheRules } from '../src/rules.js';
 import { SILENT_LOGGER } from './support/server.js';
 
 /** Declares what authz-http's AuthzFieldsMiddleware declares: its reply is shaped for the caller. */
@@ -22,6 +23,13 @@ class TenantPart extends IdempotencyScopePart {
   }
 }
 
+/** What tenancy-cache's scope is: a tenant that only the keys of the cache itself hold. */
+class TenantSegments extends CacheScope {
+  public segments(): readonly string[] {
+    return [];
+  }
+}
+
 @BasePath('items')
 class Plain extends BaseController {}
 
@@ -32,7 +40,6 @@ class Filtered extends BaseController {}
 const SHARED = { ttl: '1m', scope: 'shared', sharedBecause: 'the test reply is public' } as const;
 
 const route = (type: RouteType, middlewares: IMiddlewareDescriptor[], parameters: IRouteParameter[] = []): IRoute => ({
-  InternalType: type,
   Type: type,
   Method: 'list',
   Path: 'list',
@@ -77,13 +84,19 @@ describe('ResponseCacheMiddleware registration', () => {
     expect((err as Error).message).to.eq('@ResponseCache caches GET and HEAD routes, not a POST route');
   });
 
-  it('refuses options that did not pass @ResponseCache, naming the route', async () => {
-    // a scope typo, and a shared scope without sharedBecause: both would share one caller's reply
-    for (const raw of [{ ttl: '1m', scope: 'Principal', vary: [], tags: [], cache: 'default' }, { ttl: '1m', scope: 'shared', vary: [], tags: [], cache: 'default' }]) {
-      const middleware = await app.container.resolve(ResponseCacheMiddleware, [raw]);
-      const err = await rejection(middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain()));
+  it('refuses wrong options that did not pass @ResponseCache', async () => {
+    const register = async (options: unknown): Promise<void> => {
+      const middleware = await app.container.resolve(ResponseCacheMiddleware, [options]);
+      await middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain());
+    };
+    // each would share one caller's reply
+    for (const [options, reason] of [
+      [{ ttl: '1m', scope: 'Principal' }, "scope must be 'principal', 'tenant' or 'shared'"],
+      [{ ttl: '1m', scope: 'shared' }, "scope 'shared' gives one stored reply to many callers"],
+    ] as const) {
+      const err = await rejection(register(options));
       expect(err).to.be.instanceOf(InvalidArgument);
-      expect((err as Error).message).to.contain('GET /items/list: ResponseCacheMiddleware is mounted by @ResponseCache(), not by @Middleware()');
+      expect((err as Error).message).to.contain(`@ResponseCache ${reason}`);
     }
   });
 
@@ -127,29 +140,31 @@ describe('ResponseCacheMiddleware registration', () => {
       [arg(ParameterType.Referer, ''), 'the header referer, which is not in the key', header],
       [arg(ParameterType.Req, ''), 'the request object of the argument #1, whose reads the key cannot see', declare],
       [arg(ParameterType.Res, ''), 'the response object of the argument #1, whose reads the key cannot see', declare],
-      ...[ParameterType.FromSession, ParameterType.Headers, ParameterType.Ip, ParameterType.RequestId, 'CurrentPrincipalArg', 'CurrentUserArg', 'AuthnSessionDataArg'].map((type): [IRouteParameter, string, string] => [arg(type, ''), `the argument #1 of type '${type}', which is not in the key`, url]),
+      ...[ParameterType.FromSession, ParameterType.Headers, ParameterType.Ip, ParameterType.RequestId, 'CurrentPrincipalArg', 'CurrentUserArg', 'AuthnSessionDataArg', ParameterType.FromBody, ParameterType.RawBody, 'RequestStreamArg'].map((type): [IRouteParameter, string, string] => [arg(type, ''), `the argument #1 of type '${type}', which is not in the key`, url]),
     ];
     for (const [param, what, hint] of refused) {
       const err = await rejection(reading(SHARED, param));
       expect(err, what).to.be.instanceOf(InvalidArgument);
       expect((err as Error).message).to.eq(`GET /items/list: @ResponseCache scope 'shared' would give one caller's reply to others, but the route reads ${what}: cache it with scope 'principal', ${hint}`);
     }
+    // http reads the referer from either spelling
+    const half = await rejection(reading({ ...SHARED, vary: ['Referer'] }, arg(ParameterType.Referer, '')));
+    expect(half).to.be.instanceOf(InvalidArgument);
+    expect((half as Error).message).to.contain('the route reads the header referrer, which is not in the key');
     // per principal the key holds the caller: the same arguments mount
     for (const [param] of refused) await reading({ ttl: '1m' }, param);
   });
 
   it('shares a route whose arguments come from the URL, the container, Accept or a header in vary', async () => {
-    await reading({ ...SHARED, vary: ['X-Region', 'user-agent', 'Cookie'] }, ...[ParameterType.FromQuery, ParameterType.QueryField, ParameterType.FromParams, ParameterType.ParamField, ParameterType.FromDi, ParameterType.RequestType, ParameterType.UserAgent, ParameterType.FromCookie].map((type, Index) => ({ ...arg(type, `a${Index}`), Index })), { ...arg(ParameterType.FromHeader, 'xRegion', { key: 'x-region' }), Index: 8 }, { ...arg(ParameterType.FromHeader, '', { key: 'Accept' }), Index: 9 }, { ...arg(ParameterType.FromHeader, 'transform', { key: 'X-Data-Transform' }), Index: 10 });
+    await reading({ ...SHARED, vary: ['X-Region', 'user-agent', 'Cookie', 'referer', 'referrer'] }, ...[ParameterType.FromQuery, ParameterType.QueryField, ParameterType.FromParams, ParameterType.ParamField, ParameterType.FromDi, ParameterType.RequestType, ParameterType.UserAgent, ParameterType.FromCookie].map((type, Index) => ({ ...arg(type, `a${Index}`), Index })), { ...arg(ParameterType.FromHeader, 'xRegion', { key: 'x-region' }), Index: 8 }, { ...arg(ParameterType.FromHeader, '', { key: 'Accept' }), Index: 9 }, { ...arg(ParameterType.FromHeader, 'transform', { key: 'X-Data-Transform' }), Index: 10 }, { ...arg(ParameterType.Referer, ''), Index: 11 });
   });
 
-  it('refuses a route that reads the request body on every scope: a GET body is in no key', async () => {
-    for (const type of [ParameterType.FromBody, ParameterType.BodyField, ParameterType.FromForm, ParameterType.FormField, ParameterType.FromFile, ParameterType.FromCSV, ParameterType.FromJSONFile, ParameterType.FromXml, ParameterType.RawBody, 'ContentDigestArg', 'RequestStreamArg']) {
-      for (const options of [{ ttl: '1m' }, SHARED]) {
-        const err = await rejection(reading(options, arg(type, '')));
-        expect(err, type).to.be.instanceOf(InvalidArgument);
-        expect((err as Error).message).to.eq(`GET /items/list: @ResponseCache keys no request body, but the route reads the argument #1 of type '${type}': a route that reads a body is not cached`);
-      }
-    }
+  it('takes a CacheScope alone as the tenant of a tenant route', async () => {
+    const child = app.container.child();
+    child.register(TenantSegments).as(CacheScope);
+    const rules = await child.resolve(ResponseCacheRules);
+    const options = resolveResponseCacheOptions({ ...SHARED, scope: 'tenant' });
+    expect(() => rules.checkRoute(new PerCallerFilter(), route(RouteType.GET, []), 'GET /items/list', new Plain(), options)).to.not.throw();
   });
 
   it('refuses a tenant scope while nothing puts a tenant into the key', async () => {
@@ -160,6 +175,34 @@ describe('ResponseCacheMiddleware registration', () => {
     app.container.register(TenantPart).as(IdempotencyScopePart);
     await mount({ ...SHARED, scope: 'tenant' }, RouteType.GET);
     expect(((await rejection(reading({ ...SHARED, scope: 'tenant' }, arg(ParameterType.FromCookie, 'sid')))) as Error).message).to.contain("scope 'tenant' would give one caller's reply to others, but the route reads the header cookie");
+  });
+
+  it('mounts a second @ResponseCache in place of the first, on an inherited route only for the subclass', () => {
+    class Prices extends BaseController {
+      @Get('prices')
+      @ResponseCache({ ttl: '1m', tags: ['any:price'] })
+      public prices() {
+        return new Ok({});
+      }
+    }
+    class LivePrices extends Prices {
+      @ResponseCache({ ttl: '1s', store: 'validator' })
+      public override prices() {
+        return super.prices();
+      }
+    }
+    const mounted = (controller: BaseController): unknown[] => (controller.Descriptor.Routes.get('prices')?.Middlewares ?? []).map(({ Type, Options }) => [Type, Options]);
+
+    expect(mounted(new LivePrices())).to.deep.eq([[ResponseValidatorMiddleware, [resolveResponseCacheOptions({ ttl: '1s', store: 'validator' })]]]);
+    expect(mounted(new Prices())).to.deep.eq([[ResponseCacheMiddleware, [resolveResponseCacheOptions({ ttl: '1m', tags: ['any:price'] })]]]);
+  });
+
+  it('describes its ETag and its 304 for an API document, whichever store the route uses', async () => {
+    for (const type of [ResponseCacheMiddleware, ResponseValidatorMiddleware]) {
+      const middleware = await app.container.resolve<ResponseCacheMiddleware | ResponseValidatorMiddleware>(type, [{ ttl: '1m' }]);
+      const { headers, responses } = middleware.documentation();
+      expect([Object.keys(headers ?? {}), Object.keys(responses ?? {})], type.name).to.deep.eq([['ETag'], ['304']]);
+    }
   });
 
   it('names the route in an option it refuses at import', () => {

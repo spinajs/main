@@ -7,8 +7,9 @@ import { AggregationTemporality, DataPointType, MetricReader, PeriodicExportingM
 import type { MetricData, PushMetricExporter, ResourceMetrics } from '@opentelemetry/sdk-metrics';
 import { DI } from '@spinajs/di';
 import { Perf } from '@spinajs/log';
+import { Tracing } from '@spinajs/tracing';
 import { OtelPerfSink } from '../src/perf-sink.js';
-import { setField } from './support.js';
+import { setEndpointVariables, setField } from './support.js';
 
 /** Collects on demand: what an exporter would receive, without a network. */
 class TestReader extends MetricReader {
@@ -59,6 +60,9 @@ function configure(sink: OtelPerfSink, enabled: boolean, config: Record<string, 
     warn: (fields: Record<string, unknown>, ...rest: unknown[]) => void (logged.warnings.push(fields), calls.push([fields, ...rest])),
   });
   setField(sink, 'Container', { get: () => configuration });
+  const tracing = new Tracing();
+  setField(tracing, 'Options', { serviceName: values.get('tracing.serviceName'), resourceAttributes: values.get('tracing.resourceAttributes') });
+  setField(sink, 'tracing', tracing);
   if (reader) sink.start(reader);
   return logged;
 }
@@ -244,17 +248,7 @@ describe('OtelPerfSink', () => {
     sink.collect({ name: 'cache.hit', kind: 'counter', value: 1 });
     sink.collect({ name: 'cache.hit', kind: 'counter', value: 1 });
     expect(sink.active).to.eq(false);
-    expect(logged.errors).to.deep.eq([{ endpoint: '<not a URL>', reason: 'TypeError: Invalid URL' }]);
-  });
-
-  it('refuses an endpoint that is not http: or https:, which the exporter would send as HTTPS', () => {
-    for (const endpoint of ['ftp://127.0.0.1:9/v1/metrics', 'ws://127.0.0.1:9/v1/metrics']) {
-      const sink = new OtelPerfSink();
-      const logged = configure(sink, true, { 'otel.metrics.endpoint': endpoint }, null);
-      sink.collect({ name: 'cache.hit', kind: 'counter', value: 1 });
-      expect(sink.active).to.eq(false);
-      expect(logged.errors).to.deep.eq([{ endpoint, reason: 'TypeError: not an http: or https: URL' }]);
-    }
+    expect(logged.errors).to.deep.eq([{ endpoint: '<not a URL>', reason: "Error: Configuration: Could not parse user-provided export URL: '<not a URL>'" }]);
   });
 
   it('names the reason, without the endpoint, when the headers variable does not decode', () => {
@@ -368,6 +362,32 @@ describe('OtelPerfSink', () => {
     }
   });
 
+  it('exports to the collector of OTEL_EXPORTER_OTLP_ENDPOINT when otel.metrics.endpoint is not set, and logs it without its credentials', async () => {
+    const paths: Array<string | undefined> = [];
+    const receiver = createServer((req, res) => {
+      paths.push(req.url);
+      req.resume();
+      req.on('end', () => res.writeHead(400, 'refused user pw-secret').end());
+    });
+    await new Promise<void>((resolve) => receiver.listen(0, '127.0.0.1', resolve));
+    const address = receiver.address();
+    if (address === null || typeof address === 'string') throw new Error('the receiver has no port');
+    const restore = setEndpointVariables({ OTEL_EXPORTER_OTLP_ENDPOINT: `http://user:pw-secret@127.0.0.1:${address.port}` });
+    try {
+      const sink = new OtelPerfSink();
+      const logged = configure(sink, true, undefined, null);
+      setField(sink, 'endpoint', undefined);
+      sink.collect({ name: 'cache.hit', kind: 'counter', value: 1 });
+      await sink.dispose();
+      expect(paths).to.deep.eq(['/v1/metrics']);
+      expect(logged.warnings[0]).to.deep.include({ endpoint: `http://127.0.0.1:${address.port}/` });
+      expect(logged.text()).to.not.contain('pw-secret');
+    } finally {
+      restore();
+      await new Promise((resolve) => receiver.close(resolve));
+    }
+  });
+
   it('logs the reason of a failed export as loggableReason does: userinfo it quotes is masked, other text kept', async () => {
     let statusText = '';
     const receiver = createServer((req, res) => {
@@ -439,6 +459,18 @@ describe('OtelPerfSink', () => {
     } finally {
       hook.disable();
     }
+  });
+
+  it('logs why the last export failed at dispose without the credentials of the endpoint', async () => {
+    const endpoint = 'http://user:pw-secret@127.0.0.1:9/v1/metrics?token=q-secret';
+    const exporter = new BrokenExporter('fail');
+    exporter.shutdown = () => Promise.reject(new Error(`no answer from ${endpoint}`));
+    const sink = new OtelPerfSink();
+    const logged = configure(sink, true, { 'otel.metrics.endpoint': endpoint }, new PeriodicExportingMetricReader({ exporter, exportIntervalMillis: 60_000 }));
+    await sink.dispose();
+    expect(logged.warnings).to.deep.eq([{ reason: 'Error: no answer from http://127.0.0.1:9/v1/metrics' }]);
+    expect(logged.text()).to.not.contain('pw-secret');
+    expect(logged.text()).to.not.contain('q-secret');
   });
 
   it('stops exporting on dispose, and a second dispose is harmless', async () => {

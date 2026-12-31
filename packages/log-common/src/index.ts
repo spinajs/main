@@ -1,8 +1,9 @@
-import { Autoinject, Container, DI, SyncService, token } from "@spinajs/di";
+import { Autoinject, Container, DI, IInstanceCheck, PerInstanceCheck, SyncService, token } from "@spinajs/di";
 import _ from "lodash";
 import { appendsAsEmpty, format, formatArgCount } from "./format.js";
 import { applySerializers, type ISerializedError } from "./serializers.js";
 import { persistLevel, clearPersistedLevel } from "./persistence.js";
+import { renderTemplate } from "./template.js";
 
 export * from "./serializers.js";
 export * from "./template.js";
@@ -42,6 +43,20 @@ export const StrToLogLevel = {
   fatal: LogLevel.Fatal,
   security: LogLevel.Security,
 };
+
+/** The `console` method of each level. A new map on every call, so a `console` replaced later is seen by later loggers. */
+export function consoleByLevel() {
+  return {
+    [LogLevel.Error]: console.error,
+    [LogLevel.Fatal]: console.error,
+    [LogLevel.Security]: console.error,
+    [LogLevel.Info]: console.log,
+    [LogLevel.Success]: console.log,
+    [LogLevel.Trace]: console.debug,
+    [LogLevel.Debug]: console.debug,
+    [LogLevel.Warn]: console.warn,
+  };
+}
 
 /**
  * Sentinel level sitting one ABOVE {@link LogLevel.Security} ( SpinaJS's highest
@@ -148,7 +163,6 @@ export interface ITargetsOption {
 export interface ILogOptions {
   targets: ITargetsOption[];
   rules: ILogRule[];
-  variables?: Record<string, unknown>;
 
   /**
    * Composable per-logger filter pipeline. Each entry is `{ type, ...opts }`
@@ -322,7 +336,12 @@ export interface ILogEntry {
   Variables: LogVariables;
 }
 
-export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncService {
+/**
+ * Base of every log target. Subclasses inherit the lifetime: one instance per target `name`. A target that is one per
+ * type, or one per logger, says so with its own decorator.
+ */
+@PerInstanceCheck()
+export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncService implements IInstanceCheck {
   public HasError = false;
   public Error: Error | null | unknown = null;
   public Options: T;
@@ -330,20 +349,17 @@ export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncServ
   constructor(options: T) {
     super();
 
-    if (options) {
-      this.Options = _.merge(
-        _.merge(this.Options, {
-          enabled: true,
-          layout: "${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} (${logger})",
-        }),
-        options
-      );
-    } else {
-      this.Options = {
+    this.Options = _.merge(
+      {
         enabled: true,
         layout: "${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} (${logger})",
-      } as T;
-    }
+      },
+      options
+    );
+  }
+
+  public __checkInstance__(creationOptions?: T[]): boolean {
+    return this.Options.name === creationOptions?.[0]?.name;
   }
 
   /**
@@ -381,8 +397,8 @@ export interface ILogTargetDesc {
 
   /**
    * Representative rule for this target ( the one with the LOWEST min level ).
-   * Kept for the "no target" error message and back-compat; actual dispatch uses
-   * {@link ranges }, not this rule's single level.
+   * Kept for back-compat; actual dispatch uses {@link ranges }, not this rule's
+   * single level.
    */
   rule: ILogRule;
 
@@ -477,6 +493,30 @@ export function createLogMessageObject(err: Error | string, message: string | an
   };
 }
 
+/**
+ * Builds the entry of a level method from its arguments: `( message, ...args )`, `( err, message, ...args )` or
+ * `( fields, template, ...args )`. For a `Log` of your own, so its entries look like those of the shipped loggers.
+ */
+export function createLogEntry(err: unknown, message: unknown, level: LogLevel, logger: string, variables: Record<string, unknown>, args: unknown[]): ILogEntry {
+  if (isError(err)) {
+    return createLogMessageObject(err, message as string, level, logger, variables, ...args);
+  }
+
+  if (err !== null && typeof err === "object" && !Array.isArray(err)) {
+    const text = typeof message === "string" ? renderTemplate(message, err as Record<string, unknown>, args.length !== 0) : "";
+    const fields: Record<string, unknown> = { ...err };
+    // core fields stay owned by the entry; a `logger` field would also make write() drop it
+    delete fields.logger;
+    delete fields.level;
+    delete fields.message;
+    return createLogMessageObject("", text, level, logger, { ...variables, ...fields }, ...args);
+  }
+
+  // an `undefined` argument still takes its placeholder when others follow
+  const formatArgs = message !== undefined || args.length !== 0 ? [message, ...args] : [];
+  return createLogMessageObject(err as string, "", level, logger, variables, ...formatArgs);
+}
+
 export const WARN_ONCE_MAX_KEYS = 1024;
 
 let loggersGeneration = 0;
@@ -495,8 +535,6 @@ export abstract class Log extends SyncService {
   public Timers: Map<string, Date> = new Map<string, Date>();
   protected Targets: ILogTargetDesc[];
   public Name: string;
-
-  protected static AttachedToExitEvents = false;
 
   protected Options: ILogOptions;
 
@@ -736,14 +774,43 @@ export abstract class Log extends SyncService {
   }
 }
 
+/** What `@Logger` gives while nothing is registered under {@link Log}. */
+class SilentLog extends Log {
+  protected override MinLevel: LogLevel = SILENT_LEVEL;
+
+  constructor(name: string) {
+    super();
+    this.Name = name;
+  }
+
+  public trace(): void {}
+  public debug(): void {}
+  public info(): void {}
+  public success(): void {}
+  public warn(): void {}
+  public error(): void {}
+  public fatal(): void {}
+  public security(): void {}
+
+  public override child(name: string): Log {
+    return new SilentLog(`${this.Name}.${name}`);
+  }
+
+  public write(): Promise<PromiseSettledResult<void>[]> {
+    return Promise.resolve([]);
+  }
+}
+
 /**
- * Creates ( if not exists ) new logger instance with given name and optional variables
+ * Creates ( if not exists ) new logger instance with given name and optional variables. While no log package is
+ * loaded the logger is silent; the property is looked up again on each read until one is.
  * @param name - name of logger
  * @param variables - optional log variables
  */
 export function Logger(name: string, variables?: Record<string, unknown>) {
   return (target: any, key: string): any => {
     let logger: Log | undefined;
+    let silent: Log | undefined;
     let generation = 0;
 
     const getter = () => {
@@ -751,7 +818,12 @@ export function Logger(name: string, variables?: Record<string, unknown>) {
         const allLoggers = DI.get(Array.ofType(Log));
         const found = allLoggers!.find((l) => l.Name === name);
 
-        logger = found ?? DI.resolve(Log, [name, variables]);
+        const resolved = found ?? DI.RootContainer.resolveOptional(Log, [name, variables]);
+        if (!resolved) {
+          return (silent ??= new SilentLog(name));
+        }
+
+        logger = resolved;
         generation = loggersGeneration;
       }
       return logger;

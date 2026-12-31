@@ -19,11 +19,6 @@ export class AcceptedResponse<T = unknown> extends Ok<T> {
   protected _errorCode = HTTP_STATUS_CODE.ACCEPTED;
 }
 
-/** @spinajs/http has no 503 response. */
-export class ServiceUnavailableResponse<T = unknown> extends Ok<T> {
-  protected _errorCode = HTTP_STATUS_CODE.SERVICE_UNAVAILABLE;
-}
-
 export const badRequest = (error: string, message: string): BadRequestResponse => new BadRequestResponse({ error, message }, { Headers: [NO_STORE] });
 
 /** 403 (400 for a refused password or registration) `{ error: 'action_refused', code }`. */
@@ -55,7 +50,7 @@ export function authnFailureResponse(retryAfterSeconds?: number, cookies: readon
   return new Unauthorized({ error: { ...AUTHN_FAILURE_BODY.error }, message: AUTHN_FAILURE_BODY.message }, { Headers: headers, Coockies: [...cookies] });
 }
 
-const cookieConfig = (config: Configuration): ISessionCookieConfig => config.get<ISessionCookieConfig>('authn.session.cookie', {}) ?? {};
+const cookieConfig = (config: Configuration): ISessionCookieConfig => config.get<ISessionCookieConfig>('authn.session.cookie');
 
 /**
  * The session cookie for `handle`, for the `Coockies` response option: signed with http.cookie.secret, a

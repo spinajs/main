@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPrivatePackage, requiresChangeset } from '../changeset-guard.mjs';
+import { isPrivatePackage, namesPrivatePackage, requiresChangeset } from '../changeset-guard.mjs';
 
 test('package src change without a changeset requires one', () => {
   assert.equal(requiresChangeset(['packages/http/src/index.ts']), true);
@@ -44,4 +44,14 @@ test('isPrivatePackage reads "private" from the package.json under packages/', (
   assert.equal(isPrivatePackage('orm-conformance'), true);
   assert.equal(isPrivatePackage('orm'), false);
   assert.equal(isPrivatePackage('no-such-package'), false);
+});
+
+test('a changeset that names a private package is reported, alone or next to a public one', () => {
+  const changesets = [
+    { file: 'public.md', text: '---\n"@spinajs/orm": patch\n---\n\nNames "@spinajs/simulation": only in the text.\n' },
+    { file: 'private.md', text: '---\n"@spinajs/simulation": minor\n---\n\nText.\n' },
+    { file: 'mixed.md', text: "---\r\n'@spinajs/orm': major\r\n'@spinajs/simulation': patch\r\n---\r\n\r\nText.\r\n" },
+    { file: 'empty.md', text: '---\n---\n\nText.\n' },
+  ];
+  assert.deepEqual(namesPrivatePackage(changesets, new Set(['@spinajs/simulation'])), ['private.md', 'mixed.md']);
 });

@@ -9,6 +9,9 @@ export const TEST_USER_UUID = uuidv4();
 export const TEST_USER_UUID_2 = uuidv4();
 export const TEST_USER_UUID_3 = uuidv4();
 
+// Hashed once per process: almost every test migrates a database of its own.
+let seedPassword: Promise<string> | undefined;
+
 /** A live GLOBAL assignment row. */
 async function seedGlobalRole(uuid: string, role: string): Promise<void> {
   await User.query()
@@ -54,11 +57,12 @@ export class RbacMigration_2022_06_28_01_13_00 extends OrmMigration {
   public async down(_connection: OrmDriver<IDriverOptions>): Promise<void> {}
 
   public async data() {
+    const password = await (seedPassword ??= testHasher.hash('bbbb'));
 
     const user = new User({
       Email: 'test@spinajs.pl',
       Login: 'test',
-      Password: await testHasher.hash('bbbb'),
+      Password: password,
       IsActive: true,
       Uuid: TEST_USER_UUID,
     });
@@ -73,7 +77,7 @@ export class RbacMigration_2022_06_28_01_13_00 extends OrmMigration {
     const bannedUser = new User({
       Email: 'test-banned@spinajs.pl',
       Login: 'test-banned',
-      Password: await testHasher.hash('bbbb'),
+      Password: password,
       IsActive: true,
       Uuid: TEST_USER_UUID_3,
     });
@@ -87,7 +91,7 @@ export class RbacMigration_2022_06_28_01_13_00 extends OrmMigration {
     const notActiveUser = new User({
       Email: 'test-notactive@spinajs.pl',
       Login: 'test-notactive',
-      Password: await testHasher.hash('bbbb'),
+      Password: password,
       IsActive: false,
       Uuid: uuidv4(),
     });
@@ -98,7 +102,7 @@ export class RbacMigration_2022_06_28_01_13_00 extends OrmMigration {
     const deletedUser = new User({
       Email: 'test-deleted@spinajs.pl',
       Login: 'test-deleted',
-      Password: await testHasher.hash('bbbb'),
+      Password: password,
       IsActive: false,
       Uuid: uuidv4(),
     });

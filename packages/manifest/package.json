@@ -19,17 +19,14 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "rimraf": "./node_modules/rimraf/bin.js",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "schema": "node scripts/generate-schema.mjs",
     "pretest": "npm run compile",
     "test": "ts-mocha -p tsconfig.json",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
-    "lint": "cd ../.. && npm run lint -- packages/manifest",
-    "preversion": "npm run lint",
-    "version": "npm run format && git add -A src"
+    "lint": "cd ../.. && npm run lint -- packages/manifest"
   },
   "files": [
     "lib/**/*"
@@ -49,6 +46,7 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
+    "@spinajs/util": "3.0.23",
     "ajv": "^8.12.0"
   },
   "devDependencies": {

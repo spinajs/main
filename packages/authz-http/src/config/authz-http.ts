@@ -1,17 +1,11 @@
-import { existsSync } from 'fs';
-import { join, normalize, resolve } from 'path';
+import { packageLibDirs } from '@spinajs/util';
 
-export function dirWithParent(path: string, root = process.env.WORKSPACE_ROOT_PATH ?? process.cwd()) {
-  const dir = resolve(normalize(join(root, 'node_modules', '@spinajs', 'authz-http', 'lib', path)));
-  // one up when the app runs from its build folder; a missing guess would warn on every boot
-  const parent = resolve(normalize(join(root, '../', 'node_modules', '@spinajs', 'authz-http', 'lib', path)));
-  return existsSync(parent) ? [dir, parent] : [dir];
-}
-
+// authz.http values equal the schema defaults (test/config-defaults.test.ts); rateLimit is left to the schema, which
+// builds its defaults from AUTHZ_HTTP_RATE_LIMITS.
 const authzHttp = {
   system: {
     dirs: {
-      controllers: dirWithParent('controllers'),
+      controllers: packageLibDirs('authz-http', 'controllers'),
     },
   },
 };

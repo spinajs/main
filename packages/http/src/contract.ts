@@ -50,8 +50,8 @@ export class ResponseContractViolation extends Exception {
 }
 
 interface ContractSettings {
-  enabled?: boolean;
-  mode?: 'throw' | 'log';
+  enabled: boolean;
+  mode: 'throw' | 'log';
 }
 
 function check(res: Express.Response, route: ContractRoute | undefined, body: unknown, validator: ContractValidator): ContractViolation | undefined {
@@ -92,12 +92,12 @@ type Guarded = Express.Response & { [ARMED]?: IArmedGuard };
  * not JSON) is re-armed by the next call, never stacked, so a body is checked once and by the last call's rules.
  */
 export function guardResponseContract(res: Express.Response, container: IContainer, route?: ContractRoute): void {
-  const settings = container.get(Configuration)?.get<ContractSettings>('http.contractTesting', {}) ?? {};
+  const settings = container.get(Configuration)?.get<ContractSettings>('http.contractTesting');
   const validator = container.get(CONTRACT_VALIDATOR);
   const guarded = res as Guarded;
   const armed = guarded[ARMED];
 
-  if (!settings.enabled || !validator) {
+  if (!settings?.enabled || !validator) {
     if (armed) {
       disarm(guarded, armed);
     }

@@ -11,6 +11,7 @@ import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 
 const KEY = '7'.repeat(64);
 const ALICE: IdentityRef = { type: 'user', id: '0b6a3c1e-8a55-4c41-9f0e-4b1d2a7c9e10' };
+const BOB: IdentityRef = { type: 'user', id: '5d0f7a92-1c3b-4e68-8f27-90a1b2c3d4e5' };
 const config = (secret: string | null, previous: string[] = []) => ({ authn: { providerTokens: { encryptionKey: { secret, previous } } } });
 
 /** Exposes the store's logger, so a test can see what the store warns. */
@@ -94,6 +95,16 @@ for (const kind of DB_KINDS) {
       expect(got?.accessToken).to.eq('AT-plain-value');
     });
 
+    it('a cipher text copied to the same provider of another identity reads as no token', async () => {
+      const store = db.container.resolve(DbProviderTokenStore);
+      await store.save(write);
+      await store.save({ ...write, identity: BOB, subject: 'b', refreshToken: 'other' });
+      await rawQuery(db.driver, `UPDATE authn_provider_token SET refresh_enc = (SELECT refresh_enc FROM authn_provider_token WHERE identity = 'user:${ALICE.id}') WHERE identity = 'user:${BOB.id}'`, [], QueryContext.Update);
+      const got = await store.get(BOB, 'corp');
+      expect(got?.refreshToken).to.eq(null);
+      expect(got?.accessToken).to.eq('AT-plain-value');
+    });
+
     // The state a row is in after its key was taken out of `previous`.
     const loseKey = () => rawQuery(db.driver, "UPDATE authn_provider_token SET key_id = 'gone-key-id-0001'", [], QueryContext.Update);
     // The state a row is in after its cipher text was changed.
@@ -110,7 +121,7 @@ for (const kind of DB_KINDS) {
 
     for (const [failure, spoil, hidden] of [
       ['its key id is unknown', loseKey, /no configured key|add it to/],
-      ['it fails authentication', tamper, /does not decrypt|MFA cipher/],
+      ['it fails authentication', tamper, /does not decrypt/],
     ] as const) {
       it(`a token that cannot be decrypted because ${failure} reads as null, and only a warning without the cipher's message says so`, async () => {
         const store = db.container.resolve(ObservedProviderTokenStore);
@@ -154,7 +165,7 @@ for (const kind of DB_KINDS) {
       expect(err).to.be.instanceOf(InvalidArgument);
     });
 
-    it('refuses a provider name with "|", which would make the cipher purpose ambiguous', async () => {
+    it('refuses a provider name with "|", which would make the cipher context ambiguous', async () => {
       const store = db.container.resolve(DbProviderTokenStore);
       const calls = [
         () => store.save({ ...write, provider: 'a|b' }),
@@ -172,14 +183,14 @@ for (const kind of DB_KINDS) {
       expect(await rawQuery(db.driver, 'SELECT * FROM authn_provider_token')).to.have.length(0);
     });
 
-    it('refuses an empty token in its own name, never in the words of the MFA cipher', async () => {
+    it('refuses an empty token in its own name, never in the words of the cipher', async () => {
       const store = db.container.resolve(DbProviderTokenStore);
       for (const [field, over] of [['accessToken', { accessToken: '' }], ['refreshToken', { refreshToken: '' }]] as const) {
         for (const run of [() => store.save({ ...write, ...over }), () => store.saveIf({ ...write, ...over }, 1)]) {
           const err = await errorOf(run);
           expect(err).to.be.instanceOf(InvalidArgument);
           expect((err as Error).message).to.contain(`DbProviderTokenStore: ${field}`);
-          expect((err as Error).message).not.to.match(/plain|step/);
+          expect((err as Error).message).not.to.match(/plain/);
         }
       }
     });

@@ -5,6 +5,7 @@
  * default, and dropped afterwards.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, InsertBehaviour, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
 import type { IUpdateResult, OrmDriver } from '@spinajs/orm';
@@ -36,15 +37,15 @@ class NfItem extends ModelBase<NfItem> {
 }
 
 class NoFoundRowsConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-    this.Config.db = {
-      ...(this.Config.db as object),
-      Migration: { Startup: false },
-      StrictTableCheck: false,
-      DefaultConnection: 'upsert-key-nofr',
-      Connections: [{ Driver: 'orm-driver-mysql', Name: 'upsert-key-nofr', ...SERVER, Database: DATABASE, Options: { flags: '-FOUND_ROWS' } }],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        Migration: { Startup: false },
+        StrictTableCheck: false,
+        DefaultConnection: 'upsert-key-nofr',
+        Connections: [{ Driver: 'orm-driver-mysql', Name: 'upsert-key-nofr', ...SERVER, Database: DATABASE, Options: { flags: '-FOUND_ROWS' } }],
+      },
     };
   }
 }

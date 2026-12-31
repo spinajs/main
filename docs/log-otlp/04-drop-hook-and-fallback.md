@@ -8,7 +8,7 @@
 2. `OtlpLogTarget` calls `this.OnDropped?.(entry)` once per entry it gives up on:
    - **Buffer overflow.** The queue exceeds `maxBufferSize` and removes the oldest records; each removed record's `entry` is passed to the hook.
    - **Permanent export error.** The receiver answers with a non-retryable status (for example `400` or `401`); every entry of the batch is passed to the hook, then the batch is dropped.
-   - **Failed export after `dispose()`.** Any failure, retryable or not, once the queue is stopped; the batch cannot be requeued, so each entry goes to the hook.
+   - **Failed export after `dispose()`.** Any failure, retryable or not, once the queue is stopped; the batch cannot be requeued, so each entry goes to the hook. A `FallbackGroupTarget` disposes the next child only after this one, so what is still in memory when the container is disposed during an outage reaches the fallback.
 3. Entries reach the hook unwrapped: the original `ILogEntry`, without the `timeUnixNano` the target recorded.
 4. `FallbackGroupTarget` (from `@spinajs/log`) resolves its child targets in order and, in its `resolve()`, sets `child[i].OnDropped` to call `child[i + 1].write(entry)`. The last child keeps `OnDropped = null`.
 
@@ -28,7 +28,7 @@ sequenceDiagram
 Entries are **not** passed to the hook when:
 
 - a transient error exhausts its retries: the batch is requeued instead;
-- `write()` is called on a disabled target, or with an entry from the target's own `LogOtlpTarget` logger.
+- `write()` is called on a disabled or disposed target, or with an entry from the target's own `LogOtlpTarget` logger.
 
 ## Configuration
 
@@ -58,19 +58,19 @@ Entries are **not** passed to the hook when:
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `OtlpLogTarget.OnDropped` | Public property on each target instance | `null`: dropped entries are discarded | Set by `FallbackGroupTarget` to the next child's `write()` | Assign your own function after the target is resolved, or list the OTLP target first in a `FallbackGroupTarget` |
-| `FallbackGroupTarget` | `"FallbackGroupTarget"`, `@Singleton()`, in `@spinajs/log` | `FallbackGroupTarget` | none | See [`@spinajs/log`](../log/README.md) |
+| `FallbackGroupTarget` | `"FallbackGroupTarget"`, one instance per target `name`, in `@spinajs/log` | `FallbackGroupTarget` | none | See [`@spinajs/log`](../log/README.md) |
 
 ### `OnDropped`: custom handler
 
-Assign the hook when the fallback is not a log target: a metric, a queue, stderr. Assign it after the logger has resolved its targets, and keep any hook already set, so a `FallbackGroupTarget` chain still works.
+Assign the hook when the fallback is not a log target: a metric, a queue, stderr. Assign it after the logger has resolved its targets, and keep any hook already set, so a `FallbackGroupTarget` chain still works. Resolve the target with its full definition from the configuration: a `name` without the `endpoint` gives you a new target that no logger writes to.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { ILogEntry } from '@spinajs/log';
+import { ILogEntry, ITargetsOption } from '@spinajs/log';
 import { OtlpLogTarget } from '@spinajs/log-otlp';
 
-export function spillUndeliveredToStderr(targetName: string): void {
-  const target = DI.resolve<OtlpLogTarget>('OtlpLogTarget', [{ name: targetName }]);
+export function spillUndeliveredToStderr(definition: ITargetsOption): void {
+  const target = DI.resolve<OtlpLogTarget>('OtlpLogTarget', [definition]);
   const previous = target.OnDropped;
 
   target.OnDropped = (entry: ILogEntry) => {

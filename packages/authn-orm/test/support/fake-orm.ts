@@ -1,5 +1,6 @@
 /** An Orm whose `'default'` connection is a recording MySQL or MSSQL driver, so model queries compile for that dialect. */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI, IContainer } from '@spinajs/di';
 import type { IColumnDescriptor, OrmDriver } from '@spinajs/orm';
 import { Orm } from '@spinajs/orm';
@@ -72,21 +73,15 @@ export interface FakeOrm {
   dispose(): Promise<void>;
 }
 
-/**
- * Boots an Orm on a recording driver; `executed` starts empty after the boot. Each member of `authn`
- * (e.g. `{ providerTokens: … }`) replaces that member of the `authn` configuration.
- */
+/** Boots an Orm on a recording driver; `executed` starts empty after the boot. `authn` is merged into the `authn` configuration. */
 export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS, authn?: Record<string, unknown>): Promise<FakeOrm> {
   const driverName = `orm-driver-fake-${dialect}`;
   const connection = { Name: `n4-fake-${dialect}`, Driver: driverName };
 
   class FakeOrmConfiguration extends FrameworkConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-      const config = this.Config;
-      if (authn) config.authn = { ...(config.authn as object), ...authn };
+    protected onLoad(): IConfigLike {
       // the recording driver keeps no tracking table: the boot must not ask it about the migrations this process registers
-      config.db = { ...(config.db as object), DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] };
+      return { ...(authn && { authn }), db: { DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] } };
     }
   }
 

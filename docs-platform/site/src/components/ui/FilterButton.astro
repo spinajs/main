@@ -1,0 +1,47 @@
+---
+interface Props {
+  /** Empty for "All". */
+  value: string;
+  pressed?: boolean;
+  count?: number;
+}
+
+const { value, pressed = false, count } = Astro.props;
+---
+
+<button type="button" data-value={value} aria-pressed={pressed ? 'true' : 'false'}>
+  <slot />{count !== undefined && <span class="count">&#32;{count}</span>}
+</button>
+
+<style>
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2rem;
+    margin: 0;
+    padding: 0 0.75rem;
+    border: var(--docs-border);
+    border-radius: var(--docs-radius);
+    background: none;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+    cursor: pointer;
+  }
+
+  button:hover {
+    border-color: var(--docs-control-line);
+    color: var(--docs-text);
+  }
+
+  button[aria-pressed='true'] {
+    border-color: var(--docs-text);
+    background-color: var(--docs-selected);
+    color: var(--docs-text);
+  }
+
+  .count {
+    color: var(--docs-text-soft);
+    font: var(--docs-type-chip);
+  }
+</style>

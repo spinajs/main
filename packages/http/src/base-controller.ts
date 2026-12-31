@@ -7,7 +7,7 @@ import { Logger, Log } from '@spinajs/log';
 import { DataValidator } from '@spinajs/validation';
 import { Configuration } from '@spinajs/configuration';
 import { configuredMountPath, controllerMountPath } from '@spinajs/manifest';
-import { IController, IControllerDescriptor, IActionLocalStoregeContext, IRoute, ParameterType, RouteMiddleware } from './interfaces.js';
+import { IController, IControllerDescriptor, IActionLocalStoregeContext, IRoute, ParameterType, RouteMiddleware, RouteType } from './interfaces.js';
 import { CONTROLLED_DESCRIPTOR_SYMBOL } from './decorators.js';
 import { RouteRegistrationException } from './exceptions.js';
 import { __handle_error__ } from './error.js';
@@ -15,14 +15,16 @@ import { resolveConfigErrorHandlers } from './errors/on-error.js';
 import { globalRouteMiddlewareDescriptors } from './global-route-middlewares.js';
 import { uploadMiddlewareTypes } from './route-args/FromForm.js';
 import { classLineage, derivedValidatorsOf } from './route-args/manifest-schema.js';
-import { routesWithRequired, routesWithRuntimeTypes } from './manifest-runtime-types.js';
+import { routesWithRuntimeTypes } from './manifest-runtime-types.js';
 import { buildRoutePath, buildRouteHandlers, resolveRouteMiddlewares, resolveRoutePolicies, ControllerActionHost } from './route-builder.js';
 import { RouteIndex } from './route-index.js';
 
 // Own metadata only: an undecorated class would report the file of the base whose descriptor it reads.
 const ownSourceFile = (type: object): string | undefined => (Reflect.getOwnMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, (type as { prototype: object }).prototype) as IControllerDescriptor | undefined)?.SourceFile;
 
-const takesUpload = (route: IRoute): boolean => [...(route.Parameters?.values() ?? [])].some((p) => p.Type === ParameterType.FromFile || p.Type === ParameterType.FromJSONFile);
+const UPLOAD_PARAMETERS: ReadonlySet<string> = new Set([ParameterType.FromFile, ParameterType.FromJSONFile]);
+
+const takesUpload = (route: IRoute): boolean => [...(route.Parameters?.values() ?? [])].some((p) => UPLOAD_PARAMETERS.has(p.Type));
 
 export abstract class BaseController extends AsyncService implements IController {
   /**
@@ -116,29 +118,30 @@ export abstract class BaseController extends AsyncService implements IController
 
     this._router = Express.Router();
 
+    const controller = this.constructor.name;
+    for (const route of descriptor.Routes.values()) {
+      // Fail fast: an unknown route type means the route decorator never set a
+      // valid express method — mounting the rest of the controller while
+      // silently dropping this route would hide the bug.
+      if (route.Type === RouteType.UNKNOWN) {
+        throw new RouteRegistrationException(`Unknown route type for ${controller}::${String(route.Method)}`);
+      }
+    }
+
     const configErrorHandlers = await resolveConfigErrorHandlers(this._cfg, this._container);
     const globalMiddlewares = globalRouteMiddlewareDescriptors(this._cfg, this._container);
-    const controller = this.constructor.name;
     const lineage = classLineage(this.constructor, ownSourceFile);
-    const typed = await routesWithRuntimeTypes({ container: this._container, controller, lineage, routes: descriptor.Routes, mountPath: () => this.BasePath, log: this._log });
-    this._routes = routesWithRequired({ container: this._container, lineage, routes: typed, mountPath: () => this.BasePath });
+    this._routes = await routesWithRuntimeTypes({ container: this._container, controller, lineage, routes: descriptor.Routes, mountPath: () => this.BasePath, log: this._log });
     if ([...this._routes.values()].some(takesUpload)) {
       uploadMiddlewareTypes(this._cfg, this._container);
     }
 
     const prefix = this._cfg.get<string>('http.controllers.route.prefix');
-    // Read at the first route: a controller with no routes never reads its configured path, and an unknown route type still fails first.
+    // Read at the first route: a controller with no routes never reads its configured path.
     let basePath: string | undefined;
     let handleError: Express.ErrorRequestHandler | undefined;
 
     for (const [, route] of this._routes) {
-      // Fail fast: an unknown route type means the route decorator never set a
-      // valid express method — mounting the rest of the controller while
-      // silently dropping this route would hide the bug.
-      if (route.InternalType === 'unknown') {
-        throw new RouteRegistrationException(`Unknown route type for ${controller}::${String(route.Method)}`);
-      }
-
       basePath ??= this.BasePath;
       const path = buildRoutePath(basePath, route, prefix);
 
@@ -168,7 +171,7 @@ export abstract class BaseController extends AsyncService implements IController
 
       // What router[method](path, ...) does, keeping the Express route the RouteIndex finds the route by.
       const mounted = this._router.route(path);
-      (mounted as any)[route.InternalType as string](handlers);
+      (mounted as any)[route.Type as string](handlers);
       this._routeIndex?.add(mounted, this, route, path);
     }
   }

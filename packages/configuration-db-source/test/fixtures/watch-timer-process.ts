@@ -7,8 +7,7 @@ import '@spinajs/log';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 import { DbConfig, DbConfigSourceBotstrapper } from '../../src/index.js';
-import { asSystem } from '../../src/system.js';
-import { migrateAndSignal } from '../support/db.js';
+import { asSystem, migrateAndSignal } from '../support/db.js';
 
 const SLUG = 'watch-timer.watched';
 
@@ -33,7 +32,7 @@ await migrateAndSignal();
 
 // the sweep that arms the timer is not awaited by the Orm's signal; the swept row shows it ran
 const deadline = Date.now() + 10_000;
-while (!(await asSystem(() => DbConfig.where('Slug', SLUG).first(), 'root'))) {
+while (!(await asSystem(() => DbConfig.where('Slug', SLUG).first()))) {
   if (Date.now() > deadline) throw new Error('the exposed option was not swept');
   await new Promise((resolve) => setTimeout(resolve, 20));
 }

@@ -8,7 +8,7 @@ Both are promise-based and keep no state outside the process. They do **not** co
 
 `criticalSection(name, callback)`:
 
-1. Chains the call behind the previous section stored under `name` in a module-level map (or starts at once when there is none).
+1. Puts the call in the queue of `name`: a `KeyedMutex` of `@spinajs/util`, one per process. With an empty queue the section starts at once.
 2. When its turn comes, resolves the logger with `DI.resolve('__log__', ['THREADING'])`, logs `Entering critical section <name>` at `trace`, calls `callback()` and logs `Leaving critical section <name>` in `finally`. A missing logger is skipped.
 3. Returns a promise that settles with the callback's result or error.
 
@@ -34,7 +34,7 @@ sequenceDiagram
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Logger | `'__log__'` string token; a factory, called on every section run with `['THREADING']` | `logFactoryFunction`, registered when `@spinajs/log` is imported; returns the `THREADING` logger | any factory registered as `'__log__'` | `DI.register((container, name) => logger).as('__log__')`. The last registration wins for every package that resolves `'__log__'`. |
-| Section queue | module-level `Map<string, Promise<void>>` in `@spinajs/threading` | none | none | Not an extension point. An entry exists only while sections are queued under that name. |
+| Section queue | module-level `KeyedMutex<string>` of `@spinajs/util` | none | none | Not an extension point. An entry exists only while sections are queued under that name. |
 
 ### Logger: optional
 
@@ -65,6 +65,8 @@ The factory replaces the logger for every package that resolves `'__log__'`, so 
 - **The returned promise tracks the callback.** It resolves with the callback's result and rejects with its error.
 - **Exclusion is per name.** Calls under one name run one at a time in call order, also when made in the same tick or while another section runs.
 - **A failed callback does not stop the queue.** The next waiter still runs; only the caller of the failed section sees the error.
+- **A section must not wait for its own name.** `criticalSection('ledger', …)` awaited inside a section named `ledger` waits for itself: neither ever finishes, and every later call under that name waits too. A callback that never settles blocks its name in the same way; there is no timeout.
+- **Nothing drains the queue at shutdown.** `DI.dispose()` does not wait for queued callbacks, and they are lost when the process exits. Await the returned promises before you exit when the work must finish.
 - `rateLimit()` has the same semantics. It resolves with the callback's result, after the delay.
 - The queue is in-process only and independent of the DI cache, so `DI.clearCache()` does not affect it.
 - The `__mutex__` table of `@spinajs/orm-threading` is unrelated.

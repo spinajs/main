@@ -1,18 +1,37 @@
-import { CacheService, stampBumps } from '@spinajs/cache';
-import { DI } from '@spinajs/di';
+import { CACHE_METRICS, CacheService, stampBumps } from '@spinajs/cache';
+import { Injectable, Singleton } from '@spinajs/di';
+import { Log, Logger, Perf } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
 import { CacheTagLogWriteFailed } from './errors.js';
-import { cacheFailed } from './log.js';
-import { recentBumps } from './recent.js';
 import { TransactionalTagBus } from './transactional-tag-bus.js';
 
-/** Hands the tags of a write on `driver` to the cache after its transaction commits. Throws only CacheTagLogWriteFailed. */
-export async function publishWriteTags(driver: OrmDriver, tags: readonly string[]): Promise<void> {
-  if (tags.length === 0) return;
-  try {
-    const service = await DI.resolve(CacheService);
-    // Watched before the bump is delivered back: a first watch on a cached read would miss it, or wipe it as the bumps of an older app.
-    recentBumps.watch(service);
+/** Hands the tags of a write to the cache and its bus after the write's transaction commits. */
+@Singleton()
+@Injectable()
+export class WriteTagPublisher {
+  @Logger('cache')
+  protected Log: Log;
+
+  /** Throws only CacheTagLogWriteFailed. */
+  public async publish(driver: OrmDriver, tags: readonly string[]): Promise<void> {
+    if (tags.length === 0) return;
+    try {
+      await this.publishWrite(driver, tags);
+    } catch (error) {
+      if (error instanceof CacheTagLogWriteFailed) throw error;
+      this.failed(error);
+    }
+  }
+
+  /** Counts and logs an invalidation that could not be worked out or sent; the write stands. */
+  public failed(error: unknown): void {
+    Perf.count(CACHE_METRICS.error, 1, { layer: 'orm', op: 'publish' });
+    this.Log.warn({ op: 'publish', error }, 'cache-orm: publish failed; entries that read the written rows may stay until their TTL');
+  }
+
+  private async publishWrite(driver: OrmDriver, tags: readonly string[]): Promise<void> {
+    // The cache of the Orm that made the write: the ORM resolves its middlewares, and so this service, from the root.
+    const service = await driver.Container.resolve(CacheService);
     const bus = service.bus;
     if (bus instanceof TransactionalTagBus) {
       const bumps = stampBumps(tags);
@@ -24,17 +43,5 @@ export async function publishWriteTags(driver: OrmDriver, tags: readonly string[
     }
     // Dropped by a rollback and by the rollback of a savepoint it was queued in; at once outside a transaction.
     await driver.Transactions.afterCommit(() => service.invalidate(tags));
-  } catch (error) {
-    if (error instanceof CacheTagLogWriteFailed) throw error;
-    cacheFailed(undefined, 'publish', error);
   }
-}
-
-/** `publishWriteTags` on the connection the tags belong to; with no Orm, an invalidation of this process's caches. */
-export async function publishTags(driver: OrmDriver | undefined, tags: readonly string[]): Promise<void> {
-  if (driver !== undefined) {
-    await publishWriteTags(driver, tags);
-    return;
-  }
-  await (await DI.resolve(CacheService)).invalidate(tags);
 }

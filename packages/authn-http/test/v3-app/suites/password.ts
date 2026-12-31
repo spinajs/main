@@ -113,7 +113,7 @@ export function passwordGateSuite(): void {
       (e: { constructor: { name: string } }) => expect(e.constructor.name).to.eq('ResourceNotFound'),
     );
     const child = empty.child();
-    child.register({ StubPasswordService: () => ({}) }.StubPasswordService).as(PasswordService as never);
+    child.register({ StubPasswordService: () => ({}) }.StubPasswordService).as(PasswordService);
     (gate as unknown as { Container: unknown }).Container = child;
     await gate.execute(req, route, ctrl);
   });

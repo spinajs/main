@@ -1,32 +1,35 @@
-import { InvalidArgument, ConnectionNotFound, InvalidOperation, toError } from '@spinajs/exceptions';
-import { Autoinject, Constructor, DI, Injectable, ServiceNotFound } from '@spinajs/di';
+import { InvalidArgument, ConnectionNotFound, InvalidOperation, errorMessage, toError, isCrash } from '@spinajs/exceptions';
+import { truncate } from '@spinajs/util';
+import { Autoinject, Constructor, DI, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { QueueClient, QueueJob, QueueEvent, IQueueMessage, IJobProgressMeta, QueueMessage, QueueService, JobRetentionService, isJob, PublishDirectOptions } from './interfaces.js';
 import { JobModel, JOB_TERMINAL_STATUSES } from './models/JobModel.js';
 import { v4 as uuidv4 } from 'uuid';
 import { AutoinjectService, registerConfigurationSchema } from '@spinajs/configuration';
 import { FaultInjector } from '@spinajs/durable';
+import { Orm } from '@spinajs/orm';
 import type * as Idempotency from '@spinajs/idempotency';
 import { DateTime } from 'luxon';
 import { runAroundHandle, runBeforeEmit, tracked } from './hook-runner.js';
-import { assertDeliveryRouting, forcedCountOf, isNonRetryableFailure } from './delivery.js';
+import { forcedCountOf, isNonRetryableFailure } from './delivery.js';
 import { OutboxRelay } from './outbox/relay.js';
 import { OutboxWriter } from './outbox/writer.js';
 import { CLAIM_FAILURE_REDELIVERY_MAX_MS, CLAIM_FAILURE_REDELIVERY_MS, queueRedelivery } from './redeliver.js';
-import { isCrash } from './crash.js';
 import { context } from '@opentelemetry/api';
-import { markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
+import { isRepeating, markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
 
 export * from './BlackHoleQueueClient.js';
-export * from './crash.js';
 export * from './redeliver.js';
 export { SystemTask, systemTaskOf } from '@spinajs/util';
 export * from './interfaces.js';
 export * from './headers.js';
 export * from './delivery.js';
+export * from './subscriptions.js';
+export * from './connection-loop.js';
 export * from './outbox/index.js';
 export * from './bootstrap.js';
 export { QUEUE_OUTBOX_CONFIGURATION_SCHEMA } from './schemas/queue.outbox.configuration.js';
+export { QUEUE_CONNECTION_KEYS } from './schemas/queue.connection.js';
 export { QUEUE_CONFIGURATION_SCHEMA } from './schemas/queue.configuration.js';
 export { QUEUE_ROUTING_CONFIGURATION_SCHEMA } from './schemas/queue.routing.configuration.js';
 export { isScheduledDelivery, markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
@@ -35,28 +38,13 @@ export * from './hooks.js';
 export * from './tracking-hook.js';
 export * from './models/JobModel.js';
 export * from './services/JobRetentionService.js';
-export * from './migrations/Queue_2022_10_18_01_13_00.js';
-export * from './migrations/Queue_2026_06_30_00_00_00.js';
-export * from './migrations/Queue_2026_07_02_00_00_00.js';
-export * from './migrations/Queue_2026_07_10_00_00_00.js';
-export * from './migrations/Queue_2026_07_17_00_00_00.js';
-export * from './migrations/Queue_2026_10_03_00_00_00.js';
-export * from './migrations/Queue_2026_10_17_00_00_00.js';
+export * from './migrations/index.js';
 export * from './helpers.js';
-export * from './fp.js';
-
-/** Fallback progress-throttle values used when `queue.progress` is not configured. */
-const DEFAULT_PROGRESS_MIN_DELTA = 5;
-const DEFAULT_PROGRESS_MIN_INTERVAL_MS = 1000;
 
 /** Lengths of the queue_jobs text columns, so a long value cannot fail the row write on a strict-mode DB. */
 const LAST_ERROR_MAX_LENGTH = 1024;
 const PHASE_MAX_LENGTH = 32;
 const MESSAGE_MAX_LENGTH = 512;
-
-function truncate(value: string, max: number): string {
-  return value.length > max ? value.substring(0, max) : value;
-}
 
 const ACK_REPLY = { kind: 'ack', body: null };
 
@@ -155,23 +143,18 @@ export class DefaultQueueService extends QueueService {
     }
   }
 
-  protected connectionsFor(event: IQueueMessage): Array<[string, QueueClient]> {
+  protected connectionsFor(event: IQueueMessage | Constructor<QueueMessage>): Array<[string, QueueClient]> {
     return this.getConnectionsForMessage(event).map((name): [string, QueueClient] => {
       const connection = this.Connections.get(name);
       if (!connection) {
-        throw new ConnectionNotFound(`Queue connection ${name} not found. Please check your configuration before emitting events to this connection.`);
+        throw new ConnectionNotFound(`Queue connection ${name} not found. Please check queue.connections and queue.routing.`);
       }
       return [name, connection];
     });
   }
 
   public async stopConsuming(event: Constructor<QueueMessage>) {
-    for (const c of this.getConnectionsForMessage(event)) {
-      const connection = this.Connections.get(c);
-      if (!connection) {
-        throw new ConnectionNotFound(`Queue connection ${c} not found. Please check your configuration before unsubscribing from this connection.`);
-      }
-
+    for (const [, connection] of this.connectionsFor(event)) {
       await connection.unsubscribe(event);
     }
   }
@@ -200,23 +183,22 @@ export class DefaultQueueService extends QueueService {
       throw new InvalidArgument(`Type ${event.name} is not defined as Job or Event type. Use proper decorator to configure queue events`);
     }
 
+    // JobModel has no query methods before the Orm resolves; events need no database
+    if (event.prototype instanceof QueueJob) {
+      await DI.resolve(Orm);
+    }
+
     const { durable: eDurable } = options;
-    const connections = this.getConnectionsForMessage(event);
 
     if ((eDurable || durable) && !subscriptionId) {
       throw new InvalidArgument('subscriptionId should be set when using durable events');
     }
 
-    this.assertDeliveryRoutingOf(event, connections);
-    const dedupSubscription = await this.dedupSubscriptionOf(event, connections, subscriptionId);
+    const connections = this.connectionsFor(event);
+    const names = connections.map(([name]) => name);
+    const dedupSubscription = await this.dedupSubscriptionOf(event, names, subscriptionId);
 
-    for (let c of connections) {
-      const conn = this.Connections.get(c);
-
-      if (!conn) {
-        throw new ServiceNotFound(`Queue connection ${c} not found. Please check your configuration before consuming events from this connection.`);
-      }
-
+    for (const [c, conn] of connections) {
       await conn.subscribe(
         event,
         (e) =>
@@ -286,7 +268,12 @@ export class DefaultQueueService extends QueueService {
                     // at-least-once delivery means a job can be redelivered after it already finished
                     // ( consumer crash before ack, broker failover ). Skip re-running a job whose tracking
                     // row is already terminal so jobs stay idempotent. Acks without re-execution or rethrow.
-                    if ((this.Configuration?.deduplicate ?? true) && JOB_TERMINAL_STATUSES.includes(jModel.Status)) {
+                    // Every repeat of a repeating job has the same JobId, so there a finished row is the previous run.
+                    const finished = JOB_TERMINAL_STATUSES.includes(jModel.Status);
+                    if (finished && isRepeating(e)) {
+                      jModel.Attempt = 0;
+                      jModel.Progress = 0;
+                    } else if (finished && this.Configuration.deduplicate) {
                       this.Log.info({ jobName: ev.Name, jobId: ev.JobId, status: jModel.Status }, 'Job ${jobName}:${jobId} already in terminal state ${status}, skipping duplicate delivery');
                       await this.beforeAck(ev, subscriptionId);
                       return;
@@ -299,8 +286,8 @@ export class DefaultQueueService extends QueueService {
                     // closer together than the min interval, so a chatty job doesn't hammer the DB.
                     let lastProgress = 0;
                     let lastProgressAt = 0;
-                    const minProgressDelta = this.Configuration.progress?.minDelta ?? DEFAULT_PROGRESS_MIN_DELTA;
-                    const minProgressInterval = this.Configuration.progress?.minInterval ?? DEFAULT_PROGRESS_MIN_INTERVAL_MS;
+                    const minProgressDelta = this.Configuration.progress.minDelta;
+                    const minProgressInterval = this.Configuration.progress.minInterval;
 
                     try {
                       // update executing state
@@ -329,7 +316,7 @@ export class DefaultQueueService extends QueueService {
                       if (jModel.Status === 'dead') {
                         jModel.FinishedAt = DateTime.now();
                       }
-                      jModel.LastError = truncate(err instanceof Error ? err.message : String(err), LAST_ERROR_MAX_LENGTH);
+                      jModel.LastError = truncate(errorMessage(err), LAST_ERROR_MAX_LENGTH, '');
 
                       await tracked(() => jModel.update());
 
@@ -356,10 +343,10 @@ export class DefaultQueueService extends QueueService {
 
                       // apply meta eagerly so a phase / message change is never lost to throttling
                       if (meta?.phase !== undefined) {
-                        jModel.Phase = truncate(meta.phase, PHASE_MAX_LENGTH);
+                        jModel.Phase = truncate(meta.phase, PHASE_MAX_LENGTH, '');
                       }
                       if (meta?.message !== undefined) {
-                        jModel.Message = truncate(meta.message, MESSAGE_MAX_LENGTH);
+                        jModel.Message = truncate(meta.message, MESSAGE_MAX_LENGTH, '');
                       }
 
                       // always persist the final 100% or a meta change; otherwise throttle by delta + time
@@ -402,19 +389,11 @@ export class DefaultQueueService extends QueueService {
     await this.Faults.point('queue.before-ack', { messageId: message.MessageId, subscriptionId });
   }
 
-  /** Every connection before the first subscribe: a route invalid on a later connection must not leave an earlier one subscribed. */
-  protected assertDeliveryRoutingOf(event: Constructor<QueueMessage>, connections: string[]): void {
-    for (const c of connections) {
-      const conn = this.Connections.get(c);
-      if (conn) assertDeliveryRouting(conn, event);
-    }
-  }
-
   /** The subscription a consumed event is deduplicated under, or undefined when deduplication does not apply to it. */
   protected async dedupSubscriptionOf(event: Constructor<QueueMessage>, connections: string[], subscriptionId: string | undefined): Promise<string | undefined> {
     const options: unknown = Reflect.getMetadata('queue:options', event);
     const isEvent = typeof options === 'object' && options !== null && 'type' in options && options.type === 'event';
-    if (!isEvent || !subscriptionId || this.Configuration.deduplicateEvents !== true || this.Configuration.deduplicate === false) {
+    if (!isEvent || !subscriptionId || !this.Configuration.deduplicateEvents || !this.Configuration.deduplicate) {
       return undefined;
     }
     for (const c of connections) {
@@ -426,9 +405,9 @@ export class DefaultQueueService extends QueueService {
     return subscriptionId;
   }
 
-  /** An event without a MessageId has nothing to be deduplicated by, so it is handled as it comes. */
+  /** Handled as they come: an event without a MessageId, and a repeating one, whose repeats all have the same MessageId. */
   protected async handleEventOnce(subscriptionId: string, message: QueueMessage, handle: () => Promise<void>): Promise<void> {
-    if (!(message instanceof QueueEvent) || !message.MessageId) {
+    if (!(message instanceof QueueEvent) || !message.MessageId || isRepeating(message)) {
       return handle();
     }
     const { service, inFlight, ttlMs } = await this.eventDedup();
@@ -475,7 +454,7 @@ export class DefaultQueueService extends QueueService {
     if (service.Store instanceof idempotency.OrmIdempotencyStore && idempotency.ormModelRegistered(DI.RootContainer) === false) {
       throw new InvalidOperation("queue.deduplicateEvents on OrmIdempotencyStore: the Orm resolved before @spinajs/idempotency was imported, so __idempotency has neither a model nor a migration. Add import '@spinajs/idempotency' to the app entry, before the boot");
     }
-    return { service, inFlight: idempotency.IdempotencyInFlight, ttlMs: service.ttlOf(this.Configuration.deduplicateTtl ?? '7d', 'queue.deduplicateTtl') };
+    return { service, inFlight: idempotency.IdempotencyInFlight, ttlMs: service.ttlOf(this.Configuration.deduplicateTtl, 'queue.deduplicateTtl') };
   }
 
   /**

@@ -1,5 +1,5 @@
 import { ts } from '@spinajs/compiler-api';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { iterationCallback, iterations, type Iteration } from '../flow/iteration.js';
 import { chainOf, QueryTracer, type QueryValue } from '../flow/query-values.js';
 import { isRelationType, modelOf, ORM, relationOf } from '../model-members.js';
@@ -132,23 +132,21 @@ function unpopulatedRead(checker: ts.TypeChecker, item: ts.Identifier, populated
 /** `item.a.populate(…)` calls in the body: each one loads `a` for the reads that follow it (the call itself is an ORM102). */
 function populatesIn(checker: ts.TypeChecker, iteration: Iteration): Array<{ path: string; end: number }> {
   const out: Array<{ path: string; end: number }> = [];
-  const visit = (node: ts.Node): void => {
+  walk(iteration.body, (node) => {
     if (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === iteration.item) {
       const steps = relationPath(checker, node);
       const last = steps[steps.length - 1];
       const next = last?.current.parent;
       if (last && next && ts.isPropertyAccessExpression(next) && next.name.text === 'populate' && ts.isCallExpression(next.parent)) out.push({ path: last.path, end: next.parent.getEnd() });
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(iteration.body);
+  });
   return out;
 }
 
 function readsIn(checker: ts.TypeChecker, iteration: Iteration, value: QueryValue, report: Report): void {
   const reported = new Set<string>();
   const populatedBefore = populatesIn(checker, iteration);
-  const visit = (node: ts.Node): void => {
+  walk(iteration.body, (node) => {
     if (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === iteration.item) {
       const read = unpopulatedRead(checker, node, value.populated, populatedBefore);
       if (read && !reported.has(read.path)) {
@@ -156,9 +154,7 @@ function readsIn(checker: ts.TypeChecker, iteration: Iteration, value: QueryValu
         report('ORM101', `relation ${value.model}.${read.path} is read but never populated; add .populate('${read.path}')`, read.node, iteration.loop);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(iteration.body);
+  });
 }
 
 function checkRelationReads(checker: ts.TypeChecker, tracer: QueryTracer, body: ts.Node, report: Report): void {
@@ -219,15 +215,13 @@ function returnedByAsyncArrow(node: ts.Node): ts.Expression | undefined {
 }
 
 function checkLoopQueries(checker: ts.TypeChecker, tracer: QueryTracer, body: ts.Node, report: Report): void {
-  const visit = (node: ts.Node): void => {
+  walk(body, (node) => {
     const operand = ts.isAwaitExpression(node) ? node.expression : returnedByAsyncArrow(node);
     if (operand && isQuery(checker, tracer, unwrapExpression(operand))) {
       const loop = enclosingLoop(checker, node, body);
       if (loop) report('ORM102', LOOP_QUERY, ts.isAwaitExpression(node) ? node : operand, loop);
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(body);
+  });
 }
 
 function analyzeBody(ctx: ExtractorContext, body: ts.Node, strict: boolean): void {

@@ -74,12 +74,15 @@ describe('scheduler-http: grants held in one scope', function () {
     return Object.fromEntries(out);
   };
 
-  it('checks every route at $global', () => {
+  it('names $global on the routes over rows no tenant owns', () => {
+    const platform: string[] = [];
     for (const controller of [SchedulesController, RunsController, ErrorsController, MaintenanceController]) {
       for (const [method, rule] of accessDescriptorOf(controller)?.Access ?? []) {
-        expect(extractorType(rule.options.resource), `${controller.name}.${String(method)}`).to.eq(GLOBAL.type);
+        expect(rule.options.resource, `${controller.name}.${String(method)}`).to.be.a('function');
+        if (extractorType(rule.options.resource) === GLOBAL.type) platform.push(`${controller.name}.${String(method)}`);
       }
     }
+    expect(platform.sort()).to.deep.eq(['ErrorsController.list', 'ErrorsController.setStatus', 'MaintenanceController.prune', 'SchedulesController.events']);
   });
 
   it('lets a role held at $global reach every route', async () => {

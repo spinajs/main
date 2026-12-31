@@ -37,13 +37,16 @@ public invoices(@Query() page: number) { ... }
 A wrong option throws at import, with the name of the route (`Prices.list: @ResponseCache …`), a wider scope without
 its reason too. `@ResponseCache` on a route that is not GET or HEAD, a `CacheControl` mounted after it, a `'tenant'` or
 `'shared'` scope on a route whose reply a middleware shapes per principal (below) or that reads a request input the key
-does not hold (see "Arguments of a shared route"), a `'tenant'` scope with nothing that puts the tenant into the key, a
-route that reads the request body, a cache the configuration does not have, and `ResponseCacheMiddleware` mounted with
-`@Middleware()` instead of `@ResponseCache` fail the start of the application.
+does not hold (see "Arguments of a shared route"), a `'tenant'` scope with nothing that puts the tenant into the key,
+and a cache the configuration does not have fail the start of the application.
+
+A `@ResponseCache` on a route that has one already replaces it, with all its options: a subclass that overrides an
+inherited route writes its own, and the route of the parent keeps the first. The decorator mounts the route middleware
+`ResponseCacheMiddleware`, or `ResponseValidatorMiddleware` with `store: 'validator'`.
 
 ## The key
 
-A stored reply is found again by a SHA-256 hash of a JSON list of: the route, the scope, the principal (scope
+A stored reply is found again by a SHA-256 hash of: the route, the scope, the principal (scope
 `'principal'`), the URL with its query as sent, the `Accept` and `x-data-transform` headers, each `vary` header with its
 name (a header sent twice counts as its list; header names in any case), the tenant of the request (from
 `@spinajs/tenancy-http`), the language `@spinajs/intl-http` detected (`req.storage.language`), and the parts of every
@@ -51,8 +54,8 @@ registered `ResponseCacheKeyPart`. `@spinajs/cache` adds the segments of its `Ca
 method is not in it: a HEAD request is answered from a stored GET reply, and a HEAD request on a GET route stores
 nothing.
 
-The tenant reaches the key through `@spinajs/tenancy-http` (later also through `@spinajs/tenancy-cache`, once it
-ships), or through any `IdempotencyScopePart` or `CacheScope`. A `'tenant'` route fails its registration when there is
+The tenant reaches the key through `@spinajs/tenancy-http`, through the `CacheScope` of `@spinajs/tenancy-cache`, or
+through any other `IdempotencyScopePart` or `CacheScope`. A `'tenant'` route fails its registration when there is
 none; the check cannot tell a tenant part from another one (a region part passes it too), and a request without a
 tenant gets no tenant part: such requests share their replies.
 
@@ -68,6 +71,9 @@ export class RegionKeyPart extends ResponseCacheKeyPart {
 }
 ```
 
+Register a `ResponseCacheKeyPart`, an `IdempotencyScopePart` or a `CacheScope` as a class, in the root container. One
+registered as a factory, or a `@NewInstance()` class, is not asked, so its part is not in the key.
+
 The principal is `req.storage.Principal`, which `@spinajs/authz-http` resolves. On a per-principal route a request
 runs uncached, and the route logs one warning for each of these reasons:
 
@@ -80,10 +86,11 @@ runs uncached, and the route logs one warning for each of these reasons:
   principal source, for example), an `authenticated` that is not `true` or `false`, a malformed ceiling, delegation or
   sign-in.
 
-The principal's part of the key holds its type and id, its ceiling, delegation, impersonator and companions, and the
-strength of its sign-in: method, strategy, assurance and MFA steps. So a principal with a ceiling, a delegation, an
-impersonation, a share link or companions has entries of its own, apart from the same user's unrestricted ones, and a
-reply computed for a step-up (`aal2`) sign-in never reaches an `aal1` session of the same user.
+The principal's part of the key holds its type and id, its ceiling, delegation, impersonator and companions, the
+strength of its sign-in (method, strategy, assurance and MFA steps) and the tenant the sign-in is bound to. So a
+principal with a ceiling, a delegation, an impersonation, a share link or companions has entries of its own, apart from
+the same user's unrestricted ones, and a reply computed for a step-up (`aal2`) sign-in never reaches an `aal1` session
+of the same user.
 
 ### What the key leaves out
 
@@ -119,8 +126,9 @@ a cache name each: with the same cache name and route path they compute the same
 On a `'tenant'` or `'shared'` route only arguments from the URL (`@Query`, `@Param`), the container and `Accept` are in
 the key. A `@Header`, `@Cookie` or `@UserAgent` argument needs its header in `vary`, `@Referer()` both `referer` and
 `referrer`, and `@Header()` must name its header (`@Header('x-region')`): http names an argument only after the routes
-are registered. Any other argument (session, IP, the current principal or user, `@Lang()`, the orm-http model and
-filter arguments, an application's own resolver) fails the registration: cache such a route with scope `'principal'`.
+are registered. Any other argument (the request body, session, IP, the current principal or user, `@Lang()`, the
+orm-http model and filter arguments, an application's own resolver) fails the registration: cache such a route with
+scope `'principal'`.
 An action that takes `@Req()` or `@Res()` fails the registration too.
 
 http also passes `req`, `res` and `next` after the declared arguments: an action with more parameters than declared
@@ -129,19 +137,27 @@ a method decorator that wraps the action (`@Measure()` of `@spinajs/log`, whose 
 seen. A `'tenant'` or `'shared'` action must not read the request at all, whatever decorates it; it takes what it needs
 as `@Query`, `@Param` or `@Header` arguments.
 
-A route that reads the request body (`@Body`, a form, a file, the raw body, `@ContentDigest`, `@RequestStream`) fails
-the registration on every scope, per principal too: a GET body is in no key.
+## A request with a body
+
+The body is not in the key. A request that has one (a `Transfer-Encoding`, or a `Content-Length` other than 0) runs
+uncached on every scope, whatever the route declares: no stored reply and no early 304 answers it, its reply and its
+`ETag` are not kept, and the route logs a warning the first time. Requests of the same route without a body are cached
+as before, so a filter that a client may send in the URL or in the body is cached only from the URL. Only these two
+headers are read: a middleware of your own must not fill `req.body` on a request that has neither.
 
 ## What is stored
 
 Only a reply that answers no error with status 200, a JSON content type and a body that parses as JSON (or none); whose
 response sets no cookie (whoever set it, a session middleware included), has neither `no-store` nor `no-cache` in its
 `Cache-Control` (a hit never asks the action again), says `private` only with scope `'principal'`, and does not say
-`Vary: *`. On a `'tenant'` or `'shared'` route a reply whose route sets its own `Vary` naming `Cookie` or
-`Authorization` is not stored either: it was made for one caller. Only a `Vary` the route sets itself is checked:
-`@spinajs/intl-http` adds `Vary: Cookie, X-Lang` and CORS `Vary: Origin` to every reply, and the language intl-http
-detects (from `?lang`, the `lang` cookie or `X-Lang`) is in the key; intl-http joins its names into a `Vary` the route sets, so such a route is not stored on a wider
-scope. Streams, files, text, XML and HTML replies are never stored, nor the reply of a HEAD request on a GET route.
+`Vary: *`. On a `'tenant'` or `'shared'` route that sets a `Vary` of its own, a reply whose `Vary` names `Cookie` or
+`Authorization` is not stored either: it was made for one caller. The fields that middlewares and hooks set are joined
+into the route's own `Vary`, so they count there too: with `@spinajs/intl-http`, which adds `Vary: Cookie, X-Lang` to
+every reply, such a route is not stored on a wider scope. A `Vary` that only middlewares set (intl-http, CORS with
+`Vary: Origin`) does not stop the storing; the language intl-http detects (from `?lang`, the `lang` cookie or `X-Lang`)
+is in the key. Streams, files, text, XML and HTML replies are never stored, nor the reply of a HEAD request on a GET route.
+When the action ran and Express answers 304, because the client already holds the reply, the 200 behind that 304 is
+stored; a 201 or 202 behind one is not.
 
 The reply is stored after it was sent. It keeps its `Content-Type`, `Location`, `ETag` and, of the headers the route
 set, only those that describe the body (`Content-Language`, `Content-Disposition`, `Last-Modified`, `Link`,
@@ -179,9 +195,8 @@ It goes through the reply pipeline as `CachedResponse`, a `ReplayedResponse`: th
 middlewares and of the route middlewares mounted before `@ResponseCache` run on it, and a hook that changes data
 skips it as it skips an idempotent replay. Route middlewares mounted after `@ResponseCache` do not run. That is why a
 `CacheControl` on the same route goes below `@ResponseCache` (decorators are mounted bottom-up). A request whose
-`If-None-Match` names the stored `ETag` gets 304, before the stored reply is read unless a middleware with an `onAfter`
-hook is mounted on the route ([Tags and validators](01-tags-and-validators.md)); with `store: 'validator'` only the
-`ETag` is kept.
+`If-None-Match` names the stored `ETag` gets 304 from the stored reply, after those hooks; with `store: 'validator'` only
+the `ETag` is kept and the 304 goes out before the action ([Tags and validators](01-tags-and-validators.md)).
 
 **Write every decorator that mounts a route middleware below `@ResponseCache`.** The policies run on every request, but
 a middleware written above it would not run on a stored reply, so the cache does not answer such a route from the
@@ -214,7 +229,7 @@ own lookup read before the route ran, so an invalidation during the refresh leav
 whose reply is not stored, leaves the expired reply in place, and the next request of the process refreshes it again.
 A stale reply goes out with the headers it was stored with: no `Age`, and the route's own `Cache-Control` (a
 `max-age=60` stays `max-age=60`), so a browser or CDN may keep it `max-age` longer. Give a route with `swr` a short
-`max-age`, or `no-cache` downstream through `CacheControl`'s options.
+`max-age`: `max-age=0` makes a client ask again each time, while `no-cache` would keep the reply out of the store.
 
 ## Concurrent requests
 

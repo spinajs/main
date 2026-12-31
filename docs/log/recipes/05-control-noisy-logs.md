@@ -22,8 +22,7 @@ Drop the lines nobody reads, collapse repeats, and cap the lines a client can tr
 3. Cap a noisy line with `RateLimitFilter`. Scope it with `logger`, `where`, `level` and `maxLevel`, so only that line is limited; split it into buckets with `key`.
 4. Give a sink its own limits with per-target `filters`. They apply to that target only; the console still gets everything.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 export default {
   logger: {
     filters: [
@@ -133,7 +132,7 @@ See [Filters](../09-filters.md) for every option and the order rules.
 
 - **An unscoped limit drops errors too.** `{ type: 'RateLimitFilter', limit: 10, intervalSeconds: 60 }` in `logger.filters` caps every level. Add `maxLevel: 'warn'` or a `logger` / `where` scope.
 - **A bucket per client value without a total cap.** `key: 'ip'` alone lets a client get one line per request by varying the value. Chain a second filter with the same scope and no `key`, as in the config above.
-- **Ids in the message.** `log.warn('cache miss for %s', requestId)` makes every message unique, so `WhenRepeatedFilter` never collapses it. Use `log.warn({ requestId }, 'cache miss')`.
+- **Ids in the message.** `log.warn('cache miss for order %d', orderId)` makes every message unique, so `WhenRepeatedFilter` never collapses it. Use `log.warn({ orderId }, 'cache miss')`.
 - **Filtering by level.** Prefer a rule's `level` / `maxLevel` over `LevelFilter`: rules stop the call before the entry is built; filters run after.
 - **A broken limit fails the boot.** A missing `limit` or `intervalSeconds`, or an unknown level name, throws `InvalidOption` when the logger resolves. A missing or invalid `MatchFilter` pattern passes everything and prints one `console.warn`.
 

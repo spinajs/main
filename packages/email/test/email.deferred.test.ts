@@ -105,6 +105,8 @@ class EmailDeferredConf extends FrameworkConfiguration {
         ],
       },
       email: {
+        // No string templates here: no default template filesystem to register.
+        templateFs: '',
         retry: { count: 3 },
         connections: [{ name: 'test', service: 'FakeEmailSender' }],
       },
@@ -181,6 +183,15 @@ describe('email deferred ( hermetic - no SMTP, no broker )', function () {
     const overridden = await e.sendDeferred({ ...BASE_EMAIL, retryCount: 7 });
     expect(overridden.RetryCount).to.equal(7);
     expect((c.Emitted[1] as any).RetryCount).to.equal(7);
+  });
+
+  it('sendDeferred queues a persistent job, so the broker keeps the mail over a restart', async () => {
+    const e = await email();
+    const c = await client();
+
+    await e.sendDeferred({ ...BASE_EMAIL });
+
+    expect(c.Emitted[0].Persistent).to.equal(true);
   });
 
   it('delivering the job calls the sender, marks the row success and emits EmailSent', async () => {
