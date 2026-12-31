@@ -1,55 +1,23 @@
-import { parseDuration } from '@spinajs/util';
 import { DI } from '@spinajs/di';
 import type { Class, Constructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Orm, extractDecoratorDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, ModelBase } from '@spinajs/orm';
-import { unique } from '@spinajs/util';
 import { DECLARED_CACHEABLE_MODELS, nameOf } from './cacheable-models.js';
 import type { CacheableDeclaration, CacheableOptions } from './cacheable-models.js';
+import { cacheOption, checkedOptions, durationOption, listOption } from './options.js';
 
 type Declared = Omit<CacheableDeclaration, 'model'>;
 type EntryPoint = '@Cacheable()' | 'registerCacheable()';
 
-const OPTION_NAMES = new Set(['ttl', 'partitionBy', 'cache']);
-
-function ttlOf(value: unknown, where: string): number | string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'number' && typeof value !== 'string') {
-    throw new InvalidArgument(`${where}: ttl must be milliseconds or a duration such as '5m', got ${JSON.stringify(value)}`, 'ttl');
-  }
-  if (!(parseDuration(value, `${where}: ttl`) > 0)) {
-    throw new InvalidArgument(`${where}: ttl must be above 0, got ${JSON.stringify(value)}`, 'ttl');
-  }
-  return value;
-}
-
-function partitionsOf(value: unknown, where: string): readonly string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || !value.every((column): column is string => typeof column === 'string' && column !== '')) {
-    throw new InvalidArgument(`${where}: partitionBy must be a list of column names, got ${JSON.stringify(value)}`, 'partitionBy');
-  }
-  return Object.freeze(unique(value));
-}
-
-function cacheOf(value: unknown, where: string): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value === '') {
-    throw new InvalidArgument(`${where}: cache must be a cache name, got ${JSON.stringify(value)}`, 'cache');
-  }
-  return value;
-}
-
 function check(model: object, options: unknown, entryPoint: EntryPoint): Declared {
   const where = `${nameOf(model)}: ${entryPoint}`;
-  if (options === undefined) return { ttl: undefined, partitionBy: [], cache: undefined };
-  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-    throw new InvalidArgument(`${where}: options must be an object`);
-  }
-  for (const key of Object.keys(options)) {
-    if (!OPTION_NAMES.has(key)) throw new InvalidArgument(`${where}: unknown option '${key}'`);
-  }
-  return { ttl: ttlOf(Reflect.get(options, 'ttl'), where), partitionBy: partitionsOf(Reflect.get(options, 'partitionBy'), where), cache: cacheOf(Reflect.get(options, 'cache'), where) };
+  const given = checkedOptions(where, options === undefined ? {} : options, ['ttl', 'partitionBy', 'cache']);
+  return {
+    ttl: given.ttl === undefined ? undefined : durationOption(where, 'ttl', given.ttl, 'above 0'),
+    partitionBy: Object.freeze(listOption(where, 'partitionBy', 'column names', given.partitionBy) ?? []),
+    cache: cacheOption(where, given.cache),
+  };
 }
 
 const sameOptions = (a: Declared, b: Declared): boolean => a.ttl === b.ttl && a.cache === b.cache && a.partitionBy.join('\u0000') === b.partitionBy.join('\u0000');

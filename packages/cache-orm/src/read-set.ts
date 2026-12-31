@@ -1,4 +1,4 @@
-import { isNullOrWhitespace, unique } from '@spinajs/util';
+import { isDefined, isNullOrWhitespace, unique } from '@spinajs/util';
 import { BelongsToRecursiveRelation, BelongsToRelation, BetweenStatement, ColumnCompareStatement, ColumnConditionStatement, ColumnStatement, ExactlyStatement, extractModelDescriptor, GroupByStatement, InSetStatement, InStatement, JoinStatement, ManyToManyRelation, OneToManyRelation, pkColumns, RawQuery, RawQueryStatement, SqlOperator, StartsWithStatement, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
 import type { IOrmRelation, IQueryStatement, SelectQueryBuilder } from '@spinajs/orm';
 import { tagValue } from './tag-value.js';
@@ -190,10 +190,11 @@ function termColumn(statement: IQueryStatement): string | undefined {
 function termValues(statement: IQueryStatement): string[] | undefined {
   const raw: readonly unknown[] = statement instanceof WhereStatement ? [statement.Value] : statement instanceof InStatement ? statement.Values : [];
   const values = raw.map(tagValue);
-  return values.length > 0 && values.every((v): v is string => v !== undefined) ? unique(values) : undefined;
+  return values.length > 0 && values.every(isDefined) ? unique(values) : undefined;
 }
 
-function valuesOn(terms: readonly IQueryStatement[], column: string): string[] | undefined {
+/** What the terms restrict `column` to, from the first term on it whose values all have a text. */
+export function valuesOn(terms: readonly IQueryStatement[], column: string): string[] | undefined {
   for (const term of terms) {
     const values = termColumn(term) === column ? termValues(term) : undefined;
     if (values !== undefined) {
