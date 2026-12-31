@@ -9,7 +9,7 @@ import sinon from 'sinon';
 import { MessageBus } from '@spinajs/message-bus';
 import type { BusEnvelope } from '@spinajs/message-bus';
 import { ProcessBus } from '@spinajs/message-bus/testing';
-import { FakeRedis, array, bulk, int } from '@spinajs/redis/testing';
+import { FakeRedis, array, bulk, int, ok } from '@spinajs/redis/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { RedisCacheConnection, RedisMessageTransport, RedisTagBus } from '../src/index.js';
@@ -209,6 +209,19 @@ describe('RedisMessageTransport', () => {
       await boot({ keepAlive: 5000 });
       await transport.listen(nothing, nothing);
       expect(keepAlive.lastCall.args).to.deep.eq([true, 5000]);
+    });
+
+    it('does not end the connection that listens again when the bus leaves after the connection closed', async () => {
+      fake.rule = (name, [channel]) => (name === 'subscribe' ? subscribed(channel) : name === 'quit' ? { close: ok } : undefined);
+      await boot();
+      const created = sinon.spy(await app.resolve(RedisCacheConnection), 'duplicate');
+      const leave = await transport.listen(nothing, nothing);
+      const ended = new Promise<void>((resolve) => created.returnValues[0].once('end', resolve));
+      await app.dispose();
+      await ended;
+      const timers = sinon.spy(globalThis, 'setTimeout');
+      leave();
+      expect(timers.called).to.eq(false);
     });
 
     it('says nothing about a SUBSCRIBE that the shutdown cut off', async () => {
