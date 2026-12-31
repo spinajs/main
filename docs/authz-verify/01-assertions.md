@@ -42,6 +42,28 @@ fail AZV005 never(role:clrek, invoice:read)  role:clrek names no role or relatio
 
 Without this check `never` of a misspelt holder would read `holds (exact)`: no path reaches a holder the policy does not have. An assertions file is plain JavaScript, so it can also hold a value that is not a string, such as `holder: ['role:accountant']`. Such a holder is `AZV005`, and such a permission or `isolated` type is `AZV006`; the value is printed as JSON (`never(["role:accountant"], invoice:read)`). An assertion that names both an unknown permission and an unknown holder reports only `AZV006`; the holder is checked once the permission is fixed.
 
+## What a relation or role holder covers
+
+The same name covers less in a list of allowed holders than in `never`:
+
+| Where | `tenant#member` or `role:member` covers |
+| --- | --- |
+| `never` | Every member of the relation: named members, public members, and members behind a subject set at any depth. |
+| `onlyVia` holders, `except` of `isolated` | Named members, directly or behind a subject set that can hold no public member. Public grants on the relation need `public` or `public:tenant#member` in the list. |
+
+A `never` that the bounded engine decides can report a member who reaches the permission another way. You recognise it by its counterexample: no tuple sits on the holder's relation, or on a set behind it. Check that counterexample by hand.
+
+## What `isolated` leaves out
+
+`isolated(type)` speaks only about principals whose grants all sit under one object of `type`. A `holds` says nothing about:
+
+- a global role, or a grant on an object above `type`;
+- a grant on a group that lies under no object of `type`;
+- a public resource that lies under no object of `type`;
+- a principal that is an object of `type` and reaches itself.
+
+Check those with `never` or `onlyVia`, for example `onlyVia('invoice:read', ['role:accountant@org'])`. `isolated` compares two objects of `type`, so with `-k 1` it is not decided.
+
 ## Policies for everyone (ABAC)
 
 An ABAC policy compiles to "every principal" (`{ intersection: [] }`), under its caveat when it has targets or a `when`. The verifier calls such a term an anyone term, and its holder is `anyone:<type>#<permission relation>`.
@@ -71,8 +93,8 @@ The command exits 1. Every engine has nothing to search for a name the policy do
 
 `AZV006` covers permission names and the type of `isolated`, `AZV005` the holders. These names are not checked yet:
 
-- **A holder that exists but is never the holder of a path**, such as a stored relation that no path reads first: `never` of it answers `holds`, which is true. A role that shares every relation with a role earlier in sort order is the exception: the engines name each relation after its first role only, so `never` of the later role answers `holds` although the role reaches the permission. `rbacToIR` gives each role its own relation, so only a hand-written IR has such a role.
-- **Names inside the policy IR itself**, such as a relation or permission that a rewrite names but no type defines, or a permission bound to a type the IR lacks. They are not `AZV006`: the engines drop a path through such a name, so an assertion that depends on it can answer `holds`.
+- **A holder that exists but is never the holder of a path**, such as a stored relation that no path reads. `never` of it answers `holds`, which is true.
+- **Names inside the policy IR itself**, such as a relation that a rewrite names but no type defines. They are not `AZV006`. The verifier lists such a name as the opaque part `undefined <type>#<name>`. An assertion on a permission that reaches it is not decided (`AZV003`), so the command still exits 0 unless you pass `--fail-on warning` or `bounded`.
 - **The library functions called directly** (`implies`, `onlyVia`, `narrowedImplies`, `reachers`, `accessOf`, `bounded`). Only `verifyAssertion`, `verifyAssertions` and `spinajs authz:verify` check names. Called directly, these functions answer `holds`, `[]` or `never` for an unknown permission, and `bounded` throws. An unknown holder matches nothing: `onlyVia` excepts nothing through it, so it answers `violated` where a path reaches the permission, and `holds` only when the other holders cover every path.
 
 ## Related

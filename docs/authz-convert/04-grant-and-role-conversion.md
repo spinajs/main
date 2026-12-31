@@ -24,7 +24,7 @@
 | `X: { 'update:any': ['Email', 'Login'] }` | `{ permission: 'X:update', fields: { write: ['Email', 'Login'] } }` | Create and update grants get `fields.write`. |
 | `X: { 'delete:any': ['Id'] }` | `'X:delete'` | Delete grants carry no fields (`delete-fields` note). |
 | `X: { 'read:any': ['*'], 'read:own': ['*'] }` | `'X:read'` | The `:own` grant adds nothing (`own-under-any` note). |
-| `X: { 'read:any': ['Name'], 'read:own': ['*'] }` | Both grants | `own-any-fields` warning: 3.0 gives every row the `:any` fields. |
+| `X: { 'read:any': ['Name'], 'read:own': ['*'] }` | Both grants | `own-any-fields` warning: 3.0 gives every row the `:any` fields. The warning compares the lists of one role in one file only. |
 
 The converter writes one grant per verb, never `X:*`. In 3.0 a glob would also grant every action registered later on `X`, such as `user:impersonate`.
 
@@ -33,6 +33,7 @@ The converter writes one grant per verb, never `X:*`. In 3.0 a glob would also g
 - Without a `scope:` token, `:own` becomes relation `owner`: the row's owner is the caller. 3.0 needs `@Owner()` on the model's owner column, or a `RelationResolver` for route checks.
 - For each resource in `--self-resources` (default `['user']`, constant `DEFAULT_SELF_RESOURCES`) it becomes relation `self`: the row is the caller's own account. A `self-relation` warning says so, since a default `@OrmPermission` policy on that resource is ignored by `self`.
 - `scope:x` becomes relation `x`. 3.0 has no query form for an app scope: the `scope-relation` finding asks for roles on each row and a `RelationResolver` for `x` until then.
+- A role with an own scope that extends a role with own rows also reaches the own rows in 3.0. Check such roles by hand.
 - `relations` in the `convertGrants()` result maps each resource to the relations its `:own` grants use; `analyze()` checks them against the `--src` scan.
 
 ## Impersonation
@@ -50,6 +51,7 @@ The 2.x packages granted keys of their own (`guest`, `user`, `admin.users`; see 
 - An app list on such a key with only plain fields is converted, with a `package-grant` note: 3.0 keeps both grants, the same union.
 - An app list on such a key with a `!` negation or a `scope:` token is refused: in 2.x it narrowed the package grant, which 3.0 keeps apart.
 - An app `$extend` on `system` or `admin` is written without the package part, with a `package-extends` finding. For `admin` it is a note: `@spinajs/users` defines `admin` (extending `admin.users`) again, and the loader joins its list with the app's. No 3.0 package defines `system`, so for `system` it is a warning: the role no longer extends `admin` unless you add it.
+- The `admin` role of `@spinajs/users` also grants `user:impersonate`, which no 2.x package role held. Its `grants` join yours, so holders of `admin` gain it at the upgrade; the [impersonation guard](../users/13-impersonation-and-credential-admin-guards.md) still decides whom they may impersonate. To keep the 2.x rights, set `revoke: ['user:impersonate']` on `admin`.
 
 ## Declared roles (`rbac.roles`)
 
@@ -71,7 +73,7 @@ With [database rows](01-running-the-converter.md#database-rows---db), `markAssig
 - `rbac.roles` does not declare,
 - is neither `guest` nor the `rbac.defaultRole` of any view.
 
-An `assignable` note lists them. Without `--db` every role stays assignable, as in 2.x, and the note lists the candidates.
+An `assignable` note lists them. Without `--db` the converter marks no role, and the note lists the candidates. `@spinajs/users` itself marks `admin.users` `assignable: false`.
 
 ## Refusals
 
@@ -142,4 +144,4 @@ This prints `partner.backoffice` with `extends: ['user']`, the grants `{ permiss
 ## Related
 
 - [`@spinajs/authz-rbac`](../authz-rbac/README.md): compiles the role definitions the converter writes.
-- [`@spinajs/authz`: the RBAC model](../authz-rbac/README.md): roles, grants, relations and field lists in 3.0.
+- [Roles and permissions](../authz-rbac/03-roles-and-permissions.md): roles, grants, relations and field lists in 3.0.

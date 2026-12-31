@@ -87,7 +87,7 @@ export async function approverCannotUpdate(irPath: string, counterexamplePath: s
 
 ## How it works
 
-- A counterexample is a `Scenario` (`principal`, `resource`, `tuples`, optional `context`) plus `outcome`, the reference evaluator's answer for each permission of the assertion. A counterexample of the exact engine also carries `path`, the relations it walked.
+- A counterexample is a `Scenario` (`principal`, `resource`, `tuples`, optional `context` and `actor`) plus `outcome`, the reference evaluator's answer for each permission of the assertion. A counterexample of the exact engine also carries `path`, the relations it walked.
 - Before it is reported, the reference evaluator of `@spinajs/authz-ir` runs it again. A witness the evaluator does not confirm is an analyzer bug (`WitnessRejected`), never a finding.
 - The exact engine builds one tuple per step of the path, so its counterexample is already minimal. The bounded engine minimises its model: every tuple and context value left is needed for the answer.
 - `outcome(ir, scenario, permissions)` loads the tuples into an in-memory tuple source, column relations as columns, and asks the reference evaluator ([The reference evaluator](../../authz-ir/03-reference-evaluator.md)).
@@ -101,7 +101,8 @@ export async function approverCannotUpdate(irPath: string, counterexamplePath: s
 ## Pitfalls
 
 - **Ids are invented.** `u1`, `g3`, `o3` are fresh names per type, not rows of your database. The solver may return a different counterexample of a bounded verdict on another run, so match a saved one by what it shows, not by its ids.
-- **A counterexample is about principals without a ceiling or companions**, unless the assertion is `implies(..., { narrowed: true })` ([Narrowed principals](../02-engines-and-verdicts.md#narrowed-principals)).
+- **The principal can carry companions or act through an actor.** The line then reads `principal user:u1 (companions service:s1) acting through agent:a1`. Companions are principals of another type that the same request carries, and their grants count for it.
+- **A counterexample is about principals without a ceiling**, unless the assertion is `implies(..., { narrowed: true })` ([Narrowed principals](../02-engines-and-verdicts.md#narrowed-principals)).
 - **The YAML of `renderScenario` is not a scenario file of `@spinajs/authz-testing`.** `readScenario` there reads `ir` or `ir_file` and `tests` with `check` entries, which this file does not have. Replay a counterexample with `outcome()` as above.
 - **Widening an assertion is a decision.** Adding a holder to `onlyVia` to silence a failure also accepts every future path through that holder. Do it when the counterexample shows intended access.
 

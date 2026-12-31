@@ -10,7 +10,7 @@ It does **not** touch the database, the app's code or its secrets. It does **not
 npm install --save-dev @spinajs/authz-convert
 ```
 
-The package needs Node.js 16.11 or later.
+The package needs Node.js 22 or later.
 
 ## Features
 

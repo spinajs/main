@@ -10,7 +10,7 @@ A SpinaJS 2.x app keeps its roles, grants, password and session settings under `
 
 ## What you need
 
-- Packages: `@spinajs/authz-convert` as a dev dependency (Node.js 16.11 or later).
+- Packages: `@spinajs/authz-convert` as a dev dependency (Node.js 22 or later).
 - The 2.x app built, so its config exists as `.js`, `.cjs` or `.json` files (for example `lib/config`). A dir with TypeScript sources is refused.
 - Access to the 2.x database, to export the role rows before you leave 2.x.
 
@@ -97,6 +97,12 @@ export default {
 ```
 
 7. Copy the files into the app's config source dir (for example `src/config`), compile them with the rest of the config, then delete every `rbac.*` key from your own config files. No 3.0 package reports a leftover `rbac.*` key; it just has no effect.
+
+8. Activate the RBAC model in your own config. The converter does not write this key, and without it every check denies:
+
+```ts
+export default { authz: { models: ['RbacModel'] } };
+```
 
 ## How it works
 

@@ -119,6 +119,13 @@ The converter reads only the app's own files. Where the app left a key out and r
 
 These checks run only when the view holds `rbac` keys.
 
+Two defaults differ without a finding:
+
+| Key left out | 2.x default | 3.0 default |
+| --- | --- | --- |
+| `rbac.impersonation.protectedRoles` | `['system']` | `authz.impersonation.protectedRoles: ['admin']` |
+| `rbac.roleSwitch.requirePassword` | `[]`: no role asks for the password | `authz.principals.roleSwitch.requirePassword` unset: every role asks for it |
+
 ## Best practices
 
 - Work through "Convert by hand" first: those items fail the boot or leave access unconverted.

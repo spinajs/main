@@ -155,7 +155,7 @@ export async function whoCanDoWhat(): Promise<Record<string, Membership>> {
       },
     },
   });
-  await model.init(fakeModelInitContext({ permissions: ['doc:read', 'doc:update', 'doc:share'].map((name) => ({ name, types: ['doc'] })) }));
+  await model.init(fakeModelInitContext({ model: 'rebac', permissions: ['doc:read', 'doc:update', 'doc:share'].map((name) => ({ name, types: ['doc'] })) }));
 
   return {
     'alice shares': await model.check(plan, 'share', userPrincipal('alice')), // member

@@ -60,13 +60,13 @@ export async function describePolicy(domain: string = ROOT_DOMAIN): Promise<stri
   return lines;
 }
 
-/** Where each stored relation of a type reads its data: a tuple table, a column, the scope chain or the object itself. */
+/** Where each stored relation of a type reads its data: a tuple table, a column, the scope chain, a resolver or the object itself. */
 export function relationSources(ir: PolicyIR, type: string): string[] {
   const def = ir.types[type];
   if (def === undefined) return [`${type}: not in the policy`];
   return Object.entries(def.relations).map(([name, rel]) => {
     const s = rel.source;
-    const from = s.kind === 'tuples' ? `store ${s.store}` : s.kind === 'column' ? `column ${s.model}.${s.column}` : s.kind === 'ancestor' ? `scope chain via ${s.via}` : 'the object itself';
+    const from = s.kind === 'tuples' ? `store ${s.store}` : s.kind === 'column' ? `column ${s.model}.${s.column}` : s.kind === 'ancestor' ? `scope chain via ${s.via}` : s.kind === 'resolver' ? 'a relation resolver' : 'the object itself';
     return `${type}#${name} [${rel.allowed.map((a) => (typeof a === 'string' ? a : `${a.type} with ${a.caveat}`)).join(', ')}] from ${from}`;
   });
 }
@@ -92,7 +92,7 @@ flowchart LR
 - Each model compiles its own part through the optional `toIR(ctx)` of `AuthorizationModel`; `@spinajs/authz-orm` adds one fragment per `@AccessResource` class. The fragments are merged into one `PolicyIR`, and each permission's permit and deny relations are combined by the route `authz.combine` gives its type ([Compiling models](../02-compiling-models.md)).
 - A model without `toIR` contributes nothing and is listed in `opaque` as `{ kind: 'model', name }`. So are custom combinators, condition functions and RBAC rules.
 - With `stored: 'opaque'` (the default) policy held in database stores becomes a `stored:<model>:<store>` placeholder, so the hash covers the config policy only and is the same on every node ([Policy versions](../../authz-orm/09-policy-versions.md)).
-- `policyHash(ir)` is the SHA-256 of `canonicalize(ir)`: keys and set operands are sorted, so the order of models and fragments never moves it. The command and `compileDomainPolicy` return it as `hash`.
+- `policyHash(ir)` is the SHA-256 of `canonicalize(ir)`: keys and set operands are sorted. The order of the domain's models can still move it ([Canonical form](../01-the-ir.md#canonical-form-and-policy-hash)). The command and `compileDomainPolicy` return it as `hash`.
 - The command runs `validateIR` and writes nothing when it reports a diagnostic (`IR001`-`IR005`, [Validation](../01-the-ir.md#validation)).
 
 ## Variations

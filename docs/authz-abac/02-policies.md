@@ -11,7 +11,7 @@ A policy permits or denies a set of permissions, for the requests it targets, wh
 
 ## Policy fields
 
-`Policy` is declared in `@spinajs/authz` and re-exported by this package.
+`Policy` is declared and exported by this package; `Condition`, `FieldSet` and `ResourceRef` in it come from `@spinajs/authz`.
 
 | Field | Type | Required | Meaning | Checked at load |
 | --- | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ A policy permits or denies a set of permissions, for the requests it targets, wh
 | `fields` | `{ read?, write?, hide? }` | no | Field globs (`'name'`, `'a.*'`, `'*'`, `'!salary'`). `read` and `write` on a permit, `hide` on a deny. | Wrong key or wrong effect refused. |
 | `reason` | `string` | no | The deny reason code; `'policy'` when unset. | Non-empty string. |
 | `priority` | `number` | no | Rank of the deny reason; lower is reported first. Default 500. | 32-bit integer. |
-| `expiresAt` | `Date \| null` | no | The policy stops applying at this instant; it also caps the decision's `validUntil`. | A `Date`, an ISO string or `null`. |
+| `expiresAt` | `Date \| null` | no | The policy stops applying at this instant; it also caps the decision's `validUntil`. Write a time with `Z` or an offset. An ISO time without a zone is read in the time zone of the server. | A `Date`, an ISO string or `null`. |
 | `source` | `string` | set by the store | `'config'`, `'memory'`, `'db'` or your store's `name`. | A string; defaults to the store's `name`. |
 
 Any other key fails the load.

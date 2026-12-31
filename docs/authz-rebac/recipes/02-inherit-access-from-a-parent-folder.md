@@ -128,7 +128,7 @@ export async function inheritance(): Promise<Record<string, Membership>> {
     t('group', 'staff', 'member', { type: 'user', id: 'tom' }),
   ]);
   const model = new RebacModel({ store, namespaces: { group: { relations: { member: ['user'] } }, folder: item, doc: item }, permissions: { 'doc:read': 'doc#view', 'doc:update': 'doc#edit' } });
-  await model.init(fakeModelInitContext({ permissions: [{ name: 'doc:read', types: ['doc'] }, { name: 'doc:update', types: ['doc'] }] }));
+  await model.init(fakeModelInitContext({ model: 'rebac', permissions: [{ name: 'doc:read', types: ['doc'] }, { name: 'doc:update', types: ['doc'] }] }));
 
   const forecast = { type: 'doc', id: 'forecast' };
   return {

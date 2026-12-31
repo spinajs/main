@@ -63,7 +63,7 @@ To write policies through `AuthzAdmin`, add a `DbPolicyStore` and register it as
 
 ## What it compiles to
 
-For the [policy IR](../authz-ir/README.md), each policy is "every principal" (`{ intersection: [] }`) in `abac_permit_<P>` or `abac_deny_<P>` on the permission's resource type, under the caveat `abac_<id>` when it has `principalTypes`, `actorTypes` or a `when`. A non-global `scope` and an `expiresAt` are opaque terms, condition functions are listed in `opaque`, and with the policy hash's `stored: 'opaque'` each database store is a `stored:abac:<store>` placeholder. See [Compiling models](../authz-ir/02-compiling-models.md#what-each-model-compiles-to) and, for what the verifier can decide about such policies, [Policies for everyone](../authz-verify/01-assertions.md#policies-for-everyone-abac).
+For the [policy IR](../authz-ir/README.md), each policy is "every principal" (`{ intersection: [] }`) in `abac_permit_<P>` or `abac_deny_<P>` on each resource type of the permission it applies to, under the caveat `abac_<id>` when it has `principalTypes`, `actorTypes` or a `when`. A non-global `scope` and an `expiresAt` are opaque terms, condition functions are listed in `opaque`, and with the policy hash's `stored: 'opaque'` each store that is not a `ConfigPolicyStore` is a `stored:abac:<store>` placeholder. `AbacModel.toIR` compiles the loaded policies; `abacToIR(policies, registry, options)` does the same for policies from `loadPolicy`. See [Compiling models](../authz-ir/02-compiling-models.md#what-each-model-compiles-to) and, for what the verifier can decide about such policies, [Policies for everyone](../authz-verify/01-assertions.md#policies-for-everyone-abac).
 
 ## Related packages
 

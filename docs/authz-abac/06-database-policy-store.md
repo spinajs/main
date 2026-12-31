@@ -18,8 +18,9 @@
 2. `put(policy, actor, tx, now)` checks the policy with the model's loader (shape, globs, condition grammar; function names are the model's business) and the column widths.
 3. `requirePolicyTransaction(tx, where)` accepts only the `AuthzTx` driver of an open transaction on the connection of `authz_policy`.
 4. `put` deletes the row with that id, then inserts the new one (`policyToRecord`). A `UniqueViolation` from a concurrent write becomes `AuthzAdminFailure('conflict')`.
-5. `delete(id, tx)` reads only the id, so a row whose JSON no longer parses can still be deleted. It answers `affected: 0` for an unknown id.
-6. Both return the change tags `['policy', 'policy:<id>']`, on which `AbacModel` reloads.
+5. `delete(id, tx)` reads the row, deletes it and answers `affected: 0` for an unknown id. A row it cannot read (JSON that does not parse, an unreadable `expires_at`) is deleted too.
+6. Both append the change, with the row as it was, to the change log `authz_change_log` in the same transaction; [decision replay](../authz-orm/10-decision-replay.md) reads it.
+7. Both return the change tags `['policy', 'policy:<id>']`, on which `AbacModel` reloads.
 
 ```mermaid
 sequenceDiagram
@@ -31,7 +32,7 @@ sequenceDiagram
   H->>S: put(policy, actor, tx)
   S->>S: loadPolicy + column widths
   S->>S: requirePolicyTransaction(tx)
-  S->>DB: DELETE + INSERT authz_policy
+  S->>DB: DELETE + INSERT authz_policy, INSERT authz_change_log
   S-->>H: { affected: 1, tags: ['policy', 'policy:<id>'] }
 ```
 
@@ -118,7 +119,7 @@ Its `down` stops the same way once two ids differ only by case or accents:
 
 `AuthzAdmin` writes through the store registered as `PolicyStore`. A model built from `authz.abac.stores` registers none, so `policy.put` and `policy.delete` fail with `AuthzConfigError` ([Policy administration](07-policy-administration.md#how-it-works)).
 
-Public exports of this feature: `DbPolicyStore`, `PolicyRecord`, `PolicyFields`, `PolicyValues`, `AUTHZ_POLICY_TABLE`, `POLICY_ID_MAX_LENGTH`, `POLICY_TEXT_MAX_LENGTH`, `POLICY_ACTOR_MAX_LENGTH`, `requirePolicyTransaction`, `policyToRecord`, `recordToPolicy`, `hydrateRecords`, `policyTags`.
+Public exports of this feature: `DbPolicyStore`, `DB_POLICY_STORE_NAME` (`'db'`), `PolicyRecord`, `PolicyFields`, `PolicyValues`, `AUTHZ_POLICY_TABLE`, `POLICY_ID_MAX_LENGTH`, `POLICY_TEXT_MAX_LENGTH`, `POLICY_ACTOR_MAX_LENGTH`, `requirePolicyTransaction`, `policyToRecord`, `recordToPolicy`, `hydrateRecords`, `policyTags`.
 
 ### Policy store: custom implementation
 

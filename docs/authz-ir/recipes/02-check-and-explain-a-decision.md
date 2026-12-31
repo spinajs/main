@@ -118,18 +118,18 @@ allow user:bob invoice:read invoice:i1 [permissions.invoice:read]
 ## How it works
 
 - `check` computes `allowed(p, perm, r) = perm(p, r) ∧ ceiling(p, perm, r) ∧ delegation(p, perm, r)`: the permission's binding names the relation to evaluate on the resource, and the principal's ceiling and `onBehalfOf` narrow the result ([The reference evaluator](../03-reference-evaluator.md)).
-- Answers are three-valued: `'allow'`, `'deny'` or `'unknown'`, combined in Kleene logic. `unknown` comes from an opaque rewrite, an unknown caveat, a caveat whose context lacks an attribute it reads, a condition that throws, or a check past `maxCalls` node evaluations.
+- Answers are three-valued: `'allow'`, `'deny'` or `'unknown'`, combined in Kleene logic. `unknown` comes from an opaque rewrite, an unknown caveat, a caveat whose context lacks an attribute it reads, a condition that throws, or a check past `maxDepth` hops or `maxCalls` node evaluations.
 - Every node of `tree` has a `label`, a `truth` and a `source`: the IR path of a rewrite (`types.invoice.permissions.view`) or the data it read (`tuple`, `tuples`). The tree of a denial shows which branch failed.
 - `MemoryTupleSource` serves `tuples` and `ancestor` relations from `add` and column relations from `setColumn`. Given the IR in its constructor, it also answers reverse lookups on columns, which `listObjects` needs.
 - It is the reference the real engine, decision replay and the verifier are compared with, not the engine an app runs.
 
 ## Variations
 
-- **Test the compiled policy.** Read `authz.ir.json` with `JSON.parse(...) as PolicyIR` and add tuples under the names the compilers use: an RBAC role is the relation `role__<role>`, held on its scope object or on `$global:$global` (`GLOBAL_OBJECT`) when it has no scope ([Compiling models](../02-compiling-models.md#what-each-model-compiles-to)).
+- **Test the compiled policy.** Read `authz.ir.json` with `parsePolicyIR(text)` and add tuples under the names the compilers use: an RBAC role is the relation `role__<role>`, held on its scope object or on `$global:$global` (`GLOBAL_OBJECT`) when it has no scope ([Compiling models](../02-compiling-models.md#what-each-model-compiles-to)).
 - **A token with a ceiling.** `principal: { type: 'user', id: 'alice', ceiling: { permissions: ['invoice:read'] } }` denies `invoice:approve` with the step `invoice:approve is outside the ceiling`. `ceiling.resources` walks the `principal.ancestry` relation (`parent`), so `[{ type: 'project', id: 'p1' }]` covers `invoice:i1`.
 - **An agent acting for a user.** `principal: { type: 'agent', id: 'bot', onBehalfOf: bob }` needs both the agent and Bob to hold the permission (the default `delegation: 'intersect'`); with `delegation: 'inherit'` Bob's access is enough.
 - **One level of the rewrite.** `await evaluator.expand({ type: 'project', id: 'p1' }, 'view')` returns the `UsersetTree` of `project:p1#view` (Zanzibar Expand), naming computed usersets instead of following them.
-- **Limits.** `new IREvaluator(ir, tuples, { maxDepth: 8, maxCalls: 10000 })` are the defaults; past them a check answers `unknown` and the lists throw `IRLimitExceeded`. `functions` gives the condition functions caveats may call.
+- **Limits.** `new IREvaluator(ir, tuples, { maxDepth: 8, maxCalls: 10000 })` are the defaults; past them a check answers `unknown`. The lists throw `IRLimitExceeded` past `maxCalls`, and leave out what lies past `maxDepth`. `functions` gives the condition functions caveats may call.
 - **Your own data source.** Implement `TupleSource` (`read`, `reverse`, `column`) to evaluate against real tables.
 
 ## Pitfalls
