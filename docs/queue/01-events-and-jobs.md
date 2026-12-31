@@ -27,7 +27,7 @@ Consuming, from `QueueService.consume(MessageClass, callback?, subscriptionId?, 
 8. `callback(message)`, when given, runs wrapped by every hook's `aroundHandle()`. For a job it runs after `execute()` succeeded.
 9. Errors from `execute()`, `callback` or a hook propagate to the transport, which retries or dead-letters the message.
 
-`QueueService.stopConsuming(MessageClass)` awaits `QueueClient.unsubscribe(MessageClass)` on every routed connection. An unknown connection throws `ConnectionNotFound`, before anything is unsubscribed.
+`QueueService.stopConsuming(MessageClass)` awaits `QueueClient.unsubscribe(MessageClass)` on every routed connection. An unknown connection throws `ConnectionNotFound`, before anything is unsubscribed. A class without a channel on one of the connections throws `InvalidArgument` there; the connections before it are unsubscribed already.
 
 ```mermaid
 sequenceDiagram

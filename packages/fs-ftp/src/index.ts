@@ -229,7 +229,7 @@ export class fsFTP extends fs {
   protected async doWrite(dstPath: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
     await this._atRoot(async () => {
       await this._ensureDir(dstPath);
-      await this.FtpClient.uploadFrom(Readable.from(this._bytes(data), { encoding }), path.basename(dstPath));
+      await this.FtpClient.uploadFrom(Readable.from(this._bytes(data, encoding)), path.basename(dstPath));
     });
   }
 
@@ -245,13 +245,16 @@ export class fsFTP extends fs {
       // use the FTP APPE command ( appendFrom ) so data is appended to the existing
       // remote file. After _ensureDir the working dir is the file's parent, so the
       // remote target must be the basename.
-      await this.FtpClient.appendFrom(Readable.from(this._bytes(data), { encoding }), path.basename(dstPath));
+      await this.FtpClient.appendFrom(Readable.from(this._bytes(data, encoding)), path.basename(dstPath));
     });
   }
 
-  // Readable.from emits a string or a Buffer as one chunk but iterates any other Uint8Array byte by byte.
-  protected _bytes(data: string | Uint8Array): string | Buffer {
-    return typeof data === 'string' || Buffer.isBuffer(data) ? data : Buffer.from(data);
+  // Readable.from emits a Buffer as one chunk but iterates any other Uint8Array byte by byte.
+  protected _bytes(data: string | Uint8Array, encoding?: BufferEncoding): Buffer {
+    if (typeof data === 'string') {
+      return Buffer.from(data, encoding ?? 'utf8');
+    }
+    return Buffer.isBuffer(data) ? data : Buffer.from(data);
   }
 
   protected async doUpload(srcPath: string, destPath: string, options?: IFsUploadOptions): Promise<void> {

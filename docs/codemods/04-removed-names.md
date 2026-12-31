@@ -106,6 +106,7 @@ The transform does not mark these. The compiler finds them.
 | `comment()`, `charset()` of a table in a migration | Delete the call; it had no effect |
 | `DefaultMigrationService.applied()` | `status(units)` |
 | `IdentityMap.has()`, `Size`, `clear()` | `get(model, pk) !== undefined`; a new map |
+| `joinMode` of `@HasManyToMany`, `IRelationDescriptor.JoinMode` | Nothing; delete it |
 | `SubjectSet.IsEmpty`, `SingleRelation.Orm` | The lists of the set; inject `Orm` |
 
 ## Names in configuration files
