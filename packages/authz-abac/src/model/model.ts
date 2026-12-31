@@ -270,8 +270,8 @@ export class AbacModel extends AuthorizationModel {
         continue;
       }
       const c = await this.compile(p, request, ctx);
-      if (c.filter.op === 'true') held.push(p);
-      else if (c.filter.op !== 'false') throw new Error(`${p.where}: its condition is not decided before the query (${JSON.stringify(c.filter)})`);
+      // As a check: an undecided permit gives nothing, an undecided deny denies.
+      if (c.filter.op === 'true' || (c.filter.op !== 'false' && p.policy.effect === 'deny')) held.push(p);
     }
     const denies = held.filter((p) => p.policy.effect === 'deny').map((p) => reasonOf({ p, when: TRUE, needsSubject: false }));
     if (denies.length > 0) return Object.freeze({ kind: 'deny-all', reason: Object.freeze(denies.sort(compareDenyReasons)[0]) });
