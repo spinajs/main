@@ -5,6 +5,7 @@ import { CacheStore } from './contracts.js';
 import type { CacheEntry, CacheSettings, CacheStoreRead, CacheStoreReadOptions, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { GuardedStore } from './guarded-store.js';
+import type { GuardSettings } from './guarded-store.js';
 import { MemoryCacheStore } from './memory-store.js';
 
 // No store answers a version that is empty or contains '|', so the first '|' ends the upper part.
@@ -30,10 +31,10 @@ export class TieredCacheStore extends CacheStore {
     this.useTiers(upper, lower, settings);
   }
 
-  public useTiers(upper: MemoryCacheStore, lower: CacheStore, { name = '', breakerFailures = 5, breakerResetMs = 10_000, maxTtlMs = 3_600_000 }: Partial<CacheSettings> = {}): this {
+  public useTiers(upper: MemoryCacheStore, lower: CacheStore, settings: GuardSettings): this {
     this.upper = upper;
-    this.lower = new GuardedStore(() => Promise.resolve(lower), { name, maxTtlMs, breakerFailures, breakerResetMs }, `cache ${name}, lower tier`);
-    this.labels = { cache: name, tier: 'lower' };
+    this.lower = new GuardedStore(() => Promise.resolve(lower), settings, `cache ${settings.name}, lower tier`);
+    this.labels = { cache: settings.name, tier: 'lower' };
     return this;
   }
 
@@ -45,11 +46,10 @@ export class TieredCacheStore extends CacheStore {
     const epoch = this.upper.epoch;
     const far = await this.lower.call('get', this.labels, (lower) => lower.get(key, options));
     const kept = this.held(key);
-    // By age and not "the lower tier wins": it may have refused the write of the newer entry.
-    if (kept !== undefined && (far === undefined || (far.valid && kept.entry.storedAt >= far.entry.storedAt))) return kept;
+    if (far === undefined) return kept;
     // A bump, a delete or a set() that arrived during the read may postdate the lower tier's answer; the copy would hide it.
     // The copy keeps storedAt and the lifetime of the entry, so it ends when the entry does.
-    if (far?.valid === true && this.upper.epoch === epoch && kept?.entry === held?.entry) this.upper.write(key, { ...far.entry, versions: this.upper.versionsNow(far.entry.tags) });
+    if (far.valid && this.upper.epoch === epoch && kept?.entry === held?.entry) this.upper.write(key, { ...far.entry, versions: this.upper.versionsNow(far.entry.tags) });
     return far;
   }
 
@@ -61,9 +61,8 @@ export class TieredCacheStore extends CacheStore {
   }
 
   public async delete(key: string): Promise<void> {
-    await this.upper.delete(key);
     await this.lower.call('delete', this.labels, (lower) => lower.delete(key));
-    // A read during the lower delete may have copied the entry up again.
+    // Last, because a read during the lower delete may copy the entry up again.
     await this.upper.delete(key);
   }
 

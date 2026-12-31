@@ -86,6 +86,18 @@ describe('team members routes', function () {
     expect((await as(owner).get(`/teams/${team.id}`)).status).to.eq(200);
   });
 
+  it('answers 403 to a role change an action hook refuses, and 500 when the hook crashes', async () => {
+    const { owner, team }: { readonly owner: string; readonly team: { readonly id: string } } = await ownedTeam();
+    const alice = uniq('alice');
+    const refused = await as(owner).post(`/teams/${team.id}/members`, { subject: `user:${alice}`, role: 'test.frozen' });
+    expect(refused.status, JSON.stringify(refused.body)).to.eq(403);
+    expect(refused.body).to.have.nested.property('error.code', 'hook:frozen');
+    const crashed = await as(owner).post(`/teams/${team.id}/members`, { subject: `user:${alice}`, role: 'test.crashing' });
+    expect(crashed.status, JSON.stringify(crashed.body)).to.eq(500);
+    expect(crashed.body).to.have.nested.property('error.code', 'hook_error');
+    expect((await as(alice).get(`/teams/${team.id}`)).status).to.eq(403);
+  });
+
   it('removes a member, who can no longer read the team', async () => {
     const { owner, team } = await ownedTeam();
     const alice = uniq('alice');

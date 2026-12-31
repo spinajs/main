@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger, Perf } from '@spinajs/log-common';
 import type { Log } from '@spinajs/log-common';
 import { CACHE_METRICS, CacheService } from '@spinajs/cache';
@@ -11,7 +10,7 @@ import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute
 import { withTimeout } from '@spinajs/util';
 import { ResponseCacheKeys } from './key.js';
 import { resolveResponseCacheOptions } from './options.js';
-import type { ResolvedResponseCacheOptions, ResponseCacheOptions, ResponseCacheStore } from './options.js';
+import type { ResolvedResponseCacheOptions, ResponseCacheOptions } from './options.js';
 import { ResponseReads } from './reads.js';
 import type { ReadRefusal } from './reads.js';
 import { CachedResponse } from './response.js';
@@ -47,9 +46,6 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
   @Autoinject(ResponseCacheRules)
   protected Rules!: ResponseCacheRules;
 
-  /** The option `store` this class implements. */
-  protected abstract readonly Store: ResponseCacheStore;
-
   /** `http:<ROUTE TYPE> <mounted path>` */
   protected namespace = '';
 
@@ -73,11 +69,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
   public async onRegister(route: IRoute, path: string, controller: IController): Promise<void> {
     const at = `${String(route.Type).toUpperCase()} ${path}`;
     // checked here too: @Middleware(ResponseCacheMiddleware, options) mounts it with options nobody checked
-    this.options = resolveResponseCacheOptions(this.given, at);
-    const { store = 'body' } = this.options;
-    if (store !== this.Store) {
-      throw new InvalidArgument(`${at}: ${this.constructor.name} keeps store '${this.Store}', not '${store}': @ResponseCache mounts the right middleware`);
-    }
+    this.options = resolveResponseCacheOptions(this.given);
     this.Rules.checkRoute(this, route, at, controller, this.options);
     // checked here: cache() refuses an unknown name only at the first request
     this.Caches.settings(this.options.cache);
@@ -144,7 +136,8 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
 
   /**
    * onAround runs outside the action's AsyncLocalStorage context, and a CacheScope provider (the tenant) reads that
-   * context. Bounded by cache.http.timeout: a lookup is several store calls, and each may take the store's own limit.
+   * context. Bounded by cache.http.timeout: a store that does not answer (a Redis client queueing while it reconnects)
+   * must not hold the request.
    */
   protected async inStore<T>(storage: IActionLocalStoregeContext, what: string, op: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -160,7 +153,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
     if (res.req.method !== this.routeMethod) return undefined;
     const { reply, error } = outcome;
     if (reply?.status !== 304) return CachedResponse.toStore(outcome, res, this.options.scope);
-    // Express made the 304 of the action's 2xx reply and dropped its Content-Type; the action's own 304 keeps that status here
+    // Express made the 304 of the action's 2xx reply and dropped its Content-Type
     const sent: unknown = res.locals.response;
     if (!(sent instanceof Response)) return undefined;
     const type = sent.headers.find(({ Name }) => Name.toLowerCase() === 'content-type')?.Value;

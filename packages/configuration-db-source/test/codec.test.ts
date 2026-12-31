@@ -190,6 +190,46 @@ describe('DbConfigValueConverter', function () {
     });
   });
 
+  describe('date and time types are wall-clock values', () => {
+    let zone: Zone;
+
+    before(() => {
+      zone = Settings.defaultZone;
+      Settings.defaultZone = 'Europe/Warsaw';
+    });
+
+    after(() => {
+      Settings.defaultZone = zone;
+    });
+
+    it('stores the written time of text with an offset', () => {
+      expect(toDb('10:00:00Z', 'time')).to.equal('10:00:00.000');
+      expect(toDb('10:00:00-05:00', 'time')).to.equal('10:00:00.000');
+      expect(toDb(['08:00:00Z', '16:30:00+09:00'], 'time-range')).to.equal('08:00:00.000;16:30:00.000');
+    });
+
+    it('stores the local day of a date text with an offset', () => {
+      expect(toDb('2026-01-01T23:00:00.000Z', 'date')).to.equal('2026-01-02');
+      expect(toDb(['2026-01-01T23:00:00.000Z', '2026-01-04'], 'date-range')).to.equal('2026-01-02;2026-01-04');
+    });
+
+    it('stores a time without an offset as written on a day whose clock skips it', () => {
+      const now = Settings.now;
+      Settings.now = () => Date.UTC(2026, 2, 29, 12);
+      try {
+        expect(toDb('02:30:00', 'time')).to.equal('02:30:00.000');
+        expect(toDb(['02:30:00', '03:30:00'], 'time-range')).to.equal('02:30:00.000;03:30:00.000');
+      } finally {
+        Settings.now = now;
+      }
+    });
+
+    it('reads the ends of a range in the local zone', () => {
+      const ends = fromDb('10:00:00.000;16:30:00.000', 'time-range') as DateTime[];
+      expect(ends.map((x) => [x.hour, x.zoneName])).to.deep.equal([[10, 'Europe/Warsaw'], [16, 'Europe/Warsaw']]);
+    });
+  });
+
   describe('isConfigValueEqual', () => {
     it('treats equal DateTimes (different instances) as equal', () => {
       const a = DateTime.fromISO('2026-06-24T10:00:00.000Z');

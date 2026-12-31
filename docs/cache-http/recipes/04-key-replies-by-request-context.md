@@ -92,9 +92,8 @@ takes what it reads as `@Query`, `@Param` or `@Header` arguments, as `options` d
 
 ## How it works
 
-- `ResponseCacheKeys` takes every class registered under `ResponseCacheKeyPart`, also one of a parent container,
-  calls `partOf()` with the request's store for each request, sorts the parts and hashes them into the key, so the order
-  of registration does not matter.
+- `ResponseCacheKeys` takes every class registered under `ResponseCacheKeyPart`, calls `partOf()` with the request's
+  store for each request, sorts the parts and hashes them into the key, so the order of registration does not matter.
 - `vary` names are read lower-cased from the request; a header sent twice counts as its list. On a `'shared'` or
   `'tenant'` route a `@Header` argument whose header is not in `vary` fails the start of the application.
 - The package registers `LanguageKeyPart` itself: the language `@spinajs/intl-http` detected (`req.storage.language`)

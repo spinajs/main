@@ -176,7 +176,7 @@ sequenceDiagram
 ```
 
 - Each route checks its permission at the team in the path, then the service checks again and writes through `AuthzAdmin` as the caller. The admin guard refuses a role above the caller's own (`escalation`) and removing the last `team.owner` (`last_holder`).
-- `teams-http` maps service errors to statuses in `teamsFailureAnswer()`: refusals 403, missing rows 404, refused states 409, the rest 400. A body that breaks its schema gets http's validation 400 before any of this.
+- `teams-http` maps service errors to statuses in `teamsFailureAnswer()`: refusals 403, missing rows 404, refused states 409, a crashed action hook 500, the rest 400. A body that breaks its schema gets http's validation 400 before any of this.
 - The members list has one entry per subject and role. A top-level group of the team appears too, as `group:<id>` with `team.member`, and so does a sub-team, as `team:<id>`: their members are team members through that link ([Build teams from groups and sub-teams](../../teams/recipes/02-groups-and-sub-teams.md)).
 - The access checks are a hint for the UI. The route decides; a hidden button only saves the user a 403.
 
