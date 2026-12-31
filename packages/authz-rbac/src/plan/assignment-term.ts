@@ -1,3 +1,4 @@
+import { GLOBAL } from '@spinajs/authz';
 import type { PrincipalRef } from '@spinajs/authz';
 import { PlanTermCompiler } from '@spinajs/authz-orm/plan';
 import type { PlanRow, RlsRow } from '@spinajs/authz-orm/plan';
@@ -14,8 +15,6 @@ import { live } from './live.js';
 
 type Where = IWhereBuilder<unknown>;
 type Branch = 'direct' | 'ancestor' | 'global';
-
-const GLOBAL_TYPE = '$global';
 
 const qualified = (r: RbacPlanRole): boolean => r.scopeTypes !== undefined || r.tag !== undefined || r.relation !== undefined;
 
@@ -74,7 +73,7 @@ function roles(q: Where, plain: readonly string[], qualifiedRoles: readonly Rbac
 function assignments(row: PlanRow, args: RbacAssignmentPlanArgs, branch: Branch, withRoles: (q: Where) => void): ISelectQueryBuilder<unknown> {
   const s = row.from(AUTHZ_ASSIGNMENT_TABLE, 'authz_s');
   if (branch === 'direct') s.where('scope_type', row.type).whereColumn('scope_id', '=', outer(row.id));
-  else if (branch === 'global') s.where('scope_type', GLOBAL_TYPE);
+  else if (branch === 'global') s.where('scope_type', GLOBAL.type);
   else s.whereColumn('scope_type', '=', outer('ancestor_type')).whereColumn('scope_id', '=', outer('ancestor_id'));
   s.whereIn('subject_key', [...args.subjects]);
   live(s, row, args.deny === true);
@@ -103,7 +102,7 @@ function denyShape(where: Where, row: PlanRow, args: RbacAssignmentPlanArgs): vo
       .orWhere(function () {
         this.whereExist(above);
       })
-      .orWhere('scope_type', GLOBAL_TYPE);
+      .orWhere('scope_type', GLOBAL.type);
   });
   where.whereExist(d);
 }

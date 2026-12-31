@@ -1,3 +1,4 @@
+import { GLOBAL } from '@spinajs/authz';
 import type { RlsRow } from '@spinajs/authz-orm/plan';
 import { outer } from '@spinajs/orm';
 import type { ISelectQueryBuilder, IWhereBuilder } from '@spinajs/orm';
@@ -7,8 +8,6 @@ import type { RbacAssignmentPlanArgs, RbacPlanRole, RbacTagHolders } from './arg
 import { live } from './live.js';
 
 type Where = IWhereBuilder<unknown>;
-
-const GLOBAL_TYPE = '$global';
 
 /**
  * Where the assignment of `q` counts for the row, `levels` sub-queries below it: at the row or its bare type, at an
@@ -32,7 +31,7 @@ function scope(q: Where, row: RlsRow, levels: number, descendantsOnly: boolean, 
     this.orWhere(function () {
       this.whereExist(ancestor);
     });
-    if (global) this.orWhere('scope_type', GLOBAL_TYPE);
+    if (global) this.orWhere('scope_type', GLOBAL.type);
   });
 }
 

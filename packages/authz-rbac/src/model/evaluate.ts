@@ -11,16 +11,16 @@ import { underTerm } from './rows.js';
 import { compileFieldSet, intersectFieldGlobs, summaryFieldGlobs, voteFieldGlobs } from './fields.js';
 import type { FieldGlobs } from './fields.js';
 import type { CompiledGrant, GrantIndex } from './grants.js';
-import { ladderExtension } from './ladder/extension.js';
+import { LadderExtension } from './ladder/extension.js';
 import { checkProvenance, checkTags, grantChecks } from './ladder/checks.js';
-import { addImplied, impliesExtension } from './ladder/implies.js';
+import { ImpliesExtension, addImplied } from './ladder/implies.js';
 import type { ImpliesIndex } from './ladder/implies.js';
 import type { LadderIndex } from './ladder/ladders.js';
-import { rulesExtension } from './rules/extension.js';
+import { RulesExtension } from './rules/extension.js';
 import { applyCaps, applyRestrict, applyThresholds } from './rules/steps.js';
 import type { ActiveRule } from './rules/steps.js';
 import type { CompiledRule } from './rules/compile.js';
-import { applyMemberships, setsExtension } from './sets/extension.js';
+import { SetsExtension, applyMemberships } from './sets/extension.js';
 import type { NestedSet } from './sets/extension.js';
 import type { SetMemberships } from './sets/resolver.js';
 import { aggregateRanks, rankAssignments, reachableGrants, roleTooLow } from './ladder/steps.js';
@@ -513,12 +513,7 @@ export interface RbacExtension {
   readonly capabilities?: Partial<Pick<ModelCapabilities, 'needsSubject'>>;
 }
 
-export type RbacExtensionFactory = (opts: RbacModelOptions) => RbacExtension;
-
-/** One factory per extension, so every model gets its own instances. */
-export const DEFAULT_RBAC_EXTENSIONS: readonly RbacExtensionFactory[] = Object.freeze([ladderExtension, impliesExtension, setsExtension, rulesExtension]);
-
-/** The model's extensions when its options name none: one instance per factory, built with the model options. */
-export function createRbacExtensions(opts: RbacModelOptions, factories: readonly RbacExtensionFactory[] = DEFAULT_RBAC_EXTENSIONS): readonly RbacExtension[] {
-  return Object.freeze(factories.map((create) => create(opts)));
+/** The model's extensions when its options name none; a new list on every call, so every model gets its own instances. */
+export function createRbacExtensions(opts: RbacModelOptions): readonly RbacExtension[] {
+  return [new LadderExtension(), new ImpliesExtension(), new SetsExtension(), new RulesExtension(opts.rules)];
 }
