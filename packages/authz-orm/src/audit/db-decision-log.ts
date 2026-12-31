@@ -1,6 +1,7 @@
 import { AuthzConfigError, DecisionLog, SYSTEM, engineLog, parseResourceKey, resourceKey, runWithPrincipal, thrownError } from '@spinajs/authz';
 import type { AuthzLog, DecisionRecord } from '@spinajs/authz';
-import { Singleton } from '@spinajs/di';
+import { Autoinject, Singleton } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { tryStringify } from '@spinajs/util';
 import { DateTime } from 'luxon';
 
@@ -17,6 +18,10 @@ const WIDTHS = { principal: 100, actor: 100, resource: 255 } as const;
  */
 @Singleton()
 export class DbDecisionLog extends DecisionLog {
+  /** Never read: injecting it resolves the Orm, which binds `AuthzDecisionLogEntry`, before the first batch. */
+  @Autoinject(Orm)
+  protected Orm: Orm;
+
   private log: Pick<AuthzLog, 'error'> | undefined;
 
   /** `log` is for tests; DI constructs the class without arguments. */
