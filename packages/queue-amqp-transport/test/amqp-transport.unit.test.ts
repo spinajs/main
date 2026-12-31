@@ -941,7 +941,7 @@ describe('amqp queue transport - unit', function () {
     });
 
     it('retries emit ( resilience pipeline ) on a transient publish failure', async () => {
-      const c = await connected({ options: { emitRetryDelay: 5 } });
+      const c = await connected();
       c.pub.failPublishTimes = 1; // first publish is nacked, retry should succeed
 
       await c.emit(jobMessage({ JobId: 'retry-me' } as any));
