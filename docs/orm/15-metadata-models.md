@@ -25,7 +25,9 @@ flags you do not know at design time.
    - no match creates `new TargetModel()`, sets `Key` and `Value`, and calls `owner.attach(row)`.
 6. Assigning `Value` sets `Type` from the value (see [Value types](#value-types)).
 7. `owner.Metadata.sync()` persists the list in one transaction. A new row whose `Key` the owner
-   already has in the table takes that row's id. Then it writes the foreign key on every row, inserts
+   already has in the table becomes that stored row: the columns you set on it are written with an UPDATE, the others keep
+   their stored values. No upsert is sent, so this also works inside a tenant when the row
+   class is a tenant model. Then it writes the foreign key on every row, inserts
    new rows, updates dirty ones, and deletes the owner's rows that are no longer in the list. A `@SoftDelete()` row class is stamped instead of
    deleted.
 8. `owner.Metadata.delete(key)` loads the row with `Key = key` and the owner's foreign key, calls
@@ -48,7 +50,7 @@ sequenceDiagram
     Proxy->>Proxy: owner.attach(row)
   end
   Caller->>Proxy: Metadata.sync()
-  Proxy->>Driver: insert-or-update dirty rows
+  Proxy->>Driver: INSERT new rows, UPDATE dirty ones
   Proxy->>Driver: DELETE rows of owner not in the list
 ```
 
