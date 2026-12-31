@@ -1,13 +1,16 @@
-import { Builder, IModelDescriptor, ISelectQueryBuilder, IWhereBuilder, ModelBase, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
+import { Builder, IModelDescriptor, ISelectQueryBuilder, IWhereBuilder, LikeLiteral, ModelBase, SelectQueryBuilder, SortOrder, Wrapper } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { CanceledException, isThenable } from '@spinajs/util';
 import './builders.js';
 import { readAggregateRows } from './aggregate.js';
+import { MAX_SEARCH_LENGTH } from './dto.js';
 import { IAggregateColumns, IAggregateRequest, IFilterEntry, IFilterRequest, isFilterGroup } from './interfaces.js';
 import { PageOptions, readPage, readSorting } from './paging.js';
 
 export interface IListRequest {
   filter?: IFilterRequest;
+  /** One text matched, case ignored, against the model's `@Searchable()` columns (under `columns`, the answered ones); blank is none. */
+  search?: string;
   /** `{ limit, page }` or `{ limit, offset }`; a `limit` of 0 answers no rows. */
   pagination?: unknown;
   sorting?: { by?: unknown };
@@ -114,6 +117,27 @@ function refuseHiddenFilters(entries: IFilterEntry[] | undefined, answered: Read
   }
 }
 
+interface ISearch {
+  columns: string[];
+  text: string;
+}
+
+function searchOf(descriptor: IModelDescriptor, search: string | undefined, answered: ReadonlySet<string> | undefined): ISearch | undefined {
+  const text = search?.trim();
+  if (!text) {
+    return undefined;
+  }
+  // SEARCH_QUERY checks it on a route; readList is also called without one.
+  if (text.length > MAX_SEARCH_LENGTH) {
+    throw new InvalidArgument(`search is longer than ${MAX_SEARCH_LENGTH} characters`, 'search');
+  }
+  const columns = [...(descriptor.SearchableColumns ?? [])].filter((column) => !answered || answered.has(column));
+  if (columns.length === 0) {
+    throw new InvalidArgument(`${descriptor.Name} has no searchable column this list answers, so it cannot be searched`, 'search');
+  }
+  return { columns, text: text.toLowerCase() };
+}
+
 function visibleAggregateColumns(columns: IAggregateColumns, answered: ReadonlySet<string>): IAggregateColumns {
   return {
     groupable: columns.groupable.filter((column) => answered.has(column)),
@@ -168,9 +192,18 @@ export async function readList<M extends typeof ModelBase>(model: M, request: IL
     }
   }
 
+  const searched = searchOf(descriptor, request.search, answered);
   const filtered = (): Query => {
     const query: Query = listed.query();
     applyScope(query, options.scope);
+    if (searched) {
+      // One group, so the ORs of the search reach neither the scope nor the filter.
+      query.where(function (this: IWhereBuilder<unknown>) {
+        for (const column of searched.columns) {
+          this.orWhere(Wrapper.Lower(column), 'like', LikeLiteral.contains(searched.text));
+        }
+      });
+    }
     return query.filter(request.filter?.filters, request.filter?.op);
   };
 

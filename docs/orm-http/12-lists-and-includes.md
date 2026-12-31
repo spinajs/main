@@ -30,6 +30,7 @@ The names are compared exactly. `populate()` alone matches a relation name in an
 | Argument | Field | Meaning |
 | --- | --- | --- |
 | `request` | `filter` | `IFilterRequest`, as `@Filter` hands it. |
+| | `search` | One text matched, case ignored, against the model's `@Searchable()` columns; see [Search](13-search.md). |
 | | `pagination` | `{ limit, page }` or `{ limit, offset }`, read with `readPage`; `limit: 0` answers no rows, for a request that wants the total or the aggregates alone. |
 | | `sorting` | `{ by }`, as `SortingDTO` carries it, read with `readSorting`. |
 | | `aggregate` | `IAggregateRequest`, as `@Aggregate` hands it. |
@@ -44,8 +45,8 @@ The names are compared exactly. `populate()` alone matches a relation name in an
 
 | Option | Type | Effect |
 | --- | --- | --- |
-| `scope` | `(query: SelectQueryBuilder) => unknown` | Runs on each statement the list builds (the count, the page, the aggregates), before the request's filter. What it adds becomes one bracketed condition ANDed with the filter, so `total`, `rows` and `aggregates` all describe the scoped rows, and an `or` in the request cannot widen them. It runs synchronously: a scope that returns a promise, such as an `async` function, throws `InvalidOption` before any statement runs. Returning the builder, as `(query) => query.where(...)` does, is fine. |
-| `columns` | `readonly string[]` | The only columns `rows` answer, plus the primary key. A request that filters (at any depth), sorts, groups or measures by another column is refused with a `400` naming it, so a hidden column cannot be probed. A `fallbackSort` on another column is a mistake in the route: a request for rows throws `InvalidOption` before any statement runs. The default fallback, the primary key, is always answered. |
+| `scope` | `(query: SelectQueryBuilder) => unknown` | Runs on each statement the list builds (the count, the page, the aggregates), before the request's search and filter. What it adds becomes one bracketed condition ANDed with them, so `total`, `rows` and `aggregates` all describe the scoped rows, and an `or` in the request cannot widen them. It runs synchronously: a scope that returns a promise, such as an `async` function, throws `InvalidOption` before any statement runs. Returning the builder, as `(query) => query.where(...)` does, is fine. |
+| `columns` | `readonly string[]` | The only columns `rows` answer, plus the primary key. A request that filters (at any depth), sorts, groups or measures by another column is refused with a `400` naming it, so a hidden column cannot be probed. `search` matches the answered columns only. A `fallbackSort` on another column is a mistake in the route: a request for rows throws `InvalidOption` before any statement runs. The default fallback, the primary key, is always answered. |
 | `signal` | `AbortSignal` | Checked before each statement; an aborted signal rejects with `CanceledException` from `@spinajs/util`, its `cause` the signal's reason. |
 
 ```ts sample
@@ -187,10 +188,11 @@ GET /orders?pagination={"limit":2}&sorting={"by":[{"column":"Amount","order":"DE
 
 - The fallback sort (default: the first primary key column, ascending) comes after the requested sorts unless they name its column. On a unique column it keeps rows that tie on the requested columns in one order across pages; a composite key sorts on its first column only. For a model without a primary key, a request for rows without `fallbackSort` throws `InvalidOption` before any statement runs.
 - A request may sort by the fallback column even when it is not `@Sortable()`.
-- `total` counts every row the filter matches, before paging.
+- `total` counts every row the filter and the search match, before paging.
 - The aggregates are computed over the filtered rows, not over the page.
 
 ## Related
 
 - [Filtering](03-filtering.md), [Pagination and ordering](05-pagination-and-order.md), [Aggregates](11-aggregates.md): the parts `readList` combines.
+- [Search](13-search.md): one text over several columns of the list.
 - [Route arguments](02-route-args.md): `@FromModel` and its `include`.

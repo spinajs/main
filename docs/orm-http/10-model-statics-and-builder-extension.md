@@ -7,7 +7,7 @@ The package extends `@spinajs/orm` in three ways: statics bound onto every model
 1. Importing the package registers `FilterQueryExtension` and `AggregateQueryExtension` under `SelectQueryExtension`. `Orm.resolve()` installs their `filter()` and `aggregate()` on `SelectQueryBuilder`; every select builder of every model has them from then on.
 2. `extension.ts` augments `@spinajs/orm` types:
    - `IModelDescriptor.FilterableColumns?: Map<string, IColumnFilter<unknown>>`
-   - `IModelDescriptor.GroupableColumns`, `AggregatableColumns`, `IncludableRelations`: the allow-lists of `@Groupable`, `@Aggregatable` and `@Includable` (the `@Sortable` list is `IModelDescriptor.Sortable`, from `@spinajs/orm`)
+   - `IModelDescriptor.GroupableColumns`, `AggregatableColumns`, `IncludableRelations`, `SearchableColumns`: the allow-lists of `@Groupable`, `@Aggregatable`, `@Includable` and `@Searchable` (the `@Sortable` list is `IModelDescriptor.Sortable`, from `@spinajs/orm`)
    - `ISelectQueryBuilder.filter(filter?, logicalOperator?, filters?): this`
    - `ISelectQueryBuilder.aggregate(spec, columns?): this`
    - `ModelBase.filterSchema()`, `ModelBase.filterColumns()`, `ModelBase.filter(filterRequest?)`, `ModelBase.sortableColumns()`, `ModelBase.aggregateColumns()`, `ModelBase.aggregateSchema()`, `ModelBase.includableRelations()`
