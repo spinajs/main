@@ -250,8 +250,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items carrying `externalKey`. */
-  public async deleteByExternalKey(externalKey: string): Promise<number> {
-    _check_arg(_is_string())(externalKey, 'externalKey');
+  public deleteByExternalKey(externalKey: string): Promise<number> {
     return this.deleteMatching('ExternalKey', externalKey, (s) => s.ExternalKey === externalKey);
   }
 

@@ -79,7 +79,7 @@ sequenceDiagram
 
 ### Revocation by IdP session or tenant, `deleteByExternalKey(key)`, `deleteByTenant(tenant)`
 
-Both work as `deleteBySubject` over one set, `session:external:<key>` or `session:tenant:<tenant>`, and return the number of live sessions they removed. Both reject a value that is not text with `InvalidArgument`.
+Both work as `deleteBySubject` over one set, `session:external:<key>` or `session:tenant:<tenant>`, and return the number of live sessions they removed. `deleteByTenant` rejects a value that is not text with `InvalidArgument`.
 
 ### Listing, `listBySubject(subject, opts)`
 
