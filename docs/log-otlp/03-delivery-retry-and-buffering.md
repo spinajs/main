@@ -84,7 +84,7 @@ To change the policy, override `resolve()` and replace `RetryPipeline`; see [Ext
 - **Failed exports during shutdown reach `OnDropped`.** `dispose()` stops the queue, then flushes once. A batch that fails from then on, even with a retryable error, is not requeued into the stopped queue: each entry is passed to `OnDropped` and the batch is dropped. An entry written after `dispose()` is discarded without a call to `OnDropped`.
 - **The overflow warning is logged once per episode.** It is re-armed only by a successful export.
 - **Partial success is ignored.** A `2xx` response is a success; an OTLP `partialSuccess` body with rejected records is not read.
-- **Timers do not keep the process alive.** The flush timer is `unref()`'d; buffered records are exported only by a later tick, a flush call or the `beforeExit` drain from `@spinajs/log`.
+- **Timers do not keep the process alive.** The flush timer is `unref()`'d; buffered records are exported only by a later tick, a flush call or the `beforeExit` drain from `@spinajs/log`. That drain waits for the export in flight, so while the collector is down a process ends about 30 to 45 s after its work is done.
 
 ## Best practices
 

@@ -7,6 +7,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
 import type { CacheEntry, CacheStoreRead, TagBump } from '../src/index.js';
+import { gate } from './support/gate.js';
 
 @NewInstance()
 @Injectable(CacheStore)
@@ -101,12 +102,6 @@ class TenantScope extends CacheScope {
 
 const CONFIG = { cache: { ttlJitter: 0, maxTtl: '10m', caches: { default: {}, reports: {}, broken: { store: BrokenStore.name }, missing: { store: 'NoSuchStore' }, counted: { store: CountingStore.name }, refusing: { store: RefusingStore.name }, unreachable: { store: UnreachableStore.name }, flaky: { store: FlakyStore.name }, late: { store: LateStore.name } } } };
 
-function gate<T>(): { promise: Promise<T>; open: (value: T) => void } {
-  let open: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((resolve) => (open = resolve));
-  return { promise, open };
-}
-
 async function rejection(promise: Promise<unknown>): Promise<unknown> {
   try {
     await promise;
@@ -143,6 +138,15 @@ describe('cache()', () => {
     expect(back).to.deep.eq(row);
     expect(back).to.not.eq(row);
     expect(await cache().get('other')).to.eq(undefined);
+  });
+
+  // Fails when a decoded Buffer is a view of the stored bytes.
+  it('keeps its bytes when a reader changes the Buffer it got, also inside an object', async () => {
+    await cache().set('bare', Buffer.from('secret'), { ttl: '1m' });
+    await cache().set('object', { blob: Buffer.from('secret') }, { ttl: '1m' });
+    (await cache().get<Buffer>('bare'))?.fill('*');
+    (await cache().get<{ blob: Buffer }>('object'))?.blob.fill('*');
+    expect([await cache().get('bare'), await cache().get('object')]).to.deep.eq([Buffer.from('secret'), { blob: Buffer.from('secret') }]);
   });
 
   it('drops an entry once one of its tags is invalidated, in every cache', async () => {
@@ -300,6 +304,15 @@ describe('cache()', () => {
     // The bump and the bus echo of it, which applies the bump again.
     await new Promise((resolve) => setImmediate(resolve));
     expect([await cache().get('k'), CountingStore.bumped]).to.deep.eq([undefined, ['any:t', 'any:t']]);
+  });
+
+  it('checks a cache name without opening its store, and names the caches entry that is missing', async () => {
+    const service = await app.resolve(CacheService);
+    expect(service.settings('missing')).to.include({ name: 'missing', store: 'NoSuchStore', maxTtlMs: 600_000, breakerFailures: 5, breakerResetMs: 10_000 });
+    for (const name of ['nope', 'constructor']) expect(() => service.settings(name)).to.throw(CacheConfigError, `add it under cache.caches.${name}`);
+    const missing = await rejection(cache('missing').get('k'));
+    expect(missing).to.be.instanceOf(CacheConfigError);
+    expect((missing as Error).message).to.contain('cache \'missing\': cache.caches.missing.store "NoSuchStore": no CacheStore is registered under that name');
   });
 
   // Fails when a name the configuration does not list is kept (a name built per request then grows the service for

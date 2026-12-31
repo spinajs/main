@@ -4,7 +4,7 @@ The store holds two things: the cached verdicts of the cacheable verifiers, and 
 
 | Store | Package | Pick it when | Notes |
 | --- | --- | --- | --- |
-| `MemoryEmailVerificationStore` (default) | `@spinajs/email-verification` | Tests, a single node, a quick start | Lost on restart; not shared between processes, so the CLI cannot edit the app's lists |
+| `MemoryEmailVerificationStore` (default) | `@spinajs/email-verification` | Tests, a single node, a quick start | Lost on restart; not shared between processes, so the CLI cannot edit the app's lists. Keeps 100,000 verdicts at most |
 | `OrmEmailVerificationStore` | [`@spinajs/email-verification-orm`](../email-verification-orm/README.md) | You already run a SQL database through `@spinajs/orm` | Needs a migration and a connection; clocks of all nodes must agree |
 | `RedisEmailVerificationStore` | [`@spinajs/email-verification-redis`](../email-verification-redis/README.md) | You run Redis or Valkey, single node or Sentinel | No Redis Cluster |
 | `DynamoDbEmailVerificationStore` | [`@spinajs/email-verification-dynamodb`](../email-verification-dynamodb/README.md) | You run on AWS without a database | Creates its table; lists are chunked items |
@@ -14,6 +14,8 @@ Rules of thumb:
 - More than one process, or any use of the CLI: use a shared store.
 - The ORM store suits apps that already run `migrate-up` in their deploy.
 - Lists reach every process through `listVersion`. `block` and `allow` edits need no cache invalidation because the `list` verifier is never cached. `block-mx` entries act through the cached `dns` verdict, so a new entry reaches an already checked domain only after `dns.ttl.positive` (24 h by default), and a removed one stops refusing after up to `dns.ttl.negative` (1 h by default). The same goes for domains checked before the first sync.
+
+`MemoryEmailVerificationStore` drops the verdict that was used least recently when it is full; that domain is then checked again. The domain lists have no such limit.
 
 Importing a store package registers it. Import it from a config module, so that the `spinajs` CLI process registers it too ([why](05-cli.md#the-store-package-in-the-cli-process)), and set the class name:
 

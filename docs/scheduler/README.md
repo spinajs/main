@@ -45,6 +45,7 @@ export async function rebuildNow(): Promise<{ documents: number }> {
 - **No automatic retries.** The caller gets the failure; the schedule's `retry` policy does not apply to inline runs, because a retry would run the schedule's task, not `fn`.
 - **No emit.** An emit-mode schedule's inline run executes `fn` in process; the job is not sent.
 - **The schedule's own task is not called.** Only `fn` runs; `execute()` of the schedule class runs for `runNow`, `retry` and timed occurrences.
+- **The class name of a schedule adopted late is not checked.** At boot, two schedules whose classes have one name are refused when the container would run one task for both; when the class of the second is imported later, `runInline()` works, but a manual run by the loop of this process may run the task of the other class. Give every `@Schedule` class a name of its own.
 - **A crash writes nothing.** When `fn` throws an error carrying `crash: true` (a dead process in tests and the simulation), the run is not finished, nothing is journaled, the leases are not released and the error is rethrown; the run stays `running` until its lease expires and a scheduler loop reaps it. A crash inside `ctx.step()` leaves the step as it was: no `failed` status, no `step-end`. Runs the scheduler loop executes follow the same contract: after a crash the run and its open step stay `running`, nothing more is journaled, no finalizer runs and no lease is released.
 - **A failure of the scheduler's own writes rejects with that error.** The schedule lease is released best-effort; the run row keeps its lease until it expires.
 - **`SchedulerService` subclasses written before 4.x** inherit a `runInline` that rejects with `MethodNotImplemented`.
@@ -82,7 +83,8 @@ export class RunLogHook extends ScheduleRunHook {
 - **`RunContext.tenant`** is the tenant of the run's instance, read from the run row; a task changing it changes nothing for the hooks, the next attempt or the next run.
 - **Abort listeners run inside the hooks.** A listener a task adds to `ctx.signal` runs in the async context of the task's body, not in that of the timer, heartbeat, shutdown or caller (`cancel`) that aborted the run.
 - **Inline runs are not wrapped.** `runInline` runs `fn` in the scope of the code that called it.
-- **What runs outside the hooks**: the claim, the journal, the heartbeat, the finalizers and the `ScheduleRun*` events of the run; they run with no request store, no trace parent and no transaction, whoever woke the loop (`runNow`, `retry` and `retryFailed` wake it from inside a request, a command or a transaction, and every later tick of its timer too). A loop resolved inside a transaction keeps that one: resolve the `Scheduler` at boot.
+- **`ctx.log` names its run.** It writes to the logger `SCHEDULER` with the fields `runId`, `schedule`, `attempt` and `step`, also from a listener that fires outside the body. The lines of your own loggers do not carry these fields.
+- **What runs outside the hooks**: the claim, the journal, the heartbeat, the finalizers and the `ScheduleRun*` events of the run; they run with no request store, no trace parent and no transaction, whoever resolved or woke the loop (`runNow`, `retry` and `retryFailed` wake it from inside a request, a command or a transaction, and every later tick of its timer too). Only the definition sync, which writes the schedule rows while the `Scheduler` resolves, runs in the context of the caller: resolve the `Scheduler` at boot.
 
 ## Per-tenant schedules
 

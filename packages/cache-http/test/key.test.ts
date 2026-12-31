@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import fc from 'fast-check';
-import { CacheScope, cacheKey, scopeSegments } from '@spinajs/cache';
+import { CacheKeys, CacheScope } from '@spinajs/cache';
 import { Container } from '@spinajs/di';
 import { IdempotencyScopePart } from '@spinajs/http';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
@@ -73,7 +73,7 @@ describe('response cache key', () => {
     expect(keyOf({ headers: json({ 'x-other': '1', cookie: 'sid=1', authorization: 'Bearer t' }) })).to.eq(key);
     expect(keyOf({ route: { vary: ['X-Region'] }, headers: json({ 'x-region': 'eu' }) })).to.eq(keyOf({ headers: json({ 'x-region': 'eu' }) }));
     expect(keyOf({ headers: { Accept: 'application/json', 'X-Region': 'eu' } }), 'header names in another case').to.eq(keyOf({ headers: json({ 'x-region': 'eu' }) }));
-    // V8 holds this slice in two-byte form; hashKey of @spinajs/cache would serialize it as other bytes
+    // V8 holds this slice in two-byte form, so an encoding by node:v8 would give it another key
     const url = '/items?page=1&sort=name&filter=all';
     expect(keyOf({ url: `ā${url}`.slice(1) })).to.eq(keyOf({ url }));
   });
@@ -141,11 +141,12 @@ describe('response cache key', () => {
     const container = new Container();
     container.register(TestTenantScope).as(CacheScope);
     const key = keyOf({ route: { scope: 'shared' } }) ?? '';
-    const acme = cacheKey('replies', key, scopeSegments(container) ?? []);
+    const keys = container.resolve(CacheKeys);
+    const acme = keys.storeKey('replies', key);
     tenant = 'globex';
-    expect(cacheKey('replies', key, scopeSegments(container) ?? [])).to.not.eq(acme);
+    expect(keys.storeKey('replies', key)).to.not.eq(acme);
     tenant = null;
-    expect(scopeSegments(container)).to.eq(null);
+    expect(keys.storeKey('replies', key)).to.eq(null);
   });
 
   it('adds the language and the parts an application registers, sorted', () => {

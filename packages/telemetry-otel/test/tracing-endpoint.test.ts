@@ -7,7 +7,7 @@ import { DEFAULT_TRACING_OPTIONS, ensureTracing } from '@spinajs/tracing';
 import { resetTracing } from '@spinajs/tracing/testing';
 
 import { OtelTracing } from '../src/tracing.js';
-import { setField } from './support.js';
+import { setEndpointVariables, setField } from './support.js';
 
 const SECRET = 'planted-secret';
 const TOKEN = 'planted-token';
@@ -56,7 +56,7 @@ interface Started {
   text: () => string;
 }
 
-function startTracing(endpoint: string): Started {
+function startTracing(endpoint: string | undefined): Started {
   const tracing = new OtelTracing();
   const calls: unknown[][] = [];
   const record =
@@ -192,5 +192,79 @@ describe('OtelTracing endpoint in logs', () => {
       if (saved === undefined) delete process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS;
       else process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS = saved;
     }
+  });
+});
+
+describe('OtelTracing without otel.endpoint', () => {
+  let restore: () => void;
+
+  beforeEach(() => {
+    restore = setEndpointVariables({});
+    ensureTracing({ ...DEFAULT_TRACING_OPTIONS, serviceName: 'test-service' });
+  });
+
+  afterEach(async () => {
+    restore();
+    await resetTracing();
+  });
+
+  it('exports to the collector of OTEL_EXPORTER_OTLP_ENDPOINT, and logs it without its credentials', async () => {
+    const target = await collector(200);
+    setEndpointVariables({ OTEL_EXPORTER_OTLP_ENDPOINT: `http://user:${SECRET}@127.0.0.1:${target.port}` });
+    const { tracing, calls, text } = startTracing(undefined);
+    try {
+      await tracing.withSpan('unit.op', {}, async () => 'ok');
+      expect(await flushError(tracing)).to.eq(undefined);
+      expect(target.requests.map(({ method, url }) => [method, url])).to.deep.eq([['POST', '/v1/traces']]);
+      expect(calls).to.deep.eq([['info', { endpoint: `http://127.0.0.1:${target.port}/` }, 'otel export started (endpoint=${endpoint})']]);
+      expectNoCredential(text());
+    } finally {
+      await tracing.dispose();
+      await stop(target);
+    }
+  });
+
+  it('takes OTEL_EXPORTER_OTLP_TRACES_ENDPOINT before OTEL_EXPORTER_OTLP_ENDPOINT, and otel.endpoint before both', async () => {
+    const target = await collector(200);
+    const other = 'http://127.0.0.1:9';
+    const url = `http://127.0.0.1:${target.port}/v1/traces`;
+    try {
+      for (const [traces, configured] of [
+        [url, undefined],
+        [other, url],
+      ]) {
+        setEndpointVariables({ OTEL_EXPORTER_OTLP_ENDPOINT: other, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: traces ?? other });
+        const { tracing, calls } = startTracing(configured);
+        await tracing.withSpan('unit.op', {}, async () => 'ok');
+        expect(await flushError(tracing)).to.eq(undefined);
+        expect(calls[0][1]).to.deep.eq({ endpoint: url });
+        await tracing.dispose();
+      }
+      expect(target.requests).to.have.length(2);
+    } finally {
+      await stop(target);
+    }
+  });
+
+  it('keeps the credential of the variable out of the log when the collector quotes it', async () => {
+    const target = await collector(400, () => `refused token ${TOKEN}`);
+    setEndpointVariables({ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: plantedEndpoint(target.port) });
+    const { tracing, text } = startTracing(undefined);
+    try {
+      await tracing.withSpan('unit.last', {}, async () => 'ok');
+      await tracing.dispose();
+      expect(text()).to.contain('the spans still buffered at shutdown were not exported');
+      expectNoCredential(text());
+    } finally {
+      await tracing.dispose();
+      await stop(target);
+    }
+  });
+
+  it('names localhost when no variable is set either', async () => {
+    // No span is started, so nothing is sent.
+    const { tracing, calls } = startTracing(undefined);
+    expect(calls).to.deep.eq([['info', { endpoint: 'http://localhost:4318/' }, 'otel export started (endpoint=${endpoint})']]);
+    await tracing.dispose();
   });
 });
