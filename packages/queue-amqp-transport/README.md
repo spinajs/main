@@ -12,7 +12,6 @@ Full documentation lives in [`docs/queue-amqp-transport`](../../docs/queue-amqp-
 - [Publishing](../../docs/queue-amqp-transport/03-publishing.md)
 - [Retry and dead-letter](../../docs/queue-amqp-transport/04-retry-and-dead-letter.md)
 - [Extending the AMQP client](../../docs/queue-amqp-transport/05-extending-the-amqp-client.md)
-- [Client factory](../../docs/queue-amqp-transport/06-client-factory.md)
 
 ## Topology
 

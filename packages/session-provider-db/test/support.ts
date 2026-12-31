@@ -12,7 +12,7 @@ import { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
 
 let sessionOverrides: Record<string, unknown> = {};
-let connectionOverrides: Partial<IDriverOptions> = {};
+let replicas: Partial<IDriverOptions>[] = [];
 
 export class DbSessionTestConfiguration extends FrameworkConfiguration {
   protected onLoad(): IConfigLike {
@@ -28,7 +28,7 @@ export class DbSessionTestConfiguration extends FrameworkConfiguration {
         db: {
           DefaultConnection: 'sqlite',
           Connections: [
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection', ...connectionOverrides },
+            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection', Replicas: replicas },
             { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
           ],
         },
@@ -46,18 +46,20 @@ export class DbSessionTestConfiguration extends FrameworkConfiguration {
 const OWNED_TYPES: unknown[] = [Configuration, DbSessionTestConfiguration, Orm, OrmMigrator, OrmMigrationGuard, SessionProvider, DbSessionStore, SessionExpirationProvider, AbsoluteExpiration, SlidingExpiration, SlidingCappedExpiration, DefaultSessionIssuer, SessionIssuer];
 
 let registered = false;
-let current: DbSessionStore | undefined;
+let current: { orm: Orm; store: DbSessionStore } | undefined;
 
 async function shutdown(): Promise<void> {
-  await current?.dispose();
-  current = undefined;
-  await DI.get(Orm)?.dispose();
+  if (current) {
+    await current.store.dispose();
+    await current.orm.dispose();
+    current = undefined;
+  }
   for (const t of OWNED_TYPES) {
     DI.uncache(t as never);
   }
 }
 
-async function configure(session: Record<string, unknown>, connection: Partial<IDriverOptions>): Promise<void> {
+async function configure(session: Record<string, unknown>, sessionReplicas: Partial<IDriverOptions>[]): Promise<void> {
   await shutdown();
   if (!registered) {
     // The configuration loader reads every @spinajs package's config; without this it tries their CommonJS builds.
@@ -70,21 +72,23 @@ async function configure(session: Record<string, unknown>, connection: Partial<I
   }
 
   sessionOverrides = session;
-  connectionOverrides = connection;
+  replicas = sessionReplicas;
   await DI.resolve(Configuration);
 }
 
-/** The database (in memory unless `connection` names a file) with every migration applied, and the store over it. A replica starts without tables. */
-export async function bootStore(session: Record<string, unknown> = {}, connection: Partial<IDriverOptions> = {}): Promise<DbSessionStore> {
-  await configure(session, connection);
-  await migrateTestDatabase();
-  return (current = await DI.resolve(DbSessionStore));
+/** A fresh in-memory database with every migration applied, and the store over it. A replica starts without tables. */
+export async function bootStore(session: Record<string, unknown> = {}, sessionReplicas: Partial<IDriverOptions>[] = []): Promise<DbSessionStore> {
+  await configure(session, sessionReplicas);
+  const { orm } = await migrateTestDatabase();
+  const store = await DI.resolve(DbSessionStore);
+  current = { orm, store };
+  return store;
 }
 
 /** Only the store, as an application that never resolves the Orm itself; the database is not migrated. */
-export async function bootStoreAlone(connection: Partial<IDriverOptions>): Promise<DbSessionStore> {
-  await configure({ db: { cleanupInterval: 3_600_000 } }, connection);
-  return (current = await DI.resolve(DbSessionStore));
+export async function bootStoreAlone(): Promise<DbSessionStore> {
+  await configure({}, []);
+  return DI.resolve(DbSessionStore);
 }
 
 export const disposeStore = shutdown;

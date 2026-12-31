@@ -76,6 +76,8 @@ Every function with an underscore is gone. Most take the same arguments without 
 | `di` | `uniqBy(list, comparator)` | `uniqueBy(list, key)` of `@spinajs/util` |
 | `email` | `_emailSend`, `_emailDeferred` | `emailSend`, `emailDeferred` |
 | `email` | `BlackHoleEmailTransport` | `BlackHoleEmailSender` |
+| `email-verification` | `LruCache` | `LruTtlCache` of `@spinajs/util`: `new LruTtlCache({ maxEntries })`, `set(key, value, { ttlMs })` |
+| `email-verification` | `withTimeout` | `withTimeout` of `@spinajs/util`, with the same arguments |
 | `http` | `UuidVersion` | Nothing; `@Uuid()` accepts every version |
 | `http` | `markStage`, `toErrorDescriptor` | Nothing; list an error handler in `http.errors.handlers` |
 | `orm-postgres` | `toPositionalParameters` | `$1`, `$2` in the statement |
@@ -98,11 +100,13 @@ The transform does not mark these. The compiler finds them.
 | --- | --- |
 | `getSignedUrl(path, until)` of a file provider | `signedUrl(path, { until })` |
 | `ValidationFailed.getExpectedSchema()` | `schema` |
+| `createClient()`, `clientOptions()`, `Client`, `run()`, `exec()` of `RedisEmailVerificationStore` | A [subclass of `RedisEmailVerificationConnection`](../email-verification-redis/recipes/01-share-verdicts-and-lists-across-instances.md#variations) for the first two; `Connection.run()`, `Connection.transaction()`. The compiler may miss an old `createClient()` or `clientOptions()`: nothing calls it any more |
 | Assigning `StrictValidator` in a subclass of `DataValidator` | Override `createAjv(options)` |
 | `InternalType` of a route, `RouteType.FILE`, the second argument of `@Uuid()` | `Type`, `RouteType.GET`, nothing |
 | `comment()`, `charset()` of a table in a migration | Delete the call; it had no effect |
 | `DefaultMigrationService.applied()` | `status(units)` |
 | `IdentityMap.has()`, `Size`, `clear()` | `get(model, pk) !== undefined`; a new map |
+| `joinMode` of `@HasManyToMany`, `IRelationDescriptor.JoinMode` | Nothing; delete it |
 | `SubjectSet.IsEmpty`, `SingleRelation.Orm` | The lists of the set; inject `Orm` |
 | An override of `matching()` of `DbSessionStore` that ends more sessions | Override [`deleteBySubject()`](../session-provider-db/03-extending-the-session-store.md#session-store-subclass-dbsessionstore). The compiler does not find this one: `matching()` still exists, but only `listBySubject()` calls it |
 

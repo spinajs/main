@@ -51,12 +51,15 @@
   "dependencies": {
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
-    "@spinajs/log": "3.0.23",
+    "@spinajs/log-common": "3.0.23",
+    "@spinajs/redis": "3.0.23",
     "@spinajs/util": "3.0.23",
-    "@spinajs/email-verification": "3.0.23",
-    "ioredis": "^5.11.1"
+    "@spinajs/email-verification": "3.0.23"
   },
   "devDependencies": {
+    "@spinajs/log": "3.0.23",
+    "@spinajs/testing": "3.0.23",
+    "ioredis": "^5.11.1",
     "ioredis-mock": "^8.13.1",
     "@types/node": "^22.14.1"
   },
