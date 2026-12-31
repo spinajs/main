@@ -6,7 +6,7 @@ import { TranslationSource, guessLanguage, defaultLanguage, IIntlAsyncStorage } 
 import _ from 'lodash';
 import { IntlTranslation } from './models/IntlTranslation.js';
 import { IntlResource } from './models/IntlResource.js';
-import { isTranslatableRow } from './row.js';
+import { applyTranslations } from './row.js';
 import { Configuration } from '@spinajs/configuration-common';
 import { AsyncLocalStorage } from 'async_hooks';
 
@@ -102,16 +102,11 @@ export class IntlModelMiddleware implements IQueryMiddleware {
     const hydrateMiddleware = {
       async afterHydration(relationData: ModelBase[]) {
         data.forEach((d) => {
-          let val = d as any;
           const relData = relationData.filter((rd) => {
-            return (rd as any)['ResourceId'] === val[self._description.PrimaryKey[0]];
+            return (rd as any)['ResourceId'] === (d as any)[self._description.PrimaryKey[0]];
           });
 
-          (relData as IntlResource[]).forEach((rd) => {
-            val[rd.Column] = rd.Value;
-          });
-
-          if (isTranslatableRow(d)) d.setLanguage(self._lang);
+          self.applyTranslations(d, relData as IntlResource[]);
         });
       },
     };
@@ -127,6 +122,11 @@ export class IntlModelMiddleware implements IQueryMiddleware {
     }
 
     return [];
+  }
+
+  /** Shows `translations` on `model`, a later one over an earlier one, and makes a marked model hold the language. */
+  protected applyTranslations(model: ModelBase, translations: readonly IntlResource[]): void {
+    applyTranslations(model, this._lang, translations);
   }
 }
 

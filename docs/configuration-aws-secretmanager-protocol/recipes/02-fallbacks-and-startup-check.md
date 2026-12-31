@@ -1,6 +1,6 @@
 # Run locally without AWS and fail fast in production
 
-A developer laptop has no access to the production secrets, and a production server must not start with a missing password. Give development values a fallback with `?default=` or `?optional=true`, and check at startup that production resolved every AWS value.
+A developer laptop has no access to the production secrets, and a production server must not start with a missing password. Give development values a fallback with `?default=` or `?optional=true`. A value without one that cannot be loaded is refused, and the app does not start.
 
 ## When to use
 
@@ -50,48 +50,25 @@ A developer laptop has no access to the production secrets, and a production ser
    };
    ```
 
-3. After the configuration resolves, look for strings that still start with `aws-secrets://` or `aws-parameters://`. A fetch that failed without a fallback leaves exactly such a string. Stop startup in production; only warn elsewhere.
+3. Resolve the configuration at startup. A fetch that failed without a fallback rejects it with `InvalidConfiguration`, in every environment. Print the keys it names and exit.
 
 ```ts sample
 import '@spinajs/configuration-aws-secretmanager-protocol';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
-const UNRESOLVED = /^aws-(secrets|parameters):\/\//;
-
-function findUnresolved(node: unknown, path: string[] = []): string[] {
-  if (typeof node === 'string') {
-    return UNRESOLVED.test(node) ? [path.join('.')] : [];
-  }
-  if (node && typeof node === 'object') {
-    return Object.entries(node as Record<string, unknown>).flatMap(([key, value]) => findUnresolved(value, [...path, key]));
-  }
-  return [];
-}
-
-export async function loadConfiguration(): Promise<Configuration> {
-  const config = await DI.resolve(Configuration);
-  const unresolved = findUnresolved(config.RootConfig);
-
-  if (unresolved.length > 0) {
-    const message = `AWS configuration values not resolved: ${unresolved.join(', ')}`;
-    if (config.get<boolean>('configuration.isProduction')) {
-      throw new Error(message);
-    }
-    console.warn(message);
-  }
-
-  return config;
-}
-
 async function main() {
-  const config = await loadConfiguration();
+  const config = await DI.resolve(Configuration);
   const newCheckout = config.get<string>('orders.features.newCheckout') === 'true';
   console.log(newCheckout);
 }
 
 main().catch((err) => {
-  console.error(err);
+  if (err instanceof InvalidConfiguration) {
+    for (const { path, message } of err.violations) console.error(`${path}: ${message}`);
+  } else {
+    console.error(err);
+  }
   process.exit(1);
 });
 ```
@@ -99,19 +76,19 @@ main().catch((err) => {
 ## How it works
 
 1. Each protocol wraps its AWS call in `try`/`catch`. On an error, `resolveFallback()` returns the `default` value when the string has one, else `''` for `optional=true`.
-2. With neither, the error is rethrown. `FrameworkConfiguration.loadProtocolVars()` logs `Error loading configuration var for key ...` and keeps the original string; the load goes on.
-3. That kept string is what `findUnresolved()` finds. `configuration.isProduction` is `true` when `APP_ENV` (or `NODE_ENV`) is `prod` or `production`.
+2. With neither, the error is rethrown. `FrameworkConfiguration.loadProtocolVars()` logs `Error loading configuration var for key ...` with the error of AWS, and loads the remaining values.
+3. It then throws one `InvalidConfiguration` for all keys that failed. Its `violations` name each key and its protocol, never the reference.
 
 See [Fallbacks and failures](../03-fallbacks-and-failures.md#how-it-works) for the full rules.
 
 ## Variations
 
-- **Check one section only.** Walking `config.RootConfig` reads every key, which also computes the lazy `ConfigVar` values of other protocols. Pass `config.get('orders')` to check only your own section.
 - **Same file for all environments.** Skip the `.dev.js` override and put `?default=` on the production reference. Startup then never fails on that value, so use it only for values with a safe default.
 - **Fallback with special characters.** The default is decoded like a URL query: write `%23` for `#`, `%26` for `&` and `%2B` for `+`.
 
 ## Pitfalls
 
+- **Commands and CI jobs load the configuration too.** A step that runs with the production files, but without access to AWS, stops on the same references when it loads this package. Give the step access, or an environment of its own whose files hold fallbacks.
 - **A fallback hides every error.** `?default=` applies to a missing secret, missing credentials, `AccessDenied` and throttling alike. The only trace is a warning in `InternalLogger`, so do not put fallbacks on production credentials.
 - **`?optional=1`.** Only `optional=true` is a fallback. A misspelt parameter, such as `?Default=`, is logged as unknown and ignored.
 - **Empty is not missing.** A secret that exists but has no value, or a `#key` that is not in the JSON, resolves to `''` and the default is not used.

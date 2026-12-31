@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { ConnectionNotFound, InvalidArgument } from '@spinajs/exceptions';
 import { DI, Injectable, NewInstance, Constructor } from '@spinajs/di';
@@ -7,9 +8,9 @@ import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { v4 as uuidv4 } from 'uuid';
 import { DateTime } from 'luxon';
-import { QueueJob, QueueEvent, Job, Event, QueueService, JobModel, JobRetentionService, QueueClient, IQueueMessage, IQueueJob, QueueMessage } from './../src/index.js';
+import { QueueJob, QueueEvent, Job, Event, QueueService, JobModel, DefaultJobRetentionService, JobRetentionService, QueueClient, IQueueMessage, IQueueJob, QueueMessage } from './../src/index.js';
 import '@spinajs/orm-sqlite';
-import { MigrationTransactionMode } from '@spinajs/orm';
+import { MigrationTransactionMode, Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 
 chai.use(chaiAsPromised);
@@ -459,5 +460,23 @@ describe('queue core - retention', function () {
     await new Promise((r) => setTimeout(r, 200));
 
     expect(await JobModel.all()).to.have.lengthOf(0);
+  });
+
+  it('purges outside the request and the transaction the service was resolved in', async () => {
+    const request = new AsyncLocalStorage<string>();
+    const driver = (await DI.resolve(Orm)).Connections.get('queue')!;
+    const seen: { request?: string; transaction: boolean }[] = [];
+    const purge = sinon.stub(DefaultJobRetentionService.prototype, 'purgeJobs').callsFake(() => {
+      seen.push({ request: request.getStore(), transaction: driver.Transactions.Ambient !== undefined });
+      return Promise.resolve(0);
+    });
+    try {
+      await request.run('r1', () => driver.transaction(async () => void (await DI.resolve(JobRetentionService))));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      purge.restore();
+    }
+
+    expect(seen[0]).to.deep.eq({ request: undefined, transaction: false });
   });
 });

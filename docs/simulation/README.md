@@ -11,7 +11,9 @@
 A replica is a name plus an incarnation. The harness runs each tick inside an `AsyncLocalStorage` context that
 names the replica. Timers, fault points and database statements read that context. A crash kills the incarnation:
 its timers are dropped, its statements are rejected, and its pending COMMIT becomes a ROLLBACK. A restart
-creates a new incarnation, and engines register it under the replica id `<name>.<incarnation>`.
+creates a new incarnation, and engines register it under the replica id `<name>.<incarnation>`. An engine whose
+loop runs in `inRootContext()` of `@spinajs/durable` leaves that context, so its suite has to enter the replica again
+for each tick, as `SimScheduler` in `suites/scheduler.sim.ts` does.
 
 All replicas share one sqlite file (`os.tmpdir()/spinajs-sim-<seed>-<random>/sim.sqlite`) through one driver,
 whose handle runs statements one at a time in the order they were issued. A dead incarnation cannot begin a

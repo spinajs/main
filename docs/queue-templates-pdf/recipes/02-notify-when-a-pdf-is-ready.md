@@ -23,6 +23,7 @@ Polling the job row works for a page that stays open. For an email, a push messa
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Event, IJobFailureContext, Job, JobProgressCallback, QueueEvent, QueueService } from '@spinajs/queue';
 import { IRenderOutput, RenderPdfJob, scheduleRenderPdf } from '@spinajs/queue-templates-pdf';
 
@@ -69,6 +70,8 @@ export class NotifyingRenderPdfJob extends RenderPdfJob {
 export async function startPdfConsumer(): Promise<void> {
   DI.register(NotifyingRenderPdfJob).as(RenderPdfJob);
 
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(RenderPdfJob);
 }

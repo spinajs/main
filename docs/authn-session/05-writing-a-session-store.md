@@ -16,12 +16,12 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | --- | --- |
 | `restore(sessionId)` | Missing or expired: `null`. The shipped stores also answer `null` for a row without a readable `Subject` |
 | `save(session)` | Upsert. Call `applyInitialExpiration()` only when `session.Expiration === undefined`; otherwise persist `Expiration` verbatim |
-| `touch(session)` | Update-only: when the stored row is gone or expired, write nothing and answer `false`. Otherwise call `applyRenewedExpiration()`, write `Expiration` and `Data`, and answer whether the expiration changed. A compare-and-set or conditional write closes the race with a parallel delete |
+| `touch(session)` | Update-only: when the stored row is gone, expired or in another `State` than `session`, write nothing and answer `false`. Otherwise renew the stored row: take only `Data` from `session`, call `applyRenewedExpiration()` on the stored row, write its `Expiration` and `Data`, and answer whether the expiration changed. A pending row keeps its `Expiration`. A compare-and-set or conditional write closes the race with a parallel delete |
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
-| `deleteBySubject(subject, opts)` | Match with `belongsTo(session, subject, opts?.includeImpersonations)`: `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted |
+| `deleteBySubject(subject, opts)` | Match with `belongsTo(session, subject, opts?.includeImpersonations)`: `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted. End also a session that gets a new id during the call: a store that reads page by page or key by key repeats until two passes in a row find nothing |
 | `listBySubject(subject, opts)` | The same matching; live rows only |
-| `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout); answer the number of live rows deleted. Persist `ExternalKey` in `save` and give it back in `restore` |
-| `deleteByTenant(tenant)` | Not abstract: the base class rejects with `NotSupported`, which stops `DefaultSessionIssuer.revokeTenant`. Override it to delete every row whose `Tenant` equals it and answer the number of live rows deleted. Reject a `tenant` that is not text with `InvalidArgument`: a `null` handed to a query builder selects every row bound to no tenant. Persist `Tenant` in `save` and give it back in `restore` |
+| `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout), also one that gets a new id during the call; answer the number of live rows deleted. Reject an `externalKey` that is not text with `InvalidArgument`: a missing value would match every row without an external key. Persist `ExternalKey` in `save` and give it back in `restore` |
+| `deleteByTenant(tenant)` | Not abstract: the base class rejects with `NotSupported`, which stops `DefaultSessionIssuer.revokeTenant`. Override it to delete every row whose `Tenant` equals it, in the same way, and answer the number of live rows deleted. Reject a `tenant` that is not text with `InvalidArgument`: a `null` handed to a query builder selects every row bound to no tenant. Persist `Tenant` in `save` and give it back in `restore` |
 | `truncate()` | Delete every row |
 | `checkConfiguration(booting)` | Optional. Throw to fail the boot when the store cannot run in this deployment; `DefaultSessionIssuer` forwards its own `checkConfiguration` here, and `DefaultAuthnService` calls it when it resolves |
 
@@ -56,6 +56,7 @@ A store over a key-value service. `KvClient` stands for your platform's client; 
 ```ts sample
 import { DateTime } from 'luxon';
 import { Autoinject, Injectable } from '@spinajs/di';
+import { _check_arg, _is_string } from '@spinajs/util';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { SessionProvider, UserSession, belongsTo, decodeSessionData, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
@@ -102,14 +103,20 @@ export class KvSessionStore extends SessionProvider {
   }
 
   public async touch(session: ISession): Promise<boolean> {
-    if (!(await this.restore(session.SessionId))) {
+    const stored = await this.restore(session.SessionId);
+    if (!stored || stored.State !== session.State) {
       return false;
     }
-    const before = session.Expiration?.toMillis();
-    this.applyRenewedExpiration(session);
+    const before = stored.Expiration?.toMillis();
+    // Only Data comes from the caller; its State, Creation and Expiration may be out of date.
+    stored.Data = session.Data;
+    this.applyRenewedExpiration(stored);
     // replace() never re-creates a row a logout deleted after the read above.
-    const written = await this.Kv.replace(PREFIX + session.SessionId, this.serialize(session));
-    return written && before !== session.Expiration?.toMillis();
+    if (!(await this.Kv.replace(PREFIX + session.SessionId, this.serialize(stored)))) {
+      return false;
+    }
+    session.Expiration = stored.Expiration;
+    return before !== stored.Expiration?.toMillis();
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -117,43 +124,49 @@ export class KvSessionStore extends SessionProvider {
   }
 
   public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
-    let count = 0;
-    for (const session of await this.listBySubject(subject, opts)) {
-      if (session.SessionId !== opts?.except && (await this.delete(session.SessionId))) {
-        count++;
-      }
-    }
-    return count;
+    return this.endAll((s) => s.SessionId !== opts?.except && belongsTo(s, subject, opts?.includeImpersonations));
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
-    const out: ISession[] = [];
-    for (const key of await this.Kv.keys(PREFIX)) {
-      const raw = await this.Kv.get(key);
-      const session = raw === null ? null : this.live(raw);
-      if (session && belongsTo(session, subject, opts?.includeImpersonations)) {
-        out.push(session);
-      }
-    }
-    return out;
+    return this.matching((s) => belongsTo(s, subject, opts?.includeImpersonations));
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    let count = 0;
-    for (const key of await this.Kv.keys(PREFIX)) {
-      const raw = await this.Kv.get(key);
-      const session = raw === null ? null : this.live(raw);
-      if (session?.ExternalKey === externalKey && (await this.delete(session.SessionId))) {
-        count++;
-      }
-    }
-    return count;
+    _check_arg(_is_string())(externalKey, 'externalKey');
+    return this.endAll((s) => s.ExternalKey === externalKey);
   }
 
   public async truncate(): Promise<void> {
     for (const key of await this.Kv.keys(PREFIX)) {
       await this.Kv.del(key);
     }
+  }
+
+  protected async matching(belongs: (session: ISession) => boolean): Promise<ISession[]> {
+    const out: ISession[] = [];
+    for (const key of await this.Kv.keys(PREFIX)) {
+      const raw = await this.Kv.get(key);
+      const session = raw === null ? null : this.live(raw);
+      if (session && belongs(session)) {
+        out.push(session);
+      }
+    }
+    return out;
+  }
+
+  protected async endAll(belongs: (session: ISession) => boolean): Promise<number> {
+    let count = 0;
+    // A session can move to a new id while the keys are read, so one empty pass proves nothing.
+    for (let empty = 0; empty < 2; ) {
+      const found = await this.matching(belongs);
+      empty = found.length === 0 ? empty + 1 : 0;
+      for (const session of found) {
+        if (await this.delete(session.SessionId)) {
+          count++;
+        }
+      }
+    }
+    return count;
   }
 
   protected live(raw: string): ISession | null {
@@ -214,8 +227,8 @@ public async touch(session: ISession): Promise<boolean> {
   return true;
 }
 
-// Do: write only when the row still exists
-const written = await this.Kv.replace(PREFIX + session.SessionId, this.serialize(session));
+// Do: renew the stored row, and write only when it still exists
+const written = await this.Kv.replace(PREFIX + session.SessionId, this.serialize(stored));
 ```
 
 ## Examples

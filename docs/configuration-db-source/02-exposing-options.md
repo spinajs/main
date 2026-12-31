@@ -122,7 +122,7 @@ export async function senderOf(channel: string): Promise<string> {
 - **The table gates everything.** Nothing is written until a `di.resolved.Orm` or an `orm.migrated` signal, or a `bootstrap()` that finds the `Orm` already resolved, finds the `configuration` table.
 - **One sweep per `bootstrap()`.** The first `di.resolved.Orm`, `orm.migrated` or `bootstrap()` check that finds the table sweeps; later ones wait for that sweep and write nothing, unless it failed on a table that does not exist.
 - **Code never overwrites an admin's value.** `InsertOrIgnore` keeps an existing row; the metadata sync touches every column except `Value`, `Default`, `Watch` and `Exposed`.
-- **The unique index makes it idempotent.** `InsertOrIgnore` relies on `configuration_unique_slug`. A custom table without it gets a duplicate row per restart.
+- **The unique index makes it idempotent.** `InsertOrIgnore` relies on `configuration_unique_slug_scope` on (`Slug`, `Scope`). A custom table without it gets a duplicate row per restart.
 - **`Default` and `Watch` are written once.** A `defaultValue` or `watch` flag changed in code in a later release reaches only rows inserted from then on. An existing row keeps its `Default` and `Watch`, whether an admin changed them or not; update the row in a migration to change them.
 - **Column limits apply.** A `Slug` longer than 64 characters or a `Group` longer than 32 fails the insert on strict databases; the error is logged, not thrown.
 - **Missing `type` fails the insert.** `Type` is `NOT NULL`; the insert error is logged and the option keeps its `defaultValue`.

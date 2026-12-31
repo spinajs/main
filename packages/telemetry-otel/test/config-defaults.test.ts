@@ -9,9 +9,8 @@ import { METRICS_CONFIGURATION_SCHEMA, OTEL_CONFIGURATION_SCHEMA } from '../src/
 const DEFAULTS = {
   otel: {
     enabled: false,
-    endpoint: 'https://otel.highlight.io:4318/v1/traces',
     longSpan: { maxAgeMs: 1800000, sweepIntervalMs: 60000 },
-    metrics: { enabled: false, endpoint: 'https://otel.highlight.io:4318/v1/metrics', exportIntervalMs: 60000 },
+    metrics: { enabled: false, exportIntervalMs: 60000 },
   },
 };
 
@@ -54,7 +53,7 @@ describe('otel configuration', () => {
     for (const c of booted.splice(0).reverse()) await c.dispose();
   });
 
-  it('has defaults for an app that sets nothing', async () => {
+  it('has defaults for an app that sets nothing, and no endpoint among them', async () => {
     const config = await boot({});
     expect(config.get('otel')).to.deep.eq(DEFAULTS.otel);
   });

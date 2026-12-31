@@ -7,7 +7,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import { FsBootstrapper, fsService } from '@spinajs/fs';
 import "@spinajs/templates-handlebars";
-import '../src/index.js';
+import { MjmlRenderer } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -75,6 +75,13 @@ describe('templates', () => {
 
     expect(result).to.include('world');
     expect(result).to.include('<!doctype html>');
+  });
+
+  it('should render on a renderer resolved before Templates', async () => {
+    const renderer = await DI.resolve(MjmlRenderer);
+    const result = await renderer.render(dir('templates/simple.mjml'), { hello: 'world' });
+
+    expect(result).to.include('world');
   });
 
   it('should render mjml from fs:// uri', async () => {

@@ -1,11 +1,11 @@
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Get, Ok, Param, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Get, Ok, OnError, Param, Post, Query } from '@spinajs/http';
 import { GroupService } from '@spinajs/teams';
 import '../schemas/provider.js';
 
-import { guarded } from '../http/errors.js';
+import { teamsErrorResponse } from '../http/errors.js';
 import { TEAM } from '../http/refs.js';
 import { definedOnly, pageOf, pageQuery, sizeQuery } from '../http/request.js';
 import { CreateGroupBody } from '../schemas/bodies.js';
@@ -16,6 +16,7 @@ import { CreateGroupBody } from '../schemas/bodies.js';
  * @tags Team groups
  */
 @BasePath('teams')
+@OnError(Error, teamsErrorResponse, { stages: ['action'] })
 export class TeamGroupsController extends BaseController {
   @Autoinject(GroupService)
   protected Groups: GroupService;
@@ -35,7 +36,7 @@ export class TeamGroupsController extends BaseController {
   @Get(':team/groups')
   @Access('team:read', { resource: TEAM })
   public async list(@CurrentPrincipal() caller: Principal, @Param() team: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
-    return guarded(async () => new Ok(await this.Groups.listGroups(caller, team, pageOf(page, size))));
+    return new Ok(await this.Groups.listGroups(caller, team, pageOf(page, size)));
   }
 
   /**
@@ -52,6 +53,6 @@ export class TeamGroupsController extends BaseController {
   @Post(':team/groups')
   @Access('group:create', { resource: TEAM })
   public async create(@CurrentPrincipal() caller: Principal, @Param() team: string, @Body() body: CreateGroupBody) {
-    return guarded(async () => new Ok(await this.Groups.createGroup(caller, team, definedOnly({ slug: body.slug, name: body.name, description: body.description, parentId: body.parentId }))));
+    return new Ok(await this.Groups.createGroup(caller, team, definedOnly({ slug: body.slug, name: body.name, description: body.description, parentId: body.parentId })));
   }
 }

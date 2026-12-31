@@ -82,6 +82,7 @@ export function createAppClient(options: ClientOptions): AppClient {
 }
 
 export const chatContract = defineContract<{
-  commands: { send: [{ text: string }, { id: string }]; history: [{ since: string }, AsyncIterable<ChatMessage>] };
-  events: { message: ChatMessage };
+  commands: { 'chat.send': [{ text: string }, { id: string }]; 'chat.history': [{ since: string }, AsyncIterable<ChatMessage>] };
+  events: { 'chat.message': ChatMessage };
+  clientEvents: { 'chat.message': ChatMessage };
 }>();

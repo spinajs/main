@@ -53,14 +53,14 @@ export class DbConfigValueConverter extends UniversalValueConverter {
       case 'date':
         return this.toDateTime(value).toISODate();
       case 'time':
-        return this.toDateTime(value).toISOTime({ includeOffset: false });
+        return this.isoTime(value);
       // not left to super: without a model only resolveType() knows the value is a datetime
       case 'datetime':
         return this.isoInstant(value, column);
       case 'date-range':
         return (value as unknown[]).map((x) => this.toDateTime(x).toISODate()).join(';');
       case 'time-range':
-        return (value as unknown[]).map((x) => this.toDateTime(x).toISOTime({ includeOffset: false })).join(';');
+        return (value as unknown[]).map((x) => this.isoTime(x)).join(';');
       case 'datetime-range':
         return (value as unknown[]).map((x) => this.isoInstant(x, column)).join(';');
       default:
@@ -71,6 +71,12 @@ export class DbConfigValueConverter extends UniversalValueConverter {
   /** Accepts an already-typed `DateTime` or an ISO string. */
   private toDateTime(value: unknown): DateTime {
     return DateTime.isDateTime(value) ? value : DateTime.fromISO(value as string);
+  }
+
+  /** The time as written: an offset is dropped, not applied, and UTC skips no hour on the day of a clock change. */
+  private isoTime(value: unknown): string | null {
+    const time = DateTime.isDateTime(value) ? value : DateTime.fromISO(value as string, { zone: 'utc', setZone: true });
+    return time.toISOTime({ includeOffset: false });
   }
 
   private isoInstant(value: unknown, column?: IColumnDescriptor): string | null {
