@@ -35,19 +35,12 @@
 
 ### Touch, `touch(session, only?)`
 
-1. `SessionProvider.applyRenewedExpiration()` computes the new expiration. A `pending` session keeps its expiration.
-2. `GET session:<SessionId>` reads the row. The touch stops and returns `false` when the key is gone, the row is unreadable, its stored `State` differs from `session.State`, or it is expired.
-3. The store builds the next value from the stored JSON, replacing only `Expiration` and `Data`.
-4. A Lua script (`EVAL`) compares the key with the value read in step 2 and, only when it is unchanged, writes the next value and its `PEXPIREAT` (or `PERSIST`).
-5. A lost race (the key changed in between) goes back to step 2, 10 attempts in all. The tenth lost race throws `Error('Session touch lost 10 races in a row')`.
-6. It returns `true` when the expiration changed, `false` when it stayed the same. Every `false` and the throw put the old `Expiration` back on `session`.
-
-With `only`, which the issuer always gives, `session` supplies that one entry of `Data`:
-
-- Step 3 takes the stored `Data`, puts the entry into it and renews the stored `Expiration`. A value another request stored meanwhile stays.
-- After a lost race the touch also stops with `false` when the entry itself changed: the other write counts as the later one.
-- `Data` that does not decode throws, as in `restore`.
-- The tenth lost race throws `Error('Another write of the session came first 10 times in a row')`.
+1. `GET session:<SessionId>` reads the row. The touch stops and returns `false` when the key is gone, the row has no readable `Subject`, its stored `State` differs from `session.State`, or it is expired. A value or `Data` that does not decode throws, as in `restore`.
+2. `SessionProvider.applyRenewedExpiration()` renews the stored expiration. A `pending` session keeps its expiration.
+3. The store builds the next value from the stored JSON, replacing only `Expiration` and `Data`. With `only`, `session` supplies that one entry and the stored `Data` all others, so a value another request stored meanwhile stays. The issuer gives `only` unless a subclass of it overrides `refresh`. Without `only`, the whole `Data` of `session` is written.
+4. A Lua script (`EVAL`) compares the key with the value read in step 1 and, only when it is unchanged, writes the next value and its `PEXPIREAT` (or `PERSIST`).
+5. A lost race (the key changed in between) goes back to step 1, 10 attempts in all, and stops with `false` when the entry `only` itself changed: the other write counts as the later one. The tenth lost race throws `SessionWriteConflict('Another write of the session came first 10 times in a row')`.
+6. It returns `true` when the expiration changed, `false` when it stayed the same.
 
 ```mermaid
 sequenceDiagram
@@ -55,11 +48,11 @@ sequenceDiagram
   participant S as RedisSessionStore
   participant R as Redis
   I->>S: touch(session, only)
-  S->>S: applyRenewedExpiration()
   loop up to 10 attempts
     S->>R: GET session:<id>
     R-->>S: raw row
-    S->>S: gone, unreadable, other State or expired? return false
+    S->>S: gone, other State or expired? return false
+    S->>S: applyRenewedExpiration()
     S->>R: EVAL compare-and-set(raw, next, PEXPIREAT)
     R-->>S: 1 written, or 0 changed meanwhile
   end
@@ -169,8 +162,8 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 - **`save` is an upsert without a compare.** It overwrites whatever the key holds. Only `touch` is guarded.
 - **Revocation catches races.** `deleteBySubject` repeats until a pass finds nothing new, so a rotation that saves a new id during a ban is ended too.
 - **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time `listBySubject` or `deleteBySubject` reads that set. Nothing scans the sets in the background.
-- **One bad row does not break revocation.** In lookups, `save`, `delete` and `touch` without `only`, an unparseable value is skipped with a warning that names the session id, and undecodable `Data` reads as an empty map with the row's own `Subject` kept.
-- **`restore` is strict.** A value that is not JSON, or `Data` that does not decode, throws out of `restore`, and so out of the issuer's restore.
+- **One bad row does not break revocation.** In lookups, `save` and `delete`, an unparseable value is skipped with a warning that names the session id, and undecodable `Data` reads as an empty map with the row's own `Subject` kept.
+- **`restore` and `touch` are strict.** A value that is not JSON, or `Data` that does not decode, throws out of them, and so out of the issuer's restore.
 - **A Redis outage fails requests, not the boot.** `resolve()` sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).
 - **Connection errors are logged.** `resolve()` attaches an `error` listener to the client that writes to the `redis-session-store` logger.
 - **No Cluster.** `MULTI` spans keys in different hash slots, and `SCAN` reads one node.

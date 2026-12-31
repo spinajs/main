@@ -217,6 +217,7 @@ const PUBLIC_EXPORTS = [
   'SESSION_USER_AGENT_KEY',
   'SessionExpirationProvider',
   'SessionProvider',
+  'SessionWriteConflict',
   'SlidingCappedExpiration',
   'SlidingExpiration',
   'UserSession',
@@ -267,8 +268,8 @@ describe('@spinajs/authn-session contracts', function () {
   this.timeout(60000);
 
   describe('runtime', () => {
-    it('contracts.ts exports the two classes and the package index re-exports them', () => {
-      expect(Object.keys(contracts).sort()).to.deep.eq(['SessionExpirationProvider', 'SessionProvider']);
+    it('contracts.ts exports its classes and the package index re-exports them', () => {
+      expect(Object.keys(contracts).sort()).to.deep.eq(['SessionExpirationProvider', 'SessionProvider', 'SessionWriteConflict']);
       expect(index.SessionProvider).to.eq(SessionProvider);
       expect(index.SessionExpirationProvider).to.eq(SessionExpirationProvider);
       expect(Object.keys(index).sort()).to.deep.eq(PUBLIC_EXPORTS);
@@ -338,7 +339,7 @@ describe('@spinajs/authn-session contracts', function () {
   describe('source shape', () => {
     it('holds SessionExpirationProvider and SessionProvider with the 3.0 members', () => {
       const c = classMembers();
-      expect(Object.keys(c)).to.deep.eq(['SessionExpirationProvider', 'SessionProvider']);
+      expect(Object.keys(c)).to.deep.eq(['SessionExpirationProvider', 'SessionWriteConflict', 'SessionProvider']);
       expect(c.SessionExpirationProvider.base).to.eq(null);
       expect(c.SessionExpirationProvider.typeParams).to.deep.eq([]);
       expect(c.SessionExpirationProvider.members).to.deep.eq([

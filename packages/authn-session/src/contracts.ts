@@ -1,6 +1,6 @@
 import { AsyncService } from '@spinajs/di';
 import { AutoinjectService } from '@spinajs/configuration';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { Exception, InvalidOperation } from '@spinajs/exceptions';
 import './register-schema.js';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { jsonStringify } from '@spinajs/util';
@@ -47,6 +47,9 @@ export abstract class SessionExpirationProvider {
 }
 
 const RENEWAL_ROUNDS = 10;
+
+/** `SessionProvider.touch` gave up: other writes of the session came first each time. Nothing was stored. */
+export class SessionWriteConflict extends Exception {}
 
 /** Storage only: SessionIssuer hashes ids; a store keys rows by whatever SessionId it gets. */
 export abstract class SessionProvider<T extends ISession = ISession> extends AsyncService {
@@ -104,14 +107,13 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
   }
 
   /**
-   * touch with `only`, for a store whose read and write are two steps. `read` answers null when the row is gone, cannot be
-   * read, or would be refused by `write` for another reason than a change since. `write` writes only when the row still is
-   * what `read` answered and says whether it did; a lost write reads again. It ends once the entry changed since the first
-   * read: the other write of it counts as the later one.
+   * touch for a store whose read and write are two steps. `read` answers null when the row is gone or cannot be read.
+   * `write` says whether it wrote; with `only` it must write only when the row still is what `read` answered. A lost write
+   * reads again. With `only` it ends once that entry changed since the first read: the other write of it counts as the later one.
    *
-   * @throws Error when another write came first ten times in a row
+   * @throws SessionWriteConflict when the write was lost ten times in a row
    */
-  protected async renewStored<R extends { session: ISession }>(view: ISession, only: string, read: () => Promise<R | null>, write: (stored: R, next: ISession) => Promise<boolean>): Promise<boolean> {
+  protected async renewStored<R extends { session: ISession }>(view: ISession, only: string | undefined, read: () => Promise<R | null>, write: (stored: R, next: ISession) => Promise<boolean>): Promise<boolean> {
     let first: string | undefined;
 
     for (let round = 0; round < RENEWAL_ROUNDS; round++) {
@@ -120,16 +122,21 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
         return false;
       }
 
-      // As text: reading a DateTime fills its caches, so two equal ones can compare as different objects.
-      const entry = jsonStringify([stored.session.Data.get(only)]);
-      first ??= entry;
-      if (entry !== first) {
-        // The other request renewed the session: with the old end the caller could take it for expired and delete it.
-        view.Expiration = stored.session.Expiration;
-        return false;
+      // Another request may have renewed the session: with the old end the caller could take it for expired and delete it.
+      view.Expiration = stored.session.Expiration;
+
+      let data = view.Data;
+      if (only !== undefined) {
+        // As text: reading a DateTime fills its caches, so two equal ones can compare as different objects.
+        const entry = jsonStringify([stored.session.Data.get(only)]);
+        first ??= entry;
+        if (entry !== first) {
+          return false;
+        }
+        data = new Map(stored.session.Data).set(only, view.Data.get(only));
       }
 
-      const next: ISession = { ...stored.session, Data: new Map(stored.session.Data).set(only, view.Data.get(only)) };
+      const next: ISession = { ...stored.session, Data: data };
       this.applyRenewedExpiration(next);
       if (await write(stored, next)) {
         view.Expiration = next.Expiration;
@@ -137,7 +144,7 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
       }
     }
 
-    throw new Error(`Another write of the session came first ${RENEWAL_ROUNDS} times in a row`);
+    throw new SessionWriteConflict(`Another write of the session came first ${RENEWAL_ROUNDS} times in a row`);
   }
 
   /** Public so SessionIssuer judges a row the way its store does. */

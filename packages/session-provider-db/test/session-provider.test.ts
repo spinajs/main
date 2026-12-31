@@ -232,15 +232,6 @@ describe('db session provider', function () {
       expect(await data()).to.deep.equal({ cart: 2, theme: 'dark' });
     });
 
-    it('leaves the entry alone that another request wrote meanwhile', async () => {
-      const { store, view, data } = await savedWith('o-same', {});
-      view.Data.set('theme', 'dark');
-      beforeUpdate(() => write('o-same', { theme: 'light' }));
-
-      expect(await store.touch(view, 'theme')).to.be.false;
-      expect(await data()).to.deep.equal({ theme: 'light' });
-    });
-
     it('SR-session revocation: never re-creates a row deleted between its read and its write', async () => {
       const { store, view } = await savedWith('o-del', {});
       view.Data.set('theme', 'dark');
@@ -248,14 +239,6 @@ describe('db session provider', function () {
 
       expect(await store.touch(view, 'theme')).to.be.false;
       expect(await DbSession.where({ SessionId: 'o-del' }).first()).to.not.exist;
-    });
-
-    it('answers false after one read for a stored State that is neither active nor pending', async () => {
-      const { store } = await savedWith('o-state', {});
-      await (await sessionConnection()).update().in('user_sessions').update({ State: 'other' }).where('SessionId', 'o-state');
-      const view = (await store.restore('o-state'))!;
-
-      expect(await store.touch(view, 'theme')).to.be.false;
     });
   });
 

@@ -3,7 +3,7 @@ import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import { DefaultSessionIssuer, MemorySessionStore, UserSession, storageKeyOf } from '../src/index.js';
+import { DefaultSessionIssuer, MemorySessionStore, SessionWriteConflict, UserSession, storageKeyOf } from '../src/index.js';
 import type { ISession } from '../src/index.js';
 import { runSingleEntryTouchConformance } from './conformance/session-provider-conformance.js';
 import type { IConformanceExpiration } from './conformance/session-provider-conformance.js';
@@ -31,14 +31,6 @@ class CopyingStore extends MemorySessionStore {
   }
 
   public override async touch(session: ISession, only?: string): Promise<boolean> {
-    if (only === undefined) {
-      const changed = await super.touch(session);
-      if (this.Sessions.has(session.SessionId)) {
-        this.writes++;
-        this.Sessions.set(session.SessionId, copy(session));
-      }
-      return changed;
-    }
     const read = () => {
       const row = this.Sessions.get(session.SessionId);
       return Promise.resolve(row ? { row, session: row } : null);
@@ -159,35 +151,20 @@ describe('a renewal writes one entry', () => {
     expect((await row()).Data.get('visits')).to.equal(2);
   });
 
-  it('throws after ten lost writes', async () => {
-    const { store, row } = await setup();
-    const view = await row();
-    const save = () => store.save(copy(view));
-    const get = store.isExpired.bind(store);
-    // isExpired runs between the read and the write of each round.
-    store.isExpired = (s) => (void save(), get(s));
+  it('after ten lost writes a restore still answers the session, and a set throws', async () => {
+    const { issuer, store, h, row } = await setup();
+    clock.tick(2 * MIN);
+    const stored = await row();
+    const loseTenTimes = () => store.beforeWrite.push(...Array.from({ length: 10 }, () => () => store.save(stored)));
 
-    let error: unknown;
-    await store.touch(view, 'theme').catch((e: unknown) => (error = e));
-    expect(error).to.be.instanceOf(Error).with.property('message').that.contains('10 times');
-  });
-});
+    loseTenTimes();
+    expect(await issuer.restore(h.id)).to.not.equal(null);
+    expect((await row()).Expiration!.toMillis(), 'the renewal was skipped').to.equal(stored.Expiration!.toMillis());
 
-describe('MemorySessionStore: touch of one entry', () => {
-  afterEach(() => uncacheOwned());
-
-  it('keeps the other entries of the stored session, also for a copy of it, and refuses another State', async () => {
-    await withSessionConfig({ authn: { session: SESSION } });
-    const store = await DI.resolve(MemorySessionStore);
-    const row = new UserSession({ SessionId: 'k', Subject: alice, Data: new Map<string, unknown>([['cart', 1]]) });
-    await store.save(row);
-    const view = copy(row);
-    row.Data.set('cart', 2);
-    view.Data.set('theme', 'dark');
-
-    expect(await store.touch({ ...view, State: 'pending' }, 'theme')).to.equal(false);
-    await store.touch(view, 'theme');
-    expect(Object.fromEntries((await store.restore('k'))!.Data)).to.deep.equal({ cart: 2, theme: 'dark' });
+    loseTenTimes();
+    const error: unknown = await issuer.set(h, 'theme', 'dark').catch((e: unknown) => e);
+    expect(error).to.be.instanceOf(SessionWriteConflict);
+    expect((await row()).Data.has('theme')).to.equal(false);
   });
 });
 

@@ -196,32 +196,17 @@ export class DynamoDbSessionProvider extends SessionProvider {
 
   /**
    * One conditional UpdateItem of Expiration and Data: only an item that still
-   * exists, is live and is stored in the caller's State (SR-07). With `only`,
-   * that one entry of Data: a GetItem reads the others first, and the write
+   * exists, is live and is stored in the caller's State (SR-07). A GetItem
+   * reads the item first; with `only`, that one entry of Data, the write also
    * needs the item to still hold the Data it read.
    */
-  public async touch(session: ISession, only?: string): Promise<boolean> {
-    if (only !== undefined) {
-      const read = async () => {
-        const stored = await this.readLiveItem(session.SessionId);
-        // toSession reads any other text than 'active' as pending, which the write would refuse in every round.
-        return stored?.item.State?.S === session.State ? stored : null;
-      };
-      return this.renewStored(session, only, read, (stored, next) => this.writeRenewal(next, stored.item.Data));
-    }
-
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
-    let written = false;
-    try {
-      written = await this.writeRenewal(session);
-    } finally {
-      if (!written) {
-        session.Expiration = current;
-      }
-    }
-
-    return written && !this.expirationEquals(current, session.Expiration);
+  public touch(session: ISession, only?: string): Promise<boolean> {
+    return this.renewStored(
+      session,
+      only,
+      () => this.readLiveItem(session.SessionId),
+      (stored, next) => this.writeRenewal(next, only === undefined ? undefined : stored.item.Data),
+    );
   }
 
   private async writeRenewal(session: ISession, readData?: AttributeValue): Promise<boolean> {

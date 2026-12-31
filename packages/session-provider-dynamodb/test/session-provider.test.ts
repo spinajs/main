@@ -184,15 +184,6 @@ describe('dynamodb session provider', function () {
       expect(await data()).to.deep.equal({ cart: 2, theme: 'dark' });
     });
 
-    it('leaves the entry alone that another request wrote meanwhile', async () => {
-      const { store, view, data } = await savedWith('o-same', {});
-      view.Data.set('theme', 'dark');
-      before('UpdateItemCommand', () => write('o-same', { theme: 'light' }));
-
-      expect(await store.touch(view, 'theme')).to.be.false;
-      expect(await data()).to.deep.equal({ theme: 'light' });
-    });
-
     it('SR-session revocation: never re-creates an item deleted between its read and its write', async () => {
       const { store, view } = await savedWith('o-del', {});
       view.Data.set('theme', 'dark');
@@ -200,14 +191,6 @@ describe('dynamodb session provider', function () {
 
       expect(await store.touch(view, 'theme')).to.be.false;
       expect(fake.items.has('o-del')).to.be.false;
-    });
-
-    it('answers false after one read for a stored State that is neither active nor pending', async () => {
-      const { store } = await savedWith('o-state', {});
-      item('o-state').State = { S: 'other' };
-      const view = (await store.restore('o-state'))!;
-
-      expect(await store.touch(view, 'theme')).to.be.false;
     });
   });
 

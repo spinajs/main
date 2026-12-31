@@ -11,7 +11,7 @@ import './register-schema.js';
 import { SessionIssuer, SessionKeys, resolveSession } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
-import { SessionExpirationProvider, SessionProvider } from './contracts.js';
+import { SessionExpirationProvider, SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { UserSession } from './session.js';
 import { refMatches } from './match.js';
@@ -370,7 +370,14 @@ export class DefaultSessionIssuer extends SessionIssuer {
     session.Data.set(LAST_SEEN_KEY, now);
     // An override may have added entries of its own to session.Data, so for a subclass that has one all of it is written.
     const overridden = this.refresh !== DefaultSessionIssuer.prototype.refresh;
-    await this.Store.touch(session, overridden ? undefined : LAST_SEEN_KEY);
+    try {
+      await this.Store.touch(session, overridden ? undefined : LAST_SEEN_KEY);
+    } catch (err) {
+      // The session is live and the next request renews it, so a lost renewal is no reason to fail this one.
+      if (!(err instanceof SessionWriteConflict)) {
+        throw err;
+      }
+    }
   }
 
   private touchThresholdMs(): number {

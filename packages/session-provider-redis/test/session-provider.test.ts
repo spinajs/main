@@ -341,16 +341,6 @@ describe('redis session provider', function () {
       expect(await data()).to.deep.equal({ cart: 2, theme: 'dark' });
     });
 
-    it('leaves the entry alone that another request wrote meanwhile', async () => {
-      const { store, view, data } = await savedWith('o-same', {});
-      view.Data.set('theme', 'dark');
-      const calls = raceTouch(store, () => write('o-same', { theme: 'light' }));
-
-      expect(await store.touch(view, 'theme')).to.be.false;
-      expect(calls()).to.equal(1);
-      expect(await data()).to.deep.equal({ theme: 'light' });
-    });
-
     it('SR-session revocation: never re-creates a row deleted between its read and its write', async () => {
       const { store, view } = await savedWith('o-del', {});
       view.Data.set('theme', 'dark');

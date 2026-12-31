@@ -8,6 +8,7 @@ Entries: `src/contracts.ts`.
 
 ```ts
 import { AsyncService } from "@spinajs/di";
+import { Exception } from "@spinajs/exceptions";
 import "./register-schema.js";
 import type { IdentityRef, SessionHandle } from "@spinajs/authn/contracts";
 import { DateTime } from "luxon";
@@ -39,6 +40,9 @@ export declare abstract class SessionExpirationProvider {
     /** `undefined` = never expires. */
     abstract initial(session: ISession): DateTime | undefined;
     abstract renew(session: ISession): DateTime | undefined;
+}
+/** `SessionProvider.touch` gave up: other writes of the session came first each time. Nothing was stored. */
+export declare class SessionWriteConflict extends Exception {
 }
 /** Storage only: SessionIssuer hashes ids; a store keys rows by whatever SessionId it gets. */
 export declare abstract class SessionProvider<T extends ISession = ISession> extends AsyncService {
@@ -80,16 +84,15 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     protected applyInitialExpiration(s: ISession): void;
     protected applyRenewedExpiration(s: ISession): void;
     /**
-     * touch with `only`, for a store whose read and write are two steps. `read` answers null when the row is gone, cannot be
-     * read, or would be refused by `write` for another reason than a change since. `write` writes only when the row still is
-     * what `read` answered and says whether it did; a lost write reads again. It ends once the entry changed since the first
-     * read: the other write of it counts as the later one.
+     * touch for a store whose read and write are two steps. `read` answers null when the row is gone or cannot be read.
+     * `write` says whether it wrote; with `only` it must write only when the row still is what `read` answered. A lost write
+     * reads again. With `only` it ends once that entry changed since the first read: the other write of it counts as the later one.
      *
-     * @throws Error when another write came first ten times in a row
+     * @throws SessionWriteConflict when the write was lost ten times in a row
      */
     protected renewStored<R extends {
         session: ISession;
-    }>(view: ISession, only: string, read: () => Promise<R | null>, write: (stored: R, next: ISession) => Promise<boolean>): Promise<boolean>;
+    }>(view: ISession, only: string | undefined, read: () => Promise<R | null>, write: (stored: R, next: ISession) => Promise<boolean>): Promise<boolean>;
     /** Public so SessionIssuer judges a row the way its store does. */
     isExpired(s: ISession): boolean;
 }

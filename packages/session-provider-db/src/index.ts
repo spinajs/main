@@ -136,23 +136,17 @@ export class DbSessionStore extends SessionProvider {
    * Update-only: a row deleted since the read stays deleted, and a row stored in another State is left alone (SR-07).
    * With `only`, that one entry of Data.
    */
-  public async touch(session: ISession, only?: string): Promise<boolean> {
-    if (only !== undefined) {
-      return this.renewStored(session, only, () => this.readForTouch(session), (stored, next) => this.writeRenewal(next, stored.sameData));
-    }
-
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
-    if (!(await this.writeRenewal(session))) {
-      session.Expiration = current;
-      return false;
-    }
-
-    return !this.expirationEquals(current, session.Expiration);
+  public touch(session: ISession, only?: string): Promise<boolean> {
+    return this.renewStored(
+      session,
+      only,
+      () => this.readForTouch(session.SessionId),
+      (stored, next) => this.writeRenewal(next, only === undefined ? undefined : stored.sameData),
+    );
   }
 
   /** The stored session, with the condition that its Data is still the text read here: a json column has no other exact compare. */
-  private async readForTouch(view: ISession): Promise<{ session: ISession; sameData: RawQuery } | null> {
+  private async readForTouch(sessionId: string): Promise<{ session: ISession; sameData: RawQuery } | null> {
     const query = DbSession.query();
     const quoter = query.Container.resolve(IdentifierQuoter);
     const expressions = query.Container.resolve(SqlExpressions);
@@ -161,10 +155,9 @@ export class DbSessionStore extends SessionProvider {
     const row = (await query
       .select('*')
       .select(RawQuery.create(`${text} AS ${quoter.quote('DataText')}`))
-      .where({ SessionId: view.SessionId })
+      .where({ SessionId: sessionId })
       .first()) as (DbSession & { DataText: string }) | undefined;
-    // toSession reads any other text than 'active' as pending, which the write would refuse in every round.
-    const session = row && row.State === view.State ? this.toSession(row) : null;
+    const session = row ? this.toSession(row) : null;
 
     return row && session ? { session, sameData: toRawQuery(expressions.equalsExactly(text, sql`${row.DataText}`)) } : null;
   }
@@ -284,12 +277,5 @@ export class DbSessionStore extends SessionProvider {
       Data: data,
       ExternalKey: row.ExternalKey ?? undefined,
     });
-  }
-
-  private expirationEquals(a: DateTime | undefined, b: DateTime | undefined): boolean {
-    if (a === undefined || b === undefined) {
-      return a === b;
-    }
-    return a.toMillis() === b.toMillis();
   }
 }

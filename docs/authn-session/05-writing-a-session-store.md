@@ -16,7 +16,7 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | --- | --- |
 | `restore(sessionId)` | Missing or expired: `null`. The shipped stores also answer `null` for a row without a readable `Subject` |
 | `save(session)` | Upsert. Call `applyInitialExpiration()` only when `session.Expiration === undefined`; otherwise persist `Expiration` verbatim |
-| `touch(session, only?)` | Update-only: when the stored row is gone, expired or in another `State` than `session`, write nothing and answer `false`. Otherwise call `applyRenewedExpiration()`, write `Expiration` and `Data`, and answer whether the expiration changed. With `only`, take that one entry of `Data` from `session` and keep the stored value of every other one; `renewStored()` of the base does this, see [below](#important-behaviour). A compare-and-set or conditional write closes the race with a parallel delete |
+| `touch(session, only?)` | Update-only: when the stored row is gone, expired or in another `State` than `session`, write nothing and answer `false`. Otherwise call `applyRenewedExpiration()`, write `Expiration` and `Data`, and answer whether the expiration changed. With `only`, take that one entry of `Data` from `session` and keep the stored value of every other one. `renewStored()` of the base does all of this, see [below](#important-behaviour). A compare-and-set or conditional write closes the race with a parallel delete |
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
 | `deleteBySubject(subject, opts)` | Match `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted |
 | `listBySubject(subject, opts)` | The same matching; live rows only |
@@ -109,17 +109,7 @@ export class KvSessionStore extends SessionProvider {
     };
     // Fails when the row was deleted or changed after the read, so a logout and a parallel set() both stay in force.
     const write = (stored: { raw: string; session: ISession }, next: ISession) => this.Kv.replace(key, stored.raw, this.serialize(next));
-    if (only !== undefined) {
-      return this.renewStored(session, only, read, write);
-    }
-
-    const stored = await read();
-    if (stored === null || stored.session.State !== session.State) {
-      return false;
-    }
-    const before = session.Expiration?.toMillis();
-    this.applyRenewedExpiration(session);
-    return (await write(stored, session)) && before !== session.Expiration?.toMillis();
+    return this.renewStored(session, only, read, write);
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -203,8 +193,9 @@ The example scans every key in `listBySubject` and `deleteByExternalKey`. A prod
 
 - **Revocation depends on `touch`.** A `touch` that writes a deleted row back undoes a logout or ban that raced a request. Use a conditional write.
 - **Several requests write one session at the same time.** A store that ignores `only` keeps working, but a request that renews the session then puts back the data it read, over a value another request stored meanwhile. `renewStored(view, only, read, write)` handles it:
-  - `read` answers the stored row and its session, `null` when it is gone, cannot be read, or would be refused by `write` for another reason than a change since. `write` gets both and the renewed session, writes only when the row did not change since, and says whether it wrote.
-  - After a lost write it reads again and puts the entry into the new row. It ends when the entry itself changed (the other write counts as the later one) or the session may no longer be renewed, and throws after ten lost writes.
+  - `read` answers the stored row and its session, `null` when it is gone or cannot be read. `write` gets both and the renewed session, writes only when the row did not change since, and says whether it wrote.
+  - After a lost write it reads again and puts the entry into the new row. It ends when the entry itself changed (the other write counts as the later one) or the session may no longer be renewed, and throws `SessionWriteConflict` after ten lost writes. The issuer skips the renewal then; `set` passes the error on.
+  - Without `only` it writes the whole `Data` of `view`.
   - A subclass that overrides `touch` passes `only` on: `super.touch(session, only)`.
 - **`delete` decides parallel rotations.** The issuer keeps a rotated copy only when its own `delete` of the old row answered `true`; a store that answers `true` twice lets two rotations of one session succeed.
 - **Pending rows.** `applyInitialExpiration()` throws for a pending row without `Expiration`; the issuer always gives one, so the error means the store lost the field.
