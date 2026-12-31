@@ -44,7 +44,7 @@ permissions:
 
 env:
   # The hosts are those of docs-platform/site/wrangler.jsonc.
-  DOCS_SITE_ORIGIN: ${{ inputs.target == 'production' && 'https://docs.spinajs.dev' || 'https://spinajs-docs-staging.coderush.workers.dev' }}
+  DOCS_SITE_ORIGIN: ${{ inputs.target == 'production' && 'https://spinajs.dev' || 'https://spinajs-docs-staging.coderush.workers.dev' }}
   PREVIEW_NAME: pr-${{ github.event.pull_request.number }}
 
 jobs:
@@ -148,7 +148,7 @@ jobs:
       TARGET: ${{ inputs.target || 'staging' }}
     environment:
       name: docs-${{ inputs.target || 'staging' }}
-      url: ${{ inputs.target == 'production' && 'https://docs.spinajs.dev' || 'https://spinajs-docs-staging.coderush.workers.dev' }}
+      url: ${{ inputs.target == 'production' && 'https://spinajs.dev' || 'https://spinajs-docs-staging.coderush.workers.dev' }}
     # Deploys queue and are never cancelled: a cancelled deploy is left half applied.
     concurrency:
       group: docs-deploy-${{ inputs.target || 'staging' }}

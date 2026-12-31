@@ -15,7 +15,8 @@
     "production": {
       "name": "spinajs-docs",
       "workers_dev": false,
-      "routes": [{ "pattern": "docs.spinajs.dev", "custom_domain": true }]
+      // A redirect rule of the zone sends docs.spinajs.dev to https://spinajs.dev/docs/.
+      "routes": [{ "pattern": "spinajs.dev", "custom_domain": true }]
     }
   }
 }
