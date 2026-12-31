@@ -84,7 +84,7 @@ DI.register(LiveJobsController).as(JobsController);
 ```ts sample
 import type { IJobStatusResponse } from '@spinajs/queue-http-progress';
 
-type JobStatusJson = Omit<IJobStatusResponse, 'createdAt' | 'finishedAt'> & { createdAt?: string; finishedAt?: string };
+type JobStatusJson = Omit<IJobStatusResponse, 'createdAt' | 'finishedAt'> & { createdAt?: string; finishedAt?: string | null };
 
 const FINAL = new Set(['success', 'error', 'dead']);
 

@@ -28,8 +28,8 @@ export function mergeVary(...values: readonly VaryValue[]): string[] {
 
 /**
  * Adds `fields` to the `Vary` of a reply about to be sent, for an `onAfter` hook. Keeps the value on `res` (CORS adds
- * `Origin` before the route runs) and the answer's own `Vary`, which `execute()` would write over `res`'s; the merged
- * value goes to both, so a later `res.vary()` appends to it.
+ * `Origin` before the route runs) and the answer's own `Vary`; the merged value goes to both, so a later hook sees all
+ * of it.
  */
 export function appendVary(res: express.Response, response: Response, fields: readonly string[]): void {
   if (fields.length === 0) return;
