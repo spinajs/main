@@ -9,12 +9,12 @@
 1. Importing `@spinajs/session-provider-db` runs `@Injectable(SessionProvider)` on `DbSessionStore`. It is registered under the `SessionProvider` token and as itself.
 2. `DefaultSessionIssuer` (from `@spinajs/authn-session`) declares `@AutoinjectService('authn.session', SessionProvider) Store`. When the issuer is built, the DI container reads `authn.session.service` and picks the registered `SessionProvider` whose class name equals that value.
 3. The container builds `DbSessionStore` once (singleton). The store injects the `Orm`, so building it also starts the `Orm`: with [pending migrations](02-session-table-and-migrations.md#connection) the start of the application fails, not the first request. See [Running migrations](../orm/31-running-migrations.md). Then `DbSessionStore.resolve()` starts a timer that calls `cleanupExpired()` every `authn.session.db.cleanupInterval` milliseconds; `0` starts no timer. The timer is `unref()`-ed, so it never keeps the process alive.
-4. `DbSessionStore.dispose()` stops the timer. The container disposes the store before the `Orm`, so no sweep starts on a closed connection.
+4. `DbSessionStore.dispose()` stops the timer. The container disposes the store before the `Orm`, so no sweep starts on a closed connection. It does not wait for a sweep that is still running: such a sweep can fail and log an error, and a later one deletes what it left.
 
 ### Save, `save(session)`
 
 1. When `session.Expiration` is `undefined`, `SessionProvider.applyInitialExpiration()` asks the configured `SessionExpirationProvider` for the initial expiration. A `pending` session without an expiration throws `InvalidOperation`: the issuer must set it from `authn.session.pendingTtlSeconds`.
-2. The store builds a row with every column set: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. A row that already exists keeps its `CreatedAt`.
+2. The store builds a row with every column set: `Subject` and `ImpersonatorId` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. A row that already exists keeps its `CreatedAt`.
 3. `DbSession.insert(row, InsertBehaviour.InsertOrUpdate)` writes it as one upsert, without reading the stored row first. On a stored `SessionId`, a session without an impersonator, external key or tenant clears the stored one.
 
 ### Restore, `restore(sessionId)`
@@ -47,7 +47,7 @@ It ends the sessions whose `Subject` equals the subject's principal key, plus th
 
 ### Expired-session sweep, `cleanupExpired()`
 
-1. It selects up to `authn.session.db.cleanupBatch` keys with `Expiration <= now`, oldest first, and deletes them with `DELETE ... WHERE SessionId IN (...) AND Expiration <= now`, so a row renewed meanwhile is not deleted. It repeats until a round selects fewer keys than the batch size.
+1. It selects up to `authn.session.db.cleanupBatch` keys with `Expiration <= now`, oldest first, and deletes them with `DELETE ... WHERE SessionId IN (...) AND Expiration <= now`, so a row renewed meanwhile is not deleted. It repeats until a round selects fewer keys than the batch size or deletes nothing.
 2. A second pass does the same for pending rows without an expiration: `Expiration IS NULL AND (State IS NULL OR State != 'active')`. The store counts such a row as expired. Each pass is its own query, so both read through the `Expiration` index; one `OR` of the two conditions would scan the whole index.
 3. It returns the number of deleted rows. The timer logs a positive count at `info` level; a thrown error is logged at `error` level and the next tick tries again.
 
@@ -79,8 +79,9 @@ sequenceDiagram
 | `authn.session.db.cleanupInterval` | `integer` | `600000` | 0 to 2147483647 milliseconds | Period of the expired-session sweep in each instance. `0` starts no timer. |
 | `authn.session.db.cleanupBatch` | `integer` | `500` | positive integer | Rows selected and deleted per statement by the sweep. |
 | `authn.session.expiration.service` | `string` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration`, or a custom class name | Strategy the store calls in `save()` and `touch()`. Owned by `@spinajs/authn-session`. |
-| `authn.session.expiration.ttl` | `number` | `30` | minutes | Idle lifetime for the shipped strategies. |
-| `authn.session.expiration.maxLifetime` | `number` | `480` | minutes | Absolute cap for `SlidingCappedExpiration`. |
+| `authn.session.expiration.ttl` | `integer` | `30` | minutes, `>= 1` | Idle lifetime for the shipped strategies. |
+| `authn.session.expiration.maxLifetime` | `integer` | `480` | minutes, `>= 1` | Absolute cap for `SlidingCappedExpiration`. |
+| `authn.session.pendingTtlSeconds` | `integer` | `300` | seconds, `>= 1` | Lifetime of a pending (pre-MFA) session; the store never extends it. |
 | `db.Aliases['session-provider-connection']` | `string` | unset | a connection `Name` | Binds the store's connection name to an existing connection. See [Session table and migrations](02-session-table-and-migrations.md#connection). |
 
 ```ts
@@ -100,7 +101,7 @@ this.Config = _.merge(this.Config, {
 
 ## Principal keys
 
-`Subject` and `ImpersonatorId` hold `principalKey(ref)` from `@spinajs/authn/contracts`: `<type>:<id>`. In the type, `%` is written `%25` and `:` is written `%3A`; the id is stored as is. The store reads both columns back with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable. Such a `Subject` reads as absent and such an `ImpersonatorId` as expired, since a revocation's equality could never match it.
+`Subject` and `ImpersonatorId` hold `principalKey(ref)` from `@spinajs/authn/contracts`: `<type>:<id>`. In the type, `%` is written `%25` and `:` is written `%3A`; the id is stored as is. The store reads both columns back with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable. Such a `Subject` reads as absent and such an `ImpersonatorId` as expired, since a revocation's equality could never match it. On MySQL, MariaDB and SQL Server, user ids of your own must not differ only in case, accents or trailing spaces, because these databases compare such ids as equal by default.
 
 | `IdentityRef` | Column value |
 | --- | --- |
@@ -169,7 +170,7 @@ SELECT Subject, Expiration FROM user_sessions WHERE Expiration IS NOT NULL
   AND NOT (ltrim(Expiration, '-') GLOB '[0-9]*' AND ltrim(Expiration, '-') NOT GLOB '*[^0-9.]*' AND Expiration NOT GLOB '*.*.*' AND abs(CAST(Expiration AS REAL)) <= 8640000000000);
 ```
 
-MSSQL's datetime types hold no such value. Setting `Expiration = NULL` instead of deleting makes the session never expire.
+Setting `Expiration = NULL` instead of deleting makes the session never expire.
 
 ### Unreadable `ImpersonatorId` or `ExternalKey`
 
@@ -251,5 +252,5 @@ export async function impersonatedBy(operatorUuid: string): Promise<string[]> {
 
 - [Session table and migrations](02-session-table-and-migrations.md): the columns this store reads and writes.
 - [Extending the session store](03-extending-the-session-store.md): subclassing and replacing it.
-- [`@spinajs/authn` sessions](../authn-session/README.md): ids, rotation, states and revocation, served by the issuer on top of this store.
+- [`@spinajs/authn-session`](../authn-session/README.md): ids, rotation, states and revocation, served by the issuer on top of this store.
 - [Connections](../orm/01-connections.md): `db.Aliases` and `@Connection`.

@@ -207,7 +207,7 @@ The example scans every key in `listBySubject`, `deleteBySubject` and `deleteByE
 
 ### Damaged rows
 
-`StoredSessionReader.read(row)` builds the session of a stored row, so every store treats a damaged one in the same way. It takes the fields as the store read them:
+`StoredSessionReader.read(row)` builds the session of a stored row, so every store treats a damaged one in the same way. Its argument, a `StoredSession`, holds the fields as the store read them:
 
 | Field | Give it |
 | --- | --- |
@@ -274,8 +274,8 @@ Loading `kv-session-store.js` runs `@Injectable(SessionProvider)`, which registe
 
 `runSessionProviderConformance(makeProvider, options?)` declares the tests every shipped store passes. It uses the globals of mocha (`describe`, `it`) and `chai`; both are optional peer dependencies, so add them to your dev dependencies, together with `@spinajs/testing`, which the example below uses.
 
-- `makeProvider(expiration)` returns a ready store for an expiration config (`service`, `ttl`, `maxLifetime?`). Each case calls it, then `truncate()`.
-- One rule needs your help, because the contract gives no way to reach the storage. Without the option its cases do not run:
+- `makeProvider(expiration)`, a `SessionProviderFactory`, returns a ready store for an expiration config (`IConformanceExpiration`: `service`, `ttl`, `maxLifetime?`). Each case calls it, then `truncate()`.
+- One rule needs your help, because the contract gives no way to reach the storage. It is the option `interleave` of `SessionProviderConformanceOptions`. Without it its cases do not run:
   - `interleave(store, between)`: for a store whose `touch` reads and writes in two steps. In round n of the next `touch`, run `between[n]` after the read and before the write. The suite then checks that a value stored meanwhile stays, and that a session deleted, revoked or moved to another `State` is not written.
 
 ```ts sample title="test/kv-session-store.test.ts"
@@ -334,6 +334,6 @@ describe('KvSessionStore', () => {
 
 ## Related
 
-- [Session stores](04-session-stores.md): the contract and the shipped stores.
+- [Session stores](04-session-stores.md): the stored row and the shipped stores.
 - [Session data codec](06-session-data-codec.md): `Data` serialization.
 - [Extending the session store (db)](../session-provider-db/03-extending-the-session-store.md), [Extending the Redis store](../session-provider-redis/03-extending-the-redis-store.md): subclassing a shipped store instead.

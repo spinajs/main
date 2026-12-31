@@ -96,7 +96,7 @@ See [Extending the Redis store](../03-extending-the-redis-store.md#redis-connect
 
 - **Through the session issuer.** Resolve `SessionIssuer` from `@spinajs/authn/contracts`. `issue`, `restore` and `revokeAll` then run on the in-memory Redis.
 - **Look at the raw keys.** A second `new RedisMock()` without `keyPrefix` sees the same data. Read `test:session:<id>` or `SMEMBERS test:session:subject:user:ann` to check what the store wrote.
-- **Check a store subclass against the contract.** `runSessionIssuerConformance` from `@spinajs/authn-testing` runs the session rules (A07, A08, A09, A34) against an issuer over your store. This package runs it over `ioredis-mock`. See [Conformance suites](../../authn-testing/03-conformance-suites.md).
+- **Check a store subclass against the contract.** `runSessionProviderConformance` from `@spinajs/authn-session/testing` runs the rules of a session store against yours; see [Test the store](../../authn-session/05-writing-a-session-store.md#test-the-store). `runSessionIssuerConformance` from `@spinajs/authn-testing` then runs the session rules (A07, A08, A09, A34) against an issuer over it; see [Conformance suites](../../authn-testing/03-conformance-suites.md). This package runs both over `ioredis-mock`.
 
 ## Pitfalls
 

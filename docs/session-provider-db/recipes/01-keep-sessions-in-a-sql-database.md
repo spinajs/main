@@ -122,7 +122,7 @@ See [Database session store](../01-db-session-store.md) for every flow and [Sess
 - **No alias and no connection named `session-provider-connection`.** The ORM logs `Cannot find connection session-provider-connection` and skips the migration with a warning, so `user_sessions` is never created.
 - **`cleanupInterval: 0` with no other sweep.** It turns the timer off, so nothing deletes expired rows and the table grows. Schedule the sweep as in [recipe 2](02-sweep-expired-sessions-from-a-scheduled-job.md). A value above `2147483647` fails the boot, because Node would run such a timer every millisecond.
 - **Deleting a user.** The table has no foreign key to `users`: call `SessionIssuer.revokeAll()` before you delete the account, or its sessions stay live until they expire.
-- **Reading `user_sessions` with your own queries.** `Data` comes back as an object on MySQL and as text on SQLite. Go through `SessionIssuer` (`list()`, `revokeAll()`), which also hashes ids for you.
+- **Reading `user_sessions` with your own queries.** `Data` comes back as an object on MySQL and PostgreSQL and as text on SQLite. Go through `SessionIssuer` (`list()`, `revokeAll()`), which also hashes ids for you.
 - **A strategy that never expires sessions.** Every active row then has `Expiration` `NULL`, and each sweep's second pass reads all of them to check their `State`.
 
 ## See also

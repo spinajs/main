@@ -265,5 +265,5 @@ export async function devicesOf(userUuid: string): Promise<DeviceRow[]> {
 ## Related
 
 - [Extending the Redis store](03-extending-the-redis-store.md): subclassing, the connection hook, custom expiration.
-- [`@spinajs/authn` sessions](../authn-session/README.md): ids, hashing, rotation and states the issuer applies before calling this store.
+- [`@spinajs/authn-session`](../authn-session/README.md): ids, hashing, rotation and states the issuer applies before calling this store.
 - [Config-selected services](../configuration/08-config-selected-services.md#autoinjectservice): how `authn.session.service` picks the store.
