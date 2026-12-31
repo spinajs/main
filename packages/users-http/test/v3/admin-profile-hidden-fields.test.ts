@@ -95,6 +95,7 @@ describe('users-http v3: fields of the admin profile the caller may not read', f
 
   const LOOK_UPS = [
     { role: 'admin', login: 200, email: 200 },
+    { role: 'no-email', login: 200, email: 404 },
     { role: 'nested-login', login: 200, email: 404 },
     { role: 'nested-no-email', login: 200, email: 404 },
     { role: 'support', login: 404, email: 404 },
