@@ -761,14 +761,14 @@ describe('db session provider', function () {
       await expectEndsAt(store, 'r-save', t0.plus({ minutes: 60 }));
     });
 
-    it('touch of a row whose stored Data does not decode returns false and writes nothing', async () => {
+    it('touch of a row whose stored Data does not decode throws, as restore does, and writes nothing', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
       const exp = DateTime.now().plus({ minutes: 10 });
       await (await sessionConnection()).insert().into('user_sessions').values({ SessionId: 'r-corrupt', CreatedAt: DateTime.now(), Expiration: exp, Data: '{not json', Subject: 'user:u-r', State: 'active' });
       const before = await storedRow('r-corrupt');
 
-      expect(await store.touch(new Session({ SessionId: 'r-corrupt', Subject: user('u-r'), State: 'active', Expiration: exp, Data: new Map() }))).to.equal(false);
+      await expect(store.touch(new Session({ SessionId: 'r-corrupt', Subject: user('u-r'), State: 'active', Expiration: exp, Data: new Map() }))).to.be.rejected;
 
       await expect(store.restore('r-corrupt')).to.be.rejected;
       expect(await storedRow('r-corrupt')).to.deep.equal(before);
