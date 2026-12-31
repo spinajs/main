@@ -1011,7 +1011,8 @@ export declare abstract class PasswordService {
     /**
      * The invitation as a link for the caller to pass on: the one secret an administrator may read, once, in the answer to the call
      * that issued it (SR-09). It voids every earlier invite secret of `id`; with `mail` the owner is also sent this same link. Throws
-     * for an identity that does not wait for an invitation. Optional: without it invitations go out by mail only.
+     * for an identity that does not wait for an invitation. Whoever hands the link out vouches for the address: redeeming it marks the
+     * address verified, as for a mailed invitation, although nobody proved it. Optional: without it invitations go out by mail only.
      */
     inviteLink?(id: IdentityRef, ctx: AuthnContext, opts?: {
         readonly actor?: PrincipalRef;
