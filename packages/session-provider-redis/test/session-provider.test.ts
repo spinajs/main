@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from 'crypto';
-import { inspect } from 'util';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider, encodeSessionData, storageKeyOf } from '@spinajs/authn-session';
@@ -7,11 +6,10 @@ import type { ISession } from '@spinajs/authn-session';
 import type { AuthnFacts } from '@spinajs/authn/contracts';
 import { DateTime, Settings } from 'luxon';
 import { DI, Injectable } from '@spinajs/di';
-import { Log } from '@spinajs/log';
 import { RedisSessionStore } from '../src/index.js';
 import type { Redis } from 'ioredis';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
-import { bootStore, disposeStore, rawClient } from './support.js';
+import { bootStore, disposeStore, leaks, printed, rawClient, recorded } from './support.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -261,20 +259,13 @@ describe('redis session provider', function () {
       raw.Expiration = '';
       await rawClient().set(`session:${id}`, JSON.stringify(raw));
 
-      const log = DI.resolve(Log, ['redis-session-store']);
-      const original = log.warn;
-      const lines: string[] = [];
-      log.warn = (first: unknown) => {
-        lines.push(String(first));
-      };
-      try {
+      const [, lines] = await recorded(async () => {
         expect(await store.restore(id)).to.equal(null);
         expect(await store.restore(id)).to.equal(null);
-      } finally {
-        log.warn = original;
-      }
+      });
 
       expect(lines).to.have.length(1);
+      expect(lines[0]).to.match(/^WARN /);
       expect(lines[0]).to.contain('user:u-42');
       expect(lines[0]).to.not.contain(id);
     });
@@ -392,24 +383,16 @@ describe('redis session provider', function () {
     it('an unreadable Impersonator or ExternalKey is logged once, naming the subject and the field and never the session id', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
-      const log = DI.resolve(Log, ['redis-session-store']);
-      const original = log.warn;
-
       for (const field of ['Impersonator', 'ExternalKey']) {
         const id = `r-warn-${field}-bearer-key`;
         await savedWith(store, id, field, 0);
-        const lines: string[] = [];
-        log.warn = (first: unknown) => {
-          lines.push(String(first));
-        };
-        try {
+        const [, lines] = await recorded(async () => {
           expect(await store.restore(id)).to.equal(null);
           expect(await store.restore(id)).to.equal(null);
-        } finally {
-          log.warn = original;
-        }
+        });
 
         expect(lines, field).to.have.length(1);
+        expect(lines[0]).to.match(/^WARN /);
         expect(lines[0]).to.contain('user:u-42').and.to.contain(field).and.to.not.contain(id);
       }
     });
@@ -916,32 +899,10 @@ describe('redis session provider', function () {
       return key;
     }
 
-    const printed = (args: unknown[]) => [...args.map(String), ...args.map((a) => inspect(a, { depth: null }))].join(' ');
-
     const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
     // The Map reviver's TypeError quotes this whole value.
     const QUOTING_DATA = `{"dataType":"Map","value":["${STORED_DATA}"]}`;
-    const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'security', 'success'] as const;
-
-    async function warnings<T>(run: () => Promise<T>): Promise<[T, string[]]> {
-      const log = DI.resolve(Log, ['redis-session-store']);
-      const calls: unknown[][] = [];
-      for (const level of LEVELS) {
-        log[level] = (...args: unknown[]) => {
-          calls.push(args);
-        };
-      }
-      try {
-        return [await run(), calls.map(printed)];
-      } finally {
-        for (const level of LEVELS) {
-          Reflect.deleteProperty(log, level);
-        }
-      }
-    }
-
-    const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
-    const leaks = (text: string, secrets: string[]) => [...secrets, STORED_DATA].flatMap(runsOf).filter((run) => text.includes(run));
+    const secretsOf = (raw: string, key: string) => [raw, key, STORED_DATA];
 
     for (const [label, value] of [
       ['a JSON number', '42'],
@@ -953,10 +914,10 @@ describe('redis session provider', function () {
         const raw = randomBytes(24).toString('hex');
         const key = await storedAs(store, raw, () => value);
 
-        const [error, lines] = await warnings(() => store.restore(key).then(() => undefined, (err: unknown) => err));
+        const [error, lines] = await recorded(() => store.restore(key).then(() => undefined, (err: unknown) => err));
         expect(error).to.be.instanceOf(Error);
         expect((error as Error).message).to.contain('not a JSON object');
-        expect(leaks(printed([error]), [raw, key]), 'runs of the session id or its storage key').to.deep.equal([]);
+        expect(leaks(printed(error), secretsOf(raw, key)), 'runs of the session id or its storage key').to.deep.equal([]);
         expect(lines).to.deep.equal([]);
       });
     }
@@ -971,10 +932,10 @@ describe('redis session provider', function () {
         const raw = randomBytes(24).toString('hex');
         const key = await storedAs(store, raw, rewrite);
 
-        const [error, lines] = await warnings(() => store.restore(key).then(() => undefined, (err: unknown) => err));
+        const [error, lines] = await recorded(() => store.restore(key).then(() => undefined, (err: unknown) => err));
         expect(error).to.be.instanceOf(type);
         expect((error as Error).message).to.equal(text);
-        expect(leaks(printed([error]), [raw, key]), 'runs of the session id, its storage key or the stored Data').to.deep.equal([]);
+        expect(leaks(printed(error), secretsOf(raw, key)), 'runs of the session id, its storage key or the stored Data').to.deep.equal([]);
         expect(lines).to.deep.equal([]);
       });
     }
@@ -985,10 +946,11 @@ describe('redis session provider', function () {
       const raw = randomBytes(24).toString('hex');
       const key = await storedAs(store, raw, () => '42');
 
-      const [listed, lines] = await warnings(() => store.listBySubject(user('u-42')));
+      const [listed, lines] = await recorded(() => store.listBySubject(user('u-42')));
       expect(listed).to.deep.equal([]);
       expect(lines).to.have.length(1);
-      expect(leaks(lines[0], [raw, key]), 'runs of the session id or its storage key').to.deep.equal([]);
+      expect(lines[0]).to.match(/^WARN /);
+      expect(leaks(lines[0], secretsOf(raw, key)), 'runs of the session id or its storage key').to.deep.equal([]);
       expect(lines[0]).to.contain('not a JSON object');
     });
 
@@ -998,11 +960,12 @@ describe('redis session provider', function () {
       const raw = randomBytes(24).toString('hex');
       const key = await storedAs(store, raw, (value) => ({ ...value, Data: QUOTING_DATA }));
 
-      const [listed, lines] = await warnings(() => store.listBySubject(user('u-42')));
+      const [listed, lines] = await recorded(() => store.listBySubject(user('u-42')));
       expect(ids(listed)).to.deep.equal([key]);
       expect(listed[0].Data.size).to.equal(0);
       expect(lines).to.have.length(1);
-      expect(leaks(lines[0], [raw, key]), 'runs of the session id or its storage key').to.deep.equal([]);
+      expect(lines[0]).to.match(/^WARN /);
+      expect(leaks(lines[0], secretsOf(raw, key)), 'runs of the session id or its storage key').to.deep.equal([]);
       expect(lines[0]).to.contain('user:u-42').and.to.contain('Data');
     });
   });

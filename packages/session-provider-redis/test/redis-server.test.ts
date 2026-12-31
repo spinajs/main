@@ -1,11 +1,10 @@
 import { randomUUID } from 'crypto';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
-import { createTestApp } from '@spinajs/testing';
-import type { TestApp } from '@spinajs/testing';
 import { makeSession, runSessionProviderConformance } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import type { IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import { RedisSessionConnection, RedisSessionStore } from '../src/index.js';
+import { bootApp, disposeStore } from './support.js';
 
 const URL = process.env.SESSION_REDIS_URL ?? '';
 const keyPrefix = `session-test:${randomUUID()}:`;
@@ -13,20 +12,12 @@ const SLIDING: IConformanceExpiration = { service: 'SlidingExpiration', ttl: 60 
 
 describe('RedisSessionStore against a Redis server (SESSION_REDIS_URL)', function () {
   this.timeout(30_000);
-  let app: TestApp | undefined;
   let store: RedisSessionStore | undefined;
   let connection: RedisSessionConnection;
 
   const boot = async (expiration: IConformanceExpiration): Promise<RedisSessionStore> => {
-    await app?.dispose();
-    app = await createTestApp({
-      config: {
-        authn: { session: { service: 'RedisSessionStore', expiration, redis: { url: URL, keyPrefix } } },
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-      },
-      // support.ts leaves its ioredis-mock connection registered.
-      register: (container) => container.register(RedisSessionConnection).as(RedisSessionConnection, { replace: true }),
-    });
+    await disposeStore();
+    const app = await bootApp(RedisSessionConnection, { expiration, redis: { url: URL, keyPrefix } });
     connection = await app.resolve(RedisSessionConnection);
     store = await app.resolve(RedisSessionStore);
     return store;
@@ -41,7 +32,7 @@ describe('RedisSessionStore against a Redis server (SESSION_REDIS_URL)', functio
 
   after(async () => {
     await store?.truncate();
-    await app?.dispose();
+    await disposeStore();
   });
 
   // The suite types the provider against authn-session's sources, the store against its build.
