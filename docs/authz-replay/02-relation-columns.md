@@ -66,7 +66,7 @@ These models are not recorded, and a decision that read their relations is `unre
 
 ## Important behaviour
 
-- **The root container.** The package reads the ORM of the root container. An ORM resolved in a child container is not seen.
+- **The root container.** The package reads the ORM of the root container. An ORM resolved in a child container is not seen: there the migration of the `authz-state` trail fails, and so does an insert through a model once `@spinajs/orm-history` is imported. The replay itself uses the parts of the container that `DecisionReplay` was resolved in.
 - **Import the registering module.** When `registerAccessResource()` runs in a module of its own, import that module in every process that writes the model.
 - **Only an application starts the coverage.** A migration or a CLI command records its writes, but the table counts as recorded from the first boot of a server or worker.
 - **Unreported keys.** When the driver reports no keys for an insert, such as a multi-row insert on MSSQL, the coverage of the table starts again at that moment.

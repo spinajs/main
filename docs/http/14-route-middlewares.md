@@ -68,7 +68,7 @@ A route middleware's hooks get the route fields set. The fields are optional on 
 
 ### Reading and changing the reply
 
-To read or change the reply of a route, write a middleware and do it in `onAfter(ctx)`: read or replace `ctx.response.data`, set `ctx.response.statusCode`, call `ctx.response.setHeader(name, value)`, or replace `ctx.response`. To observe the reply that was sent, read the `reply` of the `IRouteOutcome` that `proceed()` resolves with in an [`onAround`](34-around-middlewares.md). The response capture behind `proceed()` and `@Idempotent` is internal to `@spinajs/http`: nothing else can attach to it.
+To read or change the reply of a route, write a middleware and do it in `onAfter(ctx)`: read or replace `ctx.response.data`, set `ctx.response.statusCode`, call `ctx.response.setHeader(name, value)`, or replace `ctx.response`. A header the hook sets on `ctx.res` replaces the answer's own one of the same name, except `Vary`: both are joined. To observe the reply that was sent, read the `reply` of the `IRouteOutcome` that `proceed()` resolves with in an [`onAround`](34-around-middlewares.md). The response capture behind `proceed()` and `@Idempotent` is internal to `@spinajs/http`: nothing else can attach to it.
 
 ### Answering in `onBefore`
 

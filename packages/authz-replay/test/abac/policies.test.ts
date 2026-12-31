@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
+import { DecisionReplay } from '@spinajs/authz';
 import type { AuthzTx, DecisionRecord } from '@spinajs/authz';
 import { AUTHZ_POLICY_TABLE, DbPolicyStore, PolicyRecord, hydrateRecords, recordToPolicy } from '@spinajs/authz-abac';
 import type { Policy } from '@spinajs/authz-abac';
@@ -18,7 +19,7 @@ import { useTestApp } from '@spinajs/testing';
 
 import { PolicyRowSplicer } from '../../src/abac/index.js';
 import { policyOfRow } from '../../src/abac/rows.js';
-import { AuthzDecisionReplay } from '../../src/index.js';
+import '../../src/index.js';
 import { WINDOW, depsOf, pause, recordOf, storedIR, user } from '../support/abac.js';
 import { TEST_CONFIG, driverOf } from '../support/db.js';
 
@@ -208,7 +209,7 @@ describe('@spinajs/authz-replay/abac over the authz-state trail (sqlite)', funct
     expect(errors).to.deep.equal([]);
     await pause(4 * WINDOW);
     await put({ id: 'everyone', effect: 'permit', permissions: ['doc:*'] });
-    const report = await new AuthzDecisionReplay().replay(denied.id);
+    const report = await DI.resolve(DecisionReplay).replay(denied.id);
     expect(report).to.deep.include({ replay: 'faithful', outcome: { recorded: 'deny', replayed: 'deny' } });
     expect(policyReads(report)).to.have.deep.members([
       ['everyone', 'history'],
@@ -218,6 +219,6 @@ describe('@spinajs/authz-replay/abac over the authz-state trail (sqlite)', funct
     const forged = { ...denied, id: '0190c5f0-0000-7000-8000-0000000003c1', allowed: true };
     await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([forged]);
     expect(errors).to.deep.equal([]);
-    expect(await new AuthzDecisionReplay().replay(forged.id)).to.deep.include({ replay: 'divergent', outcome: { recorded: 'allow', replayed: 'deny' } });
+    expect(await DI.resolve(DecisionReplay).replay(forged.id)).to.deep.include({ replay: 'divergent', outcome: { recorded: 'allow', replayed: 'deny' } });
   });
 });
