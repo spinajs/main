@@ -14,7 +14,8 @@ any other table bumps nothing and costs one lookup.
 A `row:` or `part:` entry also carries `bulk:<table>`; a list of one customer's invoices therefore survives a change to
 another customer's invoice, and a lookup by key survives a change to another row. With the default
 `bulkWrites: 'table'` no write reads a row to find its tags: they come from what the code that issued the write
-already held.
+already held. Do not put a [`@Translate()`](../intl-orm/01-translatable-models.md) column in `partitionBy`: a row
+loaded in another language holds the translation, not the partition value of its table row.
 
 ## After the commit
 

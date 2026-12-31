@@ -5,7 +5,7 @@ import { classesIn, type Extractor, type ExtractorContext, type NamedClass } fro
 import { decoratorsOf, findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
 import { declaredDecorator, decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { alsoOf, AUTHZ_HTTP, HTTP, HTTP_SOCKET, literalArgs, policyGroupsOf, spreadArgs } from './policies.js';
+import { alsoOf, AUTHZ_HTTP, HTTP, HTTP_SOCKET, literalArgs, permissionsOf, policyGroupsOf, spreadArgs } from './policies.js';
 import { owningPackage } from '../schema/framework-members.js';
 import { resolveAlias } from '../symbols.js';
 import { isReference } from '../type-shapes.js';
@@ -41,8 +41,7 @@ function socketAccessOf(m: ts.HasDecorators, ctx: ExtractorContext): string[] | 
   if (args.unread) {
     ctx.info('CMP001', `the options of @SocketAccess cannot be read (${args.unread.getText()}): recorded with fields as filtering`, args.unread);
   }
-  const v = literalValue(args.permission, ctx);
-  return Array.isArray(v) ? v.map(String) : [String(v)];
+  return permissionsOf(args.permission, ctx);
 }
 
 /** A `fields` the build cannot read counts as `'filter'`: the client must not type a result the server may redact as complete. */
