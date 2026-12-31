@@ -65,6 +65,7 @@
   "DateWrapper",
   "DatetimeValueConverter",
   "DbPropertyHydrator",
+  "DeclaredModels",
   "DefaultConnectionRouter",
   "DefaultMigrationService",
   "DefaultReplicaRouter",
