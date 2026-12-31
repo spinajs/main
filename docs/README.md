@@ -1,8 +1,12 @@
 # SpinaJS documentation
 
+**Everything SpinaJS does. Find it, read it, run it.**
+
 SpinaJS is a TypeScript framework for Node.js backends. Every package has a page that says what it does and how to use it. Start with a guide, or pick a package by area.
 
 ## Start here
+
+**Three ways in.**
 
 | Page | What it covers |
 | --- | --- |
@@ -109,7 +113,7 @@ The container, configuration, and the services other packages build on.
 | [`@spinajs/idempotency`](idempotency/README.md) | Answers a repeated call with the stored reply of its key, for as long as it is kept | Core |
 | [`@spinajs/cache-redis`](cache-redis/README.md) | Redis store for `@spinajs/cache`, shared by every process | Driver |
 | [`@spinajs/cache-orm`](cache-orm/README.md) | Query cache of the ORM: `.cache()` on a select, dropped when the ORM writes its rows | Integration |
-| [`@spinajs/tenancy-cache`](tenancy-cache/README.md) | Adds the current tenant to cache keys; calls outside a tenant scope share one space | Integration |
+| [`@spinajs/tenancy-cache`](tenancy-cache/README.md) | Adds the current tenant to cache keys and tells every process about a changed tenant | Integration |
 | [`@spinajs/idempotency-scheduler`](idempotency-scheduler/README.md) | Built-in schedule that deletes expired idempotency replies and abandoned claims | Integration |
 | [`@spinajs/configuration-common`](configuration-common/README.md) | Shared configuration contracts and the `${...}` templating engine | Contracts |
 | [`@spinajs/internal-logger`](internal-logger/README.md) | Logger for code that runs before the real one: buffers messages, then forwards them | Core |
@@ -191,14 +195,14 @@ Who is calling, what they may do, and the accounts and teams behind both.
 | [`@spinajs/authn-totp`](authn-totp/README.md) | One-time codes from an authenticator app as the second factor, with recovery codes | Driver |
 | [`@spinajs/authn-webauthn`](authn-webauthn/README.md) | Passkey login, and WebAuthn as a second factor | Driver |
 | [`@spinajs/authn-keys`](authn-keys/README.md) | Public-key authentication for users, services and agents, with signed requests | Driver |
-| [`@spinajs/authn-cache`](authn-cache/README.md) | Sends token and key revocations to other processes over a shared cache tag bus | Integration |
+| [`@spinajs/authn-cache`](authn-cache/README.md) | Sends token and key revocations to other processes over the message bus | Integration |
 | [`@spinajs/principal`](principal/README.md) | The `Principal` type and the keys that authentication, authorization and audit share | Contracts |
 | [`@spinajs/authz-abac`](authz-abac/README.md) | Permit and deny policies with conditions on principal, resource and environment | Core |
 | [`@spinajs/authz-rebac`](authz-rebac/README.md) | Access that follows relations such as folder and viewer, in the style of Zanzibar | Core |
 | [`@spinajs/authz-http-admin`](authz-http-admin/README.md) | HTTP routes to manage roles, share links, rules, policies and scope attributes | Integration |
 | [`@spinajs/authz-fs`](authz-fs/README.md) | Checks file actions on the `@spinajs/fs` providers you configure; keeps rights per file | Integration |
 | [`@spinajs/authz-queue`](authz-queue/README.md) | Records who emitted a message and decides which principal its handler runs as | Integration |
-| [`@spinajs/authz-cache`](authz-cache/README.md) | Sends role, grant and policy changes to other processes over a shared cache tag bus | Integration |
+| [`@spinajs/authz-cache`](authz-cache/README.md) | Sends role, grant and policy changes to other processes over the message bus | Integration |
 | [`@spinajs/authn-testing`](authn-testing/README.md) | Fakes and conformance suites for your own strategies and stores | Tooling |
 | [`@spinajs/authz-testing`](authz-testing/README.md) | Principal builders, fake models and conformance suites for authorization tests | Tooling |
 | [`@spinajs/eslint-plugin-authz`](eslint-plugin-authz/README.md) | ESLint rules that report a query, route or job without an access decision | Tooling |

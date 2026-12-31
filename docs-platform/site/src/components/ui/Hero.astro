@@ -1,6 +1,7 @@
 ---
 /** The top of a landing page. It holds the H1. The `lead` slot takes inline content only. */
 import Band from '../../assets/pattern-band.svg';
+import Quarters from '../../assets/pattern-hero.svg';
 import Release from '../../assets/pattern-release.svg';
 import SectionHead from './SectionHead.astro';
 
@@ -8,17 +9,24 @@ interface Props {
   label?: string;
   title: string;
   soft?: string;
-  /** `home` is the band, on phones as a strip above the label. `release` is the large pattern with the largest headline. */
-  art?: 'home' | 'band' | 'release';
+  /**
+   * `home` is the band, on phones as a strip above the label. `release` is the large pattern with the largest headline.
+   * `product` is the dark top of a product page: the pattern starts at the bar, and the slot `logo` stands above the headline.
+   */
+  art?: 'home' | 'band' | 'release' | 'product';
 }
 
+const PATTERNS = { home: Band, band: Band, release: Release, product: Quarters };
+
 const { label, title, soft, art } = Astro.props;
+const Pattern = art && PATTERNS[art];
 ---
 
-<div class:list={['hero', art]}>
-  {art && <div class="art" aria-hidden="true">{art === 'release' ? <Release /> : <Band />}</div>}
+<div class:list={['hero', art]} data-theme={art === 'product' ? 'dark' : undefined}>
+  {Pattern && <div class="art" aria-hidden="true"><Pattern /></div>}
   <div class="text">
-    <SectionHead size={art === 'release' ? 'display' : 'hero'} label={label} title={title} soft={soft}>
+    <slot name="logo" />
+    <SectionHead size={art === 'release' || art === 'product' ? 'display' : 'hero'} label={label} title={title} soft={soft}>
       <slot name="lead" slot="lead" />
     </SectionHead>
     <slot />
@@ -59,6 +67,43 @@ const { label, title, soft, art } = Astro.props;
     max-width: none;
   }
 
+  .product {
+    display: grid;
+    align-items: center;
+    padding-block: 4rem;
+  }
+
+  .hero.product {
+    border: 0;
+  }
+
+  .product .art {
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    display: block;
+    width: 9.9rem;
+    opacity: 0.5;
+  }
+
+  .product .art > :global(svg) {
+    width: 100%;
+    height: auto;
+  }
+
+  .product .text,
+  .product .text > :global(.head) {
+    gap: 1.75rem;
+  }
+
+  .product :global(.soft) {
+    display: block;
+  }
+
+  .product :global(.lead) {
+    max-width: 39.25rem;
+  }
+
   @media not (min-width: 50rem) {
     .home {
       padding-top: 0;
@@ -85,8 +130,27 @@ const { label, title, soft, art } = Astro.props;
       padding-block: 5.5rem;
     }
 
+    .hero.product {
+      min-height: 42.5rem;
+      padding-block: 3.5rem;
+    }
+
+    .product .art {
+      width: 22.5rem;
+      opacity: 1;
+    }
+
+    .hero:not(:has(> .art)) {
+      padding-bottom: 4rem;
+    }
+
     .text {
       gap: 1.75rem;
+    }
+
+    .hero:not(.home, .release, .product) .text,
+    .hero:not(.home, .release, .product) .text > :global(.head) {
+      gap: 1.5rem;
     }
   }
 
@@ -96,6 +160,10 @@ const { label, title, soft, art } = Astro.props;
       top: 3.75rem;
       inset-inline-end: -1.25rem;
       display: block;
+    }
+
+    .product .art {
+      width: 45rem;
     }
 
     .release .art {

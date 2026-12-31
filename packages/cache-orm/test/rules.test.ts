@@ -8,15 +8,26 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { CacheService, MemoryCacheStore, anyTag, bulkTag, cache, partTag } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
-import { DefaultReplicaRouter, QueryContext, RawQuery, ReplicaRouter, SelectQueryBuilder } from '@spinajs/orm';
+import { Connection, DefaultReplicaRouter, HasMany, Model, ModelBase, Primary, QueryContext, RawQuery, Relation, ReplicaRouter, SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { CacheUntrackedTable, OrmQueryResultCache } from '../src/index.js';
-import { TAG_BUSES, bootCacheApp, mainDriver, seed, sqlite, statements } from './support/app.js';
+import { CacheUntrackedTable, DbMessageTransport, OrmQueryResultCache } from '../src/index.js';
+import { TRANSPORTS, bootCacheApp, mainDriver, otherTransport, seed, sqlite, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 import { until } from './support/timing.js';
 
 chai.use(chaiAsPromised);
+
+/** The customers again, with a relation to a model that is not cacheable. */
+@Connection('main')
+@Model('customer')
+class NotedCustomer extends ModelBase<NotedCustomer> {
+  @Primary()
+  public Id!: number;
+
+  @HasMany(Note, { foreignKey: 'Id', primaryKey: 'Id' })
+  public Notes!: Relation<Note, NotedCustomer>;
+}
 
 describe('.cache(): transactions, replicas, populate, row lookups, staleness', function () {
   this.timeout(30_000);
@@ -167,6 +178,19 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
     expect(count.calledWith('cache.skip', 1, { cache: 'default', layer: 'orm', reason: 'opaque' })).to.eq(true);
   });
 
+  it('runs an inherited populate of a model that is not cacheable uncached, without throwing, and counts it', async () => {
+    await Note.insert({ Id: 1, Body: 'x' });
+    const count = sinon.spy(Perf, 'count');
+    const withNotes = () => NotedCustomer.where('Id', 1).populate('Notes').cache({ ttl: '1m' });
+    await withNotes();
+    await Note.update({ Body: 'y' }).where('Id', 1);
+    const [customer]: NotedCustomer[] = await withNotes();
+
+    expect(customer.Notes.map((note) => note.Body)).to.deep.eq(['y']);
+    expect(sql.selects('customer')).to.have.length(1);
+    expect(count.calledWith('cache.skip', 1, { cache: 'default', layer: 'orm', reason: 'untracked' })).to.eq(true);
+  });
+
   it('caches a lookup by primary key of a model with a ttl, and nothing else on its own', async () => {
     await Customer.get(1);
     await Customer.get(1);
@@ -229,14 +253,14 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
   });
 });
 
-for (const bus of TAG_BUSES) {
-  describe(`.cache(): the replica guard on ${bus}`, function () {
+for (const transport of TRANSPORTS) {
+  describe(`.cache(): the replica guard on ${transport}`, function () {
     this.timeout(30_000);
 
     let app: TestApp;
 
     const boot = async (orm: Record<string, unknown> = {}): Promise<void> => {
-      app = await bootCacheApp({ cache: { bus, orm } });
+      app = await bootCacheApp({ transport, cache: { orm } });
       await seed();
     };
 
@@ -301,8 +325,10 @@ describe('.cache(): the replica guard of a process that has not written yet', fu
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('records a bump another process published before the first write or cached read', async () => {
-    await (await app.resolve(CacheService)).bus.publish([{ tag: partTag('invoice', 'customer_id', '1'), version: 'elsewhere' }]);
+  it('records a message of another process that came before the first write or cached read', async () => {
+    await app.resolve(CacheService);
+    await (await otherTransport()).send({ origin: 'elsewhere', tags: [partTag('invoice', 'customer_id', '1')] });
+    await (await app.resolve(DbMessageTransport)).poll();
     const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
     await Invoice.where('customer_id', 1).orderBy('Id').cache({ ttl: '1m' });
 

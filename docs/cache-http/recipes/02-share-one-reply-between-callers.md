@@ -108,7 +108,10 @@ Details: [Arguments of a shared route](../README.md#arguments-of-a-shared-route)
   proxy; otherwise one caller's `Host` plants its links in every caller's reply.
 - **`CacheControl` and bearer tokens.** `CacheControl` answers `private` to every request with `Authorization`, and a
   shared route never stores a `private` reply. Callers with a bearer token are served stored replies but never fill
-  them. Leave `CacheControl` off a route that only such callers use.
+  them. On a route that only such callers use, set `Cache-Control` in the reply's headers instead: with
+  `@spinajs/authn-http` a route without its own header stays `no-store`.
+- **`vary` of `CacheControl`.** It tells browsers and proxies what the reply depends on, not this cache. Name the header
+  in the `vary` of `@ResponseCache` too.
 - **`swr` and browser caches.** A stale reply goes out with its stored `Cache-Control`, so a client may keep it
   `max-age` longer still. Keep `max-age` short on a route with `swr`.
 - **Reading the request behind the key's back.** An action that reads the ambient request store, or `req` through a

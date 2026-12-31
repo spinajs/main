@@ -3,10 +3,7 @@ import { expect } from 'chai';
 import { cache, rowTag } from '@spinajs/cache';
 import { executeSql, sql } from '@spinajs/orm';
 import type { ITransactionOptions } from '@spinajs/orm';
-import type { TestApp } from '@spinajs/testing';
-import { bootCacheApp } from '../support/app.js';
-import { ISO_TABLE, IsoDoctor, MYSQL, POSTGRES, barrier, isoDriver, reachable, seedDoctors, serverDb, sqlState } from '../support/servers.js';
-import type { Server } from '../support/servers.js';
+import { ISO_TABLE, IsoDoctor, MYSQL, POSTGRES, barrier, isoDriver, onServer, seedDoctors, sqlState } from '../support/servers.js';
 
 /** The same read twice in one transaction, while another session changes the row and refills the cache in between. */
 async function readTwice(options?: ITransactionOptions): Promise<string[]> {
@@ -29,32 +26,9 @@ async function readTwice(options?: ITransactionOptions): Promise<string[]> {
   return inside;
 }
 
-function onServer(server: Server, body: () => void): void {
-  describe(`a transaction on ${server.label} never sees the cache`, function () {
-    this.timeout(30_000);
+onServer(MYSQL, 'a transaction never sees the cache', () => {
+  beforeEach(seedDoctors);
 
-    let app: TestApp | undefined;
-
-    before(async function () {
-      if (await reachable(server)) return;
-      if (server.required) throw new Error(`${server.label} at ${server.host}:${server.port} does not answer`);
-      this.skip();
-    });
-
-    beforeEach(async () => {
-      app = await bootCacheApp({ db: serverDb(server) });
-      await seedDoctors();
-    });
-
-    afterEach(async () => {
-      await app?.dispose();
-    });
-
-    body();
-  });
-}
-
-onServer(MYSQL, () => {
   it('repeats its first read at the default level, REPEATABLE READ', async () => {
     const [first] = await executeSql(sql<{ level: string }>`SELECT @@transaction_isolation AS level`, { connection: 'iso' });
     expect(first?.level).to.eq('REPEATABLE-READ');
@@ -63,7 +37,9 @@ onServer(MYSQL, () => {
   });
 });
 
-onServer(POSTGRES, () => {
+onServer(POSTGRES, 'a transaction never sees the cache', () => {
+  beforeEach(seedDoctors);
+
   it('repeats its first read at REPEATABLE READ', async () => {
     expect(await readTwice({ isolation: 'REPEATABLE READ' })).to.deep.eq(['old', 'old']);
   });

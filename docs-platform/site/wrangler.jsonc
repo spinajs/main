@@ -2,13 +2,21 @@
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "spinajs-docs",
   "compatibility_date": "2026-12-01",
-  // Production stays on workers.dev until the custom domain lands (dh-05).
-  "workers_dev": true,
-  "preview_urls": true,
   "assets": {
     "directory": "./dist",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
   },
-  "observability": { "enabled": true, "head_sampling_rate": 1 }
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // The origins are repeated in .github/workflows/docs-deploy.yml, because the pages contain them.
+  "env": {
+    // Pull request previews belong to this Worker too.
+    "staging": { "name": "spinajs-docs-staging", "workers_dev": true, "preview_urls": true },
+    "production": {
+      "name": "spinajs-docs",
+      "workers_dev": false,
+      // A redirect rule of the zone sends docs.spinajs.dev to https://spinajs.dev/docs/.
+      "routes": [{ "pattern": "spinajs.dev", "custom_domain": true }]
+    }
+  }
 }

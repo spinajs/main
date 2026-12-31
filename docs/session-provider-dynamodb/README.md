@@ -1,8 +1,6 @@
 # `@spinajs/session-provider-dynamodb`
 
-A session store for `@spinajs/authn-session` that keeps one DynamoDB item per session, through the AWS SDK v3 client.
-
-It only stores sessions. It does **not** issue, hash or rotate session ids, pick expiration times or set cookies: `SessionIssuer` and the expiration strategy in `@spinajs/authn-session` do that.
+A session store for `@spinajs/authn-session` that keeps one DynamoDB item per session, through the AWS SDK v3 client. It can create the table and turn on its TTL at boot. Every read is strongly consistent, so a logout on one instance counts on all of them.
 
 ## Install
 
@@ -14,10 +12,10 @@ npm install @spinajs/session-provider-dynamodb
 
 | Feature | What it does |
 | --- | --- |
-| [DynamoDB session store](01-dynamodb-session-store.md) | `DynamoDbSessionProvider`: config, item layout, every store operation, how to select, replace or subclass it. |
-| [Client and table provisioning](02-client-and-table-provisioning.md) | Builds the `DynamoDBClient`, creates the table and turns on its TTL on boot, or leaves both to you; the `createClient` hook you override. |
-| [Subject lookup](03-subject-lookup.md) | How `listBySubject` and `deleteBySubject` find a user's sessions with a consistent `Scan`, and how to swap it for an index `Query`. |
-| [Recipes](recipes/README.md) | Task-first guides: set up the store with DynamoDB Local and role credentials, provision the table with least-privilege IAM. |
+| [DynamoDB session store](01-dynamodb-session-store.md) | Select and configure `DynamoDbSessionProvider`; its item layout and every store operation |
+| [Client and table provisioning](02-client-and-table-provisioning.md) | Let the store create its table, or create it yourself; change the `DynamoDBClient` |
+| [Subject lookup](03-subject-lookup.md) | How a user's sessions are found with a `Scan`; write an index `Query` for a large table |
+| [Recipes](recipes/README.md) | Develop against DynamoDB Local; provision the table with least-privilege IAM |
 
 ## Quick start
 
@@ -49,11 +47,15 @@ export async function signOutEverywhere(userUuid: string): Promise<number> {
 }
 ```
 
+## Not in this package
+
+Session ids, rotation, expiration times and cookies: `SessionIssuer` and the expiration strategy in [`@spinajs/authn-session`](../authn-session/README.md) decide them. Secondary indexes: the store creates none and uses none.
+
 ## Related packages
 
 - [`@spinajs/authn-session`](../authn-session/README.md): session ids, states, expiration strategies and the `authn.session.*` keys this store shares.
 - [`@spinajs/authn`](../authn/README.md): the `SessionIssuer` contract the issuer implements on top of this store.
-- `@spinajs/session-provider-db` and `@spinajs/session-provider-redis`: the other shipped `SessionProvider` stores (SQL and Redis).
+- [`@spinajs/session-provider-db`](../session-provider-db/README.md) and [`@spinajs/session-provider-redis`](../session-provider-redis/README.md): the other shipped `SessionProvider` stores (SQL and Redis).
 - [`@spinajs/configuration`](../configuration/08-config-selected-services.md): `@AutoinjectService`, which selects the store by name from `authn.session.service`.
 - [`@spinajs/dynamodb`](../dynamodb/README.md): creates the table; its `FakeDynamo` tests a subclass without AWS.
 - [`@spinajs/di`](../di/04-lifetimes.md): the singleton lifetime the store gets from `@Injectable`.

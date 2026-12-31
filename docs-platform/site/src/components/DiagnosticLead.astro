@@ -1,0 +1,35 @@
+---
+/** The top of the page of a diagnostic code: what is wrong as the lead, the facts as chips. */
+import type { Diagnostic } from '@docs-platform/model/diagnostic-page';
+import TextParts from './TextParts.astro';
+import Chip from './ui/Chip.astro';
+
+type Props = Diagnostic;
+
+const { title, severities, notes, commands } = Astro.props;
+---
+
+<div class="dp-lead"><p><TextParts parts={title} /></p></div>
+<ul class="dp-chips not-content" role="list" data-pagefind-ignore>
+  {
+    severities.map((severity) => (
+      <li>
+        <span class={`dp-chip dp-chip--${severity}`}>{severity}</span>
+      </li>
+    ))
+  }
+  {
+    [...commands, ...notes].map((fact) => (
+      <li>
+        <Chip>{fact}</Chip>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  /* Closer to the title than the lead of other pages. */
+  .dp-lead {
+    margin-top: -0.5rem;
+  }
+</style>

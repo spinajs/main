@@ -6,7 +6,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
-import type { CacheEntry, CacheStoreRead, TagBump } from '../src/index.js';
+import type { CacheEntry, CacheStoreRead } from '../src/index.js';
 import { gate } from './support/gate.js';
 
 @NewInstance()
@@ -22,9 +22,9 @@ class BrokenStore extends MemoryCacheStore {
 class CountingStore extends MemoryCacheStore {
   public static bumped: string[] = [];
 
-  public async bump(bumps: readonly TagBump[]): Promise<void> {
-    CountingStore.bumped.push(...bumps.map((bump) => bump.tag));
-    await super.bump(bumps);
+  public async bump(tags: readonly string[]): Promise<void> {
+    CountingStore.bumped.push(...tags);
+    await super.bump(tags);
   }
 }
 
@@ -39,9 +39,9 @@ class FlakyStore extends MemoryCacheStore {
     return super.get(key);
   }
 
-  public async bump(bumps: readonly TagBump[]): Promise<void> {
+  public async bump(tags: readonly string[]): Promise<void> {
     if (FlakyStore.refuseBumps) throw new Error('store down');
-    await super.bump(bumps);
+    await super.bump(tags);
   }
 }
 
@@ -72,8 +72,8 @@ class LateStore extends CacheStore {
     return LateStore.backing.versions(tags);
   }
 
-  public async bump(bumps: readonly TagBump[]): Promise<void> {
-    await LateStore.backing.bump(bumps);
+  public async bump(tags: readonly string[]): Promise<void> {
+    await LateStore.backing.bump(tags);
   }
 }
 
@@ -127,6 +127,7 @@ describe('cache()', () => {
   });
 
   afterEach(async () => {
+    sinon.restore();
     clock.restore();
     await app.dispose();
   });
@@ -203,6 +204,15 @@ describe('cache()', () => {
     await cache().wrap('w', { ttl: '1m' }, compute);
     expect(runs).to.eq(2);
     expect(await cache().get('k')).to.eq(undefined);
+
+    const writes = [sinon.spy(MemoryCacheStore.prototype, 'set'), sinon.spy(MemoryCacheStore.prototype, 'delete')];
+    await cache().set('k', 'unscoped', { ttl: '1m' });
+    const missed = await cache().lookup<string>('k', { ttl: '1m' });
+    if (!missed.hit) await missed.fill('unscoped');
+    await cache().delete('k');
+    expect([missed.hit, ...writes.map((write) => write.callCount)]).to.deep.eq([false, 0, 0]);
+    TenantScope.current = ['t1'];
+    expect(await cache().get('k')).to.eq('t1');
   });
 
   it('reads a store failure as a miss and still returns the computed value', async () => {
@@ -277,7 +287,6 @@ describe('cache()', () => {
   });
 
   // Fails when an invalidation reaches only the caches this process has read or written through.
-  // From v4-ca-02 the bus echo bumps the tag a second time, so the count is not pinned.
   it('bumps the store of every configured cache, also one this process never used, and survives one it cannot open', async () => {
     await cache().invalidate(['any:t']);
     expect(CountingStore.bumped).to.include('any:t');
@@ -301,9 +310,7 @@ describe('cache()', () => {
   it('resolves an invalidation that one store refuses, and still bumps the others', async () => {
     await cache().set('k', 1, { ttl: '1m', tags: ['any:t'] });
     await cache().invalidate(['any:t']);
-    // The bump and the bus echo of it, which applies the bump again.
-    await new Promise((resolve) => setImmediate(resolve));
-    expect([await cache().get('k'), CountingStore.bumped]).to.deep.eq([undefined, ['any:t', 'any:t']]);
+    expect([await cache().get('k'), CountingStore.bumped]).to.deep.eq([undefined, ['any:t']]);
   });
 
   it('checks a cache name without opening its store, and names the caches entry that is missing', async () => {

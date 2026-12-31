@@ -17,6 +17,11 @@ describe('the text of a stored entry', () => {
     expect({ ...back, value: [...(back?.value ?? [])] }).to.deep.eq({ ...entry, value: [...entry.value] });
   });
 
+  it('gives back an entry without tags', () => {
+    const entry: CacheEntry = { value: Buffer.from([1, 2]), tags: [], versions: [], storedAt: 1, ttlMs: 2, swrMs: 0 };
+    expect(decodeEntry(encodeEntry(entry))).to.deep.eq(entry);
+  });
+
   it('puts tags and versions on the first two lines, every item after a comma', () => {
     const text = encodeEntry({ value: new Uint8Array([1]), tags: ['a,b', ''], versions: ['1', '0'], storedAt: 1, ttlMs: 2, swrMs: 0 });
     expect(text.split('\n')).to.deep.eq([',a%2Cb,', ',1,0', '1,2,0', 'AQ==']);

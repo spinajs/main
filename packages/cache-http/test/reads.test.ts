@@ -28,7 +28,7 @@ describe('ResponseReads', () => {
   let app: TestApp;
 
   beforeEach(async () => {
-    app = await createTestApp({ config: { cache: { ttlJitter: 0, bus: 'InProcessTagBus', caches: { default: {}, flaky: { store: FlakyVersionsStore.name }, hanging: { store: HangingVersionsStore.name } } } } });
+    app = await createTestApp({ config: { cache: { ttlJitter: 0, caches: { default: {}, flaky: { store: FlakyVersionsStore.name }, hanging: { store: HangingVersionsStore.name } } } } });
   });
 
   afterEach(async () => {

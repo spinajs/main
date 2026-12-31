@@ -18,6 +18,7 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 | Typed `get()` and `@Config` | `spinajs generate:config-types` | `README.md`, "Typed paths" |
 | Files the package ships | `src/config/<name>.ts` | `03-config-files.md` |
 | Secrets, values known later | `proto://` string, `ConfigVarProtocol` | `recipes/03-keep-secrets-out-of-files.md` |
+| A Redis connection opened from a section | A subclass of `RedisConnection` of `@spinajs/redis` | `docs/redis/README.md` |
 | Config names the implementation | `@AutoinjectNamedService`, `@AutoinjectService` | `08-config-selected-services.md` |
 | Values from a database or service | `ConfigurationSource` | `04-custom-configuration-sources.md` |
 | Values per region, tenant or other scope | Branches, `ConfigurationBranchResolver` | `11-configuration-branches.md` |
@@ -45,6 +46,8 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 - **Arrays:** the app's array replaces yours, except at the paths in `COMPOSED_CONFIG_ARRAYS`.
 - **Read in `resolve()` or later, not in a constructor or field initializer.** A `@Config` field has no initializer. A
   source or protocol uses the configuration it is given; resolving `Configuration` there never ends.
+- **A subclass changes a `@Config` property by declaring it again with its own `@Config(path)`.** The property is a
+  getter: assigning to it throws.
 - **A protocol whose look-up fails refuses the load** with `InvalidConfiguration`. A `proto://` string whose protocol
   is not registered stays as the value: the schema of a secret refuses it with
   `not: { pattern: '^[a-zA-Z0-9-]+://' }`. Never on a key that may hold a URL.

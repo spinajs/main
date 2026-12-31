@@ -2,7 +2,9 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheScope, NamedCache, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
+import { CacheScope, CacheStore, MemoryCacheStore, NamedCache, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
+import type { CacheSettings } from '@spinajs/cache';
+import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Perf } from '@spinajs/log-common';
 import { ConnectionSessionSettings, QueryResultCache, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
@@ -19,6 +21,18 @@ const expect = chai.expect;
 class FailingScope extends CacheScope {
   public segments(): readonly string[] | null {
     throw new Error('scope down');
+  }
+}
+
+/** A store that several processes share; the test bumps it as another process does. */
+@NewInstance()
+@Injectable(CacheStore)
+class SharedStore extends MemoryCacheStore {
+  public static opened: SharedStore;
+
+  public override async configure(settings: CacheSettings): Promise<void> {
+    await super.configure(settings);
+    SharedStore.opened = this;
   }
 }
 
@@ -187,6 +201,20 @@ describe('.cache(): reads', function () {
     expect(sql.selects()).to.have.length(2);
   });
 
+  it("reads past the memory tier with consistency 'strict': it sees a write whose message has not arrived here", async () => {
+    await app.dispose();
+    await boot({ cache: { caches: { default: { store: 'TieredCacheStore', lower: SharedStore.name } } } });
+    const list = (consistency: 'eventual' | 'strict') => Invoice.where('customer_id', 1).cache({ ttl: '1m', consistency });
+    await list('eventual');
+    await SharedStore.opened.bump([partTag('invoice', 'customer_id', '1')]);
+    await list('eventual');
+    expect(sql.selects()).to.have.length(1);
+
+    await list('strict');
+    await list('strict');
+    expect(sql.selects()).to.have.length(2);
+  });
+
   it('refuses a statement on a table no cacheable model declares, also when the table is only joined', async () => {
     await expect(Note.query().cache({ ttl: '1m' })).to.be.rejectedWith(CacheUntrackedTable, "'note' is not the table of a cacheable model");
     await expect(Invoice.query().leftJoin({ joinModel: Note, joinTableForeignKey: 'Id', sourceTablePrimaryKey: 'Id' }).cache({ ttl: '1m', tags: ['x'] })).to.be.rejectedWith(CacheUntrackedTable, "'note'");
@@ -260,6 +288,15 @@ describe('.cache(): reads', function () {
     expect([first.length, second.length]).to.deep.eq([2, 2]);
     expect(sql.selects()).to.have.length(2);
     expect(count.calledWith('cache.error', 1, sinon.match({ layer: 'orm', op: 'get' }))).to.eq(true);
+  });
+
+  it('answers its rows when the cache cannot take them, and counts it', async () => {
+    sinon.stub(NamedCache.prototype, 'lookup').resolves({ hit: false, fill: () => Promise.reject(new Error('rows refused')) });
+    const count = sinon.spy(Perf, 'count');
+    const rows: Invoice[] = await ofCustomer(1);
+
+    expect(rows.map((invoice) => invoice.Id)).to.deep.eq([1, 2]);
+    expect(count.calledWith('cache.error', 1, { cache: 'default', layer: 'orm', op: 'set' })).to.eq(true);
   });
 
   it('keys on the connection', () => {

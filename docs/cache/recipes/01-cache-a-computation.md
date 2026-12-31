@@ -67,7 +67,7 @@ export function salesReport(filter: SalesFilter) {
 
 ## How it works
 
-- **One computation per key.** Concurrent `wrap` calls for a key that is being computed wait for that computation and each get their own copy. A caller does not join a computation that began before an invalidation of one of its tags; it computes again.
+- **One computation per key.** Concurrent `wrap` calls for a key that is being computed wait for that computation and each get their own copy. A caller does not join a computation that began before an invalidation of one of its tags; it computes again. This holds within one process: two processes that miss at the same time both compute.
 - **Failures are not cached.** A `compute()` that rejects rejects every caller waiting on it and stores nothing; the next call computes again.
 - **Values are copies.** Values are stored with `node:v8`, so `Date`, `Buffer`, `BigInt`, `Map` and `Set` come back as they were, and every read gets its own copy: changing a returned object never changes the cache.
 - **Lifetimes.** `cache.maxTtl` (default `'1h'`) caps every `ttl`. Every `ttl` is then shortened by a random fraction of itself, up to `cache.ttlJitter` (default `0.1`), so that entries written together do not all end together.
@@ -127,12 +127,13 @@ export async function cachedTwice(): Promise<number> {
 
 ## Pitfalls
 
+- **"Not found" is cached too.** An `undefined` or `null` from `compute()` is stored like any other value. Tag it with what a later insert invalidates, or use `lookup` and do not call `fill`.
 - **Class instances are refused.** A model, a luxon `DateTime` or any other class instance throws `CacheValueNotSerializable`, because it would come back without its methods. Return plain data from `compute()`.
 - **`hashKey` refuses instances too.** It throws `InvalidArgument` naming the part (`$[1].since`). Pass a plain value: `dt.toISO()`, a primary key.
 - **A cache name not in `cache.caches`** throws `CacheConfigError` on its first call. Only `default` exists without an entry.
 - **`compute()` has no timeout.** One that never settles keeps every later caller of the key waiting. Give it its own timeout, and never call `wrap` for a key from inside that key's `compute()`.
 - **`ttl` must be above 0.** `0`, a negative number or an unparsable string throws `InvalidArgument`.
-- **The memory store lives in one process.** Other replicas keep their copies until they end, unless a `TagBus` over a shared transport carries the invalidations; see [Invalidate cached values across worker threads](05-invalidate-across-worker-threads.md).
+- **The memory store lives in one process.** Other replicas keep their copies until they end, unless a message transport carries the invalidations; see [The message bus](../01-bus-and-tiers.md#the-message-bus) and [Choose a store](../README.md#choose-a-store).
 
 ## See also
 
