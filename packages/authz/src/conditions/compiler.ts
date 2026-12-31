@@ -199,8 +199,9 @@ class Run {
     // the engine; it never reaches the residual, where an SQL compiler would have to guess.
     if (!operandFits(op, operand)) return CONDITION_UNKNOWN;
     if (attr.root === 'resource' && value === MISSING) return simplify(residualCmp(attr.path.join('.'), op, operand));
-    // Values compare as text, and only one spelling of an instant sorts in time order.
-    const timed = attr.text === 'env.now' || (p.operand.kind === 'ref' && p.operand.ref.text === 'env.now');
+    // Values compare as text, and only one spelling of an instant sorts in time order. A resource.*
+    // value stays text: with a subject the row's field is compared as it is, and both must agree.
+    const timed = attr.root !== 'resource' && (attr.text === 'env.now' || (p.operand.kind === 'ref' && p.operand.ref.text === 'env.now'));
     const [a, b] = timed ? [instantText(value), instantText(operand)] : [value, operand];
     return truthFilter(await constantTruth(op, a === MISSING ? undefined : a, b, this.req, this.ctx));
   }
