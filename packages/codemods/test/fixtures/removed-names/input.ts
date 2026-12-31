@@ -3,7 +3,6 @@ import { Orm } from '@spinajs/orm';
 import type { UuidVersion } from '@spinajs/http';
 import * as util from '@spinajs/util';
 import { groupBy as lodashGroupBy } from 'lodash';
-import { DynamoDbEmailVerificationStore } from '@spinajs/email-verification-dynamodb';
 import { RedisEmailVerificationStore } from '@spinajs/email-verification-redis';
 import { DynamoDbSessionProvider } from '@spinajs/session-provider-dynamodb';
 import { RedisSessionStore } from '@spinajs/session-provider-redis';
@@ -35,8 +34,4 @@ export class MyDynamoStore extends DynamoDbSessionProvider {
   protected createSessionTable() {
     return Promise.resolve();
   }
-}
-
-export class MyDynamoVerificationStore extends DynamoDbEmailVerificationStore {
-  protected async createTable() {}
 }

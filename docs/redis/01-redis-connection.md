@@ -27,7 +27,7 @@ The configured section goes to ioredis as it is, without `url`, which is passed 
 - **Boot does not wait for Redis.** `resolve()` sends no command, so an app starts while Redis is down. Commands wait until the connection is ready.
 - **Errors keep their class and message.** ioredis puts the arguments of a failed command on its error: keys, values, the password of `AUTH`. `run()` and `transaction()` remove them, also from the errors in `previousErrors` and from an "unknown command" message, which quotes them. A user name and password written into `host`, and a `url` that cannot be read, are removed from log lines and errors too. `run()` cleans the error it throws, not errors inside a result, a `cause` or an `AggregateError`.
 - **One log line per outage.** ioredis reports every failed attempt to reconnect. The first is logged as an error, the next line comes after the connection was ready again.
-- **Shutdown takes at most a second.** `dispose()` sends `QUIT` and waits one second for the answer. A connection that is not ready is closed at once. Commands still open then fail with `Connection is closed.`
+- **Shutdown takes at most a second.** `dispose()` sends `QUIT` and waits one second for the answer. A connection that is not ready is closed at once. Commands still open then fail with `Connection is closed.`, except those that wait between two attempts to reconnect: they get no answer, so dispose the connection after the services that use it.
 
 ## Test connection errors
 

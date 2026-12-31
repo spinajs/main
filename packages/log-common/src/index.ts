@@ -774,14 +774,43 @@ export abstract class Log extends SyncService {
   }
 }
 
+/** What `@Logger` gives while nothing is registered under {@link Log}. */
+class SilentLog extends Log {
+  protected override MinLevel: LogLevel = SILENT_LEVEL;
+
+  constructor(name: string) {
+    super();
+    this.Name = name;
+  }
+
+  public trace(): void {}
+  public debug(): void {}
+  public info(): void {}
+  public success(): void {}
+  public warn(): void {}
+  public error(): void {}
+  public fatal(): void {}
+  public security(): void {}
+
+  public override child(name: string): Log {
+    return new SilentLog(`${this.Name}.${name}`);
+  }
+
+  public write(): Promise<PromiseSettledResult<void>[]> {
+    return Promise.resolve([]);
+  }
+}
+
 /**
- * Creates ( if not exists ) new logger instance with given name and optional variables
+ * Creates ( if not exists ) new logger instance with given name and optional variables. While no log package is
+ * loaded the logger is silent; the property is looked up again on each read until one is.
  * @param name - name of logger
  * @param variables - optional log variables
  */
 export function Logger(name: string, variables?: Record<string, unknown>) {
   return (target: any, key: string): any => {
     let logger: Log | undefined;
+    let silent: Log | undefined;
     let generation = 0;
 
     const getter = () => {
@@ -789,7 +818,12 @@ export function Logger(name: string, variables?: Record<string, unknown>) {
         const allLoggers = DI.get(Array.ofType(Log));
         const found = allLoggers!.find((l) => l.Name === name);
 
-        logger = found ?? DI.resolve(Log, [name, variables]);
+        const resolved = found ?? DI.RootContainer.resolveOptional(Log, [name, variables]);
+        if (!resolved) {
+          return (silent ??= new SilentLog(name));
+        }
+
+        logger = resolved;
         generation = loggersGeneration;
       }
       return logger;

@@ -15,7 +15,7 @@
 5. **Send.** One `sendMessage(input)` (a `SendMessageCommand`) per URL, in parallel through the shared `SQSClient`. Each send is traced on the `queue` logger.
 6. **Result.** The promise resolves when SQS has accepted the message on every URL. That is SQS's durable custody, which satisfies the `QueueClient.emit()` contract for persistent jobs.
 
-Errors: any rejected `SendMessage` (unknown queue, access denied, throttling, a body over the SQS size limit, an `undefined` URL) rejects `emit()` with the AWS SDK error. Sends to the other URLs are not cancelled, so a fan-out can be partly delivered. There is no retry in the transport; the SDK applies its own retry strategy first.
+Errors: any rejected `SendMessage` (unknown queue, access denied, throttling, a body over the SQS size limit) rejects `emit()` with the AWS SDK error. Sends to the other URLs are not cancelled, so a fan-out can be partly delivered. There is no retry in the transport; the SDK applies its own retry strategy first.
 
 ```mermaid
 sequenceDiagram
@@ -143,7 +143,7 @@ SQS delays a message by 15 minutes at most. For a longer `ScheduleDelay`, the se
 - **A FIFO send needs `groupBy`.** Without it `emit()` throws before anything is sent; see [FIFO queues](#fifo-queues). When the outbox takes the message (an emit inside a transaction, or `queue.outbox.mode: 'always'`), that throw happens in the outbox relay, after the commit.
 - **An "event" is still a queue message.** Each SQS message is delivered to one consumer. For pub/sub, route the event to one queue per subscribing service (an array entry), or fan out with SNS and unwrap it on the consumer.
 - **Routing is read live.** `getChannelForMessage()` reads `queue.routing` through `@Config` on every call; a `Configuration.set()` takes effect on the next emit.
-- **Missing destination fails at send time.** With no routing entry and no matching default, the URL is `undefined` and the SDK rejects the send.
+- **A missing destination is refused.** With no channel in the route and no matching default, `emit()` rejects with `InvalidArgument` before anything is sent.
 
 ## Best practices
 

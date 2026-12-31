@@ -92,23 +92,23 @@ What happens when the broker goes away and comes back:
 
 1. The socket closes. The transport logs `STOMP websocket closed ( code: 1006 ) ...` at `warn` and starts its reconnect loop, unless `reconnectDelay` is `0`.
 2. The first attempt starts at once, unless the connection had lived less than `reconnectDelay`; then it waits one backoff first. Each failed attempt waits `reconnectDelay * 2^(n-1)`, ±50 % jitter, at most `options.maxReconnectDelay`, and is logged at `warn` as `Reconnect attempt <n> to <broker> failed: <reason>, next attempt in <delay>ms`, where the reason carries the socket error, eg. `ECONNREFUSED`. The loop never gives up; only `dispose()` ends it.
-3. An `emit()` while disconnected is buffered, and its promise stays pending. A publish that was in flight when the socket dropped fails its attempt, and the next attempt waits in `whenReady(options.emitReconnectTimeout)`.
-4. On every connect, `onConnect` replays all tracked subscriptions, because `stompjs` does not restore them, flushes the buffered emits, and releases `whenReady()` callers.
+3. An `emit()` while disconnected waits in `whenReady(options.emitReconnectTimeout)`, once for each attempt. A publish that was in flight when the socket dropped fails its attempt, and the next attempt waits the same way. When the attempts run out, `emit()` rejects.
+4. On every connect, `onConnect` replays all tracked subscriptions, because `stompjs` does not restore them, and releases waiting emits and `whenReady()` callers.
 5. Messages a consumer had received but not acked are delivered again by the broker. Events stored for a durable subscription arrive after the replay.
 
 Every log line and error prints the broker URL without userinfo, query or fragment, and masks the configured credentials, so the reconnect noise is safe to ship to a log service. Details: [STOMP connection](../01-stomp-connection.md#important-behaviour) and [Publishing messages](../02-publishing-messages.md).
 
 ## Variations
 
-- **Fail fast instead of waiting.** In a request handler that must answer quickly, call `await broker.whenReady(2000)` before `emit()` and answer `503` when it rejects. The emit itself never times out while it is buffered.
+- **Fail fast instead of waiting.** In a request handler that must answer quickly, call `await broker.whenReady(2000)` before `emit()` and answer `503` when it rejects. The emit itself waits `options.emitReconnectTimeout` for each of its attempts.
 - **Faster dead-connection detection.** Lower `heartbeatIncoming` and `heartbeatOutgoing` (default 4000 ms each). A missed heartbeat closes the socket, which starts step 1.
 - **No automatic reconnect.** `reconnectDelay: 0` keeps the connection down after a drop and logs `Reconnect is off`. Use it only when a supervisor restarts the process.
-- **Graceful shutdown.** `DI.dispose()` disposes the connections `QueueService` resolved: buffered emits and pending `whenReady()` calls reject with `UnexpectedServerError`, and durable subscriptions stay on the broker.
+- **Graceful shutdown.** `DI.dispose()` disposes the connections `QueueService` resolved: it waits up to `shutdownTimeout` for running handlers, waiting emits and pending `whenReady()` calls reject with `UnexpectedServerError`, and durable subscriptions stay on the broker.
 
 ## Pitfalls
 
-- **Buffered emits have no limit and no timeout.** A long outage holds every emitted message in memory, and each `emit()` promise stays pending until the reconnect or `dispose()`.
-- **Buffered emits are flushed concurrently.** Their order on the broker is not guaranteed.
+- **A long outage fails emits.** With the config above an `emit()` waits `(emitRetries + 1) × emitReconnectTimeout`, then rejects. Every message that waits is held in memory. For work that must survive the outage use the [outbox](../../queue/10-outbox.md).
+- **Waiting emits are sent concurrently.** Their order on the broker is not guaranteed.
 - **Default events are not persistent.** The broker loses them on restart, and a non-durable subscriber misses those emitted while it is disconnected. Emit with `Persistent: true` and consume durably, or send a job.
 - **Durable subscriptions belong to a client id.** Keep `app.name`, `APP_ENV`, the connection `name` and `QUEUE_INSTANCE_ID` stable, or a restart creates a new subscription and the old one keeps collecting messages. Each replica has its own client id, so each gets its own copy of a durable topic event; to share one copy between replicas, use [virtual topics](03-retry-events-per-subscriber.md).
 - **`Connected` is not a readiness check.** It is a snapshot and does not wait for the reconnect in progress; `whenReady(timeoutMs)` does.
