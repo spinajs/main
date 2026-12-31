@@ -48,13 +48,15 @@ export class AuthnCheckConfig extends CliCommand {
     // A configuration the schema refuses may not resolve.
     if (found.some((f) => f.topic === 'schema')) return undefined;
     const { SessionProvider } = await import('@spinajs/authn-session');
+    const { SessionIssuer } = await import('@spinajs/authn/contracts');
     const { safeMessage } = await import('@spinajs/authn/boot');
     const config = await this.Container.resolve<Configuration>(Configuration);
     const service = config.get<string>('authn.session.service');
     if (!this.Container.getRegisteredNames(SessionProvider).includes(service)) return undefined;
     try {
-      const store = await this.Container.resolveNamed(SessionProvider, service);
-      await store.checkConfiguration?.(config);
+      // As the boot asks: the issuer builds its store with the options of `authn.session`.
+      const issuer = await this.Container.resolve(SessionIssuer);
+      await issuer.checkConfiguration?.(config);
       return undefined;
     } catch (e) {
       return { topic: 'session', level: 'error', message: safeMessage(e, 'checking the session store') };

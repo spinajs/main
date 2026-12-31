@@ -7,6 +7,7 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
+import { MemorySessionStore, SessionProvider } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeStrategy, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
 
 import { AuthnCheckConfig } from '../../src/cli/AuthnCheckConfig.js';
@@ -56,6 +57,17 @@ function configurationOf(values: Values, env: string | undefined): Class<Configu
   } as unknown as Class<Configuration>;
 }
 
+/** A store of an application that reads the options the boot passes to its constructor. */
+class N8aOptionsStore extends MemorySessionStore {
+  constructor(protected readonly Options: { service: string }) {
+    super();
+  }
+
+  public async checkConfiguration(): Promise<void> {
+    if (this.Options.service !== N8aOptionsStore.name) throw new Error('another store');
+  }
+}
+
 describe('authn:check-config (CLI)', function () {
   this.timeout(30000);
 
@@ -91,13 +103,14 @@ describe('authn:check-config (CLI)', function () {
     process.exitCode = originalExitCode;
   });
 
-  async function run(values: Values, env: string | undefined): Promise<{ lines: string[]; exitCode: typeof process.exitCode }> {
+  async function run(values: Values, env: string | undefined, register?: (child: IContainer) => void): Promise<{ lines: string[]; exitCode: typeof process.exitCode }> {
     const child = DI.RootContainer.child();
     children.push(child);
     child.register(configurationOf(values, env)).as(Configuration);
     await child.resolve(Configuration);
     const strategy = FakeStrategy.password({ identities: new FakeIdentityStore(), passwords: new MemoryPasswordCredentialStore() });
     child.register({ N8aCliKitPassword: () => strategy }.N8aCliKitPassword).as(AuthenticationStrategy);
+    register?.(child);
     const command = await child.resolve(InProcessCheckConfig);
     await command.execute();
     const exitCode = process.exitCode;
@@ -113,6 +126,14 @@ describe('authn:check-config (CLI)', function () {
 
   it('prints a short "no findings" line and exits 0 for a sound production config', async () => {
     const r = await run(sound(), 'production');
+    expect(r.lines).to.deep.eq(['authn:check-config: no findings']);
+    expect(r.exitCode).to.eq(0);
+  });
+
+  it('builds the session store with the options the boot gives it', async () => {
+    const values = sound();
+    (values.authn as Values).session = { service: N8aOptionsStore.name };
+    const r = await run(values, 'production', (child) => child.register(N8aOptionsStore).as(SessionProvider));
     expect(r.lines).to.deep.eq(['authn:check-config: no findings']);
     expect(r.exitCode).to.eq(0);
   });

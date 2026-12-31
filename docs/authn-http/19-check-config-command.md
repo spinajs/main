@@ -22,7 +22,8 @@ The `spinajs` bin exits with the exit code the command set, so a CI step fails o
 
 ## Important behaviour
 
-- The command loads no package of a session store and no `@spinajs/authn-orm`. To check them too, list the module of your app that imports them in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration). With `@spinajs/authn-orm` loaded the check opens the database.
+- The command loads no package of a session store and no `@spinajs/authn-orm`. To check them too, list the module of your app that imports them in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration). With `@spinajs/authn-orm` loaded the check opens the database. A loaded session store is started as in the application: it may connect, and it may create its table when its own setting says so.
+- An expiration strategy of your own (`authn.session.expiration.service`) belongs in the same list. The store needs it, so without it a store that the command checks is reported as `error session`.
 - The output is a report on stdout, not log output.
 - Messages name configuration keys, never their values.
 - The command reads the same configuration files as the app; run it with the app's environment variables.
