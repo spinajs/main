@@ -113,6 +113,7 @@ describe('authz config schema', () => {
     fails({ fields: { write: { mode: 'drop' } } }, '/fields/write/mode', 'enum');
     fails({ audit: { service: '' } }, '/audit/service', 'minLength');
     fails({ bus: { service: '' } }, '/bus/service', 'minLength');
+    fails({ bus: { topic: 'authz.changes' } }, '/bus/topic', 'not');
     fails({ cache: { maxEntries: -1 } }, '/cache/maxEntries', 'minimum');
     fails({ permissions: { a: { types: 'File' } } }, '/permissions/a/types', 'type');
     fails({ permissions: { a: { list: 'yes' } } }, '/permissions/a/list', 'type');

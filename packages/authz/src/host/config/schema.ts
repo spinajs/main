@@ -243,7 +243,13 @@ export const AUTHZ_CONFIGURATION_SCHEMA = {
     engine: engine(true),
     cache: cache(true),
     audit: audit(true),
-    bus: { type: 'object', properties: { service: { type: 'string', minLength: 1 } } },
+    bus: {
+      type: 'object',
+      properties: {
+        service: { type: 'string', minLength: 1 },
+        topic: { not: {}, description: 'Removed in 4.0: import @spinajs/authz-cache with a transport and set authz.bus.service' },
+      },
+    },
     admin,
     hooks: {
       type: 'object',

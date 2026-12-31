@@ -7,7 +7,7 @@ import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 
-import { AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AuthzQueueHook, StampedInitiatorPrincipalFactory } from '../src/index.js';
+import { AUTHZ_CHANGE_ROUTE_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AuthzQueueHook, StampedInitiatorPrincipalFactory } from '../src/index.js';
 import { AuthzQueueTrackingHook } from '../src/job/index.js';
 import { setPastSchema } from './support/set-past-schema.js';
 
@@ -132,7 +132,15 @@ describe('authz-queue configuration through @Config', () => {
     });
   });
 
-  it('registers the schema at import', () => {
-    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHZ_QUEUE_CONFIGURATION_SCHEMA);
+  it('refuses the removed route queue.routing.AuthzChangeEvent at boot and keeps the other routes', async () => {
+    const routed = (routing: Record<string, unknown>) => bootConfiguration({ queue: { routing } }, [AUTHZ_CHANGE_ROUTE_CONFIGURATION_SCHEMA]);
+    expect(await violationPaths(routed({ AuthzChangeEvent: { channel: 'authz.changes' } }))).to.deep.equal(['queue.routing.AuthzChangeEvent']);
+    const { child, configuration } = await routed({ InvoiceSend: { channel: 'invoices' } });
+    children.push(child);
+    expect(configuration.get('queue.routing.InvoiceSend')).to.deep.equal({ channel: 'invoices' });
+  });
+
+  it('registers the schemas at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include.members([AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_CHANGE_ROUTE_CONFIGURATION_SCHEMA]);
   });
 });
