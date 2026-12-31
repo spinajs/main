@@ -1,6 +1,6 @@
-import { Autoinject, Container, IContainer, Injectable } from '@spinajs/di';
+import { Autoinject, Container, IContainer, Injectable, LazyInject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { AuthzConfigError, SYSTEM, authz } from '@spinajs/authz';
+import { AuthzDomains, ROOT_DOMAIN, SYSTEM } from '@spinajs/authz';
 
 /**
  * What a renderer may do in the main process. Extend it to restrict the calls. A subclass must stay synchronous, not an
@@ -13,6 +13,9 @@ export class ElectronIpcBridge {
 
   @Autoinject(Container)
   protected Container!: IContainer;
+
+  @LazyInject(AuthzDomains)
+  protected Domains!: AuthzDomains;
 
   /** Resolves `service` by its DI name, creating it when needed, and awaits `method`. Runs as `SYSTEM`, except for `Log`. */
   public call(method: string, service: string, resolveArgs: unknown[], ...args: unknown[]): Promise<unknown> {
@@ -67,15 +70,8 @@ export class ElectronIpcBridge {
     return new Error(`call on __spinajsIpcBridge::call() failed, method: ${method}, on service: ${service}, cause: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
 
-  // An app that never booted authz makes authz() throw; the call then runs as is.
+  /** An app that never booted authz runs the call as is. */
   private asSystem<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return authz().runAs(SYSTEM, 'electron-ipc', fn);
-    } catch (err) {
-      if (err instanceof AuthzConfigError) {
-        return fn();
-      }
-      throw err;
-    }
+    return this.Domains.resolved(ROOT_DOMAIN)?.runAs(SYSTEM, 'electron-ipc', fn) ?? fn();
   }
 }
