@@ -117,7 +117,7 @@ The schema `AUTHZ_QUEUE_CONFIGURATION_SCHEMA` (`$configurationModule: 'authz.que
 | Message hook | `QueueMessageHook`, one entry of the list the queue resolves with `Array.ofType(QueueMessageHook).for(target)` on every emit and handle (registered without `when`, so in the list of every message); singleton; registered by `@Injectable(QueueMessageHook)` at import; `order` `-50` | `AuthzQueueHook` | none | Subclass it and override the protected `initiator(initiator)` (which principal a stamp becomes) or `service()` (which `AuthzService` it uses). Then `DI.unregister(AuthzQueueHook)` and `DI.register(MySubclass).as(QueueMessageHook)` before the queue starts. |
 | Initiator principal factory | `InitiatorPrincipalFactory`, singleton | `StampedInitiatorPrincipalFactory` | `UserInitiatorPrincipalFactory` (`@spinajs/users/queue`) | See [Initiator principal factory](02-initiator-principal-factory.md). |
 
-`QueueMessageHook` and the `JobOptions` type are re-exported from `@spinajs/queue`. The package exports the stamp's shape as `Initiator`: `{ readonly type: PrincipalType; readonly id: string; readonly ceiling?: Ceiling }`.
+The package exports the stamp's shape as `Initiator`: `{ readonly type: PrincipalType; readonly id: string; readonly ceiling?: Ceiling }`.
 
 ### `AuthzQueueHook`: custom implementation
 
@@ -128,8 +128,9 @@ import '@spinajs/authz-queue';
 import { DI } from '@spinajs/di';
 import { UNATTENDED } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
-import { AuthzQueueHook, QueueMessageHook } from '@spinajs/authz-queue';
+import { AuthzQueueHook } from '@spinajs/authz-queue';
 import type { Initiator } from '@spinajs/authz-queue';
+import { QueueMessageHook } from '@spinajs/queue';
 
 // A share-link bearer may emit messages, but no job ever runs with the link's rights.
 export class NoLinkJobsHook extends AuthzQueueHook {
