@@ -1,4 +1,4 @@
-import { AuthzConfigError, GLOBAL, ResourceAdapter, parsePermission, requestScope, resourceKey } from '@spinajs/authz';
+import { AuthzConfigError, GLOBAL, ResourceAdapter, parsePermission, resourceKey } from '@spinajs/authz';
 import type { PermissionDef, RelationResolver, ResourceRef, ResourceType } from '@spinajs/authz';
 import { Injectable, Singleton } from '@spinajs/di';
 import { ModelBase } from '@spinajs/orm';
@@ -7,32 +7,10 @@ import { idText } from '@spinajs/util';
 import { readAncestors } from './ancestors/read.js';
 import { classesOf, entryOf, registeredTypes, requireSingleKey } from './registry.js';
 import { ormRelations } from './relations.js';
+import { memo } from './request-memo.js';
 import { findRows } from './rows.js';
 
-const MEMO = 'authz-orm:';
 const KINDS = ['read', 'create', 'update', 'delete'] as const;
-
-class SettledRow {
-  constructor(readonly value: unknown) {}
-}
-
-class SettledAncestors {
-  constructor(readonly value: readonly ResourceRef[] | null) {}
-}
-
-/**
- * Memoised per request store (none outside a store) in a `Settled` box; a rejection is not kept. Only a settled answer
- * is shared: a caller inside a savepoint that awaited another caller's read still in flight would wait for a statement
- * queued behind that savepoint, so calls that overlap read each.
- */
-async function memo<T>(key: string, Settled: new (value: T) => { readonly value: T }, load: () => Promise<T>): Promise<T> {
-  const { cache } = requestScope();
-  const hit = cache.get(key);
-  if (hit instanceof Settled) return hit.value;
-  const value = await load();
-  cache.set(key, new Settled(value));
-  return value;
-}
 
 const typeLevel = (ref: ResourceRef): readonly ResourceRef[] => Object.freeze([Object.freeze({ type: ref.type }), GLOBAL]);
 
@@ -65,7 +43,7 @@ export class OrmResourceAdapter extends ResourceAdapter<ModelBase> {
 
   ancestors(ref: ResourceRef): Promise<readonly ResourceRef[] | null> {
     if (ref.id === undefined || ref.id === null) return Promise.resolve(typeLevel(ref));
-    return memo(`${MEMO}ancestors:${resourceKey(ref)}`, SettledAncestors, async () => (await this.ancestorsMany([ref])).get(resourceKey(ref)) ?? null);
+    return memo(`ancestors:${resourceKey(ref)}`, async () => (await this.ancestorsMany([ref])).get(resourceKey(ref)) ?? null);
   }
 
   async ancestorsMany(refs: readonly ResourceRef[]): Promise<ReadonlyMap<string, readonly ResourceRef[] | null>> {
@@ -91,7 +69,7 @@ export class OrmResourceAdapter extends ResourceAdapter<ModelBase> {
 
   load(ref: ResourceRef): Promise<unknown | null> {
     if (ref.id === undefined || ref.id === null) return Promise.resolve(null);
-    return memo(`${MEMO}row:${resourceKey(ref)}`, SettledRow, async () => (await findRows([ref])).get(resourceKey(ref))?.row ?? null);
+    return memo(`row:${resourceKey(ref)}`, async () => (await findRows([ref])).get(resourceKey(ref))?.row ?? null);
   }
 
   async loadMany(refs: readonly ResourceRef[]): Promise<ReadonlyMap<string, unknown>> {
