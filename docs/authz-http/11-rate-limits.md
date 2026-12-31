@@ -34,7 +34,7 @@ const config = {
 export default config;
 ```
 
-An entry is `{ limit?, windowSeconds?, by?, headers? }` merged over the default (`by` is `'ip'` or `'principal'`), or `false`. The schema refuses an unknown name and a value the middleware cannot enforce at boot.
+An entry is `{ limit?, windowSeconds?, by?, headers? }` merged over the default (`by` is `'ip'`, `'principal'` or `'tenant'`), or `false`. The schema refuses an unknown name and a value the middleware cannot enforce at boot.
 
 ## Configured limits in another package
 

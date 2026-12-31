@@ -24,7 +24,7 @@
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.queue.stampedInitiatorWarning` | `boolean` | `true` | `true`, `false` | `false` silences the one-time warning of `StampedInitiatorPrincipalFactory`, for an app that accepts jobs running from the stamp alone. A value that is not a boolean fails boot, and `Configuration.set()` refuses it. It is read at the factory's first call. |
+| `authz.queue.stampedInitiatorWarning` | `boolean` | `true` | `true`, `false` | `false` silences the one-time warning of `StampedInitiatorPrincipalFactory`, for an app that accepts jobs running from the stamp alone. A value that cannot be read as a boolean fails boot, and `Configuration.set()` refuses it (`'false'` and `0` count as `false`). It is read at the factory's first call. |
 
 ```ts
 export default {
