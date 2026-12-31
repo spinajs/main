@@ -1232,7 +1232,7 @@ describe('Relations query builder', () => {
     expect(relStub.calledTwice).to.be.true;
     expect(result).to.be.not.null;
     expect(relStub.firstCall.args[0]).to.equal('SELECT * FROM `RelationTable3`');
-    expect(relStub.secondCall.args[0]).to.equal('SELECT `$JoinTable$`.`Id`,`$JoinTable$`.`owner_id`,`$JoinTable$`.`target_id`,`$Models$`.`Id` as `$Models$.Id`,`$Models$`.`Model4Property` as `$Models$.Model4Property` FROM `JoinTable` as `$JoinTable$` LEFT JOIN `RelationTable4` as `$Models$` ON `$JoinTable$`.`target_id` = `$Models$`.`Id` WHERE `$JoinTable$`.`owner_id` IN (?,?)');
+    expect(relStub.secondCall.args[0]).to.equal('SELECT `$JoinTable$`.`Id`,`$JoinTable$`.`owner_id`,`$JoinTable$`.`target_id`,`$Models$`.`Id` as `$Models$.Id`,`$Models$`.`Model4Property` as `$Models$.Model4Property` FROM `JoinTable` as `$JoinTable$` INNER JOIN `RelationTable4` as `$Models$` ON `$JoinTable$`.`target_id` = `$Models$`.`Id` WHERE `$JoinTable$`.`owner_id` IN (?,?)');
   });
 });
 

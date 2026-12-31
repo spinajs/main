@@ -139,11 +139,11 @@ const visible = await DbConfig.where('Group', 'mail').accessible('configuration:
 ```ts sample
 import { SYSTEM, authz } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
-import { DbConfig } from '@spinajs/configuration-db-source';
+import { DbConfig, SHARED_SCOPE } from '@spinajs/configuration-db-source';
 
 export async function readEntryFor(caller: Principal, slug: string): Promise<DbConfig | null> {
   const service = authz();
-  const entry = await service.runAs(SYSTEM, 'report-job:load-config', async () => DbConfig.where('Slug', slug).first());
+  const entry = await service.runAs(SYSTEM, 'report-job:load-config', async () => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first());
   if (!entry) return null;
   const allowed = await service.can(caller, 'configuration:read', { type: 'configuration', id: String(entry.Id) }, entry);
   return allowed ? entry : null;

@@ -1,6 +1,6 @@
 # Fallbacks and failures
 
-Two opt-in query parameters decide what a protocol string resolves to when AWS cannot deliver it: `?default=<value>` and `?optional=true`. Without them a failure leaves the raw protocol string in the config.
+Two opt-in query parameters decide what a protocol string resolves to when AWS cannot deliver it: `?default=<value>` and `?optional=true`. Without them a configuration value that cannot be loaded is refused: the load fails.
 
 ## How it works
 
@@ -9,7 +9,7 @@ Two opt-in query parameters decide what a protocol string resolves to when AWS c
 3. `resolveFallback()` checks `default` first: when present it logs a warning and returns `{ handled: true, value: <default> }`.
 4. Otherwise `optional=true` logs a warning and returns `{ handled: true, value: '' }`.
 5. Otherwise it returns `{ handled: false }` and `getVar()` rethrows.
-6. `FrameworkConfiguration.loadProtocolVars()` catches the error, logs `Error loading configuration var for key <key> using protocol <protocol>` and leaves the original string, e.g. `aws-secrets://prod/db/credentials#password`, in the config. Loading continues.
+6. `FrameworkConfiguration.loadProtocolVars()` catches the error, logs `Error loading configuration var for key <key> using protocol <protocol>` and loads the remaining values. Then it throws one `InvalidConfiguration` that names every failed key and its protocol. The first load stops the boot; a reload keeps the values it had.
 
 ## Configuration
 
@@ -47,7 +47,7 @@ db: {
 ## Best practices
 
 - Use `?default=` only for values a local or test run can work with; leave production-critical secrets without a fallback.
-- After `load()`, check that no config value still starts with `aws-secrets://` or `aws-parameters://`, and stop startup when one does. See the example below.
+- Catch `InvalidConfiguration` at startup and print its `violations`: they name the keys AWS did not deliver. See the example below.
 - Route `InternalLogger` warnings to a monitored target; they are the signal that a fallback was used.
 
 ## Patterns and antipatterns
@@ -56,39 +56,28 @@ db: {
 // Don't: a fallback on a production credential hides AccessDenied behind a working-looking value
 db: { password: 'aws-secrets://prod/db/credentials?default=postgres#password' },
 
-// Do: no fallback for production, fail startup on an unresolved value (see the example)
+// Do: no fallback for production, so a secret that cannot be read stops the boot
 db: { password: 'aws-secrets://prod/db/credentials#password' },
 ```
 
 ## Examples
 
-### Fail startup when a secret did not resolve
+### Report the secrets that could not be read
 
 ```ts sample
 import '@spinajs/configuration-aws-secretmanager-protocol';
-import { Configuration } from '@spinajs/configuration-common';
+import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
-const UNRESOLVED = /^aws-(secrets|parameters):\/\//;
-
-function findUnresolved(node: unknown, path: string[] = []): string[] {
-  if (typeof node === 'string') {
-    return UNRESOLVED.test(node) ? [path.join('.')] : [];
+export async function loadConfiguration(): Promise<Configuration> {
+  try {
+    return await DI.resolve(Configuration);
+  } catch (err) {
+    if (err instanceof InvalidConfiguration) {
+      for (const { path, message } of err.violations) console.error(`${path}: ${message}`);
+    }
+    throw err;
   }
-  if (node && typeof node === 'object') {
-    return Object.entries(node as Record<string, unknown>).flatMap(([key, value]) => findUnresolved(value, [...path, key]));
-  }
-  return [];
-}
-
-export async function assertSecretsResolved(): Promise<Configuration> {
-  const config = await DI.resolve<Configuration>(Configuration);
-  const missing = findUnresolved(config.get<Record<string, unknown>>('db'));
-
-  if (missing.length > 0) {
-    throw new Error(`Unresolved AWS configuration values: ${missing.join(', ')}`);
-  }
-  return config;
 }
 ```
 
@@ -118,4 +107,4 @@ export class LocalConfiguration extends FrameworkConfiguration {
 
 - [Secrets Manager protocol](01-secrets-manager-protocol.md) and [Parameter Store protocol](02-parameter-store-protocol.md): the fetches these fallbacks guard.
 - [Caching](04-caching.md): why a failure is retried on the next load.
-- [`@spinajs/configuration`](../configuration/README.md): the loader that logs the error and keeps the raw string.
+- [`@spinajs/configuration`](../configuration/README.md): the loader that logs the error and refuses the load.

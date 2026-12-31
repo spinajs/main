@@ -122,11 +122,12 @@ whole table.
 
 On a column with a converter the text is that of the model's value, not of the stored one: with a status stored as `1`
 and read as `'open'`, `where('Status', 'open')` and an insert of `'open'` both name `Status=open`, and a `@Uuid()`
-column is named by its uuid text. Write the value in a `where()` as the model holds it: an insert does not drop a list
-that the model reads by the stored spelling (`where('Status', 1)`), it lives until its TTL. A list that a select without
-a model, or a model of the same table with another converter, reads by such a column is tagged `any:<table>`, because
-that select compares stored values. Models of one table declare the same converter for the key. A stored value the
-converter cannot read counts as one without a text.
+column is named by its uuid text. A stored value the converter cannot read counts as one without a text.
+
+When the stored value has a text of its own, as the `1` above, read the column through the model and write the value in a
+`where()` as the model holds it. An insert does not drop a list read by the stored value (`where('Status', 1)`), whether
+through the model, a select without a model or another model of the table without that converter: it lives until its TTL.
+An update or delete without a model that names a row by such a stored key does not drop a cached lookup of that row.
 
 The fold is there because databases compare strings more loosely than byte for byte. MySQL and SQL Server ignore case
 under their default collations; SQL Server, MySQL's `PAD SPACE` collations and Postgres `CHAR(n)` columns ignore

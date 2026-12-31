@@ -38,8 +38,8 @@ A wrong option throws at import, with the name of the route (`Prices.list: @Resp
 its reason too. `@ResponseCache` on a route that is not GET or HEAD, a `CacheControl` mounted after it, a `'tenant'` or
 `'shared'` scope on a route whose reply a middleware shapes per principal (below) or that reads a request input the key
 does not hold (see "Arguments of a shared route"), a `'tenant'` scope with nothing that puts the tenant into the key, a
-route that reads the request body, a cache the configuration does not have, and `ResponseCacheMiddleware` mounted with
-`@Middleware()` instead of `@ResponseCache` fail the start of the application.
+cache the configuration does not have, and `ResponseCacheMiddleware` mounted with `@Middleware()` instead of
+`@ResponseCache` fail the start of the application.
 
 ## The key
 
@@ -67,6 +67,9 @@ export class RegionKeyPart extends ResponseCacheKeyPart {
   }
 }
 ```
+
+Register a `ResponseCacheKeyPart`, an `IdempotencyScopePart` or a `CacheScope` as a class, in the root container. One
+registered as a factory, or a `@NewInstance()` class, is not asked, so its part is not in the key.
 
 The principal is `req.storage.Principal`, which `@spinajs/authz-http` resolves. On a per-principal route a request
 runs uncached, and the route logs one warning for each of these reasons:
@@ -119,8 +122,9 @@ a cache name each: with the same cache name and route path they compute the same
 On a `'tenant'` or `'shared'` route only arguments from the URL (`@Query`, `@Param`), the container and `Accept` are in
 the key. A `@Header`, `@Cookie` or `@UserAgent` argument needs its header in `vary`, `@Referer()` both `referer` and
 `referrer`, and `@Header()` must name its header (`@Header('x-region')`): http names an argument only after the routes
-are registered. Any other argument (session, IP, the current principal or user, `@Lang()`, the orm-http model and
-filter arguments, an application's own resolver) fails the registration: cache such a route with scope `'principal'`.
+are registered. Any other argument (the request body, session, IP, the current principal or user, `@Lang()`, the
+orm-http model and filter arguments, an application's own resolver) fails the registration: cache such a route with
+scope `'principal'`.
 An action that takes `@Req()` or `@Res()` fails the registration too.
 
 http also passes `req`, `res` and `next` after the declared arguments: an action with more parameters than declared
@@ -129,8 +133,13 @@ a method decorator that wraps the action (`@Measure()` of `@spinajs/log`, whose 
 seen. A `'tenant'` or `'shared'` action must not read the request at all, whatever decorates it; it takes what it needs
 as `@Query`, `@Param` or `@Header` arguments.
 
-A route that reads the request body (`@Body`, a form, a file, the raw body, `@ContentDigest`, `@RequestStream`) fails
-the registration on every scope, per principal too: a GET body is in no key.
+## A request with a body
+
+The body is not in the key. A request that has one (a `Transfer-Encoding`, or a `Content-Length` other than 0) runs
+uncached on every scope, whatever the route declares: no stored reply and no early 304 answers it, its reply and its
+`ETag` are not kept, and the route logs a warning the first time. Requests of the same route without a body are cached
+as before, so a filter that a client may send in the URL or in the body is cached only from the URL. Only these two
+headers are read: a middleware of your own must not fill `req.body` on a request that has neither.
 
 ## What is stored
 
