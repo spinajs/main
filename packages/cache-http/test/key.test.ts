@@ -152,11 +152,11 @@ describe('response cache key', () => {
     container.register(TestTenantScope).as(CacheScope);
     const key = (await keyOf({ route: { scope: 'shared' } })) ?? '';
     const keys = container.resolve(CacheKeys);
-    const acme = await keys.storeKey('replies', key);
+    const acme = keys.storeKey('replies', key);
     tenant = 'globex';
-    expect(await keys.storeKey('replies', key)).to.not.eq(acme);
+    expect(keys.storeKey('replies', key)).to.not.eq(acme);
     tenant = null;
-    expect(await keys.storeKey('replies', key)).to.eq(null);
+    expect(keys.storeKey('replies', key)).to.eq(null);
   });
 
   it('adds the language and the parts an application registers, in whatever order', async () => {

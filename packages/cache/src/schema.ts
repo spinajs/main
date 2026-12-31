@@ -1,7 +1,7 @@
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { POSITIVE_DURATION_PATTERN } from '@spinajs/util';
 
-// parseDuration's grammar (src/duration.ts), units case-insensitive; the lookahead refuses a zero amount.
-const DURATION = { type: 'string', pattern: '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
+const DURATION = { type: 'string', pattern: POSITIVE_DURATION_PATTERN };
 const MILLISECONDS = { type: 'integer', minimum: 1 };
 
 const CACHE_ENTRY = {

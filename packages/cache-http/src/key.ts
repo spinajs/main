@@ -1,5 +1,5 @@
-import { CacheKeys } from '@spinajs/cache';
-import { Autoinject, Injectable, LazyInject, PerChildInstance } from '@spinajs/di';
+import { hashKey } from '@spinajs/cache';
+import { Injectable, LazyInject, PerChildInstance } from '@spinajs/di';
 import { DataTransformer, IdempotencyScopePart, idempotencyScopeParts } from '@spinajs/http';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
 import { isPrincipal, principalAuthority } from '@spinajs/principal';
@@ -43,19 +43,16 @@ export interface ResponseCacheRequest {
 /** The key of a reply, or why its request must run uncached. */
 export type ResponseCacheKeyAnswer = { readonly key: string } | { readonly uncached: string };
 
-/** The keys of stored replies. One per container: a child container may add parts of its own. */
+/** The keys of stored replies. One per container: a child container has parts of its own. */
 @Injectable()
 @PerChildInstance()
 export class ResponseCacheKeys {
-  @Autoinject(CacheKeys)
-  protected Keys!: CacheKeys;
-
   // The lists are read for every key, so a part registered after the first request counts too.
-  @LazyInject(Array.chainOf(IdempotencyScopePart))
-  protected ScopeParts!: Promise<IdempotencyScopePart[]>;
+  @LazyInject(Array.ofType(IdempotencyScopePart))
+  protected ScopeParts!: IdempotencyScopePart[];
 
-  @LazyInject(Array.chainOf(ResponseCacheKeyPart))
-  protected KeyParts!: Promise<ResponseCacheKeyPart[]>;
+  @LazyInject(Array.ofType(ResponseCacheKeyPart))
+  protected KeyParts!: ResponseCacheKeyPart[];
 
   // http reads transformers from the root container, where the chain ends
   @LazyInject(Array.chainOf(DataTransformer))
@@ -81,7 +78,7 @@ export class ResponseCacheKeys {
     }
     const caller = route.scope === 'principal' ? this.callerOf(storage) : { key: '' };
     if ('uncached' in caller) return caller;
-    const key = this.Keys.hash([
+    const key = hashKey([
       route.namespace,
       route.scope,
       caller.key,
@@ -90,8 +87,8 @@ export class ResponseCacheKeys {
       // http picks the data transformer of a JSON reply from this header
       header('x-data-transform'),
       route.vary.map((name) => [name.toLowerCase(), header(name)]),
-      idempotencyScopeParts(await this.ScopeParts, storage),
-      idempotencyScopeParts(await this.KeyParts, storage),
+      idempotencyScopeParts(this.ScopeParts, storage),
+      idempotencyScopeParts(this.KeyParts, storage),
     ]);
     return { key };
   }
