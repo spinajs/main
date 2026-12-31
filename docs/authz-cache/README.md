@@ -2,7 +2,7 @@
 
 Carries authorization changes between processes on the [message bus](../message-bus/README.md). A role, grant or policy changed on one process drops the cached decisions of every process the message bus reaches. With `@spinajs/cache-orm` installed the messages go through the application's own database, so no message broker and no Redis are needed.
 
-The decision cache does not move: each process keeps its own ([Caching and change propagation](../authz/06-caching-and-change-propagation.md)). This package changes only how a change reaches the other processes.
+The decision cache does not move: each process keeps its own ([Caching and change propagation](../authz/06-caching-and-change-propagation.md)). This package changes only how a change reaches the other processes. Without it, or another bus that crosses processes, they keep the old answer until their own caches expire: see [What a missed change costs](#what-a-missed-change-costs).
 
 ## Install
 
@@ -133,7 +133,7 @@ await cache().set(key, value, { ttl: '5m', tags });
 - **The bus ends with its container.** A change made during the shutdown, for example by a request the server still finishes, is sent as long as the connection of the transport is open: see [The end of the application](../message-bus/01-publish-and-listen.md#the-end-of-the-application). A change published after the message bus ended is not sent and is logged, and a new subscriber then hears only this process.
 - **Other processes receive the tags, not the actor.** `at` is the time the change arrived, and the tags of one message for one domain arrive as one change.
 - **A change is delivered locally at once, also inside a transaction.** Every publisher of the framework publishes after its commit. Do the same in your own code: a process that hears a change before its commit reads the old state again and keeps it. Inside a transaction on the connection of `DbMessageTransport`, a message that cannot be written also costs that transaction on PostgreSQL: the publish does not fail, the commit does ([why](../message-bus/02-transports.md#important-behaviour)).
-- **Choose one bus, in every process.** `QueueChangeBus` and `MessageBusChangeBus` both carry changes between processes. Import one of the two packages, in every process that reads or changes authorization data, and name the bus in `authz.bus.service` in the configuration all processes share. With the key unset the last imported bus is used, so two processes with different imports end up on different buses and never hear each other, and a process without the import uses `InProcessChangeBus` and tells nobody. A misspelt key under `authz.bus` is not reported: it counts as unset.
+- **Choose one bus, in every process.** `QueueChangeBus` and `MessageBusChangeBus` both carry changes between processes. Import one of the two packages, in every process that reads or changes authorization data, and name the bus in `authz.bus.service` in the configuration all processes share. With the key set, a process that misses the import does not boot its authz domains: `AuthzConfigError` names the missing class. With the key unset the last imported bus is used. Two processes with different imports then end up on different buses and never hear each other, and a process without an import uses `InProcessChangeBus` and tells nobody. A misspelt key under `authz.bus` is not reported: it counts as unset.
 
 ## What a missed change costs
 
@@ -148,7 +148,7 @@ The bus shortens the time a revoked permission stays in force on the other proce
 
 A value cached with `@spinajs/cache` under decision tags in a store other processes share is dropped only by a change that arrives: a reload the ABAC store check or the RBAC role check starts sends no tag, so such a value keeps the old answer until its own lifetime ends.
 
-## Related
+## Related packages
 
 - [Caching and change propagation](../authz/06-caching-and-change-propagation.md): what a domain does with a change.
 - [`@spinajs/authz-queue`](../authz-queue/04-queue-change-bus.md): the change bus over a message broker.

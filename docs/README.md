@@ -109,7 +109,7 @@ The container, configuration, and the services other packages build on.
 | [`@spinajs/idempotency`](idempotency/README.md) | Answers a repeated call with the stored reply of its key, for as long as it is kept | Core |
 | [`@spinajs/cache-redis`](cache-redis/README.md) | Redis store for `@spinajs/cache`, shared by every process | Driver |
 | [`@spinajs/cache-orm`](cache-orm/README.md) | Query cache of the ORM: `.cache()` on a select, dropped when the ORM writes its rows | Integration |
-| [`@spinajs/tenancy-cache`](tenancy-cache/README.md) | Adds the current tenant to cache keys; calls outside a tenant scope share one space | Integration |
+| [`@spinajs/tenancy-cache`](tenancy-cache/README.md) | Adds the current tenant to cache keys and tells every process about a changed tenant | Integration |
 | [`@spinajs/idempotency-scheduler`](idempotency-scheduler/README.md) | Built-in schedule that deletes expired idempotency replies and abandoned claims | Integration |
 | [`@spinajs/configuration-common`](configuration-common/README.md) | Shared configuration contracts and the `${...}` templating engine | Contracts |
 | [`@spinajs/internal-logger`](internal-logger/README.md) | Logger for code that runs before the real one: buffers messages, then forwards them | Core |

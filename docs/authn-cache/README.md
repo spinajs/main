@@ -31,7 +31,7 @@ Publishing, on the process that made the change:
 
 Receiving, on every other process:
 
-5. The message bus delivers the tags. Every `authn:` tag of a message becomes one change, once per message; other tags are ignored.
+5. The message bus delivers the tags. Each `authn:` tag of a message becomes one change; other tags are ignored.
 6. The token validation cache and the key cache evict as for a change made on this process.
 7. The caches of `@spinajs/cache` hear the same message, so a value tagged with `credentialBusTags(change)` is dropped too.
 
@@ -98,7 +98,7 @@ A process that was not running holds nothing to miss: a stopped process starts w
 
 Nothing of a credential leaves the process: the transport and a shared cache store see only `authn:token:<token id>`, `authn:key:<key id>`, `authn:identity:<type>:<id>` and `authn:all`, never a secret or a hash. Whoever can publish on the message bus can make processes forget cached checks (one store read each), never accept one.
 
-## Related
+## Related packages
 
 - [Validation cache](../authn-token/01-token-service.md#validation-cache) and [key cache](../authn-keys/02-key-registry.md#key-cache): what a change evicts.
 - [Contracts and packages](../authn/02-contracts-and-packages.md): the `CredentialChangeBus` port.
