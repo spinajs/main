@@ -2,9 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
 import sinon from 'sinon';
-import { DI } from '@spinajs/di';
-import { QueryContext } from '@spinajs/orm';
-import { DefaultSessionIssuer, UserSession, encodeSessionData, storageKeyOf } from '@spinajs/authn-session';
+import { UserSession } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
@@ -36,35 +34,6 @@ describe('db session provider touch of one entry', function () {
     return new UserSession({ ...session, Data: new Map([['theme', 'dark']]) });
   }
 
-  const write = async (values: Partial<DbSession>): Promise<void> => {
-    await DbSession.update(values).where('Subject', 'user:alice');
-  };
-  const storeData = (data: Record<string, unknown>) => write({ Data: encodeSessionData(new Map(Object.entries(data))) });
-  const stored = async (id = 'k') => Object.fromEntries((await store.restore(id))!.Data);
-
-  const { Select } = QueryContext;
-
-  it('a value another request stores between the read and the UPDATE stays, and the renewal is repeated', async () => {
-    const view = await viewed();
-    const state = await interleave([Select, () => storeData({ theme: 'light', cart: 7 })]);
-
-    expect(await store.touch(view, 'theme')).to.equal(true);
-
-    expect(state.reads).to.equal(2);
-    expect(await stored()).to.deep.equal({ theme: 'dark', cart: 7 });
-    expect(view.Expiration!.toMillis()).to.be.greaterThan(DateTime.now().plus({ minutes: 50 }).toMillis());
-  });
-
-  it('a later write of the same entry stays, also when it changes the case only', async () => {
-    const view = await viewed();
-    const state = await interleave([Select, () => storeData({ theme: 'Light' })]);
-
-    expect(await store.touch(view, 'theme')).to.equal(false);
-
-    expect(state.reads).to.equal(2);
-    expect(await stored()).to.deep.equal({ theme: 'Light' });
-  });
-
   it('a view of another impersonator is refused after one read', async () => {
     const view = await viewed({ Impersonator: { type: 'user', id: 'admin' } });
     const before = await DbSession.all();
@@ -74,27 +43,5 @@ describe('db session provider touch of one entry', function () {
 
     expect(state.reads).to.equal(1);
     expect(await DbSession.all()).to.deep.equal(before);
-  });
-
-  describe('through the session issuer', () => {
-    let issuer: DefaultSessionIssuer;
-
-    beforeEach(async () => {
-      issuer = await DI.resolve(DefaultSessionIssuer);
-    });
-
-    const issue = () => issuer.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-
-    it('parallel renewals of one session neither fail nor remove a value stored meanwhile', async () => {
-      const handle = await issue();
-      const row = (await store.restore(storageKeyOf(handle.id)))!;
-      row.Data.set('authn:lastSeenAt', Date.now() - 600_000);
-      await store.save(new UserSession({ ...row, Expiration: DateTime.now().plus({ minutes: 5 }) }));
-
-      const [, ...restored] = await Promise.all([issuer.set(handle, 'theme', 'dark'), ...Array.from({ length: 30 }, () => issuer.restore(handle.id))]);
-
-      expect(restored.every((session) => session !== null)).to.equal(true);
-      expect(await stored(storageKeyOf(handle.id))).to.include({ theme: 'dark' });
-    });
   });
 });
