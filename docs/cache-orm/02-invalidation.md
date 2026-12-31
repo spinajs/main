@@ -6,16 +6,35 @@ any other table bumps nothing and costs one lookup.
 | Write | Tags it bumps |
 |---|---|
 | `instance.update()`, `instance.destroy()`, `save()` of a loaded row | `row:<table>:<key>`, `part:` of the row's old and new partition values, `any:<table>` |
-| insert whose keys are known: given in the payload, or reported by the connection for every row (`RETURNING` on sqlite and Postgres) | `row:` of each key, `part:` of its partition values, `any:<table>` |
+| insert whose keys are known: given in the payload, or reported by the connection for every row ([which inserts report keys](#keys-of-an-insert)) | `row:` of each key, `part:` of its partition values, `any:<table>` |
 | `Model.update(...).where(key, v)`, `Model.destroy(v)` on a model without `partitionBy` | `row:` of the keys, `any:<table>` |
 | with `cache.orm.bulkWrites: 'capture'`: `Model.update(...).where(...)`, `Model.destroy().where(...)`, and a `WHERE` on the key of a model with `partitionBy` | `row:` of each row the write capture read, `part:` of their old and new partition values, `any:<table>` ([Bulk writes through the write capture](#bulk-writes-through-the-write-capture)) |
-| any other write: bulk updates and deletes, inserts whose keys the connection does not report (several rows on MSSQL, an insert built without a model), upserts, truncate, schema changes, rows loaded without their partition columns, a partition value without an exact text (`'05'`, a boolean, a date, a raw expression, a column left to its default), an update that sets the primary key, a write with a `whereOnJoin()` condition | `any:<table>`, `bulk:<table>`: every entry of the table |
+| any other write: bulk updates and deletes, inserts whose keys are not known, upserts, truncate, schema changes, rows loaded without their partition columns, a partition value without an exact text (`'05'`, a boolean, a date, a raw expression, a column left to its default), an update that sets the primary key, a write with a `whereOnJoin()` condition | `any:<table>`, `bulk:<table>`: every entry of the table |
 
 A `row:` or `part:` entry also carries `bulk:<table>`; a list of one customer's invoices therefore survives a change to
 another customer's invoice, and a lookup by key survives a change to another row. With the default
 `bulkWrites: 'table'` no write reads a row to find its tags: they come from what the code that issued the write
 already held. Do not put a [`@Translate()`](../intl-orm/01-translatable-models.md) column in `partitionBy`: a row
 loaded in another language holds the translation, not the partition value of its table row.
+
+An update or a delete that changed no row bumps nothing. An insert always bumps.
+
+### Keys of an insert
+
+A key the database generates is known only when the driver reports it. An insert built without a model never has one.
+
+| Driver | Reports the keys of |
+|---|---|
+| SQLite, Postgres | every row a model inserts, through `RETURNING` ([SQLite](../orm-sqlite/05-inserts-and-upserts.md), [Postgres](../orm-postgres/03-queries-and-inserts.md)) |
+| MySQL | one row, and the rows of a plain insert of several rows when the driver can prove them ([rules](../orm-mysql/04-inserts-and-generated-keys.md#which-keys-an-insert-reports)) |
+| SQL Server | one row ([rules](../orm-mssql/04-inserts-and-upserts.md#inserted-keys)) |
+
+On every driver the keys count as unknown when only some rows of a batch carry one, or when an insert-or-ignore of
+several rows skipped a row.
+
+An insert without known keys drops every entry of its table. To avoid it, insert the rows one at a time through the
+model, or give the keys of all rows in the payload. A table with a composite key needs no reported key: no read is
+tagged with such a row, so its insert bumps the partitions and `any:<table>`.
 
 ## After the commit
 
