@@ -1,6 +1,8 @@
 # Production checklist
 
-Ten checks before the first deploy. Each item links the page that explains why it matters.
+**Ten checks before the first deploy.**
+
+Each item names a setting or a CI step, why it matters, and the page that explains it. Work through the list once per app, and again when the pipeline changes.
 
 ## Build
 
@@ -29,16 +31,19 @@ Ten checks before the first deploy. Each item links the page that explains why i
 
 ## The checks as CI steps
 
-```sh
+The build checks run on every pull request; `migrate-status` runs in the release job, with the configuration of the production database. `npm run build` compiles the app first, because `spinajs build` reads `lib/`. `base.manifest.json` is the manifest of the target branch, built the same way ([Adopting it in your app](diff-and-ci.md#adopting-it-in-your-app)).
+
+```sh title="ci"
 npm ci
-npm run build                                   # compile the app: spinajs build reads lib/
+npm run build
 APP_ENV=production npx spinajs build --fail-on-warning
 npx spinajs doctor --format github
-npx spinajs manifest:diff base.manifest.json app.manifest.json --fail-on breaking --out diff.md
-npx spinajs migrate-status --env production     # release job, with the production database config
+npx spinajs manifest:diff base.manifest.json app.manifest.json \
+  --fail-on breaking --out diff.md
+npx spinajs migrate-status --env production
 ```
 
-`base.manifest.json` is the manifest of the target branch, built the same way ([Adopting it in your app](diff-and-ci.md#adopting-it-in-your-app)). Every flag is listed in the [command reference](../cli/08-command-reference.md).
+Every flag is listed in the [command reference](../cli/08-command-reference.md).
 
 > [!NOTE]
 > Not on this list: process management (restarts, replicas, resource limits) and the database itself (backups, users, connection limits). They belong to the platform the app runs on.

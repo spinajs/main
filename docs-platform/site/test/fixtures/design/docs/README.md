@@ -1,8 +1,12 @@
 # SpinaJS documentation
 
+**Everything SpinaJS does. Find it, read it, run it.**
+
 SpinaJS is a TypeScript framework for Node.js backends. Every package has a page that says what it does and how to use it.
 
 ## Start here
+
+**Two ways in.**
 
 | Page | What it covers |
 | --- | --- |
@@ -36,6 +40,14 @@ Short samples of each part of the framework, and a map of how the parts fit toge
 ## What's new
 
 - [What is new in 4.0](whats-new-4.0.md): the manifest build and validation from types
+
+## Build and tooling
+
+Create an app and check it.
+
+| Package | What it covers | Kind |
+| --- | --- | --- |
+| [`@spinajs/cli`](cli/README.md) | The `spinajs` bin: build, doctor, generators | Tooling |
 
 ## Core
 

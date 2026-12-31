@@ -1,5 +1,4 @@
 import { CacheConfigError } from '@spinajs/cache';
-import type { TagBump } from '@spinajs/cache';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Container, Injectable, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -16,7 +15,6 @@ export const CACHE_TAG_LOG_TABLE = 'cache_tag_log';
 export interface TagLogRow {
   readonly seq: number;
   readonly tag: string;
-  readonly stamp: string;
   readonly origin: string;
   readonly createdAt: number;
 }
@@ -24,14 +22,14 @@ export interface TagLogRow {
 /** A log row as the driver answers it; Postgres answers BIGINT as text. */
 export function toTagLogRow(value: unknown): TagLogRow | undefined {
   if (!isPlainObject(value)) return undefined;
-  const { tag, stamp, origin } = value;
+  const { tag, origin } = value;
   const seq = Number(value.seq);
   const createdAt = Number(value.created_at);
-  if (!Number.isSafeInteger(seq) || typeof tag !== 'string' || typeof stamp !== 'string' || typeof origin !== 'string') return undefined;
-  return { seq, tag, stamp, origin, createdAt };
+  if (!Number.isSafeInteger(seq) || typeof tag !== 'string' || typeof origin !== 'string') return undefined;
+  return { seq, tag, origin, createdAt };
 }
 
-const COLUMNS = ['seq', 'tag', 'stamp', 'origin', 'created_at'];
+const COLUMNS = ['seq', 'tag', 'origin', 'created_at'];
 // Far below every driver's limit on bound parameters.
 const SEQS_PER_READ = 500;
 const HOUR_MS = 3_600_000;
@@ -126,21 +124,21 @@ export class CacheTagLog {
   }
 
   /**
-   * One row per bump on `driver`; nothing when its log is missing from the start. Inside a transaction the rows commit or
+   * One row per tag on `driver`; nothing when its log is missing from the start. Inside a transaction the rows commit or
    * roll back with it, and a failure is a CacheTagLogWriteFailed: a write never commits without its invalidation.
    */
-  public async append(driver: OrmDriver, bumps: readonly TagBump[], origin: string): Promise<void> {
+  public async append(driver: OrmDriver, tags: readonly string[], origin: string): Promise<void> {
     const at = Date.now();
     try {
       if (!(await this.ready(driver))) return;
       await driver
         .insert()
         .into(CACHE_TAG_LOG_TABLE)
-        .values(bumps.map((bump) => ({ tag: bump.tag, stamp: bump.version, origin, created_at: at })));
+        .values(tags.map((tag) => ({ tag, origin, created_at: at })));
     } catch (error) {
       if (driver.Transactions.Current === undefined) throw error;
       throw new CacheTagLogWriteFailed(
-        `cache-orm: appending ${bumps.length} invalidations to cache_tag_log on connection ${String(driver.Options.Name)} failed inside the transaction that wrote them, so that transaction fails too`,
+        `cache-orm: appending ${tags.length} tags to cache_tag_log on connection ${String(driver.Options.Name)} failed inside the transaction that wrote them, so that transaction fails too`,
         error,
       );
     }

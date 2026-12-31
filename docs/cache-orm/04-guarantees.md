@@ -4,11 +4,11 @@ A cached read answers what the same read answers without the cache (`@spinajs/te
 checks it on every pull request). When something breaks, a stale answer can appear; this page states how long it
 can live. `packages/cache-orm/test/faults/` checks every row with `@spinajs/simulation`.
 
-| Fault | `DbTagBus` (the default) | in-process or pub/sub bus |
+| Fault | `DbMessageTransport` (the default) | in-process or pub/sub transport |
 |---|---|---|
 | A replica is cut off while a write commits | stale until that replica's next tail (`cache.orm.tagLog.pollMs`) | stale until the entry's TTL: the message is lost |
 | The writer dies after its commit, before it applied its own bumps (or published them) | stale on other replicas until their next tail; the restarted writer re-reads the log of the last lag window. A write outside a transaction appends its log row in a second statement: a writer that dies between the two leaves the other replicas stale until the entry's TTL | stale until the entry's TTL on every replica |
-| A read replica of the database lags | a miss within `cache.orm.replicaGuardMs` after a bump reads the primary, so no entry is older than the replica; a lag longer than that window can store old rows until the TTL | same |
+| A read replica of the database lags | a miss within `cache.orm.replicaGuardMs` after a bump reads the primary, so no entry is older than the replica; old rows can be stored until the TTL when the lag is longer than that window, or when more than 50,000 other tags were bumped since (the process remembers the last 50,000) | same |
 | The shared tier (`TieredCacheStore`'s lower tier) is down | no read or write fails: reads are answered from the replica's memory tier or the database, and a replica that heard the write never serves an entry from before it. A replica that stayed up and heard the write keeps the bump the tier refused and sends it before it uses the tier again: it never reads an entry from before the write. A replica that was not running for the whole outage (started or restarted during or after it) kept nothing: until a replica that kept the bump has used the tier, it can read such an entry as valid and copy it into its memory tier, at most until the entry's TTL | same |
 | The shared tier lost a tag's version (eviction, expiry, a flush) | none: an entry that holds the lost version is a miss, and the tag gets a version nobody had before | same |
 
@@ -46,7 +46,7 @@ them fails the pull request that makes it.
   refresh of a stale entry: a refresh that correctly stores nothing leaves the test nothing to wait for. All three
   ways end in the cache's one write, which makes the cut.
 - A commit that the database made but whose answer was lost (the connection broke during `COMMIT`) is not injected. The
-  write fails for its caller, `DbTagBus` tells every other process, and the writer keeps its own old entries until their
+  write fails for its caller, the tag log tells every other process, and the writer keeps its own old entries until their
   TTL.
 - A shared tier restored to an earlier state (a failover to a lagging replica, an older snapshot) is not injected:
   no store of these suites can be restored. Its bound is `cache.maxTtl` after the write.

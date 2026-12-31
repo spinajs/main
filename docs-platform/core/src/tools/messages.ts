@@ -7,7 +7,7 @@ export function unknownPageMessage(id: string, store: DocsStore): string {
   const suggestions = [...new Set([...byName, ...bySearch])].slice(0, 5);
   return (
     `Unknown page id "${id}". Closest page ids: ${suggestions.join(', ')}. ` +
-    'Ids look like "di/01-registering-services", "di" (a package README) or "index"; use search_docs to find pages by topic.'
+    'Ids look like "di/01-registering-services", "di" (a package README) or "docs" (the docs home); use search_docs to find pages by topic.'
   );
 }
 

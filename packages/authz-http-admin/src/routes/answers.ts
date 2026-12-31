@@ -1,9 +1,12 @@
 import { AuthzAdminFailure } from '@spinajs/authz';
+import type { AuthzAdminError, AuthzCommandResult } from '@spinajs/authz';
 import { UnknownAuthzDomain, refused, respond } from '@spinajs/authz-http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { Response } from '@spinajs/http';
 import { ValidationFailed } from '@spinajs/validation';
 import type { IValidationError } from '@spinajs/validation';
+
+import { resultsStatus } from './status.js';
 
 const COMPOSITE = new Set(['anyOf', 'oneOf', 'allOf', 'if', 'not']);
 const inBranch = (e: IValidationError): boolean => /\/(anyOf|oneOf|allOf)\/\d+\//.test(e.schemaPath);
@@ -69,6 +72,28 @@ export function inputFailure(code: string, errors: readonly IValidationError[] |
   const path = [...prefix, ...pathOf(e)];
   const field = path.length > 0 ? path.join('.') : fallbackField;
   return new AuthzAdminFailure(code, describe(e, field, errors ?? []), field);
+}
+
+/** The failure of a batch with a refused command; `Results` is what the route answers. */
+export class CommandsRefused extends AuthzAdminFailure {
+  constructor(
+    public readonly Results: readonly AuthzCommandResult[],
+    error: AuthzAdminError,
+  ) {
+    super(error.code, error.message, error.field);
+  }
+}
+
+/** Answers `{ results }` when every command succeeded; throws `CommandsRefused` otherwise, so the route counts as failed (an audit trail records it so). */
+export function resultsAnswer(results: readonly AuthzCommandResult[]): Response {
+  const failed = results.find((r) => !r.ok);
+  if (failed && !failed.ok) throw new CommandsRefused(results, failed.error);
+  return respond(200, { results });
+}
+
+/** `@OnError` handler of the admin routes for the action stage: `{ results }` for a refused batch, else `{ error }`, with the status of the failure. */
+export function adminRefusalAnswer(err: AuthzAdminFailure): Response {
+  return err instanceof CommandsRefused ? respond(resultsStatus(err.Results), { results: err.Results }) : refused(err);
 }
 
 const PARAM_ID = 'authz.admin.param.';

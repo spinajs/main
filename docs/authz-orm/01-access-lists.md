@@ -190,7 +190,7 @@ query.Context.principalReads?.authz;
 
 | The statement | `principalReads.authz` |
 |---|---|
-| `.accessible(p)` whose plan may be kept, every term with `cacheTags`, `@spinajs/authz-cache` installed and every domain of the lineage on `TagBusChangeBus` | `kind: 'read'`: the plan's key, its tags and its terms' tags rendered by `AuthzCacheTags`, the plan's TTL cut at `validUntil` |
+| `.accessible(p)` whose plan may be kept, every term with `cacheTags`, `@spinajs/authz-cache` installed and every domain of the lineage on `MessageBusChangeBus` | `kind: 'read'`: the plan's key, its tags and its terms' tags rendered by `AuthzCacheTags`, the plan's TTL cut at `validUntil` |
 | a plan no model lets be kept (ABAC, a caveat, `fresh`, `SYSTEM`, a failed model), an expired plan, a route with `fields: 'filter-rows'` | `kind: 'uncached'` |
 | no `@spinajs/authz-cache`, or a domain of the lineage on another `ChangeBus` | `kind: 'uncached'`, naming the reason; nothing is logged, a result cache that was asked to keep the rows reports it |
 | `.withAccess()`, `.withFields()`, `{ env }`, `.within()` alone, a term without `cacheTags` | `kind: 'refused'`, naming the reason |

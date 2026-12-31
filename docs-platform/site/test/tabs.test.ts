@@ -1,6 +1,6 @@
 import { routeOf } from '@docs-platform/model/content-rules';
 import { describe, expect, it } from 'vitest';
-import { tabOf, visibleTabs } from '../src/navigation/tabs.ts';
+import { scopeOf, tabOf, visibleTabs } from '../src/navigation/tabs.ts';
 
 const GUIDES = new Set(['manifest/deploying.md']);
 
@@ -27,9 +27,21 @@ describe('tabOf', () => {
   });
 });
 
+it.each([
+  ['http/README.md', 'package', 'packages'],
+  ['http/13-policies.md', 'article', 'docs'],
+  ['recipes/11-ship-to-production.md', 'article', 'examples'],
+  ['tooling.md', 'landing', 'docs'],
+  ['compiler/doctor.md', 'article', 'docs'],
+  ['compiler/diagnostics/README.md', 'diagnostics', 'diagnostics'],
+  ['whats-new-4.0.md', 'whats-new', 'docs'],
+] as const)('finds %s in the scope of its kind', (sourcePath, pageTemplate, scope) => {
+  expect(scopeOf({ sourcePath, pageTemplate }, tabOf(routeOf(sourcePath), GUIDES))).toBe(scope);
+});
+
 describe('visibleTabs', () => {
   it('leaves out a tab without a landing page', () => {
-    expect(visibleTabs(new Set(['index', 'getting-started', 'packages', 'examples/01-a', 'tooling']), undefined).map((tab) => tab.url)).toEqual(['/getting-started/', '/packages/', '/tooling/']);
+    expect(visibleTabs(new Set(['docs', 'packages', 'examples/01-a', 'tooling']), undefined).map((tab) => tab.url)).toEqual(['/docs/', '/packages/', '/tooling/']);
   });
 
   it("opens the given What's new page, not the newest one", () => {

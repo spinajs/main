@@ -1,8 +1,9 @@
 import { BaseController, BasePath, Body, Get, Ok, OnError, Param, Patch, Query } from '@spinajs/http';
-import { Access, CurrentPrincipal } from '@spinajs/authz-http';
-import { SYSTEM, authz } from '@spinajs/authz';
+import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
+import { AuthzDomains, SYSTEM, authz, authzStorage, compileFieldGlobs } from '@spinajs/authz';
 import type { Permission, Principal } from '@spinajs/authz';
-import { ResourceNotFound } from '@spinajs/exceptions';
+import { Config } from '@spinajs/configuration';
+import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import { Autoinject } from '@spinajs/di';
 import { ValidationFailed } from '@spinajs/validation';
 import { DbConfig } from '@spinajs/configuration-db-source';
@@ -58,12 +59,19 @@ export class ConfigurationController extends BaseController {
   @Autoinject()
   protected EntryValidator!: ConfigEntryValidator;
 
+  @Config('authz')
+  protected Authz: unknown;
+
+  @Autoinject(AuthzDomains)
+  protected Domains!: AuthzDomains;
+
   /**
    * List configuration entries
    * Returns all database stored configuration entries, optionally filtered by group.
    * @security cookieAuth
    * @param group Optional group name to filter entries by
    * @response 200 List of configuration entries
+   * @response 400 A group filter from a caller who may not read Group
    * @response 401 Unauthorized — valid session required
    * @response 403 Forbidden — configuration:read permission required
    */
@@ -71,6 +79,9 @@ export class ConfigurationController extends BaseController {
   @Access('configuration:read', { fields: 'filter' })
   public async list(@Query() group?: string) {
     const scope = requestScope();
+    if (group && !this.reads('Group')) {
+      throw new InvalidArgument("Column 'Group' is not answered by this list, so it cannot be filtered on", 'Group');
+    }
     const query = (group ? DbConfig.where('Group', group) : DbConfig.query()).where('Scope', scope);
     // MySQL compares Scope without case, so the query alone could answer another spelling.
     const entries = (await query.accessible('configuration:read')).filter((e) => e.Scope === scope);
@@ -146,6 +157,11 @@ export class ConfigurationController extends BaseController {
     await updateEntry(entry);
 
     return new Ok(present(entry));
+  }
+
+  /** Whether `fields: 'filter'` leaves `field` in the answer of the current request. */
+  private reads(field: string): boolean {
+    return compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read).allows(field);
   }
 
   /** The shared entry by slug, loaded as SYSTEM, once `caller` holds each permission on it; otherwise 404, so slugs are not probed. */

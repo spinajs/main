@@ -1,5 +1,7 @@
 # Tooling
 
+**Tools around the framework. Open source, installed with npm.**
+
 The tools around the framework: they create an app, build and check it, generate clients and documents from it, lint it and test it. Each one is a package under the MIT license. Install the ones you use.
 
 ```sh
@@ -62,6 +64,8 @@ The two ESLint plugins need ESLint, a parser and a config file; the page of each
 | [Docs MCP server](ai-agents.md#mcp-server) | These docs, at the version of your app, for Claude Code, VS Code and Cursor; it works offline and needs Node.js 22.23.4 or later | `npm install --save-dev @spinajs/docs-mcp` | `docs-mcp` |
 
 ## In CI
+
+**Catch it in the pull request.**
 
 This workflow is for an app that `npm create spinajs` writes. On each pull request it compiles the app, builds the manifest, checks the wiring and runs the tests:
 

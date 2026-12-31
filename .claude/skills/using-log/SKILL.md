@@ -21,6 +21,7 @@ For editing the logging packages, read `packages/log/CLAUDE.md` instead. First p
 | Fewer lines from a noisy logger | `RateLimitFilter` and others in config, no code | `log/recipes/05-control-noisy-logs.md` |
 | Fields on every line of a job or request | `LogContext.with(fields, fn)` | `log/12-async-context-and-tracing.md` |
 | Time or count something | `Perf.measure`, `Perf.start`, `Perf.count`, `@Measure` | `log/15-performance-measurement.md` |
+| A metric with labels, a health check, a trace span | `Metrics`, `HealthCheck`, `withSpan` | skill `using-telemetry` |
 | Send logs somewhere new | `LogTarget` with `BatchQueue` | `log-common/recipes/02-package-a-log-target.md` |
 | Retry or fall back when a target fails | Wrapper targets in config | `log/07-wrapper-targets.md` |
 | Redact fields | Custom `LogFilter`, or `registerSerializer` | `log/10-custom-filters.md` |

@@ -10,6 +10,18 @@ export const CODE_COLORS = {
   string: '#f5d49a',
 } as const;
 
+/** The sample on the product page: grey, and only the decorators have a colour. */
+export const productSample = {
+  name: 'product-sample',
+  type: 'dark' as const,
+  colors: { 'editor.background': CODE_COLORS.bg, 'editor.foreground': CODE_COLORS.muted },
+  settings: [
+    { settings: { foreground: CODE_COLORS.muted, background: CODE_COLORS.bg } },
+    { scope: ['keyword', 'storage'], settings: { foreground: CODE_COLORS.soft } },
+    { scope: ['punctuation.decorator', 'meta.decorator entity.name.function'], settings: { foreground: CODE_COLORS.accent } },
+  ],
+};
+
 const MONO = 'var(--sl-font-mono)';
 
 export const codeBlocks = {
@@ -36,7 +48,7 @@ export const codeBlocks = {
   ],
   // The default of 5.5 changes the comment colour without a warning.
   minSyntaxHighlightingColorContrast: 4.5,
-  // The design has no terminal window: a block shows a bar only when it has a title.
+  // The design has no terminal window. markdown/code-bar.ts names the block that has no title.
   defaultProps: { frame: 'code' },
   shiki: { langAlias: { promql: 'text' } },
   styleOverrides: {

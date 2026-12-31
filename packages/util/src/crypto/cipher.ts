@@ -78,10 +78,6 @@ export class CipherKeyRing {
     }
   }
 
-  toJSON(): { keyIds: string[] } {
-    return { keyIds: [...this.#keys.keys()] };
-  }
-
   #key(keyId: string): Buffer {
     const key = this.#keys.get(keyId);
     if (!key) {

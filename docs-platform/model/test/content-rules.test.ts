@@ -13,9 +13,9 @@ describe('routeOf', () => {
     });
   });
 
-  it('maps README.md to its folder and the root README to the home page', () => {
+  it('maps README.md to its folder and the root README to the docs home', () => {
     expect(routeOf('di/README.md')).toMatchObject({ id: 'di', url: '/di/', rawUrl: '/di/README.md', package: 'di' });
-    expect(routeOf('README.md')).toMatchObject({ id: 'index', url: '/', rawUrl: '/README.md', package: 'general' });
+    expect(routeOf('README.md')).toMatchObject({ id: 'docs', url: '/docs/', rawUrl: '/README.md', package: 'general' });
     expect(routeOf('a/b/README.md')).toMatchObject({ id: 'a/b', url: '/a/b/', package: 'a' });
   });
 
