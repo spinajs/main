@@ -158,10 +158,8 @@ export class fsS3 extends fs {
           this.Logger.info({ bucket: this.Options.bucket }, 'Successfully created bucket ${bucket}');
         } catch (createError) {
           if (createdByAnother(createError)) {
-            await waitUntilBucketExists({ client: this.S3, maxWaitTime: 60, minDelay: 1, maxDelay: 5 }, { Bucket: this.Options.bucket }).catch((waitError: unknown) => {
-              throw new IOFail(`Bucket '${this.Options.bucket}' did not become available within 60 s after S3 refused to create it (${createError.name})`, waitError);
-            });
-            this.Logger.info({ bucket: this.Options.bucket }, 'Bucket ${bucket} was created by another instance');
+            this.Logger.info({ bucket: this.Options.bucket, code: createError.name }, 'Bucket ${bucket} is being created by another instance (${code}), waiting for it');
+            await waitUntilBucketExists({ client: this.S3, maxWaitTime: 60, minDelay: 1, maxDelay: 5 }, { Bucket: this.Options.bucket });
             return;
           }
           this.Logger.error({ error: createError, bucket: this.Options.bucket }, 'Failed to create bucket ${bucket}');

@@ -9,8 +9,6 @@ import { REQUEST_SCOPE, SIGNAL_SCOPE } from '../access.js';
 import { WORKFLOW_MANAGE, WORKFLOW_READ, WORKFLOW_READ_PAYLOAD, WORKFLOW_SIGNAL } from '../permissions.js';
 import { signalPrincipal } from '../principal.js';
 import { overviewOf, summaryOf, type WorkflowInstanceSummary } from '../views.js';
-// The controller scan imports this file, and an app may never import the package entry: this registers the error mappings.
-import '../errors.js';
 
 /**
  * Workflow instances: list, inspect, start, signal, cancel and retry.

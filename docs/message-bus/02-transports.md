@@ -8,7 +8,9 @@ A `MessageTransport` carries messages between the processes of an application. T
 | --- | --- | --- | --- | --- |
 | `messageBus.transport` | string | none | Class name of a registered `MessageTransport` | The transport to use |
 
-Without the key the bus takes the only registered transport that leaves the process. With none, it takes `InProcessTransport`, and messages stay in the process. With two or more, the first use fails and the error names them: set the key.
+Without the key the bus takes the only registered transport that leaves the process. With none, it takes `InProcessTransport`, and messages stay in the process. With two or more, set the key: the application does not start without it, also when it never publishes. A name that is not registered stops the start as well. The error lists the registered transports.
+
+The check runs when the bus is created. `MessageBusBootstrapper` creates it with the configuration, so import every transport in the entry file, before `DI.resolve(Configuration)`. The `spinajs` bin does not run that file: list a module that imports the transport in `system.cli.imports` too, or every command stops. In an application that does not [run the bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers) the first service that uses the bus fails instead.
 
 [`DbMessageTransport`](../cache-orm/03-tag-log.md#messages-of-the-message-bus) of `@spinajs/cache-orm` sends the messages through the database.
 

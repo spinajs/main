@@ -11,8 +11,8 @@
    - with `includeImpersonations: true`, also `OR #impersonator = :key` on `ImpersonatorId`.
 
    `:key` is `principalKey(subject)`, for example `user:6f1c...`.
-2. `scan(input)` reads every page of a `Scan` with `ConsistentRead: true` (`paginateScan` of the AWS SDK).
-3. `matching` turns each item into a session with `toSession(item, true)`. Undecodable `Data` gives an empty `Data` and a `warn` log instead of an error. An item without a readable `Subject` is dropped.
+2. `scan(input)` sends `ScanCommand` with `ConsistentRead: true` and follows `LastEvaluatedKey` until the last page.
+3. `matching` turns each item into a session with `toSession(item)`. An item with an attribute that [cannot be read](01-dynamodb-session-store.md#items-that-cannot-be-read) becomes an expired session of its owner, not an error. An item without a readable `Subject` is dropped.
 4. `matching` keeps only sessions whose `Subject` (or, with `includeImpersonations`, `Impersonator`) equals the subject, compared as `IdentityRef` after parsing the principal keys.
 5. `listBySubject` drops expired sessions.
 
@@ -44,7 +44,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `matching(subject, includeImpersonations?): Promise<ISession[]>` | Protected method of the `SessionProvider` singleton. | Filtered consistent `Scan`, re-checked in Node | none | Override; return every item of the subject, **expired ones included**, as `ISession`. `listBySubject` and `deleteBySubject` filter liveness themselves. |
 | `scan(input): Promise<Record<string, AttributeValue>[]>` | Protected; used by `matching`, `deleteMatching` and `truncate`. | All pages of a `ScanCommand` with `ConsistentRead: true` | none | Override to add `Limit`, parallel `Segment`s or metrics. |
-| `toSession(item, lenient?)` | Protected; used by `restore` and `touch` (strict), `matching` and `deleteMatching` (lenient). | The item layout of [DynamoDB session store](01-dynamodb-session-store.md#schema) | none | Override to read extra attributes; call `super.toSession()` first. |
+| `toSession(item)` | Protected; used by `restore`, `touch`, `matching` and `deleteMatching`. | The item layout of [DynamoDB session store](01-dynamodb-session-store.md#schema) | none | Override to read extra attributes; call `super.toSession()` first. |
 
 Register the subclass with `@Injectable(SessionProvider)` and set `authn.session.service` to its class name ([Selecting the store](01-dynamodb-session-store.md#selecting-the-store)).
 
@@ -63,7 +63,7 @@ import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
-import { paginateQuery } from '@aws-sdk/client-dynamodb';
+import { QueryCommand } from '@aws-sdk/client-dynamodb';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 
 const BY_SUBJECT = 'Subject-index';
@@ -81,7 +81,7 @@ export class IndexedDynamoSessionStore extends DynamoDbSessionProvider {
 
     const byId = new Map<string, ISession>();
     for (const item of items) {
-      const session = this.toSession(item, true);
+      const session = this.toSession(item);
       if (session) {
         byId.set(session.SessionId, session);
       }
@@ -91,16 +91,21 @@ export class IndexedDynamoSessionStore extends DynamoDbSessionProvider {
 
   private async queryIndex(index: string, attribute: string, key: string): Promise<Record<string, AttributeValue>[]> {
     const items: Record<string, AttributeValue>[] = [];
-    const query = {
-      TableName: this.Table,
-      IndexName: index,
-      KeyConditionExpression: '#attr = :key',
-      ExpressionAttributeNames: { '#attr': attribute },
-      ExpressionAttributeValues: { ':key': { S: key } },
-    };
-    for await (const page of paginateQuery({ client: this.DynamoDb }, query)) {
+    let start: Record<string, AttributeValue> | undefined;
+    do {
+      const page = await this.DynamoDb.send(
+        new QueryCommand({
+          TableName: this.Table,
+          IndexName: index,
+          KeyConditionExpression: '#attr = :key',
+          ExpressionAttributeNames: { '#attr': attribute },
+          ExpressionAttributeValues: { ':key': { S: key } },
+          ExclusiveStartKey: start,
+        }),
+      );
       items.push(...(page.Items ?? []));
-    }
+      start = page.LastEvaluatedKey;
+    } while (start);
     return items;
   }
 }
@@ -163,4 +168,4 @@ export class MeteredDynamoSessionStore extends DynamoDbSessionProvider {
 
 - [DynamoDB session store](01-dynamodb-session-store.md): the other store operations and the item layout.
 - [Client and table provisioning](02-client-and-table-provisioning.md): how the table is created.
-- [`@spinajs/authn` sessions](../authn-session/README.md): `revokeAll` and session listing on top of these calls.
+- [`@spinajs/authn-session`](../authn-session/README.md): `revokeAll` and session listing on top of these calls.
