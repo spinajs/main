@@ -1,0 +1,24 @@
+---
+/** A link on a line of its own, with an arrow, in the colour of the text. `.dp-card__action` is the green one. */
+interface Props {
+  href: string;
+}
+
+const { href } = Astro.props;
+---
+
+<a href={href} class="dp-card__action"><slot /></a>
+
+<style>
+  a {
+    justify-self: start;
+    margin-block: -0.1875rem; /* The link is higher than its line, to be a target of 24px. */
+    padding-block: 0.125rem;
+    color: var(--docs-text);
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: underline;
+  }
+</style>

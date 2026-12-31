@@ -15,13 +15,15 @@ interface Props {
   surface?: boolean;
   /** A small title, for a band without a headline. */
   small?: boolean;
+  /** Dark on a light page, also with `surface`. */
+  dark?: boolean;
 }
 
-const { id, label, title, soft, surface = false, small = false } = Astro.props;
+const { id, label, title, soft, surface = false, small = false, dark = false } = Astro.props;
 const hasCode = Astro.slots.has('code');
 ---
 
-<section class:list={{ surface, small, 'with-code': hasCode }}>
+<section class:list={{ surface, small, 'with-code': hasCode }} data-theme={dark ? 'dark' : undefined}>
   <div class="text">
     <div class="top">
       <SectionHead id={id} size={small ? 'title-lg' : hasCode ? 'headline-sm' : 'headline'} label={label} title={title} soft={soft}>
@@ -39,7 +41,7 @@ const hasCode = Astro.slots.has('code');
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
-    padding-block: 2.5rem;
+    padding-block: var(--docs-section-pad);
     padding-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
   }
 
@@ -56,7 +58,7 @@ const hasCode = Astro.slots.has('code');
   .text {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 1rem;
+    gap: var(--docs-section-gap);
   }
 
   .top {
@@ -75,14 +77,6 @@ const hasCode = Astro.slots.has('code');
   }
 
   @media (min-width: 50rem) {
-    section {
-      padding-block: 6rem;
-    }
-
-    .text {
-      gap: 2.5rem;
-    }
-
     .with-code .text {
       gap: 1.25rem;
     }

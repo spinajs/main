@@ -1,0 +1,58 @@
+---
+/** "spinajs by coderush". The sizes are in `em`: the font size of the parent scales the whole. */
+import Coderush from '../assets/logo-coderush.svg';
+import Dark from '../assets/logo-dark.svg';
+import Light from '../assets/logo-light.svg';
+
+interface Props {
+  /** The ground it stands on. */
+  on: 'dark' | 'light';
+}
+
+const { on } = Astro.props;
+const Logo = on === 'dark' ? Dark : Light;
+---
+
+<div class="lockup">
+  <Logo class="logo" role="img" aria-label="spinajs" />
+  <span class="by">by <Coderush class="maker" role="img" aria-label="coderush" /></span>
+</div>
+
+<style>
+  .lockup {
+    --logo: 14.3em;
+    --maker: 8.5em;
+
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375em 1.5em;
+    color: var(--docs-text);
+  }
+
+  .logo {
+    width: var(--logo);
+    height: auto;
+  }
+
+  .by {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    color: var(--docs-text-muted);
+    line-height: 1.5;
+  }
+
+  .by::before {
+    content: '';
+    width: 1px;
+    height: 1.75em;
+    background-color: currentColor;
+  }
+
+  .maker {
+    width: var(--maker);
+    height: auto;
+    color: var(--docs-text);
+  }
+</style>

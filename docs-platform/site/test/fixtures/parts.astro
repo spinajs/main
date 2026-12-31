@@ -9,7 +9,9 @@ import FilterRow from '../../src/components/ui/FilterRow.astro';
 import Hero from '../../src/components/ui/Hero.astro';
 import Icon from '../../src/components/ui/Icon.astro';
 import SearchButton from '../../src/components/ui/SearchButton.astro';
+import Marker from '../../src/components/ui/Marker.astro';
 import Section from '../../src/components/ui/Section.astro';
+import TextLink from '../../src/components/ui/TextLink.astro';
 
 const mcp = `{
   "mcpServers": {
@@ -136,9 +138,29 @@ const page = '/http/10-responses/';
     <Fragment slot="lead">The compiler reads your code once and writes a manifest; the boot, validation, the docs and the typed client all come from it.</Fragment>
   </Hero>
 
+  <Hero title="TypeScript backend." soft="Every layer included." art="product">
+    <strong slot="logo">Logo</strong>
+    <Fragment slot="lead">The top of a product page: dark in both themes.</Fragment>
+  </Hero>
+
+  <Section label="Product" title="Dark in both themes." soft="With surface it is lighter." surface dark>
+    <Fragment slot="lead">Text, lines, cards and buttons take the dark values.</Fragment>
+    <CardGrid large>
+      <Card title="A card" href={page} action="Open">Its ground is the darker one.</Card>
+    </CardGrid>
+    <div class="row">
+      <Button href={page} filled marker large>Read the documentation</Button>
+      <Button href={page} marker large>View on GitHub</Button>
+      <TextLink href={page}>Meet coderush</TextLink>
+    </div>
+  </Section>
+
   <Section title="Buttons and icons.">
     <div class="row">
       <Button href="https://github.com/spinajs/main">GitHub</Button>
+      <Button href={page} filled marker>Get started</Button>
+      <TextLink href={page}>Browse the full package index</TextLink>
+      <Marker size={12} />
       <Icon name="arrow-right" />
       <Icon name="arrow-left" />
       <Icon name="arrow-down" />
