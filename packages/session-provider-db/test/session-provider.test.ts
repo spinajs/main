@@ -6,14 +6,14 @@ import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider
 import type { ISession } from '@spinajs/authn-session';
 import type { AuthnFacts } from '@spinajs/authn/contracts';
 import { DI, Injectable } from '@spinajs/di';
-import { Log } from '@spinajs/log';
+import { LogLevel } from '@spinajs/log';
 import { DateTime, Settings } from 'luxon';
 import sinon from 'sinon';
 import { QueryContext } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import type { DbSessionStore } from '../src/index.js';
-import { bootStore, disposeStore, sessionConnection } from './support.js';
+import { bootStore, disposeStore, logged, sessionConnection } from './support.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -49,12 +49,9 @@ describe('db session provider', function () {
 
   describe('DbSessionStore regressions', () => {
     it('reads the correctly-spelled authn.session.db.cleanupInterval config key (B2)', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+      const store = await bootStore({ db: { cleanupInterval: 123_000 } });
 
-      // The fixture sets cleanupInterval = 1000. With the historic typo
-      // (`cleanupInteval`) the store would read nothing and fall back to the
-      // 100000 default. Reading the configured value proves the key is fixed.
-      expect((store as any).CleanupInterval).to.equal(1000);
+      expect((store as any).CleanupInterval).to.equal(123_000);
     });
 
     it('save preserves an already-set Expiration exactly, under sliding mode (B3)', async () => {
@@ -270,10 +267,6 @@ describe('db session provider', function () {
     return conn;
   }
 
-  function warnings(): sinon.SinonSpy {
-    return sinon.spy(DI.resolve(Log, ['db-session-store']), 'warn');
-  }
-
   describe('an Expiration no datetime converter reads', () => {
     // The SQLite column is TEXT and keeps what an operator writes; the converter reads each of these as null.
     const UNREADABLE = ["'not a date'", "''", "'0000-00-00 00:00:00'", "'1e300'"];
@@ -288,8 +281,6 @@ describe('db session provider', function () {
     const save = (store: DbSessionStore, sessionId: string, subject: string, extra: Partial<ISession> = {}) =>
       store.save(new Session({ SessionId: sessionId, Subject: user(subject), State: 'active', Expiration: DateTime.now().plus({ hours: 1 }), Data: new Map(), ...extra }));
 
-    afterEach(() => sinon.restore());
-
     it('treats such a session as expired, not as never expiring, and leaves the good rows alone', async () => {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       for (const value of UNREADABLE) {
@@ -299,17 +290,16 @@ describe('db session provider', function () {
         await save(store, 'sx21-never', 'u-21', { Expiration: undefined });
         await writeExpiration('sx21-never', 'NULL');
         await writeExpiration('sx21-bad', value);
-        const warn = warnings();
 
-        expect(await store.restore('sx21-bad'), value).to.equal(null);
-        expect(await store.restore('sx21-good'), value).to.not.equal(null);
-        expect((await store.restore('sx21-never'))?.Expiration, `${value}: NULL still never expires`).to.equal(undefined);
-        expect((await store.listBySubject(user('u-21'))).map((s) => s.SessionId).sort(), value).to.deep.equal(['sx21-good', 'sx21-never']);
+        const [, entries] = await logged(async () => {
+          expect(await store.restore('sx21-bad'), value).to.equal(null);
+          expect(await store.restore('sx21-good'), value).to.not.equal(null);
+          expect((await store.restore('sx21-never'))?.Expiration, `${value}: NULL still never expires`).to.equal(undefined);
+          expect((await store.listBySubject(user('u-21'))).map((s) => s.SessionId).sort(), value).to.deep.equal(['sx21-good', 'sx21-never']);
+        });
 
-        const messages = warn.getCalls().map((c) => String(c.lastArg));
-        expect(messages.some((m) => m.includes('user:u-21')), `${value}: the warning names the subject`).to.equal(true);
-        expect(messages.some((m) => m.includes('sx21-bad')), `${value}: the warning never names the session id`).to.equal(false);
-        sinon.restore();
+        expect(entries.some(({ level, text }) => level === LogLevel.Warn && text.includes('user:u-21')), `${value}: the warning names the subject`).to.equal(true);
+        expect(entries.some(({ text }) => text.includes('sx21-bad')), `${value}: no entry ever names the session id`).to.equal(false);
       }
     });
 
@@ -335,14 +325,15 @@ describe('db session provider', function () {
         await save(store, id, 'u-23');
         await writeExpiration(id, sql);
       }
-      const warn = warnings();
 
-      expect(await store.restore('past')).to.equal(null);
-      expect(await store.restore('pre1970')).to.equal(null);
-      expect((await store.restore('future'))?.Expiration?.toISO()).to.equal('2099-01-01T00:00:00.000Z');
-      expect((await store.restore('zoneless'))?.Expiration?.toISO()).to.equal('2099-06-01T12:00:00.000Z');
-      expect((await store.listBySubject(user('u-23'))).map((s) => s.SessionId).sort()).to.deep.equal(['future', 'zoneless']);
-      expect(warn.callCount, 'a readable Expiration logs nothing').to.equal(0);
+      const [, entries] = await logged(async () => {
+        expect(await store.restore('past')).to.equal(null);
+        expect(await store.restore('pre1970')).to.equal(null);
+        expect((await store.restore('future'))?.Expiration?.toISO()).to.equal('2099-01-01T00:00:00.000Z');
+        expect((await store.restore('zoneless'))?.Expiration?.toISO()).to.equal('2099-06-01T12:00:00.000Z');
+        expect((await store.listBySubject(user('u-23'))).map((s) => s.SessionId).sort()).to.deep.equal(['future', 'zoneless']);
+      });
+      expect(entries, 'a readable Expiration logs nothing').to.deep.equal([]);
     });
   });
 
@@ -365,8 +356,6 @@ describe('db session provider', function () {
       ['ExternalKey', "'ek-1'", (store) => store.deleteByExternalKey('ek-1'), ["X'01'", "X'656B2D31'"]],
       ['Tenant', "'acme'", (store) => store.deleteByTenant('acme'), ["X'01'", "X'61636D65'"]],
     ];
-
-    afterEach(() => sinon.restore());
 
     for (const [column, readable, revoke, unreadable] of REVOCATIONS) {
       it(`an unreadable ${column} ends the session, so the revocation that looks for it cannot leave it live`, async () => {
@@ -431,12 +420,12 @@ describe('db session provider', function () {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       await store.truncate();
       await rewritten(store, 'sx53-bearer-key', 'ImpersonatorId', "'user:'");
-      const warn = warnings();
 
-      expect(await store.restore('sx53-bearer-key')).to.equal(null);
-      const lines = warn.getCalls().map((c) => String(c.lastArg));
-      expect(lines).to.have.length(1);
-      expect(lines[0]).to.contain('user:u-42').and.to.contain('Impersonator').and.to.not.contain('sx53-bearer-key');
+      const [restored, entries] = await logged(() => store.restore('sx53-bearer-key'));
+
+      expect(restored).to.equal(null);
+      expect(entries.map((e) => e.level)).to.deep.equal([LogLevel.Warn]);
+      expect(entries[0].text).to.contain('user:u-42').and.to.contain('Impersonator').and.to.not.contain('sx53-bearer-key');
     });
   });
 
@@ -961,8 +950,7 @@ describe('db session provider', function () {
     const nullExpiration = async (sessionId: string) => (await sessionConnection()).update().in('user_sessions').update({ Expiration: null }).where('SessionId', sessionId);
 
     async function boot() {
-      // The store's own sweep must not run while a test seeds rows.
-      const store = await bootStore({ expiration: { service: 'AbsoluteExpiration', ttl: 60 }, pendingTtlSeconds: 300, db: { cleanupInterval: 3_600_000 } });
+      const store = await bootStore({ expiration: { service: 'AbsoluteExpiration', ttl: 60 }, pendingTtlSeconds: 300 });
       await store.truncate();
       return { store, issuer: await DI.resolve(DefaultSessionIssuer) };
     }

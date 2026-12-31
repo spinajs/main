@@ -23,7 +23,7 @@ describe('db session provider revocation', function () {
   const save = (SessionId: string, extra: Partial<ISession>) => store.save(new UserSession({ SessionId, Subject: bob, State: 'active', Expiration: inMinutes(5), Data: new Map(), ...extra }));
 
   beforeEach(async () => {
-    store = await bootStore({ expiration: { service: 'SlidingExpiration', ttl: 60 }, db: { cleanupInterval: 3_600_000 } });
+    store = await bootStore();
 
     await save('live', OF_ALICE);
     await save('never-ends', OF_ALICE);
