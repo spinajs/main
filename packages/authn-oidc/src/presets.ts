@@ -81,7 +81,7 @@ function trimTrailingSlashes(s: string): string {
   return s.slice(0, end);
 }
 
-/** The issuer a source resolves to; throws for GitHub, which has no discovery. Inputs are assumed checked by the config reader. */
+/** The issuer a source resolves to; throws for GitHub, whose preset uses fixed endpoints and no discovery. Inputs are assumed checked by the config reader. */
 export function resolveIssuer(source: OidcProviderSource): string {
   switch (source.preset) {
     case undefined:
