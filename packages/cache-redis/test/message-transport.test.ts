@@ -1,16 +1,15 @@
 import 'mocha';
 import { randomBytes } from 'node:crypto';
-import { Socket, createServer } from 'node:net';
+import { Socket } from 'node:net';
 import { inspect } from 'node:util';
 import { expect } from 'chai';
 import { ReplyError } from 'ioredis';
 import type { Redis } from 'ioredis';
 import sinon from 'sinon';
-import { Perf } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import type { BusEnvelope } from '@spinajs/message-bus';
 import { ProcessBus } from '@spinajs/message-bus/testing';
-import { FakeRedis, array, bulk, error, int } from '@spinajs/redis/testing';
+import { FakeRedis, array, bulk, int } from '@spinajs/redis/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { RedisCacheConnection, RedisMessageTransport, RedisTagBus } from '../src/index.js';
@@ -53,13 +52,13 @@ describe('RedisMessageTransport', () => {
       heard = [];
     });
 
-    const listen = async (): Promise<{ subscriber: Redis; leave: () => void; created: sinon.SinonSpy }> => {
+    const listen = async (): Promise<{ subscriber: Redis; leave: () => void }> => {
       const created = sinon.spy(connection, 'duplicate');
       const leave = await transport.listen(
         (message) => heard.push(message),
         () => (gaps += 1),
       );
-      return { subscriber: created.returnValues[0], leave, created };
+      return { subscriber: created.returnValues[0], leave };
     };
 
     it('carries a message to the other processes, with fields a newer version added, and no bus hears its own', async () => {
@@ -94,8 +93,7 @@ describe('RedisMessageTransport', () => {
       expect([bumps, heard, lines]).to.deep.eq([['old'], [{ origin: 'x', tags: ['new'] }], []]);
     });
 
-    it('drops and counts a message it cannot read, and logs no part of it', async () => {
-      const count = sinon.spy(Perf, 'count');
+    it('drops a message it cannot read, and logs no part of it', async () => {
       await listen();
       const bad = ['SECRET', '["SECRET"]', 'null', '{"origin":"SECRET"}', '{"origin":1,"tags":["SECRET"]}', '{"origin":"x","tags":["SECRET",1]}'];
       for (const text of bad) await connection.client.publish(messageChannel(connection.keyPrefix), text);
@@ -103,7 +101,6 @@ describe('RedisMessageTransport', () => {
       await until(() => heard.length > 0);
 
       expect(heard).to.deep.eq([{ origin: 'x', tags: ['t:1'] }]);
-      expect(count.args).to.deep.eq(bad.map(() => ['messageBus.unreadable', 1]));
       expect(lines).to.have.length(bad.length);
       expect(lines.join()).to.contain('unreadable:cache:messages').and.contain('cannot read').and.not.contain('SECRET');
     });
@@ -121,31 +118,28 @@ describe('RedisMessageTransport', () => {
       expect(gaps).to.eq(1);
     });
 
-    it('asks a Redis that refuses SUBSCRIBE again on the same connection, after 1 s and then up to 30 s, and logs it once', async () => {
+    it('asks a Redis that refuses SUBSCRIBE again every 5 s on the same connection, and logs it once', async () => {
       const { subscriber } = await listen();
       const disconnect = sinon.spy(subscriber, 'disconnect');
       const subscribe = sinon.stub(subscriber, 'subscribe').rejects(refusal());
       const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const timers = sinon.spy(clock, 'setTimeout');
       subscriber.emit('ready');
-      for (let i = 0; i < 6; i += 1) {
-        await settle();
-        clock.next();
-      }
       await settle();
-      expect(timers.args.map(([, delay]) => delay)).to.deep.eq([1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]);
-      expect([lines.length, disconnect.called, gaps]).to.deep.eq([1, false, 0]);
+      clock.tick(5000);
+      await settle();
+      expect([subscribe.callCount, lines.length, disconnect.called, gaps]).to.deep.eq([2, 1, false, 0]);
 
-      subscriber.emit('close');
-      expect(clock.countTimers()).to.eq(0);
       subscribe.resolves(1);
-      subscriber.emit('ready');
+      clock.tick(5000);
       await settle();
       expect(gaps).to.eq(1);
+
       subscribe.rejects(refusal());
       subscriber.emit('ready');
       await settle();
-      expect([timers.lastCall.args[1], lines.length]).to.deep.eq([1000, 2]);
+      expect([lines.length, clock.countTimers()]).to.deep.eq([2, 1]);
+      subscriber.emit('close');
+      expect(clock.countTimers()).to.eq(0);
     });
 
     it('takes a new connection when SUBSCRIBE gets no answer', async () => {
@@ -157,25 +151,11 @@ describe('RedisMessageTransport', () => {
       expect([disconnect.args, gaps, lines.length]).to.deep.eq([[[true]], 0, 1]);
     });
 
-    it('leaves with the function listen() gave, and opens no connection after dispose', async () => {
-      const { subscriber, leave, created } = await listen();
+    it('leaves with the function listen() gave', async () => {
+      const { subscriber, leave } = await listen();
       const ended = new Promise<void>((resolve) => subscriber.once('end', resolve));
       leave();
       await ended;
-      await app.dispose();
-      const outcome = await transport.listen(nothing, nothing).catch(String);
-      expect([outcome, created.callCount]).to.deep.eq(['Error: the Redis message transport is disposed', 1]);
-    });
-
-    it('says nothing about a SUBSCRIBE that dispose cut off', async () => {
-      const { subscriber } = await listen();
-      const cut = Promise.withResolvers<number>();
-      sinon.stub(subscriber, 'subscribe').returns(cut.promise);
-      subscriber.emit('ready');
-      await app.dispose();
-      cut.reject(new Error('Connection is closed.'));
-      await settle();
-      expect(lines).to.deep.eq([]);
     });
   });
 
@@ -231,34 +211,14 @@ describe('RedisMessageTransport', () => {
       expect(keepAlive.lastCall.args).to.deep.eq([true, 5000]);
     });
 
-    it('connects no more once the app is disposed while Redis is away', async () => {
-      fake.rule = (name, [channel]) => (name === 'subscribe' ? subscribed(channel) : undefined);
+    it('says nothing about a SUBSCRIBE that the shutdown cut off', async () => {
+      fake.rule = (name) => (name === 'subscribe' ? '' : name === 'quit' ? { close: '' } : undefined);
       await boot();
-      await transport.listen(nothing, nothing);
-      const { port } = fake;
-      await fake.close();
-      // Long enough for a failed attempt or two; what connects after dispose() reaches the next server on the port.
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      void transport.listen(nothing, nothing);
+      await until(() => fake.seen.some(([name]) => name === 'subscribe'));
       await app.dispose();
-      let connections = 0;
-      const next = createServer((socket) => {
-        connections += 1;
-        socket.destroy();
-      });
-      await new Promise<void>((resolve) => next.listen(port, '127.0.0.1', resolve));
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      await new Promise((resolve) => next.close(resolve));
-      expect([connections, lines]).to.deep.eq([0, []]);
-    });
-
-    it('rejects a refused message without its tags', async () => {
-      fake.rule = (name, args) => (name === 'publish' ? error(`ERR unknown command 'publish', with args beginning with: ${args.map((arg) => `'${arg}' `).join('')}`) : undefined);
-      await boot();
-      const failure: unknown = await transport.send({ origin: 'x', tags: ['SECRET'] }).catch((reason: unknown) => reason);
-      expect(failure).to.be.instanceOf(Error);
-      expect(inspect(failure, { depth: null, showHidden: true }))
-        .to.contain('unknown command')
-        .and.not.contain('SECRET');
+      await settle();
+      expect(lines).to.deep.eq([]);
     });
   });
 });

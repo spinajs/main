@@ -21,10 +21,10 @@ With a second transport package installed, such as `@spinajs/cache-orm`, name th
 - **A message that nobody hears is gone.** Redis pub/sub keeps nothing. A process that was cut off gets a gap instead.
 - **`publish()` rejects when Redis does not take the message** within `commandTimeout`. The other processes may then miss the message, and get no gap for it. The change itself is saved by then: catch the error, unless the caller must know.
 - **A database transaction does not hold a message back.** It is sent at once, also when the transaction rolls back later. Publish after the commit.
-- **While Redis is not reachable, the transport waits** and connects again by itself. The log has one error per outage.
+- **While Redis is not reachable, the transport waits** and connects again by itself. The log has one warning per outage.
 - **A connection that dies without a word,** for example in a firewall, is found by the TCP keep-alive. It starts after 30 seconds of silence; set `cache.redis.keepAlive` (milliseconds) to change that.
-- **When Redis refuses `SUBSCRIBE`, the transport logs it once** and asks again after 1 second, then more slowly, up to every 30 seconds. With ACLs the Redis user needs the channel, for example `&cache:messages`.
-- **A message it cannot read is dropped,** for example one of another version during a deployment. There is no gap for it, so this process keeps its old value until it expires. The log has one warning without the text, and the metric `messageBus.unreadable` counts every one.
+- **When Redis refuses `SUBSCRIBE`, the transport logs it once** and asks again every 5 seconds. With ACLs the Redis user needs the channel, for example `&cache:messages`.
+- **A message it cannot read is dropped,** for example a text that another program sent to the channel. There is no gap for it. The log has one warning without the text.
 - **All databases of one Redis server share the channels.** Give each application and environment its own `keyPrefix`; another `db` does not separate them.
 - **`RedisTagBus` works beside it.** It has a channel of its own, `<keyPrefix>bumps`.
 
