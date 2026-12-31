@@ -141,8 +141,6 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    // A session without an external key would match `undefined`.
-    _check_arg(_is_string())(externalKey, 'externalKey');
     let count = 0;
     for (const [key, session] of [...this.Sessions.entries()]) {
       if (session.ExternalKey === externalKey) {

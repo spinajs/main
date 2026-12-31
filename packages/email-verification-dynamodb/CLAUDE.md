@@ -8,9 +8,9 @@ For editing this package. Behaviour and item layout:
 ## Test
 
 From `packages/email-verification-dynamodb`, one file or one test:
-`npx mocha test/dynamodb-store.test.ts --grep "<name>" --bail`. No AWS access is needed. `FakeDynamo` is the file
-`packages/session-provider-dynamodb/test/fake-dynamo.ts`: a change to it also affects that package. Use `fake.around`
-to fail a command before or after it ran, or to put a second writer in between.
+`npx mocha test/dynamodb-store.test.ts --grep "<name>" --bail`. No AWS access is needed. `FakeDynamo` comes from
+`@spinajs/dynamodb/testing`: a change to it also affects `session-provider-dynamodb`. Use `fake.around` to fail a
+command before or after it ran, or to put a second writer in between.
 
 ## Invariants
 
@@ -26,6 +26,4 @@ to fail a command before or after it ran, or to put a second writer in between.
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-log` and `using-testing`. Do not copy or extend them: the client and table
-set-up inside the store (`session-provider-dynamodb` holds a version of the same code), names pasted into the text of
-`Log.warn()`, and the patch of `createClient` on the prototype in `test/support.ts`.
+Names pasted into the text of `Log.warn()` break the rules of `using-log`. Do not copy them.

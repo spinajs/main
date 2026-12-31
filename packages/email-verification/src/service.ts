@@ -1,7 +1,7 @@
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import { AsyncService, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { LruTtlCache, singleFlight, withTimeout } from '@spinajs/util';
 
 import './register-schema.js';

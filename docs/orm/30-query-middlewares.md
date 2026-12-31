@@ -259,7 +259,8 @@ top-level.
 - `onJoin` is not called for a raw join (`innerJoin(RawQuery)`), which is SQL text, nor for the join of a recursive query to itself. A throw from `onJoin` fails the query.
 - A raw join's table gets no condition from any middleware. A middleware that must confine every join can see a raw join in `beforeQueryExecution` as a `JoinStatement` whose `Joined.table` is `undefined`.
 - A condition in `ON` does not remove rows of the joined side of a `RIGHT` or `FULL OUTER` join. A middleware that must confine those reads `join.method` and throws.
-- The ORM makes two `RIGHT` joins itself, both with `join.relation` set to a many-to-many relation: the target of a relation declared with `JoinMode: 'RightJoin'`, and the target of `whereExist(relation, callback)` on a many-to-many relation. In both the `WHERE` of the junction select drops the target rows the `ON` did not match, so a condition in `ON` confines them.
+- The ORM makes one `RIGHT` join itself, with `join.relation` set to a many-to-many relation: the target of `whereExist(relation, callback)`. The `WHERE` of the junction select drops the target rows the `ON` did not match, so a condition in `ON` confines them.
+- The target of a many-to-many `populate()` is an `INNER` join, so a condition in `ON` removes the member from the list; the owner stays.
 - On a recursive query (`withRecursive()`) a join reaches only the recursive member of the CTE, so `join.query` is that member's select, not the builder you hold.
 - A select written into a schema statement (a view body, the filter of a table clone with data, an event action) is built with `join.executing` `false`, and no query middleware sees it. A view body and an event action are stored and run later; the filter of a table clone runs once, inside the `INSERT ... SELECT` that copies the rows, unconfined like the rest of that schema statement.
 
