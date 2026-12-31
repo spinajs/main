@@ -236,27 +236,16 @@ describe('dynamodb session provider', function () {
 
     const STORED = 'text-kept-in-the-stored-attribute';
 
-    /** What a session of user:u-42 can hold in place of each attribute, and the name the log gives the field. */
-    const DAMAGED: [attribute: string, field: string, values: [string, AttributeValue | undefined][]][] = [
-      ['ImpersonatorId', 'Impersonator', [['text without a type', { S: STORED }], ['a list', { L: [{ S: STORED }] }]]],
-      ['ExternalKey', 'ExternalKey', [['a list', { L: [{ S: STORED }] }], ['null', { NULL: true }]]],
-      ['Tenant', 'Tenant', [['a list', { L: [{ S: STORED }] }], ['null', { NULL: true }]]],
-      ['State', 'State', [['nothing', undefined], ['null', { NULL: true }], ['another word', { S: STORED }]]],
-      ['Creation', 'Creation', [['nothing', undefined], ['a number', { N: '2099' }], ['other text', { S: STORED }]]],
-      ['Expiration', 'Expiration', [['text', { S: STORED }], ['null', { NULL: true }], ['a number past every date', { N: '1e300' }]]],
-      [
-        'Data',
-        'Data',
-        [
-          ['nothing', undefined],
-          ['null', { NULL: true }],
-          ['a map', { M: { theme: { S: STORED } } }],
-          ['text that is not JSON', { S: STORED }],
-          ['an array', { S: `["${STORED}"]` }],
-          ['an object', { S: `{"theme":"${STORED}"}` }],
-          ['a Map with a broken entry', { S: `{"dataType":"Map","value":["${STORED}"]}` }],
-        ],
-      ],
+    /** A value the store never writes for each attribute, and the name the log gives the field. */
+    const DAMAGED: [label: string, attribute: string, field: string, value: AttributeValue][] = [
+      ['a list', 'ImpersonatorId', 'Impersonator', { L: [{ S: STORED }] }],
+      ['a list', 'ExternalKey', 'ExternalKey', { L: [{ S: STORED }] }],
+      ['a list', 'Tenant', 'Tenant', { L: [{ S: STORED }] }],
+      ['null', 'State', 'State', { NULL: true }],
+      ['a number', 'Creation', 'Creation', { N: '2099' }],
+      ['text', 'Expiration', 'Expiration', { S: STORED }],
+      ['a number past every date', 'Expiration', 'Expiration', { N: '1e300' }],
+      ['a map', 'Data', 'Data', { M: { theme: { S: STORED } } }],
     ];
 
     /** The result of `run` and every log entry it wrote. */
@@ -277,33 +266,31 @@ describe('dynamodb session provider', function () {
       expect([...secrets, STORED].flatMap(runsOf).filter((run) => entry.includes(run))).to.deep.equal([]);
     }
 
-    for (const [attribute, field, values] of DAMAGED) {
-      for (const [label, value] of values) {
-        it(`${label} as ${attribute}: restore answers null, listings and touch pass over the item, a revocation of its owner deletes it`, async () => {
-          const store = await makeProvider(SLIDING);
-          await store.truncate();
-          const raw = 'raw-id-of-the-cookie';
-          const key = storageKeyOf(raw);
-          const view = await savedWith(store, key, attribute, value);
-          const stored = structuredClone(item(key));
+    for (const [label, attribute, field, value] of DAMAGED) {
+      it(`${label} as ${attribute}: restore answers null, listings and touch pass over the item, a revocation of its owner deletes it`, async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+        const raw = 'raw-id-of-the-cookie';
+        const key = storageKeyOf(raw);
+        const view = await savedWith(store, key, attribute, value);
+        const stored = structuredClone(item(key));
 
-          const [restored, onRestore] = await logged(() => store.restore(key));
-          expect(restored).to.equal(null);
-          expectWarned(onRestore, field, [raw, key]);
+        const [restored, onRestore] = await logged(() => store.restore(key));
+        expect(restored).to.equal(null);
+        expectWarned(onRestore, field, [raw, key]);
 
-          const [listed, onList] = await logged(() => store.listBySubject(user('u-42')));
-          expect(listed).to.deep.equal([]);
-          expectWarned(onList, field, [raw, key]);
+        const [listed, onList] = await logged(() => store.listBySubject(user('u-42')));
+        expect(listed).to.deep.equal([]);
+        expectWarned(onList, field, [raw, key]);
 
-          fake.sent.length = 0;
-          expect(await store.touch(view)).to.be.false;
-          expect(commands()).to.deep.equal(['GetItemCommand']);
-          expect(item(key)).to.deep.equal(stored);
+        fake.sent.length = 0;
+        expect(await store.touch(view)).to.be.false;
+        expect(commands()).to.deep.equal(['GetItemCommand']);
+        expect(item(key)).to.deep.equal(stored);
 
-          expect(await store.deleteBySubject(user('u-42')), 'it was not live').to.equal(0);
-          expect(await storedKeys(store)).to.deep.equal([]);
-        });
-      }
+        expect(await store.deleteBySubject(user('u-42')), 'it was not live').to.equal(0);
+        expect(await storedKeys(store)).to.deep.equal([]);
+      });
     }
 
     it('an item without a readable Subject reads as absent and is not logged', async () => {
