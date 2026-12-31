@@ -108,6 +108,7 @@ See [Passkey login](../02-passkey-login.md) for every check.
 ## Variations
 
 - **Passkeys in the autofill.** Request a challenge on page load and call `startAuthentication({ optionsJSON: options, useBrowserAutofill: true })` with an `<input autocomplete="username webauthn">` on the page. The browser lists the passkeys under the username field. Fetch a new challenge when the old one nears `authn.webauthn.challengeTtlSeconds`.
+- **Sign in again before a sensitive action.** The same two calls over an active session start a new one with a fresh `authenticatedAt`, so the next [`FreshAuth`](../../authn-http/05-policies.md#fresh-authentication) routes pass. This is the way for an account with no password. The session data of the old session is gone.
 - **Log in from code.** `AuthnService.authenticate({ kind: 'webauthn', challengeId, response }, ctx)` runs the strategy with the throttle, the audit and the session; see [Sign a user in from code](../../authn/recipes/01-sign-in-from-code.md).
 - **Refuse logins without user verification.** `authn.webauthn.userVerification: 'required'`: an assertion without the user-verified flag fails, so every passkey login is `aal2`.
 - **Test a cloned key.** `new SoftAuthenticator({ seed: 'alice-phone', counter: 0 })` behaves like a passkey provider that never counts; two instances with the same seed and a non-zero counter act as a clone.
@@ -117,7 +118,6 @@ See [Passkey login](../02-passkey-login.md) for every check.
 - **429 or 503 on the challenge.** An anonymous challenge counts in the `login` throttle on the client ip, and the route answers 503 `challenge_store_full` while `authn.webauthn.challenges.maxRows` challenges are stored. Both carry `Retry-After`. Autofill pages that ask for a challenge on every load spend the throttle faster.
 - **Expecting a reason on failure.** A wrong origin, an expired challenge and an unknown passkey all answer the same 401, and the [audit](../../authn/06-audit-events.md) records each as a `login` failure with reason `invalid_credentials`. When every passkey login fails, check `origins` and `rpId` against the page's origin first.
 - **A passkey login still asks for TOTP.** It does not by default. It does when you list `webauthn` in `authn.mfa.policy.methods`; leave it out.
-- **Signing in over an active session.** A browser that still holds a session gets a second-factor challenge from `POST /auth/passkeys/challenge`, and `POST /auth/passkeys/login` refuses it. Call `POST /auth/logout` before you offer the passkey login to someone else.
 - **Using a challenge twice.** A second `POST /auth/passkeys/login` with the same `challengeId` fails; ask for a new challenge each attempt.
 
 ## See also

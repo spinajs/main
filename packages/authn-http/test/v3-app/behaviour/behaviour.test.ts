@@ -128,17 +128,19 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       return { c, key };
     }
 
-    const challenge = async (c: LaneClient) => (await c.send({ method: 'POST', path: '/auth/passkeys/challenge' })).body as Ceremony<SoftRequestOptions>;
+    const challenge = async (c: LaneClient, body?: object) => (await c.send({ method: 'POST', path: '/auth/passkeys/challenge', ...(body ? { body } : {}) })).body as Ceremony<SoftRequestOptions>;
+    const stepUpChallenge = (c: LaneClient) => challenge(c, { purpose: 'mfa' });
+    const authnOf = async (c: LaneClient) => ((await c.send({ method: 'GET', path: h.http!.probePath })).body as ProbeBody).principal?.authn;
     const signed = (ceremony: Ceremony<SoftRequestOptions>, key: SoftAuthenticator) => ({ challengeId: ceremony.challengeId, response: key.get(ceremony.options, LANE_RP.origin, { uv: true }) });
     const stepUp = (c: LaneClient, answer: unknown) => c.send({ method: 'POST', path: '/auth/mfa/step-up', body: { step: 'webauthn', code: JSON.stringify(answer) } });
 
     it('the challenge allows the keys of the session identity, and its answer steps the session up', async () => {
       const { c, key } = await signedIn('passkey-step-up@example.test');
-      const ceremony = await challenge(c);
+      const ceremony = await stepUpChallenge(c);
       expect((ceremony.options as { allowCredentials?: { id: string }[] }).allowCredentials?.map((x) => x.id)).to.deep.eq([key.credentialId]);
       const res = await stepUp(c, signed(ceremony, key));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      const authn = ((await c.send({ method: 'GET', path: h.http!.probePath })).body as ProbeBody).principal?.authn;
+      const authn = await authnOf(c);
       expect(authn).to.include({ assurance: 'aal2' });
       expect(authn).to.have.property('mfaAt');
     });
@@ -146,10 +148,20 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     it('refuses the challenge of another identity and an anonymous login challenge; a step-up challenge logs nobody in', async () => {
       const alice = await signedIn('passkey-alice@example.test');
       const bob = await signedIn('passkey-bob@example.test');
-      expectFailureBody(await stepUp(alice.c, signed(await challenge(bob.c), alice.key)));
+      expectFailureBody(await stepUp(alice.c, signed(await stepUpChallenge(bob.c), alice.key)));
       expectFailureBody(await stepUp(alice.c, signed(await challenge(new LaneClient(h)), alice.key)));
-      expectFailureBody(await new LaneClient(h).send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await challenge(alice.c), alice.key) }));
-      expect((await stepUp(alice.c, signed(await challenge(alice.c), alice.key))).status).to.eq(200);
+      expectFailureBody(await new LaneClient(h).send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await stepUpChallenge(alice.c), alice.key) }));
+      expect((await stepUp(alice.c, signed(await stepUpChallenge(alice.c), alice.key))).status).to.eq(200);
+    });
+
+    it('without a purpose an active session signs in again, which renews authenticatedAt', async () => {
+      const { c, key } = await signedIn('passkey-again@example.test');
+      const before = await authnOf(c);
+      const res = await c.send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await challenge(c), key) });
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      const after = await authnOf(c);
+      expect(after).to.include({ method: 'webauthn', assurance: 'aal2' });
+      expect(new Date(after!.authenticatedAt).getTime()).to.be.greaterThan(new Date(before!.authenticatedAt).getTime());
     });
   });
 

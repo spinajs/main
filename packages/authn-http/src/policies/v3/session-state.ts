@@ -1,5 +1,6 @@
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
+import type { Session } from '@spinajs/authn/contracts';
 
 import { refused, unauthenticated } from './errors.js';
 
@@ -18,16 +19,21 @@ export class PendingSessionOnly extends BasePolicy {
   }
 }
 
-/** 401 without a session, 403 `impersonating` for an impersonation, which must not have a code sent to its target. */
+/** `session`, or 401 without one and 403 `impersonating` for an impersonation, which must not challenge its target. */
+export function ownSession(session: Session | null | undefined): Session {
+  if (!session) throw unauthenticated('this route needs a session');
+  if (session.impersonator) throw refused('impersonating', 'the second factor belongs to the impersonated user');
+  return session;
+}
+
+/** `ownSession` as a policy. */
 export class OwnSessionOnly extends BasePolicy {
   public isEnabled(_action: IRoute, _instance: IController): boolean {
     return true;
   }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
-    const session = req.storage.AuthnSession;
-    if (!session) throw unauthenticated('this route needs a session');
-    if (session.impersonator) throw refused('impersonating', 'the second factor belongs to the impersonated user');
+    ownSession(req.storage.AuthnSession);
   }
 }
 
