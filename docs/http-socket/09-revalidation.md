@@ -145,7 +145,7 @@ DI.register(ExplainingPrincipalGuard).as(SocketPrincipalGuard);
 
 ## Best practices
 
-- Keep `revalidateMs` well below your credential lifetime, and above the cost of one `revalidate()` call per connection.
+- Keep `revalidateMs` above the cost of one `revalidate()` call per connection, and well below the lifetime of a token that ends its connection when it expires. For an assertion or an HTTP signature its lifetime does not matter: `revalidateMs` is how long a revoked key can keep its socket.
 - Answer `'unavailable'` for store outages and `'invalid'` only for a definitive refusal; a flapping store then costs no reconnect storm.
 - Carry the principal in a `'valid'` answer whenever the source loaded a fresh one.
 
