@@ -46,7 +46,7 @@ describe('spinajs replay', () => {
   let cmd: Captured;
 
   const run = async (options: Record<string, string> = {}): Promise<void> => {
-    cmd = Object.assign(new Captured(), { Container: DI.RootContainer, Replay: replay, RetryMs: 1 });
+    cmd = Object.assign(new Captured(), { Container: DI.RootContainer, Replay: replay, RetryMs: 1, BusyWaitMs: 1000 });
     await cmd.execute('docs', 'r1', options);
   };
   const failed = (text: string): boolean => cmd.lines.some((l) => l.startsWith('FAIL') && l.includes(text));

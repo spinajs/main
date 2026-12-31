@@ -41,7 +41,7 @@ const DEFAULTS = {
       ttl: { positive: 2592000, negative: 3600 },
     },
     http: { providers: [] },
-    orm: { connection: 'email-verification-connection', cleanupIntervalMs: 600000 },
+    orm: { cleanupIntervalMs: 600000 },
     redis: { keyPrefix: 'ev:' },
     dynamodb: { table: 'email-verification', config: {}, createTable: true },
   },
