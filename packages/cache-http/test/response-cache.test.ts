@@ -7,7 +7,7 @@ import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware, RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRoute, Request } from '@spinajs/http';
 import { sleep } from '@spinajs/util';
-import { ResponseCache, ResponseCacheKeyPart, responseCacheKey } from '../src/index.js';
+import { ResponseCache, ResponseCacheKeyPart, ResponseCacheKeys } from '../src/index.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 const PUBLIC = 'the test reply is the same for every caller';
@@ -386,9 +386,9 @@ describe('@ResponseCache', function () {
     // the key the middleware computes for GET /items/list of this user; a wrong form fails the first expectation
     const plant = async (user: string, value: unknown): Promise<void> => {
       const route = { namespace: routeChainName({ Type: RouteType.GET }, '/items/list'), scope: 'principal' as const, vary: [] };
-      const key = responseCacheKey(route, { originalUrl: '/items/list', headers: { accept: 'application/json' } }, signedIn(user), [], []);
-      if (key === undefined) throw new Error('no key for a signed-in user');
-      await (await replies.lookup<unknown>(key, { ttl: '1m', layer: 'http' })).fill?.(value);
+      const answer = await server.app!.container.resolve(ResponseCacheKeys).keyOf(route, { originalUrl: '/items/list', headers: { accept: 'application/json' } }, signedIn(user));
+      if (!('key' in answer)) throw new Error(answer.uncached);
+      await (await replies.lookup<unknown>(answer.key, { ttl: '1m', layer: 'http' })).fill?.(value);
     };
 
     await plant('zoe', { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' }, body: '{"planted":1}' });

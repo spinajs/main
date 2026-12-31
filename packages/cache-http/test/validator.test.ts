@@ -192,7 +192,7 @@ describe('ResponseValidatorMiddleware', function () {
     const keyOf: unknown = Reflect.get(validator ?? {}, 'keyOf');
     if (typeof keyOf !== 'function') throw new Error(`no validator on ${method}`);
     const principal = { type: 'user', id: user, authenticated: true, source: 'test', attributes: {} };
-    return String(Reflect.apply(keyOf, validator, [{ originalUrl: url, headers: { accept: 'application/json' } }, { Principal: principal }]));
+    return String(await Reflect.apply(keyOf, validator, [{ originalUrl: url, headers: { accept: 'application/json' } }, { Principal: principal }]));
   }
 
   const etagOf = async (path: string, user: string): Promise<string> => String((await get(path, { 'x-user': user })).headers.etag);

@@ -1,5 +1,6 @@
 import { hashKey } from '@spinajs/cache';
-import { Injectable, NewInstance } from '@spinajs/di';
+import { Autoinject, Container, Injectable, NewInstance } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { BaseController, NotModified, ServerMiddleware, etagMatches, proceedUnlessGone, sendReply } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
 import { asPlainObject } from '@spinajs/util';
@@ -35,12 +36,14 @@ function validatorIn(value: unknown): StoredValidator | undefined {
 @Injectable()
 @NewInstance()
 export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
+  @Autoinject(Container)
+  protected Container!: IContainer;
   // settled by the first request, as in servesFromStore
   private shaped?: boolean;
 
   public override async onAround(invocation: IRouteInvocation, proceed: () => Promise<IRouteOutcome>): Promise<void> {
     const { req, res, storage } = invocation;
-    const key = this.servesFromStore(invocation) ? this.keyOf(req, storage) : undefined;
+    const key = this.servesFromStore(invocation) ? await this.keyOf(req, storage) : undefined;
     if (key === undefined) {
       await proceedUnlessGone(proceed);
       return;
@@ -62,8 +65,8 @@ export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
   }
 
   /** The stored reply's key under a prefix of its own: an ETag is never read as a reply of the same key (decision H8). */
-  protected override keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): string | undefined {
-    const key = super.keyOf(req, storage);
+  protected override async keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): Promise<string | undefined> {
+    const key = await super.keyOf(req, storage);
     return key === undefined ? undefined : hashKey(['http-validator', key]);
   }
 

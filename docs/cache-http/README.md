@@ -42,7 +42,7 @@ and a cache the configuration does not have fail the start of the application.
 
 ## The key
 
-A stored reply is found again by a SHA-256 hash of a JSON list of: the route, the scope, the principal (scope
+A stored reply is found again by a SHA-256 hash of: the route, the scope, the principal (scope
 `'principal'`), the URL with its query as sent, the `Accept` and `x-data-transform` headers, each `vary` header with its
 name (a header sent twice counts as its list; header names in any case), the tenant of the request (from
 `@spinajs/tenancy-http`), the language `@spinajs/intl-http` detected (`req.storage.language`), and the parts of every
@@ -83,9 +83,10 @@ runs uncached, and the route logs one warning for each of these reasons:
   sign-in.
 
 The principal's part of the key holds its type and id, its ceiling, delegation, impersonator and companions, the
-strength of its sign-in (method, strategy, assurance and MFA steps) and the tenant the sign-in is bound to. So a principal with a ceiling, a delegation, an
-impersonation, a share link or companions has entries of its own, apart from the same user's unrestricted ones, and a
-reply computed for a step-up (`aal2`) sign-in never reaches an `aal1` session of the same user.
+strength of its sign-in (method, strategy, assurance and MFA steps) and the tenant the sign-in is bound to. So a
+principal with a ceiling, a delegation, an impersonation, a share link or companions has entries of its own, apart from
+the same user's unrestricted ones, and a reply computed for a step-up (`aal2`) sign-in never reaches an `aal1` session
+of the same user.
 
 ### What the key leaves out
 
