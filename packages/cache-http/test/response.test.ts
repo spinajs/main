@@ -174,7 +174,7 @@ describe('the stored reply', () => {
   });
 
   it('keeps only the headers that describe the body, on every scope: X-Request-Id or a CSRF token belong to one request', () => {
-    const described = { 'content-type': JSON_TYPE, etag: 'W/"b"', 'content-language': 'pl', link: '</items?page=2>; rel="next"', 'last-modified': 'Mon, 01 Jan 2001 00:00:00 GMT' };
+    const described = { 'content-type': JSON_TYPE, etag: 'W/"b"', 'content-language': 'pl', link: '</items?page=2>; rel="next"', 'last-modified': 'Mon, 01 Jan 2001 00:00:00 GMT', location: '/items/7', 'content-disposition': 'attachment; filename="items.json"', 'cache-control': 'max-age=60', expires: 'Tue, 02 Jan 2001 00:00:00 GMT' };
     const reply = jsonReply({ headers: { ...described, 'x-csrf-token': 'token-of-ann', 'x-request-id': 'first', 'x-route': 'items' } });
     for (const scope of ['principal', 'tenant', 'shared'] as const) {
       expect(CachedResponse.toStore({ reply }, headersOf({}), scope), scope).to.deep.eq({ ...reply, headers: described });
