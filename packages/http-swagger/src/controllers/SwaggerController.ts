@@ -2,9 +2,10 @@ import { existsSync } from 'fs';
 import { dirname } from 'path';
 import { Autoinject } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { BaseController, BasePath, Get, Json, MountWhen, NotFound, Public, TemplateResponse } from '@spinajs/http';
-import type { IHttpStaticFileConfiguration } from '@spinajs/http';
+import { BaseController, BasePath, Get, Json, MountWhen, NO_STORE, NotFound, Public, Req, TemplateResponse } from '@spinajs/http';
+import type { IHttpStaticFileConfiguration, Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
+import { audienceOf } from '../audience.js';
 import { SwaggerService } from '../swagger-service.js';
 import { ISwaggerUiConfig } from '../interfaces.js';
 
@@ -56,12 +57,13 @@ export class SwaggerController extends BaseController {
    * @returns OpenAPI specification document
    */
   @Get('swagger.json')
-  public async getSpec() {
+  public async getSpec(@Req() req: Request) {
     if (!this.Swagger.IsEnabled) {
       return new NotFound({ error: 'Swagger documentation is disabled' });
     }
 
-    return new Json(await this.Swagger.getSpec());
+    // The answer depends on the caller, so no shared cache may hand it to the next one.
+    return new Json(await this.Swagger.specFor(audienceOf(req.storage)), { Headers: [NO_STORE] });
   }
 
   /**

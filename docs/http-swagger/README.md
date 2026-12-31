@@ -20,7 +20,7 @@ Installing the package is enough: `@spinajs/configuration` loads its config file
 | [Documenting routes](02-documenting-routes.md) | JSDoc tags read per route, paths, operation ids, responses, examples, security, file downloads |
 | [Parameters and request bodies](03-parameters-and-request-bodies.md) | Which decorator lands where, strict path placeholders, JSON, multipart and raw bodies, custom route-arg types (`registerOpenApiParamType`), `orm-http` arguments |
 | [Named schemas and schema providers](04-named-schemas-and-schema-providers.md) | How type names become `components.schemas`, request and response flavours, custom `SchemaProvider` |
-| [Policies and access](05-policies-and-access.md) | `x-policies`, the Policies section, `x-authz-*` extensions |
+| [Policies and access](05-policies-and-access.md) | `x-policies`, the Policies section, `x-authz-*` extensions and who sees them |
 | [Swagger service](06-swagger-service.md) | `SwaggerService`: build, cache, invalidate, failure; replacing and extending it |
 | [OpenAPI builder](07-openapi-builder.md) | `OpenApiBuilder`: standalone use, replacing and extending it |
 | [Documentation cache](08-documentation-cache.md) | `SwaggerDocCache`, custom JSDoc tags, the `http:swagger:cache` command |
@@ -52,7 +52,7 @@ export class OrderController extends BaseController {
   }
 }
 
-// After the HTTP server started: the same document GET /docs/swagger.json returns.
+// After the HTTP server started: the document GET /docs/swagger.json returns to a signed-in caller.
 export async function printDocumentedPaths() {
   const swagger = await DI.resolve(SwaggerService);
   const spec = await swagger.getSpec();

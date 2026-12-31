@@ -24,6 +24,8 @@
 
 `SwaggerService.invalidate()` drops the cached document and detaches a running build; the next `getSpec()` builds again.
 
+`SwaggerService.specFor(audience)` is what `SwaggerController` serves. `'signed-in'` returns `getSpec()`. `'anonymous'` returns a copy [without access details](05-policies-and-access.md#who-sees-access-details), made once per document and dropped by `invalidate()`. It calls `getSpec()`, so what an override of `getSpec()` or `buildSpec()` returns is copied and cleaned as well. Code of your own that calls `getSpec()` gets the full document: a route of yours that everyone can open serves `specFor('anonymous')`.
+
 ```mermaid
 sequenceDiagram
   participant Caller
@@ -99,7 +101,7 @@ DI.register(ReleaseSwaggerService).as(SwaggerService);
 
 - The first build runs on the first `getSpec()`, usually the first `GET /docs/swagger.json`. It is not part of the boot, so a broken controller does not stop the app; it fails the docs.
 - A failed build is not cached. Every request retries the full build and fails again until the controller is fixed.
-- `getSpec()` returns the cached object itself, not a copy. Whatever a caller changes on it is served from then on.
+- `getSpec()` returns the cached object itself, not a copy. Whatever a caller changes on it is served to signed-in callers from then on; the anonymous copy, once made, does not follow.
 - `invalidate()` during a running build is not lost: callers already waiting get that build's result, but it is not cached, and the next `getSpec()` starts a new build.
 - `OpenApiBuilder` is `@NewInstance()`, so every build starts from an empty document with the current config. A replacement builder needs `@NewInstance()` too; see [OpenAPI builder](07-openapi-builder.md#openapibuilder-custom-implementation).
 - A controller added with `Controllers.add()` after the first build is not in the document until `invalidate()` runs.
@@ -108,7 +110,7 @@ DI.register(ReleaseSwaggerService).as(SwaggerService);
 
 - Call `invalidate()` right after `Controllers.add()`.
 - Keep `buildSpec()` overrides deterministic; the document is built once and cached for the process lifetime.
-- Resolve `SwaggerService` from DI in scripts that export the document; the result matches what `/docs/swagger.json` serves.
+- Resolve `SwaggerService` from DI in scripts that export the document; the result matches what `/docs/swagger.json` serves to a signed-in caller.
 
 ## Patterns and antipatterns
 
@@ -179,7 +181,7 @@ export async function exportOpenApi(file: string) {
 
 ## Related
 
-- [Spec and UI endpoints](01-spec-and-ui-endpoints.md): the routes that call `getSpec()`.
+- [Spec and UI endpoints](01-spec-and-ui-endpoints.md): the routes that serve the document.
 - [OpenAPI builder](07-openapi-builder.md): what `addController()` and `build()` do.
 - [Documentation cache](08-documentation-cache.md): what `getCache()` returns.
 - [Registering services](../di/01-registering-services.md): `DI.register(...).as(...)`.

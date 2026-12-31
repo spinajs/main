@@ -7,7 +7,7 @@
 1. **Boot.** The package config file `config/http-swagger.ts` adds the package's `controllers` folder to `system.dirs.controllers`. `@spinajs/http` loads `SwaggerController` with every other controller, under `@BasePath('docs')` and the global `http.controllers.route.prefix`. Its [`@MountWhen`](../http/03-controller-discovery.md#mounting-on-a-condition-mountwhen) condition asks `SwaggerService.IsEnabled`. When that is `false`, the controller is not mounted: it is never created, registers no route and is missing from `Controllers.Controllers`, so `/docs/` and `/docs/swagger.json` reach the app's 404 handler. This holds in manifest mode as well, but `generate:openapi` and `generate:client` read `app.manifest.json` and still list the two routes.
 2. **Spec.** `GET /docs/swagger.json` runs `SwaggerController.getSpec()`:
    - `SwaggerService.IsEnabled` turned `false` after the boot → `404` with `{ error: 'Swagger documentation is disabled' }`;
-   - otherwise `SwaggerService.getSpec()` returns the cached document or builds it ([Swagger service](06-swagger-service.md)), sent with `Json`, so the answer is `application/json` whatever the `Accept` header says.
+   - otherwise `SwaggerService.specFor()` returns the full document to a signed-in caller and a copy without access details to anyone else ([Who sees access details](05-policies-and-access.md#who-sees-access-details)). The document is cached or built first ([Swagger service](06-swagger-service.md)) and sent with `Json` and `Cache-Control: no-store`, so the answer is `application/json` whatever the `Accept` header says, and no shared cache hands it to another caller.
 3. **UI.** `GET /docs/` runs `SwaggerController.getUI()`:
    - disabled → the same `404`;
    - otherwise it renders `swagger.pug` from the `__fs_swagger_views__` file provider with five locals: `title`, `cssUrl`, `bundleUrl`, `presetUrl`, `specUrl`.
@@ -25,7 +25,7 @@ sequenceDiagram
   C-->>B: HTML
   B->>B: load /docs/ui/*.js, /docs/static/swagger-ui-init.js
   B->>C: GET /docs/swagger.json
-  C->>S: getSpec()
+  C->>S: specFor('signed-in' or 'anonymous')
   S-->>C: IOpenApiDocument (cached after the first build)
   C-->>B: 200 application/json
 ```
@@ -34,7 +34,8 @@ sequenceDiagram
 
 | Route | Status | Body |
 | --- | --- | --- |
-| `GET /docs/swagger.json` | `200` | The OpenAPI 3.0.3 document (`IOpenApiDocument`) |
+| `GET /docs/swagger.json` | `200` | Signed-in caller: the full OpenAPI 3.0.3 document (`IOpenApiDocument`) |
+| `GET /docs/swagger.json` | `200` | Anyone else: the document without `x-authz-*` and access lines |
 | `GET /docs/swagger.json` | `404` | The app's not-found answer when the docs are disabled at boot; `{ "error": "Swagger documentation is disabled" }` when `IsEnabled` turned `false` later |
 | `GET /docs/swagger.json` | `500` | The build failed: one line per controller that could not be documented. `SwaggerService.buildSpec()` throws `UnexpectedServerError`, which `@spinajs/http` maps to Internal Server Error |
 | `GET /docs/` | `200` | Swagger UI HTML page |
@@ -142,7 +143,7 @@ html(lang="en")
 
 ### Docs controller: custom implementation
 
-`SwaggerController` has no hooks; its base path is fixed. To publish another view of the same document, add a controller that injects `SwaggerService`. It shares the cached build, so it costs no second build.
+`SwaggerController` has no hooks; its base path is fixed. To publish another view of the same document, add a controller that injects `SwaggerService`. It shares the cached build, so it costs no second build. Serve `specFor('anonymous')` from a route that everyone can open: `getSpec()` returns the full document, with the permissions of every route.
 
 ```ts sample
 import { Autoinject } from '@spinajs/di';
@@ -163,12 +164,13 @@ export class PartnerDocsController extends BaseController {
    */
   @Get('swagger.json')
   public async partnerSpec() {
-    const spec = await this.Swagger.getSpec();
+    // for everyone, so without access details
+    const spec = await this.Swagger.specFor('anonymous');
     if (!spec) {
       return new NotFound({ error: 'Swagger documentation is disabled' });
     }
 
-    // getSpec() returns the cached document itself; trim a copy
+    // specFor() returns the cached document itself; trim a copy
     const copy = JSON.parse(JSON.stringify(spec)) as IOpenApiDocument;
     const paths: Record<string, IOpenApiPathItem> = {};
 
@@ -193,7 +195,7 @@ export class PartnerDocsController extends BaseController {
 
 ## Important behaviour
 
-- Both controller routes are public. `SwaggerController` carries a class-level `@Public(reason)` from `@spinajs/http`, so the [unguarded-routes check](../authz-http/10-access-metadata-and-openapi.md#unguarded-routes) of `@spinajs/authz-http` skips them and `authz.http.unguardedRoutes: 'throw'` starts. The marker grants and checks nothing. Set `http.swagger.enabled: false` where the document must not be public.
+- Both controller routes are public. `SwaggerController` carries a class-level `@Public(reason)` from `@spinajs/http`, so the [unguarded-routes check](../authz-http/10-access-metadata-and-openapi.md#unguarded-routes) of `@spinajs/authz-http` skips them and `authz.http.unguardedRoutes: 'throw'` starts. The marker grants and checks nothing. A caller who is not signed in gets the document [without access details](05-policies-and-access.md#who-sees-access-details). Set `http.swagger.enabled: false` where the document must not be public.
 - The document is built on the first request to `swagger.json`, not at boot. With `ui.pageTitle` empty, the first `GET /docs/` builds it too.
 - Switching the docs on or off takes effect at the next start: the routes follow `SwaggerService.IsEnabled`, read once at boot by the `@MountWhen` condition of `SwaggerController`; the static folders follow the `http.swagger.enabled` key, read once when the server mounts them. A subclass that overrides `IsEnabled` hides the routes but not the static folders; set the key as well. Turning the docs off after the boot makes both routes answer `404` with the JSON body above, and the static folders keep serving until the next start.
 - `swagger-ui-dist` missing from every `node_modules` up the tree does not stop the boot. `/docs/ui` stays unmounted, and `SwaggerController` logs one warning at start (logger `http-swagger`). It says that the package was looked for in every `node_modules` folder from `<root>` upwards, names the default path, says what that disables, and gives the two fixes: install `swagger-ui-dist`, or point `ui.cssUrl`, `ui.bundleUrl` and `ui.presetUrl` at the CDN files. There is no warning when the docs are disabled, when `http.Static` has no `/docs/ui` entry, when none of those three keys points under `/docs/ui/`, or when another `/docs/ui` entry (an app's own copy of the files) has an existing folder and is not `Enabled: false`.
