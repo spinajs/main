@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CacheKeys, DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
+import { DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -165,7 +165,7 @@ export class CacheReplica {
     const query = selectOf(build());
     const plan = planStatement(query);
     if (plan === undefined) throw new Error('a read of the fault suite must ask for the cache');
-    const key = statementKey(new CacheKeys(), 'main', query.toDB(), undefined);
+    const key = statementKey('main', query.toDB(), undefined);
     return this.cache.wrap(key, plan.options, async () => rowsOf(await query.Driver.execute(query)));
   }
 }

@@ -1,5 +1,5 @@
-import { CACHE_METRICS, CacheKeys } from '@spinajs/cache';
-import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
+import { CACHE_METRICS, hashKey } from '@spinajs/cache';
+import { Injectable, NewInstance } from '@spinajs/di';
 import { BaseController, NotModified, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome, RouteMiddleware } from '@spinajs/http';
 import { Perf } from '@spinajs/log-common';
@@ -35,9 +35,6 @@ function etagIn(value: unknown): string | undefined {
 @Injectable()
 @NewInstance()
 export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
-  @Autoinject(CacheKeys)
-  protected Keys!: CacheKeys;
-
   // one warning per reason and route
   private readonly said = new Set<string>();
 
@@ -76,7 +73,7 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
   /** The stored reply's key under a prefix of its own: both entries live in the same cache (decision H8). */
   protected override keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): string | undefined {
     const key = super.keyOf(req, storage);
-    return key === undefined ? undefined : this.Keys.hash(['http-validator', key]);
+    return key === undefined ? undefined : hashKey(['http-validator', key]);
   }
 
   /** Express answers 304 itself when the request already names the reply's ETag; the reply behind it is the 200 (CH3-D8). */

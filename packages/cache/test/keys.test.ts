@@ -2,9 +2,7 @@ import { expect } from 'chai';
 import 'mocha';
 import { Container } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { CacheKeys, CacheScope, anyTag, bulkTag, partTag, rowTag } from '../src/index.js';
-
-const keys = new CacheKeys();
+import { CacheKeys, CacheScope, anyTag, bulkTag, hashKey, partTag, rowTag } from '../src/index.js';
 
 /** The store key of `key` in `cache` while one registered scope, named S, answers `segments`. */
 async function scoped(cache: string, key: string, segments: readonly string[]): Promise<string | null> {
@@ -29,10 +27,10 @@ describe('keys and tags', () => {
 
   it('hashes key parts to a stable short key', () => {
     const parts = ['default', 'select * from t where id = ?', [1, new Date(0)]];
-    expect(keys.hash(parts)).to.eq(keys.hash(['default', 'select * from t where id = ?', [1, new Date(0)]]));
-    expect(keys.hash(parts)).to.not.eq(keys.hash(['default', 'select * from t where id = ?', [2, new Date(0)]]));
-    expect(keys.hash(parts)).to.match(/^[A-Za-z0-9_-]{43}$/);
-    expect(() => keys.hash([() => 1])).to.throw(InvalidArgument);
+    expect(hashKey(parts)).to.eq(hashKey(['default', 'select * from t where id = ?', [1, new Date(0)]]));
+    expect(hashKey(parts)).to.not.eq(hashKey(['default', 'select * from t where id = ?', [2, new Date(0)]]));
+    expect(hashKey(parts)).to.match(/^[A-Za-z0-9_-]{43}$/);
+    expect(() => hashKey([() => 1])).to.throw(InvalidArgument);
   });
 
   it('writes the four tag kinds of a table from the texts it is given', () => {

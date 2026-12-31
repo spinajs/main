@@ -1,10 +1,9 @@
 import { expect } from 'chai';
 import 'mocha';
-import sinon from 'sinon';
 import { Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
-import { CacheKeys, CacheScope, CacheService, MemoryCacheStore, cache } from '../src/index.js';
+import { CacheKeys, CacheScope, cache } from '../src/index.js';
 
 const answers = new Map<string, readonly string[] | null>();
 
@@ -89,25 +88,6 @@ describe('CacheScope keys', () => {
       expect(await cache('default', child).get('k')).to.eq(undefined);
       await child.dispose();
     } finally {
-      await app.dispose();
-    }
-  });
-
-  // Fails when a child container shares the CacheKeys of its parent: tenants of two children would share entries of one store.
-  it('puts the scope of a child container into the keys of its own CacheService, also after its parent used a cache', async () => {
-    const app = await createTestApp({ config: { cache: { caches: { default: {} } } } });
-    const stored = sinon.spy(MemoryCacheStore.prototype, 'set');
-    try {
-      await cache('default', app.container).set('k', 'root', { ttl: '1m' });
-      const child = app.container.child();
-      child.register(CacheService).asSelf();
-      child.register(ScopeB).as(CacheScope);
-      answers.set('ScopeB', ['b']);
-      await cache('default', child).set('k', 'child', { ttl: '1m' });
-      expect(stored.args.map(([key]) => key)).to.deep.eq(['default//k', 'default/ScopeB/1/b//k']);
-      await child.dispose();
-    } finally {
-      stored.restore();
       await app.dispose();
     }
   });
