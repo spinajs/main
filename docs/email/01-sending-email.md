@@ -95,7 +95,7 @@ The `email` section is validated by the schema `spinajs/email.configuration.sche
 | `email.connections` | `EmailConnectionOptions[]` | `[]` | unique entries, each with `name` and `service` | One transport per entry. Without it `send()` cannot find any connection. |
 | `email.connections[].name` | `string` | required | any | Connection name; `IEmail.connection` selects it. |
 | `email.connections[].service` | `string` | required | class name of a registered `EmailSender` | Transport class, see [Transports](02-transports.md). |
-| `email.connections[].host`, `port`, `user`, `password`, `ssl` | `string`, `number`, `string`, `string`, `boolean` | not set | transport-specific; `port` an integer 1 to 65535 | Server access, read by the transport. |
+| `email.connections[].host`, `port`, `user`, `password`, `ssl` | `string`, `number`, `string`, `string`, `boolean` | not set | transport-specific; `port` an integer 1 to 65535 | Server access, read by the transport. A `password` that begins like `name://`, such as a reference whose [protocol](../configuration/05-config-var-protocols.md) nobody registered, is refused at boot. |
 | `email.connections[].defaults.mailFrom` | `string` | not set | address | Sender used by the SMTP transport when `IEmail.from` is missing. |
 | `email.connections[].templates.defaults` | `object` | not set | any | Template values the SMTP transport merges into `model`. |
 | `email.connections[].redirectTo` | `string[]` | not set | addresses | Test inboxes, see [Recipient redirect](06-recipient-redirect.md). |

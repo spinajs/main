@@ -5,7 +5,7 @@ import { MessageTransport } from '@spinajs/message-bus';
 import type { BusEnvelope } from '@spinajs/message-bus';
 import { ListenerSet } from '@spinajs/util';
 import { CacheStore, MemoryCacheStore } from '../../src/index.js';
-import type { CacheEntry, CacheStoreRead, TagBump } from '../../src/index.js';
+import type { CacheEntry, CacheStoreRead } from '../../src/index.js';
 
 /** The network between the test processes: every WireTransport sends here; while held, a message waits for deliver(). */
 class Wire {
@@ -63,14 +63,13 @@ export class SharedTier extends CacheStore {
   public async set(key: string, entry: CacheEntry): Promise<void> { await SharedTier.reach().set(key, entry); }
   public async delete(key: string): Promise<void> { await SharedTier.reach().delete(key); }
   public async versions(tags: readonly string[]): Promise<readonly string[]> { return SharedTier.reach().versions(tags); }
-  public async bump(bumps: readonly TagBump[]): Promise<void> { await SharedTier.gate.then(() => SharedTier.reach(SharedTier.refusing).bump(bumps)); }
+  public async bump(tags: readonly string[]): Promise<void> { await SharedTier.gate.then(() => SharedTier.reach(SharedTier.refusing).bump(tags)); }
 }
 
 /** A process of its own: a child container with its own CacheService, on the wire and the shared tier. */
-export async function startProcess(caches: Record<string, Record<string, unknown>>, register?: (container: IContainer) => void, bootstrap = true): Promise<TestApp> {
+export async function startProcess(caches: Record<string, Record<string, unknown>>, register?: (container: IContainer) => void): Promise<TestApp> {
   return createTestApp({
     scope: 'child',
-    bootstrap,
     config: { cache: { ttlJitter: 0, maxTtl: '10m', caches } },
     register: (container) => {
       container.register(WireTransport).as(MessageTransport);

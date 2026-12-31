@@ -1,7 +1,6 @@
 import type { CredentialChange } from '@spinajs/authn/contracts';
 import { Container } from '@spinajs/di';
 import { FakeTransport, ProcessBus } from '@spinajs/message-bus/testing';
-import type { BusEnvelope } from '@spinajs/message-bus';
 import type { FakeWire } from '@spinajs/message-bus/testing';
 import { TagBusCredentialChangeBus } from '../../src/index.js';
 
@@ -43,23 +42,6 @@ export class Node extends TagBusCredentialChangeBus {
 
   public dispose(): Promise<void> {
     return this.own.dispose();
-  }
-}
-
-/** In a transaction: the message leaves, and the publishing process hears it again, when the test commits. */
-export class TransactionTransport extends FakeTransport {
-  private readonly work: (() => Promise<void>)[] = [];
-
-  public override async afterCommit(work: () => Promise<void>): Promise<void> {
-    this.work.push(work);
-  }
-
-  public override async send(message: BusEnvelope): Promise<void> {
-    this.work.push(() => super.send(message));
-  }
-
-  public async commit(): Promise<void> {
-    for (const work of this.work.splice(0)) await work();
   }
 }
 

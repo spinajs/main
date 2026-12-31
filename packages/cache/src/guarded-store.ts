@@ -1,6 +1,6 @@
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import { BrokenCircuitException, CircuitBreaker, onceAsync } from '@spinajs/util';
-import type { CacheSettings, CacheStore, TagBump } from './contracts.js';
+import type { CacheSettings, CacheStore } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { CACHE_METRICS } from './metrics.js';
 import type { CacheErrorOp, CacheSkipReason } from './metrics.js';
@@ -37,8 +37,6 @@ export class GuardedStore {
   public async call<R>(op: CacheErrorOp, labels: Record<string, string>, run: (store: CacheStore) => Promise<R>): Promise<R | undefined> {
     const store = await this.usable(labels);
     if (store === undefined) return undefined;
-    // Asked before the breaker: nothing is sent to the store here, so it must not count as a call that succeeded.
-    if (this.refused.waiting) return this.skipped('refused', labels);
     const before = this.breaker.state;
     let running = op;
     try {
@@ -58,25 +56,25 @@ export class GuardedStore {
   }
 
   /** Not through the breaker: a skipped bump would leave entries valid that are not. One the store could not take is kept, and call() sends it first. Never throws. */
-  public async bump(bumps: readonly TagBump[], labels: Record<string, string>): Promise<void> {
+  public async bump(tags: readonly string[], labels: Record<string, string>): Promise<void> {
     let store: CacheStore;
     try {
       store = await this.opened();
     } catch (error) {
       if (error instanceof CacheConfigError) return this.unopenable(error);
-      this.refused.keep(bumps);
+      this.refused.keep(tags);
       return this.failed('bump', labels, error);
     }
     if (this.refused.pending) {
-      this.refused.keep(bumps);
+      this.refused.keep(tags);
       await this.replay(store).catch((error: unknown) => this.failed('bump', labels, error));
       return;
     }
     // Kept only once refused: reads while this bump is on its way still use the store.
     try {
-      await store.bump(bumps);
+      await store.bump(tags);
     } catch (error) {
-      this.refused.keep(bumps);
+      this.refused.keep(tags);
       this.failed('bump', labels, error);
     }
   }
@@ -86,7 +84,7 @@ export class GuardedStore {
     try {
       await this.store?.clearLocal();
     } catch (error) {
-      this.warn({ error }, 'dropping its entries in memory failed');
+      this.Log.warn({ cache: this.settings.name, error }, `${this.title}: dropping its entries in memory failed`);
     }
   }
 
@@ -94,7 +92,7 @@ export class GuardedStore {
   public failed(op: CacheErrorOp, labels: Record<string, string>, error: unknown, opened = false): void {
     Perf.count(CACHE_METRICS.error, 1, { ...labels, op });
     const outcome = op === 'bump' ? 'kept; the store is not used until it is sent' : opened ? 'the store keeps failing and is skipped for a while' : 'read as a miss';
-    this.warn({ op, error }, `${op} failed; ${outcome}`);
+    this.Log.warn({ cache: this.settings.name, op, error }, `${this.title}: ${op} failed; ${outcome}`);
   }
 
   private async usable(labels: Record<string, string>): Promise<CacheStore | undefined> {
@@ -111,19 +109,11 @@ export class GuardedStore {
   private unopenable(error: CacheConfigError): void {
     if (this.unopenableSaid) return;
     this.unopenableSaid = true;
-    this.warn({ error }, 'its store cannot be opened in this process, so invalidations here do not reach it');
+    this.Log.warn({ cache: this.settings.name, error }, `${this.title}: its store cannot be opened in this process, so invalidations here do not reach it`);
   }
 
   private replay(store: CacheStore): Promise<boolean> {
-    return this.refused.replay((bumps) => store.bump(bumps));
-  }
-
-  private warn(fields: Record<string, unknown>, text: string): void {
-    try {
-      this.Log.warn({ cache: this.settings.name, ...fields }, `${this.title}: ${text}`);
-    } catch {
-      // A logger that cannot write must not make this an error of the caller.
-    }
+    return this.refused.replay((tags) => store.bump(tags));
   }
 
   private skipped(reason: CacheSkipReason, labels: Record<string, string>): undefined {

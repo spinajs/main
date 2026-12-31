@@ -2,4 +2,4 @@
 "@spinajs/cache-orm": patch
 ---
 
-The cache's write observer no longer checks whether a builder was pointed at another table: the ORM hands no observer such a write. Nothing changes for an application.
+The cache's write observer drops two checks that could never apply. The ORM hands no observer a write whose builder was pointed at another table, and the invalidation middleware always sees a write before the observer does. Nothing changes for an application.

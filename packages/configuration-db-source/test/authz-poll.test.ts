@@ -1,109 +1,64 @@
 import { expect } from 'chai';
+import * as sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { AuthzService, SYSTEM, authz, runWithPrincipal } from '@spinajs/authz';
+import { AuthzService, SYSTEM, currentPrincipal, runWithPrincipal } from '@spinajs/authz';
+import type { Principal } from '@spinajs/authz';
 import { hostHarness, runBehaviour, testHost, userPrincipal } from '@spinajs/authz-testing';
 
-import { asSystem, requireSystemPrincipal, resetSystemPrincipal, setBootWait } from '../src/system.js';
-import { bootDb } from './support/db.js';
+import { DbConfig } from '../src/index.js';
+import { bootDb, DbHandle } from './support/db.js';
 
 describe('configuration-db-source under authz', function () {
   this.timeout(10000);
 
-  describe('asSystem', () => {
-    afterEach(() => resetSystemPrincipal());
+  let db: DbHandle;
 
-    it('runs the function directly and never touches AuthzService when unguarded', async () => {
-      const root = DI.RootContainer;
-      const resolve = root.resolve;
-      const seen: unknown[] = [];
-      root.resolve = ((type: unknown, ...rest: unknown[]) => {
-        seen.push(type);
-        return (resolve as (...a: unknown[]) => unknown).call(root, type, ...rest);
-      }) as typeof root.resolve;
-      try {
-        expect(await asSystem(async () => 7)).to.equal(7);
-        expect(seen).to.not.include(AuthzService);
-      } finally {
-        root.resolve = resolve;
-      }
-    });
+  before(async () => {
+    await testHost.installHost();
+    db = await bootDb((path, value) => testHost.config().set([...path], value));
+    await db.seed([{ path: 'app.title', value: 'T' }]);
   });
 
-  describe('guarded app without an http server', () => {
-    before(async () => {
-      await testHost.installHost();
-      requireSystemPrincipal();
-      setBootWait(50);
-    });
-
-    after(async () => {
-      setBootWait(15_000);
-      resetSystemPrincipal();
-      await testHost.uninstallHost();
-    });
-
-    it('boots the root service after the bounded wait and runs as SYSTEM', async () => {
-      expect(await asSystem(async () => authz().current())).to.equal(SYSTEM);
-    });
+  after(async () => {
+    await db.dispose();
+    testHost.config().reset();
+    await testHost.uninstallHost();
   });
 
-  describe('poll with a booted authz host', () => {
-    before(() => requireSystemPrincipal());
-
-    after(async () => {
-      resetSystemPrincipal();
-      await testHost.uninstallHost();
+  it('polls as SYSTEM without an AuthzService and leaves the principal of its caller alone', async () => {
+    const select = DbConfig.select.bind(DbConfig);
+    const seen: Principal[] = [];
+    const stub = sinon.stub(DbConfig, 'select').callsFake(() => {
+      seen.push(currentPrincipal());
+      return select();
     });
 
-    it('waits for the service to resolve, then runs as SYSTEM', async () => {
-      let done = false;
-      const pending = asSystem(async () => 'ok').then((v) => {
-        done = true;
-        return v;
-      });
-      await new Promise((r) => setTimeout(r, 20));
-      expect(done).to.equal(false);
-
-      await testHost.installHost();
-      await DI.resolve(AuthzService);
-      expect(await pending).to.equal('ok');
-    });
-
-    it('restores the request principal after asSystem', async () => {
-      const request = userPrincipal('reader');
-      await runWithPrincipal(request, async () => {
-        const seen = await asSystem(async () => authz().current());
-        expect(seen).to.equal(SYSTEM);
-        expect(authz().current()).to.equal(request);
-      });
-    });
-
-    it("records runAs 'config-poll' and delivers the polled value", async () => {
-      const runs: { principal: unknown; reason: string }[] = [];
-      const service = (await DI.resolve(AuthzService)) as AuthzService;
-      const runAs = service.runAs.bind(service);
-      service.runAs = ((principal, reason, fn) => {
-        runs.push({ principal, reason });
-        return runAs(principal, reason, fn);
-      }) as AuthzService['runAs'];
-
-      const db = await bootDb((path, value) => testHost.config().set([...path], value));
-      try {
-        await db.seed([{ path: 'app.title', value: 'T' }]);
-        runs.length = 0;
-
+    try {
+      const caller = userPrincipal('reader');
+      await runWithPrincipal(caller, async () => {
         await db.poll();
+        expect(currentPrincipal()).to.equal(caller);
+      });
+    } finally {
+      stub.restore();
+    }
 
-        expect(db.value('app.title')).to.equal('T');
-        expect(runs).to.have.length(1);
-        expect(runs[0].reason).to.equal('config-poll');
-        expect(runs[0].principal).to.equal(SYSTEM);
-      } finally {
-        service.runAs = runAs;
-        await db.dispose();
-        testHost.config().reset();
-      }
-    });
+    expect(seen).to.have.length(1);
+    expect(seen[0]).to.equal(SYSTEM);
+    expect(db.value('app.title')).to.equal('T');
+    expect(DI.has(AuthzService), 'the poll booted no service').to.equal(false);
+  });
+
+  it("records runAs 'config-poll' once the service is booted", async () => {
+    const service = await DI.resolve(AuthzService);
+    const runAs = sinon.spy(service, 'runAs');
+
+    try {
+      await db.poll();
+      expect(runAs.args.map(([principal, reason]) => [principal, reason])).to.eql([[SYSTEM, 'config-poll']]);
+    } finally {
+      runAs.restore();
+    }
   });
 });
 
@@ -113,15 +68,11 @@ runBehaviour(
     hostHarness({
       facets: ['configuration'],
       async extend(host) {
-        requireSystemPrincipal(host.domain);
         const db = await bootDb((path, value) => host.setConfig(path, value), host.domain);
         await db.seed(host.world.lane?.configuration?.rows ?? []);
         return {
-          lane: { configuration: { poll: db.poll, value: db.value } },
-          dispose: async () => {
-            resetSystemPrincipal();
-            await db.dispose();
-          },
+          lane: { configuration: { poll: () => db.poll(), value: (path) => db.value(path) } },
+          dispose: () => db.dispose(),
         };
       },
     }),
