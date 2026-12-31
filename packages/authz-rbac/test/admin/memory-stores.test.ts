@@ -289,6 +289,18 @@ describe('MemoryLinkStore', () => {
     expect((await failure(inTx(backend, (tx) => links.update('nope', {}, ROOT, tx)))).code).to.equal('not_found');
   });
 
+  it('the grant of a link follows its expiry', async () => {
+    const { link } = await create(P1, 'viewer', { expiresAt: later(5) });
+    const expiry = async () => (await assignments.find({ subject: { type: 'link', id: link.id }, at: T0, includeExpired: true })).items.map((a) => a.expiresAt);
+    expect(await expiry()).to.deep.equal([later(5)]);
+    await inTx(backend, (tx) => links.update(link.id, { attributes: { x: 1 } }, ROOT, tx));
+    expect(await expiry()).to.deep.equal([later(5)]);
+    await inTx(backend, (tx) => links.update(link.id, { expiresAt: later(9) }, ROOT, tx));
+    expect(await expiry()).to.deep.equal([later(9)]);
+    await inTx(backend, (tx) => links.update(link.id, { expiresAt: null }, ROOT, tx));
+    expect(await expiry()).to.deep.equal([null]);
+  });
+
   it('find filters by scope and pages', async () => {
     const a = await create(P1);
     const b = await create(P1);
@@ -318,7 +330,7 @@ describe('MemoryLinkStore', () => {
       backend,
       async (tx) => {
         await links.create({ scope: P2, attributes: {} }, { role: 'viewer' }, ROOT, tx);
-        await links.update(link.id, { attributes: { x: 1 } }, ROOT, tx);
+        await links.update(link.id, { attributes: { x: 1 }, expiresAt: later(9) }, ROOT, tx);
         await links.revoke(link.id, ROOT, tx);
         await links.forgetScope(P2, tx);
       },
@@ -340,7 +352,7 @@ describe('MemoryLinkStore', () => {
     expect(await seeded.byToken('tok-l3')).to.equal(null);
     expect(JSON.stringify(Object.values(seeded))).to.not.include('tok-l1');
     const [grant] = await assignments.forSubjects([{ type: 'link', id: 'l1' }], T0);
-    expect(grant).to.deep.include({ subject: { type: 'link', id: 'l1' }, role: 'viewer', scope: P1, tags: ['a', 'b'], expiresAt: null, grantedBy: ROOT });
+    expect(grant).to.deep.include({ subject: { type: 'link', id: 'l1' }, role: 'viewer', scope: P1, tags: ['a', 'b'], expiresAt: later(5), grantedBy: ROOT });
     expect((await assignments.forSubjects([{ type: 'link', id: 'l2' }], T0))[0]).to.deep.include({ role: 'editor', scope: P2, tags: [] });
     await inTx(backend, (tx) => seeded.revoke('l1', ROOT, tx));
     expect(await assignments.forSubjects([{ type: 'link', id: 'l1' }], T0)).to.deep.equal([]);
