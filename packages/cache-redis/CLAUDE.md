@@ -10,7 +10,7 @@ From `packages/cache-redis`, one file or one test:
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/store.test.ts --grep "<name>" --bail`.
 
 - Boot with `mockApp()` from `test/support.ts`: `ioredis-mock` shares one keyspace per host and port, and `mockApp`
-  takes a new port each time.
+  takes a new host each time.
 - The mock accepts a `PX` that is not a positive integer and never refuses a command. It has no `status`, so `dispose()`
   never takes the `QUIT` path on it. For a refused command or a log line use `FakeRedis`, as `test/log.test.ts` does.
 - A second store of the same app is `openStore(app)`: it stands in for another process on the same Redis.

@@ -15,6 +15,13 @@ export const SESSION_REDIS_CONFIGURATION_SCHEMA = {
     db: { type: 'integer', minimum: 0 },
     keyPrefix: { type: 'string' },
     tls: { type: 'object' },
+    sentinels: {
+      type: 'array',
+      minItems: 1,
+      items: { type: 'object', properties: { host: { type: 'string', minLength: 1 }, port: { type: 'integer', minimum: 1, maximum: 65535 } } },
+      description: 'Sentinel nodes; replace host and port.',
+    },
+    name: { type: 'string', minLength: 1, description: 'Master that the sentinels watch.' },
   },
 };
 

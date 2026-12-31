@@ -65,13 +65,29 @@ class MemoryStore extends SessionProvider {
     return s && !this.isExpired(s) ? s : null;
   }
   async save(session: ISession): Promise<void> {
-    if (session.Expiration === undefined) this.applyInitialExpiration(session);
+    this.applyInitialExpiration(session);
     this.rows.set(session.SessionId, session);
   }
-  async touch(session: ISession): Promise<boolean> {
-    const before = session.Expiration?.toMillis();
-    this.applyRenewedExpiration(session);
-    return before !== session.Expiration?.toMillis();
+  /** Runs after each read, so a test can write between the read and the write of touch. */
+  between: (round: number) => void = () => undefined;
+  rounds = 0;
+  touch(session: ISession, only?: string): Promise<boolean> {
+    this.rounds = 0;
+    return this.renewStored(
+      session,
+      only,
+      async () => {
+        const row = this.rows.get(session.SessionId);
+        this.rounds++;
+        this.between(this.rounds);
+        return row ? { row, session: row } : null;
+      },
+      async (stored, next) => {
+        if (this.rows.get(session.SessionId) !== stored.row) return false;
+        this.rows.set(session.SessionId, next);
+        return true;
+      },
+    );
   }
   async delete(sessionId: string): Promise<boolean> {
     return this.rows.delete(sessionId);
@@ -229,8 +245,10 @@ const PUBLIC_EXPORTS = [
   'SESSION_USER_AGENT_KEY',
   'SessionExpirationProvider',
   'SessionProvider',
+  'SessionWriteConflict',
   'SlidingCappedExpiration',
   'SlidingExpiration',
+  'StoredSessionReader',
   'UserSession',
   'appEnvOf',
   'assertSessionCookieSecret',
@@ -250,7 +268,7 @@ const PUBLIC_EXPORTS = [
   'storageKeyOf',
 ];
 
-/** What loading the package may add to the root registry: the issuer, the store and the strategies under their types. */
+/** What loading the package may add to the root registry: the issuer, the store and the strategies under their types, and the reader of stored sessions. */
 const EXPECTED_REGISTRATIONS: Record<string, string[]> = {
   SessionProvider: ['MemorySessionStore'],
   SessionIssuer: ['DefaultSessionIssuer'],
@@ -260,6 +278,7 @@ const EXPECTED_REGISTRATIONS: Record<string, string[]> = {
   AbsoluteExpiration: ['AbsoluteExpiration'],
   SlidingExpiration: ['SlidingExpiration'],
   SlidingCappedExpiration: ['SlidingCappedExpiration'],
+  StoredSessionReader: ['StoredSessionReader'],
 };
 
 type Entries = [string, string[]][];
@@ -280,8 +299,8 @@ describe('@spinajs/authn-session contracts', function () {
   this.timeout(60000);
 
   describe('runtime', () => {
-    it('contracts.ts exports the two classes and the package index re-exports them', () => {
-      expect(Object.keys(contracts).sort()).to.deep.eq(['SessionExpirationProvider', 'SessionProvider']);
+    it('contracts.ts exports its classes and the package index re-exports them', () => {
+      expect(Object.keys(contracts).sort()).to.deep.eq(['SessionExpirationProvider', 'SessionProvider', 'SessionWriteConflict']);
       expect(index.SessionProvider).to.eq(SessionProvider);
       expect(index.SessionExpirationProvider).to.eq(SessionExpirationProvider);
       expect(Object.keys(index).sort()).to.deep.eq(PUBLIC_EXPORTS);
@@ -305,6 +324,49 @@ describe('@spinajs/authn-session contracts', function () {
       expect(await store.restore('h4')).to.not.eq(null);
       await store.truncate();
       expect(await store.restore('h1')).to.eq(null);
+    });
+  });
+
+  describe('renewStored', () => {
+    const LATER = DateTime.fromMillis(Date.now() + 3_600_000);
+    const put = (store: MemoryStore, over: Partial<ISession>) => store.save(session('h1', { Expiration: LATER, ...over }));
+    const entries = async (store: MemoryStore) => Object.fromEntries((await store.restore('h1'))?.Data ?? []);
+    const data = (o: Record<string, unknown>) => new Map(Object.entries(o));
+    const view = (o: Record<string, unknown>) => session('h1', { Expiration: LATER, Data: data(o) });
+
+    it('a lost write reads again and keeps the entries stored meanwhile', async () => {
+      const store = new MemoryStore();
+      await put(store, { Data: data({ cart: 1 }) });
+      store.between = (round) => void (round < 3 && put(store, { Data: data({ cart: 2, n: round }) }));
+      expect(await store.touch(view({ cart: 1, theme: 'dark' }), 'theme')).to.eq(true);
+      expect(store.rounds).to.eq(3);
+      expect(await entries(store)).to.deep.eq({ cart: 2, n: 2, theme: 'dark' });
+    });
+
+    it('ends without a write once somebody else wrote the same entry', async () => {
+      const store = new MemoryStore();
+      const at = DateTime.now();
+      await put(store, { Data: data({ seen: at }) });
+      const caller = view({ seen: 'mine' });
+      // The same instant as another object is no change; another value is one.
+      const renewed = LATER.plus({ minutes: 1 });
+      store.between = (round) => void put(store, { Expiration: renewed, Data: data({ seen: round === 1 ? DateTime.fromMillis(at.toMillis(), { zone: at.zone }) : 'theirs' }) });
+      expect(await store.touch(caller, 'seen')).to.eq(false);
+      expect(store.rounds).to.eq(3);
+      expect(await entries(store)).to.deep.eq({ seen: 'theirs' });
+      expect(caller.Expiration, 'the view takes the end the other write stored').to.eq(renewed);
+    });
+
+    it('writes nothing when the row is deleted, ends or changes its State between two rounds', async () => {
+      const changes: ((store: MemoryStore) => unknown)[] = [(s) => s.delete('h1'), (s) => put(s, { State: 'pending' }), (s) => put(s, { Expiration: DateTime.fromMillis(1) })];
+      for (const change of changes) {
+        const store = new MemoryStore();
+        await put(store, {});
+        store.between = (round) => void (round === 1 ? put(store, { Data: data({ n: 1 }) }) : round === 2 && change(store));
+        expect(await store.touch(view({ theme: 'dark' }), 'theme')).to.eq(false);
+        expect(store.rounds).to.eq(3);
+        expect(await entries(store)).to.not.have.property('theme');
+      }
     });
   });
 
@@ -432,7 +494,7 @@ describe('@spinajs/authn-session contracts', function () {
   describe('source shape', () => {
     it('holds SessionExpirationProvider and SessionProvider with the 3.0 members', () => {
       const c = classMembers();
-      expect(Object.keys(c)).to.deep.eq(['SessionExpirationProvider', 'SessionProvider']);
+      expect(Object.keys(c)).to.deep.eq(['SessionExpirationProvider', 'SessionWriteConflict', 'SessionProvider']);
       expect(c.SessionExpirationProvider.base).to.eq(null);
       expect(c.SessionExpirationProvider.typeParams).to.deep.eq([]);
       expect(c.SessionExpirationProvider.members).to.deep.eq([
@@ -445,7 +507,7 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'Expiration', modifiers: ['protected'], params: null, decorators: [`@AutoinjectService('${KEY}', SessionExpirationProvider)`] },
         { name: 'restore', modifiers: ['public', 'abstract'], params: ['sessionId'], decorators: [] },
         { name: 'save', modifiers: ['public', 'abstract'], params: ['session'], decorators: [] },
-        { name: 'touch', modifiers: ['public', 'abstract'], params: ['session'], decorators: [] },
+        { name: 'touch', modifiers: ['public', 'abstract'], params: ['session', 'only'], decorators: [] },
         { name: 'delete', modifiers: ['public', 'abstract'], params: ['sessionId'], decorators: [] },
         { name: 'deleteBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
         { name: 'listBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
@@ -455,6 +517,8 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'checkConfiguration', modifiers: ['public'], params: ['booting'], decorators: [] },
         { name: 'applyInitialExpiration', modifiers: ['protected'], params: ['s'], decorators: [] },
         { name: 'applyRenewedExpiration', modifiers: ['protected'], params: ['s'], decorators: [] },
+        { name: 'renewalOf', modifiers: ['protected'], params: ['stored', 'view', 'only'], decorators: [] },
+        { name: 'renewStored', modifiers: ['protected', 'async'], params: ['view', 'only', 'read', 'write'], decorators: [] },
         { name: 'isExpired', modifiers: ['public'], params: ['s'], decorators: [] },
       ]);
     });
@@ -467,7 +531,7 @@ describe('@spinajs/authn-session contracts', function () {
 
     it('imports only what the package may depend on', () => {
       const specs = ts.preProcessFile(readFileSync(SRC_FILE, 'utf8'), true, true).importedFiles.map((f) => f.fileName);
-      expect([...specs].sort()).to.deep.eq(['./register-schema.js', '@spinajs/authn/contracts', '@spinajs/configuration', '@spinajs/di', '@spinajs/exceptions', 'luxon']);
+      expect([...specs].sort()).to.deep.eq(['./register-schema.js', '@spinajs/authn/contracts', '@spinajs/configuration', '@spinajs/di', '@spinajs/exceptions', '@spinajs/util', 'luxon']);
     });
 
     it('docs carry the rules a reader needs', () => {
@@ -501,7 +565,7 @@ describe('@spinajs/authn-session contracts', function () {
       same<ReturnType<SessionProvider['restore']>, Promise<ISession | null>>(true);
       same<Parameters<SessionProvider['save']>, [ISession]>(true);
       same<ReturnType<SessionProvider['save']>, Promise<void>>(true);
-      same<Parameters<SessionProvider['touch']>, [ISession]>(true);
+      same<Parameters<SessionProvider['touch']>, [session: ISession, only?: string]>(true);
       same<ReturnType<SessionProvider['touch']>, Promise<boolean>>(true);
       same<Parameters<SessionProvider['delete']>, [string]>(true);
       same<ReturnType<SessionProvider['delete']>, Promise<boolean>>(true);
@@ -571,7 +635,7 @@ describe('@spinajs/authn-session contracts', function () {
       expect(meta.inject[0].serviceFunc!(KEY, container)).to.deep.eq({ service: 'SlidingCappedExpiration', options: cfg[KEY] });
     });
 
-    describe('loading the built package registers only the issuer, the memory store and the expiration strategies', () => {
+    describe('loading the built package registers only the issuer, the memory store, the expiration strategies and the stored session reader', () => {
       let esm: Probe;
 
       before(() => {

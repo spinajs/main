@@ -71,15 +71,8 @@ describe('Session data codec (encodeSessionData / decodeSessionData)', () => {
     expect(restored.size).to.equal(0);
   });
 
-  // The OBJECT branch: `decodeSessionData` also accepts an already-parsed graph,
-  // because a MySQL `json` column comes back from mysql2 parsed. That branch is a
-  // second implementation of the reviver, and its array / plain-object recursions
-  // are reached by nothing else in this suite - every other case above goes
-  // through JSON text. The contract pinned here is equivalence: for any payload,
-  // decoding the parsed object must produce exactly what decoding the JSON text
-  // produces. A divergence is silent by nature ( the wrong shape decodes to an
-  // EMPTY session, not to an error ), so it has to be asserted, not observed.
-  describe('object branch (json column / already-parsed payload)', () => {
+  // A MySQL `json` column comes back from mysql2 parsed.
+  describe('an already-parsed payload', () => {
     // A literal `__proto__` OWN key. Built with `JSON.parse` rather than an
     // object literal on purpose: `{ __proto__: x }` in a literal sets the
     // prototype instead of creating a property, which is the exact confusion the
@@ -90,14 +83,11 @@ describe('Session data codec (encodeSessionData / decodeSessionData)', () => {
 
     function payload() {
       return new Map<string, unknown>([
-        // array whose ELEMENTS are tagged - the array recursion has to revive
-        // each one, not just pass the array along
         ['Recent', [new Map<string, unknown>([['id', 1]]), new Map<string, unknown>([['id', 2]])]],
-        // plain object, incl. one nested a further level down
         ['Profile', nested()],
-        // null: `typeof null === 'object'`, so the walk's very first test is what
-        // stops it from being treated as a graph
         ['LastError', null],
+        ['Seen', new Set([DateTime.fromISO('2026-03-04T05:06:07.000Z')])],
+        ['Nothing', new Map()],
       ]);
     }
 
@@ -148,10 +138,7 @@ describe('Session data codec (encodeSessionData / decodeSessionData)', () => {
     });
 
     it('throws instead of returning an empty session when the payload is neither string nor object', () => {
-      // The dangerous failure mode is silence: an empty Map decodes into a
-      // session that looks valid and authenticated-but-anonymous, so a store
-      // that started handing back null/undefined would log out every user with
-      // no error anywhere. These have to raise.
+      // An empty session has no facts, so the issuer would sign every user out and nothing would report it.
       expect(() => decodeSessionData(null)).to.throw(/expected a JSON string/);
       expect(() => decodeSessionData(undefined)).to.throw(/expected a JSON string/);
       expect(() => decodeSessionData(42)).to.throw(/expected a JSON string/);

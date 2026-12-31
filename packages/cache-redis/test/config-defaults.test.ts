@@ -21,6 +21,7 @@ describe('cache-redis config defaults', () => {
     // A secret reference stays in the configuration as this text when nobody registered its protocol.
     ['url', 'aws-secrets://prod/redis'],
     ['url', 'cache.example:6379'],
+    ['password', 'aws-secrets://prod/redis#password'],
   ] as const) {
     it(`refuses ${key}: ${JSON.stringify(value)}`, async () => {
       expect(await violations({ [key]: value })).to.deep.eq([`cache.redis.${key}`]);
@@ -31,6 +32,10 @@ describe('cache-redis config defaults', () => {
     expect(await violations({ url: 'rediss://user:pass@cache.example:6380/2', tls: { servername: 'cache.example' } })).to.deep.eq([]);
     expect(await violations({ path: '/run/redis.sock', username: 'app', password: 'pass', db: 2 })).to.deep.eq([]);
     expect(await violations({ sentinels: [{ host: 'sentinel.example', port: 26_379 }], name: 'main' })).to.deep.eq([]);
+  });
+
+  it('keeps a password that holds :// further on', async () => {
+    expect(await violations({ password: 'a+b/c=://d' })).to.deep.eq([]);
   });
 
   it('fills the defaults from the registration made at import', async () => {
