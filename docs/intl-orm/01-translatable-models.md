@@ -191,7 +191,7 @@ The transaction covers both deletes when the entity is on the `default` connecti
 - Bulk writes (`Product.update({ ... }).where(...)`) have no instance: they write translated columns to the base table.
 - `translate()` assigns only the columns that have a row. A column without a row in that language shows its default-language text, or its unsaved edit; there is no fallback language.
 - `translate(defaultLocale)` brings the default-language texts back on an entity that holds another language. On one that holds the default language already it changes nothing, also after a `refresh()` inside a request in another language loaded that language's texts.
-- A write reads `intl.defaultLocale` through `DI.get(Configuration)`, so the configuration must be resolved before the first save.
+- `TranslationHook` reads `intl.defaultLocale` with `@Config()`; `translate()` and `setLanguage()` of a row read it from the root container.
 - Inside an async-storage store whose `language` is not the default, every model select passes through [`IntlQueryMiddleware`](04-automatic-translation.md). The `IntlResource` select of `translate()` has no `@Translate` columns, so no translation is attached to it.
 
 ## Best practices

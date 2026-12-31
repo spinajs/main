@@ -1,5 +1,5 @@
-import { Autoinject, DI, Injectable } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Autoinject, Injectable } from '@spinajs/di';
+import { Config } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
 import { ServerMiddleware } from '@spinajs/http';
 import type { IFinishContext, IMiddlewareContext } from '@spinajs/http';
@@ -18,10 +18,12 @@ export const DEFAULT_PREFIX = 'http';
  */
 export const UNMATCHED_ROUTE = '<unmatched>';
 
-/**
- * Storage key under `req.storage` holding the per-request start time.
- */
-const START_KEY = '__telemetryStart';
+declare module '@spinajs/http' {
+  interface IActionLocalStoregeContext {
+    /** Set by TelemetryMiddleware. An object on purpose: a scalar here becomes a field of every log line of the request. */
+    telemetry?: { readonly startedAt: bigint };
+  }
+}
 
 /**
  * HTTP request-timing / metrics middleware.
@@ -68,7 +70,12 @@ export class TelemetryMiddleware extends ServerMiddleware {
   @Config('telemetry.buckets')
   protected Buckets!: number[];
 
+  @Config('telemetry.http.enabled')
+  protected Enabled!: boolean;
+
+  @Autoinject(Metrics)
   protected metrics!: Metrics;
+
   protected requestsTotal!: Counter<string>;
   protected requestDuration!: Histogram<string>;
   protected inFlight!: Gauge<string>;
@@ -82,13 +89,11 @@ export class TelemetryMiddleware extends ServerMiddleware {
   }
 
   /**
-   * Lazily resolve {@link Metrics} and define the metric set on first use.
+   * Define the metric set on first use.
    * Idempotent — {@link Metrics.defineMetrics} returns the metrics that exist.
    */
   protected ensureMetrics(): void {
     if (this.defined) return;
-
-    this.metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
 
     // A subclass that overrode Prefix keeps it; otherwise configuration wins.
     const prefix = this.Prefix !== DEFAULT_PREFIX ? this.Prefix : this.ConfiguredPrefix;
@@ -132,19 +137,18 @@ export class TelemetryMiddleware extends ServerMiddleware {
     return UNMATCHED_ROUTE;
   }
 
-  /**
-   * Starts the timing of a request. With `telemetry.http.enabled` false no `http_*` metric is ever defined and
-   * nothing is recorded: onFinish finds no start.
-   */
-  public onBefore({ storage }: IMiddlewareContext): void {
-    // Not a @Config field: its getter throws in a middleware built with `new`, outside DI.
-    if (DI.get(Configuration)?.get<boolean>('telemetry.http.enabled') === false) return;
+  /** With `telemetry.http.enabled` false the middleware is not mounted, so no `http_*` metric is ever defined. */
+  public isEnabled(): boolean {
+    return this.Enabled;
+  }
 
+  /** Starts the timing of a request. */
+  public onBefore({ storage }: IMiddlewareContext): void {
     try {
       this.ensureMetrics();
       this.inFlight.inc();
       // Only once the gauge went up: onFinish balances a request it finds started.
-      (storage as unknown as Record<string, unknown>)[START_KEY] = process.hrtime.bigint();
+      storage.telemetry = { startedAt: process.hrtime.bigint() };
     } catch (err) {
       this.Log?.warn(err as Error, 'telemetry onBefore failed');
     }
@@ -155,7 +159,7 @@ export class TelemetryMiddleware extends ServerMiddleware {
    * aborted request's `res.statusCode` is the un-sent default.
    */
   public onFinish(ctx: IFinishContext): void {
-    if (typeof startOf(ctx) !== 'bigint') return;
+    if (!ctx.storage.telemetry) return;
 
     try {
       this.inFlight.dec();
@@ -173,8 +177,11 @@ export class TelemetryMiddleware extends ServerMiddleware {
 
   /** The metrics and the store entry of one finished request. */
   protected record(ctx: IFinishContext): void {
+    const started = ctx.storage.telemetry;
+    if (!started) return;
+
     try {
-      const durationMs = Number(process.hrtime.bigint() - (startOf(ctx) as bigint)) / 1e6;
+      const durationMs = Number(process.hrtime.bigint() - started.startedAt) / 1e6;
       const method = ctx.req.method ?? 'GET';
       const route = this.routeLabel(ctx);
       const status = ctx.res.statusCode;
@@ -188,8 +195,4 @@ export class TelemetryMiddleware extends ServerMiddleware {
       this.Log?.warn(err as Error, 'telemetry finish handler failed');
     }
   }
-}
-
-function startOf({ storage }: IMiddlewareContext): unknown {
-  return (storage as unknown as Record<string, unknown> | undefined)?.[START_KEY];
 }
