@@ -16,14 +16,17 @@ header). The 304 carries the `Cache-Control` the route set on its reply, as a fu
 ```ts
 @Get(':id/report')
 @ResponseCache({ ttl: '10m', store: 'validator', tags: ['any:report'] })   // keeps only the ETag
-@Middleware(CacheControl, 0)
-public async report(@Param() id: number) { /* a large body */ }
+public async report(@Param() id: number) {
+  return new Ok(await largeReport(id), { Headers: [{ Name: 'Cache-Control', Value: 'private, max-age=0' }] });
+}
 ```
 
 A client is told 304 only for the bytes the route sent under the same key while its tags kept their versions. Anything
 else the reply depends on (the clock, a header not in `vary`, a check the action makes itself) is answered 304 for at
 most the `ttl`, as a stored reply is served; when a run of the action gives another `ETag` than the kept one, the kept
-one is dropped. The same body has the same `ETag` on every replica and after a restart.
+one is dropped, and the next run keeps the new one. The same body has the same `ETag` on every replica and after a
+restart. `swr` has no effect with `store: 'validator'`: past the `ttl` the action runs. Concurrent requests do not wait
+for each other either.
 
 `If-None-Match` is compared as Express compares it: the weak and the strong form of a tag match, a list matches when one
 of its tags does, and `*` matches any kept `ETag`. A request with `Cache-Control: no-cache` gets no 304 before the
