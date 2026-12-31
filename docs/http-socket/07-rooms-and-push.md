@@ -97,10 +97,24 @@ It rejects with a `SocketException`:
 | Any other code | The client's handler threw a `SocketException` with it |
 
 - **The answer is untrusted.** The server checks its size and its outer shape. Validate the result against a schema, as in the sample.
-- The message of the error is the server's. The client's own error, with its `message` and `details`, is in `error.cause`, which never goes over the wire.
+- The message of the error is the server's. The client's own error, with its `message` and `details`, is in `error.cause`, which never goes over the wire. It is client text of up to `maxPayloadBytes`: a caller that logs the error writes that text to the server log. An HTTP route that lets the error through answers 500 and logs it too, so catch it there.
 - The code is the client's choice. Map the error before you answer another client with it.
 - There is one attempt and nothing is stored. A question that must survive a disconnect belongs in a table or a queue.
-- A request asks one connection, not a principal: a principal can have several.
+- **The id must come from the server**, for example from `connectionsIn()` or a connect hook, never from user input. With an adapter the id is used as a room name, so a room name in its place asks every connection in that room.
+- An answer is accepted until `SocketPrincipalGuard` closes the connection: up to 1 s after the credentials expire, and up to `revalidateMs` after access is withdrawn. Pushes have the same window.
+- A request asks one connection, not a principal: a principal can have several. Find them first, then ask the one you want:
+
+```ts sample
+import { principalKey } from '@spinajs/authz';
+import type { Principal } from '@spinajs/authz';
+import { SocketHub, principalRoom } from '@spinajs/http-socket';
+
+/** Asks one of the principal's connections; undefined when it has none. */
+export async function askPrincipal(hub: SocketHub, principal: Principal): Promise<unknown> {
+  const [connectionId] = await hub.connectionsIn(principalRoom(principalKey(principal)));
+  return connectionId === undefined ? undefined : hub.request(connectionId, 'pool.status', {}, { timeoutMs: 5_000 });
+}
+```
 
 ### `SocketHub`: push to a principal on every device
 

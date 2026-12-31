@@ -92,7 +92,9 @@ export class PriceTicker {
 
 - `SocketHub.toConnection(id)` without an adapter drops an id this instance does not hold; with an adapter it is sent as a room.
 - `SocketHub.request()` to a connection of another instance needs an adapter with acknowledgements across instances (`broadcastWithAck()` and `serverCount()`). It is tested on `ClusterAdapterWithHeartbeat` of `socket.io-adapter`, the base of several socket.io adapters, with an in-memory transport, and not against Redis.
-- When such a remote connection closes, or an instance died without notice, `request()` ends with `deadline_exceeded`, not at once: only the instance that holds a connection sees it close.
+- When such a remote connection closes while the server waits, `request()` ends with `deadline_exceeded`, not at once: only the instance that holds a connection sees it close.
+- After an instance crashed, every `request()` to a connection of another instance takes the full `timeoutMs`, until the adapter notices the death (by default after 10 s for `ClusterAdapterWithHeartbeat`). An answer that arrived is still returned then; an id no instance holds ends with `deadline_exceeded` instead of `not_found`.
+- A client that never answers a `request()` from another instance leaves an entry, with the payload, in the memory of the instance that holds it, until the client disconnects. Do not keep asking a client that does not answer: disconnect it, or stop after a few timeouts.
 - `SocketHub.Connections.size` is the local count; `toLocal()` throws while the hub is detached, so check it, or guard the push, before shutdown completes.
 - Connection state recovery needs an adapter that supports it; a client that reconnects to another instance gets a full handshake.
 - Shutdown closes the adapter (waiting at most 1 s).

@@ -5,7 +5,7 @@ import { assertPushName } from './push-name.js';
 import type { RealIp } from '@spinajs/http';
 import { ISocketAuthState, ISocketClientState, ISocketHandshake } from './interfaces.js';
 import { connectionContextOf } from './connection-context.js';
-import { untilAborted } from './limits.js';
+import { unanswered, untilAborted } from './limits.js';
 
 export function parseCookies(header: string | undefined): Record<string, string> {
   const cookies = Object.create(null) as Record<string, string>;
@@ -176,7 +176,11 @@ export class SocketConnection<D extends Record<string, unknown> = Record<string,
 
   /** @internal The client's answer as it came; SocketHub.request() checks it. */
   public ask(request: CommandRequest, timeoutMs: number): Promise<unknown> {
-    return untilAborted(this.socket.timeout(timeoutMs).emitWithAck(WIRE_EVENTS.ask, request), this.signal).catch((err: unknown) => {
+    const answer = new Promise<unknown>((resolve, reject) => {
+      this.socket.timeout(timeoutMs).emit(WIRE_EVENTS.ask, request, (timedOut: Error | null, reply: unknown) => (timedOut ? reject(unanswered(request.name, timeoutMs)) : resolve(reply)));
+    });
+
+    return untilAborted(answer, this.signal).catch((err: unknown) => {
       throw this.signal.aborted ? new SocketException('unavailable', `the connection closed before the client answered ${request.name}`) : err;
     });
   }
