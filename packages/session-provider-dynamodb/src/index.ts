@@ -2,7 +2,7 @@ import { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, Upda
 import type { AttributeValue, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import { DateTime } from 'luxon';
 
-import { SessionProvider, UserSession, belongsTo, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
+import { SessionProvider, StoredSessionReader, belongsTo, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
@@ -24,31 +24,6 @@ interface IScanInput {
   ExpressionAttributeNames?: Record<string, string>;
   ExpressionAttributeValues?: AttributeMap;
 }
-
-function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | 'Tenant' | undefined {
-  if (item.ImpersonatorId !== undefined && !refFromKey(item.ImpersonatorId.S)?.id) {
-    return 'ImpersonatorId';
-  }
-  if (item.ExternalKey !== undefined && typeof item.ExternalKey.S !== 'string') {
-    return 'ExternalKey';
-  }
-  return item.Tenant !== undefined && typeof item.Tenant.S !== 'string' ? 'Tenant' : undefined;
-}
-
-/** A function, not `?.S` inline, so toSession stays under the complexity limit. */
-const textOf = (value: AttributeValue | undefined): string | undefined => value?.S;
-
-/** Fractional seconds keep the millisecond precision the session round-trips. */
-const toTtl = (d: DateTime) => `${d.toMillis() / 1000}`;
-
-/**
- * DynamoDB's TTL ignores a value more than five years in the past, so an item that ended at the epoch would never be
- * deleted; an Expiration that is not after now (an invalid one included) is written as now, which still reads as passed.
- */
-const expirationTtl = (d: DateTime) => {
-  const now = DateTime.now();
-  return toTtl(d > now ? d : now);
-};
 
 const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.name === 'ConditionalCheckFailedException';
 
@@ -74,6 +49,9 @@ export class DynamoDbSessionProvider extends SessionProvider {
 
   @Autoinject()
   protected Tables: DynamoDbTables;
+
+  @Autoinject()
+  protected Reader: StoredSessionReader;
 
   protected DynamoDb: DynamoDBClient;
 
@@ -147,7 +125,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
     }
 
     if (session.Expiration !== undefined) {
-      item.Expiration = { N: expirationTtl(session.Expiration) };
+      item.Expiration = { N: this.expirationTtl(session.Expiration) };
     }
 
     await this.DynamoDb.send(
@@ -175,7 +153,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
   private async writeRenewed(read: AttributeMap, next: ISession): Promise<boolean> {
     const values: AttributeMap = {
       ':state': read.State,
-      ':now': { N: toTtl(DateTime.now()) },
+      ':now': { N: this.toTtl(DateTime.now()) },
       ':data': { S: encodeSessionData(next.Data) },
       ':cr': read.Creation,
       ':read': read.Data,
@@ -186,7 +164,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
       // A pending session keeps the expiration it was issued with (A09).
       update = 'SET #data = :data';
     } else if (next.Expiration !== undefined) {
-      values[':exp'] = { N: expirationTtl(next.Expiration) };
+      values[':exp'] = { N: this.expirationTtl(next.Expiration) };
       update = 'SET #exp = :exp, #data = :data';
     }
 
@@ -245,7 +223,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
   protected deleteMatching(attribute: string, value: string, belongs: (s: ISession) => boolean): Promise<number> {
     return this.deleteAll(async () => {
       const items = await this.scan({ FilterExpression: '#attr = :value', ExpressionAttributeNames: { '#attr': attribute }, ExpressionAttributeValues: { ':value': { S: value } } });
-      return items.map((item) => this.toSession(item, true)).filter((s): s is ISession => !!s && belongs(s));
+      return items.map((item) => this.toSession(item)).filter((s): s is ISession => !!s && belongs(s));
     });
   }
 
@@ -294,7 +272,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
     }
 
     const items = await this.scan({ FilterExpression: filter, ExpressionAttributeNames: names, ExpressionAttributeValues: { ':key': { S: principalKey(subject) } } });
-    return items.map((item) => this.toSession(item, true)).filter((s): s is ISession => !!s && belongsTo(s, subject, includeImpersonations));
+    return items.map((item) => this.toSession(item)).filter((s): s is ISession => !!s && belongsTo(s, subject, includeImpersonations));
   }
 
   /** Every page of a strongly consistent Scan. */
@@ -318,62 +296,34 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /**
-   * The session of an item; null for an item without a readable Subject, and
-   * for one whose Data does not decode. `lenient` (revocation and listing): such
-   * an item keeps the owner its attributes give and an empty Data, so one bad
-   * item cannot make a revokeAll throw.
+   * The session of an item, null without a readable Subject. An attribute of another type goes to the reader as it is, so
+   * it is not taken for an absent one: a revocation cannot find it, the session must not stay live.
    */
-  protected toSession(item: AttributeMap, lenient = false): ISession | null {
-    const subject = refFromKey(item.Subject?.S);
-    if (!subject?.id) {
-      return null;
-    }
-
-    let data: Map<string, unknown>;
-    try {
-      data = decodeSessionData(item.Data?.S);
-    } catch {
-      // The SessionId is a bearer credential's storage key, and the decoder's message can quote the stored Data.
-      this.Log.warn(`A session of ${principalKey(subject)} has Data that does not decode; ${lenient ? 'it is read with an empty Data' : 'it is treated as signed out'}`);
-      if (!lenient) {
-        return null;
-      }
-      data = new Map();
-    }
-
-    return new UserSession({
+  protected toSession(item: AttributeMap): ISession | null {
+    return this.Reader.read({
       SessionId: item.SessionId.S!,
-      Subject: subject,
-      Impersonator: refFromKey(item.ImpersonatorId?.S),
-      State: item.State?.S === 'active' ? 'active' : 'pending',
-      Creation: DateTime.fromISO(item.Creation?.S ?? ''),
-      Expiration: this.expirationOf(item, subject),
-      Data: data,
-      ExternalKey: textOf(item.ExternalKey),
-      Tenant: textOf(item.Tenant),
+      Subject: item.Subject?.S,
+      Impersonator: item.ImpersonatorId?.S ?? item.ImpersonatorId,
+      State: item.State?.S,
+      Creation: item.Creation?.S,
+      Expiration: item.Expiration && DateTime.fromMillis(Math.round(Number(item.Expiration.N) * 1000)),
+      Data: item.Data?.S,
+      ExternalKey: item.ExternalKey?.S ?? item.ExternalKey,
+      Tenant: item.Tenant?.S ?? item.Tenant,
     });
   }
 
-  /**
-   * Revocations find an item by an exact `S` match on ImpersonatorId, ExternalKey and Tenant:
-   * one present but unreadable would leave the session live after its revocation,
-   * so the item counts as expired. Only an absent attribute means none.
-   */
-  protected expirationOf(item: AttributeMap, subject: IdentityRef): DateTime | undefined {
-    const attribute = unreadableRevocationAttribute(item);
-    if (attribute === undefined) {
-      return item.Expiration ? this.instant(item.Expiration) : undefined;
-    }
-    this.Log.warn(`A session of ${principalKey(subject)} has an ${attribute} the store cannot read; it is treated as expired`);
-    return DateTime.fromMillis(0);
+  /** Fractional seconds keep the millisecond precision the session round-trips. */
+  private toTtl(at: DateTime): string {
+    return `${at.toMillis() / 1000}`;
   }
 
-  /** An Expiration that is not a number counts as already passed. */
-  protected instant(value: AttributeValue): DateTime {
-    const n = value.N !== undefined ? Number(value.N) : NaN;
-    if (!Number.isFinite(n)) {
-      return DateTime.fromMillis(0);
-    }
-    return DateTime.fromMillis(Math.round(n * 1000));
+  /**
+   * DynamoDB's TTL ignores a value more than five years in the past, so an item that ended at the epoch would never be
+   * deleted; an Expiration that is not after now (an invalid one included) is written as now, which still reads as passed.
+   */
+  private expirationTtl(at: DateTime): string {
+    const now = DateTime.now();
+    return this.toTtl(at > now ? at : now);
   }
 }

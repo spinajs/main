@@ -1,4 +1,3 @@
-import { createHash } from 'crypto';
 import { inspect } from 'util';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -218,32 +217,19 @@ describe('dynamodb session provider', function () {
       expect(await store.deleteByExternalKey('')).to.equal(1);
     });
 
-    it('an unreadable ImpersonatorId or ExternalKey is logged once per read, naming the subject and the attribute and never the session id', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
+    const STORED = 'text-kept-in-the-stored-attribute';
 
-      for (const attribute of ['ImpersonatorId', 'ExternalKey']) {
-        const id = `r-warn-${attribute}-bearer-key`;
-        await savedWith(store, id, attribute, { N: '0' });
-        const [restored, entries] = await logged(() => store.restore(id));
-
-        expect(restored).to.equal(null);
-        expect(entries, attribute).to.have.length(1);
-        expect(entries[0].Level, attribute).to.equal(LogLevel.Warn);
-        expect(whole(entries[0])).to.contain('user:u-42').and.to.contain(attribute).and.to.not.contain(id);
-      }
-    });
-
-    /** The storage key of a session id, as the issuer derives it, saved with undecodable Data. */
-    async function undecodable(store: DynamoDbSessionProvider, raw: string): Promise<string> {
-      const key = createHash('sha256').update(raw).digest('hex');
-      await store.save(session({ SessionId: key, Subject: user('u-42') }));
-      // The Map reviver's TypeError quotes this whole value.
-      item(key).Data = { S: `{"dataType":"Map","value":["${STORED_DATA}"]}` };
-      return key;
-    }
-
-    const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
+    /** A value the store never writes for each attribute, and the name the log gives the field. */
+    const DAMAGED: [label: string, attribute: string, field: string, value: AttributeValue][] = [
+      ['a list', 'ImpersonatorId', 'Impersonator', { L: [{ S: STORED }] }],
+      ['a list', 'ExternalKey', 'ExternalKey', { L: [{ S: STORED }] }],
+      ['a list', 'Tenant', 'Tenant', { L: [{ S: STORED }] }],
+      ['null', 'State', 'State', { NULL: true }],
+      ['a number', 'Creation', 'Creation', { N: '2099' }],
+      ['text', 'Expiration', 'Expiration', { S: STORED }],
+      ['a number past every date', 'Expiration', 'Expiration', { N: '1e300' }],
+      ['a map', 'Data', 'Data', { M: { theme: { S: STORED } } }],
+    ];
 
     /** The result of `run` and every log entry it wrote. */
     async function logged<T>(run: () => Promise<T>): Promise<[T, ILogEntry[]]> {
@@ -252,44 +238,50 @@ describe('dynamodb session provider', function () {
       return [await run(), memory.getRecords()];
     }
 
-    /** The entry as text, fields included. */
-    const whole = (entry: ILogEntry) => inspect(entry, { depth: null });
-
     const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
 
-    function expectNamesSubjectOnly(entries: ILogEntry[], secrets: string[]) {
+    /** One warning with the owner and the field, and no part of the session id, its storage key or the stored value. */
+    function expectWarned(entries: ILogEntry[], field: string, secrets: string[]) {
       expect(entries).to.have.length(1);
-      const line = whole(entries[0]);
-      expect([...secrets, STORED_DATA].flatMap(runsOf).filter((run) => line.includes(run)), 'runs of the session id, its storage key or the stored Data').to.deep.equal([]);
-      expect(line).to.contain('user:u-42').and.to.contain('Data');
+      expect(entries[0].Level).to.equal(LogLevel.Warn);
+      expect(entries[0].Variables).to.deep.include({ logger: 'session-store', subject: 'user:u-42', fields: [field] });
+      const entry = inspect(entries[0], { depth: null });
+      expect([...secrets, STORED].flatMap(runsOf).filter((run) => entry.includes(run))).to.deep.equal([]);
     }
 
-    it('restore of an item whose Data does not decode answers null and logs the subject and Data, never the session id or its storage key', async () => {
+    for (const [label, attribute, field, value] of DAMAGED) {
+      it(`${label} as ${attribute}: restore answers null, listings and touch pass over the item, a revocation of its owner deletes it`, async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+        const raw = 'raw-id-of-the-cookie';
+        const key = storageKeyOf(raw);
+        const view = await savedWith(store, key, attribute, value);
+        const stored = structuredClone(item(key));
+
+        const [restored, onRestore] = await logged(() => store.restore(key));
+        expect(restored).to.equal(null);
+        expectWarned(onRestore, field, [raw, key]);
+
+        const [listed, onList] = await logged(() => store.listBySubject(user('u-42')));
+        expect(listed).to.deep.equal([]);
+        expectWarned(onList, field, [raw, key]);
+
+        fake.sent.length = 0;
+        expect(await store.touch(view)).to.be.false;
+        expect(commands()).to.deep.equal(['GetItemCommand']);
+        expect(item(key)).to.deep.equal(stored);
+
+        expect(await store.deleteBySubject(user('u-42')), 'it was not live').to.equal(0);
+        expect(await storedKeys(store)).to.deep.equal([]);
+      });
+    }
+
+    it('an item without a readable Subject reads as absent and is not logged', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
-      const raw = 'raw-id-of-the-cookie-restore';
-      const key = await undecodable(store, raw);
+      await savedWith(store, 'no-owner', 'Subject', { N: '0' });
 
-      const [restored, entries] = await logged(() => store.restore(key));
-      expect(restored).to.equal(null);
-      expectNamesSubjectOnly(entries, [raw, key]);
-
-      item(key).Subject = { N: '0' };
-      const [unowned, none] = await logged(() => store.restore(key));
-      expect(unowned, 'an unreadable Subject reads as absent').to.equal(null);
-      expect(none, 'and is not logged, as everywhere in this store').to.deep.equal([]);
-    });
-
-    it('a listing reads an item whose Data does not decode with an empty Data and logs the subject and Data, never the session id or its storage key', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      const raw = 'raw-id-of-the-cookie-listing';
-      const key = await undecodable(store, raw);
-
-      const [listed, entries] = await logged(() => store.listBySubject(user('u-42')));
-      expect(ids(listed)).to.deep.equal([key]);
-      expect(listed[0].Data.size).to.equal(0);
-      expectNamesSubjectOnly(entries, [raw, key]);
+      expect(await logged(() => store.restore('no-owner'))).to.deep.equal([null, []]);
     });
   });
 
@@ -949,28 +941,6 @@ describe('dynamodb session provider', function () {
       for (const read of reads) {
         expect(read.input.ConsistentRead, `${read.command} reads consistently`).to.equal(true);
       }
-    });
-
-    it('an item whose Data does not decode keeps the owner its own attributes give', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      await store.save(session({ SessionId: 'bad-data', Subject: user('u-bad') }));
-      item('bad-data').Data = { S: '{not json' };
-
-      const listed = await store.listBySubject(user('u-bad'));
-      expect(ids(listed)).to.deep.equal(['bad-data']);
-      expect(listed[0].Data.size).to.equal(0);
-      expect(await store.deleteBySubject(user('u-bad'))).to.equal(1);
-    });
-
-    it('an Expiration that is not a number counts as passed', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      await store.save(session({ SessionId: 'bad-exp', Subject: user('u-exp') }));
-      item('bad-exp').Expiration = { S: 'tomorrow' };
-
-      expect(await store.restore('bad-exp')).to.be.null;
-      expect(await store.listBySubject(user('u-exp'))).to.deep.equal([]);
     });
   });
 
