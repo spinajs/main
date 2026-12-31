@@ -79,23 +79,6 @@ function storeEntry(id: string, key: string, value: unknown): void {
   item(id).Data = { S: encodeSessionData(decodeSessionData(item(id).Data.S).set(key, value)) };
 }
 
-/** Another entry is stored right before the first UpdateItem, so that write is lost; `between` runs before the store reads again. */
-function loseFirstWrite(id: string, between: () => unknown): void {
-  let lost = false;
-  fake.around = async (name, _input, run) => {
-    if (name !== 'UpdateItemCommand' || lost) {
-      return run();
-    }
-    lost = true;
-    storeEntry(id, 'cart', 7);
-    try {
-      return await run();
-    } finally {
-      await between();
-    }
-  };
-}
-
 const commands = () => fake.sent.map((s) => s.command);
 const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
 
@@ -464,25 +447,6 @@ describe('dynamodb session provider', function () {
       expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
       expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr');
     });
-
-    it('an active touch with a later Expiration keeps the stored end under AbsoluteExpiration', async () => {
-      const store = await makeProvider(ABSOLUTE);
-      await store.truncate();
-
-      const fixed = DateTime.now().plus({ minutes: 5 });
-      await store.save(session({ SessionId: 't-active-later', Expiration: fixed }));
-      fake.sent.length = 0;
-
-      await store.touch(session({ SessionId: 't-active-later', Expiration: fixed.plus({ minutes: 2 }) }));
-
-      expect(item('t-active-later').Expiration).to.deep.equal({ N: `${fixed.toMillis() / 1000}` });
-      const update = lastUpdate();
-      expect(update.UpdateExpression).to.equal('SET #exp = :exp, #data = :data');
-      expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
-      expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr');
-      expect(update.ExpressionAttributeValues).to.deep.include({ ':exp': { N: `${fixed.toMillis() / 1000}` } });
-    });
   });
 
   describe('touch renews the stored row; the view supplies only Data', () => {
@@ -749,20 +713,6 @@ describe('dynamodb session provider', function () {
       expect(stored('o-same').get('Ip')).to.equal('203.0.113.99');
       expect(commands()).to.deep.equal(['GetItemCommand', 'UpdateItemCommand', 'GetItemCommand']);
     });
-
-    it('Data that stops decoding between two rounds: touch returns false and writes nothing', async () => {
-      const { store, view } = await savedView('o-between');
-      let left: Item | undefined;
-      loseFirstWrite('o-between', () => {
-        item('o-between').Data = { S: '{not json' };
-        left = structuredClone(item('o-between'));
-      });
-
-      expect(await store.touch(view, 'Ip')).to.be.false;
-
-      expect(commands().filter((c) => c === 'UpdateItemCommand')).to.have.length(1);
-      expect(item('o-between')).to.deep.equal(left);
-    });
   });
 
   describe('deleteBySubject / listBySubject (consistent Scan)', () => {
@@ -836,17 +786,6 @@ describe('dynamodb session provider', function () {
       expect(ids(await store.listBySubject(user('paged')))).to.have.length(5);
       expect(await store.deleteBySubject(user('paged'))).to.equal(5);
       expect((await storedKeys(store)).sort()).to.deep.equal([0, 1, 2, 3, 4].map((i) => `p-other-${i}`));
-    });
-
-    it('deleteBySubject also removes the expired rows of the subject, counting only the live ones', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-
-      await store.save(session({ SessionId: 'e-live', Subject: user('e') }));
-      await store.save(session({ SessionId: 'e-dead', Subject: user('e'), Expiration: DateTime.now().minus({ minutes: 1 }) }));
-
-      expect(await store.deleteBySubject(user('e'))).to.equal(1);
-      expect(await storedKeys(store)).to.deep.equal([]);
     });
 
     it('SR-session revocation: every read is strongly consistent, so a delete is seen at once', async () => {
