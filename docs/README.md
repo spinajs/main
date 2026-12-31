@@ -198,7 +198,7 @@ Who is calling, what they may do, and the accounts and teams behind both.
 | [`@spinajs/authz-http-admin`](authz-http-admin/README.md) | HTTP routes to manage roles, share links, rules, policies and scope attributes | Integration |
 | [`@spinajs/authz-fs`](authz-fs/README.md) | Checks file actions on the `@spinajs/fs` providers you configure; keeps rights per file | Integration |
 | [`@spinajs/authz-queue`](authz-queue/README.md) | Records who emitted a message and decides which principal its handler runs as | Integration |
-| [`@spinajs/authz-cache`](authz-cache/README.md) | Sends role, grant and policy changes to other processes over a shared cache tag bus | Integration |
+| [`@spinajs/authz-cache`](authz-cache/README.md) | Sends role, grant and policy changes to other processes over the message bus | Integration |
 | [`@spinajs/authn-testing`](authn-testing/README.md) | Fakes and conformance suites for your own strategies and stores | Tooling |
 | [`@spinajs/authz-testing`](authz-testing/README.md) | Principal builders, fake models and conformance suites for authorization tests | Tooling |
 | [`@spinajs/eslint-plugin-authz`](eslint-plugin-authz/README.md) | ESLint rules that report a query, route or job without an access decision | Tooling |

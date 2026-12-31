@@ -2,11 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { ChangeBus, InProcessChangeBus, pickNamed } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
-import { InProcessTagBus } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
+import { FakeWire } from '@spinajs/message-bus/testing';
 import { TagBusChangeBus } from '../src/index.js';
-import type { TagTransport } from '../src/index.js';
-import { Node, pair } from './support/node.js';
+import { LateTransport, Node, pair } from './support/node.js';
 
 const DOMAIN = 'cz';
 
@@ -27,7 +26,7 @@ describe('TagBusChangeBus in an authz domain', () => {
   });
 
   async function processes(): Promise<readonly [Node, Node]> {
-    const both = await pair(new InProcessTagBus());
+    const both = await pair(new FakeWire());
     nodes.push(...both);
     return both;
   }
@@ -76,23 +75,14 @@ describe('TagBusChangeBus in an authz domain', () => {
     expect(invalidations(model).slice(before)).to.deep.eq([['model:cz'], ['model:root'], ['model:none']]);
   });
 
-  it('a domain that booted while the tag bus was not listening yet invalidates everything once it listens', async () => {
-    let open: () => void = () => undefined;
-    const late = new Promise<void>((resolve) => {
-      open = resolve;
-    });
-    class LateNode extends Node {
-      protected async transport(): Promise<TagTransport> {
-        await late;
-        return super.transport();
-      }
-    }
-    const receiver = new LateNode(new InProcessTagBus());
+  it('a domain that booted while the message bus was not listening yet invalidates everything once it listens', async () => {
+    const transport = new LateTransport(new FakeWire());
+    const receiver = new Node(transport);
     nodes.push(receiver);
     const model = await bootDomain(receiver);
     const before = invalidations(model).length;
 
-    open();
+    transport.open();
     await receiver.ready();
 
     expect(invalidations(model).slice(before)).to.deep.eq([['*']]);

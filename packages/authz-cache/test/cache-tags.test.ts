@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { ChangeBus, InProcessChangeBus } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
-import { InProcessTagBus } from '@spinajs/cache';
+import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
 
 import { TagBusCacheTags, changeBusTags } from '../src/index.js';
 import { Node } from './support/node.js';
@@ -84,7 +84,7 @@ describe('TagBusCacheTags in an authz host', () => {
   }
 
   const node = (): Node => {
-    const made = new Node(new InProcessTagBus());
+    const made = new Node(new FakeTransport(new FakeWire()));
     nodes.push(made);
     return made;
   };

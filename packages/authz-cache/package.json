@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/authz-cache",
   "version": "3.0.23",
-  "description": "Authorization changes on the SpinaJS cache tag bus: a ChangeBus that reaches every process the tag bus reaches",
+  "description": "Authorization changes on the SpinaJS message bus: a ChangeBus that reaches every process of the application",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
@@ -46,13 +46,13 @@
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
     "@spinajs/authz": "3.0.23",
-    "@spinajs/cache": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/log-common": "3.0.23",
-    "@spinajs/util": "3.0.23"
+    "@spinajs/message-bus": "3.0.23"
   },
   "devDependencies": {
     "@spinajs/authz-testing": "3.0.23",
+    "@spinajs/cache": "3.0.23",
     "@spinajs/cache-orm": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm": "3.0.23",

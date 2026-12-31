@@ -6,7 +6,7 @@ import { authzDecisionTag } from './tags.js';
 
 /**
  * The tags of a cached value that rests on decisions of a domain: each decision tag under the domain, each of its
- * ancestors and `*`. A change of any of them reaches the domain, and TagBusChangeBus bumps a change's decision tags under
+ * ancestors and `*`. A change of any of them reaches the domain, and TagBusChangeBus sends a change's decision tags under
  * its own domain only.
  */
 @Singleton()
@@ -24,7 +24,7 @@ export class TagBusCacheTags extends AuthzCacheTags {
   }
 
   /**
-   * Only TagBusChangeBus bumps decision tags in the cache stores, and a domain's admin publishes on the bus its service
+   * Only TagBusChangeBus sends decision tags to the cache stores, and a domain's admin publishes on the bus its service
    * booted with: every domain whose changes reach `domain` must have booted with one.
    */
   protected carried(domain: string): boolean {
