@@ -14,9 +14,8 @@
 ### Save, `save(session)`
 
 1. When `session.Expiration` is `undefined`, `SessionProvider.applyInitialExpiration()` asks the configured `SessionExpirationProvider` for the initial expiration. A `pending` session without an expiration throws `InvalidOperation`: the issuer must set it from `authn.session.pendingTtlSeconds`.
-2. `DbSession.getOrNew({ SessionId })` loads the row or builds a new one.
-3. The store sets every column: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. A row that already exists keeps its `CreatedAt`.
-4. `insert(InsertBehaviour.InsertOrUpdate)` writes the row as an upsert.
+2. The store builds a row with every column set: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. A row that already exists keeps its `CreatedAt`.
+3. `DbSession.insert(row, InsertBehaviour.InsertOrUpdate)` writes it as one upsert, without reading the stored row first. On a stored `SessionId`, a session without an impersonator, external key or tenant clears the stored one.
 
 ### Restore, `restore(sessionId)`
 
@@ -59,7 +58,7 @@ sequenceDiagram
   participant Db as user_sessions
   Issuer->>Store: save(session)
   Store->>Strategy: initial(session)
-  Store->>Db: getOrNew, then upsert (InsertOrUpdate)
+  Store->>Db: upsert (InsertOrUpdate)
   Issuer->>Store: restore(sha256(id))
   Store->>Db: SELECT by SessionId
   Store-->>Issuer: ISession or null
