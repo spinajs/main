@@ -16,7 +16,7 @@
 8. **Self-lockout** (`preventSelfLockout`). The actor may not remove a row on its own path to `privilegedPermission`: an own row of a role that grants it, an own row that makes it a member of a set holding one, or such a row of its set. The own row that makes it a member counts through nested sets too. A deny of `privilegedPermission` that reaches the actor counts as a removal.
 9. **Last holder** (`preventLastPrivilegedRemoval`). Removing a `$global` path to `privilegedPermission` is refused when no other principal keeps one that the model surely honours (no tag, relation, `on` or share link, lasting at least as long) and whose account `AccountStatusSource` reports in service.
 
-Steps 8 and 9 count direct members of a set. Keep one administrator with a direct `$global` assignment.
+Step 9, and step 8 for a removed row of a set, count direct members only: a holder through a nested set does not count. Keep one administrator with a direct `$global` assignment.
 
 The rows a command removes come from `plannedRemovals(command, ctx)`, the same function the write handlers use, so the guard and the handlers never disagree.
 

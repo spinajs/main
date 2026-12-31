@@ -17,11 +17,11 @@ Declare every model whose rows a permission protects. The declaration drives sin
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@AccessResource(type, opts?)` | class | `type`: a non-empty resource type, not `'$global'`. `opts.changelog?: boolean` (default `true`). `opts.rls?: boolean \| 'partial'` | Registers the class as resource `type`. Several classes may share one type. `changelog: false` keeps the relation columns out of the authz changelog, so [decision replay](10-decision-replay.md) cannot read them. `rls` includes the table in `authz:rls`. With it, do not give a role and a relation on the same type the same name: a generated policy cannot tell them apart. |
+| `@AccessResource(type, opts?)` | class | `type`: a non-empty resource type, not `'$global'`. `opts.changelog?: boolean` (default `true`). `opts.rls?: boolean \| 'partial'` | Registers the class as resource `type`. Several classes may share one type. `changelog: false` keeps the relation columns out of the authz changelog, so [decision replay](10-decision-replay.md) cannot read them. `rls` includes the table in `authz:rls`. With it, do not give a role set and a ReBAC relation on the same type the same name: a generated policy cannot tell them apart. |
 | `@Parent(type, opts?)` | property | `type`: the parent's resource type. `opts.nullable?: boolean` | The column holds the id of the parent resource of `type`. A model may have several `@Parent` columns; a self-reference (`@Parent('folder')` on `Folder`) builds a tree of any depth. One `@Parent` per property. |
 | `@Owner(opts?)` | property | `opts.typeColumn?: string`: a column holding the owner's principal type | The `owner` relation: the column holds the owner's principal id. Without `typeColumn` the owner is a `user` principal. One `@Owner` per model. |
 | `@Self()` | property | none | The `self` relation: the row is the `user` principal whose id the column holds. One `@Self` per model. |
-| `@Relation(name, opts?)` | property | `name`: the relation's name, letters, digits, `_`, `.` and `-`, not `'owner'` or `'self'`. `opts.typeColumn?: string` | A named relation, such as `assignee`: the column holds the principal's id, by the same rule as `@Owner` ([Column relations](../authz/12-column-relations.md)). |
+| `@Relation(name, opts?)` | property | `name`: the relation's name, a letter, then letters, digits, `_`, `.` and `-`, not `'owner'` or `'self'`. `opts.typeColumn?: string` | A named relation, such as `assignee`: the column holds the principal's id, by the same rule as `@Owner` ([Column relations](../authz/12-column-relations.md)). |
 
 The column name is the property name. A symbol property throws `AuthzConfigError`.
 
