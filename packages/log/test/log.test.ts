@@ -36,7 +36,7 @@ describe("matchRulesToLogger", () => {
   // drive matchRulesToLogger() directly, without full DI/config resolution
   function match(name: string, rules: Array<{ name: any; level: string; target: string; final?: boolean }>): string[] {
     const log: any = new FrameworkLogger(name);
-    log.Options = { targets: [], rules };
+    log.Options = { targets: rules.map((r) => ({ name: r.target, type: "BlackHoleTarget" })), rules };
     log.matchRulesToLogger();
     return (log.Rules as Array<{ name: string }>).map((r) => r.name);
   }
