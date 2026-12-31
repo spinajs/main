@@ -6,7 +6,7 @@ import { Configuration } from '@spinajs/configuration';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA, DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA, DefaultSessionIssuer, MemorySessionStore, SessionWriteConflict } from '../src/index.js';
 import type { ISession } from '../src/index.js';
 import shipped from '../src/config/session.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
@@ -30,6 +30,40 @@ async function setup(expiration: string) {
   return { issuer, store, rows: (store as unknown as { Sessions: Map<string, ISession> }).Sessions };
 }
 
+/** The rows of the memory store, with a read and a write that are two steps, as in the persistent stores. */
+class TwoStepStore extends MemorySessionStore {
+  public writes = 0;
+  /** What other requests do between the read and the write of the next rounds of touch. */
+  public readonly beforeWrite: (() => Promise<unknown>)[] = [];
+
+  public override touch(session: ISession, only?: string): Promise<boolean> {
+    return this.renewStored(
+      session,
+      only,
+      () => {
+        const row = this.Sessions.get(session.SessionId);
+        return Promise.resolve(row ? { row, session: row } : null);
+      },
+      async (stored, next) => {
+        await this.beforeWrite.shift()?.();
+        const unchanged = this.Sessions.get(session.SessionId) === stored.row;
+        if (unchanged) {
+          this.writes++;
+          this.Sessions.set(session.SessionId, next);
+        }
+        return unchanged;
+      },
+    );
+  }
+}
+
+/** An issuer over a store that is not selected by configuration. */
+class IssuerOver extends DefaultSessionIssuer {
+  public useStore(store: MemorySessionStore): void {
+    this.Store = store;
+  }
+}
+
 describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry moves (PERF-1)', () => {
   let clock: FakeClock;
 
@@ -41,7 +75,7 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
   afterEach(() => {
     clock.uninstall();
     sinon.restore();
-    uncacheOwned([DefaultSessionIssuer, SessionIssuer]);
+    uncacheOwned([DefaultSessionIssuer, SessionIssuer, IssuerOver, TwoStepStore]);
   });
 
   /** Restores `h` at each offset from `t0`, in order. */
@@ -93,6 +127,54 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
     expect(touch.callCount, 'lastSeenAt moved again').to.equal(2);
     expect(rows.get(keyOf(h))!.Expiration!.toMillis(), 'the absolute expiry never moves').to.equal(expiry);
     expect((await issuer.list(alice))[0].lastSeenAt.getTime()).to.equal(t0 + 121 * SECOND);
+  });
+
+  async function twoStep() {
+    await withSessionConfig(configFor('SlidingCappedExpiration'), [IssuerOver, TwoStepStore]);
+    const issuer = await DI.resolve(IssuerOver);
+    const store = await DI.resolve(TwoStepStore);
+    issuer.useStore(store);
+    return { issuer, store, h: await issuer.issue(alice, facts()) };
+  }
+
+  it('a restore that loses to a parallel one in the last moment of the session leaves the user signed in', async () => {
+    const { issuer, store, h } = await twoStep();
+    clock.tick(30 * MIN - 1);
+    const renewed = clock.now().getTime() + 30 * MIN;
+    store.beforeWrite.push(async () => {
+      await issuer.restore(h.id);
+      clock.tick(1);
+    });
+
+    expect(await issuer.restore(h.id)).to.not.equal(null);
+    expect((await store.restore(keyOf(h)))!.Expiration!.toMillis()).to.equal(renewed);
+  });
+
+  it('parallel restores after the threshold write once, and none of them fails', async () => {
+    const { issuer, store, h } = await twoStep();
+    clock.tick(61 * SECOND);
+
+    const restored = await Promise.all(Array.from({ length: 30 }, () => issuer.restore(h.id)));
+
+    expect(restored).to.not.include(null);
+    expect(store.writes).to.equal(1);
+    expect((await store.restore(keyOf(h)))!.Expiration!.toMillis()).to.equal(clock.now().getTime() + 30 * MIN);
+  });
+
+  it('after ten lost writes a restore still answers the session, and a set throws', async () => {
+    const { issuer, store, h } = await twoStep();
+    clock.tick(61 * SECOND);
+    const row = (await store.restore(keyOf(h)))!;
+    const loseTenTimes = () => store.beforeWrite.push(...Array.from({ length: 10 }, () => () => store.save(row)));
+
+    loseTenTimes();
+    expect(await issuer.restore(h.id)).to.not.equal(null);
+    expect(store.writes, 'the renewal was skipped').to.equal(0);
+
+    loseTenTimes();
+    const error: unknown = await issuer.set(h, 'theme', 'dark').catch((e: unknown) => e);
+    expect(error).to.be.instanceOf(SessionWriteConflict);
+    expect((await store.restore(keyOf(h)))!.Data.has('theme')).to.equal(false);
   });
 
   it('a pending session is never touched', async () => {
