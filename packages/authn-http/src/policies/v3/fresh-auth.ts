@@ -150,9 +150,9 @@ export class FreshAuth extends BasePolicy {
 }
 
 /**
- * Passes for a session principal that answered an MFA step at most maxAgeSeconds ago (authn.mfaAt; undefined:
+ * Passes for a session principal whose second factor was verified at most maxAgeSeconds ago (authn.mfaAt; undefined:
  * authn.freshAuth.maxAgeSeconds), else 403 `fresh_mfa_required`: POST /auth/mfa/step-up, then try again. An identity
- * enrolled in no step never passes.
+ * enrolled in no step passes only right after a passkey login that verified the user.
  */
 @NewInstance()
 export class FreshMfa extends BasePolicy {

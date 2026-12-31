@@ -105,8 +105,9 @@ export class AuthnMfaController extends BaseController {
   /**
    * Send the code of an MFA step
    * Body `{ step? }`: asks a step that delivers its code out of band, such as the email code, to send it to the session's
-   * own identity: the pending step (as in `mfa/verify`), or for an active session, before `mfa/step-up`, an enrolled one. 202 `{ Ok: true }` whether or not a step sends anything and whether or not the send worked, so the
-   * answer tells nothing about the account; a step with no `challenge` needs none. Repeats are throttled by the step.
+   * own identity: the pending step (as in `mfa/verify`), or for an active session, before `mfa/step-up`, an enrolled one.
+   * 202 `{ Ok: true }` whether or not a step sends anything and whether or not the send worked, so the answer tells
+   * nothing about the account; a step with no `challenge` needs none. Repeats are throttled by the step.
    * @response 202 {AuthnOk} Always { Ok: true }
    * @response 403 {AuthnError} impersonating
    * @security cookieAuth

@@ -12,7 +12,7 @@ export function isFresh(facts: Pick<AuthnFacts, 'authenticatedAt' | 'impersonato
 
 /**
  * `isFresh` for the last verified MFA step (`mfaAt`). False without one: `authenticatedAt` never stands in for it, so a
- * session that reached aal2 by another way (a passkey login) or was stored before `mfaAt` existed is not fresh.
+ * session that reached aal2 by another way (an external provider) or was stored before `mfaAt` existed is not fresh.
  */
 export function isMfaFresh(facts: Pick<AuthnFacts, 'mfaAt' | 'impersonator'>, now: Date, maxAgeSeconds: number): boolean {
   return isWithin(facts?.mfaAt, facts?.impersonator, now, maxAgeSeconds);

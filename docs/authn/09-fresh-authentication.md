@@ -24,13 +24,14 @@ A route can make a re-authentication last: after `reauthenticate` succeeds, `Ses
 
 ### A recent second factor
 
-`isMfaFresh(facts, now, maxAgeSeconds)` is the same test on `facts.mfaAt`, the time an MFA step was last verified. `AuthnService.completeMfa` and `AuthnService.stepUp` set it, with a recovery code too; a password re-authentication leaves it as it is. Without `mfaAt` the answer is `false`, however recent the login is:
+`isMfaFresh(facts, now, maxAgeSeconds)` is the same test on `facts.mfaAt`, the time a second factor was last verified. `AuthnService.completeMfa` and `AuthnService.stepUp` set it, with a recovery code too, and so does a passkey login whose authenticator verified the user (`mfaAt` of the [strategy outcome](03-strategies.md#the-authenticationstrategy-contract)); a password re-authentication leaves it as it is. Without `mfaAt` the answer is `false`, however recent the login is:
 
-- a session that reached `aal2` without an MFA step, through a passkey login or an external provider;
+- a login through an external provider, also one that asked for a second factor: that may have been hours ago;
+- a passkey login without user verification;
 - a session stored by a release without `mfaAt`;
 - a per-request credential, such as a token or a key.
 
-To pass, the user answers a step again through `AuthnService.stepUp` (`POST /auth/mfa/step-up`). An identity enrolled in no step cannot. `@spinajs/authn-http` wraps the test in the [`FreshMfa` route policy](../authn-http/05-policies.md#a-recent-second-factor).
+To pass, the user answers a step again through `AuthnService.stepUp` (`POST /auth/mfa/step-up`). An identity enrolled in no step cannot; with a passkey it can sign in again. `@spinajs/authn-http` wraps the test in the [`FreshMfa` route policy](../authn-http/05-policies.md#a-recent-second-factor).
 
 ### Fresh authentication that also asks for the second factor
 

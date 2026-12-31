@@ -150,25 +150,65 @@ describe('anonymous routes with an ip throttle', () => {
       expect(w.passkeys.calls).to.have.length(0);
     });
 
-    for (const state of ['pending', 'active']) {
-      it(`does not throttle the MFA step challenge of a session that is ${state}, bound to its identity`, async () => {
+    const USER = { type: 'user', id: 'u1' };
+    const SESSIONS: Record<string, object | undefined> = {
+      'no session': undefined,
+      'a pending session': { handle: { state: 'pending' }, identity: USER },
+      'an active session': { handle: { state: 'active' }, identity: USER },
+      'an impersonation': { handle: { state: 'active' }, identity: USER, impersonator: { type: 'user', id: 'admin' } },
+    };
+    const challengeOf = (w: ReturnType<typeof world>, session: string, body: object) => callRoute(w.controller, 'challenge', request(body, SESSIONS[session] ? { AuthnSession: SESSIONS[session] } : {}));
+
+    for (const [session, body, bound] of [
+      ['no session', {}, false],
+      ['a pending session', {}, true],
+      ['a pending session', { purpose: 'mfa' }, true],
+      ['an active session', {}, false],
+      ['an active session', { purpose: 'mfa' }, true],
+      ['an active session', { purpose: 'mfa', identity: { type: 'user', id: 'u2' }, username: 'bob' }, true],
+      ['an impersonation', {}, false],
+    ] as [string, object, boolean][]) {
+      it(`${session} with ${JSON.stringify(body)} gets ${bound ? 'an unthrottled challenge bound to its own identity' : 'the login challenge'}`, async () => {
         const w = world();
-        w.throttle.refuse = true;
-        const session = { handle: { state }, identity: { type: 'user', id: 'u1' } };
-        const res = answerOf(await callRoute(w.controller, 'challenge', request({}, { AuthnSession: session })));
-        expect(res.status).to.eq(200);
-        expect(w.throttle.attempts).to.have.length(0);
-        expect(w.passkeys.calls[0].identity).to.deep.eq({ type: 'user', id: 'u1' });
+        expect(answerOf(await challengeOf(w, session, body)).status).to.eq(200);
+        expect(w.throttle.attempts).to.have.length(bound ? 0 : 1);
+        expect(w.passkeys.calls[0].identity).to.deep.eq(bound ? USER : undefined);
       });
     }
 
-    it('an impersonation gets the anonymous login challenge, never one of the target', async () => {
+    for (const [session, code] of [
+      ['no session', 'unauthenticated'],
+      ['an impersonation', 'impersonating'],
+    ]) {
+      it(`${session} with purpose mfa is refused: ${code}`, async () => {
+        const w = world();
+        const err = await challengeOf(w, session, { purpose: 'mfa' }).then(
+          () => null,
+          (e: { error?: string }) => e,
+        );
+        expect(err?.error).to.eq(code);
+        expect(w.passkeys.calls).to.have.length(0);
+      });
+    }
+
+    it('another purpose answers 400 invalid_purpose', async () => {
       const w = world();
-      const session = { handle: { state: 'active' }, identity: { type: 'user', id: 'u1' }, impersonator: { type: 'user', id: 'admin' } };
-      expect(answerOf(await callRoute(w.controller, 'challenge', request({}, { AuthnSession: session }))).status).to.eq(200);
-      expect(w.throttle.attempts).to.have.length(1);
-      expect(w.passkeys.calls[0].identity).to.eq(undefined);
+      const res = answerOf(await challengeOf(w, 'an active session', { purpose: 'login' }));
+      expect(res.status).to.eq(400);
+      expect(res.body).to.deep.include({ error: 'invalid_purpose' });
+      expect(w.passkeys.calls).to.have.length(0);
     });
+
+    for (const session of ['a pending session', 'an active session']) {
+      it(`answers 503 with Retry-After to the step challenge of ${session} when the challenge store is full`, async () => {
+        const w = world();
+        w.passkeys.full = true;
+        const res = answerOf(await challengeOf(w, session, { purpose: 'mfa' }));
+        expect(res.status).to.eq(503);
+        expect(res.retryAfter).to.eq('30');
+        expect(res.body).to.deep.include({ error: 'challenge_store_full' });
+      });
+    }
 
     it('answers 503 with Retry-After when the challenge store is full, and logs it once', async () => {
       const warnings: string[] = [];

@@ -131,7 +131,7 @@ The CSRF guard checks it like any other request with the session cookie.
 
 ### `POST /auth/mfa/challenge`
 
-For a step that delivers its code out of band, such as the [email code](../authn-local/15-email-codes.md): the client calls it after login answered `MfaRequired`, or before `POST /auth/mfa/step-up` with an active session, and the step mails the code. TOTP needs no challenge. A security key gets its challenge from [`POST /auth/passkeys/challenge`](../authn-webauthn/04-second-factor.md).
+For a step that delivers its code out of band, such as the [email code](../authn-local/15-email-codes.md): the client calls it after login answered `MfaRequired`, or before `POST /auth/mfa/step-up` with an active session, and the step mails the code. TOTP needs no challenge. A security key gets its challenge from [`POST /auth/passkeys/challenge`](../authn-webauthn/04-second-factor.md), with `{ "purpose": "mfa" }`.
 
 | | |
 | --- | --- |

@@ -13,9 +13,9 @@ The `MfaStep` contract passes strings, so the step speaks JSON:
 
 `confirmEnrolment` throws `WebAuthnInvalidResponse` for a response that does not register a new credential of the identity. `verify` answers `false` for a used or expired challenge, another identity's challenge, an unknown credential, a wrong origin, a counter that did not grow, or a recovery code.
 
-Over HTTP, the client asks `POST /auth/passkeys/challenge` for the challenge with its session cookie and sends the JSON above as `code` with step `webauthn`: a pending session to `POST /auth/mfa/verify`, an active one to [`POST /auth/mfa/step-up`](../authn-http/08-login-logout-and-mfa-routes.md#post-authmfastep-up).
+Over HTTP, the client asks `POST /auth/passkeys/challenge` with its session cookie and `{ "purpose": "mfa" }` for the challenge (a pending session needs no `purpose`) and sends the JSON above as `code` with step `webauthn`: a pending session to `POST /auth/mfa/verify`, an active one to [`POST /auth/mfa/step-up`](../authn-http/08-login-logout-and-mfa-routes.md#post-authmfastep-up).
 
-The challenge is bound to the identity of the session and has the purpose `mfa`. `verify` refuses a challenge of another identity and one from an anonymous login; `POST /auth/passkeys/login` refuses an `mfa` challenge. An impersonation gets an anonymous login challenge, never one for the impersonated user.
+The challenge is bound to the identity of the session and has the purpose `mfa`. `verify` refuses a challenge of another identity and one from an anonymous login; `POST /auth/passkeys/login` refuses an `mfa` challenge. An impersonation gets 403 `impersonating`.
 
 ## Recovery codes
 

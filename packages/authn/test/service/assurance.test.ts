@@ -46,7 +46,17 @@ describe('DefaultAuthnService: the assurance a strategy reports (D7)', function 
     assert.strictEqual(s.facts.method, 'webauthn');
     const stored = await p.sessions.restore(s.session!.id);
     assert.strictEqual(stored?.facts.assurance, 'aal2', 'the session keeps it');
+    assert.strictEqual(stored?.facts.mfaAt, undefined, 'aal2 alone does not say when the second factor was answered');
     assert.strictEqual((await p.service.principalOf(s)).authn?.assurance, 'aal2');
+  });
+
+  it('an mfaAt the strategy reports is stored in the session', async () => {
+    const mfaAt = new Date('2026-10-21T10:00:00Z');
+    const { p } = await boot(passkeyLike({ method: 'webauthn', assurance: 'aal2', mfaAt }));
+    const r = await p.service.authenticate({ kind: 'kit-passkey' }, ctx());
+    assert.strictEqual(r.status, 'success', JSON.stringify(r));
+    assert.strictEqual(r.facts.mfaAt?.getTime(), mfaAt.getTime());
+    assert.strictEqual((await p.sessions.restore(r.session!.id))?.facts.mfaAt?.getTime(), mfaAt.getTime());
   });
 
   it('a login reported at aal1, or with no assurance, stays aal1', async () => {
@@ -58,6 +68,12 @@ describe('DefaultAuthnService: the assurance a strategy reports (D7)', function 
       await p.dispose();
       parts = undefined;
     }
+  });
+
+  it('refuses an mfaAt that is no valid date as a broken strategy', async () => {
+    const { p } = await boot(passkeyLike({ method: 'webauthn', assurance: 'aal2', mfaAt: new Date(NaN) }));
+    assert.deepStrictEqual({ ...(await p.service.authenticate({ kind: 'kit-passkey' }, ctx())) }, { status: 'failure', reason: 'invalid_credentials' });
+    assert.ok(p.events.all().some((e) => e.outcome === 'failure' && e.reason === 'strategy_contract'));
   });
 
   it('refuses an assurance outside aal1 and aal2 as a broken strategy', async () => {

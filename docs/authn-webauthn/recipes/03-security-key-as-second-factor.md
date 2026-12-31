@@ -161,7 +161,7 @@ See [Second factor](../04-second-factor.md) and [MFA policy and steps](../../aut
 - **TOTP or a key.** List both steps: `steps: [{ name: 'totp', service: 'TotpMfaStep' }, { name: 'webauthn', service: 'WebAuthnMfaStep' }]`. A user enrolled in both may pass either; send `step` in `POST /auth/mfa/verify` to choose. TOTP needs `authn.mfa.encryptionKey`.
 - **Admins only.** `authn.mfa.policy.forceForRoles: ['admin']` forces the first listed step; see [Decide who must pass a second factor](../../authn/recipes/03-require-a-second-factor.md).
 - **New recovery codes.** `WebAuthnMfaStep.regenerateRecoveryCodes(identity)` voids the old set and returns the new one; put it behind `FreshAuth` like the options route.
-- **Step-up.** With an active session, `POST /auth/passkeys/challenge` gives the same kind of challenge, and `POST /auth/mfa/step-up` with `{ step: 'webauthn', code }` takes the answer. Use it when a route answers 403 `mfa_required` or `fresh_mfa_required`.
+- **Step-up.** With an active session, `POST /auth/passkeys/challenge` with the body `{ purpose: 'mfa' }` gives the same kind of challenge (without `purpose`, a login challenge that `verify` refuses), and `POST /auth/mfa/step-up` with `{ step: 'webauthn', code }` takes the answer. Use it when a route answers 403 `mfa_required` or `fresh_mfa_required`.
 - **Step-up in code.** For an active session, `WebAuthnMfaStep.challenge(identity)` gives `{ challengeId, options }`, and `AuthnService.stepUp(session, 'webauthn', JSON.stringify({ challengeId, response }), ctx)` raises it to `aal2` and renews its `mfaAt`.
 
 ## Pitfalls
