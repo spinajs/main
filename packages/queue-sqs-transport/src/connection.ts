@@ -1,7 +1,7 @@
 import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, QueueMessage, QueueSubscription, QueueSubscriptions, withoutTransportHeaders, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, type DeliveryDecision, type DeliveryPolicy } from '@spinajs/queue';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { InvalidArgument, isCrash, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { MAX_TIMER_MS, settleWithin, TaskTracker } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { SQSClient, SendMessageCommand, ReceiveMessageCommand, DeleteMessageCommand, ChangeMessageVisibilityCommand, GetQueueAttributesCommand, type Message, type SendMessageCommandInput } from '@aws-sdk/client-sqs';
@@ -315,12 +315,7 @@ export class SqsQueueClient extends QueueClient {
       }
     }
 
-    // after the await above, which dispose() can overtake: nothing would stop a loop started now
-    if (this.Disposing) {
-      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
-    }
-
-    // also after that await: of two calls that overlap in it, the second sees the handler of the first
+    // after the await above: of two calls that overlap in it, the second sees the handler of the first
     for (const desc of this.Subscriptions.add(channelOrMessage, urls, callback)) {
       if (desc.running) {
         this.Log.success({ queueUrl: desc.channel, key }, 'SQS queue ${queueUrl} subscribed for ${key} on the existing poll loop !');
@@ -441,9 +436,6 @@ export class SqsQueueClient extends QueueClient {
       await this.deleteMessage(desc.channel, m.ReceiptHandle);
       return;
     }
-
-    // unsubscribed while an override of this method waited: the message comes back after its visibility timeout
-    if (desc.handlers.size === 0) return;
 
     try {
       await desc.run(message);
