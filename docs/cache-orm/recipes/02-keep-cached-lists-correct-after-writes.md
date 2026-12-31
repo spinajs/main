@@ -75,9 +75,9 @@ A query middleware of the package runs after every write. It derives the tags fr
 | Write | Tags it bumps |
 | --- | --- |
 | `instance.update()`, `instance.destroy()`, `save()` of a loaded row | `row:` of the key, `part:` of the old and new partition values, `any:<table>` |
-| insert whose keys are known (in the payload, or returned by the connection for every row) | `row:` of each key, `part:` of its partition values, `any:<table>` |
+| insert whose keys are known (in the payload, or reported by the connection for every row: [which inserts report keys](../02-invalidation.md#keys-of-an-insert)) | `row:` of each key, `part:` of its partition values, `any:<table>` |
 | `Model.update(...).where(key, v)`, `Model.destroy(v)` on a model without `partitionBy` | `row:` of the keys, `any:<table>` |
-| any other write: bulk updates and deletes, upserts, truncate, schema changes, rows loaded without their partition columns, an update of the primary key | `any:<table>`, `bulk:<table>` |
+| any other write: bulk updates and deletes, inserts whose keys are not known, upserts, truncate, schema changes, rows loaded without their partition columns, an update of the primary key | `any:<table>`, `bulk:<table>` |
 
 Every `row:` and `part:` entry also carries `bulk:<table>`, and every other cached read carries `any:<table>`. So a narrow write drops the lists that are not partitioned (`any:`) and keeps the other partitions; a blind write drops everything of the table.
 

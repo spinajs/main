@@ -56,14 +56,14 @@ with its own `@Model()` inherits the declaration of its nearest declared ancesto
 `.cache()` works on it and its writes invalidate; a subclass without its own `@Model()` maps its ancestor's table.
 The table of a declaration is the model's table name in lower case, the spelling of every tag.
 
-The package reads its settings from `cache.orm`; every key is optional:
+The package reads its settings from `cache.orm`; every key is optional. A value that is not allowed stops the
+application at boot. The keys of `cache.orm.tagLog` are under [the tag log](03-tag-log.md#settings).
 
-```json
-{ "cache": { "orm": { "replicaGuardMs": 5000, "onOpaque": "throw", "bulkWrites": "table", "tagLog": { "pollMs": 1000, "retentionHours": 24, "lagWindowMs": 30000, "batch": 1000, "connection": "default" } } } }
-```
-
-`bulkWrites` is `'table'` (a write whose rows are not known bumps the whole table) or `'capture'` (a bulk update or
-delete bumps the rows the ORM write capture reads: [Bulk writes through the write capture](02-invalidation.md#bulk-writes-through-the-write-capture)).
+| Key | Type | Default | Allowed values | Meaning |
+|---|---|---|---|---|
+| `cache.orm.onOpaque` | string | `throw` | `throw`, `skip` | what `.cache()` does on a statement whose reads cannot be described ([What is refused](#what-is-refused)) |
+| `cache.orm.bulkWrites` | string | `table` | `table`, `capture` | a bulk update or delete bumps the whole table, or the rows [the write capture](02-invalidation.md#bulk-writes-through-the-write-capture) reads |
+| `cache.orm.replicaGuardMs` | integer | 5000 | 0 or more | a miss this soon after an invalidation of one of its tags reads the primary; `0` turns it off ([Replicas](#replicas)) |
 
 ## Asking for a cache
 
@@ -172,8 +172,21 @@ format: during a rolling deploy the old and the new processes would miss each ot
 
 The key is the connection, the compiled SQL, its bindings and the session settings, after every query middleware ran,
 so an authz or tenant filter is part of it. The tags are those of `cacheTags()` with the declared `partitionBy` columns
-as the only partitions (`part` reads on other columns become `any`), and the main table must be `@Cacheable`. `tags`
+as the only partitions (`part` reads on other columns become `any`), and every table read must be `@Cacheable`. `tags`
 adds the author's own tags.
+
+Who is asking enters the key, or keeps the statement out of the cache:
+
+- **Tenant, by the statement.** A tenant filter is a binding, the tenant of a row security policy is a session setting,
+  and a tenant with a connection of its own is a connection name. All three are in the key above.
+- **Tenant, by the scope.** Every [`CacheScope`](../cache/README.md#scope) adds its segments to the key.
+  [`@spinajs/tenancy-cache`](../tenancy-cache/README.md) adds the tenant. Code that runs across all tenants caches nothing.
+- **Principal.** The current user is never a part of the key. A statement a user filter marks in
+  `query.Context.principalScopes` is [refused](#what-is-refused). A filter that depends on the user and does not
+  mark the statement is cached under its SQL and bindings alone: see
+  [what such a filter has to do](../orm/27-query-result-cache.md#principal-scoped-statements).
+
+Tags name no tenant: a write of one tenant drops the entries of other tenants that carry the same tag. That costs misses.
 
 ## What is refused
 
@@ -211,7 +224,12 @@ these exceptions:
 
 ## The primary
 
-A select marked `onPrimary()` and its populate selects never use the cache; `.cache()` on such a select caches nothing.
+The cache is never used for these selects, and `.cache()` on one caches nothing. Outside a transaction nothing is
+counted either; inside one the count and the refusals of [Transactions](#transactions) apply:
+
+- a select marked `onPrimary()`, or with a row lock (`forUpdate()`, `forShare()`), and its populate selects;
+- the pages of a stream;
+- a select of a migration step.
 
 ## Replicas
 
@@ -228,8 +246,17 @@ own driver; the replica router is not asked), without hooks or hydration.
 
 ## Lookups by key
 
-A lookup by primary key of a model declared with a `ttl` (`Model.get(id)`, `where(key, id)`) is cached for that long
-without `.cache()`, tagged with its row. Any other statement on the model is cached only when it asks.
+A lookup by primary key of a model declared with a `ttl` (`Model.get(id)`, `where(key, id)`, `whereIn(key, ids)`) is
+cached for that long without `.cache()`, tagged with its rows. More `AND` conditions beside the key do not change that.
+
+Without `.cache()` these run uncached, without an error and without a count:
+
+- a lookup by a composite key, or by a key value [without a text](#the-text-of-a-value-in-a-tag);
+- a lookup that reads a second table, such as one with a join or a populated to-one relation;
+- a lookup with a raw fragment or a sub-select;
+- a lookup scoped to the principal.
+
+The last two are [refused](#what-is-refused) with `.cache()`.
 
 ## Failures
 
