@@ -430,47 +430,5 @@
         ]
       }
     ]
-  },
-  {
-    "type": "dependency",
-    "from": "packages/electron/src/ipc.ts",
-    "to": "node_modules/electron/index.js",
-    "unresolvedTo": "electron",
-    "dependencyTypes": [
-      "npm-dev",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "src-not-to-dev-dep"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/electron/src/preload.ts",
-    "to": "node_modules/electron/index.js",
-    "unresolvedTo": "electron",
-    "dependencyTypes": [
-      "npm-dev",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "src-not-to-dev-dep"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/electron/src/variables.ts",
-    "to": "node_modules/electron/index.js",
-    "unresolvedTo": "electron",
-    "dependencyTypes": [
-      "npm-dev",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "src-not-to-dev-dep"
-    }
   }
 ]

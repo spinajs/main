@@ -1,6 +1,6 @@
 # Customizing the bootstrapper
 
-`DbConfigSourceBotstrapper` writes exposed options and runs the watch poll. Subclass it to run its queries in another authz domain, or to act after each poll; listen to `configuration.db.changed` to act on a changed value; resolve the bound instance to trigger a poll on demand.
+`DbConfigSourceBotstrapper` writes exposed options and runs the watch poll. Subclass it to have its queries audited in another authz domain, or to act after each poll; listen to `configuration.db.changed` to act on a changed value; resolve the bound instance to trigger a poll on demand.
 
 ## How it works
 
@@ -20,7 +20,7 @@ Members meant for subclasses and callers:
 
 | Member | Kind | Default | Use |
 | --- | --- | --- | --- |
-| `authzDomain` | public property | `'root'` | Domain whose `AuthzService` runs the queries when [authz guarding](06-running-under-authz.md) is on. |
+| `authzDomain` | public property | `'root'` | Domain whose `AuthzService` audits the queries, see [Running under authz](06-running-under-authz.md). |
 | `bootstrap()` | public method | subscribes to DI events | Override and call `super.bootstrap()` to add your own setup. |
 | `unbind()` | public method | removes the DI subscriptions of `bootstrap()`; `di.dispose` calls it | Call it to stop syncing without disposing the container. |
 | `whenSwept()` | public method | settles once the sweep of exposed options has written its rows or failed; the sweep is started by a `di.resolved.Orm` or `orm.migrated` signal, or by `bootstrap()` itself when the `Orm` is already resolved; at once when no sweep started since `bootstrap()` | Await it in a test before reading the rows of exposed options. |
@@ -31,20 +31,15 @@ The insert, metadata sync and timer methods are `private`: a subclass cannot cha
 
 ### Exposing bootstrapper: custom implementation
 
-A multi-tenant app keeps the `configuration` model in an authz domain named `platform`, not in `root`. The subclass moves the package's queries there and opts that domain in.
+A multi-tenant app keeps the `configuration` model in an authz domain named `platform`, not in `root`. The subclass has the package's queries audited there.
 
 ```ts sample
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';
-import { DbConfigSourceBotstrapper, requireSystemPrincipal } from '@spinajs/configuration-db-source';
+import { DbConfigSourceBotstrapper } from '@spinajs/configuration-db-source';
 
 @Injectable(Bootstrapper)
 export class PlatformDbConfigBootstrapper extends DbConfigSourceBotstrapper {
   public authzDomain = 'platform';
-
-  public async bootstrap(): Promise<void> {
-    requireSystemPrincipal(this.authzDomain);
-    await super.bootstrap();
-  }
 }
 
 DI.unregister(DbConfigSourceBotstrapper);
@@ -52,13 +47,13 @@ DI.unregister(DbConfigSourceBotstrapper);
 DI.register(PlatformDbConfigBootstrapper).as(DbConfigSourceBotstrapper);
 ```
 
-The `platform` domain's `AuthzService` must be resolved by the host: for a domain other than `root` there is no 15 s fallback, so the queries wait until it is.
+The queries do not wait for the `AuthzService` of `platform`: they run as `SYSTEM` either way, and are audited once the host has booted it. A name that matches no domain is not reported; the queries then run without an audit entry.
 
 ## Important behaviour
 
 - **Two bootstrappers mean double work.** Without `DI.unregister(DbConfigSourceBotstrapper)`, both instances subscribe: every exposed option is inserted twice (the second is ignored) and two watch timers poll.
 - **`bootstrap()` can run again.** Each call first removes the DI listeners of the previous one, subscribes again and resets the sweep state. When the `Orm` is already resolved it sweeps at once; otherwise the next `di.resolved.Orm` or `orm.migrated` does. It does not stop a running watch timer; the sweep replaces it, and a watcher disposed by hand is replaced by a fresh one.
-- **The base class is not the bound instance once it is replaced.** After `DI.unregister(DbConfigSourceBotstrapper)`, `DI.resolve(DbConfigSourceBotstrapper)` builds a separate instance; `refreshWatched()` and `whenSwept()` on it do not reach the bootstrapper that runs the timer, and its queries run in the authz domain `root`, not the subclass's. Resolve the subclass, or register it `.as(DbConfigSourceBotstrapper)`.
+- **The base class is not the bound instance once it is replaced.** After `DI.unregister(DbConfigSourceBotstrapper)`, `DI.resolve(DbConfigSourceBotstrapper)` builds a separate instance; `refreshWatched()` and `whenSwept()` on it do not reach the bootstrapper that runs the timer, and its queries are audited in the authz domain `root`, not the subclass's. Resolve the subclass, or register it `.as(DbConfigSourceBotstrapper)`.
 - **`refreshWatched()` before `Orm` resolves does nothing useful.** The `DbConfig` model is not ready until then: the poll logs `Failed to refresh watched config values from db` and changes nothing.
 - **`refreshWatched()` never throws.** Database errors are logged and the method returns.
 
