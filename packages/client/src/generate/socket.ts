@@ -1,4 +1,4 @@
-import type { SocketCommandEntry, SocketControllerEntry } from '@spinajs/manifest';
+import { contractOfController, socketFullName, type SocketCommandEntry, type SocketControllerEntry, type TypeRef } from '@spinajs/manifest';
 import { propertyKey, type TypeContext } from './ts-type.js';
 
 export function contractName(prefix: string, className: string): string {
@@ -12,17 +12,25 @@ export function commandFields(controller: SocketControllerEntry, command: Socket
   return command.access ? command.fields : controller.fields;
 }
 
+/** The events the server sends, by full name. Only a bound contract states them: `controller.events` are the client's. */
+export function serverEvents(controller: SocketControllerEntry, ctx: TypeContext): [string, TypeRef][] {
+  return Object.entries(contractOfController(ctx.manifest, controller)?.events ?? {});
+}
+
 export function emitContract(controller: SocketControllerEntry, ctx: TypeContext): string {
+  const key = (name: string) => propertyKey(socketFullName(controller.prefix, name));
   const commands = controller.commands.map((c) => {
     const type = ctx.typeOf(c.result);
     const result = commandFields(controller, c) && type !== 'void' ? ctx.redacted(type) : type;
-    return `${propertyKey(c.name)}: [${ctx.typeOf(c.payload)}, ${c.stream ? `AsyncIterable<${result}>` : result}]`;
+    return `${key(c.name)}: [${ctx.typeOf(c.payload)}, ${c.stream ? `AsyncIterable<${result}>` : result}]`;
   });
-  const events = controller.events.map((e) => `${propertyKey(e.name)}: ${ctx.typeOf(e.payload)}`);
+  const events = serverEvents(controller, ctx).map(([name, payload]) => `${propertyKey(name)}: ${ctx.typeOf(payload)}`);
+  const clientEvents = controller.events.map((e) => `${key(e.name)}: ${ctx.typeOf(e.payload)}`);
   return [
     `export const ${contractName(controller.prefix, controller.className)} = defineContract<{`,
     `  commands: { ${commands.join('; ')} };`,
     `  events: { ${events.join('; ')} };`,
+    `  clientEvents: { ${clientEvents.join('; ')} };`,
     '}>();',
   ].join('\n');
 }
