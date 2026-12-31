@@ -2,7 +2,7 @@ import { Config } from '@spinajs/configuration';
 import { Autoinject, DI } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
-import { InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, isFilterGroup, OrderDTO, PaginationDTO } from '@spinajs/orm-http';
@@ -450,14 +450,13 @@ export class Users extends BaseController {
   /**
    * Get user by login (admin)
    * Retrieves a single user record by login name. Supports optional inclusion of related Metadata.
-   * A caller whose `users:read` grant does not read `Login` gets 404 for every login.
    * @security cookieAuth
    * @param user User login name path parameter
    * @param include Relations to include — currently supports: Metadata
    * @returns {User} User account with optional Metadata relation
    * @response 401 Unauthorized — no signed-in principal
    * @response 403 Forbidden — no `users:read` on this user
-   * @response 404 User not found, or the caller may not read the field `Login`
+   * @response 404 User not found
    */
   @Get('byLogin/:user')
   @Access('users:read', { fields: 'filter' })
@@ -473,11 +472,6 @@ export class Users extends BaseController {
     })
     include?: string[],
   ) {
-    // The answer of a missing login, before any look-up: it must not tell whether the account exists.
-    if (!answeredFields(this.Authz, this.Domains).allows('Login')) {
-      throw new ResourceNotFound('User not found');
-    }
-
     const found = await userRowFor(caller, 'users:read', () => userModel().query().where('Login', user).populate(include ?? []).first());
     return new Ok(found.dehydrateWithRelations({ dateTimeFormat: 'iso' }));
   }

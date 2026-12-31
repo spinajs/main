@@ -34,8 +34,8 @@ export class Profile extends BaseController {
    * Get user profile by login (admin)
    * Retrieves extended profile data for the specified user via the configured UserProfileProvider.
    * The shape of the returned profile depends on the active provider implementation.
-   * A login or an email address finds a user only when the caller's `users:read` grant reads that field (`Login` or
-   * `User.Login`, `Email` or `User.Email`); otherwise the answer is the one for a missing user.
+   * A login or an email address finds a user only when the caller's `users:read` grant reads that field (`User.Login`,
+   * `User.Email`); otherwise the answer is the one for a missing user.
    * @security cookieAuth
    * @param login User login name (a uuid or an email address is accepted too)
    * @returns {IUserProfile} User profile data as returned by the configured UserProfileProvider
@@ -47,9 +47,8 @@ export class Profile extends BaseController {
   @Access('users:read', { fields: 'filter' })
   public async getUserProfile(@CurrentPrincipal() caller: Principal, @Param() login: string) {
     const answered = answeredFields(this.Authz, this.Domains);
-    // The profile holds the user's fields under `User`, so a grant may name either path. A uuid is always taken, as
-    // `GET /users/:user` takes it from the same callers.
-    const columns = (['Uuid', 'Login', 'Email'] as const).filter((c) => c === 'Uuid' || answered.allows(c) || answered.allows(`User.${c}`));
+    // The answer holds the user's fields under `User`. A uuid is always taken, as `GET /users/:user` takes it from the same callers.
+    const columns = (['Uuid', 'Login', 'Email'] as const).filter((c) => c === 'Uuid' || answered.allows(`User.${c}`));
 
     // The provider gets the row the decision was made on, not the identifier, so it cannot read another one.
     // Looked up column by column (never by internal Id), so an all-digit login stays reachable and

@@ -68,7 +68,8 @@ Then set `users.user.profile` to `'OrdersProfileProvider'`.
 - The configured name must match a registered class name. An empty value only logs a warning and leaves the provider `undefined`, so every request fails with `500`.
 - The provider's result is answered as is; `fields: 'filter'` applies to the response. Do not put fields in `AdditionalData` that `users:read` holders must not see.
 - The lookup tries `Uuid`, `Login`, `Email` in that order: when one account's login equals another's email address, the login match wins.
-- A `users:read` grant with a field set finds a user by login only when it reads `Login` or `User.Login`, and by email only when it reads `Email` or `User.Email` (`User` covers both). Otherwise the answer is the one for a missing user, whether an account has the value or not. A uuid always works.
+- On this route a field set names the user's fields under `User`: `User.Email`, or `!User.Email` to leave the address out.
+- A `users:read` grant with a field set finds a user by login only when it reads `User.Login`, and by email only when it reads `User.Email` (`User` covers both). Otherwise the answer is the one for a missing user, whether an account has the value or not. A uuid always works.
 
 ## Best practices
 
