@@ -5,6 +5,7 @@ Declarations that say which operations of an app or package an AI agent may call
 - `TOOL_NAME`, `TOOL_NAME_MAX`, `RESERVED_TOOL_GROUPS`, `toolGroupOf`: the rule for tool names.
 - `AiToolOptions`, `AI_TOOL_DEFAULTS`: what a declaration says about a tool, and the defaults of what it leaves out.
 - `@AiTool`, `aiToolForRoute`, `fromArg`: mark a route or a method of a service as a tool.
-- `aiToolMarksOf`, `AI_TOOL_TARGETS`: read the marks of a class, or find every marked class.
+- `defineAiTool`: declare a plain function as a tool.
+- `aiToolMarksOf`, `AI_TOOL_TARGETS`: read the marks of a class, or find every marked class and function tool.
 
 Full documentation: [`docs/ai-tools`](../../docs/ai-tools/README.md).

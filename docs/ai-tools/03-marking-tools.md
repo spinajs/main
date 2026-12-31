@@ -5,7 +5,7 @@
 ## How it works
 
 1. `AiTool(options)` checks `options.name` against the [tool name rule](01-tool-names.md) and throws `InvalidArgument` for a bad name. This runs when the module loads.
-2. On the method, the decorator records the class under the tool name in the value map `AI_TOOL_TARGETS` of the root container. A name that another class has throws `InvalidArgument`.
+2. On the method, the decorator records the class under the tool name in the value map `AI_TOOL_TARGETS` of the root container. A name that another class or a [function tool](05-function-tools.md) has throws `InvalidArgument`.
 3. It stores a frozen copy of the options on the class, under the method name.
 4. `aiToolForRoute(controller, handler, options)` does the same three steps for the class `controller` and the method name `handler`. Route marks are kept apart from the marks of `@AiTool`.
 5. Whoever reads the marks decides what each tool is and runs it: see [Reading the marks](04-reading-the-marks.md).
