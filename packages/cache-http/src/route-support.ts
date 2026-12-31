@@ -1,4 +1,3 @@
-import { validateHeaderValue } from 'node:http';
 import { RouteClientGone } from '@spinajs/http';
 import type { IRouteOutcome } from '@spinajs/http';
 
@@ -12,16 +11,5 @@ export async function runRoute(proceed: () => Promise<IRouteOutcome>): Promise<I
   } catch (err) {
     if (err instanceof RouteClientGone) return undefined;
     throw err;
-  }
-}
-
-/** Whether `setHeader` takes `value`; it throws on one it does not. */
-export function isHeaderValue(name: string, value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  try {
-    validateHeaderValue(name, value);
-    return true;
-  } catch {
-    return false;
   }
 }
