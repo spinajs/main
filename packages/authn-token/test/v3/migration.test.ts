@@ -15,6 +15,8 @@ import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
 
 const COLUMNS = ['Id', 'Uuid', 'Name', 'Token', 'Roles', 'Profile', 'ExpiresAt', 'CreatedAt', 'LastUsedAt', 'user_id', 'Scope', 'Kind', 'RevokedAt', 'LastUsedIp', 'PreviousToken', 'PreviousValidUntil', 'Tenant'];
 
+const tokenRow = (owner: number, over: Record<string, unknown> = {}) => ({ Uuid: uuidv4(), Name: 'row', Token: uuidv4().replace(/-/g, '').repeat(2), Roles: 'user', ExpiresAt: DateTime.now().plus({ days: 1 }), user_id: owner, ...over });
+
 describe('RbacHttpTokenInitial migration', function () {
   this.timeout(15000);
 
@@ -51,19 +53,13 @@ describe('RbacHttpTokenInitial migration', function () {
     expect(loaded.PreviousValidUntil ?? null).to.equal(null);
   });
 
-  it('keeps PreviousToken unique, and lets any number of rows leave it empty', async () => {
-    const row = (over: Record<string, unknown>) => ({ Uuid: uuidv4(), Name: 'rotated', Token: uuidv4().replace(/-/g, '').repeat(2), Roles: 'user', ExpiresAt: DateTime.now().plus({ days: 1 }), user_id: owner, ...over });
+  // SQL Server counts two empty values as equal in a unique index, so a second token could not be stored there.
+  it('has no unique index on PreviousToken', async () => {
     const previous = 'q'.repeat(64);
-    await connection.insert().into('rbac_access_tokens').values(row({ PreviousToken: previous, PreviousValidUntil: DateTime.now().plus({ minutes: 1 }) }));
-    await connection.insert().into('rbac_access_tokens').values(row({}));
-    await connection.insert().into('rbac_access_tokens').values(row({}));
+    await connection.insert().into('rbac_access_tokens').values(tokenRow(owner, { PreviousToken: previous }));
+    await connection.insert().into('rbac_access_tokens').values(tokenRow(owner, { PreviousToken: previous }));
 
-    const duplicate = await connection
-      .insert()
-      .into('rbac_access_tokens')
-      .values(row({ PreviousToken: previous }))
-      .catch((e: unknown) => e);
-    expect(duplicate, 'duplicate PreviousToken').to.be.instanceOf(Error);
+    expect(await AccessToken.where('PreviousToken', previous)).to.have.length(2);
   });
 
   it('defaults Kind to pat for a row inserted without it', async () => {
@@ -164,15 +160,23 @@ describe('upgrade from 3.x', function () {
 
   it('history row of 3.x plus migrate: runs only the migrations 3.x does not have', async () => {
     const connection = await bootV3Db();
-    // Back to the state 3.x leaves: no tenant column, and the first migration recorded under its released name.
+    // Back to the state 3.x leaves: a unique index on PreviousToken, no tenant column, and the first migration recorded
+    // under its released name.
+    await connection.index().table('rbac_access_tokens').name('access_token_previous_hash_idx').drop();
+    await connection.index().unique().table('rbac_access_tokens').name('access_token_previous_hash_idx').columns(['PreviousToken']);
     await new AuthnTokenTenant_2026_12_15_00_00_00().down(connection);
-    await connection.del().from('orm_migrations').where('Migration', 'AuthnTokenTenant_2026_12_15_00_00_00');
+    await connection.del().from('orm_migrations').whereIn('Migration', ['AuthnTokenTenant_2026_12_15_00_00_00', 'AuthnTokenPreviousIndex_2026_12_31_00_00_00']);
     await connection.update().in('orm_migrations').update({ Migration: 'RbacHttpTokenInitial_2026_08_11_01_00_00' }).where('Migration', 'like', '%Initial_2026_08_11_01_00_00');
 
     const applied = await (await DI.resolve(OrmMigrator)).migrate();
 
-    expect(applied.map((m) => m.constructor.name)).to.deep.equal(['AuthnTokenTenant_2026_12_15_00_00_00']);
+    expect(applied.map((m) => m.constructor.name)).to.deep.equal(['AuthnTokenTenant_2026_12_15_00_00_00', 'AuthnTokenPreviousIndex_2026_12_31_00_00_00']);
     expect((await connection.schema().tableInfo('rbac_access_tokens')).map((c) => c.Name)).to.have.members(COLUMNS);
+
+    const owner = await insertUserRow(uuidv4());
+    const previous = 'r'.repeat(64);
+    await connection.insert().into('rbac_access_tokens').values(tokenRow(owner, { PreviousToken: previous }));
+    await connection.insert().into('rbac_access_tokens').values(tokenRow(owner, { PreviousToken: previous }));
   });
 });
 
