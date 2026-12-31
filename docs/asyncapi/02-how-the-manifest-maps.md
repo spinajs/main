@@ -10,13 +10,10 @@ The document has no annotations of its own. Channels, messages and extensions co
 | --- | --- | --- |
 | Socket command | `socket/<prefix>/<command>` | `<prefix>.<command>.send` (payload) and `<prefix>.<command>.receive` (reply) |
 | Socket event | `socket/<prefix>/events/<event>` | `<prefix>.events.<event>.receive` |
-| Request of the contract a controller is bound to | `socket/<prefix>/requests/<name>` | `<prefix>.requests.<name>.receive` (payload) and `<prefix>.requests.<name>.send` (reply) |
 | Queue message | `queue/<className>` | `queue.<className>.send` |
 | Workflow signal | `workflow/<name>/<signal>` | `workflow.<name>.<signal>.send` |
 
-`send` and `receive` of commands and requests are seen from the client: the server [asks a client](../http-socket/07-rooms-and-push.md#ask-a-client-and-wait), so the client receives a request and sends the reply. `<name>` of a request is the full name from the contract.
-
-A command channel and a request channel carry a `request` and a `reply` message; an event channel an `event` message; a queue channel a `message`; a workflow channel a `signal`. Message names are `<prefix>.<command>.request`, `<prefix>.<command>.reply`, `<prefix>.requests.<name>.request`, `<prefix>.requests.<name>.reply`, `<prefix>.events.<event>`, the class name and `workflow.<name>.<signal>`. Each points at a schema under `components.schemas`; a type without a derived schema, a signal included, gets an empty payload.
+A command channel carries a `request` and a `reply` message; an event channel an `event` message; a queue channel a `message`; a workflow channel a `signal`. Message names are `<prefix>.<command>.request`, `<prefix>.<command>.reply`, `<prefix>.events.<event>`, the class name and `workflow.<name>.<signal>`. Each points at a schema under `components.schemas`; a type without a derived schema, a signal included, gets an empty payload.
 
 Queue routing keys come from configuration at runtime, so a queue channel carries `x-spinajs-routing: queue.routing.<className>` pointing at the key that holds the real one, and `x-spinajs-kind` with the message kind (`job` or `event`).
 
@@ -36,13 +33,13 @@ A command whose `@SocketAccess` permissions the build could not read (a call or 
 
 ## Errors
 
-The reply message of a command is its result type. With `errorSchemaId` set to the `$id` of a schema in the manifest, an `error` message is added to every command and request channel, next to the reply. An id the manifest does not have adds nothing, and gives no error. The CLI does not set it: call `manifestToAsyncApi` from code to describe the error reply.
+The reply message of a command is its result type. With `errorSchemaId` set to the `$id` of a schema in the manifest, an `error` message is added to every command channel and to its `receive` operation. An id the manifest does not have adds nothing, and gives no error. The CLI does not set it: call `manifestToAsyncApi` from code to describe the error reply.
 
 There is no tag or `@Public` mapping in AsyncAPI output: socket authorization appears only as `x-authz-permission`.
 
 ## Known limits
 
-- Only the commands and events of socket controllers, the requests of their contracts, queue messages and workflow signals are described. Left out: messages the server pushes to rooms or connections, a contract no controller is bound to, a payload schema given to `@Payload(schema)` or `@Command(name, { schema })`, socket policies and middleware, and HTTP routes, which belong to the OpenAPI document.
+- Only the commands and events of socket controllers, queue messages and workflow signals are described. Left out: messages the server pushes to rooms or connections, a payload schema given to `@Payload(schema)` or `@Command(name, { schema })`, socket policies and middleware, and HTTP routes, which belong to the OpenAPI document.
 - The reply of a stream command is described as one item; the frames are named by the extension, not modelled as messages.
 
 ## Related

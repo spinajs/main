@@ -1147,9 +1147,6 @@ export const manifestSchema: Record<string, any> = {
         "clientEvents": {
           "$ref": "#/definitions/Record%3Cstring%2CTypeRef%3E"
         },
-        "requests": {
-          "$ref": "#/definitions/Record%3Cstring%2CSocketContractCommand%3E"
-        },
         "source": {
           "$ref": "#/definitions/SourceRef"
         }

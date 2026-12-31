@@ -26,13 +26,11 @@ export function emitContract(controller: SocketControllerEntry, ctx: TypeContext
   });
   const events = serverEvents(controller, ctx).map(([name, payload]) => `${propertyKey(name)}: ${ctx.typeOf(payload)}`);
   const clientEvents = controller.events.map((e) => `${key(e.name)}: ${ctx.typeOf(e.payload)}`);
-  const requests = Object.entries(contractOfController(ctx.manifest, controller)?.requests ?? {}).map(([name, r]) => `${propertyKey(name)}: [${ctx.typeOf(r.payload)}, ${ctx.typeOf(r.result)}]`);
   return [
     `export const ${contractName(controller.prefix, controller.className)} = defineContract<{`,
     `  commands: { ${commands.join('; ')} };`,
     `  events: { ${events.join('; ')} };`,
     `  clientEvents: { ${clientEvents.join('; ')} };`,
-    ...(requests.length ? [`  requests: { ${requests.join('; ')} };`] : []),
     '}>();',
   ].join('\n');
 }

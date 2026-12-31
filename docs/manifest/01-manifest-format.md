@@ -156,7 +156,7 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | --- | --- |
 | `SocketCommandEntry` | `name`, `handler`, `payload`, `result`, `options` (`idempotent`, `ordered`, `timeoutMs`), `policies`, and optional `stream`, `access`, `fields`, `payloadSchema`, `middlewares`, `payloadIndex`, `inheritedFrom` |
 | `SocketEventEntry` | `name`, `payload`, and optional `handler`, `payloadSchema`, `payloadIndex`, `access`, `policies`, `inheritedFrom` |
-| `SocketContractEntry` | `id`, `exportName`, `commands` (a `SocketContractCommand` with `payload` and `result` by name), `events`, `clientEvents` and optional `requests` (what the server asks a client, in the form of `commands`; left out when there are none) |
+| `SocketContractEntry` | `id`, `exportName`, `commands` (a `SocketContractCommand` with `payload` and `result` by name), `events` and `clientEvents` |
 
 `fields` is `filter` or `filter-rows` when the result is redacted for the caller. `stream: true` means that the handler yields items, and `result` describes one of them.
 

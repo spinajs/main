@@ -33,7 +33,7 @@ chat.emit('chat.typing', { on: true });
 - A command that filters fields (`@SocketAccess(..., { fields })`) has the result `Redacted<T>`: every property is optional.
 - `clientEvents` are the `@OnEvent` handlers of the controller: what a client sends with `emit()`.
 - `events` are what the server sends. The build knows them only from the contract the controller is bound to, `@SocketController('chat', { contract })` ([Typed contracts](../http-socket-client/07-typed-contracts.md)). Without one `events` is empty, `chat.on()` takes only the events of the client itself, and no event hook is written.
-- A contract with `requests`, the questions the server asks a client, adds them to the constant, and `chat.handle()` takes their names ([Server requests](../http-socket-client/09-server-requests.md)). Without any the key is left out.
+- `requests`, the questions the server asks a client, are not generated: `chat.handle()` takes no name. Call `handle()` on the untyped socket client, or on `typed()` with your own contract ([Server requests](../http-socket-client/09-server-requests.md)).
 - One socket client serves every contract: call `typed()` once per contract.
 
 ## Socket hooks

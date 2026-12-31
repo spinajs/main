@@ -108,17 +108,6 @@ describe('generateClient', () => {
     expect(out).to.include("  events: {  };\n  clientEvents: { 'chat.message': ChatMessage };");
   });
 
-  it('prints the requests of a bound contract, and no requests key without any', async () => {
-    const asked = structuredClone(manifest);
-    const chat = asked.socketControllers.find((c) => c.prefix === 'chat')!;
-    asked.socketContracts.find((c) => c.id === chat.contract)!.requests = { 'chat.typing': { payload: { text: 'void' }, result: { text: 'ChatMessage', schema: 'spinajs/app-basic/ChatMessage' } } };
-
-    const generated = await generateClient({ manifest: asked });
-    expect(generated).to.include("  requests: { 'chat.typing': [void, ChatMessage] };");
-    expect(typecheck(generated)).to.deep.equal([]);
-    expect(output).to.not.include('  requests:');
-  });
-
   it('leaves the names of a socket controller without a prefix as they are', async () => {
     const bare = structuredClone(manifest);
     for (const c of bare.socketControllers) c.prefix = '';

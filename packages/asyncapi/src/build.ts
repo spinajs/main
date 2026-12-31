@@ -1,5 +1,5 @@
-import { contractOfController, publishedManifest } from '@spinajs/manifest';
-import type { Manifest, SocketCommandEntry, SocketContractCommand, SocketControllerEntry, TypeRef } from '@spinajs/manifest';
+import { publishedManifest } from '@spinajs/manifest';
+import type { Manifest, SocketCommandEntry, SocketControllerEntry, TypeRef } from '@spinajs/manifest';
 
 export interface AsyncApiOptions {
   title: string;
@@ -158,17 +158,6 @@ function addCommand(b: Builder, controller: SocketControllerEntry, command: Sock
   };
 }
 
-/** The other way round than a command: the client receives the request and sends the reply. */
-function addRequest(b: Builder, prefix: string, name: string, request: SocketContractCommand, errorType: TypeRef | undefined, channels: Record<string, Dict>, operations: Record<string, Dict>): void {
-  const address = `socket/${prefix}/requests/${name}`;
-  const key = `${prefix}.requests.${name}`;
-  const chan = channelRef(address);
-  const replies: Dict = { reply: b.message(`${key}.reply`, request.result), ...(errorType ? { error: b.message(`${key}.error`, errorType) } : {}) };
-  channels[address] = { address, messages: { request: b.message(`${key}.request`, request.payload), ...replies } };
-  operations[`${key}.receive`] = { action: 'receive', channel: { $ref: chan }, messages: [{ $ref: `${chan}/messages/request` }] };
-  operations[`${key}.send`] = { action: 'send', channel: { $ref: chan }, messages: Object.keys(replies).map((reply) => ({ $ref: `${chan}/messages/${reply}` })) };
-}
-
 interface SignalChannel { workflow: string; signal: string; permission?: string; version: number }
 
 /**
@@ -227,10 +216,6 @@ export function manifestToAsyncApi(fullManifest: Manifest, options: AsyncApiOpti
       const chan = channelRef(address);
       channels[address] = { address, messages: { event: b.message(`${controller.prefix}.events.${event.name}`, event.payload) } };
       operations[`${controller.prefix}.events.${event.name}.receive`] = { action: 'receive', channel: { $ref: chan }, messages: [{ $ref: `${chan}/messages/event` }] };
-    }
-
-    for (const [name, request] of Object.entries(contractOfController(manifest, controller)?.requests ?? {})) {
-      addRequest(b, controller.prefix, name, request, errorType, channels, operations);
     }
   }
 
