@@ -59,6 +59,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { SessionProvider, UserSession, belongsTo, decodeSessionData, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
+import { _check_arg, _is_string } from '@spinajs/util';
 
 /** The client of your key-value service. */
 export abstract class KvClient {
@@ -211,7 +212,7 @@ The example scans every key in `listBySubject`, `deleteBySubject` and `deleteByE
 - **Revocation depends on `touch`.** A `touch` that writes a deleted row back undoes a logout or ban that raced a request. Use a conditional write.
 - **Several requests write one session at the same time.** A store that ignores `only` keeps working, but a request that renews the session then puts back the data it read, over a value another request stored meanwhile. `renewStored(view, only, read, write)` handles it:
   - `read` answers the stored row and its session, `null` when it is gone, cannot be read, or would be refused by `write` for another reason than a change since: such a row would lose every round and end in the error. `write` gets both and the renewed session, writes only when the row did not change since, and says whether it wrote.
-  - After a lost write it reads again and puts the entry into the new row. It ends when the entry itself changed (the other write counts as the later one) or the session may no longer be renewed, and throws after ten lost writes.
+  - After a lost write it reads again and puts the entry into the new row. It ends when the entry itself changed (the other write counts as the later one) or the session may no longer be renewed, and throws `SessionWriteConflict` after ten lost writes. The issuer skips the renewal then; `set` passes the error on.
   - A subclass that overrides `touch` passes `only` on: `super.touch(session, only)`.
 - **`delete` decides parallel rotations.** The issuer keeps a rotated copy only when its own `delete` of the old row answered `true`; a store that answers `true` twice lets two rotations of one session succeed.
 - **Pending rows.** `applyInitialExpiration()` throws for a pending row without `Expiration`; the issuer always gives one, so the error means the store lost the field.
