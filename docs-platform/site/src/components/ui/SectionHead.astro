@@ -1,5 +1,7 @@
 ---
 /** The text at the top of a hero or a section. Pages use Hero.astro and Section.astro. */
+import Label from './Label.astro';
+
 interface Props {
   /** Only for a section; the H1 has the id that Starlight's skip link goes to. */
   id?: string;
@@ -17,16 +19,7 @@ const lead = (await Astro.slots.render('lead'))?.trim();
 ---
 
 <div class="head not-content">
-  {
-    label && (
-      <p class="label">
-        <svg width="7" height="7" viewBox="0 0 7 7" aria-hidden="true">
-          <path fill="currentColor" d="M0 0h2.8A4.2 4.2 0 0 1 7 4.2V7H0z" />
-        </svg>
-        {label}
-      </p>
-    )
-  }
+  {label && <Label>{label}</Label>}
   <Heading class:list={['title', size]} id={isPageTitle ? '_top' : id}>
     {title}{soft && <span class="soft">&#32;{soft}</span>}
   </Heading>
@@ -38,20 +31,6 @@ const lead = (await Astro.slots.render('lead'))?.trim();
     display: grid;
     gap: 1rem;
     max-width: 59.625rem;
-  }
-
-  .label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--docs-text-muted);
-    font: var(--docs-type-label);
-    letter-spacing: var(--docs-tracking-label);
-    text-transform: uppercase;
-  }
-
-  .label svg {
-    color: var(--docs-accent);
   }
 
   .title {

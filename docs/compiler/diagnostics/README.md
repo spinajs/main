@@ -160,7 +160,7 @@ Codes marked **doctor** come from `spinajs doctor`, which reads `app.manifest.js
 | [CMP006](CMP006.md) | warning | `spinajs build` | An app class that no scan of its section's `system.dirs` loads. |
 | [CMP007](CMP007.md) | error | `spinajs build` | No `system.dirs` entry maps to a source folder of the app; no manifest is written. |
 | [CMP008](CMP008.md) | warning | `spinajs build` | A `system.dirs` entry with no source folder behind it. |
-| [CMP009](CMP009.md) | warning / info | `spinajs build` | A controller base from a package whose manifest fragment is unreadable or missing. |
+| [CMP009](CMP009.md) | info / warning | `spinajs build` | A controller base from a package whose manifest fragment is unreadable or missing. |
 | [CMP010](CMP010.md) | warning | `spinajs build` | An `@SqlDialect` class the build cannot record. |
 | [CMP011](CMP011.md) | info | `spinajs build` | A class that extends a class with a framework base's name declared elsewhere. |
 

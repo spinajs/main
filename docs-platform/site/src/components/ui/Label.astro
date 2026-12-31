@@ -1,0 +1,27 @@
+---
+/** The small line in upper case above a title. */
+---
+
+<p class="label not-content">
+  <svg width="7" height="7" viewBox="0 0 7 7" aria-hidden="true">
+    <path fill="currentColor" d="M0 0h2.8A4.2 4.2 0 0 1 7 4.2V7H0z" />
+  </svg>
+  <slot />
+</p>
+
+<style>
+  .label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  svg {
+    flex: none;
+    color: var(--docs-accent);
+  }
+</style>

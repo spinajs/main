@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./content-rules": "./src/content-rules.ts",
+    "./diagnostic-page": "./src/diagnostic-page.ts",
     "./files": "./src/files.ts",
     "./package-readme": "./src/package-readme.ts",
     "./page-template": "./src/page-template.ts",
