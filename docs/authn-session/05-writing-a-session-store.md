@@ -210,18 +210,18 @@ The example scans every key in `listBySubject` and `deleteByExternalKey`. A prod
 
 `StoredSessionReader.read(row)` builds the session of a stored row, so every store treats a damaged one in the same way. It takes the fields as the store read them:
 
-| Field | Give it | Cannot be read when |
-| --- | --- | --- |
-| `Subject` | `principalKey` text | It is not such text, or the id is empty: `read` answers `null` |
-| `Impersonator` | `principalKey` text, `undefined` or `null` for none | It is present and not such text |
-| `State` | the stored value | It is anything but `active` or `pending`, also when it is absent |
-| `Creation` | a `DateTime` or ISO text | It is absent, `null`, a number or no valid date |
-| `Expiration` | a `DateTime` or ISO text, `undefined` for never | It is `null`, a number or no valid date |
-| `Data` | what `encodeSessionData` wrote, or the same JSON parsed by the driver | `decodeSessionData` throws |
-| `ExternalKey`, `Tenant` | text, `undefined` or `null` for none | It is present and not text |
+| Field | Give it |
+| --- | --- |
+| `Subject` | `principalKey` text; without a readable one `read` answers `null` |
+| `Impersonator` | `principalKey` text, `undefined` or `null` for none |
+| `State` | the stored value, `active` or `pending` |
+| `Creation` | a `DateTime` or ISO text |
+| `Expiration` | a `DateTime` or ISO text, `undefined` for never |
+| `Data` | what `encodeSessionData` wrote, or the same JSON parsed by the driver |
+| `ExternalKey`, `Tenant` | text, `undefined` or `null` for none |
 
 - With any other field than `Subject` unreadable, `read` answers a session with its owner and a **passed `Expiration`**. `isExpired()` is `true` for it, so it signs nobody in and `touch` does not renew it, while a revocation by its owner still finds and deletes it.
-- `read` never throws for a damaged row. It logs one warning to the `session-store` logger with the owner and the names of the fields, never the session id or a stored value. An application that loads neither `@spinajs/log` nor a `Log` of its own gets the same answer and no warning.
+- `read` never throws for a damaged row. It logs one warning to the `session-store` logger with the owner and the names of the fields, never the session id or a stored value.
 - `Expiration` needs care: only `undefined` never expires, and `null` counts as damaged, because it is what an invalid date becomes in JSON. Map a SQL `NULL` to `undefined`, but pass a stored value you cannot convert as it is, or as `null`. Convert a date stored as a number yourself: the reader refuses numbers.
 
 ## Important behaviour
