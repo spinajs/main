@@ -51,8 +51,6 @@ describe('AuthzQueueHook: what @Job({ access }) accepts from authz-rbac', () => 
     const cfg = await testHost.installHost();
     cfg.set(['authz', 'queue'], { domain: 'root', systemTask: 'deny', stampedInitiatorWarning: false });
     cfg.set(['authz', 'permissions', 'report:run'], { types: ['report', 'org'] });
-    // Importing the package makes QueueChangeBus the bus, which would retry against a queue this test has not configured.
-    cfg.set(['authz', 'bus'], { service: 'InProcessChangeBus' });
     const roles = [role('reporter'), role('author', { grants: [{ permission: 'report:run', relation: 'owner' }] }), role('barred', { deny: true })];
     const assignments = [held('regional', 'reporter', ORG_7), held('chief', 'reporter', GLOBAL), held('author', 'author', GLOBAL), held('limited', 'reporter', GLOBAL), held('limited', 'barred', ORG_7)];
     testHost.activate(DI.RootContainer, 'root', new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(assignments) }));

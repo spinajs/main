@@ -46,7 +46,7 @@ export function readAuthzChangeTag(tag: string): AuthzChangeTag | undefined {
 
 /** Every tag one change puts on the message bus: its own tags, then their decision tags. */
 export function changeBusTags(change: Pick<AuthzChange, 'domain' | 'tags'>): string[] {
-  // The caps QueueChangeBus applies: a change it would send as '*' travels as '*' here too.
+  // A change past the caps concerns everything: dropping tags would keep a revoked right in the other processes.
   const tags: readonly string[] = isValidField(changeTagsField, change.tags) ? change.tags : ['*'];
   return [...tags.map((tag) => authzChangeTag(change.domain, tag)), ...invalidationTags(tags).map((tag) => authzDecisionTag(change.domain, tag))];
 }

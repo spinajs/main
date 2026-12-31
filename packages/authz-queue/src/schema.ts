@@ -17,14 +17,4 @@ export const AUTHZ_QUEUE_CONFIGURATION_SCHEMA = {
   },
 };
 
-// authz.bus belongs to the core schema, which leaves it open; the topic is the queue bus's own key.
-export const AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA = {
-  $id: 'spinajs/authz-queue-bus.configuration.schema.json',
-  $configurationModule: 'authz.bus',
-  description: 'Queue change bus configuration (authz.bus.topic)',
-  type: 'object',
-  properties: { topic: name },
-};
-
 registerConfigurationSchemaAtImport(AUTHZ_QUEUE_CONFIGURATION_SCHEMA);
-registerConfigurationSchemaAtImport(AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA);

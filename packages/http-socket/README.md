@@ -369,7 +369,7 @@ Set `http.socket.adapter` to a socket.io adapter (for example Redis) so rooms an
 
 Access change pushes are per node, on purpose: each node's `AccessChangeRouter` pushes to its own
 connections, so an adapter does not deliver them twice. With several nodes, set
-`authz.bus.service: 'QueueChangeBus'` (`@spinajs/authz-queue`) so every node sees every change; with the
+`authz.bus.service: 'MessageBusChangeBus'` (`@spinajs/authz-cache`) so every node sees every change; with the
 in-process bus only clients connected to the node that made the change are told.
 
 ## More
