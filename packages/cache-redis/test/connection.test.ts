@@ -3,7 +3,7 @@ import 'mocha';
 import sinon from 'sinon';
 import type { TestApp } from '@spinajs/testing';
 import { RedisCacheConnection } from '../src/index.js';
-import { MockRedisCacheConnection, mockApp } from './support.js';
+import { mockApp } from './support.js';
 
 describe('RedisCacheConnection', () => {
   let app: TestApp;
@@ -16,9 +16,8 @@ describe('RedisCacheConnection', () => {
   it('reads cache.redis, keeps keyPrefix for itself and hands ioredis the rest with its defaults', async () => {
     app = await mockApp({ redis: { url: 'redis://cache.example:6380/2', keyPrefix: 'app1:', db: 2 } });
     const connection = await app.resolve(RedisCacheConnection);
-    expect(connection).to.be.instanceOf(MockRedisCacheConnection);
     expect(connection.keyPrefix).to.eq('app1:');
-    expect(MockRedisCacheConnection.created).to.deep.eq([['redis://cache.example:6380/2', { db: 2, commandTimeout: 500, maxRetriesPerRequest: 1 }]]);
+    expect(connection).to.have.deep.property('created', [['redis://cache.example:6380/2', { db: 2, commandTimeout: 500, maxRetriesPerRequest: 1 }]]);
   });
 
   it('defaults to the prefix cache: and answers commands on its client', async () => {

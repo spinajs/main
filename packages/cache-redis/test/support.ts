@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Singleton } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -7,24 +8,22 @@ import { RedisCacheConnection, RedisCacheStore } from '../src/index.js';
 
 export const HOUR = 3_600_000;
 
-/** ioredis-mock keeps one keyspace and one set of channels per host:port, so every app gets a port of its own. */
+/** ioredis-mock keeps one keyspace and one set of channels per host:port, so every app gets a host of its own. */
 @Singleton()
 export class MockRedisCacheConnection extends RedisCacheConnection {
-  public static port = 16_000;
+  /** What createClient was called with. */
+  public readonly created: [string | undefined, RedisOptions][] = [];
 
-  /** What createClient was called with since the last mockApp(). */
-  public static created: [string | undefined, RedisOptions][] = [];
+  private readonly host = randomUUID();
 
   protected createClient(url: string | undefined, options: RedisOptions): Redis {
-    MockRedisCacheConnection.created.push([url, options]);
-    return new RedisMock({ ...options, port: MockRedisCacheConnection.port });
+    this.created.push([url, options]);
+    return new RedisMock({ ...options, host: this.host });
   }
 }
 
 /** An app whose RedisCacheConnection talks to a fresh ioredis-mock keyspace; `cache` is merged over cache.*. */
 export async function mockApp(cache: Record<string, unknown> = {}): Promise<TestApp> {
-  MockRedisCacheConnection.port += 1;
-  MockRedisCacheConnection.created = [];
   return createTestApp({
     config: { cache: { ttlJitter: 0, ...cache } },
     register: (container) => container.register(MockRedisCacheConnection).as(RedisCacheConnection),
