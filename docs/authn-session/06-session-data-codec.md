@@ -35,7 +35,7 @@ The object form is for JSON a driver parsed, not for live values: a `Map` you ha
 ## Important behaviour
 
 - **Symmetric.** What `encodeSessionData` writes, `decodeSessionData` reads back with the same types, from either the string or the parsed object form.
-- **Fails loudly.** A missing payload or text that is not JSON throws instead of decoding as an empty map. Without its facts a session restores as `null`, so a broken column would sign every user out and nothing would say why.
+- **Fails loudly.** A missing payload or text that is not JSON throws instead of decoding as an empty map. Without its facts a session restores as `null`, so a broken column would sign every user out and nothing would say why. An error that leaves `restore` fails every request of that user, so a store reads its rows with [`StoredSessionReader`](05-writing-a-session-store.md#damaged-rows), which logs it and answers an expired session.
 - **`__proto__` is data.** A payload with a literal `__proto__` key gets it as an own property on both paths; the result's prototype never changes.
 - **Plain JSON types only otherwise.** Class instances other than `Map`, `Set`, `Date` and `DateTime` come back as plain objects.
 - **Sessions stored by an older version.** It stored a JS `Date` as its ISO string. Such a session still loads, with a string for that value.
@@ -50,8 +50,8 @@ The object form is for JSON a driver parsed, not for live values: a `Map` you ha
 // Don't: a null column becomes an empty session, and the user is signed out with no error
 const data = row.Data ? decodeSessionData(row.Data) : new Map();
 
-// Do: let a broken row fail
-const data = decodeSessionData(row.Data);
+// Do: let the reader decode it; it logs a broken row and answers an expired session
+const session = this.Reader.read(row);
 ```
 
 ## Examples

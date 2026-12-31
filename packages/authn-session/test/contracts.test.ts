@@ -248,6 +248,7 @@ const PUBLIC_EXPORTS = [
   'SessionWriteConflict',
   'SlidingCappedExpiration',
   'SlidingExpiration',
+  'StoredSessionReader',
   'UserSession',
   'appEnvOf',
   'assertSessionCookieSecret',
@@ -267,7 +268,7 @@ const PUBLIC_EXPORTS = [
   'storageKeyOf',
 ];
 
-/** What loading the package may add to the root registry: the issuer, the store and the strategies under their types. */
+/** What loading the package may add to the root registry: the issuer, the store and the strategies under their types, and the reader of stored sessions. */
 const EXPECTED_REGISTRATIONS: Record<string, string[]> = {
   SessionProvider: ['MemorySessionStore'],
   SessionIssuer: ['DefaultSessionIssuer'],
@@ -277,6 +278,7 @@ const EXPECTED_REGISTRATIONS: Record<string, string[]> = {
   AbsoluteExpiration: ['AbsoluteExpiration'],
   SlidingExpiration: ['SlidingExpiration'],
   SlidingCappedExpiration: ['SlidingCappedExpiration'],
+  StoredSessionReader: ['StoredSessionReader'],
 };
 
 type Entries = [string, string[]][];
@@ -633,7 +635,7 @@ describe('@spinajs/authn-session contracts', function () {
       expect(meta.inject[0].serviceFunc!(KEY, container)).to.deep.eq({ service: 'SlidingCappedExpiration', options: cfg[KEY] });
     });
 
-    describe('loading the built package registers only the issuer, the memory store and the expiration strategies', () => {
+    describe('loading the built package registers only the issuer, the memory store, the expiration strategies and the stored session reader', () => {
       let esm: Probe;
 
       before(() => {
