@@ -167,8 +167,8 @@ export class RedisSessionStore extends SessionProvider {
         only,
         async () => {
           const raw = await this.Client.get(key);
-          const row = raw ? this.renewable(session.SessionId, raw) : null;
-          return raw && row ? { raw, session: row } : null;
+          const row = raw ? this.toSession(session.SessionId, raw) : null;
+          return raw && row && this.hasReadableCreation(JSON.parse(raw) as IStoredSession) ? { raw, session: row } : null;
         },
         async ({ raw }, next) => {
           const value = JSON.stringify({ ...(JSON.parse(raw) as IStoredSession), Expiration: next.Expiration?.toISO(), Data: encodeSessionData(next.Data) });
@@ -425,17 +425,6 @@ export class RedisSessionStore extends SessionProvider {
       ExternalKey: typeof stored.ExternalKey === 'string' ? stored.ExternalKey : undefined,
       Tenant: typeof stored.Tenant === 'string' ? stored.Tenant : undefined,
     });
-  }
-
-  /** The session touch may write over; null, with a warning, for a value that does not decode: its Data would be lost. */
-  private renewable(sessionId: string, raw: string): ISession | null {
-    try {
-      const session = this.toSession(sessionId, raw);
-      return session && this.hasReadableCreation(JSON.parse(raw) as IStoredSession) ? session : null;
-    } catch (err) {
-      this.Log.warn(err as Error, 'A session the store cannot read is not renewed');
-      return null;
-    }
   }
 
   /**

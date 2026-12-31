@@ -6,7 +6,6 @@ Renewing a session no longer overwrites a value that another request stored mean
 
 - Parallel requests that renew one session no longer fail with `Session touch lost 10 races in a row`: a renewal ends when another one was faster.
 - More than ten writes to one session at the same moment can still fail with an error. A failed `set()` has stored nothing.
-- `touch` no longer writes over a row whose `Data` does not decode. It returns `false` and logs a warning.
 - During a rolling update processes with the old version still write all data. The change is complete once every process runs the new version.
 
 Breaking for subclasses:
