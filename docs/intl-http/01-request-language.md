@@ -212,7 +212,7 @@ export class PagesController extends BaseController {
 
 ## Related
 
-- [`@Lang()` route argument](02-lang-route-argument.md): the same detection, as an action parameter with an allow-list.
+- [`@Lang()` route argument](02-lang-route-argument.md): the stored language as an action parameter, with an allow-list.
 - [Custom language resolution](03-custom-language-resolution.md): refine the stored language without replacing this middleware.
 - [`@spinajs/http`](../http/README.md): `ServerMiddleware`, `Order` and `http.middlewares`.
 - [`@spinajs/intl`](../intl/README.md): `guessLanguage()`, `__()` and the `intl.*` config.
