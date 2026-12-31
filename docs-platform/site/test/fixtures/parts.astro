@@ -151,6 +151,10 @@ const page = '/http/10-responses/';
     <CardGrid large>
       <Card title={['authz', 'orm']} href={page}>Several names in <code>title</code>: packages that work together.</Card>
     </CardGrid>
+    <CardGrid large lined>
+      <Card label="01" title="Core" tagline="The container everything runs in." href={page} note="di · configuration · validation" action="Read the docs">Dependency injection and configuration.</Card>
+      <Card label="02" title="spinajs doctor" note="cli · compiler">Checks the manifest of the app and names what is wrong.</Card>
+    </CardGrid>
     <div class="row">
       <Button href={page} filled marker large>Read the documentation</Button>
       <Button href={page} marker large>View on GitHub</Button>
