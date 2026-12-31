@@ -97,6 +97,9 @@ Event types (`AuthnEventType`):
 | Impersonation | `impersonation.start`, `impersonation.end`, `impersonation.expire` |
 | Email codes | `code.request` |
 | Refused by an action hook | `role.switch`, `request.refuse` |
+| Stored provider tokens | `provider-token.store`, `provider-token.use`, `provider-token.refresh`, `provider-token.revoke`, `provider-token.remove`, `provider-token.consent`, `provider-token.obo` |
+
+The `provider-token.*` events carry `identity` and, in `data`, only the `provider` key, the `scopes` names, a `reason`, whether the access token was `refreshed` and how many rows were `removed`; never a token. `removeProviderTokens` publishes `provider-token.remove` (see [Stored provider tokens](02-contracts-and-packages.md#stored-provider-tokens)).
 
 The reasons the core writes are listed in [Authentication flow](01-authentication-flow.md#results-and-failure-reasons).
 

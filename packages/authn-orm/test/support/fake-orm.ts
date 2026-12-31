@@ -21,6 +21,10 @@ const TABLES: Record<string, { key: string[]; columns: Col[] }> = {
   authn_mfa: { key: ['identity', 'step'], columns: [['identity', 'varchar'], ['step', 'varchar'], ['secret_enc', 'text'], ['secret_hash', 'varchar'], ['key_id', 'varchar'], ['confirmed_at', 'datetime', true], ['last_step', 'bigint', true], ['created_at', 'datetime']] },
   authn_recovery_code: { key: ['id'], columns: [['id', 'varchar'], ['identity', 'varchar'], ['code_hash', 'varchar'], ['used_at', 'datetime', true]] },
   authn_nonce: { key: ['k'], columns: [['k', 'varchar'], ['expires_at', 'datetime']] },
+  authn_provider_token: {
+    key: ['identity', 'provider'],
+    columns: [['identity', 'varchar'], ['provider', 'varchar'], ['subject', 'varchar'], ['access_enc', 'text', true], ['access_expires_at', 'datetime', true], ['refresh_enc', 'text', true], ['key_id', 'varchar'], ['scopes', 'text'], ['revoked_at', 'datetime', true], ['revoked_reason', 'varchar', true], ['version', 'int'], ['created_at', 'datetime'], ['updated_at', 'datetime']],
+  },
 };
 
 function describeTable(table: string): IColumnDescriptor[] {
@@ -69,15 +73,15 @@ export interface FakeOrm {
   dispose(): Promise<void>;
 }
 
-/** Boots an Orm on a recording driver; `executed` starts empty after the boot. */
-export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS): Promise<FakeOrm> {
+/** Boots an Orm on a recording driver; `executed` starts empty after the boot. `authn` is merged into the `authn` configuration. */
+export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS, authn?: Record<string, unknown>): Promise<FakeOrm> {
   const driverName = `orm-driver-fake-${dialect}`;
   const connection = { Name: `n4-fake-${dialect}`, Driver: driverName };
 
   class FakeOrmConfiguration extends FrameworkConfiguration {
     protected onLoad(): IConfigLike {
       // the recording driver keeps no tracking table: the boot must not ask it about the migrations this process registers
-      return { db: { DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] } };
+      return { ...(authn && { authn }), db: { DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] } };
     }
   }
 

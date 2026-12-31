@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 import { OrmDriver, QueryContext } from '@spinajs/orm';
 
-import { AuthnInitial_2026_10_02_00_00_00, readInstant } from '../src/index.js';
+import { AuthnInitial_2026_10_02_00_00_00, AuthnProviderToken_2026_12_19_00_00_00, readInstant } from '../src/index.js';
 import { bootDb, createPgDatabase, DB_KINDS, DbKind, dropPgDatabase, rawQuery, requirePostgres, TestDb } from './support/db.js';
 
 chai.use(chaiAsPromised);
@@ -16,6 +16,7 @@ const expect = chai.expect;
 
 const MIGRATION = 'AuthnInitial_2026_10_02_00_00_00';
 const TABLES = ['authn_identity', 'authn_throttle', 'authn_secret', 'authn_mfa', 'authn_recovery_code', 'authn_nonce'];
+const PROVIDER_TOKEN_MIGRATION = 'AuthnProviderToken_2026_12_19_00_00_00';
 
 type ColumnKind = 'string' | 'text' | 'int' | 'bigint' | 'boolean' | 'datetime';
 
@@ -71,6 +72,21 @@ const SCHEMA: Record<string, ColumnSpec[]> = {
     ['k', 'string', 160, false],
     ['expires_at', 'datetime', null, false],
   ],
+  authn_provider_token: [
+    ['identity', 'string', 100, false],
+    ['provider', 'string', 64, false],
+    ['subject', 'string', 255, false],
+    ['access_enc', 'text', null, true],
+    ['access_expires_at', 'datetime', null, true],
+    ['refresh_enc', 'text', null, true],
+    ['key_id', 'string', 32, false],
+    ['scopes', 'text', null, false],
+    ['revoked_at', 'datetime', null, true],
+    ['revoked_reason', 'string', 64, true],
+    ['version', 'int', null, false],
+    ['created_at', 'datetime', null, false],
+    ['updated_at', 'datetime', null, false],
+  ],
 };
 
 const PRIMARY_KEYS: Record<string, string[]> = {
@@ -80,6 +96,7 @@ const PRIMARY_KEYS: Record<string, string[]> = {
   authn_mfa: ['identity', 'step'],
   authn_recovery_code: ['id'],
   authn_nonce: ['k'],
+  authn_provider_token: ['identity', 'provider'],
 };
 
 const NATIVE_TYPES: Record<DbKind, Record<ColumnKind, string>> = {
@@ -313,6 +330,23 @@ for (const kind of DB_KINDS) {
       for (const table of TABLES) {
         expect(await db.driver.schema().tableExists(table), table).to.eq(true);
       }
+    });
+
+    it(`${PROVIDER_TOKEN_MIGRATION} is registered and applied, and its down() drops only authn_provider_token`, async () => {
+      expect(db.orm.Migrations.some((m) => m.type === AuthnProviderToken_2026_12_19_00_00_00)).to.eq(true);
+      const status = (await db.migrator.Runner.status()).find((s) => s.name === PROVIDER_TOKEN_MIGRATION);
+      expect([status?.pending, status?.failed, status?.checksumMismatch]).to.deep.eq([false, false, false]);
+
+      // `all`: the test above re-applied AuthnInitial as the last batch, which a named down() alone would look in.
+      const undone = await db.migrator.Runner.down(PROVIDER_TOKEN_MIGRATION, { all: true });
+      expect(undone.map((m) => m.constructor)).to.deep.eq([AuthnProviderToken_2026_12_19_00_00_00]);
+      expect(await db.driver.schema().tableExists('authn_provider_token')).to.eq(false);
+      for (const table of TABLES) {
+        expect(await db.driver.schema().tableExists(table), table).to.eq(true);
+      }
+
+      await db.migrator.Runner.up(PROVIDER_TOKEN_MIGRATION);
+      expect(await db.driver.schema().tableExists('authn_provider_token')).to.eq(true);
     });
   });
 
