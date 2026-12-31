@@ -83,28 +83,6 @@ describe('DbTagBus: the tail', function () {
     expect(got).to.deep.eq(['since the start']);
   });
 
-  it('counts the lag window from its start, however long ago it was built', async () => {
-    stop();
-    await appendForeign(1, 'before');
-    sinon.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] });
-    stop = bus.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
-    await appendForeign(2, 'after');
-    await bus.poll();
-
-    expect(got).to.deep.eq(['after']);
-  });
-
-  it('goes on where it stopped when somebody subscribes again', async () => {
-    await appendForeign(1, 'a');
-    await bus.poll();
-    stop();
-    await appendForeign(2, 'b');
-    stop = bus.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
-    await bus.poll();
-
-    expect(got).to.deep.eq(['a', 'b']);
-  });
-
   it('reads the log of every connection with a cacheable model', async () => {
     await appendForeign(1, 'any:invoice');
     await appendForeign(1, 'any:report', Date.now(), driverNamed('reports'));

@@ -164,7 +164,8 @@ already confined.
 
 `TenantModels` tells which models are tenant models, for tooling and other packages. It is a singleton registered in
 the root container, so `DI.resolve(TenantModels)` and the container of a query (`query.Container.resolve(TenantModels)`)
-return the same instance. A child container created with `isolateSingletons: true` builds an instance of its own.
+return the same instance. A child container created with `isolateSingletons: true` builds an instance of its own,
+which reads the Orm of that container and refuses a declared class which that Orm does not list.
 
 | Member | Returns |
 | --- | --- |
@@ -176,8 +177,8 @@ return the same instance. A child container created with `isolateSingletons: tru
 | `all()` | One entry per ORM model that is or descends from a tenant model and has its own table; throws as `of()` does |
 | `rlsModels()` | The model classes of `all()` whose tables carry [row level security](06-row-level-security.md) |
 
-`Any`, `ofTable()`, `all()` and `rlsModels()` read the models of the Orm, indexed once per Orm, and throw
-`InvalidOperation` when a declared class maps a table and is [not a model of the Orm](#decorators); `has()`, `of()` and
+`Any`, `ofTable()`, `all()` and `rlsModels()` read the models of the Orm, indexed once per Orm and again when a class was
+declared since, and throw `InvalidOperation` when a declared class maps a table and is [not a model of the Orm](#decorators); `has()`, `of()` and
 `isolationOf()` answer for any class. The `tenancy.orm` defaults are read from the application's `Configuration` on
 every call, so use the service once the Configuration is resolved. To change the answers in tests, register a subclass
 in its place before it is first resolved: `DI.register(MyTenantModels).as(TenantModels)`.

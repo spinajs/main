@@ -21,7 +21,7 @@ export interface PublishOptions {
 /** A service that must hear the first message, also in a process that never uses it otherwise. Register it with `@Injectable(BusMember)`. */
 export abstract class BusMember extends AsyncService {}
 
-// Made at module load, outside every request and transaction: what the first publish starts must not keep its context.
+// Made at module load, outside every request and transaction: a transport must not keep the context of its first user.
 const DETACHED = new AsyncResource('message-bus');
 
 /** Tells every process of one application that something changed. A change is a list of tags, such as `authn:token:42`. */
@@ -52,7 +52,7 @@ export class MessageBus extends SyncService {
   );
 
   private readonly id = randomBytes(8).toString('hex');
-  private readonly members = onceAsync(async () => DETACHED.runInAsyncScope(() => this.Container.resolve(Array.chainOf(BusMember))));
+  private readonly members = onceAsync(async () => this.Container.resolve(Array.chainOf(BusMember)));
   private readonly listeners = new ListenerSet<BusMessage>((error) => this.Log.error({ error }, 'message bus: a listener failed'));
   private readonly gapFailed = (error: unknown): void => this.Log.error({ error }, 'message bus: a gap listener failed');
   private readonly gaps = new ListenerSet<void>(this.gapFailed);
@@ -60,10 +60,6 @@ export class MessageBus extends SyncService {
   private leave: (() => void) | undefined;
   private timer: NodeJS.Timeout | undefined;
   private disposed = false;
-
-  public get Disposed(): boolean {
-    return this.disposed;
-  }
 
   /**
    * Resolves once the listeners of this process handled the tags and the transport took them. Inside a transaction of the

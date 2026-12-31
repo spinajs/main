@@ -5,16 +5,19 @@ import sinon from 'sinon';
 import { CacheService } from '@spinajs/cache';
 import { ConnectionRouter } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
-import { invalidateModel, invalidateRow } from '../src/index.js';
+import { CachedModelInvalidator } from '../src/index.js';
 import { TAG_BUSES, bootCacheApp, mainDriver, seed, sqlite, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
+
+const invalidator = (): CachedModelInvalidator => DI.resolve(CachedModelInvalidator);
 
 for (const bus of TAG_BUSES) {
   describe(`invalidating what the ORM cannot see on ${bus}`, function () {
@@ -43,20 +46,20 @@ function invalidatingUnseen(bus: string): void {
     await app.dispose();
   });
 
-  it('drops every list of a model with invalidateModel', async () => {
+  it('drops every list of a model', async () => {
     const list = () => Invoice.where('customer_id', 1).cache({ ttl: '1m' });
     await list();
-    await invalidateModel(Invoice);
+    await invalidator().model(Invoice);
     await list();
 
     expect(seen).to.deep.eq([['any:invoice', 'bulk:invoice']]);
     expect(sql.selects('customer_id')).to.have.length(2);
   });
 
-  it('drops one row with invalidateRow, precisely when its partitions are named', async () => {
-    await invalidateRow(Customer, 1);
-    await invalidateRow(Invoice, 1, { customer_id: 1 });
-    await invalidateRow(Invoice, 2);
+  it('drops one row, precisely when its partitions are named', async () => {
+    await invalidator().row(Customer, 1);
+    await invalidator().row(Invoice, 1, { customer_id: 1 });
+    await invalidator().row(Invoice, 2);
 
     expect(seen).to.deep.eq([
       ['row:customer:1', 'any:customer'],
@@ -67,7 +70,7 @@ function invalidatingUnseen(bus: string): void {
 
   it('publishes after the commit inside a transaction', async () => {
     await mainDriver().transaction(async () => {
-      await invalidateModel(Customer);
+      await invalidator().model(Customer);
       expect(seen).to.deep.eq([]);
     });
 
@@ -75,7 +78,8 @@ function invalidatingUnseen(bus: string): void {
   });
 
   it('refuses a model that is not cacheable', async () => {
-    await expect(invalidateModel(Note)).to.be.rejectedWith(InvalidArgument, 'invalidateModel(): Note is not declared cacheable, so nothing of it is cached');
+    await expect(invalidator().model(Note)).to.be.rejectedWith(InvalidArgument, 'Note is not declared cacheable, so nothing of it is cached');
+    await expect(invalidator().row(Note, 1)).to.be.rejectedWith(InvalidArgument, 'Note is not declared cacheable');
   });
 }
 
@@ -118,7 +122,7 @@ function invalidatingRouted(bus: string): void {
 
   it("bumps after the commit of a transaction on the model's routed connection", async () => {
     await Customer.transaction(async () => {
-      await invalidateRow(Customer, 1);
+      await invalidator().row(Customer, 1);
       expect(seen).to.deep.eq([]);
     });
 

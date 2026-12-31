@@ -1,5 +1,5 @@
 import { CACHE_METRICS, CacheService, stampBumps } from '@spinajs/cache';
-import { Injectable, LazyInject, Singleton } from '@spinajs/di';
+import { Injectable, Singleton } from '@spinajs/di';
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
 import { CacheTagLogWriteFailed } from './errors.js';
@@ -9,19 +9,12 @@ import { TransactionalTagBus } from './transactional-tag-bus.js';
 @Singleton()
 @Injectable()
 export class WriteTagPublisher {
-  @LazyInject(CacheService)
-  protected Cache: CacheService | Promise<CacheService>;
-
   @Logger('cache')
   protected Log: Log;
 
-  /** With no driver, for an application without an Orm, it invalidates at once. For a write it throws only CacheTagLogWriteFailed. */
-  public async publish(driver: OrmDriver | undefined, tags: readonly string[]): Promise<void> {
+  /** Throws only CacheTagLogWriteFailed. */
+  public async publish(driver: OrmDriver, tags: readonly string[]): Promise<void> {
     if (tags.length === 0) return;
-    if (driver === undefined) {
-      await (await this.Cache).invalidate(tags);
-      return;
-    }
     try {
       await this.publishWrite(driver, tags);
     } catch (error) {

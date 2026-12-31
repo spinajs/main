@@ -106,7 +106,8 @@ describe('DbMessageTransport', function () {
 
   it('keeps a message in the process when the log is missing from the start', async () => {
     await dropLog();
-    await transport.send({ origin: 'x', tags: ['a'] });
+
+    await expect(transport.send({ origin: 'x', tags: ['a'] })).to.be.fulfilled;
   });
 
   it('stops reading when its bus is disposed', async () => {

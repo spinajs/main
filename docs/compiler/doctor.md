@@ -73,7 +73,7 @@ A comment silences one code on its own line and on the line below it. The reason
 | `AUTHZ` | `// spinajs-authz-ignore <code>: <reason>` |
 | `TEN`, except `TEN009`, which has no line, and `TEN016` | `// spinajs-tenancy-ignore <code>: <reason>` |
 | `SQL001` to `SQL006`, `SQL010` | `-- spinajs-sql-ignore` inside the template; no reason |
-| `CACHE003` | `-- spinajs-cache-invalidated` inside the template, once the code calls `invalidateModel()` |
+| `CACHE003` | `-- spinajs-cache-invalidated` inside the template, once the code calls `CachedModelInvalidator.model()` |
 | `ORM101`, `ORM102` | `// spinajs-orm-ignore <code>: <reason>`, see [N+1 diagnostics](n-plus-one.md) |
 
 The other codes have no comment: fix the code.

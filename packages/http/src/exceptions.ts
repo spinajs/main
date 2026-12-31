@@ -1,4 +1,5 @@
 import { Exception } from '@spinajs/exceptions';
+import type { IRouteOutcome } from './interfaces.js';
 
 export class EntityTooLargeException extends Exception {}
 
@@ -31,6 +32,19 @@ export class RouteClientGone extends Exception {
 export class RouteAnsweredInPlace extends RouteClientGone {
   constructor() {
     super({ beforeRoute: false }, 'The request was answered in place of the route before the route answered');
+  }
+}
+
+/**
+ * For an `onAround`: the outcome of `proceed()`, or undefined when no reply of the route is left to look at, because the
+ * client went away or the request was answered in place of the route. Any other error is thrown.
+ */
+export async function proceedUnlessGone(proceed: () => Promise<IRouteOutcome>): Promise<IRouteOutcome | undefined> {
+  try {
+    return await proceed();
+  } catch (err) {
+    if (err instanceof RouteClientGone) return undefined;
+    throw err;
   }
 }
 
