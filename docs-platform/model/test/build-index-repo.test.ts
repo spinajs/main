@@ -24,7 +24,7 @@ describe('buildDocsIndexFromRepo', () => {
 
     const index = await buildDocsIndexFromRepo(repo.root, { siteOrigin: 'https://docs.example.com' });
 
-    expect(index.pages.map((page) => page.id)).toEqual(['di/01-registering-services', 'index']);
+    expect(index.pages.map((page) => page.id)).toEqual(['di/01-registering-services', 'docs']);
     expect(JSON.stringify(index)).not.toMatch(/superpowers|roadmap|Secret plan|Draft/);
   });
 
@@ -43,7 +43,7 @@ describe('buildDocsIndexFromRepo', () => {
 
     const index = await buildDocsIndexFromRepo(repo.root, { siteOrigin: 'https://docs.example.com' });
 
-    expect(index.pages.map((page) => page.id)).toEqual(['di/01-registering-services', 'index']);
+    expect(index.pages.map((page) => page.id)).toEqual(['di/01-registering-services', 'docs']);
     expect(JSON.stringify(index)).not.toMatch(/Forced/);
   });
 

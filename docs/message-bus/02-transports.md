@@ -18,6 +18,20 @@ export default {
 };
 ```
 
+## Shipped transports
+
+Importing the package registers its transport.
+
+| Transport | Package | Other processes hear a message | Inside a transaction | After a broken connection |
+| --- | --- | --- | --- | --- |
+| `InProcessTransport` | `@spinajs/message-bus` | never | sent to nobody | nothing to lose |
+| [`DbMessageTransport`](../cache-orm/03-tag-log.md#messages-of-the-message-bus) | `@spinajs/cache-orm` | at their next poll, `cache.orm.tagLog.pollMs` (1 second) | saved with the transaction on its connection, gone after a rollback | the process reads the messages it has not read yet; no gap |
+| [`RedisMessageTransport`](../cache-redis/02-message-transport.md) | `@spinajs/cache-redis` | within milliseconds | sent at once, a rollback does not take it back | the messages sent meanwhile are lost; the process gets a [gap](01-publish-and-listen.md#gaps) and starts fresh |
+
+With both packages installed, name `DbMessageTransport` when the application has `@Cacheable` models: the message of a write is then saved in the transaction of the write. Without such models, name `RedisMessageTransport`.
+
+`DbMessageTransport` needs the table `cache_tag_log`. Without it a message stays in its process, with one warning. A message can also be missed, without a gap, when its transaction stays open longer than `cache.orm.tagLog.lagWindowMs` (30 seconds) after the publish.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | How to replace or extend |
@@ -68,11 +82,12 @@ export class WorkerTransport extends MessageTransport {
 }
 ```
 
-Import the file in every thread before the bus is used.
+Import the file in every thread before the configuration is resolved.
 
 ## Important behaviour
 
 - **Call `gap` whenever messages may be lost,** for example after a reconnect. Without it a process keeps old values and nobody knows.
+- **A message of `DbMessageTransport` belongs to the transaction that is open on its connection,** `cache.orm.tagLog.connection`, also when the change itself is on another one. A rollback there takes the message back. When the message cannot be written, `publish` rejects; on PostgreSQL the transaction is lost then, and its commit throws although the caller caught the error, while SQLite commits it without the message. Publish after the commit to avoid both.
 - **The message may come back to its sender.** The bus drops it by `origin`.
 - **Ignore fields you do not know, and pass the message on as it is.** During a deployment an older and a newer version talk to each other.
 - **`send` and `listen` can be called without each other.** A process that only publishes never listens.

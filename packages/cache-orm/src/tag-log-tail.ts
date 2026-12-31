@@ -15,10 +15,10 @@ const DETACHED = new AsyncResource('cache-orm:tag-log-tail');
 // A full batch is read again at once, up to this many times per poll.
 const MAX_ROUNDS = 10;
 
-/** Takes rows in the order they were read, those of this process included, and returns how many it delivered. */
-export type TagLogReceiver = (rows: readonly TagLogRow[]) => number;
+/** Takes rows in the order they were read, those of this process included. */
+export type TagLogReceiver = (rows: readonly TagLogRow[]) => void;
 
-/** Reads the log of every connection once per `cache.orm.tagLog.pollMs`. Every reader has its own, with its own cursors. */
+/** Reads the log of every connection once per `cache.orm.tagLog.pollMs`. */
 @NewInstance()
 export class TagLogTail {
   @Autoinject(CacheTagLog)
@@ -46,10 +46,6 @@ export class TagLogTail {
 
   private polling: Promise<number> | undefined;
 
-  public get Running(): boolean {
-    return this.timer !== undefined;
-  }
-
   /** One receiver at a time. Started again after stop(), the tail goes on where it stopped. */
   public start(receive: TagLogReceiver): void {
     this.stop();
@@ -65,7 +61,7 @@ export class TagLogTail {
     this.receive = undefined;
   }
 
-  /** Reads every log once, one poll at a time; returns how many rows the receiver delivered. */
+  /** Reads every log once, one poll at a time; returns how many rows the receiver got. */
   public poll(): Promise<number> {
     this.polling ??= this.pollAll().finally(() => {
       this.polling = undefined;
@@ -119,7 +115,9 @@ export class TagLogTail {
 
   private take(cursor: LogCursor, rows: readonly TagLogRow[], now: number): number {
     const taken = cursor.accept(rows, now);
-    return taken.length === 0 ? 0 : (this.receive?.(taken) ?? 0);
+    if (taken.length === 0 || this.receive === undefined) return 0;
+    this.receive(taken);
+    return taken.length;
   }
 
   private pollFailed(error: unknown): void {

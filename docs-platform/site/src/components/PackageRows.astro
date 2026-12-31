@@ -1,0 +1,153 @@
+---
+/** Rows of the package index. The filter reads the text of a row, src/scripts/package-list.ts its link. */
+import { statusLabel } from '@docs-platform/model/markdown-conventions';
+import { getCollection } from 'astro:content';
+import { readDocMeta } from '../content/doc-meta.ts';
+import type { PackageArea } from '../content/package-index.ts';
+import { release } from '../navigation/shell.ts';
+import Chip from './ui/Chip.astro';
+import Icon from './ui/Icon.astro';
+
+interface Props {
+  packages: PackageArea['packages'];
+}
+
+const SCOPE = '@spinajs/';
+const pages = new Map((await getCollection('docs')).map(({ id, data }) => [id, data]));
+
+/** The index knows the folder. The name on npm can differ. */
+const rows = Astro.props.packages.map(({ name: folder, description, packageKind }) => {
+  const meta = readDocMeta(pages.get(folder));
+  const fullName = meta?.facts?.name ?? folder;
+  const scope = fullName.startsWith(SCOPE) ? SCOPE : '';
+  // Before the release package.json still has the last version, which these docs do not describe.
+  const version = release?.state === 'next' ? undefined : meta?.facts?.version;
+  return { folder, description, packageKind, scope, name: fullName.slice(scope.length), status: meta?.status, version };
+});
+---
+
+<ul class="rows" role="list">
+  {/* The spaces keep the words of two cells apart. */}
+  {
+    rows.map(({ folder, description, packageKind, scope, name, status, version }) => (
+      <li class="row" data-filter={packageKind}>
+        <span class="name">
+          <a href={`/${folder}/`}>{scope && <><span class="scope">{scope}</span><wbr /></>}{name}</a>{' '}
+          {status && <span class={`dp-badge dp-badge--${status.status}`}>{statusLabel(status)}</span>}
+        </span>{' '}
+        <span class="text">{description}</span>{' '}
+        <span class="kind"><Chip accent={packageKind === 'Core'}>{packageKind}</Chip></span>{' '}
+        {version && <span class="version">{version}</span>}
+        <span class="arrow"><Icon name="arrow-right" /></span>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .rows {
+    padding: 0;
+    border-bottom: var(--docs-border);
+    list-style: none;
+  }
+
+  .row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.375rem 1rem;
+    align-items: center;
+    margin: 0;
+    padding-block: 0.875rem;
+    border-top: var(--docs-border);
+  }
+
+  .row::before {
+    content: none;
+  }
+
+  .name {
+    font: var(--docs-type-package-name);
+    font-variant-ligatures: none;
+    overflow-wrap: anywhere;
+  }
+
+  .name a {
+    color: var(--docs-text);
+    text-decoration: none;
+  }
+
+  /* The whole row is the link. */
+  .name a::after {
+    content: '';
+    position: absolute;
+    inset: 0 -0.5rem;
+  }
+
+  .name a:focus-visible {
+    outline: 0;
+  }
+
+  .name a:focus-visible::after {
+    outline: 2px solid var(--docs-accent-ui);
+    /* The next row would cover a ring outside of this one. */
+    outline-offset: -2px;
+  }
+
+  .scope {
+    color: var(--docs-text-soft);
+  }
+
+  .text {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+  }
+
+  .kind {
+    display: flex;
+  }
+
+  .version,
+  .arrow {
+    display: none;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-chip);
+  }
+
+  .row:hover .arrow {
+    color: var(--docs-text);
+  }
+
+  @media (min-width: 50rem) {
+    .row {
+      grid-template-columns: 15rem minmax(0, 1fr) 6.875rem 1rem;
+      gap: 1.5rem;
+      padding-inline-end: 0.5rem;
+    }
+
+    .row:has(> .version) {
+      grid-template-columns: 15rem minmax(0, 1fr) 6.875rem auto 1rem;
+    }
+
+    .text {
+      grid-area: auto;
+    }
+
+    .version,
+    .arrow {
+      display: block;
+    }
+  }
+
+  @media (min-width: 90rem) {
+    .row {
+      grid-template-columns: 16.25rem minmax(0, 1fr) 6.875rem 1rem;
+    }
+
+    .row:has(> .version) {
+      grid-template-columns: 16.25rem minmax(0, 1fr) 6.875rem auto 1rem;
+    }
+  }
+</style>

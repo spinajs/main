@@ -88,7 +88,7 @@ describe('pages and sections', () => {
       expect(store.getPage(id)?.id).toBe('di/01-registering-services');
     }
     expect(store.getPage('di/README')?.id).toBe('di');
-    expect(store.getPage('')?.id).toBe('index');
+    expect(store.getPage('')?.siteUrl).toBe('https://docs.example.com/docs/');
     expect(store.getPage('nope')).toBeUndefined();
   });
 

@@ -9,7 +9,9 @@ import FilterRow from '../../src/components/ui/FilterRow.astro';
 import Hero from '../../src/components/ui/Hero.astro';
 import Icon from '../../src/components/ui/Icon.astro';
 import SearchButton from '../../src/components/ui/SearchButton.astro';
+import Marker from '../../src/components/ui/Marker.astro';
 import Section from '../../src/components/ui/Section.astro';
+import TextLink from '../../src/components/ui/TextLink.astro';
 
 const mcp = `{
   "mcpServers": {
@@ -52,6 +54,11 @@ const page = '/http/10-responses/';
       <Card label="02" title="Core concepts" links={[{ title: 'Dependency injection', href: page }, { title: 'Decorators and the manifest', href: page }]}>The container, configuration and the manifest. Everything else is built on these three.</Card>
       <Card label="03" title="Examples" links={[{ title: 'How spinajs fits together', href: page }, { title: 'REST API with the ORM', href: page }, { title: 'Testing an app', href: page }]}>Short samples of each part of the framework, and a map of how the parts fit together.</Card>
     </CardGrid>
+  </Section>
+
+  <Section title="How spinajs fits together" small surface>
+    <Fragment slot="lead">Your code is read once at build time, wired at boot, and served at run time.</Fragment>
+    <a slot="aside" class="dp-card__action" href={page}>Read the core concepts</a>
   </Section>
 
   <Section title="Examples by part.">
@@ -124,16 +131,50 @@ const page = '/http/10-responses/';
       <Card chip="@spinajs/http" title="Route arguments" href={page} note="/http/04-route-arguments" action="Open"><code>@Query</code>, <code>@Param</code>, <code>@Body</code> and the rest.</Card>
     </CardGrid>
     <SearchButton text="Search the docs" />
-    <p><a href="/"><Icon name="arrow-left" /> Docs home</a></p>
+    <p><a href="/docs/"><Icon name="arrow-left" /> Docs home</a></p>
   </Hero>
 
   <Hero label="What's new · Release 4.0" title="spinajs 4.0." soft="Built around a build step." art="release">
     <Fragment slot="lead">The compiler reads your code once and writes a manifest; the boot, validation, the docs and the typed client all come from it.</Fragment>
   </Hero>
 
+  <Hero title="TypeScript backend." soft="Every layer included." art="product">
+    <strong slot="logo">Logo</strong>
+    <Fragment slot="lead">The top of a product page: dark in both themes.</Fragment>
+  </Hero>
+
+  <Section label="Product" title="Dark in both themes." soft="With surface it is lighter." surface dark>
+    <Fragment slot="lead">Text, lines, cards and buttons take the dark values.</Fragment>
+    <CardGrid large>
+      <Card title="A card" href={page} action="Open">Its ground is the darker one.</Card>
+    </CardGrid>
+    <CardGrid large>
+      <Card title={['authz', 'orm']} href={page}>Several names in <code>title</code>: packages that work together.</Card>
+    </CardGrid>
+    <CardGrid large lined>
+      <Card label="01" title="Core" tagline="The container everything runs in." href={page} note="di · configuration · validation" action="Read the docs">Dependency injection and configuration.</Card>
+      <Card label="02" title="spinajs doctor" note="cli · compiler">Checks the manifest of the app and names what is wrong.</Card>
+    </CardGrid>
+    <div class="row">
+      <Button href={page} filled marker large>Read the documentation</Button>
+      <Button href={page} marker large>View on GitHub</Button>
+      <TextLink href={page}>Meet coderush</TextLink>
+    </div>
+  </Section>
+
+  <Section title="Cards with arrows." surface>
+    <CardGrid large arrows>
+      <Card title="Getting started" href={page} note={page}>The links of a product page.</Card>
+      <Card title="Examples" href={page} note={page}>The address stands on the last line.</Card>
+    </CardGrid>
+  </Section>
+
   <Section title="Buttons and icons.">
     <div class="row">
       <Button href="https://github.com/spinajs/main">GitHub</Button>
+      <Button href={page} filled marker>Get started</Button>
+      <TextLink href={page}>Browse the full package index</TextLink>
+      <Marker size={12} />
       <Icon name="arrow-right" />
       <Icon name="arrow-left" />
       <Icon name="arrow-down" />

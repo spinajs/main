@@ -1,0 +1,210 @@
+---
+import { Code } from 'astro:components';
+import controller from '../../../../../packages/create-spinajs/templates/base/src/controllers/HealthController.ts?raw';
+import Marker from '../../components/ui/Marker.astro';
+import Section from '../../components/ui/Section.astro';
+import { release } from '../../navigation/shell.ts';
+import { productSample } from '../../theme/code-theme.ts';
+import Digits from '../Digits.astro';
+
+const steps = [
+  { title: 'Create the app', command: 'npm create spinajs@latest my-app', text: 'writes a tested starter app.' },
+  { title: 'Write a controller', text: 'Decorators describe the route, its arguments and who may call it.' },
+  { title: 'Build the manifest', command: 'npm run build', text: 'compiles the app and writes what it contains.' },
+  { title: 'Check and ship', command: 'npm run doctor', text: 'checks the app before it is deployed.' },
+];
+---
+
+<Section label="From install to a running app" title="Four steps." dark>
+  <ol class="steps" role="list">
+    {
+      steps.map(({ title, command, text }, index) => (
+        <li>
+          <Digits value={String(index + 1).padStart(2, '0')} height={38} />
+          <div class="node">
+            <Marker size={12} />
+          </div>
+          <h3>{title}</h3>
+          <p>
+            {command && <code>{command}</code>} {text}
+          </p>
+        </li>
+      ))
+    }
+  </ol>
+  <div>
+    <div class="code">
+      <div class="bar">
+        <span>src/controllers/HealthController.ts</span>
+        {/* Copies the file only: the commands go into a terminal. */}
+        <button type="button">Copy</button>
+      </div>
+      <div class="lines dp-sample">
+        <pre class="command">npm create spinajs@latest my-app && cd my-app</pre>
+        {/* Without the tab stop that the highlighter sets: the box around it scrolls. */}
+        <Code code={controller} lang="ts" theme={productSample} wrap={null} tabindex={undefined} />
+        <pre class="command">npm run build && npm run doctor</pre>
+      </div>
+    </div>
+    {release?.state !== 'released' && <p class="note">create-spinajs is published with SpinaJS 4.0.0. Until then this command ends with a 404.</p>}
+  </div>
+</Section>
+
+<script>
+  import { copyOnClick } from '../../scripts/copy-button.ts';
+  import { initScrollBoxes } from '../../scripts/scroll-boxes.ts';
+
+  initScrollBoxes(document);
+  const button = document.querySelector<HTMLButtonElement>('.bar > button');
+  if (button) copyOnClick(button, () => document.querySelector('.astro-code')?.textContent ?? '');
+</script>
+
+<style>
+  .steps {
+    display: grid;
+    gap: 1.5rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+    align-content: start;
+    gap: 1.25rem;
+  }
+
+  .node {
+    display: flex;
+    align-items: center;
+  }
+
+  .node::after {
+    content: '';
+    flex: 1;
+    border-top: var(--docs-border);
+  }
+
+  li:not(:first-child) > .node > :global(svg) {
+    color: var(--docs-text);
+  }
+
+  h3 {
+    font: var(--docs-type-title-lg);
+    letter-spacing: var(--docs-tracking-title-lg);
+  }
+
+  p {
+    color: var(--docs-text-muted);
+  }
+
+  p code {
+    color: var(--docs-text);
+    font-size: var(--sl-text-code-sm);
+    line-height: 1;
+  }
+
+  .code {
+    padding: 1rem;
+    border-radius: var(--docs-radius);
+    background-color: var(--docs-code-bg);
+    print-color-adjust: exact;
+  }
+
+  .bar {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+    color: var(--docs-code-muted);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  .bar > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The margins take back what the click target adds to the line. */
+  .bar > button {
+    flex: none;
+    margin: -0.5rem;
+    padding: 0.5rem;
+    border: 0;
+    border-radius: var(--docs-radius);
+    background: none;
+    color: var(--docs-code-accent);
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+
+  .bar > button:hover {
+    color: var(--docs-code-text);
+  }
+
+  .bar > button:focus-visible {
+    outline-color: var(--docs-code-accent);
+    outline-offset: -2px;
+  }
+
+  @media (scripting: none) {
+    .bar > button {
+      display: none;
+    }
+  }
+
+  /* The fade of blocks.css leaves out the lowest 0.75rem, where a scrollbar can be. */
+  .lines {
+    margin-bottom: -0.75rem;
+    padding-bottom: 0.75rem;
+    scrollbar-color: var(--docs-code-soft) transparent;
+  }
+
+  .lines:focus-visible {
+    outline-color: var(--docs-code-accent);
+    outline-offset: -2px;
+  }
+
+  .lines > :global(pre) {
+    width: max-content;
+    font: var(--docs-type-code);
+  }
+
+  .lines > :global(pre + pre) {
+    margin-top: var(--docs-code-leading);
+  }
+
+  .command {
+    color: var(--docs-code-command);
+  }
+
+  .command::before {
+    content: '$ ' / '';
+    color: var(--docs-code-soft);
+  }
+
+  .note {
+    margin-top: 1rem;
+    font: var(--docs-type-small);
+  }
+
+  @media (min-width: 50rem) {
+    .code {
+      padding: 1.75rem 2rem;
+    }
+
+    .steps {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .steps {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+</style>

@@ -1,5 +1,7 @@
 # Getting started
 
+**From an empty folder to a tested API.**
+
 SpinaJS is a TypeScript framework for Node.js backends. `npm create spinajs` writes a small HTTP API with a health route, a todo list that validates its input, and tests. On this page you create it, run it, read its first route, check it and test it.
 
 ## Requirements

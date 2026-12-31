@@ -1,92 +1,83 @@
 # Examples
 
+**The framework at a glance. Then one sample per part.**
+
 Start with how SpinaJS fits together, then open the part you need. The files on each example page are complete.
 
 ## How SpinaJS fits together
 
-```mermaid
-flowchart TB
-  subgraph build["Build time"]
-    code["Your code"] --> compiler["spinajs build (@spinajs/compiler, does not run your code)"]
-    compiler --> manifest["app.manifest.json"]
-    manifest --> artifacts["openapi.json, asyncapi.json, typed client, config types"]
-  end
-  subgraph boot["Boot"]
-    sources["Configuration: files, env, secret stores, database"] --> container["DI container"]
-    container --> bootstrappers["Bootstrappers"]
-  end
-  subgraph run["Run time"]
-    direction TB
-    entries["Entry points: HTTP server, sockets, queue workers, scheduler, CLI"]
-    cross["Cross-cutting: authn, authz, validation, audit, tenancy, intl"]
-    data["Data: ORM, fs, cache, email, templates"]
-    observe["Observability: log, metrics, tracing"]
-    entries --> cross --> data
-    entries --> observe
-  end
-  manifest --> container
-  bootstrappers --> run
-```
+Your code is read once at build time, wired at boot, and served at run time. One container holds it all. [Read the core concepts](../core-concepts.md)
 
-The build reads your code without running it and writes the manifest; the app reads the manifest at boot instead of scanning folders. See [What is new in 4.0](../whats-new-4.0.md#manifest-and-compiler).
+### Build time
+
+1. **Your code**: controllers · models · jobs · commands · config
+2. **`spinajs build`**: `@spinajs/compiler`, never runs your code
+3. **`app.manifest.json`**: services · routes · models · schedules · contracts
+   - openapi.json · asyncapi.json · typed client · config types
+
+### Boot
+
+1. ***DI container***: `@spinajs/di`, one registry, lifetimes, child scopes
+2. **Bootstrappers**: the startup hooks of the packages
+3. **Configuration**: files · env · secret stores · database
+
+### Run time
+
+- **Entry points**: HTTP server · Sockets · Queue workers · Scheduler · CLI
+- **Cross-cutting**: Authn · Authz · Validation · Audit · Tenancy · Intl
+- **Data**: ORM · fs · Cache · Email · Templates
+- **Observability**: Log · Metrics · Tracing
 
 ### A request, end to end
 
-1. **Server middlewares** run on every request, ordered by their `Order`: cookie parser, client address, body parsers, CSRF guard, authentication.
-2. **The route** is matched; its policies and `@Access` rules run. A refusal answers 401 or 403 and the action does not run.
-3. **Arguments** are read from the path, query, headers and body, converted to the parameter types and validated against the schemas derived from them.
-4. **Your action** runs, with the services the container injected into the controller.
-5. **The answer** is the response object the action returns (`Ok`, `Created`, `NotFound`, …), or, for a thrown error, an `application/problem+json` body.
+1. Request
+2. Server middlewares
+3. Route + policies
+4. Arguments: convert, validate
+5. ***Your action***
+6. Services from DI
+7. Response or problem+json
 
 ## Examples by part
 
 | Example | What it shows | Part | Packages |
 | --- | --- | --- | --- |
-| [A REST API with validation and the ORM](00-rest-api-with-the-orm.md) | One resource from the request to the table: a route, a checked body, a model and a list filtered by status | End to end | `http`, `validation`, `orm`, `orm-sqlite`, `orm-http` |
-| [Dependency injection](01-dependency-injection.md) | A service asks for an abstract class and gets the implementation you registered | Core | `di` |
-| [Configuration](02-configuration.md) | A service reads values from config files, with a default and a value per environment | Core | `configuration`, `di` |
-| [REST controller](03-rest-controller.md) | Routes, arguments converted to their types, and response objects | HTTP | `http`, `di`, `configuration`, `fs` |
-| [Validation from types](04-validation-from-types.md) | A request body checked against its TypeScript type, with limits from JSDoc tags | HTTP | `http`, `cli`, `compiler` |
-| [Model and query](05-model-and-query.md) | A model, the migration that creates its table, and a typed query | Data | `orm`, `orm-sqlite`, `orm-cli` |
-| [Protect a route](06-protect-a-route.md) | A route that runs only for a caller who holds a permission on the invoice in its path | Security | `authn-http`, `authz-http`, `http` |
-| [Queue job](07-queue-job.md) | A job sent from a route, run by a worker, with its progress and result stored | Background work | `queue`, `http`, `orm`, `configuration` |
-| [Scheduled task](08-scheduled-task.md) | A nightly task that runs on one replica and never overlaps itself | Background work | `scheduler`, `orm` |
-| [Audit trail](09-audit-trail.md) | Who paid an invoice, recorded in a trail of its own and read back by person | Security | `audit`, `audit-orm` |
-| [Socket contract](10-socket-contract.md) | One type that the socket server is checked against and the client is typed by | Real time | `http-socket-common`, `http-socket`, `http-socket-client` |
-| [CLI command](11-cli-command.md) | A command of your app with an argument and a flag, run through `spinajs` | Tooling | `cli` |
-| [Testing an app](12-testing-an-app.md) | A test that boots the app, reads a config value and calls a route over HTTP | Tooling | `testing`, `http` |
+| [Dependency injection](01-dependency-injection.md) | Register an implementation, inject it anywhere. | Core | `@spinajs/di` |
+| [Configuration](02-configuration.md) | Typed values with defaults, from files and env. | Core | `@spinajs/configuration` |
+| [REST controller](03-rest-controller.md) | Routes, arguments and typed responses. | HTTP | `@spinajs/http` |
+| [Validation from types](04-validation-from-types.md) | The DTO is the schema. JSDoc adds limits. | HTTP | `@spinajs/validation` |
+| [Model and query](05-model-and-query.md) | A model, its table and a typed query. | Data | `@spinajs/orm` |
+| [Protect a route](06-protect-a-route.md) | Sign-in and permission checks per route. | Security | `@spinajs/authz-http` |
+| [Queue job](07-queue-job.md) | Emit from the web process, run in a worker. | Jobs | `@spinajs/queue` |
+| [Scheduled task](08-scheduled-task.md) | Named schedules with overlap rules. | Jobs | `@spinajs/scheduler` |
+| [Audit trail](09-audit-trail.md) | Record an action, read it back by actor. | Data | `@spinajs/audit` |
+| [Socket contract](10-socket-contract.md) | Typed messages the server enforces. | HTTP | `@spinajs/http-socket` |
+| [CLI command](11-cli-command.md) | A command with arguments, options and DI. | Core | `@spinajs/cli` |
+| [Testing an app](12-testing-an-app.md) | Boot the real container in a test. | Testing | `@spinajs/testing` |
+| [REST API with the ORM](00-rest-api-with-the-orm.md) | One resource, from the request to the table. | HTTP | `@spinajs/orm` |
 
 ## The code at a glance
-
-Short extracts from the examples above. Imports and surrounding code are left out.
 
 ### [Dependency injection](01-dependency-injection.md)
 
 ```ts
-@Injectable()
-export class SignupService {
+@Injectable(PasswordHasher)
+class ScryptHasher extends PasswordHasher { /*…*/ }
+
+class SignupService {
   @Autoinject()
   protected Hasher: PasswordHasher;
-
-  public signup(email: string, password: string) {
-    return {
-      email,
-      passwordHash: this.Hasher.hash(password),
-    };
-  }
 }
 ```
 
 ### [Configuration](02-configuration.md)
 
 ```ts
-@Injectable()
 export class Mailer {
   @Config('mailer.fromAddress', {
     defaultValue: 'no-reply@localhost',
   })
   protected FromAddress: string;
-  // …
 }
 ```
 
@@ -106,10 +97,7 @@ public get(@Param() id: number) {
 
 ```ts
 export class CreateUser {
-  /**
-   * @minLength 1
-   * @maxLength 80
-   */
+  /** @maxLength 80 */
   public name: string;
   /** @format email */
   public email: string;
@@ -121,14 +109,11 @@ export class CreateUser {
 ```ts
 @Model('invoices')
 export class Invoice extends ModelBase<Invoice> {
-  // …
+  @Primary() public Id: number;
+  public Status: string;
 }
 
-export async function unpaidInvoices(): Promise<Invoice[]> {
-  return await Invoice
-    .where('Status', 'unpaid')
-    .take(50);
-}
+await Invoice.where('Status', 'unpaid').take(50);
 ```
 
 ### [Protect a route](06-protect-a-route.md)
@@ -149,19 +134,10 @@ public get(@Param() id: string) {
 @Job()
 export class GenerateInvoicePdf extends QueueJob {
   public InvoiceId: number;
-
-  public async execute(
-    progress: JobProgressCallback,
-  ) {
-    await progress(50, {
-      phase: 'render',
-      message: `invoice ${this.InvoiceId}`,
-    });
-    return {
-      file: `invoices/${this.InvoiceId}.pdf`,
-    };
-  }
+  // …
 }
+
+await GenerateInvoicePdf.emit({ InvoiceId: id });
 ```
 
 ### [Scheduled task](08-scheduled-task.md)
@@ -169,92 +145,50 @@ export class GenerateInvoicePdf extends QueueJob {
 ```ts
 @Schedule('rebuild-index', {
   cron: '0 3 * * *',
-  timezone: 'Europe/Warsaw',
   overlap: 'skip',
 })
 export class RebuildIndex extends ScheduledTask {
-  public async execute(ctx: RunContext) {
-    const ids = await ctx.step(
-      'load documents',
-      () => loadDocumentIds(),
-    );
-    // …
-    return { documents: ids.length };
-  }
+  // …
 }
 ```
 
 ### [Audit trail](09-audit-trail.md)
 
 ```ts
-await audit().record(
-  {
-    kind: 'action',
-    action: 'invoice.paid',
-    subject: { type: 'invoice', id: invoiceId },
-    data: { method },
-  },
-  { trail: 'billing' },
-);
+await audit().record({
+  kind: 'action', action: 'invoice.paid',
+  subject: { type: 'invoice', id: invoiceId },
+}, { trail: 'billing' });
 
-export async function paymentsBy(actor: string) {
-  return audit().trail('billing').byActor(actor, {
-    actions: ['invoice.paid'],
-    order: 'desc',
-    limit: 50,
-  });
-}
+await audit().trail('billing').byActor(actor);
 ```
 
 ### [Socket contract](10-socket-contract.md)
 
 ```ts
-export type Docs = {
-  commands: {
-    'docs.open': [
-      { id: string },
-      {
-        id: string;
-        title: string;
-        revision: number;
-      },
-    ];
-  };
-  // …
-};
-
 export const DOCS = defineContract<Docs>('docs');
+
+@SocketController('docs', { contract: DOCS })
+class DocsSocket extends BaseSocketController {
+  // …
+}
 ```
 
 ### [CLI command](11-cli-command.md)
 
 ```ts
-@Command(
-  'sessions:purge',
-  'Purge sessions older than a number of days',
-)
+@Command('sessions:purge', 'Purge old sessions')
 @Argument('days', true, 'age in days')
-@Option(
-  '-d, --dry-run',
-  false,
-  'count the sessions without deleting them',
-)
+@Option('-d, --dry-run', false, 'only count them')
 export class PurgeSessions extends CliCommand {
-  public async execute(
-    days: string,
-    options: { dryRun?: boolean },
-  ): Promise<void> {
-    // …
-  }
+  // …
 }
 ```
 
 ### [Testing an app](12-testing-an-app.md)
 
 ```ts
-const app = useTestApp({
-  // …
-});
+const app = useTestApp({ /* … */ });
 
 it('reads its configuration', () => {
   assert.equal(
@@ -262,6 +196,18 @@ it('reads its configuration', () => {
     'billing',
   );
 });
+```
+
+### [REST API with the ORM](00-rest-api-with-the-orm.md)
+
+```ts
+@BasePath('invoices')
+class InvoicesController extends BaseController {
+  @Get(':id')
+  public async get(@Param() id: number) {
+    return new Ok(await Invoice.getOrFail(id));
+  }
+}
 ```
 
 ## Recipes

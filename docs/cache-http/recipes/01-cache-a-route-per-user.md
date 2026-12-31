@@ -93,8 +93,8 @@ sequenceDiagram
 ```
 
 - The key is a SHA-256 hash of the route, the scope, the principal (its type and id, ceiling, delegation,
-  impersonator, sign-in strength and tenant), the URL as sent, `Accept`, `x-data-transform`, the `vary` headers, the tenant and
-  the language. The HTTP method is not in it, so a `HEAD` request is answered from a stored `GET` reply.
+  impersonator, companions, sign-in strength and tenant), the URL as sent, `Accept`, `x-data-transform`, the `vary` headers,
+  the tenant and the language. The HTTP method is not in it, so a `HEAD` request is answered from a stored `GET` reply.
 - Only a 200 JSON reply that sets no cookie and says neither `no-store` nor `no-cache` is stored. It keeps its body,
   `Content-Type`, `ETag` and the headers that describe the body (`Cache-Control`, `Content-Language`, `Link`, ...).
 - Concurrent misses of one key in one process wait for the request that runs the action (at most

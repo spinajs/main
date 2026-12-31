@@ -1,4 +1,4 @@
-import type { List, PhrasingContent, Table, TableCell } from 'mdast';
+import type { List, Paragraph, PhrasingContent, Table, TableCell } from 'mdast';
 import { toString } from 'mdast-util-to-string';
 import { visit } from 'unist-util-visit';
 import { parseMarkdown, resolveDocLink, routeOf } from './content-rules.ts';
@@ -34,6 +34,9 @@ export interface PageRow extends PageLink {
 
 /** What `docs/README.md` holds besides the package areas, which parseIndexGroups reads. */
 export interface IndexPage {
+  headline?: string;
+  /** The headline of `## Start here`. */
+  startHeadline?: string;
   lead: TextPart[];
   groups: StartGroup[];
   pages: PageRow[];
@@ -54,7 +57,10 @@ export function parseIndexPage(readme: string): IndexPage {
         index.groups.push(group);
       }
     } else if (node.type === 'paragraph') {
-      if (group !== undefined) group.text = textParts(node);
+      const headline = group === undefined ? headlineOf(node) : undefined;
+      if (headline !== undefined && section === undefined) index.headline = headline;
+      else if (headline !== undefined && section === START_SECTION) index.startHeadline = headline;
+      else if (group !== undefined) group.text = textParts(node);
       else if (section === undefined && index.lead.length === 0) index.lead = textParts(node);
     } else if (node.type === 'list') {
       group?.links.push(...pageLinks(node));
@@ -63,6 +69,12 @@ export function parseIndexPage(readme: string): IndexPage {
     }
   }
   return index;
+}
+
+/** The text of a paragraph that is bold and nothing else. Below a heading the site shows it as a headline. */
+export function headlineOf({ children }: Paragraph): string | undefined {
+  const [strong, ...rest] = children;
+  return strong?.type === 'strong' && rest.length === 0 ? toString(strong) : undefined;
 }
 
 /** The site shows each group as a card, which needs a text and a place to go. */

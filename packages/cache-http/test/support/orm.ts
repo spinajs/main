@@ -74,7 +74,7 @@ const ORM_CONFIG = {
     DefaultConnection: 'main',
     Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'main', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } }],
   },
-  cache: { ttlJitter: 0, bus: 'InProcessTagBus', caches: { default: {}, hanging: { store: HangingVersionsStore.name } } },
+  cache: { ttlJitter: 0, caches: { default: {}, hanging: { store: HangingVersionsStore.name } } },
 };
 
 export async function bootOrmApp(): Promise<TestApp> {

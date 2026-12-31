@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { CacheStore } from '@spinajs/cache';
-import type { CacheEntry, CacheSettings, CacheStoreRead, TagBump } from '@spinajs/cache';
+import type { CacheEntry, CacheSettings, CacheStoreRead } from '@spinajs/cache';
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { RedisCacheConnection } from './connection.js';
 import { decodeEntry, encodeEntry } from './entry.js';
@@ -57,9 +57,9 @@ export class RedisCacheStore extends CacheStore {
   }
 
   /** A replay of refused bumps can bring many tags at once; they travel as KEYS, never unpacked. */
-  public async bump(bumps: readonly TagBump[]): Promise<void> {
-    if (bumps.length === 0) return;
-    const keys = bumps.map(({ tag }) => versionKey(this.Connection.keyPrefix, tag));
+  public async bump(tags: readonly string[]): Promise<void> {
+    if (tags.length === 0) return;
+    const keys = tags.map((tag) => versionKey(this.Connection.keyPrefix, tag));
     await this.Connection.standalone((client) => runScript(client, BUMP_TAGS, keys, [String(this.maxTtlMs), randomUUID()]));
   }
 }

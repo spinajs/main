@@ -1,3 +1,4 @@
+import { diagnosticProblems } from '@docs-platform/model/diagnostic-page';
 import { validateIndex } from '@docs-platform/model/index-groups';
 import { validateStartGroups } from '@docs-platform/model/index-page';
 import { validateConventions, type ConventionProblem } from '@docs-platform/model/markdown-conventions';
@@ -46,6 +47,8 @@ export async function checkDocs(repoRoot: string): Promise<string[]> {
 /** What the Markdown of a page needs for its template. The rules of `package` look at the whole folder: packageReadmeProblems. */
 const TEMPLATE_RULES: Record<PageTemplate, ((markdown: string) => ConventionProblem[]) | undefined> = {
   article: undefined,
+  diagnostic: diagnosticProblems,
+  diagnostics: undefined,
   home: (markdown) => [...validateIndex(markdown), ...validateStartGroups(markdown)],
   landing: undefined,
   package: undefined,
