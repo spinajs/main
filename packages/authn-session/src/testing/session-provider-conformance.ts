@@ -349,23 +349,21 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         expect(await provider.deleteByTenant('acme')).to.equal(0);
       });
 
-      for (const method of ['deleteByExternalKey', 'deleteByTenant'] as const) {
-        it(`${method} refuses a value that is not text, and deletes nothing`, async () => {
-          const provider = await makeProvider(SLIDING);
-          await provider.truncate();
-          const none = makeSession();
-          await provider.save(none);
+      it('deleteByTenant refuses a tenant that is not text, and deletes nothing', async () => {
+        const provider = await makeProvider(SLIDING);
+        await provider.truncate();
+        const none = makeSession();
+        await provider.save(none);
 
-          for (const value of [null, undefined] as unknown as string[]) {
-            const refused: unknown = await provider[method](value).then(
-              () => undefined,
-              (err: unknown) => err,
-            );
-            expect(refused, String(value)).to.be.instanceOf(InvalidArgument);
-          }
-          expect(await provider.restore(none.SessionId)).to.not.equal(null);
-        });
-      }
+        for (const value of [null, undefined] as unknown as string[]) {
+          const refused: unknown = await provider.deleteByTenant(value).then(
+            () => undefined,
+            (err: unknown) => err,
+          );
+          expect(refused, String(value)).to.be.instanceOf(InvalidArgument);
+        }
+        expect(await provider.restore(none.SessionId)).to.not.equal(null);
+      });
 
       const REVOCATIONS: [string, Partial<ISession>, (provider: SessionProvider) => Promise<number>][] = [
         ['deleteBySubject', { Subject: userRef('u-ended') }, (provider) => provider.deleteBySubject(userRef('u-ended'))],

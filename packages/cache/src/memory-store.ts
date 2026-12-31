@@ -16,14 +16,14 @@ export interface MemoryCacheStoreOptions {
 
 interface TagVersion {
   readonly version: string;
-  /** When the version was last handed out or set by a bump. */
+  /** When the version was last handed out. */
   readonly at: number;
 }
 
 /**
  * Entries in an LruTtlCache bounded by count and bytes, tag versions in a map. A version is a token of this store (a
- * random id of the instance and a counter), so no store hands one out twice; a tag without a version gets a new token,
- * and an entry that holds a version the store no longer has is invalid.
+ * random id of the instance and a counter), so no store hands one out twice; a bump forgets the version of its tag, a tag
+ * without a version gets a new token when it is asked for, and an entry that holds a version the store no longer has is invalid.
  */
 @NewInstance()
 @Injectable(CacheStore)
@@ -32,7 +32,7 @@ export class MemoryCacheStore extends CacheStore {
   private readonly tagVersions = new Map<string, TagVersion>();
   private readonly id = randomBytes(6).toString('base64url');
   private counter = 0;
-  private bumpsApplied = 0;
+  private moves = 0;
   private maxTtlMs: number;
   private maxTags: number;
   private clock: Clock | undefined;
@@ -44,9 +44,9 @@ export class MemoryCacheStore extends CacheStore {
     this.open(options);
   }
 
-  /** Changes with every bump; a tiered store compares it around a read of its lower tier. */
+  /** Changes with every bump and delete; a tiered store compares it around a read of its lower tier. */
   public get epoch(): number {
-    return this.bumpsApplied;
+    return this.moves;
   }
 
   public async configure(settings: CacheSettings): Promise<void> {
@@ -63,6 +63,7 @@ export class MemoryCacheStore extends CacheStore {
 
   public async delete(key: string): Promise<void> {
     this.entries.delete(key);
+    this.moves += 1;
   }
 
   public async versions(tags: readonly string[]): Promise<readonly string[]> {
@@ -100,10 +101,10 @@ export class MemoryCacheStore extends CacheStore {
   }
 
   public bumpNow(bumps: readonly TagBump[]): void {
-    if (bumps.length > 0) this.bumpsApplied += 1;
-    const now = this.now();
-    for (const { tag } of bumps) this.keep(tag, this.token(), now);
-    this.forget(now);
+    if (bumps.length > 0) this.moves += 1;
+    // No new version yet: most bumped tags are in no entry, and versions for them would push out those that are.
+    for (const { tag } of bumps) this.tagVersions.delete(tag);
+    this.forget(this.now());
   }
 
   public async clearLocal(): Promise<void> {
@@ -114,7 +115,7 @@ export class MemoryCacheStore extends CacheStore {
   public clearNow(): void {
     this.entries.clear();
     this.tagVersions.clear();
-    this.bumpsApplied += 1;
+    this.moves += 1;
   }
 
   // Re-inserted, so the map stays ordered by last use and forget() stops at the first version still in use.

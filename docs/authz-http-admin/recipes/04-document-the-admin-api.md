@@ -99,7 +99,7 @@ export class QuotaCommandSchemas extends AuthzCommandSchemaSource {
 }
 ```
 
-- **Your own admin routes.** A controller built with the exported helpers (`AdminQuery`, `AdminBody`, `respond`, ...) is documented by http-swagger like any other ([Custom admin routes](../07-custom-admin-routes.md)).
+- **Your own admin routes.** A controller built with the exported helpers (`AdminQuery`, `AdminBody`, `resultsStatus`, ...) is documented by http-swagger like any other ([Custom admin routes](../07-custom-admin-routes.md)).
 
 ## Pitfalls
 

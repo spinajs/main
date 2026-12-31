@@ -73,7 +73,7 @@ export async function changePrice(sku: string, net: number): Promise<void> {
 
 | Consistency | A read | Stale for at most |
 | --- | --- | --- |
-| `eventual` | the memory tier; on a miss there, Redis, whose entry is copied up with its own lifetime | nothing in the replica that invalidated; in the others the bus delay, and after a lost message until the entry ends |
+| `eventual` | the memory tier until the `ttl` of its entry ends; after that, or on a miss there, Redis, whose entry is copied up with its own lifetime. With `swr`, the stale entry of the memory tier is the answer only when Redis has no newer one or does not answer | nothing in the replica that invalidated; in the others the bus delay, and after a lost message until the entry ends |
 | `strict` | Redis, every time; a Redis that is down is a miss | nothing Redis does not show |
 
 - A write goes to the memory tier, then to Redis, both under the tag versions read before the value was computed, so a bump in between leaves both invalid.
