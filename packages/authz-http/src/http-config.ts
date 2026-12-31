@@ -5,24 +5,15 @@ import type { IRateLimitSettings } from '@spinajs/http';
 
 import { AUTHZ_HTTP_RATE_LIMITED_ROUTES, AUTHZ_HTTP_RATE_LIMITS } from './rate-limit/index.js';
 
-/** One `authz.http.services` entry as configured. */
+/** One `authz.http.services` entry as AUTHZ_HTTP_CONFIGURATION_SCHEMA leaves it. */
 export interface ServiceEntry {
   readonly name: string;
   readonly header: string;
   /** Several for rotation. */
   readonly token: string | readonly string[];
-  readonly attributes?: Readonly<Record<string, unknown>>;
-  /** Default true. False: the principal holds its permissions but fails `IsAuthenticated` and `@Access` without `@AllowAnonymous`. */
-  readonly authenticated?: boolean;
-}
-
-/** A service entry as ServicePrincipalSource matches it. */
-export interface ServicePrincipalConfig {
-  readonly name: string;
-  /** Lower-cased: node lower-cases the names of `req.headers`. */
-  readonly header: string;
-  readonly tokens: readonly string[];
+  /** Default `{}`. */
   readonly attributes: Readonly<Record<string, unknown>>;
+  /** Default true. False: the principal holds its permissions but fails `IsAuthenticated` and `@Access` without `@AllowAnonymous`. */
   readonly authenticated: boolean;
 }
 
@@ -119,15 +110,3 @@ export const AUTHZ_HTTP_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUTHZ_HTTP_CONFIGURATION_SCHEMA);
-
-/** The configured services as ServicePrincipalSource matches them. */
-export function servicePrincipals(services: readonly ServiceEntry[]): ServicePrincipalConfig[] {
-  // The schema requires a name; a nameless entry from an unvalidated configuration must not authenticate.
-  return services.filter((s) => typeof s.name === 'string' && s.name !== '').map((s) => ({
-    name: s.name,
-    header: s.header.toLowerCase(),
-    tokens: typeof s.token === 'string' ? [s.token] : s.token,
-    attributes: Object.freeze({ ...(s.attributes ?? {}) }),
-    authenticated: s.authenticated !== false,
-  }));
-}

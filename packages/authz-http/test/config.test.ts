@@ -67,6 +67,7 @@ describe('authz.http through @Config and its schema', () => {
       [{ admin: { domain: '' } }, 'authz.http.admin.domain'],
       [{ links: { query: '' } }, 'authz.http.links.query'],
       [{ services: [{ header: 'X', token: 't' }] }, 'authz.http.services.0.name'],
+      [{ services: [{ name: '', header: 'X', token: 't' }] }, 'authz.http.services.0.name'],
       [{ services: [{ name: 'a', token: 't' }] }, 'authz.http.services.0.header'],
       [{ services: [{ name: 'a', header: 'X', token: '' }] }, 'authz.http.services.0.token'],
       [{ services: [{ name: 'a', header: 'X', token: [] }] }, 'authz.http.services.0.token'],

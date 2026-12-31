@@ -37,7 +37,6 @@ Your route stays a thin layer: take validated inputs, build the commands, call `
 | `resultsAnswer` | `(results: readonly AuthzCommandResult[]) => Response` | `200 { results }` when every result is ok, else throws `CommandsRefused`. |
 | `CommandsRefused` | `class extends AuthzAdminFailure` | The `code`, message and `field` of the failed command, and all results in `Results`. |
 | `adminRefusalAnswer` | `(err: AuthzAdminFailure) => Response` | The `@OnError` handler of the action stage, as in step 7: `{ results }` for a `CommandsRefused`, else `{ error }`, with the status of the code. |
-| `NoStore` | `RouteMiddleware` | Re-exported from `@spinajs/http`. Sets `Cache-Control: no-store` and `Pragma: no-cache` before the route runs and again on every framework reply, error replies included, so a reply the route writes to `res` itself has them too; use it with `@Middleware(NoStore)` on a route whose answer can hold a link token. See [Built-in route middlewares](../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore). |
 
 The DTOs check the types and caps (see [Input validation](01-admin-routes.md#input-validation)). The parsers throw `AuthzAdminFailure('invalid_query', message, field)` only for what a schema cannot say: a malformed `scope` or `subject`, `after` together with `offset`, and a holders query without `scope`.
 

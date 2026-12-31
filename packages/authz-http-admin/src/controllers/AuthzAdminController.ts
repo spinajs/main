@@ -2,7 +2,7 @@ import { AuthzAdminFailure, AuthzDomains } from '@spinajs/authz';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import type { AuthzAdmin, AuthzAdminQuery, AuthzCommand, Principal } from '@spinajs/authz';
-import { BaseController, BasePath, Body, Del, Get, Middleware, OnError, Param, Patch, Policy, Post, Put } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Middleware, NoStore, OnError, Param, Patch, Policy, Post, Put } from '@spinajs/http';
 import { CurrentPrincipal, IsAuthenticated, UnknownAuthzDomain, respond } from '@spinajs/authz-http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ValidationFailed } from '@spinajs/validation';
@@ -19,7 +19,6 @@ import { AuthzPolicyBody, AuthzRuleBody } from '../dto/rules.js';
 import { adminInputAnswer, adminRefusalAnswer, resultsAnswer } from '../routes/answers.js';
 import { AdminBatch, AdminBody, AdminDomain, AdminQuery } from '../routes/args.js';
 import { decodeCommand } from '../routes/decode.js';
-import { NoStore } from '../routes/no-store.js';
 import { readAssignmentsQuery, readHoldersQuery, readPageQuery, readWriteOptions } from '../routes/query.js';
 
 const PATCH_KINDS = { tags: 'assignment.setTags', addTags: 'assignment.addTags', removeTags: 'assignment.removeTags' } as const;
