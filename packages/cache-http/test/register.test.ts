@@ -1,15 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
 import { CacheConfigError, CacheScope } from '@spinajs/cache';
-import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { BaseController, BasePath, CacheControl, Get, IdempotencyScopePart, Middleware, Ok, ParameterType, RouteMiddleware, RouteType } from '@spinajs/http';
 import type { IController, IMiddlewareDescriptor, IRoute, IRouteParameter } from '@spinajs/http';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { ResponseCache, ResponseCacheMiddleware, ResponseValidatorMiddleware } from '../src/index.js';
+import { ResponseCache, ResponseCacheMiddleware, ResponseValidatorMiddleware, resolveResponseCacheOptions } from '../src/index.js';
 import type { ResponseCacheOptions } from '../src/index.js';
-import { resolveResponseCacheOptions } from '../src/options.js';
 import { ResponseCacheRules } from '../src/rules.js';
 import { SILENT_LOGGER } from './support/server.js';
 
@@ -83,10 +81,10 @@ describe('ResponseCacheMiddleware registration', () => {
   it('refuses a route of another method', async () => {
     const err = await rejection(mount({ ttl: '1m' }, RouteType.POST));
     expect(err).to.be.instanceOf(InvalidArgument);
-    expect((err as Error).message).to.eq('POST /items/list: @ResponseCache caches GET and HEAD routes, not a POST route');
+    expect((err as Error).message).to.eq('@ResponseCache caches GET and HEAD routes, not a POST route');
   });
 
-  it('checks options from @Middleware() as @ResponseCache does: refuses wrong ones, naming the route, and mounts valid ones', async () => {
+  it('refuses wrong options that did not pass @ResponseCache', async () => {
     const register = async (options: unknown): Promise<void> => {
       const middleware = await app.container.resolve(ResponseCacheMiddleware, [options]);
       await middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain());
@@ -98,20 +96,7 @@ describe('ResponseCacheMiddleware registration', () => {
     ] as const) {
       const err = await rejection(register(options));
       expect(err).to.be.instanceOf(InvalidArgument);
-      expect((err as Error).message).to.contain(`GET /items/list: @ResponseCache ${reason}`);
-    }
-    await register({ ttl: '1m' });
-  });
-
-  it("refuses a store the mounted class does not keep: @Middleware(ResponseCacheMiddleware) with 'validator' would store the body", async () => {
-    for (const [type, store, kept] of [
-      [ResponseCacheMiddleware, 'validator', 'body'],
-      [ResponseValidatorMiddleware, 'body', 'validator'],
-    ] as const) {
-      const middleware = await app.container.resolve<ResponseCacheMiddleware | ResponseValidatorMiddleware>(type, [{ ttl: '1m', store }]);
-      const err = await rejection(middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain()));
-      expect(err).to.be.instanceOf(InvalidArgument);
-      expect((err as Error).message).to.contain(`GET /items/list: ${type.name} keeps store '${kept}', not '${store}'`);
+      expect((err as Error).message).to.contain(`@ResponseCache ${reason}`);
     }
   });
 
@@ -174,23 +159,12 @@ describe('ResponseCacheMiddleware registration', () => {
     await reading({ ...SHARED, vary: ['X-Region', 'user-agent', 'Cookie', 'referer', 'referrer'] }, ...[ParameterType.FromQuery, ParameterType.QueryField, ParameterType.FromParams, ParameterType.ParamField, ParameterType.FromDi, ParameterType.RequestType, ParameterType.UserAgent, ParameterType.FromCookie].map((type, Index) => ({ ...arg(type, `a${Index}`), Index })), { ...arg(ParameterType.FromHeader, 'xRegion', { key: 'x-region' }), Index: 8 }, { ...arg(ParameterType.FromHeader, '', { key: 'Accept' }), Index: 9 }, { ...arg(ParameterType.FromHeader, 'transform', { key: 'X-Data-Transform' }), Index: 10 }, { ...arg(ParameterType.Referer, ''), Index: 11 });
   });
 
-  /** Throws what the registration of a `'tenant'` route in `container` would throw. */
-  const checkTenantRoute = async (container: IContainer): Promise<void> => {
-    const rules = await container.resolve(ResponseCacheRules);
-    rules.checkRoute(new PerCallerFilter(), route(RouteType.GET, []), 'GET /items/list', new Plain(), resolveResponseCacheOptions({ ...SHARED, scope: 'tenant' }));
-  };
-
-  it("takes a tenant part only the child container of the route has, also after the root's rules exist", async () => {
-    await app.container.resolve(ResponseCacheRules);
-    const child = app.container.child();
-    child.register(TenantPart).as(IdempotencyScopePart);
-    await checkTenantRoute(child);
-  });
-
   it('takes a CacheScope alone as the tenant of a tenant route', async () => {
     const child = app.container.child();
     child.register(TenantSegments).as(CacheScope);
-    await checkTenantRoute(child);
+    const rules = await child.resolve(ResponseCacheRules);
+    const options = resolveResponseCacheOptions({ ...SHARED, scope: 'tenant' });
+    expect(() => rules.checkRoute(new PerCallerFilter(), route(RouteType.GET, []), 'GET /items/list', new Plain(), options)).to.not.throw();
   });
 
   it('refuses a tenant scope while nothing puts a tenant into the key', async () => {

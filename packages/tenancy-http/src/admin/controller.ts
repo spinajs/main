@@ -1,9 +1,8 @@
 import { AuthzAdminFailure, GLOBAL } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
-import { Access, CurrentPrincipal, fromParam, typedExtractor } from '@spinajs/authz-http';
+import { Access, CurrentPrincipal, fromParam, refused, typedExtractor } from '@spinajs/authz-http';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, Conflict, Created, Del, ForbiddenResponse, Get, NotFound, Ok, Param, Post, Put, Query } from '@spinajs/http';
-import type { Response } from '@spinajs/http';
+import { BaseController, BasePath, Body, Created, Del, Get, Ok, OnError, Param, Post, Put, Query } from '@spinajs/http';
 import { TENANT_ENTER, TENANT_MEMBERS_ADD, TENANT_MEMBERS_REMOVE, TENANT_SETTINGS_MANAGE, TENANT_TYPE } from '@spinajs/tenancy-orm/authz';
 
 import { NoTenant } from '../decorators.js';
@@ -11,29 +10,14 @@ import { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBo
 import { TENANT_CREATE, TENANT_DELETE, TENANT_EXPORT, TENANT_MIGRATE, TENANT_READ, TENANT_RESUME, TENANT_SUSPEND } from './names.js';
 import { TenantAdminService } from './service.js';
 
+const MAX_PAGE_SIZE = 100;
+
 const inTenant = { resource: fromParam('tenant', TENANT_TYPE) };
 
 // A platform action is checked at $global, by name. Without a resource, @Access checks the type-level ref
 // { type: 'tenant' }, which a role held at any one tenant satisfies: the holder of tenant:delete at tenant:acme could
 // then delete every other tenant.
 const platform = { resource: typedExtractor(GLOBAL.type, () => GLOBAL) };
-
-// The AuthzAdmin codes answer as on authz-http-admin's and teams-http's routes.
-const REFUSED = new Set(['forbidden', 'escalation', 'last_holder', 'self_lockout', 'protected_role']);
-
-/** Answers a member change the authz admin refuses; anything else goes to the http error map. */
-async function answered(route: () => Promise<Response>): Promise<Response> {
-  try {
-    return await route();
-  } catch (e) {
-    if (!(e instanceof AuthzAdminFailure)) throw e;
-    const body = { error: { code: e.code, message: e.message, ...(e.field === undefined ? {} : { field: e.field }) } };
-    if (REFUSED.has(e.code)) return new ForbiddenResponse(body);
-    if (e.code === 'not_found') return new NotFound(body);
-    if (e.code === 'conflict') return new Conflict(body);
-    return new BadRequestResponse(body);
-  }
-}
 
 /** The admin routes of the tenant lifecycle; mounted by importing `@spinajs/tenancy-http/admin`. */
 @NoTenant()
@@ -45,7 +29,7 @@ export class TenantsAdmin extends BaseController {
 
   @Get('/')
   @Access(TENANT_READ, platform)
-  public async list(@Query() after?: string, @Query() limit?: number) {
+  public async list(@Query() after?: string, @Query({ type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE }) limit?: number) {
     return new Ok(await this.Admin.list(after ?? '', limit ?? 50));
   }
 
@@ -115,19 +99,17 @@ export class TenantsAdmin extends BaseController {
 
   @Post(':tenant/members')
   @Access(TENANT_MEMBERS_ADD, inTenant)
+  @OnError(AuthzAdminFailure, refused, { stages: ['action'] })
   public async addMember(@CurrentPrincipal() caller: Principal, @Param() tenant: string, @Body() body: AddTenantMemberBody) {
-    return answered(async () => {
-      await this.Admin.addMember(caller, tenant, body);
-      return new Created({ tenant });
-    });
+    await this.Admin.addMember(caller, tenant, body);
+    return new Created({ tenant });
   }
 
   @Del(':tenant/members/:type/:member')
   @Access(TENANT_MEMBERS_REMOVE, inTenant)
+  @OnError(AuthzAdminFailure, refused, { stages: ['action'] })
   public async removeMember(@CurrentPrincipal() caller: Principal, @Param() tenant: string, @Param() type: string, @Param() member: string) {
-    return answered(async () => {
-      await this.Admin.removeMember(caller, tenant, type, member);
-      return new Ok({ tenant });
-    });
+    await this.Admin.removeMember(caller, tenant, type, member);
+    return new Ok({ tenant });
   }
 }
