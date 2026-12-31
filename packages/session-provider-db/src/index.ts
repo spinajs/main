@@ -6,8 +6,8 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
 import type { DbSessionScopes } from './models/DbSession.js';
-import { InsertBehaviour, Orm, rowsAffected } from '@spinajs/orm';
-import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
+import { IdentifierQuoter, InsertBehaviour, Orm, RawQuery, SqlExpressions, modelDriver, rowsAffected, sql, toRawQuery } from '@spinajs/orm';
+import { _check_arg, _is_string } from '@spinajs/util';
 import type { DeleteQueryBuilder, IWhereBuilder, Scoped } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
@@ -20,8 +20,8 @@ export * from './migrations/index.js';
 
 type SessionCondition = <B extends IWhereBuilder<DbSession> & DbSessionScopes>(query: B, now: DateTime) => B;
 
-/** A row read through `rows()`: whether its Expiration column holds a value. */
-type SessionRow = DbSession & { ExpirationSet?: boolean };
+/** A row read through `rows()`: whether its Expiration column holds a value; for touch also Data as the server's text. */
+type SessionRow = DbSession & { ExpirationSet?: boolean; DataText?: string };
 
 /** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored Data; decodeSessionData's InvalidArgument names only a type. */
 function withoutStoredText(err: unknown, message: string): unknown {
@@ -164,46 +164,40 @@ export class DbSessionStore extends SessionProvider {
   }
 
   /**
-   * Renews the stored row; the view supplies only Data. Update-only: a row deleted since the read stays deleted, and a
-   * row stored in another State is left alone (SR-07).
+   * Renews the stored row; the view supplies only Data, and with `only` that one entry of it. Update-only: a row deleted
+   * since the read stays deleted, and a row stored in another State is left alone (SR-07).
    */
-  public async touch(session: ISession): Promise<boolean> {
-    const row = await this.rows().where({ SessionId: session.SessionId }).first();
-    const stored = row ? this.toSession(row) : null;
-    if (!stored || stored.State !== session.State || this.isExpired(stored)) {
-      return false;
-    }
+  public async touch(session: ISession, only?: string): Promise<boolean> {
+    const { Container } = modelDriver(DbSession);
+    const quoter = Container.resolve(IdentifierQuoter);
+    const expressions = Container.resolve(SqlExpressions);
+    const text = expressions.castText(quoter.quote('Data'));
+    // Read and UPDATE share it: a row only the UPDATE refuses would be read again until renewStored gives up.
+    const renewable = { SessionId: session.SessionId, State: session.State, ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null };
 
-    const renewed = new UserSession({ ...stored, Data: session.Data });
-    this.applyRenewedExpiration(renewed);
-    const written = this.persistable(renewed.Expiration);
-    const values: Partial<DbSession> = { Data: encodeSessionData(session.Data) };
-    // A pending row keeps the expiration it was issued with (SR-07); writing a view's absent one would store NULL, "never".
-    if (renewed.State !== 'pending') {
-      values.Expiration = written;
-    }
-    const now = DateTime.now();
-    // The read is not locked: this WHERE makes a delete, a State change or an expiry since the read write nothing.
-    const result = await DbSession.update(values)
-      .where('SessionId', session.SessionId)
-      .where('State', session.State)
-      .where(function () {
-        this.whereNull('Expiration').orWhere('Expiration', '>', now);
-      })
-      .where(function () {
-        if (session.Impersonator) {
-          this.where('ImpersonatorId', principalKey(session.Impersonator));
-        } else {
-          this.whereNull('ImpersonatorId');
+    return this.renewStored(
+      session,
+      only,
+      async () => {
+        const row: SessionRow | undefined = await this.rows()
+          .select(RawQuery.create(`${text} AS ${quoter.quote('DataText')}`))
+          .where(renewable)
+          .live(DateTime.now())
+          .first();
+        const stored = row ? this.toSession(row) : null;
+        return stored && { session: stored, text: row.DataText };
+      },
+      async (stored, next) => {
+        const values: Partial<DbSession> = { Data: encodeSessionData(next.Data) };
+        // A pending row keeps the expiration it was issued with (SR-07).
+        if (next.State !== 'pending') {
+          values.Expiration = this.persistable(next.Expiration);
         }
-      });
-
-    if (rowsAffected(result) === 0 || renewed.State === 'pending') {
-      return false;
-    }
-
-    session.Expiration = renewed.Expiration;
-    return !sameInstant(this.persistable(stored.Expiration) ?? undefined, written ?? undefined);
+        // The read is not locked: this WHERE makes a delete, a State change, an expiry or another write of Data since the read write nothing.
+        const unchanged = toRawQuery(expressions.equalsExactly(text, sql`${stored.text}`));
+        return rowsAffected(await DbSession.update(values).where(renewable).live(DateTime.now()).where(unchanged)) > 0;
+      },
+    );
   }
 
   public async delete(sessionId: string): Promise<boolean> {

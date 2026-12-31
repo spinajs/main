@@ -225,13 +225,14 @@ logger: {
 
 ```ts
 // Don't: SessionIssuer.set() persists Data through touch(); skipping super.touch() drops those writes.
-public async touch(session: ISession): Promise<boolean> {
+public async touch(session: ISession, only?: string): Promise<boolean> {
   return false;
 }
 
-// Do: call super, add your side effect around it.
-public async touch(session: ISession): Promise<boolean> {
-  const renewed = await super.touch(session);
+// Do: call super with both arguments, add your side effect around it. Without `only`, super writes all Data and
+// can replace a value another request stored meanwhile.
+public async touch(session: ISession, only?: string): Promise<boolean> {
+  const renewed = await super.touch(session, only);
   this.Log.trace(`touch ${renewed}`);
   return renewed;
 }
