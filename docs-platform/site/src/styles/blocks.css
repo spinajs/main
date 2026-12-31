@@ -747,6 +747,13 @@ nav + .dp-page-title h1 {
   font: var(--docs-type-item);
 }
 
+/* The kind of a tool, as high as its line. */
+.dp-card__title > .dp-chip {
+  flex: none;
+  align-self: flex-start;
+  margin-block: -1px;
+}
+
 .dp-card .dp-card__title a:is(a, :hover),
 .dp-card .dp-card__links a:is(a, :hover) {
   color: inherit;
@@ -768,7 +775,7 @@ nav + .dp-page-title h1 {
   outline-offset: 2px;
 }
 
-.dp-cards:not(.dp-cards--large) .dp-card__title:has(a)::after,
+.dp-cards:not(.dp-cards--large) .dp-card__title:has(a):not(:has(> .dp-chip))::after,
 .dp-card__links a::after,
 .dp-card__action::after {
   content: '';
@@ -873,7 +880,7 @@ nav + .dp-page-title h1 {
   padding-top: 0.375rem;
 }
 
-.dp-card__foot:has(.dp-card__action) {
+.dp-cards--large .dp-card__foot:has(.dp-card__action) {
   padding-top: 0.875rem;
   border-top: var(--docs-border);
 }
