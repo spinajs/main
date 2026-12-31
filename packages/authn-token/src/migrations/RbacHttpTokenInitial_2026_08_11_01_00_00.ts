@@ -2,8 +2,9 @@ import { OrmMigration, OrmDriver, Migration } from '@spinajs/orm';
 
 const TABLE = 'rbac_access_tokens';
 
+// 3.x recorded this name in the migration history: under another one the migration would run again and fail.
 @Migration('default')
-export class AuthnTokenInitial_2026_08_11_01_00_00 extends OrmMigration {
+export class RbacHttpTokenInitial_2026_08_11_01_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     await connection.schema().createTable(TABLE, (table) => {
       table.int('Id').primaryKey().autoIncrement();

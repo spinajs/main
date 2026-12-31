@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { ConnectionState, OrmDriver } from '@spinajs/orm';
+import { ConnectionState, OrmDriver, OrmMigrator } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
@@ -10,17 +10,17 @@ import { v4 as uuidv4 } from 'uuid';
 import { AccessToken } from '../../src/models/AccessToken.js';
 import { AuthnTokenRotation_2026_10_21_00_00_00 } from '../../src/migrations/AuthnTokenRotation_2026_10_21_00_00_00.js';
 import { AuthnTokenTenant_2026_12_15_00_00_00 } from '../../src/migrations/AuthnTokenTenant_2026_12_15_00_00_00.js';
-import { AuthnTokenInitial_2026_08_11_01_00_00 } from '../../src/migrations/AuthnTokenInitial_2026_08_11_01_00_00.js';
+import { RbacHttpTokenInitial_2026_08_11_01_00_00 } from '../../src/migrations/RbacHttpTokenInitial_2026_08_11_01_00_00.js';
 import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
 
 const COLUMNS = ['Id', 'Uuid', 'Name', 'Token', 'Roles', 'Profile', 'ExpiresAt', 'CreatedAt', 'LastUsedAt', 'user_id', 'Scope', 'Kind', 'RevokedAt', 'LastUsedIp', 'PreviousToken', 'PreviousValidUntil', 'Tenant'];
 
-describe('AuthnTokenInitial migration', function () {
+describe('RbacHttpTokenInitial migration', function () {
   this.timeout(15000);
 
   let connection: OrmDriver;
   let owner: number;
-  const migration = new AuthnTokenInitial_2026_08_11_01_00_00();
+  const migration = new RbacHttpTokenInitial_2026_08_11_01_00_00();
 
   before(async () => {
     connection = await bootV3Db();
@@ -152,6 +152,27 @@ describe('AuthnTokenInitial migration', function () {
     }
 
     expect(await columns()).to.have.members(COLUMNS);
+  });
+});
+
+describe('upgrade from 3.x', function () {
+  this.timeout(30000);
+
+  after(async () => {
+    await shutdownV3Db();
+  });
+
+  it('history row of 3.x plus migrate: runs only the migrations 3.x does not have', async () => {
+    const connection = await bootV3Db();
+    // Back to the state 3.x leaves: no tenant column, and the first migration recorded under its released name.
+    await new AuthnTokenTenant_2026_12_15_00_00_00().down(connection);
+    await connection.del().from('orm_migrations').where('Migration', 'AuthnTokenTenant_2026_12_15_00_00_00');
+    await connection.update().in('orm_migrations').update({ Migration: 'RbacHttpTokenInitial_2026_08_11_01_00_00' }).where('Migration', 'like', '%Initial_2026_08_11_01_00_00');
+
+    const applied = await (await DI.resolve(OrmMigrator)).migrate();
+
+    expect(applied.map((m) => m.constructor.name)).to.deep.equal(['AuthnTokenTenant_2026_12_15_00_00_00']);
+    expect((await connection.schema().tableInfo('rbac_access_tokens')).map((c) => c.Name)).to.have.members(COLUMNS);
   });
 });
 
