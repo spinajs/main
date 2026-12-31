@@ -1,7 +1,9 @@
 import 'mocha';
 
+import { DecisionReplay } from '@spinajs/authz';
+import { DI } from '@spinajs/di';
+
 import { E2E_DIALECTS, withPostgres } from '../../../authz-testing/test/e2e/support/stack.js';
-import { AuthzDecisionReplay } from '../../src/index.js';
 import { SWITCH_CASES } from './cases.js';
 import { TrailStack, replayRacing } from './stack.js';
 
@@ -9,7 +11,7 @@ for (const kind of E2E_DIALECTS) {
   for (const c of SWITCH_CASES) {
     describe(`authz-replay on the trail, ${kind}: ${c.name}`, function () {
       this.timeout(120_000);
-      const stack = new TrailStack(kind, (id) => new AuthzDecisionReplay().replay(id));
+      const stack = new TrailStack(kind, (id) => DI.resolve(DecisionReplay).replay(id));
 
       before(async function () {
         await withPostgres(this, kind);

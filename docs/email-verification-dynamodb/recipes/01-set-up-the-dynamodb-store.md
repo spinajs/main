@@ -10,7 +10,7 @@ Keep the cached verdicts and domain lists of `@spinajs/email-verification` in on
 
 ## What you need
 
-- Packages: `@spinajs/email-verification`, `@spinajs/email-verification-dynamodb`
+- Packages: `@spinajs/email-verification`, `@spinajs/email-verification-dynamodb`, `@spinajs/log`
 - Docker, to run DynamoDB Local (or any other DynamoDB-compatible endpoint).
 - The verifier setup of [`@spinajs/email-verification`](../../email-verification/README.md); this recipe only changes where it stores its data.
 
@@ -19,7 +19,7 @@ Keep the cached verdicts and domain lists of `@spinajs/email-verification` in on
 1. Install the packages.
 
 ```sh
-npm install @spinajs/email-verification @spinajs/email-verification-dynamodb
+npm install @spinajs/email-verification @spinajs/email-verification-dynamodb @spinajs/log
 ```
 
 2. Start DynamoDB Local. `-sharedDb` makes it keep one database for every access key and region, so the app and the AWS CLI see the same table.
@@ -28,11 +28,12 @@ npm install @spinajs/email-verification @spinajs/email-verification-dynamodb
 docker run --rm -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory -sharedDb
 ```
 
-3. Select the store in a config module. Import the store package there, not in your app's entry module: the `spinajs` CLI loads config files but not your entry module, so this is the only place both processes register the store.
+3. Select the store in a config module. Import the store package there, not in your app's entry module: the `spinajs` CLI loads config files but not your entry module, so this is the only place both processes register the store. Import `@spinajs/log` there too: without a log package neither process writes log lines, for example when the store skips a damaged list.
 
 ```js
 // config/email-verification.js
 import '@spinajs/email-verification-dynamodb';
+import '@spinajs/log';
 
 export default {
   emailVerification: {

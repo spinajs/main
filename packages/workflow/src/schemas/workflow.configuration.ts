@@ -22,8 +22,7 @@ export const WORKFLOW_CONFIGURATION_SCHEMA = {
     shutdownGrace: { type: 'integer', minimum: 0, default: 30000 },
     maxStepResultBytes: { type: 'integer', minimum: 0, default: 262144 },
     compensateOnCancel: { type: 'boolean', default: false },
-    // no default: it follows leaseTtl (resolveWorkflowConfig)
-    compensationTimeout: { type: 'integer', minimum: 1 },
+    compensationTimeout: { type: 'integer', minimum: 1, default: 180000 },
     outbox: { enum: ['when-used', 'required'], default: 'when-used' },
     retry: {
       type: 'object',

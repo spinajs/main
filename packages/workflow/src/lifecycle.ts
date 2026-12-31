@@ -1,5 +1,5 @@
-import { DI } from '@spinajs/di';
-import type { Log } from '@spinajs/log-common';
+import { Injectable, LazyInject, Singleton } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log-common';
 import type { SerializedError, StepKind, WorkflowStatus } from './contract.js';
 
 /** An instance as it was when the event was raised; frozen, so a listener cannot change it. */
@@ -45,22 +45,32 @@ export function instanceSnapshot(row: { Id: string; Workflow: string; Version: n
   return Object.freeze({ id: row.Id, workflow: row.Workflow, version: row.Version, tenant: row.Tenant ?? null, traceParent: row.TraceParent ?? null });
 }
 
-/** Never rejects. Listeners are resolved on every event and told one after another, in registration order. */
-export async function tellWorkflowListeners(event: WorkflowLifecycleEvent, log: Pick<Log, 'warn'>): Promise<void> {
-  let listeners: WorkflowLifecycleListener[];
-  try {
-    listeners = (await DI.resolve(Array.ofType(WorkflowLifecycleListener))) ?? [];
-  } catch (err) {
-    log.warn(err as Error, `workflow: the lifecycle listeners of a ${event.type} event of instance ${event.instance.id} could not be resolved`);
-    return;
-  }
-  if (listeners.length === 0) return;
-  const frozen = Object.freeze(event);
-  for (const listener of listeners) {
+@Singleton()
+@Injectable()
+export class WorkflowLifecycle {
+  @Logger('WORKFLOW')
+  protected Log: Log;
+
+  @LazyInject(Array.ofType(WorkflowLifecycleListener))
+  protected Listeners: Promise<WorkflowLifecycleListener[]>;
+
+  /** Never rejects. Listeners are resolved on every event and told one after another, in registration order. */
+  public async tell(event: WorkflowLifecycleEvent): Promise<void> {
+    const about = { instanceId: event.instance.id, event: event.type };
+    let listeners: WorkflowLifecycleListener[];
     try {
-      await listener.on(frozen);
+      listeners = await this.Listeners;
     } catch (err) {
-      log.warn(err as Error, `workflow: ${listener.constructor.name} failed on a ${event.type} event of instance ${event.instance.id}`);
+      this.Log.warn({ ...about, error: err }, 'workflow: the lifecycle listeners of a ${event} event of instance ${instanceId} could not be resolved');
+      return;
+    }
+    const frozen = Object.freeze(event);
+    for (const listener of listeners) {
+      try {
+        await listener.on(frozen);
+      } catch (err) {
+        this.Log.warn({ ...about, listener: listener.constructor.name, error: err }, 'workflow: ${listener} failed on a ${event} event of instance ${instanceId}');
+      }
     }
   }
 }

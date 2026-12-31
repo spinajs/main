@@ -5,6 +5,7 @@ import { RefreshingCache } from '@spinajs/util';
 
 import { DomainVerifier, UNKNOWN } from '../contracts.js';
 import type { DomainVerdict } from '../contracts.js';
+import { suffixes } from '../domain.js';
 import type { RdapOptions } from '../options.js';
 import { SafeFetch } from '../safe-fetch.js';
 
@@ -40,7 +41,8 @@ export class RdapVerifier extends DomainVerifier {
     const base = (await this.Servers.get()).get(domain.slice(domain.lastIndexOf('.') + 1));
     if (!base) return UNKNOWN;
 
-    for (const candidate of this.candidates(domain)) {
+    // The last suffix is the TLD.
+    for (const candidate of [...suffixes(domain)].slice(0, -1).slice(0, this.Options.maxLookups)) {
       const res = await this.Fetch.get(`${base}domain/${encodeURIComponent(candidate)}`, {
         timeoutMs: this.Options.requestTimeoutMs,
         maxBytes: ANSWER_MAX_BYTES,
@@ -83,7 +85,7 @@ export class RdapVerifier extends DomainVerifier {
     }
   }
 
-  protected parseBootstrap(body: string): Map<string, string> {
+  private parseBootstrap(body: string): Map<string, string> {
     const servers = new Map<string, string>();
     let parsed: { services?: [string[], string[]][] };
     try {
@@ -100,16 +102,8 @@ export class RdapVerifier extends DomainVerifier {
     return servers;
   }
 
-  /** The domain, then each parent down to two labels, at most `maxLookups` names. */
-  protected candidates(domain: string): string[] {
-    const labels = domain.split('.');
-    const out: string[] = [];
-    for (let i = 0; labels.length - i >= 2 && out.length < this.Options.maxLookups; i++) out.push(labels.slice(i).join('.'));
-    return out;
-  }
-
   /** The earliest registration event in milliseconds; null when there is none or it lies in the future. */
-  protected registrationTime(body: string): number | null {
+  private registrationTime(body: string): number | null {
     try {
       const events = (JSON.parse(body) as { events?: { eventAction?: string; eventDate?: string }[] }).events ?? [];
       const times = events.filter((e) => e.eventAction === 'registration').map((e) => Date.parse(e.eventDate ?? '')).filter((t) => !Number.isNaN(t));

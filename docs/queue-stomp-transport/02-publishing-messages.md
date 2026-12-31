@@ -16,7 +16,7 @@ You do not call `emit()` directly: `QueueService.emit()`, `QueueJob.emit()` and 
 4. It builds the STOMP headers (table below) and the body, `JSON.stringify(message)`.
 5. For every channel at once it runs `EmitPipeline.execute(() => publishWhenConnected(channel, body, headers, message))`. `publishWhenConnected()` waits in `whenReady()` for the connection, at most `options.emitReconnectTimeout` (default `60000` ms), then calls `publishWithReceipt()`.
 6. `publishWithReceipt()` adds a `receipt` header with a new UUID, registers `client.watchForReceipt()`, publishes, and resolves when the receipt arrives. After `receiptTimeout` it rejects with `UnexpectedServerError('Timeout waiting for broker receipt while publishing to <channel> ( <name> )')`.
-7. `EmitPipeline`, built by `buildEmitPipeline()`, retries any failure of steps 5 and 6 with exponential backoff and jitter. When the retries run out, `emit()` rejects with the last error. `dispose()` ends the wait and the retries at once.
+7. `EmitPipeline`, built by `buildEmitPipeline()`, retries any failure of steps 5 and 6 with exponential backoff from 200 ms and jitter. When the retries run out, `emit()` rejects with the last error. `dispose()` ends the wait and the retries at once.
 
 ```mermaid
 sequenceDiagram
@@ -69,7 +69,6 @@ The `AMQ_SCHEDULED_*` headers are ActiveMQ's. ActiveMQ Classic applies them only
 | `queue.connections[].options.receiptTimeout` | `number` (ms) | `5000` | `> 0` | Used when the top-level key is not set. |
 | `queue.connections[].options.emitReconnectTimeout` | `number` (ms) | `60000` | `>= 0`; `0` waits without a limit | Wait of one publish attempt for the connection. |
 | `queue.connections[].options.emitRetries` | `number` | `3` | integer `>= 0` | Retries after the first attempt; `0` disables retry. |
-| `queue.connections[].options.emitRetryDelay` | `number` (ms) | `200` | integer `0`..`2147483647` | Delay before the first publish retry, doubled for each further one up to `30000`, with jitter. |
 
 ```ts
 // config/queue.ts
@@ -88,7 +87,7 @@ export default {
         name: 'activemq',
         host: 'ws://activemq:61614/ws',
         receiptTimeout: 3000,
-        options: { emitRetries: 4, emitRetryDelay: 500 },
+        options: { emitRetries: 4 },
         defaultQueueChannel: '/queue/default',
         defaultTopicChannel: '/topic/default',
       },

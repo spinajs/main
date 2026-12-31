@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { branchId, type ActivationContext } from '../src/index.js';
+import { branchId } from '../src/index.js';
+import type { ActivationContext } from '../src/context.js';
 import { activation } from './support/activation.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { rejects, seedInstance, stepsOf } from './support/rows.js';

@@ -33,8 +33,7 @@ import {
   scheduleRow,
   type ScheduleKey,
 } from './store/keys.js';
-import { defaultReplicaId } from './store/replica.js';
-import { Clock, DbClock, inRootContext, TimerHandle } from '@spinajs/durable';
+import { Clock, DbClock, inRootContext, PROCESS_REPLICA_ID, TimerHandle } from '@spinajs/durable';
 import { fireTime } from './time/occurrences.js';
 import { nextOccurrence } from './time/spec.js';
 import { toStructuredError } from './tracking/structured.js';
@@ -132,12 +131,12 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
 
   constructor(public readonly Options: SchedulerInstanceOptions = {}) {
     super();
-    this.ReplicaId = Options.replicaId ?? defaultReplicaId();
+    this.ReplicaId = Options.replicaId ?? PROCESS_REPLICA_ID;
   }
 
   public __checkInstance__(creationOptions: unknown[]): boolean {
     const other = (creationOptions?.[0] ?? {}) as SchedulerInstanceOptions;
-    return (other.replicaId ?? defaultReplicaId()) === this.ReplicaId;
+    return (other.replicaId ?? PROCESS_REPLICA_ID) === this.ReplicaId;
   }
 
   public async resolve(): Promise<void> {

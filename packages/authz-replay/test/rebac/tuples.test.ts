@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fc from 'fast-check';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
+import { DecisionReplay } from '@spinajs/authz';
 import type { ChangeKind } from '@spinajs/authz';
 import { HistoricalTupleSource, MemoryChangeLog, StoreUnreadable, TupleSourceGap, canonicalize, changeLogReplay, policyHash } from '@spinajs/authz-ir';
 import type { CurrentItem, ObjectRef, PolicyIR, ReplayChange, TupleSubjectRef } from '@spinajs/authz-ir';
@@ -17,7 +18,7 @@ import { HistoryCoverage, historyOf } from '@spinajs/orm-history';
 import { ReplayBudgetExceeded } from '@spinajs/replay';
 import { useTestApp } from '@spinajs/testing';
 
-import { AuthzChangeReaders, AuthzDecisionReplay, RowContributors, trailReplay } from '../../src/index.js';
+import { AuthzChangeReaders, RowContributors, trailReplay } from '../../src/index.js';
 import type { KindLayout } from '../../src/index.js';
 import { TupleRowContributor } from '../../src/rebac/index.js';
 import { TEST_CONFIG, decisionOf } from '../support/db.js';
@@ -225,7 +226,7 @@ describe('@spinajs/authz-replay/rebac', function () {
     await pause(3 * WINDOW);
     await store.write([viewer('d1', user('bob'))], [alice], ADMIN);
 
-    const report = await new AuthzDecisionReplay().replay(record.id);
+    const report = await DI.resolve(DecisionReplay).replay(record.id);
     expect(report).to.deep.include({ replay: 'faithful', evidence: 'outcome', outcome: { recorded: 'allow', replayed: 'allow' } });
     expect(report?.reads.some((r) => r.key === hash(alice) && r.origin === 'history')).to.equal(true);
 
@@ -234,12 +235,12 @@ describe('@spinajs/authz-replay/rebac', function () {
     const forged = decisionOf({ id: '0190c5f0-0000-7000-8000-0000000003b2', at: T, loggedAt: T, principal: 'user:bob', permission: 'doc:view', resource: { type: 'doc', id: 'd1' }, policyHash: policyHash(IR), facts: { principal: { type: 'user', id: 'bob' } } });
     await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([forged]);
     expect(errors).to.deep.equal([]);
-    expect(await new AuthzDecisionReplay().replay(forged.id)).to.deep.include({ replay: 'divergent', outcome: { recorded: 'allow', replayed: 'deny' } });
+    expect(await DI.resolve(DecisionReplay).replay(forged.id)).to.deep.include({ replay: 'divergent', outcome: { recorded: 'allow', replayed: 'deny' } });
 
     // The same decision under a key budget its relation exceeds: a budget stop, never a partial read.
     await store.write([viewer('d1', user('carol')), viewer('d1', user('dave'))], [], ADMIN);
     app().config.set('replay.maxKeys', 2);
-    const stopped = await new AuthzDecisionReplay().replay(record.id);
+    const stopped = await DI.resolve(DecisionReplay).replay(record.id);
     expect(stopped?.missing).to.deep.include({ input: 'history-budget', key: 'maxKeys', reason: 'the replay read 3 keys, past its maxKeys' });
   });
 });

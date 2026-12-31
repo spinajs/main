@@ -132,7 +132,7 @@ export async function unansweredRefundExpires(): Promise<void> {
 - **Compensations.** Make a later step throw `NonRetryableError`, tick once, and assert `status === 'compensated'` and the order of the `compensate:` keys in `details(id).steps`.
 - **Permissioned waits.** Register a test `SignalAuthorizer` with `DI.register(MyAuthorizer).as(SignalAuthorizer)` before `boot()`, then signal with different `principal`s and assert which one the wait accepted.
 - **Several replicas.** Resolve engines with different `replicaId`s (`'r1'`, `'r2'`), tick both with `Promise.all`, and assert that each step ran once.
-- **Declare workflows per test.** `defineWorkflow(Target, name, options)` declares a workflow without the decorator and `undefineWorkflow(name)` removes it, so tests do not leak definitions into each other. Declare before the registry resolves.
+- **Declare workflows per test.** `Workflow(name, options)(Target)` declares a class without the decorator syntax. A declaration is a registration in the container: take `const clean = DI.snapshot()` before the test, and `await DI.restore(clean)` after `DI.dispose()` removes what the test declared. After a restore, the registry finds again only the workflow classes that the files of `system.dirs.workflows` export. Declare before the registry resolves, and use a class of its own per test: a class keeps every declaration made on it.
 
 ## Pitfalls
 
