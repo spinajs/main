@@ -16,6 +16,8 @@ export const AUTHN_WEBAUTHN_CONFIGURATION_SCHEMA = {
       type: 'object',
       default: {},
       additionalProperties: false,
+      // The app validator drops an unknown key without a word; a typo must fail the boot.
+      propertyNames: { enum: ['maxRows'] },
       properties: {
         maxRows: { type: 'integer', minimum: 1, maximum: 16000000, default: 100000, description: 'Challenges kept for anonymous passkey logins; past it POST /auth/passkeys/challenge answers 503.' },
       },
