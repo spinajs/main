@@ -4,6 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { CacheService } from '@spinajs/cache';
 import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import { Connection, Model, ModelBase, Primary, QueryMiddleware, RawQuery, SqlExpressions, WriteCaptureRequired, writeStatementOf } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
@@ -218,7 +219,7 @@ describe('bulk writes through the write capture', function () {
     await boot({ cache: CAPTURE });
     const statement = writeStatementOf(Invoice.update({ Status: 'void' }).where('Status', 'open'));
     if (statement === undefined) throw new Error('a model update is a write statement');
-    const observer = new CacheWriteObserver();
+    const observer = DI.resolve(CacheWriteObserver);
     for (const tables of [['INVOICE'], ['customer']]) {
       await withRequired(tables, () => {
         expect(observer.interest(statement), tables.join()).to.eq(undefined);

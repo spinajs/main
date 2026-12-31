@@ -37,8 +37,8 @@ test of them by name.
 - **The tail and `CacheTagLog.prune()` leave out connections added at run time** (`Lifecycle.Deferred`), unless a cacheable
   model or `tagLog.connection` names one: a tenant's connection refuses a statement without its tenant, and its log is
   the one of its base connection.
-- **A `TransactionalTagBus` calls `recentBumps.record()` for all it delivers.** The replica guard does not subscribe to
-  such a bus, because a subscription keeps the tail running.
+- **`RecentBumps` starts with `CacheService`** (the `di.resolved` listener in `recent.ts`). Started at its first use, it
+  misses the bumps before it, and a miss right after them may store the rows of a lagging replica.
 - **`src/config/cache-orm.ts` repeats the schema defaults.** Change both.
 
 ## Where a change reaches further
@@ -48,10 +48,10 @@ test of them by name.
 - **`@Cacheable` options and the `@spinajs cache-query` tag above `.cache()`**: `cache-models.ts` and
   `cache-queries.ts` of the compiler read them.
 - **`DbTagBus` or the tag log**: `authz-cache` sends its own changes over the same bus (`TagBusChangeBus`).
-- **`CacheTagLog` and `recentBumps`** are used by tests of `authz-cache` and `cache-http`.
+- **`CacheTagLog`** is used by a test of `authz-cache`; **`OrmQueryResultCache`** has a subclass in `cache-http`.
 
 ## Old patterns
 
 They break the rules of `using-log`, `using-configuration` and `using-di`. Do not copy or extend them: `cacheWarn()` in
-`log.ts`, `cacheOrmSettings()`, the exported instances `recentBumps`, `portCheck` and `cacheTransactionRule`, and service
+`log.ts`, `cacheOrmSettings()`, the exported instances `portCheck` and `cacheTransactionRule`, and service
 look-ups with `DI.get()`.

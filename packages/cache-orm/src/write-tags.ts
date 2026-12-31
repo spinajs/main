@@ -1,23 +1,12 @@
 import { anyTag, partTag, rowTag } from '@spinajs/cache';
-import { DeleteQueryBuilder, InStatement, InsertQueryBuilder, QueryBuilder, QueryContext, SelectQueryBuilder, ServerResponseMapper, SqlOperator, TruncateTableQueryBuilder, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
+import { DeleteQueryBuilder, InStatement, InsertQueryBuilder, QueryBuilder, QueryContext, ServerResponseMapper, SqlOperator, TruncateTableQueryBuilder, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
 import type { IQueryStatement, WriteHint } from '@spinajs/orm';
 import { unique } from '@spinajs/util';
 import { modelValue, rowTagKey, tagValue } from './tag-value.js';
-import { CacheableModels } from './cacheable-models.js';
 import type { CacheableEntry } from './cacheable-models.js';
 import { blindTags } from './tags.js';
 
 const isText = (value: string | undefined): value is string => value !== undefined;
-
-/**
- * The cacheable table a statement writes, when it is a write the ORM can describe.
- * @internal
- */
-export function writtenEntry(query: unknown): CacheableEntry | undefined {
-  if (!(query instanceof QueryBuilder) || query instanceof SelectQueryBuilder) return undefined;
-  const table: unknown = query.Table;
-  return typeof table === 'string' && table !== '' ? query.Container.resolve(CacheableModels).ofTable(table) : undefined;
-}
 
 /** @internal */
 export function rowsAffected(result: unknown): number | undefined {
@@ -126,10 +115,8 @@ function insertTags(entry: CacheableEntry, query: InsertQueryBuilder, result: un
   return unique([...tags, anyTag(entry.table)]);
 }
 
-/** The tags an executed write bumps; undefined when it changed nothing tracked. */
-export function writeTags(query: unknown, result: unknown): string[] | undefined {
-  const entry = writtenEntry(query);
-  if (entry === undefined || !(query instanceof QueryBuilder)) return undefined;
+/** The tags an executed write to the table of `entry` bumps; undefined when it changed nothing. */
+export function writeTags(entry: CacheableEntry, query: QueryBuilder, result: unknown): string[] | undefined {
   if (query instanceof TruncateTableQueryBuilder || query.QueryContext === QueryContext.Schema) return blindTags(entry);
   if (query instanceof InsertQueryBuilder) return insertTags(entry, query, result);
   if (rowsAffected(result) === 0) return undefined;
@@ -137,8 +124,7 @@ export function writeTags(query: unknown, result: unknown): string[] | undefined
 }
 
 /** The tags of a write whose rows its hints or its WHERE on the key name; undefined when only a read would tell. */
-export function knownRowTags(entry: CacheableEntry, query: unknown): string[] | undefined {
-  if (!(query instanceof QueryBuilder)) return undefined;
+export function knownRowTags(entry: CacheableEntry, query: QueryBuilder): string[] | undefined {
   const hints = query.Context.writeHints;
   if (hints !== undefined) return hintTags(entry, hints);
   // An update that writes the key moves a row to a key its WHERE does not name.

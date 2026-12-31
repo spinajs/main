@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { CacheService } from '@spinajs/cache';
-import { CacheableModels, OrmQueryResultCache, cacheOrmSettings, describeReads, recentBumps } from '@spinajs/cache-orm';
+import { CacheableModels, OrmQueryResultCache, describeReads } from '@spinajs/cache-orm';
 import { DI, Injectable } from '@spinajs/di';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
 import { Orm, QueryContext, QueryMiddleware, QueryResultCache } from '@spinajs/orm';
@@ -47,9 +46,8 @@ export class ResponseReadCollector extends OrmQueryResultCache {
     }
     // the versions are read before the rows: a write committed after them leaves the kept reply invalid, never stale
     await reads.record(read);
-    recentBumps.watch(await DI.resolve(CacheService));
     // a lagging replica would answer rows older than the versions just read
-    if (recentBumps.within(read.tags, cacheOrmSettings().replicaGuardMs)) query.onPrimary();
+    await this.guardReplica(query, read.tags);
   }
 }
 
