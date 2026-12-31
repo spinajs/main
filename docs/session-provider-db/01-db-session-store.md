@@ -4,6 +4,8 @@
 
 ## How it works
 
+The rules that every store keeps are in [Writing a session store](../authn-session/05-writing-a-session-store.md#how-it-works). This page says how `DbSessionStore` keeps them in SQL.
+
 ### Selection, at boot
 
 1. Importing `@spinajs/session-provider-db` runs `@Injectable(SessionProvider)` on `DbSessionStore`. It is registered under the `SessionProvider` token and as itself.
@@ -28,7 +30,7 @@
 
 1. It reads the stored row the same way as `restore`, and `Data` also as the server's text. `touch` returns `false` without writing when there is no row, the row has no readable `Subject`, its `State` or `ImpersonatorId` differs from the session passed in, or it is expired, which includes a damaged row.
 2. `SessionProvider.applyRenewedExpiration()` renews a session built from that row, with `Data` from the view. With `only`, it takes that one entry from the view and keeps every other entry as stored; `SessionIssuer` always names the entry it writes. The view's `Expiration` and `Creation` never move the session's end. To set an expiration on purpose, `save` the session; to end it, revoke it. A `pending` session is never extended: its row keeps the expiration it was issued with, whatever `Expiration` the view carries (later, earlier, absent or not a valid `DateTime`). To end a pending session early, delete it (`SessionIssuer.revoke`).
-3. One `UPDATE` writes `Data`, and the renewed `Expiration` only for an `active` session, where `SessionId` matches, the stored `State` equals `session.State`, the stored `ImpersonatorId` equals the principal key of `session.Impersonator` (`NULL` when it has none), and the stored `Expiration` is `NULL` or in the future. The read takes no lock: this condition makes a delete, a `State` change or an expiry since the read write nothing. The stored `Data` must also still be the text that was read, compared exactly, case and trailing spaces included.
+3. One `UPDATE` writes `Data`, and the renewed `Expiration` only for an `active` session, where `SessionId` matches, the stored `State` equals `session.State`, the stored `ImpersonatorId` equals the principal key of `session.Impersonator` (`NULL` when it has none), and the stored `Expiration` is in the future, or `NULL` on an `active` row. The read takes no lock: this condition makes a delete, a `State` change or an expiry since the read write nothing. The stored `Data` must also still be the text that was read, compared exactly, case and trailing spaces included.
 4. When no row was updated, another write came first, so it starts again from step 1. It returns `false` when the row may no longer be renewed or when the entry `only` changed meanwhile (that write counts as the later one). `session.Expiration` then keeps its value in the first case and takes the stored one in the second. After ten lost writes in a row it throws `SessionWriteConflict` of `@spinajs/authn-session`, and nothing is stored: `SessionIssuer.set()` passes the error on, and `restore()` skips the renewal.
 5. Otherwise, for an `active` session, `session.Expiration` becomes the renewed expiration (a `pending` session's is left as it came in), and `touch` returns `true` when the stored expiration changed, `false` when it stayed the same (always for a `pending` session).
 
@@ -38,6 +40,8 @@ It ends the sessions whose `Subject` equals the subject's principal key, plus th
 
 1. The first `DELETE` removes the live ones: `Expiration` in the future, or `NULL` on an `active` row. The returned count is the number of rows it removed.
 2. The second `DELETE` removes the rest: the expired rows, which are not counted, and rows saved since step 1, for example by a rotation that raced the revocation.
+
+A session saved after the second `DELETE` stays. Block the sign-in first (the banned user, the closed tenant), then revoke.
 
 `deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns. `deleteByTenant` throws `InvalidArgument` for a value that is not text.
 
@@ -101,7 +105,7 @@ this.Config = _.merge(this.Config, {
 
 ## Principal keys
 
-`Subject` and `ImpersonatorId` hold `principalKey(ref)` from `@spinajs/authn/contracts`: `<type>:<id>`. In the type, `%` is written `%25` and `:` is written `%3A`; the id is stored as is. The store reads both columns back with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable. Such a `Subject` reads as absent and such an `ImpersonatorId` as expired, since a revocation's equality could never match it. On MySQL, MariaDB and SQL Server, user ids of your own must not differ only in case, accents or trailing spaces, because these databases compare such ids as equal by default.
+`Subject` and `ImpersonatorId` hold `principalKey(ref)` from `@spinajs/authn/contracts`: `<type>:<id>`. In the type, `%` is written `%25` and `:` is written `%3A`; the id is stored as is. The store reads both columns back with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable. Such a `Subject` reads as absent and such an `ImpersonatorId` as expired, since a revocation's equality could never match it. On MySQL and MariaDB, user ids of your own must not differ only in case, accents or trailing spaces, because these databases compare such ids as equal by default.
 
 | `IdentityRef` | Column value |
 | --- | --- |
@@ -144,7 +148,7 @@ this.Config = _.merge(this.Config, {
 - Do not call `SessionIssuer.set()` or `restore()` inside a transaction of your own on the session connection. On MySQL every read in it sees the snapshot of the first one, so a session another request changed meanwhile is read as it was, each repeat fails the same way, `set()` ends in the error of step 4 and `restore()` does not renew the session. On every engine the row also stays locked until you commit.
 - The store decides from the primary connection: with [read replicas](../orm/24-read-replicas.md) on the session connection, `restore()`, `touch()`, `listBySubject()`, the revocations and the sweep never read a replica. A logout therefore counts from the next request, also while a replica is behind. A proxy that sends these reads to a replica breaks that: a session may stay live after a logout, and while the replica is behind, the renewal of a session is skipped and `SessionIssuer.set()` can fail with the error of step 4.
 - The store does not hash ids. It keys rows by whatever `SessionId` it gets; the issuer passes `sha256(rawId)`.
-- `user_sessions` has no foreign key to `users`, so deleting a user does not end the user's sessions; call `SessionIssuer.revokeAll()` first.
+- `user_sessions` has no foreign key to `users`, so deleting a row of `users` does not end the user's sessions. `deleteUser()` of `@spinajs/users` ends them when the process imports `@spinajs/authn-session`; for a command, list a module that imports it in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration). With a delete of your own, call `SessionIssuer.revokeAll()` right after it.
 - An active session with `Expiration` `NULL` never expires and the sweep never deletes it. A pending row with `Expiration` `NULL` counts as expired: `restore()` returns `null` and the sweep deletes it.
 - The second sweep pass reads every row with `Expiration` `NULL` to check its `State`. With a never-expiring strategy every active row has a `NULL` expiration, so each sweep visits all of them.
 - The count of a revocation comes from SQL. A damaged row, such as one with an unreadable `Expiration`, is deleted with the others, but can be counted as live.
@@ -252,5 +256,6 @@ export async function impersonatedBy(operatorUuid: string): Promise<string[]> {
 
 - [Session table and migrations](02-session-table-and-migrations.md): the columns this store reads and writes.
 - [Extending the session store](03-extending-the-session-store.md): subclassing and replacing it.
+- [Writing a session store](../authn-session/05-writing-a-session-store.md): the store contract, damaged rows and the conformance suite, shared by all stores.
 - [`@spinajs/authn-session`](../authn-session/README.md): ids, rotation, states and revocation, served by the issuer on top of this store.
 - [Connections](../orm/01-connections.md): `db.Aliases` and `@Connection`.

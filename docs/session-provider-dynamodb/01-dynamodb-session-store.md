@@ -4,7 +4,7 @@
 
 ## How it works
 
-`SessionIssuer` (`DefaultSessionIssuer` in `@spinajs/authn-session`) is the only caller in a normal app. It hashes the raw id, picks the state and the pending expiration, and calls the store:
+`SessionIssuer` (`DefaultSessionIssuer` in `@spinajs/authn-session`) is the only caller in a normal app. It hashes the raw id, picks the state and the pending expiration, and calls the store. The rules that every store keeps are in [Writing a session store](../authn-session/05-writing-a-session-store.md#how-it-works); these are the requests that keep them in DynamoDB:
 
 1. **Boot.** `DefaultSessionIssuer.Store` is injected by `@AutoinjectService('authn.session', SessionProvider)`. It picks the `SessionProvider` class whose name equals `authn.session.service`. DI awaits `DynamoDbSessionProvider.resolve()`, which builds the client and, unless `createTable` is `false`, creates a missing table and turns on its TTL (see [Client and table provisioning](02-client-and-table-provisioning.md)).
 2. **`save(session)`** sends one `PutItemCommand` (an upsert). A session with no `Expiration` first gets one from `applyInitialExpiration()`, which asks the configured `SessionExpirationProvider`. A `pending` session without `Expiration` throws `InvalidOperation('A pending session must carry its own expiration ...')`.
@@ -58,7 +58,7 @@ sequenceDiagram
 | `authn.session.expiration.maxLifetime` | `integer` | `480` | minutes, `>= 1` | Cap for `SlidingCappedExpiration`. |
 | `authn.session.pendingTtlSeconds` | `integer` | `300` | seconds, `>= 1` | Lifetime of a pending (pre-MFA) session; the store never extends it. |
 
-What `config` leaves out, such as the region and the credentials, comes from the AWS SDK default chain (environment variables, shared config files, the instance or task role).
+What `config` leaves out, such as the region and the credentials, comes from the AWS SDK default chain (environment variables, shared config files, the instance or task role). The key `authn.session.aws.configPath` of SpinaJS 3 is refused at boot: put the content of that file into `config`.
 
 ```ts
 authn: {
@@ -93,7 +93,7 @@ Key schema: `SessionId` (`HASH`, type `S`). No secondary indexes. TTL attribute:
 
 ### Items that cannot be read
 
-The store reads every item with `StoredSessionReader` of `@spinajs/authn-session`, which treats a damaged item in the same way in every store. When `ImpersonatorId`, `ExternalKey`, `Tenant`, `State`, `Creation`, `Expiration` or `Data` cannot be read, the session keeps its owner and counts as expired: `restore` answers `null`, listings leave it out, `touch` does not extend it, and `deleteBySubject(subject)` deletes it without counting it. Each read logs one warning on the logger `session-store` with the subject and the fields (`ImpersonatorId` is named `Impersonator`), never the session id or another stored value.
+The store reads every item with `StoredSessionReader` of `@spinajs/authn-session`, which treats a [damaged item](../authn-session/05-writing-a-session-store.md#damaged-rows) in the same way in every store. When `ImpersonatorId`, `ExternalKey`, `Tenant`, `State`, `Creation`, `Expiration` or `Data` cannot be read, the session keeps its owner and counts as expired: `restore` answers `null`, listings leave it out, `touch` does not extend it, and `deleteBySubject(subject)` deletes it without counting it. Each read logs one warning on the logger `session-store` with the subject and the fields (`ImpersonatorId` is named `Impersonator`), never the session id or another stored value.
 
 An item without a readable `Subject` (a principal key with a non-empty type and id) reads as absent. `Subject` and `ImpersonatorId` are read with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable, so such a `Subject` reads as absent and such an `ImpersonatorId` as expired.
 
@@ -230,5 +230,6 @@ Each `listBySubject` call scans the whole table; run such reports off-peak.
 
 - [Client and table provisioning](02-client-and-table-provisioning.md): how `resolve()` builds the client and the table.
 - [Subject lookup](03-subject-lookup.md): the scan behind `listBySubject` and `deleteBySubject`.
+- [Writing a session store](../authn-session/05-writing-a-session-store.md): the store contract, damaged items and the conformance suite, shared by all stores.
 - [`@spinajs/authn-session`](../authn-session/README.md): ids, rotation, states and expiration strategies.
 - [`@spinajs/configuration` config-selected services](../configuration/08-config-selected-services.md): how `authn.session.service` picks the class.

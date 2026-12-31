@@ -104,7 +104,7 @@ The key layout and every operation are on [Redis session store](../01-redis-sess
   },
   ```
 
-- **Fail fast while Redis is down.** A store call waits until ioredis gives up the command. Set the ioredis option `maxRetriesPerRequest` (for example `2`) in `authn.session.redis` to fail requests sooner.
+- **Fail fast while Redis is down.** A store call waits until ioredis gives up the command. Set the ioredis option `maxRetriesPerRequest` (for example `2`) in `authn.session.redis` to fail requests sooner. Set `commandTimeout` (milliseconds) too: without it a Redis that is connected and does not answer holds the request.
 - **Another lifetime.** `AbsoluteExpiration` ends a session `ttl` minutes after login, `SlidingExpiration` after `ttl` idle minutes with no cap. See [Expiration strategies](../../authn-session/03-expiration-strategies.md).
 - **A connection built in code.** A retry strategy needs a subclass of `RedisSessionConnection`; audit logging needs a subclass of the store that wraps the operations. See [Extending the Redis store](../03-extending-the-redis-store.md).
 - **Sign a user out everywhere.** `store.deleteBySubject({ type: 'user', id }, { includeImpersonations: true })` ends every session of the user across all instances. See the [examples](../01-redis-session-store.md#examples) and [Revocation and the session list](../../authn-session/02-revocation-and-session-list.md).
@@ -112,7 +112,7 @@ The key layout and every operation are on [Redis session store](../01-redis-sess
 ## Pitfalls
 
 - **Redis Cluster.** The store's `MULTI` spans keys in different hash slots and `SCAN` reads one node, so a Cluster does not work. Use one server or Sentinel.
-- **An `allkeys-*` eviction policy.** Redis may then evict an index set, and a ban misses the sessions that set listed. Use `maxmemory-policy noeviction` or a `volatile-*` policy.
+- **An `allkeys-*` eviction policy.** Redis may then evict an index set, and a ban misses the sessions that set listed. Use `maxmemory-policy noeviction` on a server of its own. For one server with the cache see [One Redis for the cache and the sessions](../../cache-redis/README.md#one-redis-for-the-cache-and-the-sessions).
 - **An empty `keyPrefix` in a shared database.** `truncate()` deletes every `session:*` key in the database, including keys another app wrote. Set a prefix or a dedicated `db`.
 - **The store still is `MemorySessionStore`.** Without `authn.session.service`, the shipped default `MemorySessionStore` stays selected, and outside development and test the boot refuses it.
 - **Importing the package too late.** The issuer picks its store once, when it is built. Import `@spinajs/session-provider-redis` before anything resolves the issuer.
