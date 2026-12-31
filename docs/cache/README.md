@@ -40,13 +40,9 @@ parts into a key.
 | `set(key, value, options)` | Stores under the versions of this moment. A computation of the key that already runs in this process no longer stores its value. |
 | `delete(key)`, `invalidate(tags)` | Removes one entry, and a computation of the key that already runs in this process no longer stores its value; bumps tags in every configured cache of the process, also one the process has not used yet, and tells the other processes over the [message bus](01-bus-and-tiers.md#the-message-bus). |
 
-Options: `ttl` (milliseconds or `'5m'`, above 0), `swr`, `tags`. `cache.maxTtl` (default `'1h'`) caps `ttl + swr`,
+Options: `ttl` (milliseconds or `'5m'`, above 0), `swr`, `tags`, `consistency` (for a [tiered store](01-bus-and-tiers.md#tiered-store)). `cache.maxTtl` (default `'1h'`) caps `ttl + swr`,
 and every `ttl` is then shortened by a random fraction of itself up to `cache.ttlJitter` (default 0.1, at most 0.5),
 so that entries written together do not all end together. `ttlJitter: 0` keeps every `ttl` as given.
-
-Two more options, which `get`, `delete` and `invalidate` take too: `consistency` overrides the one of the cache for this
-read, and only a [tiered store](01-bus-and-tiers.md#tiered-store) tells the two apart; `layer` is the
-[label of the metrics](02-metrics-and-traces.md) of this call.
 
 **What `delete` does not reach.** Where one of these matters, give the value a tag and invalidate the tag:
 
@@ -143,18 +139,6 @@ class TenantScope extends CacheScope {
 
 DI.register(TenantScope).as(CacheScope);
 ```
-
-## Services and extension points
-
-| Service | DI token and lifetime | What it does | How to replace or extend |
-| --- | --- | --- | --- |
-| Cache | `NamedCache`, a new instance for every cache name | The calls of the table above | Extend `NamedCache` and call `register(MyCache).as(NamedCache)`. All caches of the container are then made from your class |
-| Values | `CacheCodec`, one instance | Turns a value into bytes and back, and refuses one that would not come back as it was | Extend `CacheCodec` and call `register(MyCodec).as(CacheCodec)`. Processes that share a store need the same one |
-| Keys | `CacheKeys`, one instance per container | `hash(parts)`, and the key of an entry in its store | Add segments with a `CacheScope` instead of replacing it |
-| Scope | `CacheScope`, every registered class | Adds segments to every key, or turns caching off | Extend `CacheScope` and register it, see [Scope](#scope) |
-| Store | `CacheStore`, a new instance for every cache name | Keeps the bytes and the tag versions | [Write your own store](03-write-a-store.md) and name it in `caches.<name>.store` |
-
-Register a replacement before the first use of a cache. In a child container it counts for the caches of that container.
 
 ## Failures
 
