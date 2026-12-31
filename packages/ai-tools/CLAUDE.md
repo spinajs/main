@@ -39,7 +39,6 @@ of every file.
   minor change. Renaming or removing an export, or changing the type of an option, breaks every reader.
 - **The messages of `assertToolName`** are matched by tests of the marks (`is not a tool name`, `the limit is`,
   `reserved group '<group>'`).
-- **`Symbol.for('@spinajs/ai-tools:marks')` and the key `'__ai_tool_targets__'`** are read by other packages and by
-  a second loaded copy of this one. `test/exports.test.ts` pins both.
-- **The message of `recordToolTarget`** (`tool name '<name>' is already declared`) is matched by tests of the units
-  that call it.
+- **The key `'__ai_tool_targets__'`** is read by other packages, through the token `AI_TOOL_TARGETS`.
+  `test/exports.test.ts` pins it. The descriptor and its key stay inside the package: others call `aiToolMarksOf`.
+- **The message of `recordToolTarget`** (`tool name '<name>' is already declared`) is matched by tests of the marks.

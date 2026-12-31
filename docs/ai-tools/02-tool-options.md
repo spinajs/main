@@ -33,7 +33,7 @@ A `ToolSchemaSource` is a JSON Schema object, or a class that carries [`@Schema`
 
 - The package applies no default, and of the options it checks only `name`, when the mark is made. Whoever reads the options does the rest.
 - `AI_TOOL_DEFAULTS` is frozen and is the only copy of the defaults: `{ effect: 'write', origin: 'untrusted' }`.
-- A tool without `effect` counts as one that changes data. State `effect: 'read'` for a lookup.
+- Without `effect`, the HTTP verb decides for a route, and any other tool counts as one that changes data. State `effect: 'read'` for a lookup that is not a route.
 - `origin: 'untrusted'` means that the result can hold text that somebody outside the app wrote, such as a comment or an email. State `'trusted'` only for data the app itself produces.
 - An operation that is not an HTTP route has no access rule of its own, so its options must state `access`.
 

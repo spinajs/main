@@ -4,9 +4,9 @@
 
 ## How it works
 
-1. A mark stores its options in a descriptor on the class, under the key `AI_TOOL_DESCRIPTOR` ([Descriptor inheritance](../di/14-descriptor-inheritance.md)).
+1. A mark stores its options in a descriptor on the class ([Descriptor inheritance](../di/14-descriptor-inheritance.md)).
 2. It records the class under the tool name in the value map `AI_TOOL_TARGETS` of the root container ([Values and value maps](../di/09-values-and-value-maps.md)).
-3. `aiToolMarksOf(Class)` reads the descriptor of the class and of the classes it extends. It returns one `AiToolMark` per marked member and stores nothing.
+3. `aiToolMarksOf(Class)` reads the descriptor of the class and of the classes it extends. It returns one `AiToolMark` per marked member, two for a member that has both kinds of mark, and stores nothing.
 4. `container.get(AI_TOOL_TARGETS)` returns the map, or `undefined` when nothing is marked. A child container sees the map of the root.
 
 | Export | What it is |
@@ -14,19 +14,17 @@
 | `aiToolMarksOf(Class)` | The marks of the class: `@AiTool` marks first, then `aiToolForRoute` marks |
 | `AiToolMark` | `{ kind, target, member, options }`; `target` is the class you asked for |
 | `AI_TOOL_TARGETS` | The token of the map from tool name to class; its key is `'__ai_tool_targets__'` |
-| `AI_TOOL_DESCRIPTOR`, `IAiToolDescriptor` | The key and the shape of the descriptor. Read it with `aiToolMarksOf` |
-
 | `kind` | Made by | `member` |
 | --- | --- | --- |
 | `method` | `@AiTool` | The method name |
 | `route` | `aiToolForRoute` | The handler name |
 
-A `method` mark is a route tool when its member is a mounted route, and a service tool otherwise. The reader decides which; this package cannot tell. For an option the mark leaves out, the reader takes the value of `AI_TOOL_DEFAULTS`.
+A `method` mark is a route tool when its member is a mounted route, and a service tool otherwise. The reader decides which; this package cannot tell. For an absent `origin`, and an absent `effect` off a route, the reader takes the value of `AI_TOOL_DEFAULTS`; on a route the HTTP verb decides `effect`.
 
 ## Important behaviour
 
 - A subclass has the marks of the classes it extends. Its own mark of a member replaces the inherited one.
-- A subclass returns an inherited mark under a name that the map gives to the base class. To list each tool once, walk the map and take the mark of that name from its class, as the second example does.
+- A subclass returns an inherited mark under a name that the map gives to the base class. To list each mark once, walk the map and take the marks of that name from its class, as the second example does.
 - The value type of the map also allows a function tool. Narrow a value with `isConstructor` of `@spinajs/di` before you pass it to `aiToolMarksOf`.
 - `DI.clearRegistry()` and `DI.clear()` drop the map. `DI.clearCache()` and `DI.dispose()` keep it. `aiToolMarksOf` reads the marks of a class in both cases.
 - `dispose()` of a test app in root scope puts the map back as it was when the app was created ([createTestApp](../testing/01-create-test-app.md)). Marks made at import stay. A mark made while the app was live leaves the map and stays on its class.
@@ -71,8 +69,7 @@ export class MarkedOperations {
     const marks: AiToolMark[] = [];
     for (const [name, target] of this.Container.get(AI_TOOL_TARGETS) ?? []) {
       if (!isConstructor(target)) continue;
-      const mark = aiToolMarksOf(target).find((candidate) => candidate.options.name === name);
-      if (mark) marks.push(mark);
+      marks.push(...aiToolMarksOf(target).filter((mark) => mark.options.name === name));
     }
     return marks;
   }

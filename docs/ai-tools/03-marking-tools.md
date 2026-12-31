@@ -36,10 +36,13 @@ What a mark states depends on where it sits:
 - A mark exists once its module is imported. A module that nothing imports declares no tool.
 - The package checks the name and nothing else about the options. It does not check `access`, call the method or look for the route.
 - One tool name belongs to one class in a process. The same name on a second class throws `InvalidArgument` at import. This includes a subclass that marks an overridden method: give the override its own name.
-- A second `aiToolForRoute` for the same controller and handler replaces the options of the first. Use it to give your own description to a tool that a package declared.
-- `@AiTool` on a static method throws `InvalidArgument`.
+- The same name on two members of one class is not refused at import; a reader sees two marks.
+- A module loaded twice in one process, for example from `src/` and from `lib/` of one package, declares its tools on two classes. The second import throws, because the names are taken.
+- A second `aiToolForRoute` for the same controller and handler replaces the options of the first. It does not replace a mark of `@AiTool`: both stay.
+- When that second call gives another name, the old name stays taken in `AI_TOOL_TARGETS`, without a mark.
+- `@AiTool` on a static method throws `InvalidArgument`. On a property that is not a method it is not refused at run time.
 - `aiToolForRoute` does not check that the controller has the handler.
-- The stored options are a frozen copy. Changing your options object later changes nothing.
+- The stored options are a frozen shallow copy: `access`, `input` and `output` are still the objects you passed.
 
 ## Best practices
 

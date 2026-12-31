@@ -4,14 +4,16 @@ import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 import { AI_TOOL_TARGETS, AiTool, aiToolForRoute, aiToolMarksOf, fromArg } from '../src/index.js';
-import type { AiToolMark } from '../src/index.js';
+import type { AiToolMark, AiToolOptions } from '../src/index.js';
 
 class RemindInvoice {
   public id = 0;
 }
 
+const remindOptions: AiToolOptions = { name: 'invoices.remind', description: 'Sends a payment reminder for one overdue invoice', access: { permission: 'invoices:remind', resource: fromArg('id', 'invoice') }, input: RemindInvoice };
+
 class InvoiceReminders {
-  @AiTool({ name: 'invoices.remind', description: 'Sends a payment reminder for one overdue invoice', access: { permission: 'invoices:remind', resource: fromArg('id', 'invoice') }, input: RemindInvoice })
+  @AiTool(remindOptions)
   public remind(args: RemindInvoice): number {
     return args.id;
   }
@@ -43,7 +45,8 @@ class TeamsController {
 
 class AdminTeamsController extends TeamsController {}
 
-aiToolForRoute(TeamsController, 'list', { name: 'teams.list', description: 'Lists the teams the caller may see', effect: 'read' });
+const teamsOptions: AiToolOptions = { name: 'teams.list', description: 'Lists the teams the caller may see', effect: 'read' };
+aiToolForRoute(TeamsController, 'list', teamsOptions);
 
 const namesOf = (marks: readonly AiToolMark[]): string[] => marks.map((mark) => mark.options.name);
 
@@ -61,6 +64,7 @@ describe('@AiTool on a method', () => {
       { kind: 'method', target: InvoiceReminders, member: 'overdue', options: { name: 'invoices.overdue.list', effect: 'read', access: { permission: 'invoices:read' } } },
     ]);
     expect(Object.isFrozen(marks[0].options)).to.equal(true);
+    expect(Object.isFrozen(remindOptions)).to.equal(false);
     expect(new InvoiceReminders().remind({ id: 7 })).to.equal(7);
   });
 
@@ -92,11 +96,12 @@ describe('aiToolForRoute', () => {
 
     expect(marks).to.deep.equal([{ kind: 'route', target: TeamsController, member: 'list', options: { name: 'teams.list', description: 'Lists the teams the caller may see', effect: 'read' } }]);
     expect(Object.isFrozen(marks[0].options)).to.equal(true);
+    expect(Object.isFrozen(teamsOptions)).to.equal(false);
     expect(DI.get(AI_TOOL_TARGETS)?.get('teams.list')).to.equal(TeamsController);
     expect(namesOf(aiToolMarksOf(AdminTeamsController))).to.deep.equal(['teams.list']);
   });
 
-  it('replaces the options when the same handler is declared again', () => {
+  it('replaces the options when the same handler is declared again, but not a mark of @AiTool: both stay, that one first', () => {
     class PlansController {
       public list(): string[] {
         return [];
@@ -108,6 +113,13 @@ describe('aiToolForRoute', () => {
 
     expect(aiToolMarksOf(PlansController)).to.have.length(1);
     expect(aiToolMarksOf(PlansController)[0].options).to.deep.equal({ name: 'plans.list', description: 'Lists the plans on sale', effect: 'read' });
+
+    AiTool({ name: 'plans.list' })(PlansController.prototype, 'list');
+
+    expect(aiToolMarksOf(PlansController).map(({ kind, member }) => [kind, member])).to.deep.equal([
+      ['method', 'list'],
+      ['route', 'list'],
+    ]);
   });
 });
 
