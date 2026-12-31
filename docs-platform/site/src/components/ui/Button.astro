@@ -1,22 +1,30 @@
 ---
+import Marker from './Marker.astro';
+
 interface Props {
   /** Without it a `<button>`, for a script. */
   href?: string;
+  /** The main action of a page. */
+  filled?: boolean;
+  marker?: boolean;
+  /** 46px high, for the buttons below a headline. */
+  large?: boolean;
 }
 
-const { href } = Astro.props;
+const { href, filled = false, marker = false, large = false } = Astro.props;
 const Tag = href === undefined ? 'button' : 'a';
 ---
 
-<Tag href={href} type={href === undefined ? 'button' : undefined} class="button not-content"><slot /></Tag>
+<Tag href={href} type={href === undefined ? 'button' : undefined} class:list={['button', 'not-content', { filled, marker, large }]}>{marker && <Marker size={8} />}<slot /></Tag>
 
 <style>
   .button {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     height: 2.25rem;
     margin: 0;
-    padding-inline: 1rem;
+    padding-inline: var(--docs-button-pad);
     border: 1px solid var(--docs-text);
     border-radius: var(--docs-radius);
     background: none;
@@ -29,8 +37,26 @@ const Tag = href === undefined ? 'button' : 'a';
     cursor: pointer;
   }
 
+  .marker {
+    gap: 0.625rem;
+  }
+
+  .large {
+    height: 2.875rem;
+  }
+
   .button.button:hover {
     background-color: var(--docs-selected);
     color: var(--docs-text);
+  }
+
+  .button.filled {
+    background-color: var(--docs-inverse-bg);
+    color: var(--docs-inverse-text);
+  }
+
+  .button.filled:hover {
+    background-color: var(--docs-text-muted);
+    color: var(--docs-inverse-text);
   }
 </style>

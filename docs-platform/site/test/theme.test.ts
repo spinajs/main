@@ -5,7 +5,7 @@ import { DIAGRAM_COLORS } from '../src/theme/diagram-theme.ts';
 
 const css = await readFile(new URL('../src/theme/theme.css', import.meta.url), 'utf8');
 const light = colorsIn(':root,');
-const themes = { light, dark: { ...light, ...colorsIn(":root[data-theme='dark'],") } };
+const themes = { light, dark: { ...light, ...colorsIn("[data-theme='dark'],") } };
 
 const PAGE = ['bg', 'surface', 'selected'];
 const CODE = ['code-bg', 'code-bar', 'code-mark-bg', 'code-add-bg', 'code-del-bg'];

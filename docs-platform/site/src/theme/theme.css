@@ -42,9 +42,9 @@
   --docs-code-danger: #e75156;
 }
 
-/* The page opens dark. Only on screen: paper always gets the light values. */
+/* The docs open dark, and a band of a product page can be dark. Only on screen: paper always gets the light values. */
 @media screen {
-  :root[data-theme='dark'],
+  [data-theme='dark'],
   [data-theme='dark'] ::backdrop {
     --docs-bg: #0e0e0e;
     --docs-surface: #171717;
@@ -64,6 +64,17 @@
     --docs-inverse-bg: #ffffff;
     --docs-inverse-text: #0e0e0e;
   }
+}
+
+/* Also on a dark band, because a variable made from others keeps the values of the element that sets it. */
+:root,
+[data-theme='dark'] {
+  --docs-border: 1px solid var(--docs-line);
+}
+
+:where([data-theme='dark']:not(:root)) {
+  background-color: var(--docs-bg);
+  color: var(--docs-text);
 }
 
 /* Type: `font: var(--docs-type-…)`, with `letter-spacing: var(--docs-tracking-…)` where one exists. Phone sizes first. */
@@ -111,7 +122,6 @@
   --docs-leading-h3: 1.4;
 
   --docs-radius: 2px;
-  --docs-border: 1px solid var(--docs-line);
   --docs-article-gap: 1rem;
   --docs-code-size: 0.75rem;
   --docs-code-leading: 1.25rem;
@@ -120,6 +130,9 @@
   --docs-toc-width: 16.5rem;
   --docs-landing-width: 80rem;
   --docs-landing-pad-x: 1.25rem;
+  --docs-section-pad: 2.5rem;
+  --docs-section-gap: 1rem;
+  --docs-button-pad: 1rem;
 }
 
 @media (min-width: 50rem) {
@@ -152,6 +165,8 @@
     --docs-code-pad-y: 1.25rem;
     --docs-code-pad-x: 1.5rem;
     --docs-landing-pad-x: 2.5rem;
+    --docs-section-pad: 6rem;
+    --docs-section-gap: 2.5rem;
   }
 }
 
@@ -161,8 +176,43 @@
   }
 }
 
+/* Product pages have the class `product` on `html`. The parts of components/ui/ are the same, with more room and larger titles on phones. */
+:root.product {
+  --docs-type-display: 500 2.5rem / 2.75rem var(--docs-font);
+  --docs-type-headline: 500 2rem / 2.375rem var(--docs-font);
+  --docs-tracking-headline: -0.05rem;
+  --docs-type-title-sm: 500 1.125rem / 1.625rem var(--docs-font);
+  --docs-type-menu-item: 500 0.9375rem / 1.375rem var(--docs-font);
+  --docs-type-lead: 400 1rem / 1.5rem var(--docs-font);
+  --docs-type-body: 400 1rem / 1.5rem var(--docs-font);
+
+  --docs-landing-width: 90rem;
+  --docs-section-pad: 4rem;
+  --docs-section-gap: 2.5rem;
+  --docs-button-pad: 1.3125rem;
+}
+
+@media (min-width: 50rem) {
+  :root.product {
+    --docs-type-display: 500 4.5rem / 4.75rem var(--docs-font);
+    --docs-type-headline: 500 3rem / 3.375rem var(--docs-font);
+    --docs-tracking-headline: -0.075rem;
+    --docs-type-lead: 400 1.125rem / 1.75rem var(--docs-font);
+
+    --docs-section-pad: 7rem;
+    --docs-section-gap: 3.5rem;
+  }
+}
+
+@media (min-width: 110rem) {
+  :root.product {
+    --docs-type-display: 500 5.5rem / 5.75rem var(--docs-font);
+  }
+}
+
 /* Starlight's own parts read these. Its light values sit in a cascade layer, so this one block covers both themes. */
 :root,
+[data-theme='dark'],
 ::backdrop {
   --sl-color-white: var(--docs-text);
   --sl-color-gray-1: var(--docs-text);
