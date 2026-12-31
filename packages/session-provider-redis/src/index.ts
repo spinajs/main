@@ -90,7 +90,7 @@ export class RedisSessionStore extends SessionProvider {
       }
 
       const session = this.toSession(sessionId, raw);
-      // An ended or damaged row stays: another version may read it, and the TTL frees the key.
+      // The TTL frees the key.
       return session && !this.isExpired(session) ? session : null;
     });
   }
