@@ -39,7 +39,7 @@ The route then logs a warning naming the endpoint when it registers. A slot that
 
 ## Guarding your own package's endpoints
 
-A subclass names its module and reads its keys with `@Config()`, so each instance reads the configuration of the container that resolves it. The decorator attaches the policy with the endpoint name; the contributor reads the same keys.
+A subclass names its module and reads its keys with `@Config()`, so each instance reads the configuration of the container that resolves it. The decorator attaches the policy with the endpoint name; the contributor reads the same keys. Keep `@NewInstance()` on the policy: without it DI builds one instance, and every endpoint is guarded by the slot of the first.
 
 ```ts sample
 import { AuthzContributor } from '@spinajs/authz';

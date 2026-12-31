@@ -4,11 +4,11 @@ Helpers that boot the authz host over an in-memory configuration and give each t
 
 ## How it works
 
-1. `testHost.installHost()` remembers which host types root has already cached, registers `TestConfiguration` as `Configuration` (last, so it wins) and resolves it.
+1. `testHost.installHost()` remembers which host types root has already cached, registers `TestLog` as `Log` when no `Log` is registered, then `TestConfiguration` as `Configuration` (last, so it wins) and resolves it.
 2. Tests write config through `testHost.config()` and register root services through `testHost.registerInRoot(token, factory)`.
 3. The first resolve of `AuthzService` or `testHost.domains().service('root')` boots the root domain from that config.
-4. `testHost.resetHost()` disposes the child domains and the root service, removes the root registrations the tests made and empties the config.
-5. `testHost.uninstallHost()` does the same, uncaches only the host types that were not cached before install, and unregisters `TestConfiguration`.
+4. `testHost.resetHost()` disposes the child domains and the root service, removes the root registrations the tests made, and empties the config and `TestLog`.
+5. `testHost.uninstallHost()` does the same, uncaches only the host types that were not cached before install, and unregisters `TestConfiguration` and the `TestLog` it registered.
 
 ## `testHost` functions
 
@@ -36,6 +36,15 @@ Helpers that boot the authz host over an in-memory configuration and give each t
 | `uncacheOwned(types, container = root)` | Drops the cached instances of the listed types from that container, nothing else. |
 
 `dispose()` is idempotent. It calls `dispose()` once on every non-`Service` instance the child cached (models, stores), disposes the child, then uncaches `uncache` from the parent. A `resolve` that throws disposes the child before rejecting.
+
+## Log lines
+
+| Export | Effect |
+| --- | --- |
+| `TestLog` | A `Log` that keeps every line in memory and prints none. `TestLog.lines` holds `{ level, logger, message, args }`, `TestLog.messages(level?)` the rendered messages, and `TestLog.clear()` forgets both. |
+| `installTestLog()` | Registers `TestLog` as `Log` unless one is registered, and returns the function that undoes it. `testHost.installHost()` calls it, so call it yourself only in a test without the host. |
+
+With `@spinajs/log` imported, its `Log` stays and `TestLog` gets no lines.
 
 ## Configuration helpers
 

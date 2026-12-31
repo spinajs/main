@@ -39,7 +39,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `fs:read` | `fs:stat` | Reading content. |
 | `fs:stat` | none | Existence and stats. |
-| `fs:list` | none | Listing a directory. |
+| `fs:list` | none | Listing a directory, and `hasEntries`. |
 | `fs:write` | `fs:stat` | Creating or changing files and directories. |
 | `fs:delete` | none | Removing files and directories. |
 | `fs:share` | none | Signed URLs. |
@@ -59,11 +59,16 @@ A path is the ref `{ type: 'file' | 'dir', id: '<fs>:<path>' }`; the filesystem 
 
 Time counts from the `AuthzClock` of the filesystem's domain. An `until` that is not a valid luxon `DateTime` is an `InvalidArgument`. `audit` narrows the lifetime too.
 
+The end date of a [file ACL](03-file-acl.md) row does not shorten a signed URL. Set `signedUrl.maxTtlSeconds` on a filesystem with rows that expire.
+
 ## Important behaviour
 
 - Each target uses the entry of its own filesystem; see [configuration](01-access-modes-and-configuration.md).
 - `list: 'each'` checks `fs:stat` on every entry of a `list` result. `enforce` drops the entries without it; `audit` keeps them and warns.
 - `upload(src, dest, { exclusive: true })` passes the options to every middleware as `ctx.args[1]`, unchanged. The destination is checked before the provider tests whether it exists: a caller without `fs:write` gets `AccessDenied` whether or not it exists, one with `fs:write` gets the provider's `ResourceDuplicated`.
+- An action on a directory (`copy`, `move`, `rename`, `rm`, `zip`, an `unzip` into it, an `upload` of a folder onto it) checks the path of the directory once, not the paths under it. A deny on `shared/private` does not stop a `copy` of `shared` by a caller who may read `shared`. Do not let someone who is denied a path below a folder copy, move, zip or delete the folder, or upload or unzip into it: grant the folders below it one by one.
+- On a case-insensitive disk (Windows, macOS) `Private/x` and `private/x` are one file, but two paths for the checks. Do not build a deny on a path there. Grant instead: a grant in another case only refuses.
+- A wrapper (`fsReadOnly`, `fsTemp`, your own `fsWrapper`) is checked under its own name only. An entry for its backend does not cover it: give every wrapper over a checked filesystem its own `authz.fs` entry.
 - Calls made inside an action (provider internals, `fsTemp` to its backend, `copy` to `dstFs.upload`) skip middlewares.
 - `IZipResult.unlink()` runs `rm` on the archive outside the zip action, so it is checked as `fs:delete`.
 - `writeStream`: the ACL update runs when the stream emits `close`, and `close` waits for it (`fs.middlewareTimeoutMs`).

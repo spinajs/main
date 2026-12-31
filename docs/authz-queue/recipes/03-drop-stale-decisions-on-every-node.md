@@ -89,6 +89,7 @@ Details: [Queue change bus](../04-queue-change-bus.md) and [Caching and change p
 - **Every node needs the import and the same route.** A node on another channel never hears the changes and serves stale decisions until they expire.
 - **A topic set at runtime does nothing.** `authz.bus.topic` becomes a route only when the `Configuration` loads.
 - **`authz.bus.service` is read from the root config only**; a domain cannot pick its own bus.
+- **A lost broker connection loses changes.** After a reconnect the node listens again but keeps its cached decisions, so a change published in between applies only when they expire ([Important behaviour](../04-queue-change-bus.md#important-behaviour)).
 - **A refused publish rejects after the local subscribers heard the change.** The other nodes then keep their cached decisions until the TTL ends.
 
 ## See also

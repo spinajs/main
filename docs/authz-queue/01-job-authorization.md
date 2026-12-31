@@ -150,7 +150,8 @@ DI.register(NoLinkJobsHook).as(QueueMessageHook);
 - **`runAs: 'initiator'` uses the principal at emit time, rebuilt.** The default factory rebuilds it from the stamp alone: no attributes, no `authn` facts, `source: 'queue'`. Rules that read `principal.attributes` or `principal.authn.*` see none.
 - **A ceiling survives the trip.** A narrowed principal stays narrowed in the job; a malformed ceiling narrows to nothing.
 - **Delegated and impersonating principals are not stamped**, so their `runAs: 'initiator'` jobs run unattended.
-- **The same principal wraps `execute()`, `onFailed()` and the `consume()` callback**, each through its own `runAs`.
+- **The same principal wraps `execute()`, `onFailed()` and the `consume()` callback**, each through its own `runAs`, and `access` is checked again before each. So the `onFailed()` of a job refused with `access_denied` does not run either: watch for the `dead` row or the dead-letter channel instead.
+- **`JobAccessDenied.decision`** is the denied `Decision` of the first permission in `access`, for a log or an error handler.
 - **Every handler run is a `runAs`**, so with `authz.audit.runAs` on, each job leaves an audit entry with the reason `job:<Name>`.
 - **A failing domain fails closed.** When `authz.queue.domain` names no booted domain, `emit()` rejects and handlers fail; nothing runs as `root` instead.
 - **Both sides need the import.** An emitter without it stamps nothing; a worker without it ignores `runAs`.

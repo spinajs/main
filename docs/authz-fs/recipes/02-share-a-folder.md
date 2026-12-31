@@ -67,6 +67,7 @@ import { authz } from '@spinajs/authz';
 import { FsAcl } from '@spinajs/authz-fs';
 import type { FsAclRow } from '@spinajs/authz-fs';
 import { subjectKeyOf } from '@spinajs/authz-rbac';
+import { DI } from '@spinajs/di';
 import { getFs } from '@spinajs/fs';
 
 const folderOf = (name: string) => `users/${authz().current().id}/${name}`;
@@ -77,16 +78,16 @@ export async function createProject(name: string): Promise<void> {
 
 export async function shareProject(name: string, colleagueId: string, relation: 'viewer' | 'editor', days: number): Promise<void> {
   const until = new Date(Date.now() + days * 24 * 3600 * 1000);
-  await new FsAcl().grant('documents', folderOf(name), { type: 'user', id: colleagueId }, relation, { expiresAt: until });
+  await DI.resolve(FsAcl).grant('documents', folderOf(name), { type: 'user', id: colleagueId }, relation, { expiresAt: until });
 }
 
 export async function whoHasAccess(name: string): Promise<{ who: string; relation: string; until?: Date }[]> {
-  const rows: readonly FsAclRow[] = await new FsAcl().list('documents', folderOf(name));
+  const rows: readonly FsAclRow[] = await DI.resolve(FsAcl).list('documents', folderOf(name));
   return rows.map((row) => ({ who: subjectKeyOf(row.subject), relation: row.relation, until: row.expiresAt }));
 }
 
 export async function stopSharing(name: string, colleagueId: string, relation: 'viewer' | 'editor'): Promise<void> {
-  await new FsAcl().revoke('documents', folderOf(name), { type: 'user', id: colleagueId }, relation);
+  await DI.resolve(FsAcl).revoke('documents', folderOf(name), { type: 'user', id: colleagueId }, relation);
 }
 ```
 
@@ -115,9 +116,10 @@ Details: [File ACL](../03-file-acl.md), [Relation grants](../04-relation-grants.
 
 ```ts sample
 import { FsAcl } from '@spinajs/authz-fs';
+import { DI } from '@spinajs/di';
 
 export async function shareWithTeam(folder: string, teamId: string): Promise<void> {
-  await new FsAcl().grant('documents', folder, { set: { role: 'team.member', scope: { type: 'team', id: teamId } } }, 'editor');
+  await DI.resolve(FsAcl).grant('documents', folder, { set: { role: 'team.member', scope: { type: 'team', id: teamId } } }, 'editor');
 }
 ```
 

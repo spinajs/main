@@ -7,7 +7,7 @@
 1. `AuthzQueueHook.aroundHandle()` calls `InitiatorPrincipalFactory.principalOf(message.Initiator)` for a job whose `@Job()` says `runAs: 'initiator'` and whose message has an `Initiator` ([Job authorization](01-job-authorization.md#how-it-works)). No other path calls it.
 2. The `Initiator` comes straight from the broker's JSON: any field may be missing or of the wrong type, and `ceiling.expiresAt` is a string.
 3. The default, `StampedInitiatorPrincipalFactory.principalOf()`:
-   1. On its first call, it warns once on `console.warn` that jobs run from the stamp alone, unless `authz.queue.stampedInitiatorWarning` is `false` or it was built with `{ warn: false }`.
+   1. On its first call, it writes one warning to the `authz-queue` log that jobs run from the stamp alone, unless `authz.queue.stampedInitiatorWarning` is `false` or it was built with `{ warn: false }`.
    2. It returns `UNATTENDED` when the stamp is not an object, or when `type` or `id` is not a non-empty string.
    3. It returns `SYSTEM` for `type: 'system'` and `UNATTENDED` for `type: 'unattended'`.
    4. It rebuilds a present, non-null `ceiling` with `reviveCeiling()`. A ceiling that cannot be rebuilt gives `UNATTENDED`.
@@ -24,7 +24,7 @@
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.queue.stampedInitiatorWarning` | `boolean` | `true` | `true`, `false` | `false` silences the one-time warning of `StampedInitiatorPrincipalFactory`, for an app that accepts jobs running from the stamp alone. A non-boolean fails boot; a non-boolean set at runtime keeps the warning. It is read at the factory's first call. |
+| `authz.queue.stampedInitiatorWarning` | `boolean` | `true` | `true`, `false` | `false` silences the one-time warning of `StampedInitiatorPrincipalFactory`, for an app that accepts jobs running from the stamp alone. A value that cannot be read as a boolean fails boot, and `Configuration.set()` refuses it (`'false'` and `0` count as `false`). It is read at the factory's first call. |
 
 ```ts
 export default {

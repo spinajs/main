@@ -11,7 +11,7 @@ At module load:
 1. `Access(permission, opts)` turns one permission or a list into a frozen rule. It throws on an empty list and on a malformed permission name (`parsePermission`), so a typo fails when the controller module loads.
 2. The decorator writes the rule into the controller's access descriptor (`ACCESS_DESCRIPTOR` on the prototype; see [Access metadata and OpenAPI](10-access-metadata-and-openapi.md)). A second `@Access` on the same member of the same class throws.
 3. It adds one policy group to the route (method) or the controller (class): `AccessPolicy` first, then each class in `opts.also`. On a subclass it removes the inherited `AccessPolicy` group of that place first, so the subclass rule replaces the parent's rule instead of becoming an alternative.
-4. With `fields: 'filter'` it also adds the `AuthzFieldsMiddleware` route middleware ([Field filters](06-field-filters.md)).
+4. With `fields: 'filter'` or `'filter-rows'` it also adds the `AuthzFieldsMiddleware` route middleware ([Field filters](06-field-filters.md)).
 
 At boot:
 
@@ -25,7 +25,7 @@ Per request:
 3. http's policy gate runs every policy of the route in parallel ([Policies](../http/13-policies.md)). `AccessPolicy.execute(req, route, controller)` reads the rule of its scope (`'route'` or `'class'`) from the descriptor.
 4. No principal: 401. A principal with `authenticated: false` (the anonymous one) on a route or class without `@AllowAnonymous`: 401. No model runs in either case.
 5. It asks the `AuthzDomainResolver` for the domain, with `opts.domain` (default `root`) as the fallback ([Per-request domains](../authz/05-domains.md#per-request-domains)). A domain no live domain bears is a 403 with reason `unknown_domain`.
-6. It writes `req.storage.AuthzHttpRoute = { domain, unfilteredInput? }` for the input field filter, then resolves the `AuthzService` of the domain.
+6. It writes `req.storage.AuthzHttpRoute = { domain, unfilteredInput? }` for the field filters and `@Unscoped`, then resolves the `AuthzService` of the domain.
 7. It runs `opts.resource(req)` when set ([Resource extractors](02-resource-extractors.md)). A `null` or `undefined` result is a 400. An unloaded `fromModel` instance is turned into a ref by the domain's `ResourceAdapter`. Without an extractor the resource is the type-level ref of the permission, `{ type: 'invoice' }` for `invoice:read`.
 8. `AccessPolicy.decide()` calls `authz.check({ principal, permission, resource })` for each permission in order and stops at the first allow. A conditional allow on a resource with an id is settled against the loaded row, unless the rule says `conditional: 'action'` ([Conditional allows](#conditional-allows)). On `$global` a conditional allow is refused.
 9. A denial throws `AccessDenied` with the 403 body below; the first denial is reported. An allow from the route's own `@Access` (else the class's) goes to `req.storage.AuthzDecision`.
@@ -83,33 +83,37 @@ sequenceDiagram
 | `domain` | `string` | `'root'` | The authz domain the check runs in, unless an [`AuthzDomainResolver`](../authz/05-domains.md#per-request-domains) names another for the request. |
 | `conditional` | `'load' \| 'action'` | `'load'` | What a conditional allow on a resource with an id does. `'load'`: it is checked again against the row the domain's adapter loads, so the answer is definite; no adapter that can load the type, or no row, is a 403 with reason `unknown_resource`. `'action'`: the route runs and the residual stays in `req.storage.AuthzDecision` for the action to apply. |
 | `subject` | `'load' \| 'none'` | none | Deprecated. `'load'` means `conditional: 'load'`; `'none'` changes nothing. |
-| `fields` | `'filter' \| 'none'` | `'none'` | `'filter'`: the response keeps only the fields the decision lets the caller read. |
+| `fields` | `'filter' \| 'filter-rows' \| 'none'` | `'none'` | `'filter'`: the response keeps only the fields the decision lets the caller read. `'filter-rows'`: each row of a list keeps its own read set where authz-orm computed one, else the decision's ([Per-row field sets](recipes/03-list-only-what-the-caller-may-see.md#per-row-field-sets)). |
 
 Order does not matter. `@Access` creates the route entry when the route decorator (`@Get`, `@Post`) has not run yet, and `@AllowAnonymous` and `@UnfilteredInput` only write the descriptor.
 
 ## Status codes and error bodies
 
-Each error goes through http's error handler, which answers `{ ...error fields, message }` and adds `stack` outside production ([Error handling](../http/11-error-handling.md)).
+Each error goes through http's error handler, which answers an `application/problem+json` document: `type`, `title`, `status`, `detail` (the message) and `instance`, plus the fields below ([Problem bodies](../http/11-error-handling.md#problem-bodies)).
 
-| Status | When | Body fields |
+| Status | When | Added fields and `detail` |
 | --- | --- | --- |
-| 401 | No principal on an `@Access` or `HasPrincipal` route. | `error: 'unauthenticated'`, `message: 'this route needs a principal'` |
-| 401 | An unauthenticated principal on an `@Access` route without `@AllowAnonymous`. No principal or an unauthenticated one on an `IsAuthenticated` route (a class `IsAuthenticated` on a route with its own `@AllowAnonymous` excepted). | `error: 'unauthenticated'`, `message: 'this route needs an authenticated principal'` |
+| 401 | No principal on an `@Access` or `HasPrincipal` route. | `error: 'unauthenticated'`, `detail: 'this route needs a principal'` |
+| 401 | An unauthenticated principal on an `@Access` route without `@AllowAnonymous`. No principal or an unauthenticated one on an `IsAuthenticated` route (a class `IsAuthenticated` on a route with its own `@AllowAnonymous` excepted). | `error: 'unauthenticated'`, `detail: 'this route needs an authenticated principal'` |
 | 403 | The `AuthzDomainResolver` names a domain no live domain bears. | `error: 'forbidden'`, `reason: { code: 'unknown_domain' }` |
-| 403 | Every permission of the rule is denied, or a conditional allow finds no row or no adapter that can load it. | `error: 'forbidden'`, `permission`, `resource`, `reason` (the deny reason without `priority` and `sortKey`, e.g. `{ code: 'no_access' }`), `trace` only when [explain](09-explain.md#trace-in-a-403) allows it |
-| 400 | An extractor finds no usable id, or a custom extractor returns `null` or `undefined`. | `message`, `fieldName` (`url parameter id`, `body.projectId`, `query parameter team` or `resource`) |
+| 403 | Every permission of the rule is denied, or a conditional allow finds no row or no adapter that can load it. | `error: 'forbidden'`, `permission`, `resource`, `reason` (the deny reason without `priority` and `sortKey`, e.g. `{ code: 'no_access' }`), `trace` only when [explain](09-explain.md#trace-in-a-403) allows it, `decisionId` while a decision log is registered |
+| 400 | An extractor finds no usable id, or a custom extractor returns `null` or `undefined`. | `detail` only, e.g. `url parameter id is required to identify the resource` |
 | 400 | A body field the caller may not write, in `reject` mode. | `error: 'fields_not_writable'`, `fields` ([Field filters](06-field-filters.md)) |
-| 500 | `AuthzConfigError`: no `ResourceAdapter` accepts a `fromModel` instance, a principal source returned a `system` or `unattended` principal, the root domain cannot boot. | `message` |
+| 500 | `AuthzConfigError`: no `ResourceAdapter` accepts a `fromModel` instance, a principal source returned a `system` or `unattended` principal, the root domain cannot boot. | `detail`; in production the generic `Internal server error` |
 
 A 403 for `invoice:approve` on invoice 42:
 
 ```json
 {
+  "type": "about:blank",
+  "title": "Access Denied",
+  "status": 403,
+  "detail": "Access denied: invoice:approve on invoice:42 (no_access)",
+  "instance": "/invoices/:id/approve",
   "error": "forbidden",
   "permission": "invoice:approve",
   "resource": { "type": "invoice", "id": "42" },
-  "reason": { "code": "no_access" },
-  "message": "Access denied: invoice:approve on invoice:42 (no_access)"
+  "reason": { "code": "no_access" }
 }
 ```
 
@@ -138,7 +142,7 @@ public async addMember(@CurrentPrincipal() caller: Principal, @Param() project: 
 
 ## Configuration
 
-`@Access` reads no `authz.http.*` key. It depends on these core keys ([`authz.*` config](../authz/04-host-boot-and-configuration.md#configuration)):
+`@Access` reads one `authz.http.*` key: `explainRoute.permission`, for the trace of a 403. It depends on these core keys ([`authz.*` config](../authz/04-host-boot-and-configuration.md#configuration)):
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
@@ -162,7 +166,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AccessPolicy` | not registered; `@Access` puts `{ Type: AccessPolicy, Options: ['route' \| 'class'] }` in the policy group and http builds it per route; `@NewInstance` | `AccessPolicy` | `SlotAccessPolicy` ([Slot access policies](12-slot-access-policy.md)), inherited by `TelemetryAccessPolicy` and `StudioAccessPolicy`, builds one with `new AccessPolicy('route')` for a rule read from configuration | Add checks next to it with `also`. To decide a rule that is not on a controller, call `execute(req, { ...route, Method: key }, holder)` with a holder carrying an `IAccessDescriptor` under `ACCESS_DESCRIPTOR`. Protected hooks: `decide()`, `refOf()`, `load()`, `trace()`, `inStore()`. <!-- TODO(docs-hook): verify that DI.register(Sub).as(AccessPolicy) replaces the policy http resolves for @Access --> |
+| `AccessPolicy` | not registered; `@Access` puts `{ Type: AccessPolicy, Options: ['route' \| 'class'] }` in the policy group and http builds it per route; `@NewInstance` | `AccessPolicy` | `SlotAccessPolicy` ([Slot access policies](12-slot-access-policy.md)), inherited by `TelemetryAccessPolicy` and `StudioAccessPolicy`, builds one with `new AccessPolicy('route')` for a rule read from configuration | Add checks next to it with `also`. To change it for every `@Access`, subclass it and `DI.register(Mine).as(AccessPolicy)` before http registers the routes. To decide a rule that is not on a controller, call `execute(req, { ...route, Method: key }, holder)` with a holder carrying an `IAccessDescriptor` under `ACCESS_DESCRIPTOR`. Protected hooks: `decide()`, `refOf()`, `load()`, `trace()`, `inStore()`. |
 | `AccessContributor` | `AuthzContributor` list, `@Injectable(AuthzContributor)`, resolved at each domain boot | `AccessContributor` | `TelemetryAccessContributor` (`@spinajs/telemetry`) | Register another `AuthzContributor` for permissions you check outside `@Access`, so the boot validates them too. |
 | `UnscopedMiddleware` | route middleware added by `@Unscoped` through `@Middleware(UnscopedMiddleware, reason)`; `@NewInstance` | `UnscopedMiddleware` | | Not meant to be replaced. |
 | `HasPrincipal`, `IsAuthenticated` | plain `BasePolicy` classes, used with `@Policy` | | | Use as they are, or in `also`. |
@@ -204,10 +208,11 @@ export class PayoutsController extends BaseController {
 ## Important behaviour
 
 - **A conditional allow on one object is settled on its row.** See [Conditional allows](#conditional-allows).
+- **A policy sees the id as it stands in the request.** `/docs/07` checks `07`. When you deny single objects, check the loaded record.
 - **Several permissions mean any.** `@Access(['invoice:update', 'invoice:approve'])` passes on the first allow.
 - **Class and route `@Access` combine with AND.** A class `@Access` guards every route; a route `@Access` adds a second check. `req.storage.AuthzDecision` holds the route's decision.
 - **Another `@Policy` group is an alternative (OR).** `@Policy(X)` next to `@Access` at the same place lets the route run when `X` alone passes. Put extra checks in `also`.
-- **A subclass replaces, never adds.** `@Access` on a subclass replaces the inherited `@Access` group of that place. A subclass without `@Access` keeps the parent's.
+- **A subclass replaces, never adds.** `@Access` on a subclass replaces the inherited `@Access` group of that place. A subclass without `@Access` keeps the parent's. The parent's `@AllowAnonymous`, `@Unscoped` and `@UnfilteredInput` stay on a method the subclass overrides, with or without a new `@Access`.
 - **401 comes before any model.** An anonymous request on a route without `@AllowAnonymous` never reaches the engine.
 - **`@AllowAnonymous` does not admit a missing principal to `@Access`.** With `authz.principals.anonymous.enabled: false` an unrecognised request has no principal and gets 401 from every `@Access`.
 - **A method `@AllowAnonymous` lifts the class `IsAuthenticated`, and nothing else.** That `IsAuthenticated` passes on the route for every request, with or without a principal. The other policies of its own `@Policy` group still run and can refuse. An `IsAuthenticated` on the route itself (by type or by configuration key), and a class-level `@AllowAnonymous`, lift nothing.

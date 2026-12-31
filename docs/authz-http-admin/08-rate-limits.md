@@ -34,4 +34,8 @@ const config = {
 export default config;
 ```
 
-An entry is `{ limit?, windowSeconds?, by?, headers? }` merged over the default (`by` is `'ip'` or `'principal'`), or `false`. The schema (module `authz.http.admin.rateLimit`, registered by this package) refuses an unknown name and a value the middleware cannot enforce at boot.
+An entry is `{ limit?, windowSeconds?, by?, headers? }` merged over the default (`by` is `'ip'`, `'principal'` or `'tenant'`), or `false`. The schema (module `authz.http.admin.rateLimit`, registered by this package) refuses an unknown name and a value the middleware cannot enforce at boot.
+
+## On your own routes
+
+`@AuthzAdminRateLimit('writes')` puts the same configured limit on a route of your own admin controller. The package also exports what it is built from: `AUTHZ_HTTP_ADMIN_RATE_LIMITS` (the defaults), `AUTHZ_HTTP_ADMIN_RATE_LIMITED_ROUTES` (what each name covers) and `AUTHZ_HTTP_ADMIN_RATE_LIMIT_SCHEMA` (the config schema).

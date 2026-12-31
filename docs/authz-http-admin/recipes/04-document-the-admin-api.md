@@ -72,7 +72,7 @@ export async function checkAdminDocument(baseUrl: string): Promise<void> {
 - `describeAuthzAdminDocument(doc, basePath, schemas)` reads the controller's route table and finds each operation by method and path suffix, so the app's route prefix does not matter. `basePath` must equal `authz.http.admin.basePath` when it is set.
 - Without the third argument the batch body lists only the built-in command kinds. `AuthzAdminSchemaProvider.schemas()` builds `AuthzAdminBatch` from every registered `AuthzCommandSchemaSource`, the same source the route validates against.
 - It changes the document in place and returns it. `getSpec()` caches what `buildSpec()` returned.
-- The description of `AuthzAdminError` lists every error code with its status: the codes the [members screen](02-manage-members-from-an-admin-screen.md) maps to messages.
+- The description of `AuthzAdminError` lists the common error codes with their status, among them those the [members screen](02-manage-members-from-an-admin-screen.md) maps to messages.
 
 Details: [OpenAPI documentation](../06-openapi-documentation.md).
 

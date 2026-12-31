@@ -50,6 +50,7 @@ sequenceDiagram
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@CurrentPrincipal()` | parameter | none | Injects `req.storage.Principal`, or `UNATTENDED` without one, through the `CurrentPrincipalArg` route argument. |
+| `@RequestSignal()` | parameter | none | Injects `req.storage.signal`, the `AbortSignal` of the request deadline, or `undefined` without one ([Request deadlines](../http/29-request-deadlines.md)). |
 
 ## Configuration
 
@@ -74,7 +75,8 @@ The package augments http's `IActionLocalStoregeContext` (the type of `req.stora
 | `AuthnPrincipal` | `Principal \| null` | authn-http's `AuthnMiddleware` | `AuthnPrincipalSource` |
 | `Principal` | `Principal` | `PrincipalMiddleware` | `AccessPolicy`, `@CurrentPrincipal()`, `authz().current()`, authz-orm |
 | `AuthzDecision` | `Decision` | `AccessPolicy` on allow | the field filters, your action |
-| `AuthzHttpRoute` | `{ domain, unfilteredInput? }` | `AccessPolicy` | the input field filter |
+| `AuthzHttpRoute` | `{ domain, unfilteredInput? }` | `AccessPolicy` | the field filters, `UnscopedMiddleware` |
+| `AuthzRowFields` | `boolean` | `AuthzFieldsMiddleware` on a `fields: 'filter-rows'` route | authz-orm's `.accessible()` |
 | `Unscoped` | `string` | `UnscopedMiddleware` | authz-orm's access guard |
 | `AuthzCache` | `Map` | the authz host | the per-request decision cache |
 

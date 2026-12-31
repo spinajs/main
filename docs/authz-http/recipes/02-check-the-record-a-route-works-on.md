@@ -134,13 +134,13 @@ export class TasksController extends BaseController {
 }
 ```
 
-4. Try it as a member of project 3 who owns task 41 but not task 42:
+4. Try it as a member of project 3 who owns task 41 but not task 42, with the session cookie in `session.txt`:
 
 ```sh
-curl -X PATCH -d '{"status":"done"}' localhost:3000/tasks/41   # 200
-curl -X PATCH -d '{"status":"done"}' localhost:3000/tasks/42   # 403: not the owner
-curl -X DELETE localhost:3000/tasks/41                          # 403: members do not delete
-curl -X POST -d '{"projectId":5,"title":"x"}' localhost:3000/tasks  # 403: no role on project 5
+curl -b session.txt -X PATCH --json '{"status":"done"}' localhost:3000/tasks/41   # 200
+curl -b session.txt -X PATCH --json '{"status":"done"}' localhost:3000/tasks/42   # 403: not the owner
+curl -b session.txt -X DELETE localhost:3000/tasks/41                              # 403: members do not delete
+curl -b session.txt --json '{"projectId":5,"title":"x"}' localhost:3000/tasks      # 403: no role on project 5
 ```
 
 ## How it works
@@ -173,11 +173,11 @@ Details: [Resource extractors](../02-resource-extractors.md), [Conditional allow
 
 ## Variations
 
-- **Any of several permissions.** `@Access(['task:update', 'task:triage'], { resource: fromModel(Task, 'id') })` passes on the first allow. All of them must apply to the extractor's type, or the boot fails.
+- **Any of several permissions.** `@Access(['task:update', 'task:triage'], { resource: fromModel(Task, 'id') })` passes on the first allow. With `fromParam`, `fromBody`, `fromQuery` or `typedExtractor`, all of them must apply to the extractor's type, or the boot fails; `fromModel` declares no type, so the boot checks only that they are declared.
 - **A rule for the whole controller.** A class `@Access('project:read', ...)` guards every route; a route `@Access` adds its own check (AND).
 - **A resource the request names elsewhere.** Wrap your own function in `typedExtractor('workspace', req => ...)`, so the boot and OpenAPI know its type ([Custom extractor](../02-resource-extractors.md#custom-extractor-the-workspace-from-a-header)).
 - **A create at the top level.** Return `GLOBAL` from `@spinajs/authz` in a custom extractor when there is no parent to check.
-- **Apply the condition in the statement.** `conditional: 'action'` skips the row load and leaves the residual in `req.storage.AuthzDecision`. Use it only when the action applies it itself, for example an update marked with `.accessible()`:
+- **Apply the condition in the statement.** `conditional: 'action'` skips the row load and leaves the residual in `req.storage.AuthzDecision`. Use it only when the action applies it itself, for example an update marked with `.accessible()`, which needs the permission declared with `list: true`:
 
   ```ts
   @Patch(':id/close')

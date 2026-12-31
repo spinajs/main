@@ -13,7 +13,7 @@ Two debugging aids show why a check was decided the way it was: the `GET /authz/
    - `permission=<name>` (required, a valid permission name of up to 256 characters);
    - `resource=<type>[:<id>]` (optional, up to 256 characters; absent or `resource=` means the type-level ref of the permission);
    - `format=decision|tree` (optional; default `decision`).
-   Each value is validated as its own `@Query()` argument (`ExplainQueryArg(name)` over `EXPLAIN_QUERY_PROPERTIES`: `principal` 1 to 256 characters, `resource` up to 256, `format` one of `''`, `decision`, `tree`). A malformed value is a 400: a missing `principal` or `permission`, a `permission` that does not match the name pattern, or a value over its cap answers the standard validation 400 (`ValidationError`, body `{ message, parameter, details }`, see [Validation errors](../validation/07-validation-errors.md)); a malformed `<type>:<id>` throws `InvalidArgument` naming the field (400 without `details`). A well-formed permission the domain does not register is a 400 too (`InvalidArgument`, detail `permission is not registered in this domain`, which does not repeat the value). The domain comes from `@AccessDomain()`, as in `ExplainPolicy`.
+   Each value is validated as its own `@Query()` argument (`ExplainQueryArg(name)` over `EXPLAIN_QUERY_PROPERTIES`: `principal` 1 to 256 characters, `resource` up to 256, `format` one of `''`, `decision`, `tree`). A malformed value is a 400: a missing `principal` or `permission`, a `permission` that does not match the name pattern, or a value over its cap answers the standard validation 400 (`ValidationFailed`, a problem document with the refused rules in `errors`, see [Validation errors](../validation/07-validation-errors.md)); a malformed `<type>:<id>` throws `InvalidArgument` (400 without `errors`). A well-formed permission the domain does not register is a 400 too (`InvalidArgument`, detail `permission is not registered in this domain`, which does not repeat the value). The domain comes from `@AccessDomain()`, as in `ExplainPolicy`.
 4. It builds a bare principal from `principal` (`authenticated` unless the type is `anonymous` or `unattended`, `source: 'explain'`, no attributes, no ceiling) and calls `AuthzService.explain()` in that domain. It passes the caller as `askedBy`: the `explain` audit entry names the caller as `principal` and the explained principal as `subject` (stored in `authz_audit.subject` by `DbDecisionAudit`), and a denied decision writes no `deny` entry. The asker is always the authenticated caller: no query parameter or body names it.
 5. `format=decision` answers the `Decision` with its `trace`. `format=tree` answers `explainTree(decision)`: `{ label, allowed, children }`, one child per model vote with its trace steps, then the engine's combining step.
 
@@ -57,7 +57,7 @@ A report holds the principal's facts, its captured inputs and the other holders 
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.http.explainRoute.enabled` | `boolean` | `false` | `true`, `false` | `true` mounts `GET /authz/explain` outside production. Any other value (`'true'`, `1`) keeps it off. |
+| `authz.http.explainRoute.enabled` | `boolean` | `false` | `true`, `false` | `true` mounts `GET /authz/explain` outside production. Configuration validation turns `'true'` and `1` into `true`, so they mount it too. |
 | `authz.http.explainRoute.permission` | `string` | `'authz:explain'` | a permission name | What a caller must hold, unconditionally, to use the route and to see traces in a 403. |
 | `authz.http.decisionsRoute.enabled` | `boolean` | `false` | `true`, `false` | `true` mounts `GET /authz/decisions/:id/explain`, in production too. |
 | `authz.http.decisionsRoute.permission` | `string` | `'authz:replay'` | a permission name | What a caller must hold, unconditionally, in the access domain and in the record's domain. |
@@ -76,8 +76,7 @@ export default {
 };
 ```
 
-Declare the explain permission in `authz.permissions` and grant it to the people who debug access.
-<!-- TODO(docs-hook): verify the explain route's answer when authz.http.explainRoute.permission is not a registered permission (500 or 403) -->
+Declare the explain permission in `authz.permissions` and grant it to the people who debug access. The boot does not check it: with an undeclared one the route answers every authenticated caller 500 (`Unknown permission "authz:explain"`), and a 403 carries no trace. An undeclared `authz.http.decisionsRoute.permission` is a 500 on the decisions route too.
 
 ## Services and extension points
 

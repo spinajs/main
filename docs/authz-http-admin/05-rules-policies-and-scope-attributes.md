@@ -39,7 +39,7 @@ A rule (`AuthzRuleBody`; required `kind` and `scope`):
 | `kind` | `'restrict' \| 'cap' \| 'threshold'` | The rule kind (not the command kind). |
 | `scope` | `{ type, id? }` | Where the rule applies. |
 | `expiresAt` | ISO 8601 string or `null` | When the rule stops applying. |
-| `resourceTypes`, `subjects`, `when`, `allow`, `ladder`, `maxRole`, `stripTags`, `assignments`, `permissions`, `resource`, `minRole`, `at`, `reason` | | The fields of the rule kinds, as `RuleDef` in `@spinajs/authz` declares them. |
+| `resourceTypes`, `subjects`, `when`, `allow`, `ladder`, `maxRole`, `stripTags`, `assignments`, `permissions`, `resource`, `minRole`, `at`, `reason` | | The fields of the rule kinds, as `RuleDef` in `@spinajs/authz-rbac` declares them. |
 
 A policy (`AuthzPolicyBody`; required `effect` and `permissions`):
 
@@ -58,6 +58,7 @@ What each field means is part of the models: see [the RBAC model](../authz-rbac/
 - **A rule id is bound to its scope.** Putting an existing rule id at another scope answers `409 conflict`.
 - **Policies need `@spinajs/authz-abac`.** It registers the policy handler and reader; without it the policy routes answer `404 not_found`.
 - **Rules need `@spinajs/authz-rbac`**, which registers the rule handler and the reader of rules, assignments and links.
+- **The permission is the only check on most of these writes.** `DefaultAdminGuard` judges `rule.put`, but not `rule.delete`, a policy or a scope attribute. Whoever holds `authz:policies.manage` at a scope can permit anything there. See [Admin guard](../authz-rbac/09-admin-guard.md).
 - **A bad date is refused before `AuthzAdmin`.** `expiresAt: 'soon'` answers `400 invalid_request` with `field: 'expiresAt'`.
 - **The attribute bodies are taken whole.** `@AdminBody()` reads the entire body, so an attribute named `body` is kept as an attribute; a body that is not a JSON object answers `400 invalid_request`.
 - **`scope.forget`** (remove everything held at a node) has no route; send it through [`POST /authz/commands`](02-command-batches.md).

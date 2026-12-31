@@ -8,7 +8,7 @@
 2. Each check calls `factory()` once for an `AdapterSetup` (an SQL lane seeds one database per check, not per filter) and calls `setup.dispose()` at the end.
 3. The suite resolves every target with `accepts` and `refOf`, then runs the check.
 4. For `compiles`, it generates filters from the claimed ops, the setup's `fields`, `values`, `refs`, the targets' relations and ancestor scopes, and native leaves. It binds refs with `bindRefs`, as `AuthzService.filter` hands them over.
-5. For each filter, principal and type it compares `setup.query(filter, q)` with `evaluateFilter` over every target. A difference fails with the missing and extra rows and the filter.
+5. For each filter, principal and type it compares `setup.query(filter, q)` with `evaluateFilter` over every target. A difference fails with the missing and extra rows and the filter; so does a query that returns a row twice.
 
 ## The checks
 
@@ -53,7 +53,9 @@
 
 ## Important behaviour
 
-- A native op in `compiles` needs an in-memory evaluator in `nativeFilters` (design §6.5.4); otherwise the oracle reads it as UNKNOWN and selects nothing.
+- `cmp` is checked only when you give `fields`. Without them no `cmp` filter is generated, and an adapter that compiles every comparison to TRUE passes.
+- A native op is checked only when you give `nativeLeaves`; `nativeFilters` alone generates no native node.
+- A native op in `compiles` without an evaluator in `nativeFilters` fails the `declarations` check (design §6.5.4).
 - The query side gets filters with refs already bound, except `scope.<type>.*` refs, which the query side resolves itself.
 - `values` default to what the targets hold; an SQL adapter that does not escape LIKE metacharacters passes until you add them.
 

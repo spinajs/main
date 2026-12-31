@@ -13,7 +13,7 @@ A share link grants a role at a scope to whoever holds its token. These routes c
 
 Create:
 
-1. `AuthzAdminController.createLink()` sets `Cache-Control: no-store` and `Pragma: no-cache` before anything else, so every answer of the route carries them.
+1. `AuthzAdminController.createLink()` sets `Cache-Control: no-store` and `Pragma: no-cache` before anything else, so every answer the route sends carries them.
 2. It takes the body as an `AuthzLinkCreate` DTO (a body that breaks the schema answers `400 invalid_request`), sets `kind: 'link.create'` and decodes `expiresAt`.
 3. `AuthzAdmin` validates the command, checks `authz:links.manage` at `scope` and runs the guard.
 4. The answer is `{ results: [{ ok: true, kind: 'link.create', id, token, affected: 1 }] }`.
@@ -38,7 +38,7 @@ List:
 ## Important behaviour
 
 - **The token is shown once.** Only the answer of `POST /authz/links`, or of the [`POST /authz/commands`](02-command-batches.md) batch that created the link, carries it. A list, a `PATCH` answer, events, audit entries and logs never do.
-- **No cache may keep a token.** Both creating routes send `Cache-Control: no-store` and `Pragma: no-cache` on every answer, refusals and errors included.
+- **No cache may keep a token.** Both creating routes send `Cache-Control: no-store` and `Pragma: no-cache` on every answer of the route, refusals and errors included. An answer sent before the route (`401`, `429`, a body that is not valid JSON) holds no token and does not carry them.
 - **A dry run creates nothing** and answers without a `token`.
 - **A retried create** with the same `idempotencyKey` answers the first link's `id` without the token. A client that lost the first answer cannot get the token back; revoke the link and create a new one.
 - **The link's grant is an assignment** with the subject `link:<id>`. `GET /authz/assignments?subject=link:<id>` shows its role and tags.

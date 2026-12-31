@@ -69,7 +69,7 @@ Adds `lists: { [permission]: ModelListPlan | (principal, type, req) => ModelList
 - A type-level request gets the residual `{ op: 'native:fake.tuple', args: { relation, principal } }`. `init` registers the `NativeFilter` that answers it per row with the same walk.
 - Past `maxDepth` the vote is indeterminate (`error`, reason `model_error`) and the native filter answers `false`. Never put this residual under `not`.
 - An unknown relation or permission in the schema or the mapping throws `AuthzConfigError` in the constructor.
-- `FakeTupleStore` implements `TupleStore` (`read`, `reverse`, `write(add, remove, actor)` returning a version) and adds `objects(type)`, `onWrite(fn)` and a `writes` log. `Tuple` and `TupleStore` are the shape reserved for a later `@spinajs/authz-rebac`.
+- `FakeTupleStore` implements `TupleStore` (`read`, `reverse`, `write(add, remove, actor)` returning a version) and adds `objects(type)`, `onWrite(fn)` and a `writes` log. This `TupleStore` belongs to the fakes: [`@spinajs/authz-rebac`](../authz-rebac/03-tuple-stores.md) has a contract of its own, with `find`, read limits and caveats, so a `FakeTupleStore` does not fit behind `RebacModel`.
 
 ## Services and extension points
 
