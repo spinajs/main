@@ -3,11 +3,11 @@ import { expect } from 'chai';
 import fc from 'fast-check';
 import { CacheKeys, CacheScope } from '@spinajs/cache';
 import { Container } from '@spinajs/di';
-import { IdempotencyScopePart } from '@spinajs/http';
+import { IdempotencyScopePart, RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
 import { UNATTENDED } from '@spinajs/principal';
 import type { AuthnFacts, Principal } from '@spinajs/principal';
-import { LanguageKeyPart, ResponseCacheKeyPart, keyPartsOf, principalIn, responseCacheKey, responseCacheNamespace, responsePrincipal } from '../src/index.js';
+import { LanguageKeyPart, ResponseCacheKeyPart, keyPartsOf, principalIn, responseCacheKey, responsePrincipal } from '../src/index.js';
 import type { ResponseCacheRequest, ResponseCacheRoute, ResponseCacheScope } from '../src/index.js';
 
 const user = (id: string, more: Partial<Principal> = {}): Principal => ({ type: 'user', id, authenticated: true, source: 'test', attributes: {}, ...more });
@@ -30,7 +30,7 @@ class RegionPart extends ResponseCacheKeyPart {
 
 const SCOPE_PARTS = [new TenantPart()];
 const KEY_PARTS = [new RegionPart(), new LanguageKeyPart()];
-const ITEMS: ResponseCacheRoute = { namespace: responseCacheNamespace('get', '/items'), scope: 'principal', vary: ['x-region'] };
+const ITEMS: ResponseCacheRoute = { namespace: routeChainName({ Type: RouteType.GET }, '/items'), scope: 'principal', vary: ['x-region'] };
 
 interface Ask {
   readonly route?: Partial<ResponseCacheRoute>;
@@ -55,8 +55,8 @@ describe('response cache key', () => {
   it('keeps requests apart that differ in the route, the URL or a header the key reads', () => {
     expectDistinct([
       {},
-      { route: { namespace: responseCacheNamespace('head', '/items') } },
-      { route: { namespace: responseCacheNamespace('get', '/items/:id') } },
+      { route: { namespace: routeChainName({ Type: RouteType.HEAD }, '/items') } },
+      { route: { namespace: routeChainName({ Type: RouteType.GET }, '/items/:id') } },
       ...['/Items?page=1', '/items/?page=1', '/items?page=1&page=2', '/items?page=2&page=1', '/items?page=1,2', '/items?%70age=1', '/items?page=%31', '/items', '/items?'].map((url) => ({ url })),
       ...['/items?q=a+b', '/items?q=a%20b', '/items?q=a/b', '/items?q=a%2Fb', '/items?q=a%2fb'].map((url) => ({ url })),
       { headers: {} },
@@ -162,7 +162,7 @@ describe('response cache key', () => {
     const headerValue = optional(fc.oneof(text, fc.array(text, { minLength: 1, maxLength: 2 })));
     const caller = fc.record({ type: fc.constantFrom('user', 'User', 'service', 'anonymous'), id: text, authenticated: fc.boolean(), permissions: optional(fc.subarray(['a:read', 'b:read'])), impersonator: optional(text) });
     const generated = fc.record({
-      type: fc.constantFrom('get', 'head'),
+      type: fc.constantFrom(RouteType.GET, RouteType.HEAD),
       path: text,
       scope: fc.constantFrom<ResponseCacheScope>('principal', 'tenant', 'shared'),
       vary: fc.subarray<'x-a' | 'x-b'>(['x-a', 'x-b']),
@@ -186,7 +186,7 @@ describe('response cache key', () => {
       const caller = noisy && g.scope !== 'principal' ? g.noise.caller : g.caller;
       const storage = { Principal: principalOf(caller, noisy ? g.noise.attributes : {}), tenant: g.tenant, language: g.language, region: g.region };
       const headers = noisy ? { ...g.headers, 'x-c': g.noise.header } : g.headers;
-      return responseCacheKey({ namespace: responseCacheNamespace(g.type, g.path), scope: g.scope, vary: g.vary }, { originalUrl: g.url, headers }, store(storage), SCOPE_PARTS, KEY_PARTS);
+      return responseCacheKey({ namespace: routeChainName({ Type: g.type }, g.path), scope: g.scope, vary: g.vary }, { originalUrl: g.url, headers }, store(storage), SCOPE_PARTS, KEY_PARTS);
     };
 
     // What the reply may depend on, written out independently of the key: two requests share an entry exactly when it is equal.

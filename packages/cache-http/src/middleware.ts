@@ -1,12 +1,11 @@
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import type { CacheLookup, CacheOptions } from '@spinajs/cache';
-import { sendReply } from '@spinajs/http';
+import { proceedUnlessGone, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
 import { CachedRouteMiddleware } from './cached-route.js';
 import type { HttpResponse } from './cached-route.js';
-import { CachedResponse, replayableReply } from './response.js';
-import { runRoute } from './route-support.js';
+import { CachedResponse } from './response.js';
 import { ResponseCacheWaits } from './waits.js';
 
 /**
@@ -32,7 +31,7 @@ export class ResponseCacheMiddleware extends CachedRouteMiddleware {
     const { req, res, storage } = invocation;
     const key = this.servesFromStore(invocation) ? this.keyOf(req, storage) : undefined;
     if (key === undefined) {
-      await runRoute(proceed);
+      await proceedUnlessGone(proceed);
       return;
     }
     let found = await this.lookup(key, storage);
@@ -40,12 +39,12 @@ export class ResponseCacheMiddleware extends CachedRouteMiddleware {
     const running = found?.hit === false ? this.inFlight.get(key) : undefined;
     // no await from here to runOnce() when nothing runs: lookups a store answers together would each run the route
     if (running !== undefined) found = await this.lookAgain(key, running, storage);
-    // a corrupt entry, or one another version or application wrote, is a miss, never a 500
-    const stored = found?.hit === true ? replayableReply(found.value) : undefined;
     // a stale hit is served while another request of this process refreshes the key: the store still holds it valid here
     const refreshes = found?.hit === true && found.stale && !this.refreshing.has(key);
-    if (stored !== undefined && !refreshes) {
-      await sendReply(req, res, new CachedResponse(stored));
+    // a corrupt entry, or one another version or application wrote, is a miss, never a 500
+    const stored = found?.hit === true && !refreshes ? CachedResponse.from(found.value) : undefined;
+    if (stored !== undefined) {
+      await sendReply(req, res, stored);
       return;
     }
     // a hit whose value cannot be sent runs as a miss (a fresh one has no fill)
@@ -72,13 +71,13 @@ export class ResponseCacheMiddleware extends CachedRouteMiddleware {
   private async runAndStore(key: string, found: CacheLookup<CapturedJsonReply> | undefined, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
     if (found === undefined) {
       // the store did not answer the lookup: asking it for tag versions would cost a second timeout
-      await runRoute(proceed);
+      await proceedUnlessGone(proceed);
       return;
     }
     const reads = this.startReads(key, storage);
     // the action must not read before the versions of the named tags are known (H3)
     await reads.ready();
-    const outcome = await runRoute(proceed);
+    const outcome = await proceedUnlessGone(proceed);
     const reply = outcome === undefined ? undefined : this.replyToKeep(outcome, res);
     if (reply === undefined) return;
     if (reads.seen) {

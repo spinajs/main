@@ -1,12 +1,12 @@
 import { hashKey } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { BaseController, NotModified, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
+import { BaseController, NotModified, ServerMiddleware, etagMatches, proceedUnlessGone, sendReply } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
 import { asPlainObject } from '@spinajs/util';
 import { CachedRouteMiddleware } from './cached-route.js';
 import type { HttpRequest, HttpResponse } from './cached-route.js';
 import type { ResponseReads } from './reads.js';
-import { repliesPerPrincipal, runRoute } from './route-support.js';
+import { repliesPerPrincipal } from './route-support.js';
 
 interface StoredValidator {
   readonly etag: string;
@@ -42,14 +42,14 @@ export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
     const { req, res, storage } = invocation;
     const key = this.servesFromStore(invocation) ? this.keyOf(req, storage) : undefined;
     if (key === undefined) {
-      await runRoute(proceed);
+      await proceedUnlessGone(proceed);
       return;
     }
     if (await this.answered(req, res, key, storage)) return;
     const reads = this.startReads(key, storage);
     // the action must not read before the versions of the named tags are known (H3)
     await reads.ready();
-    const outcome = await runRoute(proceed);
+    const outcome = await proceedUnlessGone(proceed);
     if (outcome !== undefined) await this.keepValidator(reads, outcome, res, storage);
   }
 

@@ -3,7 +3,8 @@ import type { IResponseHeader, Response } from './interfaces.js';
 
 export type VaryValue = IResponseHeader['Value'] | undefined;
 
-function fieldsOf(value: VaryValue): string[] {
+/** The members of a comma-separated header value, as sent; a comma inside a quoted member splits it too. */
+export function headerFields(value: VaryValue): string[] {
   if (value === undefined) return [];
   const text = typeof value === 'object' ? value.join(',') : String(value);
   return text
@@ -18,7 +19,7 @@ function fieldsOf(value: VaryValue): string[] {
  */
 export function mergeVary(...values: readonly VaryValue[]): string[] {
   const out: string[] = [];
-  for (const field of values.flatMap(fieldsOf)) {
+  for (const field of values.flatMap(headerFields)) {
     if (field === '*') return ['*'];
     if (!out.some((f) => f.toLowerCase() === field.toLowerCase())) out.push(field);
   }
@@ -46,5 +47,5 @@ export function etagMatches(ifNoneMatch: string | readonly string[] | undefined,
   if (ifNoneMatch === undefined) return false;
   const opaque = (tag: string): string => (tag.startsWith('W/') ? tag.slice(2) : tag);
   const wanted = opaque(etag.trim());
-  return fieldsOf(ifNoneMatch).some((tag) => tag === '*' || opaque(tag) === wanted);
+  return headerFields(ifNoneMatch).some((tag) => tag === '*' || opaque(tag) === wanted);
 }

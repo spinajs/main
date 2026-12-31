@@ -5,9 +5,9 @@ import { CacheScope, CacheStore, cache } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
-import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware, RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRoute, Request } from '@spinajs/http';
-import { ResponseCache, ResponseCacheKeyPart, responseCacheKey, responseCacheNamespace } from '../src/index.js';
+import { ResponseCache, ResponseCacheKeyPart, responseCacheKey } from '../src/index.js';
 import { settle } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
@@ -387,7 +387,7 @@ describe('@ResponseCache', function () {
     const replies = cache('default', server.app!.container);
     // the key the middleware computes for GET /items/list of this user; a wrong form fails the first expectation
     const plant = async (user: string, value: unknown): Promise<void> => {
-      const route = { namespace: responseCacheNamespace('get', '/items/list'), scope: 'principal' as const, vary: [] };
+      const route = { namespace: routeChainName({ Type: RouteType.GET }, '/items/list'), scope: 'principal' as const, vary: [] };
       const key = responseCacheKey(route, { originalUrl: '/items/list', headers: { accept: 'application/json' } }, signedIn(user), [], []);
       if (key === undefined) throw new Error('no key for a signed-in user');
       await (await replies.lookup<unknown>(key, { ttl: '1m', layer: 'http' })).fill?.(value);

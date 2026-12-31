@@ -17,6 +17,8 @@ Use it when the code before and after the route needs one scope, when the middle
 | The client went away before `proceed()` | Rejects with `RouteClientGone`, `beforeRoute: true`. Nothing after the middleware ran. |
 | The client went away after the chain started, before the answer | Rejects with `RouteClientGone`, `beforeRoute: false`. The action may still be running. |
 
+A middleware that only leaves a gone client alone awaits `proceedUnlessGone(proceed)`: it resolves the outcome, or `undefined` instead of a `RouteClientGone`, and throws any other error.
+
 When an error handler turns the error into another one, `error` is the last one. The exception is an error with `crash: true`: once recorded, it is kept.
 
 ## Idempotent replays

@@ -7,16 +7,16 @@ import type { Log } from '@spinajs/log';
 import { Perf } from '@spinajs/log-common';
 import { CACHE_METRICS, CacheService } from '@spinajs/cache';
 import type { Cache } from '@spinajs/cache';
-import { BaseController, DataTransformer, IdempotencyScopePart, Response, RouteMiddleware } from '@spinajs/http';
+import { BaseController, DataTransformer, IdempotencyScopePart, Response, RouteMiddleware, routeChainName } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome } from '@spinajs/http';
 import { withTimeout } from '@spinajs/util';
-import { ResponseCacheKeyPart, principalIn, responseCacheKey, responseCacheNamespace } from './key.js';
+import { ResponseCacheKeyPart, principalIn, responseCacheKey } from './key.js';
 import { resolveResponseCacheOptions } from './options.js';
 import type { ResolvedResponseCacheOptions, ResponseCacheOptions } from './options.js';
 import { ResponseReads } from './reads.js';
 import type { ReadRefusal } from './reads.js';
-import { replyToStore } from './response.js';
-import { repliesPerPrincipal } from './route-support.js';
+import { CachedResponse } from './response.js';
+import { cacheDirectives, repliesPerPrincipal } from './route-support.js';
 import { ResponseCacheRules } from './rules.js';
 import './schema.js';
 
@@ -95,7 +95,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
     // checked here: cache() refuses an unknown name only at the first request
     this.Caches.settings(this.options.cache);
     this.routeMethod = String(route.Type).toUpperCase();
-    this.namespace = responseCacheNamespace(String(route.Type), path);
+    this.namespace = routeChainName(route, path);
     this.replies = this.Caches.cache(this.options.cache);
   }
 
@@ -149,7 +149,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
   /** The reply of a finished route when it may be kept, or its ETag; one that says no-store is named in the log. */
   protected replyToKeep(outcome: IRouteOutcome, res: HttpResponse): CapturedJsonReply | undefined {
     const reply = this.storableReply(outcome, res);
-    if (reply === undefined && /\bno-store\b/i.test(String(res.getHeader('cache-control') ?? ''))) {
+    if (reply === undefined && cacheDirectives(res).includes('no-store')) {
       this.uncached('nothing is kept of a reply that says Cache-Control: no-store; @spinajs/authn-http sets it on every request it signs in, so for a signed-in caller only a route that sets its own Cache-Control is cached');
     }
     return reply;
@@ -178,17 +178,17 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
     }
   }
 
-  /** What replyToStore keeps, for a request of the route's own method only (CH2-D16). */
+  /** What CachedResponse.toStore() keeps, for a request of the route's own method only (CH2-D16). */
   private storableReply(outcome: IRouteOutcome, res: HttpResponse): CapturedJsonReply | undefined {
     if (res.req.method !== this.routeMethod) return undefined;
     const { reply, error } = outcome;
-    if (reply?.status !== 304) return replyToStore(outcome, res, this.options.scope);
+    if (reply?.status !== 304) return CachedResponse.toStore(outcome, res, this.options.scope);
     // Express made the 304 of the action's 2xx reply and dropped its Content-Type
     const sent: unknown = res.locals.response;
     if (!(sent instanceof Response)) return undefined;
     const type = sent.headers.find(({ Name }) => Name.toLowerCase() === 'content-type')?.Value;
     const headers = { ...reply.headers, 'content-type': String(type ?? 'application/json; charset=utf-8') };
-    return replyToStore({ reply: { ...reply, status: sent.statusCode, headers }, error }, res, this.options.scope);
+    return CachedResponse.toStore({ reply: { ...reply, status: sent.statusCode, headers }, error }, res, this.options.scope);
   }
 
   /** A store that is down fails every request: one warning per call and minute, not one per request. */

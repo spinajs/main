@@ -1,12 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
+import { RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
-import { responseCacheKey, responseCacheNamespace } from '../src/index.js';
+import { responseCacheKey } from '../src/index.js';
 
 const storage: IActionLocalStoregeContext = { requestId: 'r1', responseStart: new Date(0), responseEnd: new Date(0), responseTime: 0, realIp: undefined };
 
 const keyOf = (url: string, headers: Record<string, string> = {}): string | undefined =>
-  responseCacheKey({ namespace: responseCacheNamespace('get', '/items'), scope: 'shared', vary: ['x-region'] }, { originalUrl: url, headers }, storage, [], []);
+  responseCacheKey({ namespace: routeChainName({ Type: RouteType.GET }, '/items'), scope: 'shared', vary: ['x-region'] }, { originalUrl: url, headers }, storage, [], []);
 
 describe('response cache key vectors', () => {
   it('keeps the digest of fixed requests', () => {
