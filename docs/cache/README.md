@@ -70,8 +70,7 @@ equal readings mean no bump in between. `@spinajs/cache-http` stores its respons
 
 Values are stored with `node:v8`: `Date`, `Buffer`, `BigInt`, `Map` and `Set` come back as they were, and every read
 gets its own copy. A function, a symbol or an instance of a class (which would come back without its methods) is
-refused with `CacheValueNotSerializable`. Symbol keys of an object are left out without an error. Bytes that cannot be
-read back are a miss.
+refused with `CacheValueNotSerializable`. Bytes that cannot be read back are a miss.
 
 ## Keys
 
