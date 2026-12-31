@@ -5,7 +5,7 @@
 ## How it works
 
 1. `DomainReplayService.replay(domain, id, options)` refuses an aborted `signal` and a `maxChanges` that is not a positive integer (`InvalidOperation`).
-2. It resolves every `RecordingSource`, `Replayer` and `StateSource`. The domain must have exactly one source and one replayer, the process exactly one state source; otherwise `InvalidOperation`.
+2. It resolves every `RecordingSource` and `Replayer`, and the `StateSource`, from the container the service was built in. The domain must have exactly one source and one replayer, and a state source must be registered; otherwise `InvalidOperation`.
 3. `replayLimits(domain)` reads the limits. When `concurrency` replays of the domain already run in this process, it throws `ReplayBusy`.
 4. The domain's `RecordingSource.load(id)` returns the recording, or `undefined`, which the service returns as is. `RecordingUnreadable` becomes an `unreplayable` report; any other error rejects.
 5. A recording of another domain, without a valid instant, or whose instant is later than this process's clock plus `clockSkewMs`, becomes `unreplayable` with `input: 'record'`.
@@ -117,7 +117,7 @@ export default {
 ```
 
 - An unknown key, or a value out of its bounds, fails the boot. Where the configuration resolved before this package was imported, the schema checks the section at the import, and `replayLimits(domain)` throws `InvalidConfiguration` while it is refused.
-- `replayLimits(domain?)` returns `replay.domains.<domain>.*` over `replay.*`, which the schema fills with the defaults (`REPLAY_DEFAULTS` without a configuration); a replayer reads `maxDepth` and `maxCalls` from it.
+- `replayLimits(domain?)` returns `replay.domains.<domain>.*` over `replay.*`, which the schema fills with the defaults, and throws `InvalidOperation` before the configuration is resolved; a replayer reads `maxDepth` and `maxCalls` from it.
 - `replayWindow(recording, limits)` returns `{ beforeMs: durationMs + clockSkewMs + commitLagMs, afterMs: clockSkewMs }`. With the defaults and a recording of 40 ms: `{ beforeMs: 6040, afterMs: 1000 }`.
 - `options.maxChanges` of one call replaces the domain's `maxChanges`, capped at `REPLAY_MAX_CHANGES_LIMIT` (500,000).
 
@@ -128,10 +128,21 @@ export default {
 | `ReplayService` | `ReplayService`, singleton, registered when the package is imported | `DomainReplayService` | none | `DI.register(MyService).as(ReplayService)`. |
 | `RecordingSource` | `RecordingSource`, resolved as a list (`Array.ofType`) | none | none | `@Injectable(RecordingSource)` on a subclass with its `domain`; one per domain. |
 | `Replayer` | `Replayer`, resolved as a list | none | none | `@Injectable(Replayer)` on a subclass with its `domain`; one per domain. |
-| `StateSource` | `StateSource`, resolved as a list, exactly one per process | none | none | `@Injectable(StateSource)` on a subclass. |
+| `StateSource` | `StateSource`, the registration made last | none | `HistoryStateSource` of [`@spinajs/replay-orm`](../replay-orm/README.md) | `@Injectable(StateSource)` on a subclass; to replace the one of `@spinajs/replay-orm`, import that package first (see below). |
 | `ArtifactSource` | not resolved by the service | none | none | Subclass it with a `kind` and `load(hash)`; a replayer resolves the ones it needs. |
 
-The parts are resolved on every call to `replay`, so they can be registered any time before the first replay. [A replayable domain](04-replayable-domain.md) has a complete example of every part.
+The parts are resolved on every call to `replay`, so they can be registered any time before the first replay.
+
+Of several state sources the one registered last answers. `@spinajs/replay-orm` registers its own when it is first imported, and `@spinajs/authz-replay` imports that package. Import both before the module of your source; imported later, they put `HistoryStateSource` in the place of yours without an error:
+
+```ts
+import '@spinajs/replay-orm';
+import './tracked-models-state.js'; // @Injectable(StateSource) class TrackedModelsState
+```
+
+The parts and the service belong to one container. In a child container made with `isolateSingletons: true` (a test app with `scope: 'child'`) the service finds the parts of the child. In a plain `DI.child()` it is the shared singleton of the root, as every singleton is, and finds the parts of the root only. `HistoryStateSource` reads the ORM of the root container, also when it is used in an isolated child.
+
+[A replayable domain](04-replayable-domain.md) has a complete example of every part.
 
 ### `StateView`
 
@@ -149,7 +160,7 @@ What `StateSource.view` returns; every answer may contain gaps.
 | --- | --- |
 | `ReplayBusy` | `concurrency` replays of the domain run in this process; carries `domain` and `concurrency`. |
 | `RecordingUnreadable` | Thrown by a `RecordingSource` for a stored recording it cannot read back; the service answers `unreplayable`. |
-| `InvalidOperation` | A missing or duplicated part, an invalid `maxChanges`. |
+| `InvalidOperation` | A missing part, a recording source or a replayer registered twice for one domain, no resolved `Configuration`, an invalid `maxChanges`. |
 | `InvalidConfiguration` | The schema refused the `replay` section. |
 
 ## Important behaviour
