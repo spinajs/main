@@ -31,7 +31,7 @@ Shipped sources:
 | `authz.http.services` | `ServiceEntry[]` | `[]` | list of entries below | Header-token service principals. |
 | `authz.http.services[].name` | `string` | required | non-empty | The principal id: the service is `service:<name>`. An entry without a name never authenticates. |
 | `authz.http.services[].header` | `string` | required | non-empty header name | The header that carries the token. |
-| `authz.http.services[].token` | `string \| string[]` | required | non-empty string, or a non-empty list of them | Accepted tokens; list several to rotate without downtime. |
+| `authz.http.services[].token` | `string \| string[]` | required | non-empty string, or a non-empty list of them; a reference that was not loaded (`name://...`) is refused | Accepted tokens; list several to rotate without downtime. |
 | `authz.http.services[].attributes` | `object` | `{}` | any object | Copied, frozen, to `principal.attributes`; conditions read them as `principal.*`. |
 | `authz.http.services[].authenticated` | `boolean` | `true` | `true`, `false` | `false` makes `principal.authenticated` false. The service keeps the permissions your model grants it, but `IsAuthenticated` and an `@Access` without `@AllowAnonymous` answer 401 to it. Use it for a credential meant for a few routes only, such as a scrape token. |
 
