@@ -2,11 +2,10 @@ import { SessionProvider, UserSession, belongsTo, encodeSessionData, decodeSessi
 import type { ISession } from '@spinajs/authn-session';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
 import { InsertBehaviour, Orm, rowsAffected } from '@spinajs/orm';
-import { sameInstant } from '@spinajs/util';
+import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
 import type { WhereFunction } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
@@ -75,8 +74,6 @@ export class DbSessionStore extends SessionProvider {
   protected CleanupTimer: ReturnType<typeof setInterval> | undefined;
 
   public async resolve() {
-    await super.resolve();
-
     this.CleanupTimer = setInterval(async () => {
       // An unhandled rejection here would end the process; the next tick retries.
       try {
@@ -264,9 +261,7 @@ export class DbSessionStore extends SessionProvider {
   /** As deleteByExternalKey, by the Tenant column. */
   public override async deleteByTenant(tenant: string): Promise<number> {
     // where('Tenant', null) would select every row bound to no tenant.
-    if (typeof tenant !== 'string') {
-      throw new InvalidArgument(`DbSessionStore: the tenant of deleteByTenant must be text, got ${String(tenant)}`);
-    }
+    _check_arg(_is_string())(tenant, 'tenant');
     const rows = (await this.rows().where('Tenant', tenant)).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
     const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
     const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;

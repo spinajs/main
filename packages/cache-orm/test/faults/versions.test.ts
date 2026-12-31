@@ -116,7 +116,7 @@ for (const transport of ['db', 'pubsub'] as const) {
     });
 
     it('P6 on M6: fails for a cache that skips the stores it has not read through', async () => {
-      expect(await writerReachesSharedTier(open(5, { cache: (name, host) => new SkipUnopenedCache(name, host) }))).to.eq(false);
+      expect(await writerReachesSharedTier(open(5, { cache: SkipUnopenedCache }))).to.eq(false);
     });
 
     // P1 and P8 where no upper tier can hide a late lower tier: C never had the entry. Fails for a client, or a tier,

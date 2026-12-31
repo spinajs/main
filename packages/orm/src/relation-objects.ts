@@ -265,6 +265,17 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     }
   }
 
+  /** A rolled-back write leaves the members as they were, as a failed `save()` does. */
+  protected async write(statements: () => Promise<void>): Promise<void> {
+    const restore = captureWriteState([...this]);
+    try {
+      await this.Driver.transaction(statements);
+    } catch (err) {
+      restore();
+      throw err;
+    }
+  }
+
   /** Names this relation on a statement the list built itself. */
   protected ownStatement<B extends QueryBuilder>(query: B): B {
     query.Context.relationSync = { relation: this.Relation.Name, owner: this.Owner.constructor as Constructor<ModelBase> };
@@ -656,7 +667,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     */
   public async sync(callback?: (this: IRelationSyncStatement) => void) {
     this.assertOwnerKey('sync');
-    await this.Driver.transaction(async () => {
+    await this.write(async () => {
       await this._update();
       await this._dbDiff(this, callback);
     });
@@ -665,14 +676,12 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
 
   /**
    * Adds missing rows to the database without deleting anything: unsaved members are
-   * inserted, members without a junction row get one. Existing junction rows are left
-   * untouched.
+   * inserted, unless their key names a stored row, and members without a junction row get one.
+   * Existing junction rows are left untouched.
    */
   public async update() {
     this.assertOwnerKey('update');
-    await this.Driver.transaction(async () => {
-      await this._update();
-    });
+    await this.write(() => this._update());
     this.addMembersToBaseline();
   }
 
@@ -709,15 +718,32 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     const existingRows = (await existingQuery.asRaw<Record<string, unknown>[]>()) ?? [];
     const linked = new Set<unknown>(existingRows.map((r) => hydratedValue(this.junctionModelDescriptor!, this.Relation.JunctionModelTargetModelFKey_Name!, r)).filter((v) => v !== null && v !== undefined));
 
+    // A plain insert, not an upsert: @spinajs/tenancy-orm refuses an upsert inside a tenant.
     for (const f of this) {
-      if (f.PrimaryKeyValue === null || f.PrimaryKeyValue === undefined) {
-        await f.insert(InsertBehaviour.InsertOrUpdate);
+      if (f.IsNew && !(await this.isReference(f))) {
+        await f.insert();
       }
 
-      if (!linked.has(linkKeyOf(this.Relation, this.Owner, f))) {
+      const key = linkKeyOf(this.Relation, this.Owner, f);
+      if (!linked.has(key)) {
         await this.insertLink(f);
+        linked.add(key);
       }
     }
+  }
+
+  /** Whether the key of a new member names a stored row: such a member only says which row to link, and the row is not written. */
+  protected async isReference(member: T): Promise<boolean> {
+    const descriptor = this.TargetModelDescriptor!;
+    if (!hasKey(member, descriptor)) {
+      return false;
+    }
+
+    // Deleted and archived rows count too, an insert would fail on their key.
+    const query = this.ownStatement(createQuery(this.Relation.TargetModel, SelectQueryBuilder<unknown>).query).withDeleted().withArchived().onPrimary();
+    wherePk(query, descriptor, pkValueOf(member, descriptor));
+    const rows = (await query.select(pkColumns(descriptor)[0]).asRaw<unknown[]>()) ?? [];
+    return rows.length > 0;
   }
 
   /**
@@ -950,17 +976,6 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     this.assertOwnerKey('update');
     await this.write(() => this._update());
     this.addMembersToBaseline();
-  }
-
-  /** A rolled-back write leaves the members as they were, as a failed `save()` does. */
-  private async write(statements: () => Promise<void>): Promise<void> {
-    const restore = captureWriteState([...this]);
-    try {
-      await this.Driver.transaction(statements);
-    } catch (err) {
-      restore();
-      throw err;
-    }
   }
 
   /** The write itself, without a transaction of its own, so `sync()` can share one. */

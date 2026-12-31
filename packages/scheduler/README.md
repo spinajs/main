@@ -68,7 +68,8 @@ await DI.resolve(Scheduler); // validates every schedule, syncs them, starts the
 Resolve it after the ORM. Boot
 fails with `ScheduleValidationError` listing every invalid schedule (bad cron,
 unknown time zone, unknown task, duplicate name, name over 128 characters, invalid
-`params` schema, `emit` with `runOn: 'all'`).
+`params` schema, `emit` with `runOn: 'all'`), or every pair of schedules whose task
+classes have one class name when the container would run one task for both.
 
 A process that only serves the API or runs CLI commands resolves
 `SchedulerService` and never starts the loop. Only the loop owns the stored
@@ -99,7 +100,7 @@ result. See [Inline runs](../../docs/scheduler/README.md#inline-runs).
 | `progress(0..100 \| { done, total, message? })` | progress of the current step, rolled up to the run; written at most every `progressFlush` ms |
 | `expectSteps(totalWeight)` | tells the roll-up the total step weight (else the last succeeded run's steps, else the steps seen so far) |
 | `message(text, level?)` | short status line on the run and step |
-| `log.trace/debug/info/warn/error(message, data?)` | the `SCHEDULER` logger; `info` and above are also stored as run log lines (capped per run) |
+| `log.trace/debug/info/warn/error(message, data?)` | the `SCHEDULER` logger, with `runId`, `schedule`, `attempt` and `step` of the run; `info` and above are also stored as run log lines (capped per run) |
 | `checkpoint(data)` / `lastCheckpoint` | JSON checkpoint on the run row |
 | `result(data)` | JSON result (otherwise the return value of `execute`) |
 

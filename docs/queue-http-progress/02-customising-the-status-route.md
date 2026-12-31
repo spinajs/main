@@ -18,7 +18,7 @@ Without the `DI.register(...).as(JobsController)` call both classes mount, `Cont
 | --- | --- | --- | --- | --- |
 | `JobsController` | Class `JobsController`, listed by `FilesystemControllerSource`, registered as `BaseController` by `Controllers.resolve()`; singleton | `JobsController` | none shipped | `DI.register(Mine).as(JobsController)` before `Controllers` resolves. |
 | `canRead(req, row)` hook | Protected method, called once per request after the row loads | `authzOf(req).can(principal, 'job:read', { type: 'job', id: String(row.Id) }, row)`; `false` without a principal | none shipped | Override in the subclass; return `false` to answer 404. Call `super.canRead()` to keep the `job:read` check. |
-| `authzOf(req)` hook | Protected method, called by `getStatus()` and by `canRead()` | The domain of the route's `@Access` (`req.storage.AuthzHttpRoute.domain`): root `AuthzService`, else `AuthzDomains.service(domain)` | none shipped | Override to pick another `AuthzService`. It serves both the `SYSTEM` load and the row check. |
+| `authzOf(req)` hook | Protected method, called by `getStatus()` and by `canRead()` | The domain of the route's `@Access` (`req.storage.AuthzHttpRoute.domain`, `root` without one): `this.Domains.service(domain)`, with the injected `AuthzDomains` | none shipped | Override to pick another `AuthzService`. It serves both the `SYSTEM` load and the row check. |
 | `getStatus(jobId, req)` route | Public method with `@Get(':jobId/status')` and `@Access('job:read')` | see [Job status route](01-job-status-route.md) | none shipped | Redeclare it with `@Get` and `@Access` to change the domain, the permission or the response. |
 | Route mounting | `Controllers`, singleton, from `@spinajs/http` | mounts every listed controller | your `Controllers` subclass | Override `listControllers()` and drop `JobsController` to unmount the route. |
 
@@ -79,14 +79,13 @@ Override `authzOf()` when the route's type-level gate and the row decision belon
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { AuthzDomains, AuthzService } from '@spinajs/authz';
+import type { AuthzService } from '@spinajs/authz';
 import type { Request } from '@spinajs/http';
 import { JobsController } from '@spinajs/queue-http-progress';
 
 export class JobsDomainController extends JobsController {
-  protected async authzOf(_req: Request): Promise<AuthzService> {
-    const domains = (await DI.resolve(AuthzDomains)) as AuthzDomains;
-    return domains.service('jobs');
+  protected authzOf(_req: Request): Promise<AuthzService> {
+    return this.Domains.service('jobs');
   }
 }
 
@@ -97,7 +96,7 @@ The `SYSTEM` load in `getStatus()` also runs through this service. The `jobs` do
 
 ### `getStatus()`: return a smaller response
 
-`Ok` keeps its data protected, so a subclass cannot edit what `super.getStatus()` returns. Redeclare the route and build the response with the hooks. This status route for a public progress widget returns no `result` and no `error`.
+Redeclare the route and build the response with the hooks. To change only the body, call `super.getStatus()` and replace its `data`, as in [the download link variation](recipes/01-show-job-progress-in-the-browser.md#variations). This status route for a public progress widget returns no `result` and no `error`.
 
 ```ts sample
 import { DI } from '@spinajs/di';
