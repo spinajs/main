@@ -82,8 +82,8 @@ runs uncached, and the route logs one warning for each of these reasons:
   principal source, for example), an `authenticated` that is not `true` or `false`, a malformed ceiling, delegation or
   sign-in.
 
-The principal's part of the key holds its type and id, its ceiling, delegation, impersonator and companions, and the
-strength of its sign-in: method, strategy, assurance and MFA steps. So a principal with a ceiling, a delegation, an
+The principal's part of the key holds its type and id, its ceiling, delegation, impersonator and companions, the
+strength of its sign-in (method, strategy, assurance and MFA steps) and the tenant the sign-in is bound to. So a principal with a ceiling, a delegation, an
 impersonation, a share link or companions has entries of its own, apart from the same user's unrestricted ones, and a
 reply computed for a step-up (`aal2`) sign-in never reaches an `aal1` session of the same user.
 
