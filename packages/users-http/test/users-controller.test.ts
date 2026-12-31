@@ -499,9 +499,7 @@ describe('Admin user controllers', function () {
     /**
      * The message alone says something clashed, never WHICH field — a form
      * receiving only that can do nothing but show a banner. `parameter` carries
-     * the same ajv-shaped per-field detail a schema rejection does, and
-     * `__handle_error__` spreads the exception's own enumerable properties into
-     * the body, so it survives the trip to the client.
+     * the same ajv-shaped per-field detail a schema rejection does.
      */
     it('names the clashing field in the conflict, in the ajv shape a schema rejection uses', async () => {
       const error = await usersController.addUser(await admin(), { Login: 'other', Email: 'user@spinajs.pl', Role: 'user' } as any).catch((e: any) => e);

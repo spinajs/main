@@ -1,3 +1,4 @@
+import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { defaultLanguage, guessLanguage } from '@spinajs/intl';
@@ -9,13 +10,15 @@ import { IntlResource } from './models/IntlResource.js';
 export interface TranslatableRow {
   /** Loads this row's translations in `lang` (else the request's language) into its translated columns, and holds that language. */
   translate(lang?: string): Promise<void>;
-  /** Holds `lang` without loading anything: the next `update()`, `archive()` or `save()` saves the translated columns in it. */
+  /** Holds `lang` without loading anything: a column without an edit shows its default-language text again, and the next `update()`, `archive()` or `save()` saves the translated columns in it. */
   setLanguage(lang: string): void;
   /** The language the row holds and saves into, set by `translate()` and `setLanguage()`. Not a column. */
   TranslationLanguage?: string;
 }
 
 interface TranslationState extends TranslatableRow {
+  /** The default-language text of each translated column, while the row holds another language. */
+  BaseTexts?: ReadonlyMap<string, unknown>;
   /** Set by the before-update hook, written and cleared by the after-update hook. */
   PendingTranslations?: ReadonlyMap<string, unknown>;
 }
@@ -31,19 +34,47 @@ function stateOf(row: ModelBase): ModelBase & TranslationState {
   return row;
 }
 
+/** Every change of a row's language goes through here: a text loaded for one language must not be saved in another. */
+function holdLanguage(row: ModelBase & TranslationState, lang: string): void {
+  if (row.Snapshot !== null && (lang !== row.TranslationLanguage || row.BaseTexts === undefined)) {
+    if (row.BaseTexts !== undefined) restoreBaseTexts(row, row.BaseTexts);
+    // the baseline is the base text now
+    const baseline = row.Snapshot.Columns;
+    // '' holds no language: the row is saved in the request's language, else in the default one
+    row.BaseTexts = !lang || lang === defaultLanguage() ? undefined : new Map(translatedColumns(row).map((c): [string, unknown] => [c, baseline.get(c)]));
+  }
+  row.TranslationLanguage = lang;
+}
+
+function restoreBaseTexts(row: ModelBase, texts: ReadonlyMap<string, unknown>): void {
+  const edited = new Set(row.changeSet().map((c) => c.Column));
+  for (const [column, text] of texts) {
+    if (!edited.has(column)) Reflect.set(row, column, text);
+    row.snapshotColumn(column, text);
+  }
+}
+
+/** Makes a row hold `lang` and show `translations`, which are stored texts and no edits. */
+export function applyTranslations(row: ModelBase, lang: string, translations: readonly IntlResource[]): void {
+  if (isTranslatableRow(row)) row.setLanguage(lang);
+  for (const t of translations) {
+    Reflect.set(row, t.Column, t.Value);
+    row.snapshotColumn(t.Column, t.Value);
+  }
+}
+
 const TRANSLATE: ModelMembers = {
   async onRow(this: ModelBase, lang?: string): Promise<void> {
     const row = stateOf(this);
     const selected = guessLanguage(lang);
     const translations = await IntlResource.where({ ResourceId: row.PrimaryKeyValue, Resource: row.constructor.name, Lang: selected });
-    for (const t of translations) Reflect.set(row, t.Column, t.Value);
-    row.TranslationLanguage = selected;
+    applyTranslations(row, selected, translations);
   },
 };
 
 const SET_LANGUAGE: ModelMembers = {
   onRow(this: ModelBase, lang: string): void {
-    stateOf(this).TranslationLanguage = lang;
+    holdLanguage(stateOf(this), lang);
   },
 };
 
@@ -64,12 +95,6 @@ export function Translatable(): <M extends ModelBaseClass<ModelBase & Translatab
   return (target) => registerTranslatable(target);
 }
 
-/** The language an update of `row` saves translations in; undefined for the default language. */
-function writeLanguage(row: ModelBase & TranslationState): string | undefined {
-  const lang = guessLanguage(row.TranslationLanguage);
-  return lang && lang !== defaultLanguage() ? lang : undefined;
-}
-
 const translatedColumns = (row: ModelBase): string[] => [...new Set((row.ModelDescriptor?.Columns ?? []).filter((c) => c.Translate).map((c) => c.Name))];
 
 /** Saves the translated columns of a marked row to `intl_resources` when the row is written in a non-default language. */
@@ -78,19 +103,27 @@ export class TranslationHook extends ModelHook {
   // Last on both sides of the write: a before-update hook's edit of a translated column is saved as the translation.
   public order = Number.MAX_SAFE_INTEGER;
 
+  @Config('intl.defaultLocale')
+  protected defaultLocale: string;
+
   public heldColumns(ctx: ModelRowContext): readonly string[] {
     const row = ctx.instance;
-    return isTranslatableRow(row) && writeLanguage(row) !== undefined ? translatedColumns(row) : [];
+    return isTranslatableRow(row) && this.writeLanguage(row) !== undefined ? translatedColumns(row) : [];
+  }
+
+  /** An insert writes the texts the row shows to its table row: they are the base texts now. */
+  public afterInsert(ctx: ModelRowContext): void {
+    if (isTranslatableRow(ctx.instance)) ctx.instance.BaseTexts = undefined;
   }
 
   public beforeUpdate(ctx: ModelRowContext): void {
     const row = ctx.instance;
     if (!isTranslatableRow(row)) return;
     row.PendingTranslations = undefined;
-    const lang = writeLanguage(row);
+    const lang = this.writeLanguage(row);
     if (lang === undefined) return;
 
-    row.TranslationLanguage = lang;
+    holdLanguage(row, lang);
     const columns = translatedColumns(row);
     const defaulted = row.defaultedColumns();
     // A model never loaded reports every column as changed: a translated column the caller never set (undefined, or
@@ -113,5 +146,11 @@ export class TranslationHook extends ModelHook {
     for (const [column, value] of pending) {
       await new IntlResource({ ResourceId: row.PrimaryKeyValue, Resource: row.constructor.name, Column: column, Lang: row.TranslationLanguage, Value: value }).insert(InsertBehaviour.InsertOrUpdate);
     }
+  }
+
+  /** The language an update of `row` saves translations in; undefined for the default language. */
+  private writeLanguage(row: ModelBase & TranslationState): string | undefined {
+    const lang = guessLanguage(row.TranslationLanguage);
+    return lang && lang !== this.defaultLocale ? lang : undefined;
   }
 }

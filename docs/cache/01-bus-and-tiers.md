@@ -30,12 +30,14 @@ A `MemoryCacheStore` (`upper`, the default and the only store allowed there) in 
 
 | Consistency | A read | Stale for at most |
 | --- | --- | --- |
-| `eventual` (default) | the upper tier until the `ttl` of its entry ends; after that, or on a miss there, the lower tier, whose entry is copied up with its own lifetime. A stale entry (`swr`) of the upper tier is the answer only when the lower tier has no newer one or does not answer | none in the process that invalidated; elsewhere the bus delay, with a lost message until the entry ends |
+| `eventual` (default) | the upper tier until the `ttl` of its entry ends; after that, or on a miss there, the lower tier, whose entry is copied up with its own lifetime. A stale entry (`swr`) of the upper tier is the answer only when the lower tier has no entry or does not answer | none in the process that invalidated; elsewhere the bus delay, with a lost message until the entry ends |
 | `strict` | the lower tier, every time, also while it is down (a miss) | nothing the lower tier does not show |
 
 The `consistency` option of a read overrides the cache's setting for one call. A copy ends when the entry it copied
 ends; an entry read while a bump reached the upper tier is served and not copied. A write goes to the upper tier, then
 to the lower one, each under the versions read before the value was computed, so a bump in between leaves both invalid.
+With `swr`, when the lower tier refused a write but still holds the entry before it, that older entry can be the answer
+once the `ttl` of the newer one has ended. A read inside the `swr` window waits for the lower tier like a miss does.
 
 When the lower tier fails, what only it holds is a miss and new entries stay in the upper tier. After
 `cache.breaker.failures` failures in a row (default 5, at least 1) it is not called for `cache.breaker.resetAfter`

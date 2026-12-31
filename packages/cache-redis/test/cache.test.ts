@@ -41,7 +41,7 @@ describe('RedisCacheStore in a cache', () => {
     await cache('shared').set('k', 7, { ttl: '1m', tags: ['any:t'] });
     expect(await cache('shared').get('k')).to.eq(7);
     const elsewhere = await openStore(app);
-    await elsewhere.bump([{ tag: 'any:t', version: 'elsewhere' }]);
+    await elsewhere.bump(['any:t']);
     expect(await cache('shared').get('k')).to.eq(undefined);
   });
 

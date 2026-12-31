@@ -78,18 +78,21 @@ function writeInvalidation(transport: string): void {
     expect(lookups()).to.have.length(2);
   });
 
-  it('drops the entries of a write that commits after the message bus ended, and a tag log gets its rows', async () => {
-    await ofCustomer(1);
-    const before = (await logRows()).length;
-    await (await app.resolve(MessageBus)).dispose();
-    await mainDriver().transaction(async () => {
-      await Invoice.update({ Status: 'void' }).where('Id', 1);
-    });
-    const after: Invoice[] = await ofCustomer(1);
+  // Only a message on the connection of the write outlives the bus.
+  if (transport === 'DbMessageTransport') {
+    it('drops the entries of a write that commits after the message bus ended, and the log gets its rows', async () => {
+      await ofCustomer(1);
+      const before = (await logRows()).length;
+      await (await app.resolve(MessageBus)).dispose();
+      await mainDriver().transaction(async () => {
+        await Invoice.update({ Status: 'void' }).where('Id', 1);
+      });
+      const after: Invoice[] = await ofCustomer(1);
 
-    expect(after[0].Status).to.eq('void');
-    expect((await logRows()).slice(before).map((row) => row.tag)).to.deep.eq(transport === 'DbMessageTransport' ? ['any:invoice', 'bulk:invoice'] : []);
-  });
+      expect(after[0].Status).to.eq('void');
+      expect((await logRows()).slice(before).map((row) => row.tag)).to.deep.eq(['any:invoice', 'bulk:invoice']);
+    });
+  }
 
   it('publishes nothing inside a transaction until it commits', async () => {
     await mainDriver().transaction(async () => {

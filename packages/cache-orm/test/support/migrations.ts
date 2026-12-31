@@ -19,9 +19,9 @@ export class CacheOrmTestTables_2026_01_01_00_00_00 extends OrmMigration {
       table.int('Id').primaryKey().autoIncrement();
       table.int('Status').notNull();
     });
-    await connection.schema().createTable('ticket_note', (table) => {
-      table.int('Id').primaryKey().autoIncrement();
-      table.text('Body');
+    await connection.schema().createTable('booking', (table) => {
+      table.binary('Id', 16).primaryKey();
+      table.binary('CustomerId', 16).notNull();
     });
     await connection.schema().createTable('note', (table) => {
       table.int('Id').primaryKey().autoIncrement();
@@ -64,7 +64,7 @@ export class CacheOrmTestTables_2026_01_01_00_00_00 extends OrmMigration {
     await connection.schema().dropTable('note_archive').ifExists();
     await connection.schema().dropTable('shop_note').ifExists();
     await connection.schema().dropTable('note').ifExists();
-    await connection.schema().dropTable('ticket_note').ifExists();
+    await connection.schema().dropTable('booking').ifExists();
     await connection.schema().dropTable('ticket').ifExists();
     await connection.schema().dropTable('invoice').ifExists();
     await connection.schema().dropTable('customer').ifExists();

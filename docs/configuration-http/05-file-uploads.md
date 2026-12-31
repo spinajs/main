@@ -20,7 +20,7 @@ The package has **no** upload route. The project writes the route, composes `acc
    A broken rule throws `ConfigFileRejected` (400) with an admin-facing message.
 4. When `meta.file.validator` is set, `resolveConfigFileValidator(name)` finds the [`ConfigFileValidator`](06-file-validators.md) and runs `validate(candidate, entry)`. A `ValidationFailed` becomes `ConfigFileRejected` with the same message. An unregistered name throws a plain `Error` (500).
 5. `storedFileName(file.Name, DateTime.utc())` builds the stored name ([Naming](#stored-file-name)).
-6. The stored name is validated like a `PATCH` `Value`: `Type`, `Meta` and the [slug schema](03-value-schemas.md). A failure throws `ConfigFileRejected`; an uncompilable schema throws a plain `Error` after logging.
+6. The stored name is validated like a `PATCH` `Value`: `Type`, `Meta` and the [slug schema](03-value-schemas.md). A failure throws `ConfigFileRejected`; an uncompilable schema throws `SchemaCompileError` (500).
 7. `getFs(meta.file.fs)` resolves the provider. An unregistered provider throws a plain `Error` naming the slug and the provider.
 8. A file with the same name on the provider throws `ConfigFileRejected` (`uploaded a moment ago, try again`). Steps 7-9 call the provider in the request's async context, so on a filesystem whose `authz.fs.<name>.mode` is `enforce` or `audit`, `AuthzFsMiddleware` checks this `exists()` as `fs:stat`.
 9. `fileHash(localPath)` computes the sha256; `provider.upload(localPath, fileName, { exclusive: true })` stores the file. A same-named upload that landed after step 8 makes the provider throw `ResourceDuplicated`, which becomes the same `ConfigFileRejected` and leaves that file in place. A `Forbidden` (including the `AccessDenied` of `AuthzFsMiddleware`, checked as `fs:write` on `fileName` before the provider tests the destination, so never a `ConfigFileRejected`) is rethrown at once: nothing was written and a same-named file stays. Any other failed upload removes the partial file and rethrows. A provider that ignores `exclusive` overwrites in that race; see [fs file operations](../fs/02-file-operations.md#important-behaviour).
@@ -30,7 +30,7 @@ The package has **no** upload route. The project writes the route, composes `acc
 ### `commit(entry, fileName)`: point `Value` at a stored file
 
 1. `configFileOptions(entry)` checks the entry is a file entry (`NotAFileEntry`).
-2. The name is validated against `Type`, `Meta` and the slug schema (`ConfigFileRejected`, or a plain `Error` for an uncompilable schema).
+2. The name is validated against `Type`, `Meta` and the slug schema (`ConfigFileRejected`, or `SchemaCompileError` for an uncompilable schema).
 3. `entry.Value = fileName`, then `entry.update()`. Zero rows affected throws `ConfigWriteRefused` (403).
 4. Any failure restores `entry.Value` in memory, so a caller that keeps the instance never sees a value the database did not accept.
 
@@ -126,7 +126,8 @@ protected CalculatorTemplate!: string;
 | `NotAFileEntry` | 400 | `accept`, `commit`, `configFileOptions` | `Type` is not `file`, or `meta.file.fs` is missing. |
 | `ConfigFileRejected` | 400 | `accept`, `commit` | A rule, the validator, the slug schema, or a name taken within the same second. |
 | `ConfigWriteRefused` | 403 | `commit` | The update matched no row (outside the caller's update scope, or the row is gone). Reload the entry before retrying. |
-| `Error` | 500 | `accept`, `commit` | Unregistered validator or provider; uncompilable slug schema. |
+| `SchemaCompileError` | 500 | `accept`, `commit` | The slug schema cannot be compiled. |
+| `Error` | 500 | `accept` | Unregistered validator or provider; `cause` holds the error of the provider lookup. |
 
 ## Important behaviour
 
@@ -176,7 +177,7 @@ import type { Principal } from '@spinajs/authz';
 import { Autoinject } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
-import { DbConfig } from '@spinajs/configuration-db-source';
+import { DbConfig, SHARED_SCOPE } from '@spinajs/configuration-db-source';
 import { ConfigFileUploads } from '@spinajs/configuration-http';
 
 @Connection('default')
@@ -200,7 +201,7 @@ export class ConfigurationFilesController extends BaseController {
   @Access('configuration:update')
   public async upload(@CurrentPrincipal() caller: Principal, @Param() slug: string, @File() file: IUploadedFile) {
     const service = authz();
-    const entry = await service.runAs(SYSTEM, 'configuration-files:load', async () => DbConfig.where('Slug', slug).first());
+    const entry = await service.runAs(SYSTEM, 'configuration-files:load', async () => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first());
     const ref = { type: 'configuration', id: String(entry?.Id) };
     if (!entry || !(await service.can(caller, 'configuration:update', ref, entry))) {
       // accept() has not run, so the temp file is still ours to remove
@@ -231,7 +232,7 @@ export class ConfigurationFilesController extends BaseController {
   @Access('configuration:update')
   public async restore(@CurrentPrincipal() caller: Principal, @Param() slug: string, @Param() version: number) {
     const service = authz();
-    const entry = await service.runAs(SYSTEM, 'configuration-files:load', async () => DbConfig.where('Slug', slug).first());
+    const entry = await service.runAs(SYSTEM, 'configuration-files:load', async () => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first());
     const previous = await ConfigFileVersion.where({ Id: version, Slug: slug }).first();
     if (!entry || !previous || !(await service.can(caller, 'configuration:update', { type: 'configuration', id: String(entry.Id) }, entry))) {
       throw new ResourceNotFound(`configuration file version ${version} of ${slug} not found`);

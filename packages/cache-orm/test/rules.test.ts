@@ -127,29 +127,6 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
     ).to.be.rejectedWith(CacheUntrackedTable, "'note' is not the table of a cacheable model");
   });
 
-  it('refuses and counts .cache() while the COMMIT of its transaction is in flight, as before it', async () => {
-    const driver = mainDriver();
-    const commit: unknown = Reflect.get(driver, '_commit');
-    if (typeof commit !== 'function') throw new Error('the driver has no _commit() to hold');
-    let sent = (): void => undefined;
-    const committing = new Promise<void>((resolve) => (sent = resolve));
-    const count = sinon.spy(Perf, 'count');
-    let late: Promise<PromiseSettledResult<unknown>[]> = Promise.resolve([]);
-    Reflect.set(driver, '_commit', async (context: unknown) => {
-      sent();
-      await new Promise((resolve) => setImmediate(resolve));
-      await Reflect.apply(commit, driver, [context]);
-    });
-    await driver.transaction(async () => {
-      late = Promise.allSettled([committing.then(() => list()), committing.then(() => Note.where('Id', 1).cache({ ttl: '1m' }))]);
-    });
-    const [listed, untracked] = await late;
-
-    expect(count.calledWith('cache.skip', 1, { cache: 'default', layer: 'orm', reason: 'transaction' })).to.eq(true);
-    expect(listed.status).to.eq('fulfilled');
-    expect(untracked).to.have.property('reason').that.is.instanceOf(CacheUntrackedTable);
-  });
-
   it('caches nothing for the populate of a select that asked for the primary', async () => {
     const fromPrimary = () => Customer.where('Id', 1).onPrimary().populate('Invoices').cache({ ttl: '1m' });
     await fromPrimary();

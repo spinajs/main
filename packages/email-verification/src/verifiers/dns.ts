@@ -2,13 +2,13 @@ import { Resolver } from 'node:dns/promises';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { errorCode } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 
 import { DomainVerifier, UNKNOWN } from '../contracts.js';
 import type { DomainVerdict } from '../contracts.js';
 import { normalizeDomain } from '../domain.js';
+import { DomainLists } from '../lists.js';
 import type { DnsOptions } from '../options.js';
-import { ListVerifier } from './list.js';
 
 export interface MxResolver {
   resolveMx(domain: string): Promise<{ exchange: string; priority: number }[]>;
@@ -31,8 +31,8 @@ export class DnsVerifier extends DomainVerifier {
   @Config('emailVerification.dns')
   protected Options: DnsOptions;
 
-  @Autoinject(ListVerifier)
-  protected Lists: ListVerifier;
+  @Autoinject(DomainLists)
+  protected Lists: DomainLists;
 
   protected Resolver: MxResolver;
 

@@ -72,7 +72,7 @@ npx spinajs email-verification:list --kind allow
 2. It parses the body (`lines`: one domain per line, `#` comments skipped; `json`: an array of strings), normalises each entry and drops invalid ones.
 3. It refuses an empty list, or one with fewer domains than `minKeepRatio` times the stored count (`refused`). The old list stays.
 4. Otherwise `store.replaceSource()` swaps the source's set in one step: readers see the old set or the new one, never a mix.
-5. Every list write changes the store's `listVersion`. `ListVerifier` in each process compares it every `refreshSeconds` and reloads when it moved.
+5. Every list write changes the store's `listVersion`. `DomainLists` in each process compares it every `refreshSeconds` and reloads when it moved.
 
 `EmailDomainListSyncTask` calls `run()` and fails the run when any source `failed`, naming each one (`list sync failed: abuse-desk: answered 503`), so the scheduler records it and alerts like any failed job. Details: [Domain lists and sync](../04-domain-lists-and-sync.md) and [CLI](../05-cli.md).
 

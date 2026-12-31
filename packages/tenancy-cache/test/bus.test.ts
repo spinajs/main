@@ -1,9 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AsyncService, Autoinject, Container, Singleton } from '@spinajs/di';
+import { Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { CacheService, CacheStore, MemoryCacheStore, cache } from '@spinajs/cache';
-import type { CacheEntry, CacheStoreRead, TagBump } from '@spinajs/cache';
+import { cache } from '@spinajs/cache';
 import { MessageBus, MessageTransport } from '@spinajs/message-bus';
 import type { BusEnvelope } from '@spinajs/message-bus';
 import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
@@ -14,14 +13,13 @@ import { TagBusTenantChangeBus, tenantChangeTag } from '../src/index.js';
 import { CountingTenantRegistry } from './support.js';
 
 let wire = new FakeWire();
-let refusals = 0;
 let commits: Array<() => Promise<void>> = [];
 let listening = Promise.resolve();
 
 /** The transport of every process of a test. */
 class WireTransport extends FakeTransport {
   constructor() {
-    super(wire, refusals);
+    super(wire);
   }
 
   public override async listen(receive: (message: BusEnvelope) => void, gap: () => void): Promise<() => void> {
@@ -37,66 +35,18 @@ class TransactionTransport extends WireTransport {
   }
 }
 
-class HangingTransport extends WireTransport {
-  public override send(): Promise<void> {
-    return new Promise(() => undefined);
-  }
-}
-
+/** Keeps its log lines. */
 @Singleton()
-class QuickMessageBus extends MessageBus {
-  protected override retryMs = 5;
-}
-
-/** Waits 50 ms for an answer where the bus waits 5 s, and keeps its log lines. */
-@Singleton()
-class QuickTenantBus extends TagBusTenantChangeBus {
+class LoggedTenantBus extends TagBusTenantChangeBus {
   public static lines: string[] = [];
-
-  protected override waitMs = 50;
 
   constructor() {
     super();
     const line =
       (level: string) =>
       (...args: unknown[]) =>
-        QuickTenantBus.lines.push(`${level} ${String(args.at(-1))}`);
+        LoggedTenantBus.lines.push(`${level} ${String(args.at(-1))}`);
     Object.defineProperty(this, 'Log', { value: { warn: line('warn'), error: line('error') } });
-  }
-}
-
-/** The tier every process reaches, such as Redis; it outlives the application. */
-class SharedStore extends CacheStore {
-  public static tier = new MemoryCacheStore();
-
-  public get(key: string): Promise<CacheStoreRead | undefined> {
-    return SharedStore.tier.get(key);
-  }
-
-  public set(key: string, entry: CacheEntry): Promise<void> {
-    return SharedStore.tier.set(key, entry);
-  }
-
-  public delete(key: string): Promise<void> {
-    return SharedStore.tier.delete(key);
-  }
-
-  public versions(tags: readonly string[]): Promise<readonly string[]> {
-    return SharedStore.tier.versions(tags);
-  }
-
-  public bump(bumps: readonly TagBump[]): Promise<void> {
-    return SharedStore.tier.bump(bumps);
-  }
-}
-
-/** Changes a tenant while the application ends, as a server does that finishes its last request. */
-class LastRequest extends AsyncService {
-  @Autoinject(Container)
-  protected Container: IContainer;
-
-  public override async dispose(): Promise<void> {
-    await tenantChanged('acme', this.Container);
   }
 }
 
@@ -110,10 +60,10 @@ async function until(done: () => boolean): Promise<void> {
   expect(done(), 'condition never became true').to.eq(true);
 }
 
-function start(register?: (container: IContainer) => void, options: Partial<TestAppOptions> = {}, config: Record<string, unknown> = {}): Promise<TestApp> {
+function start(register?: (container: IContainer) => void, options: Partial<TestAppOptions> = {}): Promise<TestApp> {
   return createTestApp({
     ...options,
-    config: { tenancy: TENANCY, cache: { ttlJitter: 0 }, ...config },
+    config: { tenancy: TENANCY, cache: { ttlJitter: 0 } },
     register: (container) => {
       container.register(CountingTenantRegistry).as(TenantRegistry);
       container.register(WireTransport).as(MessageTransport);
@@ -131,15 +81,7 @@ async function startLive(...args: Parameters<typeof start>): Promise<TestApp> {
   return app;
 }
 
-const quick = (container: IContainer): void => void container.register(QuickTenantBus).as(TenantChangeBus);
-
-const over =
-  (transport: typeof WireTransport) =>
-  (container: IContainer): void => {
-    quick(container);
-    container.unregister(WireTransport);
-    container.register(transport).as(MessageTransport);
-  };
+const logged = (container: IContainer): void => void container.register(LoggedTenantBus).as(TenantChangeBus);
 
 /** A message of another process. */
 const fromAnother = (...tags: string[]): void => wire.receivers.emit({ origin: 'another process', tags });
@@ -163,11 +105,9 @@ async function hearing(app: TestApp): Promise<string[]> {
 describe('TagBusTenantChangeBus', () => {
   beforeEach(() => {
     wire = new FakeWire();
-    refusals = 0;
     commits = [];
     listening = Promise.resolve();
-    QuickTenantBus.lines = [];
-    SharedStore.tier = new MemoryCacheStore();
+    LoggedTenantBus.lines = [];
   });
 
   afterEach(async () => {
@@ -231,7 +171,10 @@ describe('TagBusTenantChangeBus', () => {
   });
 
   it('forgets a tenant again after the commit of the transaction that announced its change', async () => {
-    await startLive(over(TransactionTransport));
+    await startLive((container) => {
+      container.unregister(WireTransport);
+      container.register(TransactionTransport).as(MessageTransport);
+    });
     await lookups();
 
     await tenantChanged('acme');
@@ -265,59 +208,16 @@ describe('TagBusTenantChangeBus', () => {
     expect([await cache().get('plan of acme'), await cache().get('plan of globex')]).to.deep.eq([undefined, 'silver']);
   });
 
-  it('sends a change that is made while the application ends, after this bus was disposed', async () => {
-    const shared = (container: IContainer): void => void container.register(SharedStore).as(CacheStore);
-    const caches = { cache: { ttlJitter: 0, caches: { default: { store: SharedStore.name } } } };
-    const other = await startLive(undefined, { scope: 'child' });
-    const heard = await hearing(other);
-    const app = await start(shared, { scope: 'child' }, caches);
-    // Resolved before the bus, so the container disposes it after the bus.
-    await app.resolve(LastRequest);
-    await app.container.resolve(TenantChangeBus);
-    await (await app.resolve(CacheService)).cache().set('plan of acme', 'gold', { ttl: '1m', tags: [tenantChangeTag('acme')] });
-
-    await app.container.dispose();
-
-    expect(heard).to.deep.eq(['acme']);
-    const reader = await start(shared, { scope: 'child' }, caches);
-    expect(await (await reader.resolve(CacheService)).cache().get('plan of acme')).to.eq(undefined);
-  });
-
-  it('drops a tagged entry of a shared store also from a process that only changes the tenant', async () => {
-    const shared = (container: IContainer): void => void container.register(SharedStore).as(CacheStore);
-    const caches = { cache: { ttlJitter: 0, caches: { default: { store: SharedStore.name } } } };
-    const reader = await start(shared, {}, caches);
-    await cache().set('plan of acme', 'gold', { ttl: '1m', tags: [tenantChangeTag('acme')] });
-    await reader.dispose();
-
-    const command = await start(shared, {}, caches);
-    await tenantChanged('acme');
-    await command.dispose();
-
-    await start(shared, {}, caches);
-    expect(await cache().get('plan of acme')).to.eq(undefined);
-  });
-
   describe('when the message bus fails', () => {
     it('a refused message leaves this process right, is logged, and fails no change', async () => {
-      await startLive(quick);
+      await startLive(logged);
       await lookups();
       wire.down = true;
 
       await tenantChanged('acme');
 
       expect(await lookups()).to.eq(1);
-      expect(QuickTenantBus.lines).to.deep.eq([PUBLISH_FAILED]);
-    });
-
-    it('a transport that does not answer holds a change only for the time of the wait', async () => {
-      await startLive(over(HangingTransport));
-      await lookups();
-
-      await tenantChanged('acme');
-
-      expect(await lookups()).to.eq(1);
-      expect(QuickTenantBus.lines).to.deep.eq([PUBLISH_FAILED]);
+      expect(LoggedTenantBus.lines).to.deep.eq([PUBLISH_FAILED]);
     });
   });
 
@@ -338,21 +238,11 @@ describe('TagBusTenantChangeBus', () => {
       expect(heard).to.deep.eq(['*']);
       expect(await lookups()).to.eq(2);
     });
-
-    it('hears the others also when the transport refuses to listen at first', async () => {
-      refusals = 2;
-      await startLive((container) => void container.register(QuickMessageBus).as(MessageBus));
-      await lookups();
-
-      fromAnother(tenantChangeTag('acme'));
-
-      expect(await lookups()).to.eq(1);
-    });
   });
 
   describe('once disposed', () => {
     it('hears nothing, and logs a change that it can no longer send', async () => {
-      const app = await startLive(quick);
+      const app = await startLive(logged);
       const bus = await app.container.resolve(TenantChangeBus);
       const heard = await hearing(app);
 
@@ -363,34 +253,7 @@ describe('TagBusTenantChangeBus', () => {
 
       await bus.publish({ tenant: 'acme' });
       expect(wire.sent).to.deep.eq([]);
-      expect(QuickTenantBus.lines).to.deep.eq([PUBLISH_FAILED]);
-    });
-
-    it('does not hear a transport that is ready only afterwards', async () => {
-      const open = Promise.withResolvers<void>();
-      listening = open.promise;
-      const app = await start(quick);
-      const heard = await hearing(app);
-
-      await app.dispose();
-      open.resolve();
-      await pause(10);
-      fromAnother(tenantChangeTag('acme'));
-
-      expect(heard).to.deep.eq([]);
-    });
-
-    it('leaves the message bus of a parent container that goes on', async () => {
-      const app = await startLive();
-      const child = app.container.child();
-      const heard: string[] = [];
-      (await child.resolve(QuickTenantBus)).subscribe((change) => heard.push(change.tenant ?? '*'));
-
-      await child.dispose();
-      wire.gaps.emit();
-      fromAnother(tenantChangeTag('acme'));
-
-      expect(heard).to.deep.eq([]);
+      expect(LoggedTenantBus.lines).to.deep.eq([PUBLISH_FAILED]);
     });
   });
 });

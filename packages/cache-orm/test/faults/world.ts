@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CacheKeys, DEFAULT_CACHE, MemoryCacheStore, NamedCache, TieredCacheStore, stampBumps } from '@spinajs/cache';
-import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
+import { DEFAULT_CACHE, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
+import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions } from '@spinajs/cache';
 import { DI, Injectable, Singleton } from '@spinajs/di';
 import { MessageBus, MessageTransport } from '@spinajs/message-bus';
 import type { BusChannel, BusEnvelope } from '@spinajs/message-bus';
@@ -56,13 +56,13 @@ export class OutageStore extends MemoryCacheStore {
     return this.down ? Promise.reject(outage()) : super.versions(tags);
   }
 
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+  public override async bump(tags: readonly string[]): Promise<void> {
     if (this.down) {
-      for (const { tag } of bumps) this.refusedTags.add(tag);
+      for (const tag of tags) this.refusedTags.add(tag);
       throw outage();
     }
-    await super.bump(bumps);
-    for (const { tag } of bumps) this.refusedTags.delete(tag);
+    await super.bump(tags);
+    for (const tag of tags) this.refusedTags.delete(tag);
   }
 
   /** Every entry from before the refused bumps has expired, so they can no longer make one valid. */
@@ -109,7 +109,7 @@ export class FaultyPubSub extends MessageTransport {
   public async send(message: BusEnvelope): Promise<void> {
     const world = FaultWorld.current;
     await world?.faults.point('test.cache.publish');
-    world?.broadcast(stampBumps(message.tags));
+    world?.broadcast(message.tags);
   }
 }
 
@@ -164,7 +164,7 @@ export class CacheReplica {
     this.cache = this.world.cacheOver(host);
     if (this.world.options.transport !== 'db') return;
     this.tail = otherTransport().then(async (tail) => {
-      await tail.listen(({ tags }) => this.world.applyTo(this, stampBumps(tags)));
+      await tail.listen(({ tags }) => this.world.applyTo(this, tags));
       return tail;
     });
   }
@@ -179,7 +179,7 @@ export class CacheReplica {
     const query = selectOf(build());
     const plan = DI.resolve(SelectCachePlanner).plan(query);
     if (plan === undefined) throw new Error('a read of the fault suite must ask for the cache');
-    const key = statementKey(new CacheKeys(), 'main', query.toDB(), undefined);
+    const key = statementKey('main', query.toDB(), undefined);
     return this.cache.wrap(key, plan.options, async () => rowsOf(await query.Driver.execute(query)));
   }
 }
@@ -219,7 +219,7 @@ export class FaultWorld {
       park: (ctx, ms) => this.replicas.park(ctx, ms),
     });
     this.stopBus = service.Container.resolve(MessageBus).subscribe(
-      ({ tags }) => this.fromWriter(stampBumps(tags)),
+      ({ tags }) => this.fromWriter(tags),
       () => undefined,
     );
     FaultWorld.current = this;
@@ -283,8 +283,8 @@ export class FaultWorld {
     await Promise.all(this.applying.splice(0));
   }
 
-  public applyTo(member: CacheReplica, bumps: readonly TagBump[]): void {
-    this.applying.push(member.cache.applyBumps(bumps));
+  public applyTo(member: CacheReplica, tags: readonly string[]): void {
+    this.applying.push(member.cache.applyBumps(tags));
   }
 
   public dispose(): void {
@@ -298,7 +298,7 @@ export class FaultWorld {
     if (this.options.tiering === 'memory') return new MemoryCacheStore();
     // Date moves only when a test expires entries, so a breaker with a reset period would stay open until then and send
     // every read to the database, past the shared tier a fault left behind.
-    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { breakerResetMs: 0 });
+    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { ...this.service.settings(DEFAULT_CACHE), breakerResetMs: 0 });
   }
 
   public cacheOver(host: CacheHost): NamedCache {
@@ -316,18 +316,18 @@ export class FaultWorld {
   }
 
   /** Pub/sub: to every replica the message reaches, the writer among them. */
-  public broadcast(bumps: readonly TagBump[]): void {
+  public broadcast(tags: readonly string[]): void {
     for (const [name, member] of this.members) {
-      if (this.reachable(name)) this.applyTo(member, bumps);
+      if (this.reachable(name)) this.applyTo(member, tags);
     }
   }
 
   /** Over the tag log: the writer's own apply after its commit. */
-  private fromWriter(bumps: readonly TagBump[]): void {
+  private fromWriter(tags: readonly string[]): void {
     if (this.options.transport !== 'db') return;
     const name = currentContext()?.replica;
     const member = name === undefined ? undefined : this.members.get(name);
-    if (name !== undefined && member !== undefined && this.reachable(name)) this.applyTo(member, bumps);
+    if (name !== undefined && member !== undefined && this.reachable(name)) this.applyTo(member, tags);
   }
 }
 

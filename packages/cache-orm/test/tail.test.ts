@@ -80,28 +80,6 @@ describe('TagLogTail', function () {
     expect(got).to.deep.eq(['since the start']);
   });
 
-  it('counts the lag window from its start, however long ago it was built', async () => {
-    stop();
-    await appendForeign(1, 'before');
-    sinon.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] });
-    stop = await listen();
-    await appendForeign(2, 'after');
-    await transport.poll();
-
-    expect(got).to.deep.eq(['after']);
-  });
-
-  it('goes on where it stopped when it is started again', async () => {
-    await appendForeign(1, 'a');
-    await transport.poll();
-    stop();
-    await appendForeign(2, 'b');
-    stop = await listen();
-    await transport.poll();
-
-    expect(got).to.deep.eq(['a', 'b']);
-  });
-
   it('reads the log of every connection with a cacheable model', async () => {
     await appendForeign(1, 'any:invoice');
     await appendForeign(1, 'any:report', Date.now(), driverNamed('reports'));

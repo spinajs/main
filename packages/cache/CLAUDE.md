@@ -23,16 +23,13 @@ From `packages/cache`, one file or one test; none needs a live service:
 - **Bumps go around the breaker, and a refused bump blocks the store until it was sent.** A skipped bump leaves entries
   valid for every process on that store. `GuardedStore` opens the store and holds this rule, also for a bump that came
   while the store could not be opened: call a store that can fail through it, never directly.
-- **`bump` and `delete` of `TieredCacheStore` clear the upper tier before and after the lower one**, and a read copies up
-  only while `epoch` did not move and the upper tier still holds what it held, with the entry's own `storedAt`. Otherwise
-  the upper tier keeps what was removed.
+- **`bump` of `TieredCacheStore` clears the upper tier before and after the lower one, `delete` after it**, and a read
+  copies up only while `epoch` did not move and the upper tier still holds what it held, with the entry's own `storedAt`.
+  Otherwise the upper tier keeps what was removed.
 - **A computation is joined by key and versions, and only the newest one of a key stores** (`SingleFlight`). By key alone, a
   caller that comes after an invalidation gets the value from before it. `set` and `delete` make a running one forgotten.
-- **A store failure is a miss; misuse throws.** Check options and run `CacheCodec.encode()` before
+- **A store failure is a miss; misuse throws.** Check options and run `encodeValue()` before
   `GuardedStore.call()`, or a wrong value or setting disappears as a miss.
-- **A log line that fails never becomes a cache error.** `@Logger` can throw, for example when its configuration names an
-  unknown target, and the first line is often written during an outage. Guard a line whose throw
-  would reach the caller or another subscriber, as `GuardedStore.warn()` does.
 - **`CacheService` is a `BusMember`**, so it runs before the first message goes out: a process that only publishes must
   drop the tags in a shared store too, when no other process is there to do it.
 - **`CacheService` keeps hearing the message bus after its `dispose()`**, until the bus ends: a request finished during the
@@ -41,15 +38,10 @@ From `packages/cache`, one file or one test; none needs a live service:
 
 ## Where a change reaches further
 
-- **`CacheKeys`, and `stableEncode` and `sha256` of `@spinajs/util` behind it**: every stored key changes and
-  shared stores miss once. `hash-key.test.ts` locks the format; `docs/tenancy-cache/README.md` prints a key.
-- **A member of `CacheStore` or `CacheEntry`**: `cache-redis` (`entry.ts` is a stored format), and stores of applications.
-  Give a new member a default.
+- **`CacheKeys` and `hashKey`**: every stored key changes and shared stores miss once. `hash-key.test.ts` locks the
+  format of `hashKey`; `docs/tenancy-cache/README.md` prints a key.
+- **A member of `CacheStore` or `CacheEntry`**: `cache-redis` (`entry.ts` is a stored format), and stores of applications,
+  which follow `docs/cache/03-write-a-store.md`. Give a new member a default.
 - **Methods of `NamedCache` and `CacheService`**: `cache-orm/test/faults` and `test/races` override them by name. The
   container makes a `NamedCache` (`resolve(NamedCache, [name, host])`); one made with `new` has no configuration.
 - **A metric, label or `op`**: `docs/cache/02-metrics-and-traces.md`, and `cache-orm`, which counts under these names.
-
-## Old patterns
-
-They break the rules of `using-log`, `using-configuration` and `using-di`. Do not copy or extend them:
-the counter in `bumps.ts`.
