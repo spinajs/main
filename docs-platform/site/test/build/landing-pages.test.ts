@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildSite, createFixture, readDesignTree, readDist, removeFixture, type SiteFixture } from './fixture.ts';
 
@@ -26,6 +26,12 @@ describe('pages of the design fixture', () => {
   });
 
   const current = (html: string): string[] => [...(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '').matchAll(/<a href="([^"]+)" aria-current="true"/g)].map(([, url]) => String(url));
+
+  const serve = (page: Page): Promise<unknown> =>
+    page.route(`${ORIGIN}/**`, (route) => {
+      const { pathname } = new URL(route.request().url());
+      return route.fulfill({ path: join(fixture.outDir, pathname.endsWith('/') ? `${pathname}index.html` : pathname) });
+    });
 
   it('marks the tab of the page', async () => {
     expect(current(examples)).toEqual(['/examples/']);
@@ -53,6 +59,27 @@ describe('pages of the design fixture', () => {
     expect(markdown).toContain('## The code at a glance');
   });
 
+  it.runIf(PLAYWRIGHT)('keeps the ticks of a checklist until Reset', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await serve(page);
+      await page.goto(`${ORIGIN}/blocks/`);
+      const boxes = page.locator('.dp-checklist input');
+      const status = page.locator('.dp-checklist-progress [role="status"]');
+      await page.getByText('Boot in require mode').click();
+      await page.reload();
+      expect(await status.textContent()).toBe('1 of 2 checked');
+      expect(await boxes.evaluateAll((all) => all.map((box) => box.matches(':checked')))).toEqual([true, false]);
+      await page.getByRole('button', { name: 'Reset' }).click();
+      expect(await boxes.first().evaluate((box) => box === document.activeElement)).toBe(true);
+      await page.reload();
+      expect(await status.textContent()).toBe('0 of 2 checked');
+    } finally {
+      await browser.close();
+    }
+  });
+
   // Needs `npx playwright install chromium`; CI and local runs opt in with DOCS_TEST_PLAYWRIGHT=1.
   it.runIf(PLAYWRIGHT)('has nothing that breaks a WCAG 2.2 A or AA rule of axe', async () => {
     const browser = await chromium.launch();
@@ -61,10 +88,7 @@ describe('pages of the design fixture', () => {
       const context = await browser.newContext();
       await context.addInitScript(`localStorage.setItem('starlight-theme', '${theme}')`);
       const page = await context.newPage();
-      await page.route(`${ORIGIN}/**`, (route) => {
-        const { pathname } = new URL(route.request().url());
-        return route.fulfill({ path: join(fixture.outDir, pathname.endsWith('/') ? `${pathname}index.html` : pathname) });
-      });
+      await serve(page);
       const check = async (name: string): Promise<void> => {
         const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
         problems.push(...violations.flatMap(({ id, nodes }) => nodes.map(({ target, failureSummary }) => `${name} (${theme}): ${id} at ${target.join(' ')}: ${(failureSummary ?? '').replace(/\s+/g, ' ')}`)));
@@ -73,6 +97,9 @@ describe('pages of the design fixture', () => {
         await page.goto(ORIGIN + path, { waitUntil: 'networkidle' });
         await check(path);
       }
+      await page.goto(`${ORIGIN}/blocks/`);
+      await page.getByRole('checkbox', { name: 'Boot in require mode' }).check();
+      await check('ticked checklist');
       await page.keyboard.press('Control+k');
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('searchbox').fill('controller');
