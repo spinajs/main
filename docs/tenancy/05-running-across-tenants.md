@@ -9,8 +9,8 @@
 3. `tenantRegistry()` gives the registry of `DI.RootContainer`, and `registry.list({ states })` is called once, with `options.states` (default `['active']`). The cache never caches `list`, so each run reads the current list.
 4. `concurrency` workers pull tenants from the list, one `next()` at a time, so the registry's iterator never sees overlapping calls.
 5. A tenant whose `state` is not in `states` is skipped, even when the registry ignored the filter. Skipped tenants are not counted.
-6. Each counted tenant runs as `runInTenant(tenant.id, () => fn(tenant))`: its own scope, its own store copy, an empty authz cache, and the scope guards asked.
-7. A rejection of `fn`, or of `runInTenant` (a guard refusal, a bad id), is recorded as `{ tenant, error }`; the other tenants go on.
+6. The settings of each counted tenant are read again with `registry.get(tenant.id)`, because the list can be minutes old by then. Then it runs as `runInTenant(tenant.id, () => fn(tenant))`: its own scope, its own store copy, an empty authz cache, and the scope guards asked.
+7. A rejection of `fn`, or of `runInTenant` (a guard refusal, a bad id), or a failed read of the settings, is recorded as `{ tenant, error }`; the other tenants go on.
 8. When every worker has finished, the call returns the `TenantRunReport`.
 
 ```mermaid
@@ -23,6 +23,7 @@ sequenceDiagram
   each->>Registry: list({ states })
   loop each tenant, up to concurrency at once
     each->>Registry: next()
+    each->>Registry: get(tenant.id)
     each->>Scope: runInTenant(tenant.id, () => fn(tenant))
     Scope-->>each: resolved, or rejected into failed[]
   end
@@ -42,7 +43,7 @@ sequenceDiagram
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `total` | `number` | Tenants `fn` was started for |
+| `total` | `number` | Tenants visited |
 | `succeeded` | `number` | `total` minus the failures |
 | `failed` | `readonly TenantRunFailure[]` | `{ tenant: string; error: unknown }` per failed tenant |
 
@@ -52,7 +53,7 @@ sequenceDiagram
 - It does not go through `admitTenant`: tenants in the given states are visited without an access check, as whatever principal is ambient.
 - An error thrown by the registry's iterator (`next()` rejects) rejects the whole call, and the report is lost. Workers still running are not stopped.
 - With `concurrency: 1` the tenants run in list order. With more, they start in list order and finish in any order; `failed` is in finish order.
-- `fn` gets the record as `list` yielded it. The shipped registries take their snapshot when `list` is called, so a tenant suspended during the run is still visited.
+- `fn` gets the record as `list` yielded it; a configuration read inside `fn` answers the tenant's settings, at most `tenancy.registryCacheMs` old. The shipped registries take their snapshot when `list` is called, so a tenant suspended during the run is still visited.
 
 ## Best practices
 

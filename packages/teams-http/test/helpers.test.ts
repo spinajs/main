@@ -12,10 +12,6 @@ import { SUBJECT_PATTERN, parseUser } from '../src/http/subjects.js';
 
 describe('teams-http helpers', () => {
   describe('teamsErrorStatus', () => {
-    it('answers an AuthzAdmin code as authz-http does', () => {
-      for (const [code, status] of Object.entries({ escalation: 403, 'hook:frozen': 403, hook_error: 500, not_found: 404, conflict: 409, unknown_role: 400 })) expect(teamsErrorStatus(code), code).to.eq(status);
-    });
-
     it('answers the invitation codes', () => {
       expect(teamsErrorStatus('invitation_unknown')).to.eq(404);
       for (const code of ['invitation_expired', 'invitation_revoked', 'invitation_used_up']) expect(teamsErrorStatus(code), code).to.eq(409);

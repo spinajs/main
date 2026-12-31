@@ -129,13 +129,11 @@ export class DefaultGroupService extends GroupService {
     const group = await liveGroup(id, 'id');
     await assertAllowed(actor, 'group:delete', groupRef(group.id));
     if (await asSystem(() => Group.where('parent_id', group.id).first())) throw new InvalidArgument('id: the group has sub-groups; move or delete them first', 'id');
-    await asSystem(() =>
-      Group.transaction(async () => {
-        await this.beforeDelete(group);
-        // authz-orm's delete clean-up forgets the group scope in the same transaction.
-        await group.destroy();
-      }),
-    );
+    await Group.transaction(async () => {
+      await this.beforeDelete(group);
+      // authz-orm's delete clean-up forgets the group scope in the same transaction.
+      await asSystem(() => group.destroy());
+    });
   }
 
   async members(actor: Principal, groupId: string, page?: Page): Promise<Paged<MemberEntry>> {
