@@ -1,34 +1,30 @@
 import { NonRetryableError } from '@spinajs/durable';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 import type { SerializedError } from './contract.js';
 import { tryStringify } from '@spinajs/util';
 
-export class WorkflowNotRegistered extends Error {
+export class WorkflowNotRegistered extends InvalidArgument {
   constructor(workflow: string, version?: number) {
     super(version === undefined ? `workflow '${workflow}' is not registered` : `workflow '${workflow}' version ${version} is not registered`);
-    this.name = 'WorkflowNotRegistered';
   }
 }
 
-export class WorkflowNotFound extends Error {
+export class WorkflowNotFound extends ResourceNotFound {
   constructor(public readonly instanceId: string) {
     super(`workflow instance '${instanceId}' does not exist`);
-    this.name = 'WorkflowNotFound';
   }
 }
 
-export class WorkflowIdConflict extends Error {
+export class WorkflowIdConflict extends ResourceDuplicated {
   constructor(id: string, existing: string, requested: string) {
     super(`workflow instance '${id}' already exists as '${existing}', not '${requested}'`);
-    this.name = 'WorkflowIdConflict';
   }
 }
 
 /** A start inside a transaction whose snapshot cannot see the instance a concurrent start committed under the same id. */
-export class WorkflowStartConflict extends Error {
+export class WorkflowStartConflict extends ResourceDuplicated {
   constructor(public readonly instanceId: string) {
     super(`workflow instance '${instanceId}' was started concurrently and this transaction's snapshot cannot see it; retry the start in a new transaction or outside one`);
-    this.name = 'WorkflowStartConflict';
   }
 }
 
@@ -129,7 +125,7 @@ export class WorkflowTimeout extends NonRetryableError {
   }
 }
 
-export class WorkflowNotRetryable extends InvalidOperation {}
+export class WorkflowNotRetryable extends ResourceDuplicated {}
 
 export class WorkflowOutboxNotConfigured extends NonRetryableError {
   constructor() {

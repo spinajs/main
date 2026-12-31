@@ -76,10 +76,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public async save(session: ISession): Promise<void> {
-    // Only a brand-new session gets its initial expiration; a scheduled one is kept verbatim (B3).
-    if (session.Expiration === undefined) {
-      this.applyInitialExpiration(session);
-    }
+    this.applyInitialExpiration(session);
 
     this.Sessions.set(session.SessionId, copyOf(session));
 
@@ -99,23 +96,22 @@ export class MemorySessionStore extends SessionProvider<ISession> {
    * still exists, is live and is stored in the caller's State (SR-07), never re-creates a deleted one; the row
    * keeps its own identity fields.
    */
-  public async touch(session: ISession): Promise<boolean> {
+  public async touch(session: ISession, only?: string): Promise<boolean> {
     const stored = this.Sessions.get(session.SessionId);
-    if (!stored || this.isExpired(stored) || stored.State !== session.State) {
+    const next = this.renewalOf(stored ?? null, session, only);
+    if (!stored || !next) {
       return false;
     }
 
-    stored.Data = new Map(session.Data);
+    stored.Data = next.Data;
     // A pending row keeps the expiration the issuer gave it (A09), whatever the view carries.
     if (stored.State === 'pending') {
       return false;
     }
 
-    const renewed = new UserSession({ ...stored, Data: session.Data });
-    this.applyRenewedExpiration(renewed);
-    const changed = !sameInstant(stored.Expiration, renewed.Expiration);
-    stored.Expiration = renewed.Expiration;
-    session.Expiration = renewed.Expiration;
+    const changed = !sameInstant(stored.Expiration, next.Expiration);
+    stored.Expiration = next.Expiration;
+    session.Expiration = next.Expiration;
     return changed;
   }
 
@@ -124,16 +120,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
-    let count = 0;
-    for (const [key, session] of [...this.Sessions.entries()]) {
-      if (key !== opts?.except && belongsTo(session, subject, opts?.includeImpersonations)) {
-        this.Sessions.delete(key);
-        if (!this.isExpired(session)) {
-          count++;
-        }
-      }
-    }
-    return count;
+    return this.end((s) => s.SessionId !== opts?.except && belongsTo(s, subject, opts?.includeImpersonations));
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
@@ -141,30 +128,19 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    let count = 0;
-    for (const [key, session] of [...this.Sessions.entries()]) {
-      if (session.ExternalKey === externalKey) {
-        this.Sessions.delete(key);
-        if (!this.isExpired(session)) {
-          count++;
-        }
-      }
-    }
-    return count;
+    return this.end((s) => s.ExternalKey === externalKey);
   }
 
   public override async deleteByTenant(tenant: string): Promise<number> {
     _check_arg(_is_string())(tenant, 'tenant');
-    let count = 0;
-    for (const [key, session] of [...this.Sessions.entries()]) {
-      if (session.Tenant === tenant) {
-        this.Sessions.delete(key);
-        if (!this.isExpired(session)) {
-          count++;
-        }
-      }
-    }
-    return count;
+    return this.end((s) => s.Tenant === tenant);
+  }
+
+  /** Deletes the rows that `selected` takes, expired ones included, and counts the live ones. */
+  private end(selected: (session: ISession) => boolean): number {
+    const ended = [...this.Sessions.values()].filter(selected);
+    ended.forEach((s) => this.Sessions.delete(s.SessionId));
+    return ended.filter((s) => !this.isExpired(s)).length;
   }
 
   public async truncate(): Promise<void> {

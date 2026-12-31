@@ -1,9 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
+import { AsyncService, Autoinject, Container } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
-import type { TestAppOptions } from '@spinajs/testing';
+import type { TestApp, TestAppOptions } from '@spinajs/testing';
 import { InProcessTransport, MessageBus, MessageTransport } from '../src/index.js';
 import type { BusMessage } from '../src/index.js';
 import { FakeTransport, FakeWire, ProcessBus } from '../src/testing/index.js';
@@ -218,11 +220,11 @@ describe('MessageBus', () => {
       }
     }
     class OtherTransport extends OneTransport {}
-    const busWith = async (transports: (typeof OneTransport)[], transport?: string): Promise<MessageBus> => {
+    const appWith = (transports: (typeof OneTransport)[], transport?: string): Promise<TestApp> => {
       const register: TestAppOptions['register'] = (container) => transports.forEach((type) => container.register(type).as(MessageTransport));
-      const app = await createTestApp({ scope: 'child', register, config: transport === undefined ? {} : { messageBus: { transport } } });
-      return app.resolve(MessageBus);
+      return createTestApp({ scope: 'child', register, config: transport === undefined ? {} : { messageBus: { transport } } });
     };
+    const busWith = async (transports: (typeof OneTransport)[], transport?: string): Promise<MessageBus> => (await appWith(transports, transport)).resolve(MessageBus);
 
     afterEach(() => disposeTestApps());
 
@@ -231,10 +233,39 @@ describe('MessageBus', () => {
       expect(await (await busWith([OneTransport])).transport()).to.be.instanceOf(OneTransport);
     });
 
-    it('with two of them it wants a name, and takes the named one', async () => {
+    it('with two of them the application does not start without the name of one, and takes the named one', async () => {
       const both = [OneTransport, OtherTransport];
-      expect(await outcome((await busWith(both)).transport())).to.match(/messageBus\.transport is not set.*"OneTransport", "OtherTransport".*name one/);
+      expect(await outcome(appWith(both))).to.match(/messageBus\.transport is not set.*OneTransport, OtherTransport.*name one/);
+      expect(await outcome(appWith(both, 'ThirdTransport'))).to.match(/messageBus\.transport names 'ThirdTransport'.*OneTransport, OtherTransport\).*system\.cli\.imports/);
       expect(await (await busWith(both, 'OtherTransport')).transport()).to.be.instanceOf(OtherTransport);
+    });
+
+    it('takes the message a service sends while it ends, when the application resolved that service before it used the bus', async () => {
+      const wireOfApp = new FakeWire();
+      class AppTransport extends FakeTransport {
+        constructor() {
+          super(wireOfApp);
+        }
+      }
+      class Server extends AsyncService {
+        @Autoinject(Container)
+        protected Container: IContainer;
+
+        public override async dispose(): Promise<void> {
+          await this.Container.resolve(MessageBus).publish(['t:last']);
+        }
+      }
+      const app = await appWith([AppTransport]);
+      await app.resolve(Server);
+      expect(app.container.isResolved(AppTransport), 'the start opens no transport').to.eq(false);
+      await (await app.resolve(MessageBus)).publish(['t:1']);
+      await app.dispose();
+      expect(wireOfApp.sent.map(({ tags }) => tags)).to.deep.eq([['t:1'], ['t:last']]);
+    });
+
+    it('starts in a child container beside a running application, with the configuration of its own', async () => {
+      await createTestApp();
+      expect(await (await busWith([OneTransport, OtherTransport], 'OtherTransport')).transport()).to.be.instanceOf(OtherTransport);
     });
 
     it('ends with its container', async () => {

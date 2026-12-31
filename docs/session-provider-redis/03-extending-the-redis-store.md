@@ -7,7 +7,7 @@
 1. `@Injectable(SessionProvider)` registers a class under the `SessionProvider` token and as itself, when its module is imported. `RedisSessionStore` and each of your subclasses are separate registrations.
 2. `DefaultSessionIssuer` resolves its store with `@AutoinjectService('authn.session', SessionProvider)`: the container reads `authn.session.service` and builds the registered `SessionProvider` with that class name. See [Config-selected services](../configuration/08-config-selected-services.md#autoinjectservice).
 3. The store is a singleton, cached by its concrete class name. `DI.resolve(RedisSessionStore)` and the issuer get the same instance when `authn.session.service` is `'RedisSessionStore'`; with a subclass selected, resolve the subclass instead.
-4. On the first resolve the container injects `Log` (`@Logger('redis-session-store')`), `Connection` (`RedisSessionConnection`) and `Expiration` (`@AutoinjectService('authn.session.expiration', SessionExpirationProvider)`, from `SessionProvider`), then awaits `resolve()`.
+4. On the first resolve the container injects `Log` (`@Logger('redis-session-store')`), `Reader` (`StoredSessionReader`), `Connection` (`RedisSessionConnection`) and `Expiration` (`@AutoinjectService('authn.session.expiration', SessionExpirationProvider)`, from `SessionProvider`), then awaits `resolve()`.
 5. `RedisSessionConnection` reads `authn.session.redis`, opens the client with `createClient()` and logs its errors. The methods of the store use that client as `this.Client`. The public ones run their body through `run()`, which strips ioredis's command arguments from the errors they throw.
 
 ## Configuration
@@ -50,13 +50,13 @@ Overridable members:
 | Member | Visibility | Use it to |
 | --- | --- | --- |
 | `resolve()`, `dispose()` | public | Add boot or shutdown steps; call `super` |
-| `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling |
+| `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling. An override of `touch` passes the second argument on: `super.touch(session, only)` |
 | `sessionKey()`, `indexKey()`, `externalIndexKey()`, `tenantIndexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
-| `toSession()`, `expirationOf()`, `instant()`, `creationOf()`, `hasReadableCreation()` | protected | Read another stored shape; keep returning `null` for a value without a readable `Subject`, and an expired session for one whose `Impersonator`, `ExternalKey` or `Tenant` cannot be read |
+| `toSession()` | protected | Read another stored shape: hand its fields to `this.Reader.read()`, which has the rules for a row that cannot be read |
 | `revoke()` | protected | End every session of a set you added in `indexSetsOf()`: `return this.run(() => this.revoke([{ key, role }]))`, with the `role` you gave it there. It works in batches, repeats until no new id shows up and answers the number of live sessions ended |
-| `lookup()`, `prune()`, `scanSessionKeys()`, `expireAt()`, `expirationEquals()` | protected | Low-level helpers the operations share |
+| `prune()`, `expireAt()` | protected | Low-level helpers the operations share |
 | `run()` | protected | Run the body of a method you add that calls `this.Client`: `return this.run(async () => { … })`. It removes ioredis's `command` (session keys, stored values, the `AUTH` password) from the error it rethrows |
-| `Log`, `Connection`, `Client`, `Expiration` | protected fields | The logger, the `RedisSessionConnection` (its `transaction()` runs a `MULTI`), its ioredis client, the expiration strategy |
+| `Log`, `Reader`, `Connection`, `Client`, `Expiration` | protected fields | The logger, the `StoredSessionReader`, the `RedisSessionConnection` (its `transaction()` runs a `MULTI`), its ioredis client, the expiration strategy |
 
 The example below writes an audit line for every mass revocation (ban, password reset, "sign out everywhere"):
 
@@ -115,7 +115,7 @@ In 3.x this hook was `createClient()` of the store. The compiler reports an old 
 
 Use `authn.session.redis.keyPrefix` to separate applications, tenants or environments in one Redis. It applies to every command, the Lua script, `SCAN` and `truncate()`.
 
-`truncate()` runs `scanSessionKeys()` over `keyPatterns()`, which calls each key method with `*` in place of the id, `{ type: '*', id: '*' }` for `indexKey()`. Overriding the key methods is safe as long as those are valid glob patterns for your layout; override `keyPatterns()` when they are not. `scanSessionKeys(each, patterns)` escapes the glob characters of `keyPrefix` and visits each key once across the patterns.
+`truncate()` scans `keyPatterns()`, which calls each key method with `*` in place of the id, `{ type: '*', id: '*' }` for `indexKey()`. Overriding the key methods is safe as long as those are valid glob patterns for your layout; override `keyPatterns()` when they are not. The patterns go without `keyPrefix`: `truncate()` puts it in front, with its glob characters escaped.
 
 ```ts
 // Works with truncate(), but a prefix is simpler:
@@ -129,7 +129,7 @@ export default { authn: { session: { redis: { keyPrefix: 'tenant-a:' } } } };
 
 ### Expiration strategy: `SessionExpirationProvider`
 
-The store calls `Expiration.initial(session)` in `save()` when a session has no `Expiration`, and `Expiration.renew(row)` in `touch()` for an active session, where `row` is the STORED row with the caller's `Data`: a strategy that reads `Creation` or `Expiration` sees the stored values, never the ones the caller's session carries. The result also sets the Redis TTL (`PEXPIREAT`); `undefined` means the session never expires and the key gets no TTL.
+The store calls `Expiration.initial(session)` in `save()` when a session has no `Expiration`, and `Expiration.renew(row)` in `touch()` for an active session, where `row` is the STORED row with the caller's `Data` (or the one entry `only` names): a strategy that reads `Creation` or `Expiration` sees the stored values, never the ones the caller's session carries. The result also sets the Redis TTL (`PEXPIREAT`); `undefined` means the session never expires and the key gets no TTL.
 
 Register a class with `@Injectable(SessionExpirationProvider)` and set `authn.session.expiration.service` to its class name. The example ends every session at the end of the shift it started in, with a 30-minute idle timeout before that:
 
@@ -211,11 +211,11 @@ export class MeteredRedisSessionStore extends RedisSessionStore {
 }
 ```
 
-`deleteBySubject()` deletes through its own `MULTI`, not through `delete()`, so each session is counted once. `restore()` calls `delete()` for an expired row, so that cleanup is counted too.
+`deleteBySubject()` deletes through its own `MULTI`, not through `delete()`, so each session is counted once. A session that ends by expiry is not counted: Redis removes its key, and no read deletes it.
 
 ## Related
 
 - [Redis session store](01-redis-session-store.md): the operations these overrides wrap.
 - [Config-selected services](../configuration/08-config-selected-services.md): how `@AutoinjectService` resolves the store and the strategy by name.
 - [Lifetimes](../di/04-lifetimes.md): why the store is one instance per container.
-- [`@spinajs/authn` sessions](../authn-session/README.md): the `SessionProvider` contract every store implements.
+- [`@spinajs/authn-session`](../authn-session/README.md): the `SessionProvider` contract every store implements.

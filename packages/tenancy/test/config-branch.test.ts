@@ -189,7 +189,7 @@ describe('tenant configuration overrides', () => {
       expect(await running).to.deep.equal({ mail: { from: 'old@racing.test' } });
     });
 
-    it('forEachTenant keeps settings loaded after its run started, also when the page was read before', async () => {
+    it('forEachTenant runs a tenant with settings written after its page of the list was read', async () => {
       const inner = await memory();
       inner.add({ id: 'aa', settings: { mail: { from: 'a@a.test' } } });
       inner.add({ id: 'zz', settings: { mail: { from: 'old@zz.test' } } });
@@ -209,28 +209,23 @@ describe('tenant configuration overrides', () => {
       expect(seen).to.equal('new@zz.test');
     });
 
-    it('an admission that read the tenant before a write and ends after the reload keeps the new settings', async () => {
+    it('an admission whose access check ends after a write and its reload keeps the new settings', async () => {
       const inner = await memory();
       inner.add({ id: 'slow', settings: { mail: { from: 'old@slow.test' } } });
-      const get = inner.get.bind(inner);
-      let finish!: () => void;
-      const held = new Promise<void>((resolve) => (finish = resolve));
-      const read = new Promise<void>((resolve) => {
-        inner.get = async (id) => {
-          inner.get = get;
-          const record = await get(id);
-          resolve();
-          await held;
-          return record;
-        };
-      });
+      const { access } = await DI.resolve(TenancyServices);
+      const asked = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<boolean>();
+      access.canEnter = () => {
+        asked.resolve();
+        return answer.promise;
+      };
 
-      const admission = admitTenant('slow');
-      await read;
+      const admission = admitTenant('slow', { type: 'user', id: 'bob', authenticated: true, source: 'test', attributes: {} });
+      await asked.promise;
       inner.set('slow', { settings: { mail: { from: 'new@slow.test' } } });
       (await tenantRegistry()).invalidate('slow');
       await loadTenantSettings('slow');
-      finish();
+      answer.resolve(true);
       await admission;
 
       expect(await runInTenant('slow', async () => config.get('mail.from'))).to.equal('new@slow.test');

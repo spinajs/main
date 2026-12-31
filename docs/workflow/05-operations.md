@@ -16,10 +16,9 @@
 
 List the folders that hold your `@Workflow` classes in `system.dirs.workflows`: `WorkflowRegistry` imports their
 files when it resolves, so the classes register, and the build scans the same folders. Resolve `WorkflowWorker` on
-every replica that should run instances; the loop does not start otherwise. Each tick claims due instances up to
-`workflow.concurrency` (1 on SQLite) and lasts until each of them has parked or ended. A replica starts no other tick
-before that: while one step runs for ten minutes, the replica claims nothing new, and due timers and signals wait for it
-or for another replica. A crashed replica's instances are taken over when their lease (`workflow.leaseTtl`) expires.
+every replica that should run instances; the loop does not start otherwise. Each tick claims due instances into the free
+slots of the replica: it runs at most `workflow.concurrency` at once (1 on SQLite), and a long step holds only its own
+slot. A crashed replica's instances are taken over when their lease (`workflow.leaseTtl`) expires.
 
 | Key | Default | What |
 | --- | --- | --- |
@@ -30,7 +29,7 @@ or for another replica. A crashed replica's instances are taken over when their 
 | `workflow.shutdownGrace` | `30000` | ms `dispose()` waits for activations |
 | `workflow.maxStepResultBytes` | `262144` | largest journaled step result, and largest result of `run()` |
 | `workflow.compensateOnCancel` | `false` | a cancel compensates |
-| `workflow.compensationTimeout` | 3 × `leaseTtl` | ms a compensation may run before it is aborted and retried |
+| `workflow.compensationTimeout` | `180000` | ms a compensation may run before it is aborted and retried |
 | `workflow.retry.attempts` | `3` | attempts of a step, the first included |
 | `workflow.retry.backoff` | `'exponential'` | or `'fixed'` |
 | `workflow.retry.delay` | `'1s'` | first backoff: ms or a duration such as `'30s'` |
@@ -75,6 +74,14 @@ Emit through `ctx.emit`, not through `QueueService.emit()` inside a step. In a `
 the step's transaction: it writes an outbox row when the outbox covers the workflow connection, and throws
 `OutboxConnectionNotCovered` when the outbox is on but covers another connection. In a plain step it publishes at
 once, and a crash before the journal row commits publishes again under a new `MessageId`.
+
+## Log lines
+
+Every line logged during an activation carries `instanceId`, `workflow` and `version` as fields: `ctx.log`, the log of a
+compensation, the engine's own lines and those of any service a step calls. The fields come from the
+[log context](../log/12-async-context-and-tracing.md), so filter by them and leave the id out of the text. `ctx.log`
+writes to the logger `WORKFLOW`. Wrap a listener or callback that something outside the activation calls in
+`LogContext.bind()`. Code of `run()` outside a step runs again on every replay, and so do its log lines.
 
 ## Tracing
 
@@ -122,16 +129,17 @@ and no registered class declares ([Versioning](04-versioning.md)).
 
 ## Errors
 
-What `WorkflowService` throws:
+What `WorkflowService` throws. Each error extends the class of `@spinajs/exceptions` that fits, so a controller that lets
+it through answers with the status in the table ([domain exceptions](../exceptions/02-domain-exceptions.md)):
 
-| Error | When |
-| --- | --- |
-| `WorkflowNotRegistered` | `start()` of a name, version or class this process has not loaded |
-| `WorkflowIdConflict` | `start()` under an id that an instance of another workflow has |
-| `WorkflowStartConflict` | `start()` in a transaction whose snapshot cannot see an instance another process has just started under the id; start again in a new transaction |
-| `WorkflowNotFound` | `signal()`, `cancel()` or `retry()` of an unknown id |
-| `WorkflowNotRetryable` | `retry()` of an instance that did not fail, or that failed on its `timeout` |
-| `InvalidArgument` | an input or a payload JSON cannot represent, or an id, signal name, `dedupKey` or `principal` out of its limits |
+| Error | HTTP | When |
+| --- | --- | --- |
+| `WorkflowNotRegistered` | 400 | `start()` of a name, version or class this process has not loaded |
+| `WorkflowIdConflict` | 409 | `start()` under an id that an instance of another workflow has |
+| `WorkflowStartConflict` | 409 | `start()` in a transaction whose snapshot cannot see an instance another process has just started under the id; start again in a new transaction |
+| `WorkflowNotFound` | 404 | `signal()`, `cancel()` or `retry()` of an unknown id |
+| `WorkflowNotRetryable` | 409 | `retry()` of an instance that did not fail, or that failed on its `timeout` |
+| `InvalidArgument` | 400 | an input or a payload JSON cannot represent, or an id, signal name, `dedupKey` or `principal` out of its limits |
 
 An instance id, a `dedupKey` and the names of workflows, steps and signals have 1 to 128 characters, no whitespace at
 either end and no control characters; a signal name also has no `#` or `*`. A `principal` has at most 200 characters.
@@ -161,6 +169,6 @@ that tenant at `start()`, decides who may read, signal, cancel or retry an insta
 default `NoWorkflowTenancy` records no tenant and leaves every instance that has one to a process that can enter it.
 `import '@spinajs/tenancy/workflow'` installs the tenant-aware port ([Workflow instances in a tenant](../tenancy/10-workflow.md)).
 
-`deleteWorkflowTenantRows(tenant)` deletes every instance of one tenant, running and claimed ones included, with its
+`purge(tenant)` of the injectable `WorkflowTenantRows` deletes every instance of one tenant, running and claimed ones included, with its
 steps and events, and answers how many instances it removed. A worker that held one of them loses its fenced writes.
 A tenant's deletion calls it through the data part that `@spinajs/tenancy/workflow` registers.

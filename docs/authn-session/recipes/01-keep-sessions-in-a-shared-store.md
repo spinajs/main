@@ -67,7 +67,7 @@ export default {
 - Every store injects the same [expiration strategy](../03-expiration-strategies.md), so a session times out at the same moment whichever store holds it.
 - The issuer hashes session ids before they reach the store: a store holds `sha256(rawId)`, never a value that works as a cookie.
 
-See [Session stores](../04-session-stores.md) for the `SessionProvider` contract and how each call maps to the store.
+See [Session stores](../04-session-stores.md) for how each call maps to the store.
 
 ## Variations
 
