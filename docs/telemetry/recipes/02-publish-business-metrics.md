@@ -16,11 +16,11 @@ Declare counters, histograms and gauges for your domain (orders, signups, invoic
 ## Steps
 
 1. Describe the metric set once, in a constant, and ask for it when you record. `defineMetrics(prefix, defs)` names each metric `${prefix}_${name}` and returns them keyed by the unprefixed name. The first call builds the metrics, later calls return the same ones.
-2. Wrap the lookup in `try`/`catch`, so a metrics failure can never fail an order.
+2. Inject `Metrics` into the service, and wrap `defineMetrics()` in `try`/`catch`, so a metrics failure can never fail an order.
 3. Narrow each entry to its prom-client type and record.
 
 ```ts sample
-import { DI } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { Metrics } from '@spinajs/telemetry';
 import type { Counter, Gauge, Histogram, MetricDef, MetricMap } from '@spinajs/telemetry';
 
@@ -31,20 +31,16 @@ const ORDER_METRICS: MetricDef[] = [
   { name: 'awaiting_payment', help: 'Orders waiting for payment', type: 'gauge' },
 ];
 
-function orderMetrics(): MetricMap | null {
-  try {
-    return (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics('orders', ORDER_METRICS);
-  } catch {
-    return null;
-  }
-}
-
+@Injectable()
 export class OrderService {
+  @Autoinject(Metrics)
+  protected metrics!: Metrics;
+
   protected awaiting = 0;
 
   public place(channel: 'web' | 'mobile', valueEur: number): void {
     this.awaiting++;
-    const m = orderMetrics();
+    const m = this.orderMetrics();
     (m?.['created_total'] as Counter<string> | undefined)?.inc({ channel });
     (m?.['value_eur'] as Histogram<string> | undefined)?.observe(valueEur);
     (m?.['awaiting_payment'] as Gauge<string> | undefined)?.set(this.awaiting);
@@ -52,9 +48,17 @@ export class OrderService {
 
   public paymentFailed(reason: 'declined' | 'timeout' | 'fraud'): void {
     this.awaiting--;
-    const m = orderMetrics();
+    const m = this.orderMetrics();
     (m?.['failed_total'] as Counter<string> | undefined)?.inc({ reason });
     (m?.['awaiting_payment'] as Gauge<string> | undefined)?.set(this.awaiting);
+  }
+
+  protected orderMetrics(): MetricMap | null {
+    try {
+      return this.metrics.defineMetrics('orders', ORDER_METRICS);
+    } catch {
+      return null;
+    }
   }
 }
 ```
@@ -88,7 +92,7 @@ declare function pendingInvoices(): number;
 const REGISTERED = new WeakSet<Metrics>();
 
 export function registerInvoiceQueueGauge(): void {
-  const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
+  const metrics = DI.resolve(Metrics);
   if (REGISTERED.has(metrics)) return;
 
   new Gauge({
@@ -106,15 +110,17 @@ export function registerInvoiceQueueGauge(): void {
 - **Publish build information at startup.** A bootstrapper of your own sets a constant gauge; it does not depend on the order of the bootstrapper list, because `Metrics` builds on first resolve.
 
 ```ts sample
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
+import { Autoinject, Bootstrapper, Injectable } from '@spinajs/di';
 import { Metrics } from '@spinajs/telemetry';
 import type { Gauge } from '@spinajs/telemetry';
 
 @Injectable(Bootstrapper)
 export class BuildInfoBootstrapper extends Bootstrapper {
+  @Autoinject(Metrics)
+  protected metrics!: Metrics;
+
   public bootstrap(): void {
-    const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
-    const { info } = metrics.defineMetrics('app', [{ name: 'info', help: 'Build information, always 1', type: 'gauge', labelNames: ['version', 'commit'] }]);
+    const { info } = this.metrics.defineMetrics('app', [{ name: 'info', help: 'Build information, always 1', type: 'gauge', labelNames: ['version', 'commit'] }]);
     (info as Gauge<string>).set({ version: process.env.APP_VERSION ?? 'dev', commit: process.env.GIT_SHA ?? 'unknown' }, 1);
   }
 }
@@ -128,7 +134,7 @@ export class BuildInfoBootstrapper extends Bootstrapper {
 
 - **Every distinct label value is a new series, forever.** Nothing caps them. Use fixed vocabularies (`channel`, `reason`), never ids, emails or raw URLs.
 - **Prefixes are shared.** `http`, `perf`, `orm` and `socket` are taken; a second metric under the same full name with another definition throws.
-- **A module-level `const metrics = DI.resolve(Metrics)` goes stale** after `DI.clearCache()`, which builds a fresh, empty registry. Resolve when you record, as above.
+- **A module-level `const metrics = DI.resolve(Metrics)` goes stale** after `DI.clearCache()`, which builds a fresh, empty registry. Inject it into the service, as above, or resolve it when you record.
 - **Name the unit in the metric name** (`_eur`, `_ms`, `_total`); Prometheus has no unit field to fall back on.
 
 ## See also

@@ -94,7 +94,7 @@ export class EmailDomainSupport {
 ## How it works
 
 - `check()` stops at the first `allow` or `refuse`; `explain()` asks every verifier in config order, reads no cache, writes none and reports a thrown error as `unknown` with its `error`.
-- The CLI commands write to the store under the source `admin`. The write changes `listVersion`, and `ListVerifier` in every process reloads within `lists.refreshSeconds` (30 s by default).
+- The CLI commands write to the store under the source `admin`. The write changes `listVersion`, and `DomainLists` in every process reloads within `lists.refreshSeconds` (30 s by default).
 - `ListVerifier` is never cached and runs first, so an `allow` entry wins even while a `dns`, `rdap` or `http` refusal of the same domain is still cached.
 - A sync never touches `admin` entries, so the override survives every list update.
 
