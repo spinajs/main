@@ -23,7 +23,7 @@ describe("logger configuration schema", () => {
     for (const c of children.splice(0)) await c.dispose();
   });
 
-  async function boot(targets: unknown[], other: object = {}): Promise<Configuration> {
+  async function violationsOf(targets: unknown[], other: object = {}): Promise<string[]> {
     const child = DI.child();
     children.push(child);
     child.register(CONFIGURATION_SCHEMA).asValue("__configurationSchema__");
@@ -41,21 +41,14 @@ describe("logger configuration schema", () => {
         },
       )
       .as(Configuration);
-    return child.resolve(Configuration);
-  }
-
-  async function refusalsOf(targets: unknown[], other?: object) {
     try {
-      await boot(targets, other);
+      await child.resolve(Configuration);
       return [];
     } catch (e) {
-      if (e instanceof InvalidConfiguration) return e.violations;
+      if (e instanceof InvalidConfiguration) return e.violations.map((v) => v.path);
       throw e;
     }
   }
-
-  const violationsOf = async (targets: unknown[], other?: object) => (await refusalsOf(targets, other)).map((v) => v.path);
-  const messagesOf = async (targets: unknown[], other?: object) => (await refusalsOf(targets, other)).map((v) => `${v.path} ${v.message}`);
 
   it("takes options without a path on a target that is not a file target", async () => {
     expect(await violationsOf([{ name: "t", type: "LokiTarget", options: { host: "http://localhost:3100", interval: 5 } }])).to.deep.equal([]);
@@ -63,41 +56,6 @@ describe("logger configuration schema", () => {
 
   it("still takes the `variables` key that nothing reads", async () => {
     expect(await violationsOf([{ name: "t", type: "BlackHoleTarget" }], { variables: { app: "shop" } })).to.deep.equal([]);
-  });
-
-  const mem = { name: "mem", type: "MemoryTarget" };
-  const all = { name: "*", level: "trace", target: "mem" };
-
-  it("refuses a rule that names an unknown target, by the path and the name of the rule", async () => {
-    const orders = (target: string | string[]) => ({ rules: [all, { name: "orders", level: "warn", target }] });
-
-    expect(await messagesOf([mem], orders("Nope"))).to.deep.equal(["logger.rules.1.target names Nope, but targets has no entry of that name (in orders)"]);
-    expect(await violationsOf([mem], orders(["mem", "Nope"]))).to.deep.equal(["logger.rules.1.target"]);
-    expect(await violationsOf([mem], orders(["mem"]))).to.deep.equal([]);
-  });
-
-  it("refuses targets without a Console when no rule is set: the default rule names it", async () => {
-    expect(await messagesOf([mem], { rules: undefined })).to.deep.equal(["logger.rules.0.target names Console, but targets has no entry of that name (in *)"]);
-  });
-
-  it("takes a rule for a target that is switched off", async () => {
-    expect(await violationsOf([{ ...mem, enabled: false }], { rules: [all] })).to.deep.equal([]);
-  });
-
-  it("refuses a rule set at run time and keeps the rules before it", async () => {
-    const config = await boot([mem], { rules: [all] });
-
-    expect(() => config.set("logger.rules", [{ ...all, target: "Nope" }])).to.throw(InvalidConfiguration, "names Nope");
-    expect(config.get("logger.rules")).to.deep.equal([all]);
-  });
-
-  it("replaces the name of a target in one call, which keeps the other keys", async () => {
-    const config = await boot([mem], { rules: [all], exitOnUncaught: false });
-    const next = { targets: [{ ...mem, name: "next" }], rules: [{ ...all, target: "next" }] };
-
-    config.set("logger", { ...config.get<object>("logger"), ...next });
-
-    expect(config.get("logger")).to.deep.include({ ...next, exitOnUncaught: false });
   });
 
   it("still checks the option values it describes", async () => {

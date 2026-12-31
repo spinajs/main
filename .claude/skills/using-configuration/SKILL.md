@@ -32,7 +32,6 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
   object that only copies configuration.
 - **The schema owns type, bounds and default.** Read the value as it is: no `defaultValue`, no `?? 3`, no range check
   in code. Code keeps only what a schema cannot say, such as "names a registered service".
-  A name from a list in the same section is `$nameIn: '<list>'`, as in the `logger` schema.
 - **A new default goes into the schema, on each key.** A default on a whole object is lost when the app sets one of its
   keys. A shipped file holds only what the schema cannot: a joined list (`system.dirs.*`, permissions, providers), a
   value that depends on the environment, a value read without the schema.
