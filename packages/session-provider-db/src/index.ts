@@ -191,13 +191,10 @@ export class DbSessionStore extends SessionProvider {
 
   public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
     const key = principalKey(subject);
-    // SQL takes a damaged row for live by its Expiration, so the count comes from the sessions as they are read.
-    const live = (await this.listBySubject(subject, opts)).filter((s) => s.SessionId !== opts?.except);
-    await this.revoke(() => {
+    return this.revoke(() => {
       const query = DbSession.destroy().ofSubject(key, opts?.includeImpersonations);
       return opts?.except === undefined ? query : query.where('SessionId', '!=', opts.except);
     });
-    return live.length;
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {

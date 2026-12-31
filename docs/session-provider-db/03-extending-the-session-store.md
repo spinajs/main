@@ -30,7 +30,7 @@ Subclass when the storage stays `user_sessions` but one behaviour changes. The m
 | --- | --- |
 | `cleanupExpired(): Promise<number>` | change what the sweep deletes, or report it elsewhere. |
 | `toSession(row)` | build the `ISession` differently, for example from extra columns. Call `super.toSession(row)` and pass its `null` on; it gives a damaged row an `Expiration` that has passed, keep that. |
-| `matching(subject, includeImpersonations)` | change which sessions `listBySubject()` answers. `deleteBySubject()` takes only its count from it, not the rows it ends: override that method to end more sessions. |
+| `matching(subject, includeImpersonations)` | change which sessions `listBySubject()` answers. `deleteBySubject()` does not use it: override that method to end more sessions. |
 | `resolve()` / `dispose()` | start or stop extra work. Call `super` to keep the sweep timer. |
 | `CleanupInterval` | fix the sweep period in code instead of config; `0` starts no timer. |
 

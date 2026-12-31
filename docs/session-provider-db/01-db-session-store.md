@@ -34,15 +34,12 @@
 
 ### Revocation, `deleteBySubject(subject, opts)`
 
-It selects the rows whose `Subject` equals the subject's principal key, plus those whose `ImpersonatorId` does when `includeImpersonations` is `true`, without the row keyed `opts.except`:
+It selects the rows whose `Subject` equals the subject's principal key, plus those whose `ImpersonatorId` does when `includeImpersonations` is `true`, without the row keyed `opts.except`. It reads no row:
 
-1. It counts the live sessions with `listBySubject()`, which leaves out expired and [damaged](../authn-session/05-writing-a-session-store.md#damaged-rows) ones. This is the returned number.
-2. The first `DELETE` removes the rows with an `Expiration` in the future, or `NULL` on an `active` row.
-3. The second `DELETE` removes the rest: the expired rows, and rows saved since step 2, for example by a rotation that raced the revocation.
+1. The first `DELETE` removes the live ones: `Expiration` in the future, or `NULL` on an `active` row. The returned count is the number of rows it removed.
+2. The second `DELETE` removes the rest: the expired rows, which are not counted, and rows saved since step 1, for example by a rotation that raced the revocation.
 
-The rows to delete are chosen in SQL, not from the list of step 1. So the number can differ under load: two sign-outs at the same moment can both count one session, and a session saved after step 1 is deleted but not counted.
-
-`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns, but without step 1: they read no row and return the number of rows the first `DELETE` removed, which can include a damaged one. Both throw `InvalidArgument` for a value that is not text.
+`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns. Both throw `InvalidArgument` for a value that is not text.
 
 ### List, `listBySubject(subject, opts)`
 
@@ -138,7 +135,7 @@ this.Config = _.merge(this.Config, {
 
 ## Important behaviour
 
-- A damaged row signs nobody in and is never an error: `restore()` answers `null`, `touch()` answers `false` and leaves the row as it is, `listBySubject()` leaves it out. A read logs at most one warning for it, never with the session id or a stored value. `touch()` logs none for a row its query does not select, such as one with a damaged `State` or `ImpersonatorId`: it does not match the session passed in. `deleteBySubject()` deletes it and does not count it.
+- A damaged row signs nobody in and is never an error: `restore()` answers `null`, `touch()` answers `false` and leaves the row as it is, `listBySubject()` leaves it out. A read logs at most one warning for it, never with the session id or a stored value. `touch()` logs none for a row its query does not select, such as one with a damaged `State` or `ImpersonatorId`: it does not match the session passed in. `deleteBySubject()` deletes it.
 - A stored `State` other than exactly `active` or `pending` makes the session count as expired (fail closed). A row without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
 - `touch()` never extends a row that is expired, deleted, or stored in another `State`, a `NULL` `State` included. A forged `active` view of a `pending` row returns `false` and changes nothing.
 - `touch()` writes `Data` even when it returns `false` because the expiration did not change.
@@ -149,7 +146,7 @@ this.Config = _.merge(this.Config, {
 - `user_sessions` has no foreign key to `users`, so deleting a user does not end the user's sessions; call `SessionIssuer.revokeAll()` first.
 - An active session with `Expiration` `NULL` never expires and the sweep never deletes it. A pending row with `Expiration` `NULL` counts as expired: `restore()` returns `null` and the sweep deletes it.
 - The second sweep pass reads every row with `Expiration` `NULL` to check its `State`. With a never-expiring strategy every active row has a `NULL` expiration, so each sweep visits all of them.
-- The counts of `deleteByExternalKey()` and `deleteByTenant()` come from SQL alone. A damaged row, such as one with an unreadable `Expiration`, is deleted with the others, but can be counted as live.
+- The count of a revocation comes from SQL. A damaged row, such as one with an unreadable `Expiration`, is deleted with the others, but can be counted as live.
 - An `Expiration` that holds no readable datetime counts as passed: see [Unreadable `Expiration`](#unreadable-expiration).
 - `cleanupExpired()` holds at most `cleanupBatch` keys at a time and reads them through the `user_sessions_expiration_idx` index, so a large backlog costs neither memory nor a table scan, and no single `DELETE` locks the table for long.
 - Each `DbSessionStore` instance runs its own sweep, unless `authn.session.db.cleanupInterval` is `0`. With several application instances, each sweeps the same table; the deletes are conditional on `Expiration`, so the overlap is harmless.
@@ -173,8 +170,6 @@ SELECT Subject, Expiration FROM user_sessions WHERE Expiration IS NOT NULL
 ```
 
 MSSQL's datetime types hold no such value. Setting `Expiration = NULL` instead of deleting makes the session never expire.
-
-On SQLite, write an `Expiration` by hand only as the store does, as ISO text in UTC (`2030-01-02T03:04:05.000Z`). The store can read some other forms, such as a number of seconds, but SQLite compares them as text and can take the session for expired: `touch` of it then answers `false`.
 
 ### Unreadable `ImpersonatorId` or `ExternalKey`
 
