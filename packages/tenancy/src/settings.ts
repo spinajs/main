@@ -58,6 +58,8 @@ export function overridesOf(settings: Readonly<Record<string, unknown>>, paths: 
 interface Loaded {
   readonly settings: Readonly<Record<string, unknown>>;
   readonly at: number;
+  /** The number `startRead()` gave the read the settings come from. */
+  readonly read: number;
 }
 
 /**
@@ -68,6 +70,8 @@ export class TenantSettings {
   private readonly loaded = new BoundedMap<string, Loaded>(MAX_TENANTS);
 
   private readonly reading = new Map<string, Promise<Readonly<Record<string, unknown>>>>();
+
+  private reads = 0;
 
   constructor(
     private readonly registry: TenantRegistry,
@@ -85,15 +89,23 @@ export class TenantSettings {
     if (hit === undefined) return undefined;
     if (ttl > 0 && this.now() - hit.at >= ttl && !this.reading.has(tenant)) {
       // Stamped when the refresh starts: during an outage every stale read would otherwise read the registry and warn once more.
-      this.loaded.set(tenant, { settings: hit.settings, at: this.now() });
+      this.loaded.set(tenant, { ...hit, at: this.now() });
       // Not inside this call: the caller may be Configuration.get, and a registry read can read the configuration.
       queueMicrotask(() => void this.load(tenant).catch((error: unknown) => this.onRefreshFailed(tenant, error)));
     }
     return hit.settings;
   }
 
-  public remember(record: TenantRecord): void {
-    this.loaded.setNewest(record.id, { settings: record.settings, at: this.now() });
+  /** Numbers a registry read; call it before the read starts and give the number to `remember`. */
+  public startRead(): number {
+    return ++this.reads;
+  }
+
+  /** Keeps the settings of `record`, unless those of a read that started later are held. */
+  public remember(record: TenantRecord, read: number = this.startRead()): void {
+    const held = this.loaded.get(record.id);
+    if (held !== undefined && held.read > read) return;
+    this.loaded.setNewest(record.id, { settings: record.settings, at: this.now(), read });
   }
 
   /** Reads the tenant from the registry, in any state, and remembers its settings; a read of the tenant already running is shared. */
@@ -112,12 +124,13 @@ export class TenantSettings {
   }
 
   private async read(tenant: string): Promise<Readonly<Record<string, unknown>>> {
+    const read = this.startRead();
     const record = await this.registry.get(tenant);
     if (record === undefined) {
       this.loaded.delete(tenant);
       throw new TenantUnavailable('unknown', `no tenant "${tenant}"`);
     }
-    this.remember(record);
+    this.remember(record, read);
     return record.settings;
   }
 }

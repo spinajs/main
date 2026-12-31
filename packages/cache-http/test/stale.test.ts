@@ -475,7 +475,6 @@ describe('@ResponseCache waits when the application is disposed', function () {
     expect([timers() >= before.timers + 500, listeners()]).to.deep.eq([true, before.listeners]);
 
     await server.app!.dispose();
-    // before the server cuts the connections, which ends the waits too
     expect(timers()).to.be.at.most(before.timers);
     await Promise.all(sent);
     await until(() => timers() <= before.timers, 15000);

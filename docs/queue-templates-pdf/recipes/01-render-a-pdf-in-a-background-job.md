@@ -50,11 +50,14 @@ html
 ```ts sample
 import { DI } from '@spinajs/di';
 import { getFs } from '@spinajs/fs';
+import { Orm } from '@spinajs/orm';
 import { JobModel, QueueService } from '@spinajs/queue';
 import { IRenderOutput, RenderPdfJob, scheduleRenderPdf } from '@spinajs/queue-templates-pdf';
 
 // consumer process
 export async function startPdfConsumer(): Promise<void> {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(RenderPdfJob);
 }

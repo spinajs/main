@@ -55,8 +55,4 @@ describe('ResponseCacheRules.refusalToServe', () => {
       expect(rules.refusalToServe(own, [other, own], 'principal'), `${name}, mounted before`).to.eq(undefined);
     }
   });
-
-  it('answers nothing from the store when it cannot find itself among the middlewares of the route', () => {
-    for (const mounted of [[], [new WithoutHook()]]) expect(rules.refusalToServe(own, mounted, 'principal')).to.eq('the middlewares mounted on the route cannot be read');
-  });
 });

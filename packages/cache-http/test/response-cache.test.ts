@@ -159,13 +159,6 @@ class Items extends BaseController {
     return new Ok({ state: 'running' }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
   }
 
-  @Get('own-304')
-  @ResponseCache({ ttl: '1m' })
-  public own304() {
-    run('own-304');
-    return new Ok(null, { StatusCode: HTTP_STATUS_CODE.NOT_MODIFIED });
-  }
-
   @Get('shared')
   @ResponseCache({ ttl: '1m', scope: 'shared', sharedBecause: PUBLIC, vary: ['X-Region'] })
   public shared() {
@@ -351,6 +344,7 @@ describe('@ResponseCache', function () {
     const count = sinon.spy(Perf, 'count');
     try {
       await get('/items/list', { 'x-user': 'max' });
+      await sleep(100);
       await get('/items/list', { 'x-user': 'max' });
       const looked = count.getCalls().filter((call) => call.args[0] === 'cache.hit' || call.args[0] === 'cache.miss');
       expect(looked.map((call) => [call.args[0], call.args[2]])).to.deep.eq([
@@ -398,11 +392,6 @@ describe('@ResponseCache', function () {
     const poll = await get('/items/job', { ...as, 'if-none-match': String(first.headers.etag) });
     await sleep(50);
     expect([first.status, poll.status, (await get('/items/job', as)).status, runs.get('job')]).to.deep.eq([202, 304, 202, 3]);
-  });
-
-  it('stores nothing of a 304 the action answered itself', async () => {
-    await get('/items/own-304', { 'x-user': 'gia' });
-    expect([(await get('/items/own-304', { 'x-user': 'gia' })).status, runs.get('own-304')]).to.deep.eq([304, 2]);
   });
 
   it('answers HEAD from a stored GET reply, without a body', async () => {

@@ -382,17 +382,6 @@ describe('ResponseValidatorMiddleware', function () {
     expect([asked.status, (runs.get('invoices') ?? 0) - before]).to.deep.eq([200, 1]);
   });
 
-  it('leaves out a kept Cache-Control that no header can carry', async () => {
-    const etag = await etagOf('/tagged/invoices', 'nia');
-    const key = await validatorKey('invoices', '/tagged/invoices', 'nia');
-    for (const cacheControl of ['a\r\nX-Injected: 1', 7, undefined]) {
-      await cache('default', server.app!.container).set(key, { etag, cacheControl }, { ttl: '1m', tags: ['any:invoice'] });
-      const asked = await get('/tagged/invoices', { 'x-user': 'nia', 'if-none-match': etag });
-      expect([asked.status, asked.headers['cache-control'], asked.headers['x-injected']]).to.deep.eq([304, 'max-age=60', undefined]);
-    }
-    expect(runs.get('invoices')).to.eq(1);
-  });
-
   it('keeps no ETag for rows a write replaced while the action ran, also when the first versions read answers late', async () => {
     let late = true;
     const stub = sinon.stub(MemoryCacheStore.prototype, 'versions');

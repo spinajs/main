@@ -57,9 +57,7 @@ nothing.
 The tenant reaches the key through `@spinajs/tenancy-http`, through the `CacheScope` of `@spinajs/tenancy-cache`, or
 through any other `IdempotencyScopePart` or `CacheScope`. A `'tenant'` route fails its registration when there is
 none; the check cannot tell a tenant part from another one (a region part passes it too), and a request without a
-tenant gets no tenant part: such requests share their replies. Register a `CacheScope` in the container that owns the
-`CacheService`, normally the root: one registered only in a plain child container is not asked by the parent's
-`CacheService`, so it adds nothing to the key.
+tenant gets no tenant part: such requests share their replies.
 
 **A reply that depends on anything else must say so**, or another request gets it: a request header the action reads
 belongs in `vary`; a value a middleware puts into `req.storage` needs a key part:
@@ -72,6 +70,9 @@ export class RegionKeyPart extends ResponseCacheKeyPart {
   }
 }
 ```
+
+Register a `ResponseCacheKeyPart`, an `IdempotencyScopePart` or a `CacheScope` as a class, in the root container. One
+registered as a factory, or a `@NewInstance()` class, is not asked, so its part is not in the key.
 
 The principal is `req.storage.Principal`, which `@spinajs/authz-http` resolves. On a per-principal route a request
 runs uncached, and the route logs one warning for each of these reasons:
@@ -155,7 +156,7 @@ response sets no cookie (whoever set it, a session middleware included), has nei
 detects (from `?lang`, the `lang` cookie or `X-Lang`) is in the key; intl-http joins its names into a `Vary` the route sets, so such a route is not stored on a wider
 scope. Streams, files, text, XML and HTML replies are never stored, nor the reply of a HEAD request on a GET route.
 When the action ran and Express answers 304, because the client already holds the reply, the 200 behind that 304 is
-stored; a 201 or 202 behind one, or a 304 the action answers itself, is not.
+stored; a 201 or 202 behind one is not.
 
 The reply is stored after it was sent. It keeps its `Content-Type`, `Location`, `ETag` and, of the headers the route
 set, only those that describe the body (`Content-Language`, `Content-Disposition`, `Last-Modified`, `Link`,
