@@ -2,7 +2,7 @@ import { Resolver } from 'node:dns/promises';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { errorCode } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 
 import { DomainVerifier, UNKNOWN } from '../contracts.js';
 import type { DomainVerdict } from '../contracts.js';

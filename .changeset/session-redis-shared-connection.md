@@ -10,7 +10,7 @@
 - An outage writes one log line, not one for every attempt to reconnect. The error is under the key `error`.
 - `authn.session.redis.url` takes the connection as one `redis://` or `rediss://` URL.
 
-Breaking for subclasses: `createClient()`, `RedisConfig`, `exec()`, `resolve()` and `dispose()` of the store are gone. **The compiler does not report an old `createClient()`: nothing calls it, and the store connects with the plain options.** Move it to a subclass of the connection. `spinajs upgrade` marks such a method. It also marks the overrides that `RedisEmailVerificationStore`, `DynamoDbSessionProvider` and `DynamoDbEmailVerificationStore` no longer call.
+Breaking for subclasses: `createClient()`, `RedisConfig`, `exec()`, `resolve()` and `dispose()` of the store are gone. **The compiler reports an old `createClient()` only when it uses `this.RedisConfig`. Any other still compiles, but nothing calls it, and the store connects with the plain options.** Move it to a subclass of the connection. `spinajs upgrade` marks such a method. It also marks the overrides that `RedisEmailVerificationStore` and `DynamoDbSessionProvider` no longer call.
 
 ```ts
 // before

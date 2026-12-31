@@ -64,7 +64,7 @@ authn: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Client factory `createClient(cfg: DynamoDBClientConfig): DynamoDBClient` | Protected method of the `SessionProvider` singleton; called once in `resolve()`. | `new DynamoDBClient(cfg)` | none | Override in a subclass; return a `DynamoDBClient` or a subclass of it (the paging of the AWS SDK refuses any other object), or call `super.createClient()` with a changed config. The client must come from the same installed copy of `@aws-sdk/client-dynamodb` as this package (`npm ls @aws-sdk/client-dynamodb` shows one version), or be built with `super.createClient()`. |
+| Client factory `createClient(cfg: DynamoDBClientConfig): DynamoDBClient` | Protected method of the `SessionProvider` singleton; called once in `resolve()`. | `new DynamoDBClient(cfg)` | none | Override in a subclass; return any `DynamoDBClient`, or call `super.createClient()` with a changed config. |
 | Table creation | `DynamoDbTables` of [`@spinajs/dynamodb`](../dynamodb/README.md), injected; singleton. | On-demand table keyed by `SessionId`, TTL on `Expiration` | none | Set `createTable: false` and create the table yourself, for example for tags, encryption, indexes or provisioned capacity. |
 
 The subclass is registered and selected like any store: `@Injectable(SessionProvider)` and `authn.session.service` set to its class name. See [Selecting the store](01-dynamodb-session-store.md#selecting-the-store).

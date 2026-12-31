@@ -1,6 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import { Injectable, Singleton } from '@spinajs/di';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { RedisConnection } from '@spinajs/redis';
 import type { RedisConnectionOptions } from '@spinajs/redis';
 

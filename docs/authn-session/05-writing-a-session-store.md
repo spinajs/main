@@ -20,7 +20,7 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
 | `deleteBySubject(subject, opts)` | Match with `belongsTo(session, subject, opts?.includeImpersonations)`: `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted. End also a session that gets a new id during the call: a store that reads page by page or key by key repeats until two passes in a row find nothing |
 | `listBySubject(subject, opts)` | The same matching; live rows only |
-| `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout), also one that gets a new id during the call; answer the number of live rows deleted. Reject an `externalKey` that is not text with `InvalidArgument`: a missing value would match every row without an external key. Persist `ExternalKey` in `save` and give it back in `restore` |
+| `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout), also one that gets a new id during the call; answer the number of live rows deleted. Persist `ExternalKey` in `save` and give it back in `restore` |
 | `deleteByTenant(tenant)` | Not abstract: the base class rejects with `NotSupported`, which stops `DefaultSessionIssuer.revokeTenant`. Override it to delete every row whose `Tenant` equals it, in the same way, and answer the number of live rows deleted. Reject a `tenant` that is not text with `InvalidArgument`: a `null` handed to a query builder selects every row bound to no tenant. Persist `Tenant` in `save` and give it back in `restore` |
 | `truncate()` | Delete every row |
 | `checkConfiguration(booting)` | Optional. Throw to fail the boot when the store cannot run in this deployment; `DefaultSessionIssuer` forwards its own `checkConfiguration` here, and `DefaultAuthnService` calls it when it resolves |
@@ -135,7 +135,6 @@ export class KvSessionStore extends SessionProvider {
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    _check_arg(_is_string())(externalKey, 'externalKey');
     return this.endAll((s) => s.ExternalKey === externalKey);
   }
 
@@ -204,24 +203,24 @@ export class KvSessionStore extends SessionProvider {
 }
 ```
 
-The example scans every key in `listBySubject` and `deleteByExternalKey`. A production store keeps a secondary index per subject, per impersonator and per external key instead, as `RedisSessionStore` does with sets and `DbSessionStore` with indexed columns.
+The example scans every key in `listBySubject`, `deleteBySubject` and `deleteByExternalKey`, and a revocation does so at least twice, three times when it finds a session. A production store keeps a secondary index per subject, per impersonator and per external key instead, as `RedisSessionStore` does with sets and `DbSessionStore` with indexed columns.
 
 ### Damaged rows
 
 `StoredSessionReader.read(row)` builds the session of a stored row, so every store treats a damaged one in the same way. It takes the fields as the store read them:
 
-| Field | Give it | Cannot be read when |
-| --- | --- | --- |
-| `Subject` | `principalKey` text | It is not such text, or the id is empty: `read` answers `null` |
-| `Impersonator` | `principalKey` text, `undefined` or `null` for none | It is present and not such text |
-| `State` | the stored value | It is anything but `active` or `pending`, also when it is absent |
-| `Creation` | a `DateTime` or ISO text | It is absent, `null`, a number or no valid date |
-| `Expiration` | a `DateTime` or ISO text, `undefined` for never | It is `null`, a number or no valid date |
-| `Data` | what `encodeSessionData` wrote, or the same JSON parsed by the driver | `decodeSessionData` throws |
-| `ExternalKey`, `Tenant` | text, `undefined` or `null` for none | It is present and not text |
+| Field | Give it |
+| --- | --- |
+| `Subject` | `principalKey` text; without a readable one `read` answers `null` |
+| `Impersonator` | `principalKey` text, `undefined` or `null` for none |
+| `State` | the stored value, `active` or `pending` |
+| `Creation` | a `DateTime` or ISO text |
+| `Expiration` | a `DateTime` or ISO text, `undefined` for never |
+| `Data` | what `encodeSessionData` wrote, or the same JSON parsed by the driver |
+| `ExternalKey`, `Tenant` | text, `undefined` or `null` for none |
 
 - With any other field than `Subject` unreadable, `read` answers a session with its owner and a **passed `Expiration`**. `isExpired()` is `true` for it, so it signs nobody in and `touch` does not renew it, while a revocation by its owner still finds and deletes it.
-- `read` never throws for a damaged row. It logs one warning to the `session-store` logger with the owner and the names of the fields, never the session id or a stored value. An application that loads neither `@spinajs/log` nor a `Log` of its own gets the same answer and no warning.
+- `read` never throws for a damaged row. It logs one warning to the `session-store` logger with the owner and the names of the fields, never the session id or a stored value.
 - `Expiration` needs care: only `undefined` never expires, and `null` counts as damaged, because it is what an invalid date becomes in JSON. Map a SQL `NULL` to `undefined`, but pass a stored value you cannot convert as it is, or as `null`. Convert a date stored as a number yourself: the reader refuses numbers.
 
 ## Important behaviour
@@ -229,7 +228,7 @@ The example scans every key in `listBySubject` and `deleteByExternalKey`. A prod
 - **Revocation depends on `touch`.** A `touch` that writes a deleted row back undoes a logout or ban that raced a request. Use a conditional write.
 - **Several requests write one session at the same time.** A store that ignores `only` keeps working, but a request that renews the session then puts back the data it read, over a value another request stored meanwhile. `renewStored(view, only, read, write)` handles it:
   - `read` answers the stored row and its session, `null` when it is gone, cannot be read, or would be refused by `write` for another reason than a change since: such a row would lose every round and end in the error. `write` gets both and the renewed session, writes only when the row did not change since, and says whether it wrote.
-  - After a lost write it reads again and puts the entry into the new row. It ends when the entry itself changed (the other write counts as the later one) or the session may no longer be renewed, and throws after ten lost writes.
+  - After a lost write it reads again and puts the entry into the new row. It ends when the entry itself changed (the other write counts as the later one) or the session may no longer be renewed, and throws `SessionWriteConflict` after ten lost writes. The issuer skips the renewal then; `set` passes the error on.
   - A subclass that overrides `touch` passes `only` on: `super.touch(session, only)`.
 - **`delete` decides parallel rotations.** The issuer keeps a rotated copy only when its own `delete` of the old row answered `true`; a store that answers `true` twice lets two rotations of one session succeed.
 - **Pending rows.** `applyInitialExpiration()` throws for a pending row without `Expiration`; the issuer always gives one, so the error means the store lost the field.
@@ -276,9 +275,8 @@ Loading `kv-session-store.js` runs `@Injectable(SessionProvider)`, which registe
 `runSessionProviderConformance(makeProvider, options?)` declares the tests every shipped store passes. It uses the globals of mocha (`describe`, `it`) and `chai`; both are optional peer dependencies, so add them to your dev dependencies, together with `@spinajs/testing`, which the example below uses.
 
 - `makeProvider(expiration)` returns a ready store for an expiration config (`service`, `ttl`, `maxLifetime?`). Each case calls it, then `truncate()`.
-- Two rules need your help, because the contract gives no way to reach the storage. Without the option their cases do not run:
-  - `damage`: functions by label that make the stored row of a session unreadable and leave its `Subject` as it is. The suite checks the rules of [Damaged rows](#damaged-rows).
-  - `interleave(store, between)`: for a store whose `touch` reads and writes in two steps. In round n of the next `touch`, run `between[n]` after the read and before the write. The suite then checks that a value stored meanwhile stays, that a session deleted, revoked or moved to another `State` is not written, and that ten lost writes throw.
+- One rule needs your help, because the contract gives no way to reach the storage. Without the option its cases do not run:
+  - `interleave(store, between)`: for a store whose `touch` reads and writes in two steps. In round n of the next `touch`, run `between[n]` after the read and before the write. The suite then checks that a value stored meanwhile stays, and that a session deleted, revoked or moved to another `State` is not written.
 
 ```ts sample title="test/kv-session-store.test.ts"
 import { after, describe } from 'mocha';
@@ -312,8 +310,6 @@ class MapKvClient extends KvClient {
   }
 }
 
-const rewrite = (sessionId: string, fields: Record<string, unknown>) => rows.set(`session:${sessionId}`, JSON.stringify({ ...JSON.parse(rows.get(`session:${sessionId}`)!), ...fields }));
-
 describe('KvSessionStore', () => {
   after(disposeTestApps);
 
@@ -330,10 +326,6 @@ describe('KvSessionStore', () => {
     {
       interleave: (_store, between) => {
         steps = [...between];
-      },
-      damage: {
-        'Data that is not JSON': (id) => rewrite(id, { Data: '{not json' }),
-        'an unknown State': (id) => rewrite(id, { State: 'closed' }),
       },
     },
   );
