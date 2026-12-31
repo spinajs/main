@@ -65,6 +65,10 @@ export class SetUserPassword extends CliCommand {
       this.Log.error({ violations: result.violations }, 'The password was rejected (${violations}); the stored password is unchanged');
       throw new InvalidArgument(`password rejected: ${violations}`);
     }
+    if (result.status === 'refused') {
+      this.Log.error({ code: result.code }, 'An action hook refused the password (${code}); the stored password is unchanged');
+      throw new InvalidArgument(`password refused: ${result.code}`);
+    }
 
     this.Log.success({ identityType: id.type, identityId: id.id }, 'Password set for ${identityType} ${identityId}');
     if (generated) {
