@@ -281,7 +281,7 @@ export class FaultWorld {
     if (this.options.tiering === 'memory') return new MemoryCacheStore();
     // Date moves only when a test expires entries, so a breaker with a reset period would stay open until then and send
     // every read to the database, past the shared tier a fault left behind.
-    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { breakerResetMs: 0 });
+    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { ...this.service.settings(DEFAULT_CACHE), breakerResetMs: 0 });
   }
 
   public cacheOver(host: CacheHost): NamedCache {
