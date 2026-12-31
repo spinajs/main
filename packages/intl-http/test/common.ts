@@ -90,6 +90,7 @@ export class TestConfiguration extends FrameworkConfiguration {
       },
       http: {
         port: 0,
+        cors: { origins: ['http://partner.example'] },
         // helmet; the body parsers and the cookie parser are the built-in server middlewares
         middlewares: defaultMiddlewares(),
 
