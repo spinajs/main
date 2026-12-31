@@ -1,12 +1,46 @@
 import { createHash } from 'node:crypto';
+import { LazyInject, PerChildInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { compareStrings } from '@spinajs/util';
+import { CacheScope } from './contracts.js';
 
 /**
- * Encoded parts never contain '/', so the first '//' ends the prefix and no name or segment can forge another's.
- * An empty part is written '%', which encodeURIComponent never produces: left empty it would put a '//' inside the prefix.
+ * The keys of cache entries. A change of what it answers is a change of every stored key. One per container: a child
+ * container has scopes of its own.
  */
-export function cacheKey(cache: string, key: string, segments: readonly string[]): string {
-  return `${[cache, ...segments].map((part) => (part === '' ? '%' : encodeURIComponent(part))).join('/')}//${key}`;
+@PerChildInstance()
+export class CacheKeys {
+  // Read for every key, so a scope registered after the first use of a cache counts too.
+  @LazyInject(Array.ofType(CacheScope))
+  protected Scopes: CacheScope[];
+
+  /**
+   * The key of an entry in its store: the cache, the segments of every scope, then `key`. null when a scope says not to
+   * cache here. Encoded parts never contain '/', so the first '//' ends the prefix and no name or segment can forge
+   * another's. An empty part is written '%', which encodeURIComponent never produces: left empty it would put a '//'
+   * inside the prefix.
+   */
+  public storeKey(cache: string, key: string): string | null {
+    const segments = this.segments();
+    if (segments === null) return null;
+    return `${[cache, ...segments].map((part) => (part === '' ? '%' : encodeURIComponent(part))).join('/')}//${key}`;
+  }
+
+  /**
+   * Each scope as its class name, its count and its own segments, so that no two answers give one key, also between
+   * processes that register different scopes. Ordered by class name (the container keeps one class per name), not by
+   * registration.
+   */
+  private segments(): readonly string[] | null {
+    const scopes = [...this.Scopes].sort((a, b) => compareStrings(a.constructor.name, b.constructor.name));
+    const segments: string[] = [];
+    for (const scope of scopes) {
+      const own = scope.segments();
+      if (own === null) return null;
+      segments.push(scope.constructor.name, String(own.length), ...own);
+    }
+    return segments;
+  }
 }
 
 function refuse(path: string, what: string): never {

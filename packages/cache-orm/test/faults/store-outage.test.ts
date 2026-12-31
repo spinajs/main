@@ -131,7 +131,7 @@ for (const transport of ['db', 'pubsub'] as const) {
     });
 
     it('P10 on M9: the copy of the restarted replica outlives the TTL in a cache that ignores it', async () => {
-      const current = new FaultWorld(service, { transport, tiering: 'tiered', seed: 4, rules: [], cache: (name, host) => new IgnoresTtlCache(name, host) });
+      const current = new FaultWorld(service, { transport, tiering: 'tiered', seed: 4, rules: [], cache: IgnoresTtlCache });
       world = current;
       const outcome = await restartedDuringOutage(current);
 
