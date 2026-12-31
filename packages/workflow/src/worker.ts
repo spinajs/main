@@ -1,6 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
-import { Clock, type TimerHandle } from '@spinajs/durable';
+import { Clock, inRootContext, type TimerHandle } from '@spinajs/durable';
 import { Log, Logger } from '@spinajs/log-common';
 import { WorkflowEngine } from './engine.js';
 import { isCrash } from '@spinajs/exceptions';
@@ -28,7 +28,7 @@ export class WorkflowWorker extends AsyncService {
     const config = resolveWorkflowConfig(this.Section);
     this.grace = config.shutdownGrace;
     this.Engine = await DI.resolve(WorkflowEngine);
-    if (config.enabled) this.handle = this.Timers.setInterval(() => this.beat(), config.tick);
+    if (config.enabled) this.handle = this.Timers.setInterval(() => inRootContext(() => this.beat()), config.tick);
     await super.resolve();
   }
 

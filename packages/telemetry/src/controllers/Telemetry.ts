@@ -1,4 +1,4 @@
-import { BasePath, BaseController, Get, Query, Ok, Req } from '@spinajs/http';
+import { BasePath, BaseController, Get, Query, Ok, Req, ServiceUnavailable } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { Autoinject, Container, type IContainer } from '@spinajs/di';
 import { bootedManifestOf, Config } from '@spinajs/configuration';
@@ -7,7 +7,7 @@ import { BadRequest } from '@spinajs/exceptions';
 import { TelemetryStore } from './../store.js';
 import { InMemoryPerfSink } from './../InMemoryPerfSink.js';
 import { HealthCheckRunner, withoutErrorDetail } from './../health.js';
-import { ServiceUnavailable } from './../responses.js';
+import type { IHealthReport, IReadyReport } from './../health.js';
 
 // Importing the DTO barrel runs the @Schema decorators, which is what makes the
 // response schemas resolvable by name in the generated OpenAPI document.
@@ -170,7 +170,7 @@ export class TelemetryController extends BaseController {
    */
   @Get('health')
   @TelemetryAccess('health')
-  public async getHealth(@Req() req: Request) {
+  public async getHealth(@Req() req: Request): Promise<Ok<IHealthReport>> {
     if (!(await this.seesProbeDetail(req, 'getHealth'))) {
       // Deploy checks read the hash without credentials, and it reveals none of the manifest's content.
       return new Ok({ status: 'up', manifest: bootedManifestOf(this.Container) });
@@ -198,11 +198,11 @@ export class TelemetryController extends BaseController {
    * caller admitted by `telemetry.auth.policies.probeDetail`.
    *
    * @returns {ReadyResponse} Overall readiness and the per-check results
-   * @response 503 At least one check is down ( or degraded, when `telemetry.health.failOnDegraded` is set )
+   * @response 503 {ReadyResponse} At least one check is down ( or degraded, when `telemetry.health.failOnDegraded` is set )
    */
   @Get('ready')
   @TelemetryAccess('ready')
-  public async getReady(@Req() req: Request) {
+  public async getReady(@Req() req: Request): Promise<Ok<IReadyReport>> {
     const [full, detail] = await Promise.all([this.Health.run(), this.seesProbeDetail(req, 'getReady')]);
     const report = detail ? full : withoutErrorDetail(full);
 

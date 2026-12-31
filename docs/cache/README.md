@@ -27,8 +27,7 @@ await cache().invalidate([rowTag('invoice', '17'), anyTag('invoice')]);
 
 `rowTag`, `partTag`, `anyTag` and `bulkTag` write the four tag kinds of a table from texts. For a model's key or
 column value, take the text from `rowTagKey` and `tagValue` of `@spinajs/cache-orm`, the renderer its reads and
-writes use, so that your tag is the one a write bumps. `CacheKeys.hash(parts)` turns long or structured
-parts into a key.
+writes use, so that your tag is the one a write bumps. `hashKey(parts)` turns long or structured parts into a key.
 
 ## Reading and writing
 
@@ -80,7 +79,7 @@ read back are a miss.
 
 ## Keys
 
-`hash(parts)` of the service `CacheKeys` is the SHA-256, base64url, of a type-tagged text of `parts`. Equal parts give one key, so `get`, `wrap`
+`hashKey(parts)` is the SHA-256, base64url, of a type-tagged text of `parts`. Equal parts give one key, so `get`, `wrap`
 and `delete` by a key reach the entry however its parts were built (`invalidate` works by tags and takes no key):
 
 - a string by its value: one cut from Polish text, rebuilt by `split`, `replace` or a `Buffer`, hashes as a literal.
@@ -104,19 +103,9 @@ a key, and state an instance keeps inside itself changes its fields (a luxon `Da
 plain object made in another realm (`node:vm`) or by `Object.create(proto)` is refused too.
 
 ```ts
-@Singleton()
-export class UserQueries {
-  @Autoinject()
-  protected Keys: CacheKeys;
-
-  public select(sql: string, bindings: unknown[]) {
-    const key = this.Keys.hash(['users', sql, bindings]);
-    return cache().wrap(key, { ttl: '5m', tags: [anyTag('users')] }, () => run(sql, bindings));
-  }
-}
+const key = hashKey(['users', sql, bindings]);
+await cache().wrap(key, { ttl: '5m', tags: [anyTag('users')] }, () => run(sql, bindings));
 ```
-
-Outside a class made by the container, use `DI.resolve(CacheKeys).hash(parts)`.
 
 The cost grows with the size of the parts and with sorting object, `Map` and `Set` entries. Measured per call: a
 typical key (three short strings and a three-key object) takes 8 µs, 1.7x faster than `v8.serialize` plus SHA-256 of
@@ -139,6 +128,9 @@ class TenantScope extends CacheScope {
 
 DI.register(TenantScope).as(CacheScope);
 ```
+
+Register a scope as a class, in the root container. A scope registered as a factory, or a `@NewInstance()` class, is
+not asked, so its segments are in no key.
 
 ## Failures
 
@@ -192,6 +184,6 @@ Durations are text such as `'5m'` or milliseconds. The other keys of an entry be
 
 The cache `default` exists without an entry; every other name must be listed under `cache.caches`. A name that is not
 listed throws `CacheConfigError` on use and is not kept, so a name built per call holds no memory afterwards. A name with
-`.`, `[` or `]` is refused at start. The list of caches is read once, when the first cache is used, in the
-configuration branch of that moment. `CacheService.settings(name)` gives the settings of a listed cache and throws for
-another name, without opening the store.
+`.`, `[` or `]` is refused at start. List every cache in the shared configuration, not in a configuration branch: an
+invalidation from outside the branch does not reach a cache that only the branch lists. `CacheService.settings(name)`
+gives the settings of a listed cache and throws for another name, without opening the store.

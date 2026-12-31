@@ -37,6 +37,7 @@ A handler that throws must run again later, and a message that keeps failing mus
 ```ts sample
 import '@spinajs/queue-sqs-transport';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, PermanentJobFailure, QueueJob, QueueService } from '@spinajs/queue';
 
 const SQS = 'https://sqs.eu-central-1.amazonaws.com/123456789012';
@@ -79,6 +80,8 @@ export class SyncInvoiceJob extends QueueJob {
 }
 
 export async function startInvoiceWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(SyncInvoiceJob);
 }
@@ -136,7 +139,7 @@ The full table, with `RedeliverLater` and crashes: [Retry modes](../03-consuming
 - **In `'transport'` mode without a dead-letter URL** a message that gives up is deleted with a warning. Always set `defaultQueueDeadLetterChannel`.
 - **A missing `sqs:SendMessage` on the dead-letter queue** fails the dead letter; the original is not deleted, and the handler runs again after every visibility timeout until a redrive policy or the retention period ends it.
 - **A job's own `RetryCount` above a FIFO queue's `maxReceiveCount`** is capped to `maxReceiveCount - 2` retries, with an error in the log, so the transport still dead-letters it with headers.
-- **An `options.retryMode` other than `'redrive'` or `'transport'`** fails the connection at boot with `InvalidArgument`.
+- **An `options.retryMode` other than `'redrive'` or `'transport'`** fails the connection at boot with `InvalidConfiguration`.
 - **"Start DLQ redrive" in the AWS console** moves a dead letter back with its `x-retry-count`: on a standard queue in `'transport'` mode it gets one attempt before it is dead-lettered again.
 
 ## See also
