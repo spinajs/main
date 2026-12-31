@@ -1,5 +1,6 @@
 // Existing violations live in eslint-suppressions.json, so only new errors fail `npm run lint`.
 // After fixing old ones run `npm run lint:prune`; never regenerate the file to hide new ones.
+import { globSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'eslint/config';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
@@ -14,35 +15,24 @@ import { noHelperCopies } from './scripts/no-helper-copies.mjs';
 const OLD_HELPER_COPIES = [
   'packages/audit-http/src/capture.ts',
   'packages/audit-orm/src/{retention.ts,seal/seal.ts,ship/backlog.ts,table-reader.ts}',
-  'packages/authn/src/{contracts/session-state.ts,service/boot/check-config.ts,throttle/memory-throttle.ts}',
   'packages/authn-oidc/src/token/logout-token.ts',
-  'packages/authz/src/{admin/forget.ts,admin/list-guard.ts,cli/base.ts,conditions/parse.ts,describe.ts,host/contributor.ts,host/push.ts}',
-  'packages/authz-abac/src/model/policies.ts',
-  'packages/authz-orm/src/{adapter.ts,cli/commands/compile.ts}',
-  'packages/authz-rbac/src/{admin/memory/link-store.ts,admin/rules.ts}',
+  'packages/authz/src/{admin/forget.ts,admin/list-guard.ts,cli/base.ts,conditions/parse.ts}',
+  'packages/authz-orm/src/cli/commands/compile.ts',
+  'packages/authz-rbac/src/admin/rules.ts',
   'packages/authz-rebac/src/model/caveats.ts',
-  'packages/authz-testing/src/{behaviour/expect.ts,conformance/common.ts,conformance/model.ts}',
   'packages/configuration/src/util.ts',
-  'packages/configuration-aws-secretmanager-protocol/src/utils.ts',
-  'packages/configuration-db-source/src/bootstrap.ts',
   'packages/di/src/describe.ts',
-  'packages/electron/src/{ipc-bridge.ts,ipc.ts}',
   'packages/email/src/events/EmailSendFailed.ts',
   'packages/email-verification/src/verifiers/dns.ts',
-  'packages/fs/src/actions.ts',
-  'packages/http/src/{error.ts,problem.ts}',
   'packages/http-socket/src/registry.ts',
-  'packages/orm/src/{converters.ts,migrator.ts,schema-diff/render-sql.ts}',
-  'packages/orm-conformance/src/runner.ts',
+  'packages/orm/src/{migrator.ts,schema-diff/render-sql.ts}',
   'packages/orm-history/src/coverage.ts',
-  'packages/orm-postgres/src/statements.ts',
-  'packages/orm-sql/src/literals.ts',
   'packages/privacy/src/{cli/output.ts,erase.ts,per-tenant.ts,retention.ts}',
   'packages/reflection/src/index.ts',
   'packages/scheduler/src/{cli-support/SchedulerCommand.ts,cli-support/follow.ts}',
-  'packages/simulation/src/harness.ts',
   'packages/tenancy-orm/src/{lifecycle/announce.ts,lifecycle/known-bridges.ts}',
   'packages/testing-orm/src/tenancy/run.ts',
+  'packages/util/src/{args.ts,json.ts,string.ts}',
 ];
 
 export default defineConfig(
@@ -124,9 +114,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['packages/*/src/**/*.ts'],
-    // Packages without @spinajs/di among their dependencies.
-    ignores: ['packages/{asyncapi,authn-testing,authz-ir,authz-verify,client,codemods,compiler,compiler-api,create-spinajs,eslint-plugin-authz,eslint-plugin-orm,exceptions,http-socket-client,http-socket-common,manifest,openapi,principal,usage,util}/**'],
+    files: dependentsOfExceptions(),
     plugins: { repo: { rules: { 'no-helper-copies': noHelperCopies } } },
     rules: { 'repo/no-helper-copies': 'error' },
   },
@@ -175,4 +163,11 @@ function ormTestingBan(...extra) {
       },
     ],
   };
+}
+
+/** The other packages cannot import errorMessage() without a new dependency, and browser code must not have one. */
+function dependentsOfExceptions() {
+  return globSync('packages/*/package.json', { cwd: import.meta.dirname })
+    .filter((file) => '@spinajs/exceptions' in (JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')).dependencies ?? {}))
+    .map((file) => file.replaceAll('\\', '/').replace('package.json', 'src/**/*.ts'));
 }

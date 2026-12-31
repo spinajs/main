@@ -17,8 +17,8 @@ Look for the helper before writing it: `graphify query "<what it does>"`, then `
 | `isModelClass`, `rowsAffected`, `toSingleLine` | `@spinajs/orm` |
 | `lib/` paths in `config/*.ts` | `packageLibDir` / `packageLibDirs`, not a local `dir()` |
 
-The lint rule `repo/no-helper-copies` rejects the usual form of a copy of `errorMessage` and `getTypeName`. Nothing finds the others:
-when you write or review a file, look up every local function in it, not only the changed ones.
+The lint rule `repo/no-helper-copies` rejects the usual form of a copy of `errorMessage`. Nothing finds the others: when
+you write or review a file, look up every local function in it, not only the changed ones.
 
 ## Adding one
 
