@@ -29,6 +29,8 @@ From `packages/cache-http`, one file or one test:
   version read later makes old rows look current.
 - **A waiter never takes the reply of the run it waited for.** It looks the key up again in its own scope, because the
   key in `inFlight` does not hold the `CacheScope` segments.
+- **No `await` between the look at `inFlight` in `onAround()` and the `set` in `runOnce()`.** A store can answer many
+  lookups at once, and each would run the action.
 - **A cache failure is a miss, never a failed request**, also when a `ResponseCacheKeyPart` throws.
 - **A stored value is untrusted.** It passes `replayableReply()` or `etagIn()` before it is sent: another application or
   version may have written it.
