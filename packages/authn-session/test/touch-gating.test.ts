@@ -6,7 +6,7 @@ import { Configuration } from '@spinajs/configuration';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA, DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA, DefaultSessionIssuer, MemorySessionStore, SessionWriteConflict } from '../src/index.js';
 import type { ISession } from '../src/index.js';
 import shipped from '../src/config/session.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
@@ -150,18 +150,31 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
     expect((await store.restore(keyOf(h)))!.Expiration!.toMillis()).to.equal(renewed);
   });
 
-  it('parallel restores write once when only the expiry moves, and none of them fails', async () => {
+  it('parallel restores after the threshold write once, and none of them fails', async () => {
     const { issuer, store, h } = await twoStep();
-    const row = (await store.restore(keyOf(h)))!;
-    // Stored under a shorter lifetime than the one configured now.
-    await store.save({ ...row, Expiration: row.Expiration!.minus({ minutes: 25 }) });
-    clock.tick(SECOND);
+    clock.tick(61 * SECOND);
 
     const restored = await Promise.all(Array.from({ length: 30 }, () => issuer.restore(h.id)));
 
     expect(restored).to.not.include(null);
     expect(store.writes).to.equal(1);
     expect((await store.restore(keyOf(h)))!.Expiration!.toMillis()).to.equal(clock.now().getTime() + 30 * MIN);
+  });
+
+  it('after ten lost writes a restore still answers the session, and a set throws', async () => {
+    const { issuer, store, h } = await twoStep();
+    clock.tick(61 * SECOND);
+    const row = (await store.restore(keyOf(h)))!;
+    const loseTenTimes = () => store.beforeWrite.push(...Array.from({ length: 10 }, () => () => store.save(row)));
+
+    loseTenTimes();
+    expect(await issuer.restore(h.id)).to.not.equal(null);
+    expect(store.writes, 'the renewal was skipped').to.equal(0);
+
+    loseTenTimes();
+    const error: unknown = await issuer.set(h, 'theme', 'dark').catch((e: unknown) => e);
+    expect(error).to.be.instanceOf(SessionWriteConflict);
+    expect((await store.restore(keyOf(h)))!.Data.has('theme')).to.equal(false);
   });
 
   it('a pending session is never touched', async () => {

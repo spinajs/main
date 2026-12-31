@@ -83,6 +83,7 @@ export class RunLogHook extends ScheduleRunHook {
 - **`RunContext.tenant`** is the tenant of the run's instance, read from the run row; a task changing it changes nothing for the hooks, the next attempt or the next run.
 - **Abort listeners run inside the hooks.** A listener a task adds to `ctx.signal` runs in the async context of the task's body, not in that of the timer, heartbeat, shutdown or caller (`cancel`) that aborted the run.
 - **Inline runs are not wrapped.** `runInline` runs `fn` in the scope of the code that called it.
+- **`ctx.log` names its run.** It writes to the logger `SCHEDULER` with the fields `runId`, `schedule`, `attempt` and `step`, also from a listener that fires outside the body. The lines of your own loggers do not carry these fields.
 - **What runs outside the hooks**: the claim, the journal, the heartbeat, the finalizers and the `ScheduleRun*` events of the run; they run with no request store, no trace parent and no transaction, whoever resolved or woke the loop (`runNow`, `retry` and `retryFailed` wake it from inside a request, a command or a transaction, and every later tick of its timer too). Only the definition sync, which writes the schedule rows while the `Scheduler` resolves, runs in the context of the caller: resolve the `Scheduler` at boot.
 
 ## Per-tenant schedules

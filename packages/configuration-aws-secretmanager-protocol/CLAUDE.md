@@ -19,8 +19,8 @@ Without `--no-config` the whole suite runs.
 - **Log the id, never the value**, and put no value into an error message: `resolveFallback` logs the message of the
   error, and `FrameworkConfiguration` logs the error itself.
 - **`getVar()` rejects when a value cannot be read** and no `?default=` or `?optional=true` applies. The loader then
-  keeps the `aws-*://` string, and applications look for that string at startup. A value that is missing without an
-  error is `''`, never `undefined`.
+  refuses the whole configuration with an `InvalidConfiguration` that names the key, never the value. A value that is
+  missing without an error is `''`, never `undefined`.
 - **The cache holds the raw value**, before `#json.path`, base64 and fallback, so all keys of one secret share a fetch.
   The cache key names everything that changes the answer of AWS: a new request option goes into it.
 - **`TtlCache` never stores a failure**, nor the result of a fetch that was running when `clear()` was called
