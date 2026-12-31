@@ -8,6 +8,10 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./compiler": {
+      "types": "./lib/compiler/index.d.ts",
+      "import": "./lib/compiler/index.js"
     }
   },
   "type": "module",
@@ -50,5 +54,31 @@
   "dependencies": {
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23"
+  },
+  "peerDependencies": {
+    "@spinajs/compiler-api": "3.0.23",
+    "@spinajs/manifest": "3.0.23",
+    "@spinajs/util": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/compiler-api": {
+      "optional": true
+    },
+    "@spinajs/manifest": {
+      "optional": true
+    },
+    "@spinajs/util": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@spinajs/compiler": "3.0.23",
+    "@spinajs/compiler-api": "3.0.23",
+    "@spinajs/http": "3.0.23",
+    "@spinajs/manifest": "3.0.23",
+    "@spinajs/util": "3.0.23"
+  },
+  "spinajs": {
+    "compiler": "lib/compiler/index.js"
   }
 }

@@ -95,7 +95,7 @@ An option is recorded only when the source states it as a literal. `mergeFragmen
 | `description`, `title` | The texts of the mark |
 | `source` | The place of the mark |
 
-No step of the compiler writes the section. A [compiler plugin](../compiler/06-compiler-plugins.md#sections) that declares `writes: ['aiTools']` does, so a fragment has it only when such a plugin ran and its package marks a tool. The manifest of any other app is unchanged, hash included. `mergeFragments` lists the tools of the dependencies first, then the app's. `manifest:diff` compares the section (see [AI tools](diff-and-ci.md#ai-tools)).
+No step of the compiler writes the section. A [compiler plugin](../compiler/06-compiler-plugins.md#sections) that declares `writes: ['aiTools']` does, so a fragment has it only when such a plugin ran and its package marks a tool. `@spinajs/ai-tools` ships that plugin, see [The compiler plugin](../ai-tools/06-compiler-plugin.md). The manifest of any other app is unchanged, hash included. `mergeFragments` lists the tools of the dependencies first, then the app's. `manifest:diff` compares the section (see [AI tools](diff-and-ci.md#ai-tools)).
 
 A tool is not an entry point of `authz` or `tenancy`. A check that starts at an entry point, such as the flow findings of `authz`, does not start at a service or function tool. A route tool is covered through its route.
 

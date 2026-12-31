@@ -12,9 +12,12 @@ A tool name is the key of the value map `AI_TOOL_TARGETS`, and the test files of
 use a name no other test file uses. Never call `DI.clearRegistry()` or `DI.clear()` in a test: it drops the entries
 of every file.
 
+`test/compiler/plugin.test.ts` analyses the fixture `test/fixtures/compiler/app` and reads `lib/` of `compiler` and
+`http`: build both first.
+
 ## Invariants
 
-- **Declarations only.** No service, no endpoint, no configuration, and nothing that acts on a declaration. Apart
+- **The entry holds declarations only.** No service, no endpoint, no configuration, and nothing that acts on a declaration. Apart
   from the tool name, checks and defaults applied to a declaration belong to whoever reads it.
 - **What a mark writes at import:** a frozen copy of its options into a descriptor on the class
   (`getInheritedDescriptor`, key `AI_TOOL_DESCRIPTOR`), and the class into the value map `AI_TOOL_TARGETS` of the root
@@ -33,6 +36,11 @@ of every file.
   `@spinajs-commercial/`.
 - **`AI_TOOL_DEFAULTS` is the only copy of a default.** A new optional option that has a default gets its value
   there and nowhere else.
+- **`src/compiler/` is the compiler plugin** (`@spinajs/ai-tools/compiler`); only a build loads it and the entry
+  never imports it. It takes `ts` from `@spinajs/compiler-api`. What it imports from outside the package
+  (`@spinajs/compiler-api`, `@spinajs/manifest`, `@spinajs/util`) is an optional peer.
+- **The plugin reads source, never a loaded mark.** It imports `AI_TOOL_DEFAULTS` from `src/options.ts`, not from
+  the entry, so a build registers nothing in DI.
 
 ## Where a change reaches further
 

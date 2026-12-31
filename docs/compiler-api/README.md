@@ -56,7 +56,7 @@ It holds types and functions only. It does not find, load or run plugins: `@spin
 | A package that ships a compiler plugin | `defineCompilerPlugin()`, `ts` and the [source helpers](02-source-helpers.md) |
 | A package or script with rules for `spinajs doctor` | `DoctorRule`, `diagnostic()`, `configAt()` |
 
-No `@spinajs` package ships a plugin: what the framework packages need is built into the compiler.
+[`@spinajs/ai-tools`](../ai-tools/06-compiler-plugin.md) is the one `@spinajs` package that ships a plugin: it writes the manifest section `aiTools`. What the other framework packages need is built into the compiler.
 
 ## Related packages
 
