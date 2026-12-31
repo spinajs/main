@@ -91,6 +91,24 @@ describe('authz-http reads the authz section through @Config', () => {
       expect(audit.of('unscoped')).to.deep.equal([{ kind: 'unscoped', principal: { type: 'user', id: 'alice' }, reason: 'export' }]);
     });
 
+    it('auditUnscoped does not wait for the write, which may wait for a transaction around the request', async () => {
+      let written = false;
+      let endTransaction = (): void => undefined;
+      const transaction = new Promise<void>((resolve) => (endTransaction = resolve));
+      class WaitingAudit extends DecisionAudit {
+        async record(): Promise<void> {
+          await transaction;
+          written = true;
+        }
+      }
+      testHost.registerInRoot(DecisionAudit, testHost.instance(new WaitingAudit()));
+
+      await auditUnscoped('root', { kind: 'unscoped', principal: { type: 'user', id: 'alice' }, reason: 'export' });
+
+      expect(written).to.equal(false);
+      endTransaction();
+    }).timeout(5000);
+
     it('auditUnscoped records nothing when the booted domain has audit.unscoped off', async () => {
       const audit = new RecordingAudit();
       testHost.registerInRoot(DecisionAudit, testHost.instance(audit));
