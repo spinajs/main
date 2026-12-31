@@ -51,6 +51,17 @@ A strategy answers `throttled` only when it is short of capacity (the local stra
 
 `isCredentialSelector(value)` tells whether an object has an `accepts` function.
 
+### Credentials that work once
+
+A socket is checked again while it is open, with the credential of its handshake. A strategy whose credential works once (it claims a nonce) would refuse that second look, so the caller says when the credential was accepted, in `ctx.acceptedAt`:
+
+| `ctx.acceptedAt` | The strategy |
+| --- | --- |
+| absent: a first use | judges everything at `ctx.now` and claims the nonce |
+| set: a re-check | judges the credential's own times (`iat`, `exp`, `created`) at `ctx.acceptedAt`, claims nothing, and still checks the signature, and the key and its revocation at `ctx.now` |
+
+`acceptedAt` turns replay protection off. Set it only in server code that accepted this very credential and kept the instant, as `AuthnCredentialSource` of [`@spinajs/http-socket`](../http-socket/09-revalidation.md#credentials-that-work-once) does; never fill it from a request. A strategy whose credential may be presented many times, such as `token` or `jwt`, ignores it.
+
 ## Shipped strategies
 
 | Entry | Service | Kind | Interactive | Package |

@@ -23,6 +23,18 @@ A socket lives far longer than an http request, so its principal is checked agai
 | `trigger` | `'sweep'`, `'command'`, `'event'`, `'recovery'` | The server-wide sweep; a client frame that found the check due; connection state recovery |
 | `active` | boolean | The client sent a command or event, or reconnected, since the last valid check. Always `true` unless the trigger is `'sweep'` |
 
+### Credentials that work once
+
+A [JWS assertion](../authn-keys/05-jws-assertions.md) and an [HTTP signature](../authn-keys/06-http-signatures.md) are accepted once and expire within minutes. A re-check has no newer credential than the one of the handshake, so `AuthnCredentialSource` remembers when `AuthnService` accepted it and passes that instant as `AuthnContext.acceptedAt`:
+
+- the credential's own times are judged at that instant, and its nonce is not claimed again, so the connection stays open;
+- the key and the user's status are read as they are now, so a revoked or expired key and a disabled or deleted user close the connection;
+- the same credential in another handshake is still refused as a replay.
+
+A [recovered connection](14-shutdown-and-recovery.md#connection-state-recovery) brings a new handshake, whose credential is a first use: its nonce is claimed at the recovery check, and a used one closes the connection. If that check ends `'unavailable'`, the next one claims it.
+
+A source of your own that inherits `SocketPrincipalSource.revalidate()` authenticates the handshake again. With a credential that works once, override `revalidate()` and ask your store whether the key is still good.
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
