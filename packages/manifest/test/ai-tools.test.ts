@@ -89,6 +89,40 @@ describe('manifest aiTools section', () => {
     expect(diffManifest(base, head)).to.not.have.property('widening');
   });
 
+  const widens = (before: Partial<AiToolEntry>, after: Partial<AiToolEntry>): boolean =>
+    diffManifest(withTools(tool('billing.invoice.archive', before)), withTools(tool('billing.invoice.archive', after))).widening === true;
+  const archiveAccess = { permissions: ['invoice:update'], resource: { type: 'invoice', arg: 'id' }, domain: 'billing' };
+
+  it('marks a write that becomes a read as a widening, on its own', () => {
+    expect(widens({ effect: 'write' }, { effect: 'read' })).to.equal(true);
+  });
+
+  it('marks an untrusted result that becomes trusted as a widening, on its own', () => {
+    expect(widens({ origin: 'untrusted' }, { origin: 'trusted' })).to.equal(true);
+  });
+
+  it('does not mark a public tool that now needs a permission as a widening', () => {
+    expect(widens({ access: { public: 'a liveness probe returns no data' } }, { access: archiveAccess })).to.equal(false);
+  });
+
+  it('does not mark a permission taken off the list as a widening', () => {
+    expect(widens({ access: guarded }, { access: archiveAccess })).to.equal(false);
+  });
+
+  it('marks every other change of access as a widening', () => {
+    expect(widens({ access: archiveAccess }, { access: guarded }), 'a permission added').to.equal(true);
+    expect(widens({ access: guarded }, { access: { ...archiveAccess, resource: { type: 'order', arg: 'id' } } }), 'another resource').to.equal(true);
+    expect(widens({ access: guarded }, { access: { ...archiveAccess, domain: 'sales' } }), 'another domain').to.equal(true);
+    expect(widens({ access: archiveAccess }, { access: { public: 'a liveness probe returns no data' } }), 'made public').to.equal(true);
+    expect(widens({}, { access: archiveAccess }), 'not stated before').to.equal(true);
+  });
+
+  it('says that a route tool without its own access has the access of its route', () => {
+    expect(rows(manifestWith(), withTools(tool('billing.invoice.get', { target: routeTarget, effect: 'read' })))).to.deep.equal([
+      { section: 'aiTools', kind: 'added', id: 'billing.invoice.get', breaking: false, detail: 'new tool (runs route GET /invoices/:id, effect read, access of its route, origin untrusted)' },
+    ]);
+  });
+
   it('compares the input schema as what a caller sends and the output schema as what it reads', () => {
     const view = objectSchema(['total'], { total: { type: 'number' } });
     const base = manifestWith({

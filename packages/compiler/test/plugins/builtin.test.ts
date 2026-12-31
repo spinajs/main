@@ -10,7 +10,7 @@ describe('the engine steps', () => {
     expect(ordered.order.map((s) => s.name)).to.deep.equal(ENGINE_STEPS.map((s) => s.name));
   });
 
-  it('have unique names and write every section but aiTools between them',() => {
+  it('have unique names and write every section but aiTools between them', () => {
     const names = ENGINE_STEPS.map((s) => s.name);
     expect(new Set(names).size).to.equal(names.length);
     expect(names.every((name) => name.startsWith('engine:'))).to.equal(true);

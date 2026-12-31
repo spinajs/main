@@ -15,12 +15,13 @@ function targetText({ target }: AiToolEntry): string {
 
 const resourceText = ({ type, arg, id }: AiToolResource): string => ` on ${type}${arg === undefined ? '' : ` (argument ${arg})`}${id === undefined ? '' : ` ${id}`}`;
 
+const scopeText = ({ resource, domain }: { resource?: AiToolResource; domain?: string }): string => `${resource === undefined ? '' : resourceText(resource)}${domain === undefined ? '' : ` in ${domain}`}`;
+
 /** `public` without its reason: a reworded reason does not change the guard. */
-function accessText({ access }: AiToolEntry): string {
-  if (access === undefined) return 'not stated';
+function accessText({ access, target }: AiToolEntry): string {
+  if (access === undefined) return target.kind === 'route' ? 'of its route' : 'not stated';
   if ('public' in access) return 'public';
-  const permissions = [...access.permissions].sort(compareStrings).join(' OR ');
-  return `${permissions}${access.resource === undefined ? '' : resourceText(access.resource)}${access.domain === undefined ? '' : ` in ${access.domain}`}`;
+  return `${[...access.permissions].sort(compareStrings).join(' OR ')}${scopeText(access)}`;
 }
 
 const FACETS: Facets<AiToolEntry> = [
@@ -30,9 +31,14 @@ const FACETS: Facets<AiToolEntry> = [
   ['origin', (tool) => tool.origin],
 ];
 
-/** Any change of `access` counts: permissions are names, and the diff cannot tell which of two sets lets more callers in. */
+/** Whoever passes `after` passed `before`, as any one permission of a list allows. An `access` that is not stated tells nothing. */
+function strengthens(before: AiToolEntry['access'], after: AiToolEntry['access']): boolean {
+  if (before === undefined || after === undefined || 'public' in after) return false;
+  return 'public' in before || (scopeText(before) === scopeText(after) && after.permissions.every((permission) => before.permissions.includes(permission)));
+}
+
 const loosens = (before: AiToolEntry, after: AiToolEntry): boolean =>
-  (before.effect === 'write' && after.effect === 'read') || (before.origin === 'untrusted' && after.origin === 'trusted') || accessText(before) !== accessText(after);
+  (before.effect === 'write' && after.effect === 'read') || (before.origin === 'untrusted' && after.origin === 'trusted') || (accessText(before) !== accessText(after) && !strengthens(before.access, after.access));
 
 function schemaFindings(label: string, direction: Direction, before: string | undefined, after: string | undefined, base: Manifest, head: Manifest): Finding[] {
   if (before === undefined && after === undefined) return [];

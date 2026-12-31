@@ -89,9 +89,9 @@ An option is recorded only when the source states it as a literal. `mergeFragmen
 | `name` | The name an agent calls the tool by |
 | `target` | What the tool runs. `kind: 'route'` with `controller`, `handler` and `route`, the id of the route in `authz.entryPoints` (`GET /invoices/:id`). `kind: 'service'` with `className` and `member`. `kind: 'function'` with `export`, the name the function is exported under, when it is |
 | `effect` | `read` or `write` |
-| `origin` | `trusted` or `untrusted`: where the result of the tool comes from, as the mark states it |
+| `origin` | `trusted` or `untrusted`: where the result of the tool comes from, as the mark states it. `untrusted` when the mark states none |
 | `access` | `{ permissions, resource?, domain? }`, where any one permission allows the call, or `{ public: reason }`. Absent when the mark states none |
-| `inputSchema`, `outputSchema` | A `$id` in `schemas`. Absent when the build has no schema for it |
+| `inputSchema`, `outputSchema` | A `$id` in `schemas`. Absent when the mark states none; a route tool has the schemas of its route |
 | `description`, `title` | The texts of the mark |
 | `source` | The place of the mark |
 

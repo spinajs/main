@@ -282,7 +282,13 @@ The `aiTools` section compares the tools for AI agents (see [AI tool facts](07-r
 | What it runs, its `effect`, its `access` or its `origin` changes | `<name>` | no | `effect changed from write to read; access changed from invoice:update to not stated` |
 | Its input or output schema changes | `<name>` | as [Schema directions](#schema-directions) say: the input is a request, the output a response | `input.id is now required`, `output schema removed` |
 
-A changed row is a widening when `effect` goes from `write` to `read`, when `origin` goes from `untrusted` to `trusted`, or when `access` changes at all. Permissions are names, and the diff cannot tell which of two sets lets more callers in, so a stricter `access` is reported as a widening too and the reviewer decides. `access` reads `not stated`, `public` (the reason is not compared), or the permissions joined by `OR`, followed by `on <type>` for the resource and `in <domain>`. A schema that appears or disappears (`input schema added`, `output schema removed`) is not breaking. `description` and `title` are not compared.
+A changed row is a widening in three cases:
+
+- `effect` goes from `write` to `read`: whoever runs the tool may treat a read with less care than a write. The other way round the tool only gets stricter, so `read` to `write` gives a row and no widening.
+- `origin` goes from `untrusted` to `trusted`.
+- `access` changes, unless whoever passes now passed before. That holds for two edits, as it does for a route (see [Authz](#authz)): `public` becomes a list of permissions, or a permission is taken off the list while the resource and the domain stay the same. An `access` that is not stated tells nothing, so a change from it or to it is a widening.
+
+`access` reads `not stated`, `of its route` (a route tool that states none), `public` (the reason is not compared), or the permissions joined by `OR`, followed by `on <type>` for the resource and `in <domain>`. When two packages use one tool name, the diff keeps the last entry, so a new duplicate shows as a changed row; the doctor rule `AIT002` reports the duplicate itself. A schema that appears or disappears (`input schema added`, `output schema removed`) is not breaking. `description` and `title` are not compared.
 
 ## Inherited routes and compiler upgrades
 
@@ -304,7 +310,7 @@ The first diff after upgrading to a compiler that records inherited routes shows
 | An entry point whose access changes other than by a pure strengthening, one anonymous callers start reaching, or a removed access resource | 0 | 1 |
 | Both manifests have an IR and `@spinajs/authz-verify` is not installed | 0 | 1 |
 | A personal-data declaration removed or loosened (see [Personal data](#personal-data)) | 0 | 1 |
-| An AI tool guarded less than before, or whose `access` changed (see [AI tools](#ai-tools)) | 0 | 1 |
+| An AI tool guarded less than before, or whose `access` changed other than by a pure strengthening (see [AI tools](#ai-tools)) | 0 | 1 |
 | The two IRs differ and no cell does | 0 | 1 |
 | A head with an IR whose base has none (the app adopts the IR), neither has one, or nothing changed | 0 | 0 |
 

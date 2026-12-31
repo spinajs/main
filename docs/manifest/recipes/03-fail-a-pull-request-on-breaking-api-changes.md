@@ -43,7 +43,7 @@ Result: **BREAKING** (1 breaking of 2 changes)
 
 A change is breaking when a client written against the base can fail against the head. The direction counts: removing a property breaks a response but not a request, and making a property required breaks a request but not a response. The full rules are in [What is breaking](../diff-and-ci.md#what-is-breaking).
 
-3. Pick the gate. `--fail-on breaking` exits with `1` on a breaking change. `--fail-on widening` also fails when access got wider or could not be compared. Without `--fail-on` the exit code is `0` whatever the diff holds.
+3. Pick the gate. `--fail-on breaking` exits with `1` on a breaking change. `--fail-on widening` also fails when protection got looser, such as wider access ([Exit codes](../diff-and-ci.md#exit-codes) lists every case). Without `--fail-on` the exit code is `0` whatever the diff holds.
 
 4. Add the job to the pipeline. This GitHub Actions workflow builds both sides, writes the report to the job summary and fails on a breaking change. Adapt the build commands and `APP_ENV` to your app:
 
@@ -90,9 +90,9 @@ jobs:
 
 - `manifest:diff` reads and validates both files with `readManifest`, then calls `diffManifest`. Before comparing it cuts each manifest down to what the runtime loads (`publishedManifest`): entries with `mountedBy` are left out.
 - Routes are matched by `METHOD fullPath`, schemas are compared structurally through `$ref`, `allOf` and unions, and each section has its own rule for what is breaking (`routes`, `permissions`, `config`, `migrations`, `models`, `workflows`, `tenancy` and more).
-- `--fail-on breaking` fails on a breaking change; `--fail-on widening` adds access that widened or that could not be compared. A report that cannot be produced (an unreadable manifest) exits with `255` and writes no file, so the step above tells "breaking" (1) from "failed" (any other code).
+- `--fail-on breaking` fails on a breaking change; `--fail-on widening` adds the widenings listed under [Exit codes](../diff-and-ci.md#exit-codes). A report that cannot be produced (an unreadable manifest) exits with `255` and writes no file, so the step above tells "breaking" (1) from "failed" (any other code).
 
-See [Manifest diff and CI](../diff-and-ci.md) and [Exit codes](../diff-and-ci.md#exit-codes).
+See [Manifest diff and CI](../diff-and-ci.md).
 
 ## Variations
 
