@@ -1,5 +1,4 @@
-import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Inject, Injectable, NewInstance } from '@spinajs/di';
 import { parseIsoInstant } from '@spinajs/util';
 
 import { ConditionCompiler, ConditionFunction } from './contracts.js';
@@ -41,7 +40,6 @@ export interface CompiledCondition {
 const NEEDS_SUBJECT = Symbol('needs-subject');
 type Resolved = unknown | typeof NEEDS_SUBJECT | typeof MISSING;
 
-
 /**
  * The core `ConditionCompiler` (design §5.9). `principal.*`, `actor.*`, `env.*` and `scope.*`
  * are read now; `resource.*` becomes a residual `cmp`, or a constant when the request has an id,
@@ -49,17 +47,14 @@ type Resolved = unknown | typeof NEEDS_SUBJECT | typeof MISSING;
  * The result agrees with the Kleene evaluation of the condition row by row (`evaluateResidual`,
  * and SQL after it).
  *
- * Importing `@spinajs/authz` registers a factory for it (below), so every domain gets it instead
- * of the engine's `NoConditionCompiler`.
+ * Importing `@spinajs/authz` registers it, so every domain gets it instead of the engine's
+ * `NoConditionCompiler`. A new instance per resolve: each domain's own lists the functions, scope
+ * resolvers and adapters registered along its lineage by then.
  */
+@NewInstance()
+@Injectable(ConditionCompiler)
+@Inject(Array.chainOf(ConditionFunction), Array.chainOf(ScopeResolver), Array.chainOf(ResourceAdapter))
 export class DefaultConditionCompiler extends ConditionCompiler {
-  /** Built from what a domain sees along its container lineage, the way the host reads its models and adapters. */
-  static fromContainer(container: IContainer): DefaultConditionCompiler | Promise<DefaultConditionCompiler> {
-    const lists = [container.resolve(Array.chainOf(ConditionFunction)), container.resolve(Array.chainOf(ScopeResolver)), container.resolve(Array.chainOf(ResourceAdapter))] as const;
-    if (lists.some((l) => l instanceof Promise)) return Promise.all(lists).then(([f, r, a]) => new DefaultConditionCompiler(f, r, a));
-    return new DefaultConditionCompiler(...(lists as unknown as [ConditionFunction[], ScopeResolver[], ResourceAdapter[]]));
-  }
-
   private readonly functions: ReadonlyMap<string, ConditionFunction>;
   private readonly resourceAttributeTypes: ReadonlySet<string>;
   private readonly parsed = new WeakMap<object, ParsedCondition>();
@@ -147,11 +142,6 @@ export class DefaultConditionCompiler extends ConditionCompiler {
     return Object.freeze({ filter, cacheable: run.cacheable, needsSubject: run.needsSubject, unresolvedScope: run.unresolvedScope });
   }
 }
-
-// A factory, never cached: each domain's resolve builds a compiler from the functions, scope
-// resolvers and adapters registered along its lineage by then (a class registration would be one
-// root instance holding the lists of its first resolve).
-DI.register((container: IContainer) => DefaultConditionCompiler.fromContainer(container)).as(ConditionCompiler);
 
 class Run {
   cacheable = true;
