@@ -792,11 +792,6 @@ class SilentLog extends Log {
   public fatal(): void {}
   public security(): void {}
 
-  // The key stays unused, so the warning is written once a log package is there.
-  public override warnOnce(): boolean {
-    return false;
-  }
-
   public override child(name: string): Log {
     return new SilentLog(`${this.Name}.${name}`);
   }
