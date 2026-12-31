@@ -21,7 +21,7 @@ From `packages/intl`, one file or one test:
 
 ## Where a change reaches further
 
-- **`IIntlAsyncStorage` is a contract:** `intl-http` writes `language`, `intl-orm` reads `noTranslate`.
+- **`IIntlAsyncStorage` is a contract:** `intl-http` writes `language`, `IntlQueryMiddleware` of `intl-orm` reads both fields itself.
 - **The class name `Intl` is the DI key.** `packages/electron` declares its own `Intl` on the same key for the renderer.
 - **The `__translate*` helpers** become `__`, `__n`, `__l` and `__h` in `templates-pug` and `templates-handlebars`
   (MJML renders through Handlebars): another signature breaks template files that no compiler checks.
