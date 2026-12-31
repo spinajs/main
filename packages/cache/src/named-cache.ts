@@ -148,7 +148,7 @@ export class NamedCache extends Cache {
     if (!(ttl > 0)) throw new InvalidArgument(`ttl must be above 0, got ${String(options.ttl)}`, 'ttl');
     // Shortened, never lengthened, so maxTtl stays a hard cap of ttl + swr.
     const ttlMs = Math.max(1, Math.round(Math.min(ttl, maxTtlMs) * (1 - Math.random() * this.TtlJitter)));
-    return { ttlMs, swrMs: Math.min(parseDuration(options.swr ?? 0, 'swr'), maxTtlMs - ttlMs) };
+    return { ttlMs, swrMs: parseDuration(options.swr ?? 0, 'swr') };
   }
 
   /** A valid entry younger than ttl + swr, decoded; undefined otherwise. An undecodable entry is deleted. */
