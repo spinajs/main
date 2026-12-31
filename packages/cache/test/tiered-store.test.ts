@@ -94,6 +94,18 @@ describe('TieredCacheStore', () => {
     }
   });
 
+  // Fails when a tier is cleared only after the shared one: eventual reads would serve the entry for as long as that takes.
+  it('drops its own entry at once on a bump, before the shared tier answers', async () => {
+    const { shared, aUpper, a } = replicas();
+    await put(a, 'k', ['any:t'], 7);
+    const { promise, open } = gate();
+    sinon.stub(shared, 'bump').returns(promise);
+    const changing = a.bump(['any:t']);
+    expect(valueOf(aUpper.read('k'))).to.eq(undefined);
+    open();
+    await changing;
+  });
+
   // Fails when delete() clears the upper tier only before the shared one.
   it('does not keep an entry it copied up while the shared tier was deleting it', async () => {
     const { shared, bUpper, a, b } = replicas();
@@ -336,6 +348,7 @@ describe('TieredCacheStore between two processes', () => {
     wire.dropping = true;
     await cache('eventual', a).invalidate(['any:t']);
     expect([await cache('strict', b).get('k'), await cache('eventual', b).get('k')]).to.deep.eq([undefined, 'old']);
+    expect(await cache('eventual', b).get('k', { consistency: 'strict' }), 'strict for one call').to.eq(undefined);
     clock.tick(29_999);
     expect(await cache('eventual', b).get('k')).to.eq('old');
     clock.tick(1);

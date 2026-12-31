@@ -9,7 +9,7 @@ import { InProcessTransport, MessageTransport } from '@spinajs/message-bus';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheScope, CacheStore, MemoryCacheStore, cache } from '../src/index.js';
-import type { CacheReadOptions, CacheStoreRead } from '../src/index.js';
+import type { CacheEntry, CacheReadOptions, CacheStoreRead } from '../src/index.js';
 
 const seen: IPerfMetric[] = [];
 
@@ -35,6 +35,21 @@ class DownStore extends MemoryCacheStore {
   public override async bump(tags: readonly string[]): Promise<void> {
     DownStore.bumps += 1;
     await super.bump(tags);
+  }
+}
+
+@NewInstance()
+@Injectable(CacheStore)
+class GarbledStore extends MemoryCacheStore {
+  public static deletes = 0;
+
+  public override async set(key: string, entry: CacheEntry): Promise<void> {
+    await super.set(key, { ...entry, value: new Uint8Array([1, 2, 3]) });
+  }
+
+  public override async delete(key: string): Promise<void> {
+    GarbledStore.deletes += 1;
+    await super.delete(key);
   }
 }
 
@@ -155,6 +170,18 @@ describe('cache metrics', () => {
     await boot({ cache: { ...CONFIG.cache, caches: { ...CONFIG.cache.caches, closed: { store: OpenRefusingStore.name } } } });
     expect(await cache('closed').wrap('k', { ttl: '1m' }, async () => 7)).to.eq(7);
     expect(counters('cache.error')).to.deep.include({ cache: 'closed', layer: 'app', op: 'open', value: 1 });
+  });
+
+  // Fails when bytes that cannot be decoded reach the caller as an error, are not counted, or stay in the store.
+  it('reads bytes it cannot decode as a miss, counts them with op decode, and deletes the entry', async () => {
+    await app.dispose();
+    await boot({ cache: { ...CONFIG.cache, caches: { garbled: { store: GarbledStore.name } } } });
+    GarbledStore.deletes = 0;
+    await cache('garbled').set('k', 1, { ttl: '1m' });
+    expect([await cache('garbled').get('k'), GarbledStore.deletes]).to.deep.eq([undefined, 1]);
+    // The second read finds nothing, so it has nothing to count or delete.
+    expect([await cache('garbled').get('k'), GarbledStore.deletes]).to.deep.eq([undefined, 1]);
+    expect(counters('cache.error')).to.deep.eq([{ cache: 'garbled', layer: 'app', op: 'decode', value: 1 }]);
   });
 
   // Fails when the lower tier of a tiered cache counts its failures or skips under other names or labels.
