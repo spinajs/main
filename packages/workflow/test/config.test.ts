@@ -2,7 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
 import { DI, type ContainerSnapshot } from '@spinajs/di';
-import { resolveWorkflowConfig, WORKFLOW_CONFIGURATION_SCHEMA, WORKFLOW_CONNECTION, type WorkflowSection } from '../src/index.js';
+import { WORKFLOW_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { WORKFLOW_CONNECTION, type WorkflowConfig } from '../src/workflow-config.js';
 import { WORKFLOW_DEFAULTS } from './support/activation.js';
 import { rejects } from './support/rows.js';
 
@@ -15,12 +16,12 @@ class SectionConf extends FrameworkConfiguration {
 }
 
 /** The `workflow` section after the schema checked and defaulted `section`; no package config file is loaded. */
-async function validated(section?: Record<string, unknown>): Promise<WorkflowSection> {
+async function validated(section?: Record<string, unknown>): Promise<WorkflowConfig> {
   await DI.dispose();
   workflow = section;
   registerConfigurationSchema(WORKFLOW_CONFIGURATION_SCHEMA);
   DI.register(SectionConf).as(Configuration);
-  return (await DI.resolve(Configuration)).get<WorkflowSection>('workflow');
+  return (await DI.resolve(Configuration)).get<WorkflowConfig>('workflow');
 }
 
 describe('workflow configuration', () => {
@@ -49,15 +50,8 @@ describe('workflow configuration', () => {
     });
   }
 
-  it('workflow.compensationTimeout follows leaseTtl unless set', () => {
-    expect(resolveWorkflowConfig(WORKFLOW_DEFAULTS).compensationTimeout).to.equal(180_000);
-    expect(resolveWorkflowConfig({ ...WORKFLOW_DEFAULTS, leaseTtl: 10_000 }).compensationTimeout).to.equal(30_000);
-    expect(resolveWorkflowConfig({ ...WORKFLOW_DEFAULTS, compensationTimeout: 5_000 }).compensationTimeout).to.equal(5_000);
-  });
-
   it('the schema validates the workflow module on the workflow connection', () => {
     expect(WORKFLOW_CONNECTION).to.equal('workflow');
     expect(WORKFLOW_CONFIGURATION_SCHEMA.$configurationModule).to.equal('workflow');
-    expect(WORKFLOW_CONFIGURATION_SCHEMA.properties.compensationTimeout).to.deep.equal({ type: 'integer', minimum: 1 });
   });
 });

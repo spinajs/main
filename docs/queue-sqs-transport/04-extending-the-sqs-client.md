@@ -98,7 +98,7 @@ Protected state a subclass can use:
 | `Sqs` | `SqsQueueClient` | The `SQSClient`, set in `resolve()` |
 | `Subscriptions` | `SqsQueueClient` | [`QueueSubscriptions<SqsSubscription>`](../queue/04-transports.md#keeping-the-subscriptions): one entry per queue URL, with its poll loop and the callbacks on it |
 | `Loops` | `SqsQueueClient` | `TaskTracker` of the running poll loops; `dispose()` waits for it |
-| `Disposing` | `QueueClient` | `true` once `dispose()` has started; `subscribe()` is refused from then on |
+| `Disposing` | `QueueClient` | `true` once `dispose()` has started |
 | `Log` | `QueueClient` | The `queue` logger |
 | `Routing` | `QueueClient` | `queue.routing`, read live |
 | `RetryMode` | `SqsQueueClient` | `'redrive'` or `'transport'`, set in `resolve()` from `options.retryMode` |

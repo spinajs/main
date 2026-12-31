@@ -1,52 +1,39 @@
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { Log, Logger } from '@spinajs/log';
-import { isPlainObject } from '@spinajs/util';
+import type { Principal } from '@spinajs/authz';
+import { PrincipalSource } from '@spinajs/authz-http';
+import { Config } from '@spinajs/configuration';
+import { Injectable } from '@spinajs/di';
+import type { Request } from '@spinajs/http';
+import { timingSafeEqualDigest } from '@spinajs/util/crypto';
 
 /** The service principal `telemetry.auth.token` authenticates: `service:telemetry`. */
 export const TELEMETRY_SERVICE = 'telemetry';
 
-const SERVICES = ['authz', 'http', 'services'];
+// Not authenticated: the token reads the telemetry endpoints and no `IsAuthenticated` route of the app.
+const SCRAPER: Principal = Object.freeze({ type: 'service', id: TELEMETRY_SERVICE, authenticated: false, source: 'service', attributes: Object.freeze({}) });
 
-// The entries this module added, so a second run tells them from an app's own `telemetry` entry.
-const bridged = new WeakSet<object>();
+// A reference is never a token.
+const REFERENCE = /^[a-zA-Z0-9-]+:\/\//;
 
 /**
- * Hands a non-empty `telemetry.auth.token` to authz-http's ServicePrincipalSource: appends to
- * `authz.http.services` the `telemetry` service on the `x-metrics-token` header and on
- * `Authorization: Bearer <token>`, unauthenticated, so the token reads the telemetry endpoints and
- * no `IsAuthenticated` route of the app. An entry named `telemetry` the app configured wins, and
- * the token key is then ignored. Runs again without adding duplicates.
+ * `service:telemetry` for a request that carries `telemetry.auth.token` in `x-metrics-token` or as
+ * `Authorization: Bearer <token>`, the only form stock Prometheus sends. An empty token admits nobody.
  */
-export function bridgeTelemetryToken(cfg: Pick<Configuration, 'get' | 'set'>, log?: { info(message: string): void }): void {
-  const token = cfg.get<string | undefined>(['telemetry', 'auth', 'token']);
-  if (!token) return;
+@Injectable(PrincipalSource)
+export class TelemetryTokenSource extends PrincipalSource {
+  public readonly name = 'telemetry-token';
+  public readonly order = 40;
 
-  const services = cfg.get<readonly object[]>(SERVICES);
-  const own = services.filter((s) => isPlainObject(s) && s.name === TELEMETRY_SERVICE);
-  if (own.length > 0) {
-    if (!own.every((s) => bridged.has(s))) log?.info(`telemetry.auth.token is ignored: authz.http.services already names the ${TELEMETRY_SERVICE} service`);
-    return;
+  @Config('telemetry.auth.token')
+  protected Token: string;
+
+  public async authenticate({ headers }: Request): Promise<Principal | null> {
+    const token = this.Token;
+    if (typeof token !== 'string' || !token || REFERENCE.test(token)) return null;
+    return this.matches(headers['x-metrics-token'], token) || this.matches(headers.authorization, `Bearer ${token}`) ? SCRAPER : null;
   }
 
-  // ServicePrincipalSource compares a header's whole value, and stock Prometheus scrape configs
-  // send only `Authorization: Bearer <token>`, so the Bearer form is an entry of its own.
-  const entries = [
-    { name: TELEMETRY_SERVICE, header: 'x-metrics-token', token, authenticated: false },
-    { name: TELEMETRY_SERVICE, header: 'authorization', token: `Bearer ${token}`, authenticated: false },
-  ];
-  for (const e of entries) bridged.add(e);
-  cfg.set(SERVICES, [...services, ...entries]);
-}
-
-/** Runs {@link bridgeTelemetryToken} on the Configuration, resolving it first when the bootstrappers run before it boots. */
-@Injectable(Bootstrapper)
-export class TelemetryServiceTokenBootstrapper extends Bootstrapper {
-  @Logger('telemetry')
-  protected Log: Log;
-
-  public async bootstrap(): Promise<void> {
-    const cfg = await DI.resolve(Configuration);
-    bridgeTelemetryToken(cfg, this.Log);
+  // The whole value, not parseBearer(): a configured token may hold characters outside the b64token grammar.
+  private matches(presented: unknown, expected: string): boolean {
+    return typeof presented === 'string' && timingSafeEqualDigest(presented, expected);
   }
 }

@@ -8,7 +8,7 @@
 | [`esm-module-support`](#esm-module-support) | `DI.setESMModuleSupport()` and the `typeof module` switch | A switch inside a template string or a concatenation: warning only |
 | [`problem-json-note`](#problem-json-note) | Nothing | TODO above every `@HandleException` |
 | [`http-middleware-hooks`](#http-middleware-hooks) | Nothing | TODO above each middleware hook that was removed or changed |
-| [`removed-names`](#removed-names) | Nothing | TODO and warning for each import of a name listed on [Removed names](04-removed-names.md) |
+| [`removed-names`](#removed-names) | Nothing | TODO and warning for each import of a name listed on [Removed names](04-removed-names.md), and for an override that 4.0 no longer calls |
 
 Every comment starts with `// TODO(spinajs-4):`.
 
@@ -151,7 +151,8 @@ import { groupBy, nextTick, sleep } from '@spinajs/util';
 The code stays as it is, because many replacements have other arguments. The page says what to write instead. Delete the TODO when the import is right.
 
 - It reads `import { ... } from '@spinajs/<package>'`. `import * as util`, `import()`, `require()` and a re-export (`export { groupBy } from '@spinajs/util'`) are not marked; the compiler finds those.
-- A removed method or a name in a configuration file is not marked either: see [Members](04-removed-names.md#members) and [Names in configuration files](04-removed-names.md#names-in-configuration-files).
+- It also marks an override that can still compile but that 4.0 never calls, in a class that extends one of the three stores listed under [Members](04-removed-names.md#members), and says what to do instead. It goes by the name after `extends`. So it also marks a subclass of your own class of the same name, and it misses a renamed import, a subclass of a subclass, and a hook written as a property: search for those yourself.
+- Another removed method or a name in a configuration file is not marked: see [Members](04-removed-names.md#members) and [Names in configuration files](04-removed-names.md#names-in-configuration-files).
 
 ## Related
 
