@@ -20,5 +20,6 @@ export * from './middleware.js';
 export * from './invalidate.js';
 export * from './tag-log.js';
 export * from './cursor.js';
+export * from './tag-log-tail.js';
 export * from './db-tag-bus.js';
 export * from './migrations/index.js';

@@ -2,7 +2,7 @@ import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import type { Constructor, IContainer } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { MigrationTransactionMode, Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -110,13 +110,11 @@ export function driverNamed(name: string): OrmDriver {
 }
 
 /** The bus of another process on the same databases: its own origin, cursors and knowledge of the log. */
-export function otherProcess(): DbTagBus;
-export function otherProcess<T extends DbTagBus>(type: Constructor<T>): T;
-export function otherProcess(type: Constructor<DbTagBus> = DbTagBus): DbTagBus {
+export function otherProcess(): DbTagBus {
   const container = DI.child();
   container.register(CacheTagLog).asSelf();
-  container.register(type).asSelf();
-  return container.resolve(type);
+  container.register(DbTagBus).asSelf();
+  return container.resolve(DbTagBus);
 }
 
 /** A second connection to the database of `main`, as tenancy-orm adds one per tenant: it opens on its first statement. */
