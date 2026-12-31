@@ -30,9 +30,9 @@ Subclass when the storage stays `user_sessions` but one behaviour changes. The m
 | --- | --- |
 | `cleanupExpired(): Promise<number>` | change what the sweep deletes, or report it elsewhere. |
 | `toSession(row, lenient)` | build the `ISession` differently, for example from extra columns. Keep returning `null` for a row without a readable `Subject`. |
-| `matching(subject, includeImpersonations)` | widen which rows a revocation counts and deletes, or change which rows a listing answers. Narrowing it does not spare a row from `deleteBySubject()`, which then deletes by `Subject` itself. |
+| `matching(subject, includeImpersonations)` | change which sessions `listBySubject()` answers. `deleteBySubject()` does not use it: override that method to end more sessions. |
 | `resolve()` / `dispose()` | start or stop extra work. Call `super` to keep the sweep timer. |
-| `CleanupInterval` | fix the sweep period in code instead of config. |
+| `CleanupInterval` | fix the sweep period in code instead of config; `0` starts no timer. |
 
 The public storage methods (`restore`, `save`, `touch`, `delete`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `listBySubject`) carry the security rules of the session contract: update-only `touch`, fail-closed `State`, exact revocation counts. Wrap them with `super` calls rather than rewriting them.
 
@@ -204,7 +204,7 @@ Import the module that declares it from your application, so `@Migration()` regi
 
 ### Log output
 
-`DbSessionStore` logs under the category `db-session-store`: one `info` line per timed sweep that deleted rows, an `error` line when one fails, and a `warn` line for each row with undecodable `Data` a revocation or listing reads and for each session [treated as expired because a column is unreadable](01-db-session-store.md#unreadable-expiration).
+`DbSessionStore` logs under the category `db-session-store`: one `info` line per timed sweep that deleted rows, an `error` line when one fails, and a `warn` line for each row with undecodable `Data` a listing reads and for each session [treated as expired because a column is unreadable](01-db-session-store.md#unreadable-expiration).
 
 ```ts
 logger: {

@@ -11,7 +11,6 @@ import type { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
 import { bootStore, disposeStore, sessionConnection } from './support.js';
 
-const HOUR = 3_600_000;
 const alice = { type: 'user', id: 'alice' };
 
 describe('db session provider with a read replica that is behind', function () {
@@ -31,8 +30,8 @@ describe('db session provider with a read replica that is behind', function () {
 
   const save = (SessionId: string, extra: Partial<ISession> = {}) => store.save(new UserSession({ SessionId, Subject: alice, State: 'active', Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map(), ...extra }));
 
-  async function boot(db: Record<string, unknown> = {}): Promise<void> {
-    store = await bootStore({ expiration: { service: 'SlidingExpiration', ttl: 60 }, db: { cleanupInterval: HOUR, ...db } }, [{ Filename: ':memory:' }]);
+  async function boot(session: Record<string, unknown> = {}): Promise<void> {
+    store = await bootStore(session, { Replicas: [{ Filename: ':memory:' }] });
     primary = await sessionConnection();
     replica = (await DI.resolve(Orm)).Replicas.get('session-provider-connection')![0] as SqliteOrmDriver;
 
@@ -68,6 +67,14 @@ describe('db session provider with a read replica that is behind', function () {
     expect((await store.listBySubject(alice)).map((s) => s.SessionId)).to.deep.equal(['new']);
   });
 
+  it('a second save clears the columns the session no longer has', async () => {
+    await save('again', { Impersonator: { type: 'user', id: 'admin' }, ExternalKey: 'idp-1', Tenant: 'acme' });
+    await save('again');
+
+    const [row] = (await primary.select().from('user_sessions')) as Record<string, unknown>[];
+    expect([row.ImpersonatorId, row.ExternalKey, row.Tenant]).to.deep.equal([null, null, null]);
+  });
+
   const REVOCATIONS: [method: string, revoke: () => Promise<number>][] = [
     ['deleteBySubject', () => store.deleteBySubject(alice)],
     ['deleteByExternalKey', () => store.deleteByExternalKey('idp-1')],
@@ -82,7 +89,7 @@ describe('db session provider with a read replica that is behind', function () {
   }
 
   it('the sweep goes on after its first batch while the replica still shows the rows it deleted', async () => {
-    await boot({ cleanupBatch: 1 });
+    await boot({ db: { cleanupBatch: 1 } });
     const passed = DateTime.now().minus({ minutes: 1 });
     await save('passed-1', { Expiration: passed });
     await save('passed-2', { Expiration: passed });

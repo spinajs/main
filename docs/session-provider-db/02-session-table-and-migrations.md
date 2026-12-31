@@ -29,11 +29,12 @@ When no connection or alias has the name, `Orm` logs `Cannot find connection ses
 | `@Connection('session-provider-connection')` | `DbSession` | connection name | Binds the model to that connection or alias. |
 | `@Model('user_sessions')` | `DbSession` | table name | Maps the model to the table. |
 | `@Primary()` | `DbSession.SessionId` | | Primary key; `destroy()` deletes by it. |
-| `@CreatedAt()` | `DbSession.CreatedAt` | | Creation timestamp column. |
-| `@DateTime()` | `DbSession.Expiration` | | Converts the column to a luxon `DateTime`. |
+| `@CreatedAt()` | `DbSession.CreatedAt` | | Creation timestamp column. An upsert of a stored row keeps its value. |
+| `@DateTime({ nullable: true })` | `DbSession.Expiration` | | Converts the column to a luxon `DateTime`; it can be `NULL`. |
+| `@Column({ family: 'json' })` | `DbSession.Data` | SQL type | States the type of the column for the manifest and `migrate-diff`. It converts nothing. |
 | `@Migration('session-provider-connection')` | the four migrations | connection name | Registers the migration for that connection. |
 
-`DbSession.Data` has **no** `@Json()` decorator: the store writes the string from `encodeSessionData()`, and `@Json()` would encode it a second time.
+`DbSession.Data` has **no** `@Json()` decorator, only `@Column({ family: 'json' })`: the store writes the string from `encodeSessionData()`, and `@Json()` would encode it a second time.
 
 ## Configuration
 
@@ -75,9 +76,8 @@ this.Config = _.merge(this.Config, {
 | --- | --- | --- |
 | `SessionId` | `string` | `SessionId` |
 | `CreatedAt` | `DateTime` | `CreatedAt` |
-| `Expiration` | `DateTime` | `Expiration` (`null` when the column is `NULL` or holds no readable datetime) |
-| `ExpirationSet` | `boolean \| undefined` | none: on the rows the store reads, whether `Expiration` is not `NULL` |
-| `Data` | `string` | `Data`. A MySQL `json` column reads back as a parsed object, SQLite as text. |
+| `Expiration` | `DateTime \| null` | `Expiration` (`null` when the column is `NULL` or holds no readable datetime) |
+| `Data` | `string` | `Data`. MySQL and PostgreSQL give it back as a parsed object, SQLite as text. |
 | `Subject` | `string \| null` | `Subject` |
 | `ImpersonatorId` | `string \| null` | `ImpersonatorId` |
 | `State` | `string \| null` | `State` |
@@ -109,7 +109,8 @@ this.Config = _.merge(this.Config, {
 @Json()
 public Data: string;
 
-// Do: leave Data undecorated and decode with decodeSessionData() from @spinajs/authn-session.
+// Do: state only the column type and decode with decodeSessionData() from @spinajs/authn-session.
+@Column({ family: 'json' })
 public Data: string;
 ```
 
