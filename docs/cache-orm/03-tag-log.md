@@ -44,6 +44,10 @@ the insert fails inside a transaction, the transaction fails with `CacheTagLogWr
 an invalidation never lets its write commit without it. Outside a transaction the write has committed already; the
 failure is counted (`cache.error`, `op: 'publish'`).
 
+A look-up of the table that fails, for example because PostgreSQL has no free connection when the process starts, does
+not count as a missing table. It has the effect of a failed insert, at a poll that of a failed poll, and the next write
+or poll looks again.
+
 ## Late commits
 
 A transaction may take a sequence number before another one and commit after it. The tail remembers every sequence it

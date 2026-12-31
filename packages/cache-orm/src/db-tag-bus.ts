@@ -176,9 +176,8 @@ export class DbTagBus extends TransactionalTagBus {
 
   /** The write has committed already: a failed append is counted, and only other processes miss the bump. */
   private async append(driver: OrmDriver, bumps: readonly TagBump[]): Promise<void> {
-    if (!(await this.TagLog.ready(driver))) return;
     try {
-      await this.TagLog.append(driver, bumps, this.origin);
+      if (await this.TagLog.ready(driver)) await this.TagLog.append(driver, bumps, this.origin);
     } catch (error) {
       Perf.count(CACHE_METRICS.error, 1, { layer: 'orm', op: 'publish' });
       this.warn({ op: 'publish', error }, 'cache-orm: publish failed; entries that read the written rows may stay until their TTL');
@@ -187,9 +186,8 @@ export class DbTagBus extends TransactionalTagBus {
 
   /** The invalidation commits with its write or the write fails (owner decision); only a table missing from the start degrades. */
   private async appendInTransaction(driver: OrmDriver, bumps: readonly TagBump[]): Promise<void> {
-    if (!(await this.TagLog.ready(driver))) return;
     try {
-      await this.TagLog.append(driver, bumps, this.origin);
+      if (await this.TagLog.ready(driver)) await this.TagLog.append(driver, bumps, this.origin);
     } catch (error) {
       throw new CacheTagLogWriteFailed(
         `cache-orm: appending ${bumps.length} invalidations to cache_tag_log on connection ${String(driver.Options.Name)} failed inside the transaction that wrote them, so that transaction fails too (DbTagBus)`,
