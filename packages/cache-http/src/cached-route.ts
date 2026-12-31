@@ -2,9 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Logger } from '@spinajs/log';
-import type { Log } from '@spinajs/log';
-import { Perf } from '@spinajs/log-common';
+import { Logger, Perf } from '@spinajs/log-common';
+import type { Log } from '@spinajs/log-common';
 import { CACHE_METRICS, CacheService } from '@spinajs/cache';
 import type { Cache } from '@spinajs/cache';
 import { BaseController, DataTransformer, IdempotencyScopePart, Response, RouteMiddleware, routeChainName } from '@spinajs/http';
@@ -72,8 +71,6 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
 
   // a request of another method (HEAD on a GET route) is answered from the store, never stored: the method is not in the key
   private routeMethod = '';
-
-  private readonly warned = new Set<string>();
 
   // when a cache call of this route (lookup, store) last logged a failure
   private readonly failedAt = new Map<string, number>();
@@ -212,10 +209,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
 
   /** One warning per reason and route. */
   protected uncached(reason: string): undefined {
-    if (!this.warned.has(reason)) {
-      this.warned.add(reason);
-      this.Log.warn({ route: this.namespace, reason }, 'Response cache of ${route}: ${reason}');
-    }
+    this.Log.warnOnce(`response cache of ${this.namespace}: ${reason}`, { route: this.namespace, reason }, 'Response cache of ${route}: ${reason}');
     return undefined;
   }
 }
