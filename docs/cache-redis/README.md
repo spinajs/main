@@ -117,7 +117,7 @@ docker compose --profile test rm -sfv redis
 It writes under a random key prefix and deletes only its own keys. One test runs `SCRIPT FLUSH`, so give it a Redis of
 its own.
 
-## Related
+## Related packages
 
 - [Recipes](recipes/README.md): share one cache across instances, invalidate memory caches, keep hot values in memory.
 - [Messages of the message bus](02-message-transport.md): `RedisMessageTransport` carries the messages of
