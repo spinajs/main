@@ -88,6 +88,14 @@ describe('replayDecision', function () {
     expect(report.divergence).to.deep.equal([{ part: 'outcome', recorded: 'allow', replayed: 'deny' }]);
   });
 
+  it('with a model the IR cannot see, a different answer is unreplayable and names the model; an equal one stays faithful', async () => {
+    const w = await world({ ...irOf(), opaque: [{ kind: 'model', name: 'custom' }, { kind: 'condition-function', name: 'app.inOffice' }] });
+    const report = await replayDecision(w.record({ allowed: false }), w.deps);
+    expect(report).to.deep.include({ replay: 'unreplayable', divergence: [] });
+    expect(report.missing).to.deep.equal([{ input: 'opaque', key: 'custom', reason: 'the model has no toIR, so its vote is not in the IR' }]);
+    expect((await replayDecision(w.record(), w.deps)).replay).to.equal('faithful');
+  });
+
   it('names the policy version it cannot load, and divergent when the stored IR hashes elsewhere', async () => {
     const w = await world();
     expect((await replayDecision(w.record({ policyHash: 'unknown' }), w.deps)).missing).to.deep.equal([{ input: 'policy_version', key: 'unknown', reason: 'the decision was logged without a policy hash' }]);
