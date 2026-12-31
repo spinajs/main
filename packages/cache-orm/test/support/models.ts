@@ -33,6 +33,19 @@ export class Invoice extends ModelBase<Invoice> {
 }
 
 @Connection('main')
+@Model('stock')
+@Cacheable({ partitionBy: ['shop_id'] })
+export class Stock extends ModelBase<Stock> {
+  @Primary({ generated: 'assigned' })
+  public shop_id!: number;
+
+  @Primary({ generated: 'assigned' })
+  public Sku!: string;
+
+  public Amount!: number;
+}
+
+@Connection('main')
 @Model('note')
 export class Note extends ModelBase<Note> {
   @Primary()

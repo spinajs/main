@@ -3,7 +3,8 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { MessageBus } from '@spinajs/message-bus';
-import { SelectQueryBuilder } from '@spinajs/orm';
+import { QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TRANSPORTS, bootCacheApp, heard, mainDriver, seed, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
@@ -12,6 +13,13 @@ import { Customer, Invoice } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
+
+/** An after hook at the default order that fails once an update of the invoices has run. */
+class FailAfterUpdate extends QueryMiddleware {
+  public afterQueryExecution(query: QueryBuilder): void {
+    if (query instanceof UpdateQueryBuilder && query.Table === 'invoice') throw new Error('an after hook failed');
+  }
+}
 
 for (const transport of TRANSPORTS) {
   describe(`write invalidation on ${transport}`, function () {
@@ -103,6 +111,17 @@ function writeInvalidation(transport: string): void {
     await Customer.where('Id', 1).cache({ ttl: '1m' });
 
     expect(primary.callCount).to.eq(1);
+  });
+
+  it('drops the entries of a write that stands although a later after hook of it failed', async () => {
+    await app.dispose();
+    app = await bootCacheApp({ transport, register: (container) => container.register(FailAfterUpdate).as(QueryMiddleware) });
+    await seed();
+    await ofCustomer(1);
+    await expect(Invoice.update({ Status: 'void' }).where('Id', 1)).to.be.rejectedWith('an after hook failed');
+    const after: Invoice[] = await ofCustomer(1);
+
+    expect(after[0].Status).to.eq('void');
   });
 
   it('publishes nothing for a transaction that rolls back, and keeps the entry', async () => {

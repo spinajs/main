@@ -13,7 +13,7 @@ import { CacheTagLog, CacheTagLogWriteFailed, Cacheable } from '../src/index.js'
 import { SQLITE_DB, bootCacheApp, heard, mainDriver, seed, statements } from './support/app.js';
 import type { CacheAppOptions, StatementSpy } from './support/app.js';
 import { logRows } from './support/log.js';
-import { Customer, Invoice, Note } from './support/models.js';
+import { Customer, Invoice, Note, Stock } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -188,6 +188,24 @@ describe('bulk writes through the write capture', function () {
       ['any:shop_note', 'bulk:shop_note'],
     ]);
     expect(sql.selects('shop_note')).to.deep.eq([]);
+  });
+
+  it('stays out of a model with a composite key, whose writes the capture would refuse', async () => {
+    await boot({ cache: CAPTURE });
+    await Stock.insert([
+      { shop_id: 1, Sku: 'a', Amount: 1 },
+      { shop_id: 1, Sku: 'b', Amount: 1 },
+    ]);
+    seen.length = 0;
+    await Stock.update({ Amount: 2 }).where('Amount', 1);
+    await Stock.destroy().where('Sku', 'a');
+    const left: Stock[] = await Stock.where('shop_id', 1);
+
+    expect(left.map((stock) => [stock.Sku, stock.Amount])).to.deep.eq([['b', 2]]);
+    expect(seen).to.deep.eq([
+      ['any:stock', 'bulk:stock'],
+      ['any:stock', 'bulk:stock'],
+    ]);
   });
 
   it('leaves an insert to its known keys and reads nothing', async () => {

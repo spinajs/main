@@ -105,6 +105,35 @@ describe('TagLogTail', function () {
     expect(tenant.Lifecycle.State).to.eq(ConnectionState.Disconnected);
   });
 
+  it('reads and prunes a connection added at run time that cache.orm.tagLog.connection names', async () => {
+    await app.dispose();
+    app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 3_600_000, connection: 'main@acme' } } } });
+    const tenant = addRuntimeConnection('main@acme');
+    await new CacheTagLog_2026_11_17_00_00_00().up(tenant);
+    await appendForeign(1, 'any:invoice', Date.now(), tenant);
+    await transport.poll();
+    await appendForeign(2, 'old', 0, tenant);
+
+    expect(got).to.deep.eq(['any:invoice']);
+    expect(await DI.resolve(CacheTagLog).prune()).to.eq(1);
+  });
+
+  it('reads on in one poll while a batch comes back full, ten batches at most, and the rest with the next poll', async () => {
+    await app.dispose();
+    app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 3_600_000, batch: 2 } } } });
+    const inBatches = await otherTransport();
+    const leave = await inBatches.listen(() => undefined);
+    try {
+      for (let seq = 1; seq <= 5; seq += 1) await appendForeign(seq, `row ${seq}`);
+      expect(await inBatches.poll()).to.eq(5);
+      for (let seq = 6; seq <= 26; seq += 1) await appendForeign(seq, `row ${seq}`);
+
+      expect([await inBatches.poll(), await inBatches.poll()]).to.deep.eq([20, 1]);
+    } finally {
+      leave();
+    }
+  });
+
   it('warns once when a write reaches an open connection without the log, after the tail read it quietly', async () => {
     await app.dispose();
     app = await bootCacheApp({ db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('archive')] } });

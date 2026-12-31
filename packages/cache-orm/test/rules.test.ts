@@ -8,7 +8,7 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { CacheService, MemoryCacheStore, anyTag, bulkTag, cache, partTag } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
-import { DefaultReplicaRouter, QueryContext, RawQuery, ReplicaRouter, SelectQueryBuilder } from '@spinajs/orm';
+import { Connection, DefaultReplicaRouter, HasMany, Model, ModelBase, Primary, QueryContext, RawQuery, Relation, ReplicaRouter, SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { CacheUntrackedTable, DbMessageTransport, OrmQueryResultCache } from '../src/index.js';
 import { TRANSPORTS, bootCacheApp, mainDriver, otherTransport, seed, sqlite, statements } from './support/app.js';
@@ -17,6 +17,17 @@ import { Customer, Invoice, Note } from './support/models.js';
 import { until } from './support/timing.js';
 
 chai.use(chaiAsPromised);
+
+/** The customers again, with a relation to a model that is not cacheable. */
+@Connection('main')
+@Model('customer')
+class NotedCustomer extends ModelBase<NotedCustomer> {
+  @Primary()
+  public Id!: number;
+
+  @HasMany(Note, { foreignKey: 'Id', primaryKey: 'Id' })
+  public Notes!: Relation<Note, NotedCustomer>;
+}
 
 describe('.cache(): transactions, replicas, populate, row lookups, staleness', function () {
   this.timeout(30_000);
@@ -165,6 +176,19 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
     expect(sql.selects('invoice')).to.have.length(2);
     expect(sql.selects()).to.have.length(3);
     expect(count.calledWith('cache.skip', 1, { cache: 'default', layer: 'orm', reason: 'opaque' })).to.eq(true);
+  });
+
+  it('runs an inherited populate of a model that is not cacheable uncached, without throwing, and counts it', async () => {
+    await Note.insert({ Id: 1, Body: 'x' });
+    const count = sinon.spy(Perf, 'count');
+    const withNotes = () => NotedCustomer.where('Id', 1).populate('Notes').cache({ ttl: '1m' });
+    await withNotes();
+    await Note.update({ Body: 'y' }).where('Id', 1);
+    const [customer]: NotedCustomer[] = await withNotes();
+
+    expect(customer.Notes.map((note) => note.Body)).to.deep.eq(['y']);
+    expect(sql.selects('customer')).to.have.length(1);
+    expect(count.calledWith('cache.skip', 1, { cache: 'default', layer: 'orm', reason: 'untracked' })).to.eq(true);
   });
 
   it('caches a lookup by primary key of a model with a ttl, and nothing else on its own', async () => {
