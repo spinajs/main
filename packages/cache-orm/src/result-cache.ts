@@ -6,7 +6,6 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import { QueryResultCache } from '@spinajs/orm';
 import type { ICompilerOutput, ResultCacheMiss, SelectQueryBuilder } from '@spinajs/orm';
-import { isRefusal } from './errors.js';
 import { SelectCachePlanner } from './planner.js';
 import type { StatementPlan } from './planner.js';
 import { RecentBumps } from './recent.js';
@@ -57,14 +56,7 @@ export class OrmQueryResultCache extends QueryResultCache {
   protected Log: Log;
 
   public async lookup(query: SelectQueryBuilder, compiled: ICompilerOutput): Promise<unknown[] | ResultCacheMiss | undefined> {
-    let plan: StatementPlan | undefined;
-    try {
-      plan = this.Planner.plan(query);
-    } catch (error) {
-      if (isRefusal(error)) throw error;
-      this.failed(undefined, 'get', error);
-      return undefined;
-    }
+    const plan = this.Planner.plan(query);
     if (plan === undefined) return undefined;
     try {
       return await this.read(query, compiled, plan);
@@ -109,8 +101,8 @@ export class OrmQueryResultCache extends QueryResultCache {
   }
 
   /** The statement never fails for a failure of the cache: it is counted and logged. */
-  private failed(cache: string | undefined, op: 'get' | 'set' | 'refresh', error: unknown): void {
-    Perf.count(CACHE_METRICS.error, 1, { ...(cache === undefined ? {} : { cache }), layer: 'orm', op });
+  private failed(cache: string, op: 'get' | 'set' | 'refresh', error: unknown): void {
+    Perf.count(CACHE_METRICS.error, 1, { cache, layer: 'orm', op });
     this.Log.warn({ cache, op, error }, `cache-orm: ${op} failed; the statement runs as if nothing were cached`);
   }
 }

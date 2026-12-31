@@ -199,8 +199,7 @@ read the database never sees and may be newer or older than the transaction's sn
 what may come from the cache.
 
 A statement that may not be cached throws inside a transaction as it does outside. The ORM skips the cache there by
-itself; the count and the refusals come from a query middleware that looks at every statement with `.cache()`. They also
-hold for a statement issued while the transaction commits.
+itself; the count and the refusals come from a query middleware that looks at every statement with `.cache()`.
 
 - a populate select that only inherited `.cache()` and a lookup by key of a model with a `ttl` are not counted;
 - a principal scope that a statement takes over from a scoped sub-query is set after the query middlewares ran, so
