@@ -27,9 +27,10 @@ From `packages/authn-local`, one file or one test:
 - **Log the error name, never the error**: a store error can carry the hash in its message.
 - **`requestReset` and `requestCode` count the throttle, answer, and look the login up in deferred work.** A lookup
   before the answer shows by its time which logins exist (`reset.test.ts` SR-04).
-- **`assertRevocable()` runs before a password is stored and before a reset secret is redeemed.** A process that cannot
-  end the sessions and tokens must change nothing (`revocation-services.test.ts`). Skipped for `set` with `newIdentity`
-  and for an aged expiry, which ends the sessions first.
+- **`assertRevocable()` runs before `set` stores a password and before a reset secret is redeemed.** A process that
+  cannot end the sessions and tokens must change nothing (`revocation-services.test.ts`). Skipped for `set` with
+  `newIdentity` and for an aged expiry, which ends the sessions first. `change` keeps the tokens, so it needs only the session
+  service.
 - **An aged expiry ends the sessions before it writes the marker; an admin expiry the other way round.** The job skips
   marked identities, so a failed revoke must leave the identity unmarked (`expiry.test.ts`).
 - **The login accepts 8 to 128 characters, whatever `policy.minLength` says**, or raising the setting locks people
@@ -45,8 +46,8 @@ From `packages/authn-local`, one file or one test:
 
 - **Stored formats**: hashes with `$sp<version>$` in front have to verify for ever; `users` skips `!expired` by its `!`.
   A secret purpose has at most 32 characters in `DbSecretStore`. Verify links already mailed hold the identity too.
-- **A new `AuthnMailPurpose`** needs four things in `@spinajs/email`: a template, its entry in the config, its entry in
-  the schema, and a member of `PasswordMailPurpose`, a copy of the union.
+- **A new `AuthnMailPurpose`** needs four things in `@spinajs/email`: a template, its default in the SMTP schema, its
+  key in the config type of `interfaces.ts`, and a member of `PasswordMailPurpose`, a copy of the union.
 - **The class name `AuthnMailJob`** is a key of `queue.routing` in applications and in `users/src/mail/check.ts`.
 - **Hook outputs**: `users/src/hooks/password-state.ts` reads the id and address of a reset.
 - **Results are contracts of `@spinajs/authn`**, answered by `authn-http`. New audit reasons go into docs page 12.
@@ -58,5 +59,4 @@ They break the rules of `using-di`, `using-log`, `using-queue` and `shared-helpe
 `DeferredWork`, `authnMailDeliveryOf`, `new EmailCodes()`, `DI` in `policy.ts` and `queue/dispatcher.ts`, the
 `authn-mail` route.
 
-A constructor that takes services (`...Deps`, `...Options`) is kept for existing tests. Do not add fields to it or copy
-it. A new test builds the service in a child container. Only `Argon2PasswordHasher` is documented for use with `new`.
+Only `Argon2PasswordHasher` is documented for use with `new`.

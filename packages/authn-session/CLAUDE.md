@@ -52,8 +52,8 @@ No live service is needed.
 - **`SessionProvider`, `ISession` or an export**: the db, redis and dynamodb stores, `etc/authn-session.api.md`, the
   lists in `contracts.test.ts`, docs pages 04 and 05. A new member is optional or concrete, as `deleteByTenant` is.
 - **A rule for stores** needs a case in `src/testing/session-provider-conformance.ts`, which all stores run and which is
-  public as `@spinajs/authn-session/testing`: import only mocha and chai there. A case with a write between read and
-  write uses its option `interleave`.
+  public as `@spinajs/authn-session/testing`: import no test library but mocha and chai there. A case with a write
+  between read and write uses its option `interleave`.
 - **A rule for the issuer** needs one in `runSessionIssuerConformance` of `authn-testing`, whose `MemorySessionIssuer`
   must follow it.
 - **The codec**: rows written by an older version must still decode.

@@ -15,8 +15,8 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 
 - **Claim a nonce or redeem a challenge only after the signature holds**, or anyone can use up another client's
   ("a bad signature burns nothing; a good one redeems once").
-- **Each path that finds no usable key calls `unknownKeyWork` with the algorithm of the key it did find**, or the
-  answer time tells which keys exist ("does the signature work for unknown, revoked and expired keys").
+- **A path that finds no usable key does the work of a signature check too (`unknownKeyWork`)**, or the answer time
+  tells which keys exist ("does the signature work for unknown, revoked and expired keys").
 - **The algorithm comes from the key.** `publicKeyObject` checks the key again on use, because a verifier's caller hands
   in its own keys ("a weak key handed in by the lookup is unknown_key, never verified").
 - **`isSmallOrder` on an Ed25519 signature looks redundant**: some OpenSSL versions accept such a forgery.
@@ -57,6 +57,3 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend them:
 `keysOptionsOf`, the `...Deps` objects and their getters, `usableKey`, `registerJwsSigner`,
 `encodePrincipalRef`, `decodePrincipalRef`, the `stamped` map in `registry.ts`, `createHash('sha256')` by hand.
-
-A constructor that takes services (`...Deps`) is kept for existing tests.
-Do not add fields to it or copy it. A new test builds the service in a child container.

@@ -58,5 +58,4 @@ They break the rules of `using-di` and "Use what the framework has". Do not copy
 `TotpServiceDeps`, `TotpMfaStepDeps` and the `deps.x ?? this.X ?? missing()` getters, `MfaKeyRing` and `mfaKeyRingFrom`,
 the `let result` around `refusable`, `fresh()`, `ipv6Prefix()`, the recovery code methods of `MfaSecretStore`.
 
-A constructor that takes services (`...Deps`) is kept for existing tests. Do not add fields to it or copy it. A new test
-builds the service in a child container. Only `TotpService` is documented for use with `new`.
+Only `TotpService` is documented for use with `new`.

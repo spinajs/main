@@ -9,7 +9,8 @@ From `packages/authn`, one file or one test:
 `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/<dir>/<file>.test.ts --grep "<name>" --bail`.
 
 - `buildCore()` of `test/behaviour/harness.ts` gives the real services over fakes in a child container; `dispose()` it.
-- The fakes come from the built `@spinajs/authn-testing`. `boundary` and `config-defaults` read this package's `lib/`.
+- The fakes come from the built `@spinajs/authn-testing`. `boundary`, `config-defaults` and every test that imports
+  `@spinajs/authn` by its name read this package's `lib/`: build first.
 
 ## Invariants
 
@@ -21,7 +22,8 @@ From `packages/authn`, one file or one test:
 - **`keysFor` builds `account-ip` itself and prefixes `login:` or `request:`.** A strategy's own `account-ip` could
   clear the failures of another address; without the prefix a login name could name a token's key. Tests: `D8b`, `K6`.
 - **Put addresses in throttle keys through `ipKey` or `throttleIp`**: an IPv6 client owns a whole prefix.
-- **A new `StrategyOutcome` field needs a check in `checkOutcome` (`D5`), a new `AuthnFacts` field one in `ownFacts`.**
+- **A new `StrategyOutcome` field needs a check in `checkOutcome` (`D5`).** `ownFacts` copies `AuthnFacts` by name: a
+  new field needs its place there, or it is lost when an impersonation ends.
 - **Only `service` and `agent` skip the status check**; an unknown type is refused (`VOUCHED_TYPES`). Test: `D4b`.
 - **Read the status again after the second factor**, before `elevate` or `reissue`. Test: "banned between the two ...".
 - **Hooks get copies (`hookView`, `hookCopy`), the action reads its own values.** A changed `pending.id` must not choose
@@ -41,11 +43,13 @@ From `packages/authn`, one file or one test:
 - **Contracts and subpath entries register nothing**, except `./bus`, `./hooks` and `./register-schema`. A module of
   another package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
-- **Schema:** a protection switch is `enum: [true, false]`: coercion reads `null` as `false`. A key has one schema only.
+- **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
+  has one schema only.
 
 ## Where a change reaches further
 
-- **`AuthnEventType`**: `audit-authn`, the events of `users`, `SseSessionEndListener` in `authz-http`, docs page 06.
+- **`AuthnEventType`**: `audit-authn`, the events of `users`, `SseSessionEndListener` in `authz-http`, the credential
+  admin routes and the webhook sink of `authn-http`, docs page 06.
 - **`AuthnService` behaviour**: `FakeAuthnService` in `authn-testing` copies the key and count rules by hand.
 - **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
@@ -58,4 +62,4 @@ They break the rules of `using-di`, `using-configuration`, `using-log` and `shar
 the functions in `service/boot/`, `runCredentialAdmin` and `admitted` in `hooks.ts`, `restoreHandle`, `statusRefusal`,
 `ipv6PrefixOf`, `identityThrottleKeys`, `canPeek`, `linkingSwitchesOf`, `isCredentialSelector`, `timedThrottle`,
 `FlowLimiter`, `unlinking`, throttle limits by constructor, the `DEFAULT_*` throttle constants, `AuthnAudit.over`,
-`errorClass`.
+`errorClass` (use `errorClassOf` of `@spinajs/exceptions`).

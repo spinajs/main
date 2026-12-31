@@ -17,12 +17,13 @@ From this directory, no server needed (in-memory sqlite):
 
 - **A match on the previous hash counts only until `PreviousValidUntil`**, in `validate()` and in `revokeByPlaintext()`.
   Both compare the stored hash again after the query, because a database may ignore case.
-- **Every row change goes through `changed()`**: evict, evict again after the commit, then publish. A validation inside
-  the caller's transaction caches the old row again ("is refused on both sides after the commit").
+- **Every revocation, rotation and update goes through `changed()`**: evict, evict again after the commit, then publish.
+  A validation inside the caller's transaction caches the old row again ("is refused on both sides after the commit").
 - **`cache.mark()` comes before the rows are read**, or a revocation that overtakes the read is lost ("keeps no result
   of a validation that a revoke overtook").
-- **A write repeats its condition in the `WHERE`, and the affected row count decides the answer.** A rotation also names
-  the old hash, so of two at once one caller gets a secret that works ("of two rotations racing for one token").
+- **The affected row count of a write decides its answer.** A rotation and a revocation repeat their condition in the
+  `WHERE`, and a rotation also names the old hash, so of two at once one caller gets a secret that works ("of two
+  rotations racing for one token").
 - **What a hook returns is checked like input.** Hooks work on copies, may only narrow, and get no plaintext
   (`test/hooks.test.ts`). `now` and the owner are never read from them.
 - **A stored row is not trusted.** An unknown key in `Scope`, an unknown `Kind` or `Tenant`, an empty `ExpiresAt`, or

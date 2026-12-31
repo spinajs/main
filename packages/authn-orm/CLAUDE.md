@@ -1,4 +1,4 @@
-# authn-orm
+# @spinajs/authn-orm
 
 For editing this package. Usage, schema and the race of each store: [docs/authn-orm](../../docs/authn-orm/README.md).
 A mistake here lets a login code, nonce or time step count twice, drops a login throttle, or makes stored MFA secrets
@@ -54,9 +54,5 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 
 They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: `processKey`,
 `hashKeyOf`, `init()` and `load()` in `db-throttle.ts`; the constructor argument and `store()` of `DbMfaEnrolments` and
-`DbMfaEnrolmentMarks`; `columnValues` (use `@DT({ nullable: true })`);
-delete then insert outside a transaction in `replaceRecoveryCodes`; new re-exports of names from
-`authn` (the ones in `nonces/nonce-store.ts` and `throttle/index.ts` are documented and stay).
-
-A constructor that takes services (`db?`) is kept for existing tests.
-Do not add fields to it or copy it. A new test builds the service in a child container.
+`DbMfaEnrolmentMarks`; `columnValues` (use `@DT({ nullable: true })`); new re-exports of names from `authn` (the ones in
+`nonces/nonce-store.ts` and `throttle/index.ts` are documented and stay).

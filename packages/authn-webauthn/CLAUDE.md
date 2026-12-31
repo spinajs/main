@@ -33,8 +33,8 @@ From this directory, no server needed (in-memory sqlite):
   id). Another `rpId` orphans every key, another handle every passkey.
 - **`id_hash` is the SHA-256 hex of the credential id**, because an id can be longer than an index allows.
   `credential-key-vector.test.ts` pins it: another digest orphans every row.
-- **The register hooks run after the attestation verifies and before `add`**, so a hook sees a real credential id and
-  can still refuse it.
+- **In `PasskeyService.register` the hooks run after the attestation verifies and before `add`**, so a hook sees a real
+  credential id and can still refuse it.
 - **No event or log line carries a challenge, a public key or an attestation** ("no event carries ..."). The error
   messages of `@simplewebauthn/server` quote the challenge: do not log them as they are.
 - **The ORM stores load only from `/db`.** The root entry takes `/identity` and `/recovery-codes` of authn-orm: its main
@@ -55,6 +55,3 @@ From this directory, no server needed (in-memory sqlite):
 They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them:
 the three `*Deps` types and `given`, `newChallenge`, `takeChallenge` and the functions of `ceremony.ts` that take the
 options, `WebAuthnRecoveryCodeStore`, `counterOf` and `transportsOf` in `store/orm.ts`, the private `runHooked`.
-
-A constructor that takes services (`...Deps`) is kept for existing tests.
-Do not add fields to it or copy it. A new test builds the service in a child container.
