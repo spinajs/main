@@ -25,8 +25,3 @@ change. `JobsController.test.ts` stubs the authorization, so prove an access cha
 - **The access rule**: the `job:read` grant in `authz-queue/jobs` and `B30-queue.spec.ts` in `authz-testing`.
 - **`getStatus`, `authzOf` and `canRead`** are overridden by applications: docs page 02 and the recipes.
 - **A new response field**: `IJobStatusResponse` and the table in `docs/queue-http-progress/01-job-status-route.md`.
-
-## Old patterns
-
-They break the rules of `using-di`. Do not copy or extend them: the look-ups with `DI.resolve()` in `authzOf()`.
-`AccessController` in `authz-http` injects `AuthzDomains` instead.
