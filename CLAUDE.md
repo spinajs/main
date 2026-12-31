@@ -52,6 +52,7 @@ package, read the skill first. These are all of them, in `.claude/skills/`:
 - `using-configuration`: a class that reads a config value (`@Config`, no wrapper), configuration keys, defaults, a schema,
   secrets, an implementation chosen by config.
 - `using-log`: a class that logs (`@Logger`, no wrapper), a log target or filter, log context, measuring time.
+- `using-telemetry`: a metric, a readiness check, a trace span or trace id, a guarded ops route.
 - `using-http`: a controller, route argument, validation of a request, policy, middleware, reply, error mapping, upload.
 - `using-orm`: models, migrations, relations, builder methods, query filters, transactions, SQL that differs per engine.
 - `using-cache`: a value, query result or reply kept for later, its keys and tags, a change that other processes must hear.
