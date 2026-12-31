@@ -1,8 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { resolveResponseCacheOptions } from '../src/index.js';
 import type { ResponseCacheOptions } from '../src/index.js';
-import { resolveResponseCacheOptions } from '../src/options.js';
 
 const refused = (options: unknown): Error => {
   try {
