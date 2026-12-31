@@ -692,16 +692,6 @@ A package that treats marked models differently needs two parts: a decorator tha
 descriptor and registers the class under a token of the package, and a service that knows the marked models. The service
 extends `DeclaredModels<Declaration, Index>`. It adds no method to call from outside; a subclass offers its own.
 
-| Member | Role |
-|---|---|
-| `Recorded` | You name the token the decorator registers the classes under |
-| `declarationOn(descriptor)` | You read the declaration from the descriptor |
-| `createIndex(models)` | You build what the service looks up; called with the models of the Orm, once per Orm and again when another class was marked |
-| `unlisted(model, listed)` | You make the error for a marked class with a table that the Orm does not list. Its statements would run as the listed model it extends, without the mark |
-| `declared(model)` | The declaration of the class or of its nearest marked ancestor |
-| `classes()` | The models of the Orm; before the Orm resolved, every class `@Model()` registered |
-| `index()` | The index, or `undefined` before the Orm resolved |
-
 The declaration extends `ModelDeclaration`: its `model` is the class that declared it. The descriptor of a subclass holds
 a copy of its base's fields, and `declared()` tells the copy from the original by that class.
 
