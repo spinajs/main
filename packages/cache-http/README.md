@@ -7,6 +7,10 @@ request, a hit included; what a stored reply holds does not change until it ends
 
 - `swr`: an expired reply is served while one request of the process runs the route again.
 - Concurrent requests of one key wait for the one that runs the route, at most `cache.http.waitTimeout`.
+- `store: 'validator'` keeps only the `ETag` of the reply; a request that already holds it gets 304 and the action does
+  not run.
+- `import '@spinajs/cache-http/orm'`, next to `@spinajs/cache-orm`: a stored reply takes its tags from the ORM selects
+  its action runs, so a write through the ORM drops it.
 
 Nothing is cached unless a route carries the decorator. A `'tenant'` or `'shared'` reply is the reply of the first
 caller, sent to every caller with the same key: such a route must not read the request outside its declared
