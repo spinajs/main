@@ -18,8 +18,6 @@ export * from './publish.js';
 export * from './middleware.js';
 export * from './invalidate.js';
 export * from './tag-log.js';
-export * from './connections.js';
 export * from './cursor.js';
-export * from './retention.js';
 export * from './db-tag-bus.js';
 export * from './migrations/index.js';

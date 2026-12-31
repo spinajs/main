@@ -10,6 +10,7 @@ From `packages/cache-orm`, one file or one test: `npx mocha --no-config --extens
 --node-option experimental-specifier-resolution=node --node-option loader=ts-node/esm test/<file>.test.ts
 --grep "<name>" --bail`.
 Boot with `bootCacheApp()` and `seed()` from `test/support/app.ts`; `test/fixture.ts` serves the read-set tests.
+`otherProcess()` gives the `DbTagBus` of a second process: never `new DbTagBus()`, its fields are injected.
 `bootCacheApp()` makes the tag log poll once an hour: call `DbTagBus.poll()` to read what another process wrote.
 `test/servers` needs live MySQL and Postgres. `test/transparency/*.prop.ts` and `test/faults` run many seeds: run one
 test of them by name.
@@ -33,7 +34,7 @@ test of them by name.
 - **Replace `query.Context.cache` and `cacheCapture`, never edit them**: a clone shares the object.
 - **The poll timer starts in the `DETACHED` async resource** and calls `unref()`. Started where the first subscriber
   stands, it polls inside that request's transaction.
-- **The tail and `pruneTagLog()` leave out connections added at run time** (`Lifecycle.Deferred`), unless a cacheable
+- **The tail and `CacheTagLog.prune()` leave out connections added at run time** (`Lifecycle.Deferred`), unless a cacheable
   model or `tagLog.connection` names one: a tenant's connection refuses a statement without its tenant, and its log is
   the one of its base connection.
 - **A `TransactionalTagBus` calls `recentBumps.record()` for all it delivers.** The replica guard does not subscribe to
@@ -47,7 +48,7 @@ test of them by name.
 - **`@Cacheable` options and the `@spinajs cache-query` tag above `.cache()`**: `cache-models.ts` and
   `cache-queries.ts` of the compiler read them.
 - **`DbTagBus` or the tag log**: `authz-cache` sends its own changes over the same bus (`TagBusChangeBus`).
-- **`readAfter`, `tagLogDriver` and `recentBumps`** are used by tests of `authz-cache` and `cache-http`.
+- **`CacheTagLog` and `recentBumps`** are used by tests of `authz-cache` and `cache-http`.
 
 ## Old patterns
 

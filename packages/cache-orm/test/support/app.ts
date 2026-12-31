@@ -2,7 +2,7 @@ import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import type { Constructor, IContainer } from '@spinajs/di';
 import { MigrationTransactionMode, Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -10,7 +10,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the query extension and the result cache before the Orm resolves
-import '../../src/index.js';
+import { CacheTagLog, DbTagBus } from '../../src/index.js';
 import './migrations.js';
 import { Customer, Invoice } from './models.js';
 
@@ -107,6 +107,16 @@ export function driverNamed(name: string): OrmDriver {
   const driver = DI.get(Orm)?.Connections.get(name);
   if (driver === undefined) throw new Error(`connection ${name} is not open`);
   return driver;
+}
+
+/** The bus of another process on the same databases: its own origin, cursors and knowledge of the log. */
+export function otherProcess(): DbTagBus;
+export function otherProcess<T extends DbTagBus>(type: Constructor<T>): T;
+export function otherProcess(type: Constructor<DbTagBus> = DbTagBus): DbTagBus {
+  const container = DI.child();
+  container.register(CacheTagLog).asSelf();
+  container.register(type).asSelf();
+  return container.resolve(type);
 }
 
 /** A second connection to the database of `main`, as tenancy-orm adds one per tenant: it opens on its first statement. */

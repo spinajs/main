@@ -1,5 +1,12 @@
 import type { TagBump } from '@spinajs/cache';
-import type { OrmDriver } from '@spinajs/orm';
+import { Config } from '@spinajs/configuration';
+import { Autoinject, Container, Injectable, Singleton } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log-common';
+import { Orm, rowsAffected } from '@spinajs/orm';
+import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
+import { chunk, isDefined } from '@spinajs/util';
+import { CacheableModels } from './cacheable-models.js';
 
 export const CACHE_TAG_LOG_TABLE = 'cache_tag_log';
 
@@ -23,54 +30,147 @@ export function toTagLogRow(value: unknown): TagLogRow | undefined {
   return { seq, tag, stamp, origin, createdAt };
 }
 
-/** @internal */
-export async function hasTagLog(driver: OrmDriver): Promise<boolean> {
-  try {
-    return (await driver.schema().tableInfo(CACHE_TAG_LOG_TABLE)).length > 0;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * One row per bump on `driver`; inside a transaction in scope it commits or rolls back with it.
- * @internal
- */
-export async function appendTags(driver: OrmDriver, bumps: readonly TagBump[], origin: string, at: number): Promise<void> {
-  await driver
-    .insert()
-    .into(CACHE_TAG_LOG_TABLE)
-    .values(bumps.map((bump) => ({ tag: bump.tag, stamp: bump.version, origin, created_at: at })));
-}
-
 const COLUMNS = ['seq', 'tag', 'stamp', 'origin', 'created_at'];
 // Far below every driver's limit on bound parameters.
 const SEQS_PER_READ = 500;
+const HOUR_MS = 3_600_000;
 
-const rowsOf = (rows: unknown): TagLogRow[] => (Array.isArray(rows) ? rows.map(toTagLogRow).filter((row): row is TagLogRow => row !== undefined) : []);
+const rowsOf = (rows: unknown): TagLogRow[] => (Array.isArray(rows) ? rows.map(toTagLogRow).filter(isDefined) : []);
 
-/** @internal */
-export async function readAfter(driver: OrmDriver, after: number, limit: number): Promise<TagLogRow[]> {
-  const rows: unknown = await driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).onPrimary().where('seq', '>', after).orderBy('seq').take(limit);
-  return rowsOf(rows);
+const missingLog = (connection: string): string =>
+  `cache-orm: cache_tag_log is missing on connection ${connection}; other processes will not see its invalidations. Declare @Migration(<connection>) on a subclass of CacheTagLog_2026_11_17_00_00_00 (docs/cache-orm/03-tag-log.md)`;
+
+export interface TagLogConnection {
+  readonly driver: OrmDriver;
+  /** Named by a cacheable model or by cache.orm.tagLog.connection; the others are read in case a router writes there. */
+  readonly declared: boolean;
 }
 
-/** @internal */
-export async function readSeqs(driver: OrmDriver, seqs: readonly number[]): Promise<TagLogRow[]> {
-  const found: TagLogRow[] = [];
-  // spinajs-orm-ignore ORM102: the open gaps are read in chunks to stay under the driver's bound-parameter limit
-  for (let i = 0; i < seqs.length; i += SEQS_PER_READ) {
-    const rows: unknown = await driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).onPrimary().whereIn('seq', seqs.slice(i, i + SEQS_PER_READ));
-    found.push(...rowsOf(rows));
+interface Readiness {
+  readonly ready: boolean;
+  readonly at: number;
+}
+
+/** The table cache_tag_log: which connections hold it, whether it is there, and every statement on it. */
+@Singleton()
+@Injectable()
+export class CacheTagLog {
+  @Autoinject(Container)
+  protected Container: IContainer;
+
+  @Autoinject(CacheableModels)
+  protected Models: CacheableModels;
+
+  @Config('cache.orm.tagLog.connection')
+  protected ConnectionName: string;
+
+  @Config('cache.orm.tagLog.pollMs')
+  protected PollMs: number;
+
+  @Config('cache.orm.tagLog.retentionHours')
+  protected RetentionHours: number;
+
+  @Logger('cache')
+  protected Log: Log;
+
+  private readiness = new WeakMap<OrmDriver, Readiness>();
+
+  /** The connection of cache.orm.tagLog.connection, where an invalidation outside a write is logged. */
+  public connection(): OrmDriver | undefined {
+    return this.Container.get(Orm)?.Connections.get(this.ConnectionName);
   }
-  return found;
-}
 
-/**
- * The highest sequence created at or before `at`; 0 when there is none.
- * @internal
- */
-export async function lastSeqBefore(driver: OrmDriver, at: number): Promise<number> {
-  const rows: unknown = await driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).onPrimary().where('created_at', '<=', at).orderByDescending('seq').take(1);
-  return rowsOf(rows)[0]?.seq ?? 0;
+  /**
+   * The declared connections, then every other one opened at boot, since a ConnectionRouter may send writes to any of
+   * them. One added at run time is left out: a tenant's connection in schema mode writes to the log of its boot connection.
+   */
+  public connections(): TagLogConnection[] {
+    const orm = this.Container.get(Orm);
+    if (!orm) return [];
+    const names = [this.ConnectionName, ...this.Models.all().map((entry) => entry.connection)];
+    const declared = new Set(names.map((name) => orm.Connections.get(name)).filter(isDefined));
+    const atBoot = [...orm.Connections.values()].filter((driver) => !driver.Lifecycle.Deferred);
+    return [...new Set([...declared, ...atBoot])].map((driver) => ({ driver, declared: declared.has(driver) }));
+  }
+
+  /**
+   * Whether the connection has its log table; a missing one is checked again at most once per poll interval. `quiet`
+   * is for a connection that is not declared.
+   */
+  public async ready(driver: OrmDriver, quiet = false): Promise<boolean> {
+    const now = Date.now();
+    let known = this.readiness.get(driver);
+    if (known === undefined || (!known.ready && now - known.at >= this.PollMs)) {
+      known = { ready: await this.exists(driver), at: now };
+      this.readiness.set(driver, known);
+    }
+    // Outside the check: the quiet tail refreshes the entry of a routed connection before any append reads it.
+    if (!known.ready && !quiet) this.warnMissing(String(driver.Options.Name));
+    return known.ready;
+  }
+
+  /** The migration that creates a log ends the wait of `ready()` at once. */
+  public created(): void {
+    this.readiness = new WeakMap();
+  }
+
+  /** One row per bump on `driver`; inside a transaction in scope it commits or rolls back with it. */
+  public async append(driver: OrmDriver, bumps: readonly TagBump[], origin: string): Promise<void> {
+    const at = Date.now();
+    await driver
+      .insert()
+      .into(CACHE_TAG_LOG_TABLE)
+      .values(bumps.map((bump) => ({ tag: bump.tag, stamp: bump.version, origin, created_at: at })));
+  }
+
+  public async readAfter(driver: OrmDriver, after: number, limit: number): Promise<TagLogRow[]> {
+    return rowsOf(await this.select(driver).where('seq', '>', after).orderBy('seq').take(limit));
+  }
+
+  public async readSeqs(driver: OrmDriver, seqs: readonly number[]): Promise<TagLogRow[]> {
+    const found: TagLogRow[] = [];
+    // spinajs-orm-ignore ORM102: the open gaps are read in chunks to stay under the driver's bound-parameter limit
+    for (const part of chunk(seqs, SEQS_PER_READ)) {
+      found.push(...rowsOf(await this.select(driver).whereIn('seq', part)));
+    }
+    return found;
+  }
+
+  /** The highest sequence created at or before `at`; 0 when there is none. */
+  public async lastSeqBefore(driver: OrmDriver, at: number): Promise<number> {
+    const rows = rowsOf(await this.select(driver).where('created_at', '<=', at).orderByDescending('seq').take(1));
+    return rows[0]?.seq ?? 0;
+  }
+
+  /** Deletes the rows older than cache.orm.tagLog.retentionHours on every log connection; returns how many. */
+  public async prune(): Promise<number> {
+    const before = Date.now() - this.RetentionHours * HOUR_MS;
+    let deleted = 0;
+    // spinajs-orm-ignore ORM102: one delete per connection that holds a log
+    for (const { driver } of this.connections()) {
+      if (!(await this.exists(driver))) continue;
+      deleted += rowsAffected(await driver.del().from(CACHE_TAG_LOG_TABLE).where('created_at', '<', before));
+    }
+    return deleted;
+  }
+
+  private select(driver: OrmDriver): SelectQueryBuilder<unknown[]> {
+    return driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).onPrimary();
+  }
+
+  private async exists(driver: OrmDriver): Promise<boolean> {
+    try {
+      return (await driver.schema().tableInfo(CACHE_TAG_LOG_TABLE)).length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  private warnMissing(connection: string): void {
+    try {
+      this.Log.warnOnce(`${CACHE_TAG_LOG_TABLE}:${connection}`, { connection }, missingLog(connection));
+    } catch {
+      // A logger that cannot write must not fail the write that asked.
+    }
+  }
 }

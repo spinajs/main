@@ -6,7 +6,7 @@ import type { OrmDriver } from '@spinajs/orm';
 import { SimClock, SimCrash, SimFaults, SimRandom, SimReplicas, currentContext, runInContext } from '@spinajs/simulation';
 import type { FaultRule } from '@spinajs/simulation';
 import { DbTagBus, planStatement, statementKey } from '../../src/index.js';
-import { mainDriver, seed } from '../support/app.js';
+import { mainDriver, otherProcess, seed } from '../support/app.js';
 import { logRows } from '../support/log.js';
 import { Customer, Invoice } from '../support/models.js';
 
@@ -149,7 +149,7 @@ export class CacheReplica {
     const host = this.world.host(this.world.storeFor());
     this.cache = this.world.cacheOver(host);
     if (this.world.options.transport !== 'db') return;
-    const tail = new DbTagBus();
+    const tail = otherProcess();
     this.untail = tail.subscribe((bumps) => this.world.applyTo(this, bumps));
     this.tail = tail;
   }

@@ -18,7 +18,7 @@ With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus
 
 ## Connections added at run time
 
-The tail and `pruneTagLog()` leave out a connection added with `Orm.addConnection()`, such as the one `@spinajs/tenancy-orm`
+The tail and the clean-up leave out a connection added with `Orm.addConnection()`, such as the one `@spinajs/tenancy-orm`
 opens per tenant in schema mode. A write there is logged in its transaction like any other. The tenant's search path ends
 with the schemas of its base connection, so the row lands in the log of the base connection, and other processes read it
 there.
@@ -59,8 +59,24 @@ first row like any other: they are sequences in flight when the process started.
 
 ## Retention
 
-`pruneTagLog()` deletes rows older than `cache.orm.tagLog.retentionHours` (default 24). With `@spinajs/scheduler`,
-import `@spinajs/cache-orm/scheduler` to run it hourly on the leader (`cache.orm.tagLog.retention`).
+`CacheTagLog.prune()` deletes rows older than `cache.orm.tagLog.retentionHours` (default 24) on every connection the
+tail reads. With `@spinajs/scheduler`, import `@spinajs/cache-orm/scheduler` to run it hourly on the leader
+(`cache.orm.tagLog.retention`). Without the scheduler, inject the service and call it from a job of your own:
+
+```ts
+import { Autoinject, Injectable } from '@spinajs/di';
+import { CacheTagLog } from '@spinajs/cache-orm';
+
+@Injectable()
+export class NightlyCleanup {
+  @Autoinject(CacheTagLog)
+  protected TagLog: CacheTagLog;
+
+  public async run(): Promise<number> {
+    return this.TagLog.prune(); // the number of deleted rows
+  }
+}
+```
 
 Keep `retentionHours` at least as long as `cache.maxTtl` (default 1 hour). A process that cannot read the log for longer
 than the retention misses the rows deleted in that time. The cache entries they would have dropped have then ended by
@@ -76,7 +92,7 @@ when the numbering starts again at 1, they deliver nothing until it passes that 
 | `pollMs` | 1000 | how often every process reads the log of every connection declared in the configuration |
 | `lagWindowMs` | 30000 | how long a skipped sequence is read again; a new tail starts after the rows created this long before it |
 | `batch` | 1000 | rows read per select, up to 10 selects per poll |
-| `retentionHours` | 24 | rows older than this are deleted by `pruneTagLog()` |
+| `retentionHours` | 24 | rows older than this are deleted by `CacheTagLog.prune()` |
 | `connection` | `default` | the connection that logs an invalidation made outside a write |
 
 ## Cost
