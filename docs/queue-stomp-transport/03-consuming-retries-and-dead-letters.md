@@ -9,14 +9,17 @@ You do not call `subscribe()` directly in most apps: `QueueService.consume()` fr
 Subscribing:
 
 1. `DefaultQueueService.consume(MessageClass, callback?, subscriptionId?, durable?)` calls `client.subscribe(MessageClass, handler, subscriptionId, durable ?? <@Event durable option>)` on every connection the class is routed to.
-2. `subscribe(channelOrMessage, callback, subscriptionId?, durable?)` takes the channel string, or the channels of the class from `getChannelForMessage()`. `assertSubscribable()` first refuses, with `InvalidArgument`, what the failure path could not execute later (see [Virtual topics](#virtual-topics) and [Event retries](#event-retries-and-redeliverlater)). For each channel:
-   - the descriptor is looked up by `subscriptionKey(channel, subscriptionId)`: `<channel>#<subscriptionId>` for a `/topic/...` channel with a `subscriptionId`, otherwise the channel;
-   - the same channel string or message class subscribed again under one key with the same callback is a no-op; with a different callback it throws `InvalidArgument` (`<channel> already has a handler on this connection …`) before it registers anything on any channel, and the first handler stays. `consume()` wraps its handler in a new callback each time, so a second `consume()` of one class under one key throws. A `/queue/...` channel has one key whatever the `subscriptionId`, because its consumers share the messages: give each handler its own topic subscription, or call both from one handler;
+2. `subscribe(channelOrMessage, callback, subscriptionId?, durable?)` rejects with `UnexpectedServerError` after `dispose()`. It takes the channel string, or the channels of the class from `getChannelForMessage()`. `assertSubscribable()` first refuses, with `InvalidArgument`, what the failure path could not execute later (see [Virtual topics](#virtual-topics) and [Event retries](#event-retries-and-redeliverlater)). [`QueueSubscriptions`](../queue/04-transports.md#keeping-the-subscriptions) of `@spinajs/queue` then adds the handler to the subscription of each channel:
+   - the subscription is looked up by `subscriptionKey(channel, subscriptionId)`: `<channel>#<subscriptionId>` for a `/topic/...` channel with a `subscriptionId`, otherwise the channel;
+   - the same channel string or message class subscribed again under one key with the same callback is a no-op; with a different callback it throws `InvalidArgument` (`<channel> already has a handler for <class or channel> on this connection …`) before it registers anything on any channel, and the first handler stays. `consume()` wraps its handler in a new callback each time, so a second `consume()` of one class under one key throws. A `/queue/...` channel has one key whatever the `subscriptionId`, because its consumers share the messages: give each handler its own topic subscription, or call both from one handler;
    - `durable` without `subscriptionId` throws `InvalidArgument('subscriptionId cannot be empty if using durable subscriptions')`;
-   - a key this client already tracks for another message class gets the new handler added to its descriptor; no second broker subscription is made;
-   - otherwise it records a descriptor (channel, handlers, id, durable, and the consumer queue from `consumerQueueOf(channel, subscriptionId)` under virtual topics) and, when connected, calls `applySubscription()`; when not connected, the descriptor waits for the next connect.
-3. `applySubscription(desc)` subscribes to the consumer queue when the descriptor has one, otherwise to the channel, with the headers `ack: client-individual` and `activemq.prefetchSize: <options.prefetch>` (default `1`), plus `id: <subscriptionId>@<channel>` (`frameIdOf(desc)`) when a `subscriptionId` is given and `activemq.subscriptionName: <subscriptionId>` when durable and not on a consumer queue.
-4. Every connect (`onConnect`) runs `applySubscription()` again for every tracked descriptor, because `stompjs` does not restore subscriptions after a drop.
+   - a key this client already tracks for another message class gets the new handler added to its subscription; no second broker subscription is made;
+   - otherwise it records a new `StompQueueSubscription` and, when connected, calls `applySubscription()`; when not connected, the subscription waits for the next connect;
+   - when it fails while it starts a channel, for example in an overridden `applySubscription()`, `subscribe()` rejects and keeps none of the channels.
+
+   `subscribe()` does not wait for the broker. A subscription the broker refuses comes back as an `ERROR` frame that closes the connection, and it is sent again on every reconnect until `unsubscribe()`.
+3. `applySubscription(desc)` subscribes to the consumer queue when `consumerQueueOf(channel, subscriptionId)` gives one (virtual topics), otherwise to the channel, with the headers `ack: client-individual` and `activemq.prefetchSize: <options.prefetch>` (default `1`), plus `id: <subscriptionId>@<channel>` (`frameIdOf(desc)`) when a `subscriptionId` is given and `activemq.subscriptionName: <subscriptionId>` when durable and not on a consumer queue.
+4. Every connect (`onConnect`) runs `applySubscription()` again for every subscription, because `stompjs` does not restore subscriptions after a drop.
 
 Receiving one message:
 
@@ -266,9 +269,9 @@ export class AlertingStompClient extends StompQueueClient {
 - An unparseable body uses only `defaultQueueDeadLetterChannel`; route-level dead-letter channels do not apply because the message name is unknown.
 - When a publish to the retry or dead-letter channel throws or times out, the original is nacked. A NACK does not redeliver on ActiveMQ: a persistent message goes to `DLQ.<queue>` (queues) or `ActiveMQ.DLQ` (topics), and a non-persistent one is discarded unless the broker's `deadLetterStrategy` sets `processNonPersistent="true"` (see [NACK on ActiveMQ](#nack-on-activemq) and [ACTIVEMQ.md](../../packages/queue-stomp-transport/ACTIVEMQ.md)).
 - A crashed frame (`crash: true`) holds its prefetch slot until the connection closes; on a non-durable topic subscription the broker then discards it.
-- A durable subscription is identified by ActiveMQ through `client-id` plus `activemq.subscriptionName`, not by the STOMP subscription id. The `client-id` comes from the [client factory](05-client-factory-and-client-id.md); keep `app.name`, `APP_ENV` and the connection `name` stable, or a restart creates a new durable subscription and the old one keeps collecting messages. The durable name is the `subscriptionId` alone, so one `subscriptionId` can be durable on one topic per `client-id`; ActiveMQ refuses a second (`Durable consumer is in use`).
+- A durable subscription is identified by ActiveMQ through `client-id` plus `activemq.subscriptionName`, not by the STOMP subscription id. Keep the [client id](05-client-id.md) stable: when `app.name`, `APP_ENV` or the connection `name` changes, a restart creates a new durable subscription and the old one keeps collecting messages. The durable name is the `subscriptionId` alone, so one `subscriptionId` can be durable on one topic per `client-id`; ActiveMQ refuses a second (`Durable consumer is in use`).
 - `unsubscribe(channelOrClass, removeDurable = true)` sends `UNSUBSCRIBE` with `activemq.subscriptionName`, which deletes the durable subscription on the broker. Without `removeDurable` it only stops consuming; the broker keeps storing messages for it.
-- `unsubscribe()` while the socket is down only forgets the descriptor, so the subscription is not replayed on reconnect. With `removeDurable` it logs a warning: no `UNSUBSCRIBE` can be sent, so the broker keeps the durable subscription.
+- `unsubscribe()` while the socket is down only forgets the subscription, so it is not replayed on reconnect. With `removeDurable` it logs a warning: no `UNSUBSCRIBE` can be sent, so the broker keeps the durable subscription.
 
 ## Best practices
 
@@ -280,8 +283,8 @@ export class AlertingStompClient extends StompQueueClient {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: two job classes on one channel. Only the first consume() subscribes;
-// ResizeImage messages reach the GenerateThumbnail handler, are ignored and acked.
+// Don't: two job classes on one channel. They share one broker subscription, so with the default
+// prefetch of 1 a slow GenerateThumbnail holds back every ResizeImage.
 routing: { GenerateThumbnail: '/queue/images', ResizeImage: '/queue/images' }
 
 // Do: one channel per consumed class
@@ -331,6 +334,7 @@ export async function startBillingListener() {
 ```ts sample
 import '@spinajs/queue-stomp-transport';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, QueueJob, QueueService } from '@spinajs/queue';
 
 @Job()
@@ -360,6 +364,8 @@ export const config = {
 };
 
 export async function startCrmWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(SyncCustomerToCrm);
 }
@@ -373,6 +379,6 @@ export function syncCustomer(customerId: string) {
 ## Related
 
 - [Publishing messages](02-publishing-messages.md): the routing that also decides where consumers subscribe.
-- [Client factory and client id](05-client-factory-and-client-id.md): the `client-id` durable subscriptions depend on.
+- [Client id](05-client-id.md): the `client-id` durable subscriptions depend on.
 - [Extending the STOMP client](06-extending-the-stomp-client.md): registering the subclasses on this page.
 - [`@spinajs/queue`](../queue/README.md): `QueueService.consume()`, job tracking, `onFailed()`, `queue.deduplicate`.

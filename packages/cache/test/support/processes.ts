@@ -67,10 +67,9 @@ export class SharedTier extends CacheStore {
 }
 
 /** A process of its own: a child container with its own CacheService, on the wire and the shared tier. */
-export async function startProcess(caches: Record<string, Record<string, unknown>>, register?: (container: IContainer) => void, bootstrap = true): Promise<TestApp> {
+export async function startProcess(caches: Record<string, Record<string, unknown>>, register?: (container: IContainer) => void): Promise<TestApp> {
   return createTestApp({
     scope: 'child',
-    bootstrap,
     config: { cache: { ttlJitter: 0, maxTtl: '10m', caches } },
     register: (container) => {
       container.register(WireTransport).as(MessageTransport);

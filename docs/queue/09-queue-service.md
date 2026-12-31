@@ -142,7 +142,7 @@ export async function useRecordingQueue() {
 
 - **Every sender goes through `QueueService`.** The static `emit()` and `ev()` both resolve it, so a replacement also sees messages emitted by other packages (`@spinajs/email`, `@spinajs/users`, `@spinajs/scheduler`).
 - **Building the service needs the `Configuration` resolved**, because `@AutoinjectService` reads it synchronously. Resolve `Configuration` first, as the framework bootstrap does.
-- **`dispose()` does not wait for running handlers.** Whether a transport does is up to it: SQS waits, STOMP and AMQP do not, and an unfinished delivery comes back later.
+- **Whether `dispose()` waits for running handlers is up to the transport.** AMQP, SQS and STOMP wait up to `queue.connections[].shutdownTimeout`. An unfinished delivery comes back later.
 - **`dispose()` waits for the connections.** It disposes them in parallel, logs each failure, and clears the `Map` once all have settled.
 - **Message hooks and tracking hooks live in `DefaultQueueService`.** A from-scratch implementation runs none of them unless it calls them itself; `runBeforeEmit()`, `runAroundHandle()` and `tracked()` are not exported. The spans are: `withProducerSpan()` and `withConsumerSpan()` ([Trace headers](13-message-ids-and-headers.md#trace-headers)).
 

@@ -50,7 +50,7 @@ See [The message bus](../01-bus-and-tiers.md#the-message-bus) for the full rules
 
 ## Variations
 
-- **Name the transport in configuration.** With a second transport package installed, the bus needs the name, and the first use fails without it. In tests, name `InProcessTransport`:
+- **Name the transport in configuration.** With a second transport package installed, the bus needs the name, and the application does not start without it. In tests, name `InProcessTransport`:
 
 ```json
 { "messageBus": { "transport": "WorkerTransport" } }
