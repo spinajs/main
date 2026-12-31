@@ -495,9 +495,7 @@ export class LocalPasswordService extends PasswordService {
     const event = { type: 'password.reset.request', identity: id, ...actor } as const;
     const data = { purpose: 'invite', via: 'link' };
     // Before the secret is issued, which voids the link handed out before.
-    if (!URL.canParse(this.resetUrl())) {
-      throw new InvalidOperation('An invitation link needs authn.local.reset.url: the absolute URL of the page that sets the password');
-    }
+    this.assertInviteLinkUrl();
     const status = await (await this.identities()).status(id);
     if (!eligible(status) || status.invitePending !== true) {
       await this.audit(ctx, { ...event, outcome: 'failure', reason: 'status', data });
@@ -512,6 +510,13 @@ export class LocalPasswordService extends PasswordService {
         await this.audit(ctx, { ...event, outcome: 'failure', reason: refusal.reason, data });
       }
       throw err;
+    }
+  }
+
+  /** Throws, naming the key, when `inviteLink` has no page to link to. For a caller that writes something before it asks for the link. */
+  public assertInviteLinkUrl(): void {
+    if (!URL.canParse(this.resetUrl())) {
+      throw new InvalidOperation('An invitation link needs authn.local.reset.url: the absolute URL of the page that sets the password');
     }
   }
 
