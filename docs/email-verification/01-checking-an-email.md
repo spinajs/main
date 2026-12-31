@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `check(email)` returns `{ allowed: true, domain }` at once when `emailVerification.enabled` is `false`. `ListVerifier` then loads no lists and does not poll the store.
+1. `check(email)` returns `{ allowed: true, domain }` at once when `emailVerification.enabled` is `false`. No lists are loaded then and the store is not polled.
 2. `emailDomain(email)` takes the part after the last `@`, trims it, strips one trailing dot and converts it to lower-case ASCII (punycode). It gives `null` for an empty part, an IP literal (`[...]`), fewer than two labels, an invalid label or a numeric TLD. `null` is refused with reason `invalid_domain` and source `address`.
 3. Concurrent checks of the same domain share one run (single flight per domain).
 4. For each verifier in `emailVerification.verifiers` order, `verdictOf()`:
@@ -44,17 +44,18 @@ type EmailCheckResult =
 | --- | --- | --- | --- | --- |
 | `EmailVerification` | `@Injectable()`, singleton | This package | Your subclass | Subclass and override the protected `decide()`, `verdictOf()`, `readStore()`, `writeStore()` or `refused()` |
 | Verifiers | `DomainVerifier`, resolved by class name from `emailVerification.verifiers` | `ListVerifier`, `DnsVerifier` | `RdapVerifier`, `HttpDomainVerifier`, your own | [Custom verifiers](07-custom-verifiers-and-stores.md#custom-domainverifier) |
+| Lists in memory | `DomainLists`, `@Injectable()`, singleton | This package | Your subclass | [Verifiers](03-verifiers.md#domainlists) |
 | Store | `EmailVerificationStore`, resolved by class name from `emailVerification.store` | `MemoryEmailVerificationStore` | ORM, Redis, DynamoDB | [Choosing a store](06-choosing-a-store.md) |
 
-At boot `resolve()` throws `InvalidOperation` when `emailVerification.verifiers` names a class that no `DomainVerifier` registers.
+Resolving `EmailVerification` fails with `ServiceNotFound` when `emailVerification.verifiers` or `emailVerification.store` names a class that is not registered.
 
 ## Important behaviour
 
-- A cache or store failure never blocks a check. Only a verifier failure is affected by `onError`.
+- A failed cache or store call never blocks a check. Only a verifier failure is affected by `onError`. The [ORM store](../email-verification-orm/01-orm-store.md#how-it-works) needs the `Orm`: while that cannot resolve, because a migration is pending or the database cannot be reached at the first check, `EmailVerification` does not resolve either and there is no answer.
 - `onError: 'refuse'` turns every verifier error and timeout into a refusal. Use it only when a missed check costs more than a refused signup.
 - Verdicts are cached per verifier and domain. The `list` verifier is never cached, so `block` and `allow` edits apply within `lists.refreshSeconds`.
 - `block-mx` entries act through the cached `dns` verdict. A new entry reaches a domain that was already checked only when its `resolves` verdict expires (`dns.ttl.positive`, 24 h by default). A removed entry stops refusing when the `disposable_mx` verdict expires (`dns.ttl.negative`, 1 h by default). The same applies to domains checked before the first sync.
-- The LRU is per process. With `lru.maxEntries: 0` it is off.
+- The LRU is per process. With `lru.maxEntries: 0` it is off. A verdict read from the store stays in it for `lru.ttlSeconds`, also when its store entry expires sooner.
 - Logs hold the domain only. Provider headers and API keys are never logged.
 
 ## Examples

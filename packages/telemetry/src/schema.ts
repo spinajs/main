@@ -20,7 +20,7 @@ export const TELEMETRY_CONFIGURATION_SCHEMA = {
       type: 'object',
       default: {},
       properties: {
-        token: { type: 'string', default: '', description: 'Shared scrape token, read once at bootstrap: a change needs a restart. For several tokens list them in authz.http.services.' },
+        token: { type: 'string', default: '', not: { pattern: '^[a-zA-Z0-9-]+://' }, description: 'Shared scrape token, read on each request. For several tokens list them in authz.http.services.' },
         skipInDevelopment: { ...flag(false), description: 'Skips the AccessPolicy slots, only while the loaded env names development and configuration.isProduction is not true.' },
         domain: { ...name, default: 'root' },
         policies: {

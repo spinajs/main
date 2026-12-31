@@ -12,8 +12,7 @@ With `@spinajs/cache-orm` installed the tags of a write travel through the table
 - The writing process applies the tags to its caches right after the commit, before the write returns.
 - Every process tails the log of every connection declared in the configuration, every `cache.orm.tagLog.pollMs`
   (default 1000), and applies what other processes appended. Another replica is stale for at most one poll. The tail
-  reads the primary. Two connections declared for one database read each row twice, which costs misses only. A failed
-  poll is counted (`cache.error`, `op: 'poll'`) and retried on the next poll.
+  reads the primary. A failed poll is counted (`cache.error`, `op: 'poll'`) and retried on the next poll.
 - `cache().invalidate(tags)` outside a write is a [message](#messages-of-the-message-bus), logged on
   `cache.orm.tagLog.connection` (default `default`). Inside a transaction on another connection it is not part of that
   transaction: it is logged and applied at once, and a rollback does not undo it.
@@ -29,16 +28,9 @@ opens per tenant in schema mode. A write there is logged in its transaction like
 with the schemas of its base connection, so the row lands in the log of the base connection, and other processes read it
 there.
 
-A run-time connection to a separate database is different: nobody reads or prunes the log there, so other processes keep
-their entries until the TTL, and no warning says so.
-
-- For a few such connections with fixed names, name each one on its cacheable models (`@Connection('reports')`). A
-  connection that a cacheable model or `cache.orm.tagLog.connection` names is read and pruned. Every poll uses it, so it
-  stays open: with `idleCloseMs` longer than `pollMs` it never closes as idle.
-- An application that adds a database per tenant by itself cannot name them all. Set `messageBus.transport` to one that
-  does not depend on the connection, such as [`RedisMessageTransport`](../cache-redis/02-message-transport.md). A write is
-  then a message after its commit, whichever connection wrote, and appends nothing to a log.
-  [The guarantees](04-guarantees.md) are those of pub/sub.
+A run-time connection to another database is not read or pruned: declare it in `db.Connections`, or set
+`messageBus.transport` to a transport that does not depend on the connection, such as
+[`RedisMessageTransport`](../cache-redis/02-message-transport.md).
 
 ## The migration
 
@@ -51,12 +43,12 @@ connection, for every connection a `ConnectionRouter` sends cacheable models to,
 export class CacheTagLogReports_2026_11_17_00_00_01 extends CacheTagLog_2026_11_17_00_00_00 {}
 ```
 
-| Column | Holds |
-|---|---|
-| `seq` | the auto-increment key, the order the tail reads in |
-| `tag` | one tag of the message |
-| `origin` | the process that wrote the row, so that it skips its own |
-| `created_at` | when it was written, in milliseconds since 1970 by the clock of the writer; indexed for the clean-up |
+| Column | Type | Meaning |
+|---|---|---|
+| `seq` | bigint, auto-increment, primary key | the order the tail reads in |
+| `tag` | text | one tag of the message |
+| `origin` | string, 32 characters | the process that wrote the row, so that it skips its own |
+| `created_at` | bigint | when it was written, in milliseconds since 1970 by the clock of the writer; indexed for the clean-up |
 
 Without the table from the start (the migration was not run), writes still succeed and still invalidate this process's
 caches; other processes keep their entries until the TTL, and a warning names the connection (the tail does not warn
@@ -66,8 +58,9 @@ let that error end the transaction. Do not catch it inside: on MySQL and SQLite 
 processes would keep their entries until the TTL. Outside a transaction the write has committed already; the
 failure is counted (`messageBus.publishFailed`).
 
-A look-up of the table that fails, for example because the connection broke, does not count as a missing table. It has
-the effect of a failed insert, at a poll that of a failed poll, and the next write or poll looks again.
+A look-up of the table that fails, for example because PostgreSQL has no free connection when the process starts, does
+not count as a missing table. It has the effect of a failed insert, at a poll that of a failed poll, and the next write
+or poll looks again.
 
 ## Late commits
 
@@ -76,9 +69,6 @@ skipped and reads it again on each poll for `cache.orm.tagLog.lagWindowMs` (defa
 rows created that long before it started. An invalidation whose transaction stays open longer than the window after
 its write is missed by other processes and bounded by the entry's TTL. `cache.orm.tagLog.gapExpired` counts every gap
 given up, also those dropped beyond the 10000 the tail keeps per connection.
-
-The start of a tail is a time, compared with the clock of the process that wrote the row. A row written before the first
-poll is missed when the two clocks differ by more than `lagWindowMs`. After the first poll the clocks no longer matter.
 
 A tail that starts on an empty log, as retention leaves an idle one, takes its first row at the autoincrement's
 high-water mark. It reads up to 10000 sequences below that row again for `lagWindowMs`, since a late commit may be
@@ -135,13 +125,13 @@ transport package installed, name one in [`messageBus.transport`](../message-bus
 
 ## Settings
 
-| `cache.orm.tagLog.` | Default | Smallest | Meaning |
-|---|---|---|---|
-| `pollMs` | 1000 | 10 | how often every process reads the log of every connection declared in the configuration |
-| `lagWindowMs` | 30000 | 0 | how long a skipped sequence is read again; a new tail starts after the rows created this long before it |
-| `batch` | 1000 | 1 | rows read per select, up to 10 selects per poll |
-| `retentionHours` | 24 | 1 | rows older than this are deleted by `CacheTagLog.prune()` |
-| `connection` | `default` | | the connection that logs an invalidation made outside a write; with an unknown name such an invalidation is counted, warned about and stays in the process |
+| Key | Type | Default | Allowed values | Meaning |
+|---|---|---|---|---|
+| `cache.orm.tagLog.pollMs` | integer | 1000 | 10 or more | how often every process reads the log of every connection declared in the configuration |
+| `cache.orm.tagLog.lagWindowMs` | integer | 30000 | 0 or more | how long a skipped sequence is read again; a new tail starts after the rows created this long before it |
+| `cache.orm.tagLog.batch` | integer | 1000 | 1 or more | rows read per select, up to 10 selects per poll |
+| `cache.orm.tagLog.retentionHours` | integer | 24 | 1 or more | rows older than this are deleted by `CacheTagLog.prune()` |
+| `cache.orm.tagLog.connection` | string | `default` | the name of a connection | the connection that logs an invalidation made outside a write |
 
 ## Cost
 

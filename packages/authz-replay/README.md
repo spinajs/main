@@ -86,10 +86,11 @@ row they reach: above the limit the call is refused with `WriteCaptureLimitExcee
 `AuthzReplayer` (registered for the domain `authz`) runs the replay of `@spinajs/authz-ir` over the row history of the registered parts; `ReplayService.replay('authz', id)` answers the generic report. `AuthzDecisionReplay` answers the `DecisionReplay` port of `@spinajs/authz` with its report, its `ReplayBusy` and its `ReplayInTransaction`:
 
 ```ts
-const report = await new AuthzDecisionReplay().replay(decisionId);
+const replay = await DI.resolve(DecisionReplay);
+const report = await replay.replay(decisionId);
 ```
 
-Importing the package registers it as the `DecisionReplay`: see [Switching decision replay to the trail](#switching-decision-replay-to-the-trail).
+Importing the package registers it as the `DecisionReplay`; build it through the container, since it takes the replay service, the row parts, the change reader, the policy hash and the `replay.*` limits from the container it was resolved in. The key budget of the row parts (`maxKeys`) is the exception: it is read from the root container. See [Switching decision replay to the trail](#switching-decision-replay-to-the-trail).
 
 A replay stopped at `timeoutMs` is reported `unreplayable` with the missing input `timeout`. Its `reads` are empty and its `limits.changes` and `limits.keys` are 0: the report is rebuilt after the stop and does not say what had been read. Rows the replay cannot read where it runs (a tenant model outside its tenant) are reported the same way, with the missing input `state`.
 

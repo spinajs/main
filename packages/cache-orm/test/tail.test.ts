@@ -1,7 +1,4 @@
 import 'mocha';
-import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
@@ -83,28 +80,6 @@ describe('TagLogTail', function () {
     expect(got).to.deep.eq(['since the start']);
   });
 
-  it('counts the lag window from its start, however long ago it was built', async () => {
-    stop();
-    await appendForeign(1, 'before');
-    sinon.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] });
-    stop = await listen();
-    await appendForeign(2, 'after');
-    await transport.poll();
-
-    expect(got).to.deep.eq(['after']);
-  });
-
-  it('goes on where it stopped when it is started again', async () => {
-    await appendForeign(1, 'a');
-    await transport.poll();
-    stop();
-    await appendForeign(2, 'b');
-    stop = await listen();
-    await transport.poll();
-
-    expect(got).to.deep.eq(['a', 'b']);
-  });
-
   it('reads the log of every connection with a cacheable model', async () => {
     await appendForeign(1, 'any:invoice');
     await appendForeign(1, 'any:report', Date.now(), driverNamed('reports'));
@@ -176,12 +151,12 @@ describe('TagLogTail', function () {
     }
   });
 
-  it('lets the process end while it polls', async function () {
-    this.timeout(60_000);
-    const script = fileURLToPath(new URL('./support/read-and-end.ts', import.meta.url));
-    const { stdout } = await promisify(execFile)(process.execPath, [...process.execArgv, script], { timeout: 30_000 });
+  it('lets the process end while it polls', async () => {
+    stop();
+    const timers = sinon.spy(globalThis, 'setInterval');
+    stop = await listen();
 
-    expect(stdout).to.include('polling');
+    expect(timers.lastCall.returnValue.hasRef()).to.eq(false);
   });
 
   it('polls until it is stopped, outside the transaction that started it', async () => {

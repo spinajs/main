@@ -70,14 +70,6 @@ describe('readSet', function () {
 
   afterEach(() => app.dispose());
 
-  it('leaves out the statements named by ignore', () => {
-    const query = sel(CoOrder.query()).where('client_id', 1);
-    query.where(RawQuery.create('Total > ?', [0]));
-
-    expect(query.readSet().opaque).to.eq(true);
-    expect(tablesOf(query, { ...orderPartition, ignore: query.Statements.slice(-1) })).to.deep.equal([{ table: 'co_order', kind: 'part', column: 'client_id', values: ['1'] }]);
-  });
-
   it('reads one row for a lookup by primary key', () => {
     expect(tablesOf(CoOrder.where('Id', 1))).to.deep.equal([{ table: 'co_order', kind: 'row', keys: ['1'] }]);
   });

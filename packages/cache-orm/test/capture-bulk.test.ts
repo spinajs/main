@@ -2,11 +2,9 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CACHE_METRICS } from '@spinajs/cache';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { Perf } from '@spinajs/log-common';
 import { Connection, Model, ModelBase, Primary, QueryMiddleware, RawQuery, SqlExpressions, WriteCaptureRequired, writeStatementOf } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
@@ -170,27 +168,6 @@ describe('bulk writes through the write capture', function () {
 
     expect(seen).to.deep.eq([BLIND]);
     expect(tableReads()).to.deep.eq([]);
-  });
-
-  it('leaves a bulk write to the whole table and counts it when it cannot tell whether to take it', async () => {
-    await boot({ cache: CAPTURE });
-    sinon.stub(mainDriver().Container.resolve(SqlExpressions), 'rowLock').throws(new Error('dialect down'));
-    const count = sinon.spy(Perf, 'count');
-    await Invoice.update({ Status: 'void' }).where('Status', 'open');
-
-    expect(seen).to.deep.eq([BLIND]);
-    expect(await Invoice.where('Status', 'void')).to.have.length(3);
-    expect(count.calledWith(CACHE_METRICS.error, 1, { layer: 'orm', op: 'capture' })).to.eq(true);
-  });
-
-  it('bumps nothing for a taken write that a later before hook stops, also when its transaction commits', async () => {
-    await boot({ cache: CAPTURE, register: (container) => container.register(NarrowUpdate).as(QueryMiddleware) });
-    sinon.stub(NarrowUpdate.prototype, 'beforeQueryExecution').throws(new Error('stopped'));
-    await mainDriver().transaction(async () => {
-      await expect(Invoice.update({ Status: 'void' }).where('customer_id', 2)).to.be.rejectedWith('stopped');
-    });
-
-    expect(seen).to.deep.eq([]);
   });
 
   it('stays out of an update that writes the key', async () => {

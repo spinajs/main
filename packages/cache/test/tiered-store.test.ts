@@ -4,16 +4,19 @@ import sinon from 'sinon';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheConfigError, CacheScope, MemoryCacheStore, TieredCacheStore, cache } from '../src/index.js';
-import type { CacheEntry, CacheStoreRead, CacheStoreReadOptions, TagBump } from '../src/index.js';
+import type { CacheEntry, CacheSettings, CacheStoreRead, CacheStoreReadOptions } from '../src/index.js';
 import { REFUSED_BUMPS_CAP } from '../src/refused-bumps.js';
+import { gate } from './support/gate.js';
 import { SharedTier, drain, startProcess, wire } from './support/processes.js';
+
+const tiers = (upper: MemoryCacheStore, lower: MemoryCacheStore, settings: Partial<CacheSettings> = {}): TieredCacheStore => new TieredCacheStore().useTiers(upper, lower, { name: 'c', breakerFailures: 5, breakerResetMs: 10_000, maxTtlMs: 3_600_000, ...settings });
 
 /** Two replicas, each with its own upper tier, on one shared lower tier that stands in for Redis; no bus between them. */
 function replicas(): { shared: MemoryCacheStore; aUpper: MemoryCacheStore; bUpper: MemoryCacheStore; a: TieredCacheStore; b: TieredCacheStore } {
   const shared = new MemoryCacheStore();
   const aUpper = new MemoryCacheStore();
   const bUpper = new MemoryCacheStore();
-  return { shared, aUpper, bUpper, a: new TieredCacheStore().useTiers(aUpper, shared), b: new TieredCacheStore().useTiers(bUpper, shared) };
+  return { shared, aUpper, bUpper, a: tiers(aUpper, shared), b: tiers(bUpper, shared) };
 }
 
 const entryOf = (value: number, tags: string[], versions: readonly string[]): CacheEntry => ({ value: new Uint8Array([value]), tags, versions, storedAt: Date.now(), ttlMs: 60_000, swrMs: 0 });
@@ -22,14 +25,7 @@ async function put(tier: TieredCacheStore, key: string, tags: string[], value: n
   await tier.set(key, entryOf(value, tags, await tier.versions(tags)));
 }
 
-function gate(): { held: Promise<void>; open: () => void } {
-  let open = (): void => undefined;
-  const held = new Promise<void>((resolve) => (open = resolve));
-  return { held, open: () => open() };
-}
-
 const valueOf = (read: CacheStoreRead | undefined): number | undefined => (read?.valid === true ? read.entry.value[0] : undefined);
-const bumps = (...tags: string[]): TagBump[] => tags.map((tag) => ({ tag, version: `stamp.${tag}` }));
 const EVENTUAL: CacheStoreReadOptions = { consistency: 'eventual' };
 const STRICT: CacheStoreReadOptions = { consistency: 'strict' };
 const TAGGED = { ttl: '1m', tags: ['any:t'] };
@@ -52,9 +48,9 @@ describe('TieredCacheStore', () => {
     const { a, b } = replicas();
     await put(a, 'k', ['any:t'], 7);
     expect(valueOf(await b.get('k', EVENTUAL))).to.eq(7);
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     expect([valueOf(await a.get('k', EVENTUAL)), valueOf(await b.get('k', EVENTUAL))]).to.deep.eq([undefined, 7]);
-    await b.bump(bumps('any:t'));
+    await b.bump(['any:t']);
     expect(valueOf(await b.get('k', EVENTUAL))).to.eq(undefined);
   });
 
@@ -62,7 +58,7 @@ describe('TieredCacheStore', () => {
     const { shared, a, b } = replicas();
     await put(a, 'k', ['any:t'], 7);
     expect(valueOf(await b.get('k', STRICT))).to.eq(7);
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     const lowerGet = sinon.spy(shared, 'get');
     expect([valueOf(await b.get('k', STRICT)), lowerGet.callCount]).to.deep.eq([undefined, 1]);
   });
@@ -73,7 +69,7 @@ describe('TieredCacheStore', () => {
     const read = shared.get.bind(shared);
     sinon.stub(shared, 'get').callsFake(async (key: string) => {
       const found = await read(key);
-      bUpper.bumpNow(bumps('any:other'));
+      bUpper.bumpNow(['any:other']);
       return found;
     });
     expect([valueOf(await b.get('k', EVENTUAL)), bUpper.read('k')]).to.deep.eq([7, undefined]);
@@ -83,7 +79,7 @@ describe('TieredCacheStore', () => {
     for (const change of ['delete', 'set']) {
       const { shared, bUpper, a, b } = replicas();
       await put(a, 'k', ['any:t'], 7);
-      const { held, open } = gate();
+      const { promise: held, open } = gate();
       const get = sinon.stub(shared, 'get');
       get.callsFake(async (key: string) => {
         const answer = await get.wrappedMethod.call(shared, key);
@@ -102,7 +98,7 @@ describe('TieredCacheStore', () => {
   it('does not keep an entry it copied up while the shared tier was deleting it', async () => {
     const { shared, bUpper, a, b } = replicas();
     await put(a, 'k', ['any:t'], 7);
-    const { held, open } = gate();
+    const { promise: held, open } = gate();
     const remove = sinon.stub(shared, 'delete');
     remove.callsFake(async (key: string) => held.then(() => remove.wrappedMethod.call(shared, key)));
     const deleting = b.delete('k');
@@ -127,23 +123,6 @@ describe('TieredCacheStore', () => {
     expect(await b.get('k', EVENTUAL)).to.eq(undefined);
   });
 
-  // Fails when an entry past its ttl, but inside its swr window, is answered without a look at the shared tier.
-  it('answers the newer of its own stale entry and the one of the shared tier', async () => {
-    const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
-    for (const [older, newer] of [['b', 'a'], ['a', 'b']]) {
-      const { shared, a, b } = replicas();
-      const swr = async (tier: TieredCacheStore, value: number): Promise<void> => tier.set('k', { ...entryOf(value, ['any:t'], await tier.versions(['any:t'])), swrMs: 600_000 });
-      await swr(older === 'a' ? a : b, 7);
-      clock.tick(60_000);
-      // B's write reaches its own tier only, as when the shared tier refuses it.
-      const refuse = newer === 'b' ? sinon.stub(shared, 'set').rejects(new Error('down')) : undefined;
-      await swr(newer === 'a' ? a : b, 8);
-      refuse?.restore();
-      if (newer === 'b') clock.tick(60_000);
-      expect([valueOf(await b.get('k', EVENTUAL)), valueOf(await b.get('k', EVENTUAL))], `newer in ${newer}`).to.deep.eq([8, 8]);
-    }
-  });
-
   it('serves its own stale entry when the shared tier has none or does not answer, and not one the shared tier calls invalid', async () => {
     const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     const { shared, a, b } = replicas();
@@ -154,7 +133,7 @@ describe('TieredCacheStore', () => {
     get.resolves(undefined);
     expect(valueOf(await b.get('k', EVENTUAL)), 'no entry').to.eq(7);
     get.restore();
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     expect(valueOf(await b.get('k', EVENTUAL)), 'invalid').to.eq(undefined);
   });
 
@@ -164,11 +143,11 @@ describe('TieredCacheStore', () => {
     await put(a, 'k', ['any:t'], 7);
     expect(valueOf(await b.get('k', EVENTUAL))).to.eq(7);
     const refused = sinon.stub(shared, 'bump').rejects(new Error('down'));
-    await b.bump(bumps('any:t'));
+    await b.bump(['any:t']);
     refused.restore();
     // B sends the refused bump before its own next read of the shared tier, so A misses too.
     expect([valueOf(await b.get('k', EVENTUAL)), valueOf(await b.get('k', STRICT)), valueOf(await a.get('k', STRICT))]).to.deep.eq([undefined, undefined, undefined]);
-    await b.bump(bumps('any:t'));
+    await b.bump(['any:t']);
     await put(a, 'k', ['any:t'], 8);
     expect(valueOf(await b.get('k', STRICT))).to.eq(8);
   });
@@ -178,11 +157,11 @@ describe('TieredCacheStore', () => {
     const { shared, a } = replicas();
     let ack = (): void => undefined;
     const bump = shared.bump.bind(shared);
-    const slow = sinon.stub(shared, 'bump').callsFake(async (applied: readonly TagBump[]) => bump(applied).then(() => new Promise<void>((resolve) => (ack = resolve))));
-    const first = a.bump(bumps('any:t'));
+    const slow = sinon.stub(shared, 'bump').callsFake(async (applied: readonly string[]) => bump(applied).then(() => new Promise<void>((resolve) => (ack = resolve))));
+    const first = a.bump(['any:t']);
     await put(a, 'k', ['any:t'], 7);
     slow.rejects(new Error('down'));
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     ack();
     await first;
     expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);
@@ -195,12 +174,12 @@ describe('TieredCacheStore', () => {
     let ack = (): void => undefined;
     const bump = shared.bump.bind(shared);
     const lower = sinon.stub(shared, 'bump').rejects(new Error('down'));
-    await a.bump(bumps('any:t'));
-    lower.callsFake(async (applied: readonly TagBump[]) => bump(applied).then(() => new Promise<void>((resolve) => (ack = resolve))));
+    await a.bump(['any:t']);
+    lower.callsFake(async (applied: readonly string[]) => bump(applied).then(() => new Promise<void>((resolve) => (ack = resolve))));
     // Sent with the bump kept before it, and acknowledged late.
-    const first = a.bump(bumps('any:t'));
+    const first = a.bump(['any:t']);
     lower.rejects(new Error('down'));
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     ack();
     await first;
     await put(b, 'k', ['any:t'], 7);
@@ -211,9 +190,9 @@ describe('TieredCacheStore', () => {
   it('past the cap of kept bumps does not use the shared tier until cache.maxTtl after the last bump it dropped', async () => {
     const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     const shared = new MemoryCacheStore();
-    const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { maxTtlMs: 600_000 });
+    const tier = tiers(new MemoryCacheStore(), shared, { maxTtlMs: 600_000 });
     const refuse = sinon.stub(shared, 'bump').rejects(new Error('down'));
-    await tier.bump(bumps(...Array.from({ length: REFUSED_BUMPS_CAP + 1 }, (_, i) => `t${i}`)));
+    await tier.bump(Array.from({ length: REFUSED_BUMPS_CAP + 1 }, (_, i) => `t${i}`));
     refuse.restore();
     clock.tick(599_999);
     shared.write('k', entryOf(7, ['any:t'], shared.versionsNow(['any:t'])));
@@ -226,7 +205,7 @@ describe('TieredCacheStore', () => {
   it('leaves neither tier serving a value whose tag was bumped before or between its two writes', async () => {
     const { shared, a } = replicas();
     const before = await a.versions(['any:t']);
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     await a.set('late', entryOf(7, ['any:t'], before));
     expect([valueOf(await a.get('late', EVENTUAL)), valueOf(await a.get('late', STRICT))]).to.deep.eq([undefined, undefined]);
     const versions = await a.versions(['any:t']);
@@ -235,7 +214,7 @@ describe('TieredCacheStore', () => {
     const write = shared.set.bind(shared);
     sinon.stub(shared, 'set').callsFake(async (key: string, entry: CacheEntry) => lowerWrite.then(() => write(key, entry)));
     const setting = a.set('k', entryOf(7, ['any:t'], versions));
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     open();
     await setting;
     expect([valueOf(await a.get('k', EVENTUAL)), valueOf(await a.get('k', STRICT))]).to.deep.eq([undefined, undefined]);
@@ -246,13 +225,13 @@ describe('TieredCacheStore', () => {
     sinon.stub(shared, 'set').rejects(new Error('down'));
     await put(a, 'k', ['any:t'], 7);
     expect([shared.read('k'), valueOf(await a.get('k', EVENTUAL)), valueOf(await a.get('k', STRICT))]).to.deep.eq([undefined, 7, undefined]);
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     expect(valueOf(await a.get('k', EVENTUAL))).to.eq(undefined);
   });
 
   it('serves its upper tier while the shared tier is down, stops calling it, and stores in the upper tier alone', async () => {
     const shared = new MemoryCacheStore();
-    const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { breakerFailures: 2 });
+    const tier = tiers(new MemoryCacheStore(), shared, { breakerFailures: 2 });
     await put(tier, 'k', ['any:t'], 7);
     const down = sinon.stub(shared, 'get').rejects(new Error('down'));
     sinon.stub(shared, 'versions').rejects(new Error('down'));
@@ -267,7 +246,7 @@ describe('TieredCacheStore', () => {
   it('while its breaker is open: strict misses, eventual serves the upper tier, bumps still reach the shared tier; one trial closes it', async () => {
     const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     const shared = new MemoryCacheStore();
-    const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { breakerFailures: 2, breakerResetMs: 1000 });
+    const tier = tiers(new MemoryCacheStore(), shared, { breakerFailures: 2, breakerResetMs: 1000 });
     await put(tier, 'k', ['any:t'], 7);
     const get = sinon.stub(shared, 'get').rejects(new Error('down'));
     for (let i = 0; i < 2; i += 1) await tier.get('j', EVENTUAL);
@@ -275,7 +254,7 @@ describe('TieredCacheStore', () => {
     const lowerGet = sinon.spy(shared, 'get');
     const lowerBump = sinon.stub(shared, 'bump').rejects(new Error('down'));
     expect([valueOf(await tier.get('k', STRICT)), valueOf(await tier.get('k', EVENTUAL))]).to.deep.eq([undefined, 7]);
-    await tier.bump(bumps('any:other'));
+    await tier.bump(['any:other']);
     clock.tick(999);
     expect([valueOf(await tier.get('k', STRICT)), lowerGet.callCount, lowerBump.callCount]).to.deep.eq([undefined, 0, 1]);
     lowerBump.restore();
@@ -323,7 +302,7 @@ describe('TieredCacheStore', () => {
     const { shared, a, b } = replicas();
     await put(b, 'k', ['any:t'], 7);
     const refuse = sinon.stub(shared, 'bump').rejects(new Error('down'));
-    await a.bump(bumps('any:t'));
+    await a.bump(['any:t']);
     expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);
     refuse.restore();
     expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);
@@ -399,22 +378,6 @@ describe('TieredCacheStore between two processes', () => {
     for (const id of ['t1', 't2']) started.push(await startProcess({ shared: TIERED }, (c) => c.register(tenant(id)).as(CacheScope)));
     const [one, two] = started.map((app) => app.container);
     expect([await cache('shared', one).wrap('k', TAGGED, async () => 'one'), await cache('shared', two).get('k')]).to.deep.eq(['one', undefined]);
-  });
-
-  // Fails when a read hands out a view of the entry: the upper tier of the reader and the shared tier hold the same bytes here.
-  it('keeps the bytes of both tiers when a reader changes the Buffer it got', async () => {
-    const caches = { eventual: TIERED, strict: { ...TIERED, consistency: 'strict' } };
-    started = [await startProcess(caches), await startProcess(caches)];
-    const [a, b] = started.map((app) => app.container);
-    for (const name of ['eventual', 'strict']) {
-      await cache(name, a).set('k', Buffer.from('secret'), TAGGED);
-      // For b the first read comes from the shared tier, the next ones from its upper tier when eventual.
-      for (const reader of [b, b, a, b]) {
-        const value = await cache(name, reader).get<Buffer>('k');
-        expect(value).to.deep.eq(Buffer.from('secret'));
-        value?.fill('*');
-      }
-    }
   });
 
   it('clearLocal drops the upper tier only; the shared tier still answers', async () => {

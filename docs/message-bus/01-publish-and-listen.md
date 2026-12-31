@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `publish(tags)` calls the listeners of this process at once.
+1. `publish(tags)` calls the listeners of this process, the first time after the [members](#services-that-must-hear-the-first-message) started.
 2. It sends the tags to the other processes through the [transport](02-transports.md). It does not wait for the listeners first, so a slow one does not hold the message back.
 3. It resolves when both are done: the transport took the message and the listeners of this process settled.
 4. In every other process the bus calls the listeners with the same tags. A process never hears its own message a second time from the transport.
@@ -15,7 +15,6 @@
 | `publishThrough(channel, tags)` | Sends the tags on the connection that made the change, a `BusChannel`. Rejects when it refuses. Works after the bus is disposed too. See [Transactions](#transactions) |
 | `subscribe(listener, onGap)` | Returns the function that ends the subscription |
 | `transport()` | The `MessageTransport` in use |
-| `Disposed` | `true` once the container was disposed |
 
 | Option of `publish` | Meaning |
 | --- | --- |
@@ -36,46 +35,7 @@ A database transport stores the message in the transaction in scope, so the othe
 
 When the transaction is on another connection than the one of the transport, publish with `publishThrough(channel, tags)`. The message is stored on that connection, and the listeners of this process hear it once, after the commit. A rollback leaves nothing. `@spinajs/cache-orm` sends every write of a cacheable model this way, with [`DbMessageTransport.on(driver)`](../cache-orm/03-tag-log.md#messages-of-the-message-bus).
 
-A listener must accept the same message twice. One that must not, because it sends an e-mail or a webhook, belongs in the service that publishes: tell your own listeners there, and skip the copy by `from`.
-
-```ts sample
-import { Autoinject, Injectable, Singleton, SyncService } from '@spinajs/di';
-import { MessageBus } from '@spinajs/message-bus';
-import { ListenerSet } from '@spinajs/util';
-
-const PREFIX = 'shop:price:';
-
-@Singleton()
-@Injectable()
-export class PriceChanges extends SyncService {
-  @Autoinject(MessageBus)
-  protected Bus: MessageBus;
-
-  private readonly listeners = new ListenerSet<string>();
-
-  public override resolve(): void {
-    this.Bus.subscribe(
-      ({ tags, from }) => {
-        // Told already, in changed().
-        if (from === this) return;
-        for (const tag of tags) if (tag.startsWith(PREFIX)) this.listeners.emit(tag.slice(PREFIX.length));
-      },
-      () => this.listeners.emit('*'),
-    );
-    super.resolve();
-  }
-
-  /** `listener` gets a product id, or `*` for all products. */
-  public onChange(listener: (product: string) => void): () => void {
-    return this.listeners.add(listener);
-  }
-
-  public async changed(product: string): Promise<void> {
-    this.listeners.emit(product);
-    await this.Bus.publish([PREFIX + product], { from: this });
-  }
-}
-```
+A listener must accept the same message twice. Work that must happen once, such as sending an e-mail, belongs in [`@spinajs/queue`](../queue/README.md).
 
 ## The end of the application
 
@@ -117,7 +77,6 @@ export class SharedPrices extends BusMember {
 - A member that does not start is logged, and tried again with the next message.
 - The members start together. While one fails or hangs, the others may miss the messages published meanwhile.
 - A member must not publish while it starts: `publish` waits for the members.
-- A member starts outside the transaction of the publisher. Do not query the database while it starts: on SQLite the query waits for that transaction, which waits for `publish`.
 
 ## Important behaviour
 

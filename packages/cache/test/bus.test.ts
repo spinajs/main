@@ -3,10 +3,10 @@ import 'mocha';
 import sinon from 'sinon';
 import { AsyncService, Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { MessageBus, MessageTransport } from '@spinajs/message-bus';
+import { MessageBus } from '@spinajs/message-bus';
 import type { TestApp } from '@spinajs/testing';
 import { CacheScope, cache } from '../src/index.js';
-import { SharedTier, WireTransport, drain, startProcess, wire } from './support/processes.js';
+import { SharedTier, drain, startProcess, wire } from './support/processes.js';
 
 class SecretScope extends CacheScope { public segments(): readonly string[] { return ['tenant-secret']; } }
 
@@ -58,6 +58,15 @@ describe('an invalidation between two processes', () => {
     expect(await cache('shared', b).get('k')).to.eq(undefined);
   });
 
+  it('gives a store each tag of a message once, however often it is repeated', async () => {
+    const a = await start({ default: { store: 'SharedTier' } });
+    await cache('default', a).get('warm-up');
+    const bump = sinon.spy(SharedTier.store, 'bump');
+    wire.send({ origin: 'elsewhere', tags: ['any:t', 'any:u', 'any:t'] });
+    await drain();
+    expect(bump.args).to.deep.eq([[['any:t', 'any:u']]]);
+  });
+
   // Fails when the invalidating process applies its own message twice: what it cached in between would be lost.
   it('bumps the stores of its own process once, and keeps what is cached right after it', async () => {
     const a = await start({ default: { store: 'SharedTier' } });
@@ -76,7 +85,7 @@ describe('an invalidation between two processes', () => {
     const a = await start({ shared: { store: 'SharedTier' } });
     const bump = sinon.spy(SharedTier.store, 'bump');
     await a.resolve(MessageBus).publish(['any:t']);
-    expect(bump.args.map(([bumps]) => bumps.map(({ tag }) => tag))).to.deep.eq([['any:t']]);
+    expect(bump.args.map(([tags]) => tags)).to.deep.eq([['any:t']]);
   });
 
   it('stops applying deliveries once its container is disposed, and leaves no timer behind', async () => {
@@ -93,10 +102,9 @@ describe('an invalidation between two processes', () => {
     expect([bump.callCount, timers() - before, wire.receivers.size]).to.deep.eq([0, 0, 0]);
   });
 
-  for (const { title, bootstrap, change } of [
-    { title: 'an invalidation', bootstrap: true, change: (from: IContainer) => cache('default', from).invalidate(['any:t']) },
-    { title: 'a message of another service', bootstrap: true, change: (from: IContainer) => from.resolve(MessageBus).publish(['any:t']) },
-    { title: 'an invalidation of an application that ran no bootstrapper', bootstrap: false, change: (from: IContainer) => cache('default', from).invalidate(['any:t']) },
+  for (const { title, change } of [
+    { title: 'an invalidation', change: (from: IContainer) => cache('default', from).invalidate(['any:t']) },
+    { title: 'a message of another service', change: (from: IContainer) => from.resolve(MessageBus).publish(['any:t']) },
   ]) {
     it(`drops the tag in a shared tier for ${title} during the shutdown`, async () => {
       class Server extends AsyncService {
@@ -108,21 +116,13 @@ describe('an invalidation between two processes', () => {
         }
       }
       const shared = { default: { store: 'SharedTier' } };
-      const { container } = await startProcess(shared, undefined, bootstrap);
+      const { container } = await startProcess(shared);
       await container.resolve(Server);
       await cache('default', container).set('k', 'old', TAGGED);
       await container.dispose();
       expect(await cache('default', await start(shared)).get('k')).to.eq(undefined);
     });
   }
-
-  it('refuses every call while it cannot start without the name of a transport', async () => {
-    class SecondTransport extends WireTransport {}
-    const { container } = await startProcess(SHARED, (own) => own.register(SecondTransport).as(MessageTransport), false);
-    const refused = [1, 2].map(() => cache('default', container).get('k').then(() => 'ok', String));
-    expect(await Promise.all(refused)).to.satisfy((answers: string[]) => answers.every((answer) => answer.includes('messageBus.transport is not set')));
-    await container.dispose();
-  });
 
   // Fails when a bus message carries more than its origin and tags.
   it('sends each tag once and nothing else, never a key, a value or a scope segment', async () => {

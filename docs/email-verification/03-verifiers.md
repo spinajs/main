@@ -13,7 +13,7 @@ Put cheap, local verifiers first: `ListVerifier`, then `DnsVerifier`, then the o
 
 ## `ListVerifier`
 
-Keeps the `allow`, `block` and `block-mx` lists in memory, loaded from `store.loadLists()`.
+Answers from the `allow` and `block` lists that [`DomainLists`](#domainlists) holds.
 
 1. Domain or a parent domain in an `allow` list: `allow`, source `list:<source>`.
 2. In a `block` list: `refuse`, reason `listed`, source `list:<source>`.
@@ -21,10 +21,16 @@ Keeps the `allow`, `block` and `block-mx` lists in memory, loaded from `store.lo
 
 - Matching is by label suffix: `x.mailinator.com` matches `mailinator.com`, `notmailinator.com` does not. There is no Public Suffix List.
 - An allow entry beats every block entry. The `admin` entry wins over a synced entry of the same domain and kind.
+- While no list is loaded it answers `unknown`, so the other verifiers decide.
+- `block-mx` entries are read by `DnsVerifier`, not here.
+
+### `DomainLists`
+
+The service keeps the `allow`, `block` and `block-mx` lists in memory, loaded from `store.loadLists()`. `ListVerifier` and `DnsVerifier` share it, and a verifier of your own injects it with `@Autoinject(DomainLists)`: `match(kind, domain)` returns the source of the entry that lists the domain or one of its parents, or `undefined`.
+
 - It calls `store.listVersion()` every `lists.refreshSeconds` and reloads when the token changed. A tick that finds the previous refresh still running waits for it, up to `timeoutMs`, instead of starting another. A refresh that hangs is dropped after `timeoutMs`, so the next tick starts a new one.
-- The first load and each refresh are bounded by `timeoutMs`. When the first load fails or times out, it logs an error and answers `unknown` until a refresh succeeds, so the other verifiers decide.
-- With `emailVerification.enabled: false` it loads no lists and starts no timer, so `email-verification:check` shows `list unknown`.
-- `block-mx` entries are read by `DnsVerifier`, not here. While the module is disabled, the `dns` line of `email-verification:check` also misses `block-mx` matches (it shows `resolves`), because `block-mx` is read through the list verifier.
+- The first load and each refresh are bounded by `timeoutMs`. When the first load fails or times out, it logs an error and the lists stay empty until a refresh succeeds.
+- With `emailVerification.enabled: false` it loads no lists and starts no timer, so `email-verification:check` shows `list unknown`, and its `dns` line misses `block-mx` matches (it shows `resolves`).
 
 ## `DnsVerifier`
 
@@ -71,6 +77,8 @@ Asks each configured provider in order; the first `refuse` wins.
 3. The value at `resultPath` must be a string, number or boolean of the same type as some `refuseWhen` item. Any other type (an object, an array, `null`) answers `unknown`.
 4. A value equal to a `refuseWhen` item: `refuse` with the provider's `reason` and source `http:<name>`. Otherwise this provider is clean.
 5. All providers clean: `unknown` with reason `clean`. If any provider failed and none refused: `unknown`, not cached.
+
+One provider request and the whole verifier call share the same limit, `timeoutMs`. A provider that hangs uses it up: the call counts as a timeout, also when a later provider would have refused.
 
 Provider names must be unique; the schema fails the boot on a duplicate. A refusal is cached for the refusing provider's `ttlSeconds`; a clean answer for the lowest `ttlSeconds` of all providers. With no providers it answers `unknown`. Answers are capped at 64 KiB. The log shows the provider name and the error, never a header value and never the response body.
 
