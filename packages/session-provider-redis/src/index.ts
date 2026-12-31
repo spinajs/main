@@ -280,8 +280,7 @@ export class RedisSessionStore extends SessionProvider {
   }
 
   /** As deleteBySubject, over the external set. */
-  public async deleteByExternalKey(externalKey: string): Promise<number> {
-    _check_arg(_is_string())(externalKey, 'externalKey');
+  public deleteByExternalKey(externalKey: string): Promise<number> {
     return this.run(() => this.revoke([{ key: this.externalIndexKey(externalKey), role: 'external' }]));
   }
 

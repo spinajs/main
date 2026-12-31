@@ -20,7 +20,7 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
 | `deleteBySubject(subject, opts)` | Match with `belongsTo(session, subject, opts?.includeImpersonations)`: `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted. End also a session that gets a new id during the call: a store that reads page by page or key by key repeats until two passes in a row find nothing |
 | `listBySubject(subject, opts)` | The same matching; live rows only |
-| `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout), also one that gets a new id during the call; answer the number of live rows deleted. Reject an `externalKey` that is not text with `InvalidArgument`: a missing value would match every row without an external key. Persist `ExternalKey` in `save` and give it back in `restore` |
+| `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout), also one that gets a new id during the call; answer the number of live rows deleted. Persist `ExternalKey` in `save` and give it back in `restore` |
 | `deleteByTenant(tenant)` | Not abstract: the base class rejects with `NotSupported`, which stops `DefaultSessionIssuer.revokeTenant`. Override it to delete every row whose `Tenant` equals it, in the same way, and answer the number of live rows deleted. Reject a `tenant` that is not text with `InvalidArgument`: a `null` handed to a query builder selects every row bound to no tenant. Persist `Tenant` in `save` and give it back in `restore` |
 | `truncate()` | Delete every row |
 | `checkConfiguration(booting)` | Optional. Throw to fail the boot when the store cannot run in this deployment; `DefaultSessionIssuer` forwards its own `checkConfiguration` here, and `DefaultAuthnService` calls it when it resolves |
@@ -56,7 +56,6 @@ A store over a key-value service. `KvClient` stands for your platform's client; 
 ```ts sample
 import { DateTime } from 'luxon';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { _check_arg, _is_string } from '@spinajs/util';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { SessionProvider, UserSession, belongsTo, decodeSessionData, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
@@ -132,7 +131,6 @@ export class KvSessionStore extends SessionProvider {
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    _check_arg(_is_string())(externalKey, 'externalKey');
     return this.endAll((s) => s.ExternalKey === externalKey);
   }
 
@@ -200,7 +198,7 @@ export class KvSessionStore extends SessionProvider {
 }
 ```
 
-The example scans every key in `listBySubject` and `deleteByExternalKey`. A production store keeps a secondary index per subject, per impersonator and per external key instead, as `RedisSessionStore` does with sets and `DbSessionStore` with indexed columns.
+The example scans every key in `listBySubject`, `deleteBySubject` and `deleteByExternalKey`, and a revocation does so at least twice, three times when it finds a session. A production store keeps a secondary index per subject, per impersonator and per external key instead, as `RedisSessionStore` does with sets and `DbSessionStore` with indexed columns.
 
 ## Important behaviour
 
