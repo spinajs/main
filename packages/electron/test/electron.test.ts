@@ -1,15 +1,14 @@
 import "mocha";
 import { expect } from "chai";
 import { DI, Singleton } from "@spinajs/di";
-import { Orm } from "@spinajs/orm";
 import { Log } from "@spinajs/log-common";
 import { AuthzService, AuthzDomains, DefaultAuthzDomains, SYSTEM } from "@spinajs/authz";
 import type { Principal } from "@spinajs/authz";
-import { callOnOrmConnection, callOnOrmSchema, callService, callServiceSync } from "../src/ipc-calls.js";
+import { ElectronIpcBridge } from "../src/ipc-bridge.js";
+import { exposeIpcBridge } from "../src/ipc.js";
 // Brings the window.ipc global declaration into the type-checked program.
-import type { IpcRenderer } from "../src/renderer.js";
+import type {} from "../src/renderer.js";
 import { ElectronRendererLogger } from "../src/electronRendererLogger.js";
-import { RendererOrmDriverBridge, RendererSchemaQueryBuilder } from "../src/electronRendererOrm.js";
 
 const runs: Array<{ principal: Principal; reason: string }> = [];
 
@@ -21,28 +20,6 @@ class FakeAuthz extends (AuthzService as any) {
     runs.push({ principal, reason });
     return fn();
   }
-}
-
-class FakeSchemaBuilder {
-  public known = "tenant_a";
-
-  public async schemaExists(schema: string) {
-    return schema === this.known;
-  }
-
-  // a builder is a thenable: awaiting it would run its statement
-  public dropTable() {
-    return { then: () => Promise.reject(new Error("executed")) };
-  }
-}
-
-@Singleton()
-class FakeOrm {
-  public Connections = new Map<string, unknown>([
-    ["ok", { query: async (x: number) => x * 2 }],
-    ["bad", { query: async () => Promise.reject(new Error("boom")) }],
-    ["schemas", { schema: () => new FakeSchemaBuilder() }],
-  ]);
 }
 
 class FakeLog extends (Log as any) {
@@ -60,6 +37,54 @@ class Greeter {
   public fail() {
     throw new Error("nope");
   }
+
+  public failWithCause() {
+    throw new Error("nope", { cause: { retry: () => 1 } });
+  }
+
+  public later() {
+    return Promise.resolve("later");
+  }
+}
+
+class GreeterOnlyBridge extends ElectronIpcBridge {
+  public override callSync(method: string, service: string, ...args: unknown[]) {
+    if (service !== "Greeter") {
+      throw new Error(`${service} is not for this window`);
+    }
+    return super.callSync(method, service, ...args);
+  }
+}
+
+class BrokenBridge extends ElectronIpcBridge {
+  constructor() {
+    super();
+    throw new Error("broken");
+  }
+}
+
+const bridge = () => DI.resolve(ElectronIpcBridge);
+
+/** The channels on a fake ipcMain, with a `returnValue` that takes only what the structured clone takes, as in Electron. */
+function channels() {
+  type Handler = (event: unknown, ...args: unknown[]) => unknown;
+  const handlers = new Map<string, Handler>();
+  const add = (channel: string, handler: Handler) => handlers.set(channel, handler);
+  exposeIpcBridge({ handle: add, on: add } as unknown as Parameters<typeof exposeIpcBridge>[0]);
+
+  return {
+    call: (...args: unknown[]) => handlers.get("__spinajsIpcBridge:call")!({}, ...args),
+    callSync: (...args: unknown[]) => {
+      let answer: unknown;
+      const event = {
+        set returnValue(value: unknown) {
+          answer = structuredClone(value);
+        },
+      };
+      handlers.get("__spinajsIpcBridge:callSync")!(event, ...args);
+      return answer;
+    },
+  };
 }
 
 async function registerAuthz() {
@@ -78,20 +103,33 @@ function unregisterAuthz() {
   DI.unregister(FakeAuthz);
 }
 
+describe("electron IPC calls without a log package", () => {
+  before(() => DI.register(Greeter).as("Greeter"));
+
+  after(() => {
+    DI.uncache("Greeter");
+    DI.unregister(Greeter);
+  });
+
+  it("answers both channels", async () => {
+    const { call, callSync } = channels();
+    expect(await call("hello", "Greeter", [], "x")).to.eq("hello x");
+    expect(callSync("hello", "Greeter", "x")).to.eq("hello x");
+    expect(callSync("missing", "Greeter")).to.be.instanceOf(Error);
+  });
+});
+
 describe("electron IPC calls", () => {
-  before(async () => {
+  before(() => {
     DI.register(FakeLog).as(Log);
-    DI.register(FakeOrm).as(Orm);
     DI.register(Greeter).as("Greeter");
-    await DI.resolve(Orm);
+    // callSync finds only an instance that exists.
+    DI.resolve("Greeter");
   });
 
   after(() => {
     DI.unregister(FakeLog);
-    DI.unregister(FakeOrm);
-    DI.uncache(Orm);
     DI.uncache(Log);
-    DI.uncache(FakeOrm);
     DI.uncache("Greeter");
     DI.unregister(Greeter);
   });
@@ -104,177 +142,125 @@ describe("electron IPC calls", () => {
     before(registerAuthz);
     after(unregisterAuthz);
 
-    it("callService runs as SYSTEM with reason electron-ipc", async () => {
-      expect(await callService("hello", "Greeter", [], "x")).to.eq("hello x");
+    it("call runs as SYSTEM with reason electron-ipc", async () => {
+      expect(await bridge().call("hello", "Greeter", [], "x")).to.eq("hello x");
       expect(runs.length).to.eq(1);
       expect(runs[0].principal).to.equal(SYSTEM);
       expect(runs[0].reason).to.eq("electron-ipc");
     });
 
-    it("callOnOrmConnection runs as SYSTEM with reason electron-ipc", async () => {
-      expect(await callOnOrmConnection("ok", "query", 21)).to.eq(42);
-      expect(runs.length).to.eq(1);
-      expect(runs[0].principal).to.equal(SYSTEM);
-      expect(runs[0].reason).to.eq("electron-ipc");
-    });
-
-    it("callService on Log does not call runAs (one audit entry per renderer log line otherwise)", async () => {
-      await callService("info", "Log", ["renderer"], "a line");
+    it("call on Log does not call runAs (one audit entry per renderer log line otherwise)", async () => {
+      await bridge().call("info", "Log", ["renderer"], "a line");
       expect(runs.length).to.eq(0);
     });
 
-    it("callServiceSync does not call runAs", () => {
-      const event = { returnValue: undefined as unknown };
-      callServiceSync(event, "hello", "Greeter", "y");
-      expect(event.returnValue).to.eq("hello y");
+    it("callSync does not call runAs", () => {
+      expect(bridge().callSync("hello", "Greeter", "y")).to.eq("hello y");
       expect(runs.length).to.eq(0);
     });
   });
 
   describe("without an AuthzService", () => {
-    it("callService and callOnOrmConnection still run", async () => {
-      expect(await callService("hello", "Greeter", [], "z")).to.eq("hello z");
-      expect(await callOnOrmConnection("ok", "query", 2)).to.eq(4);
+    it("call still runs", async () => {
+      expect(await bridge().call("hello", "Greeter", [], "z")).to.eq("hello z");
       expect(runs.length).to.eq(0);
-    });
-
-    it("callOnOrmSchema calls an asynchronous method of the connection's schema builder", async () => {
-      expect(await callOnOrmSchema("schemas", "schemaExists", "tenant_a")).to.eq(true);
-      expect(await callOnOrmSchema("schemas", "schemaExists", "other")).to.eq(false);
-    });
-
-    it("callOnOrmSchema refuses a member that returns no promise, without awaiting it", async () => {
-      const refused = (method: string) => callOnOrmSchema("schemas", method, "users").then(() => undefined, (err: unknown) => err);
-      expect(await refused("dropTable")).to.be.instanceOf(Error).and.have.property("message").that.matches(/method: dropTable, .*not an asynchronous method/);
-      expect(await refused("missing")).to.be.instanceOf(Error).and.have.property("message").that.matches(/method: missing/);
     });
   });
 
   describe("error paths", () => {
-    it("callService throws for an unknown service", async () => {
+    it("call throws for an unknown service", async () => {
       let err: Error | undefined;
       try {
-        await callService("hello", "NoSuchService", []);
+        await bridge().call("hello", "NoSuchService", []);
       } catch (e) {
         err = e as Error;
       }
       expect(err?.message).to.match(/no service named: NoSuchService/);
     });
 
-    it("callService throws for an unknown method", async () => {
+    it("call throws for an unknown method", async () => {
       let err: Error | undefined;
       try {
-        await callService("missing", "Greeter", []);
+        await bridge().call("missing", "Greeter", []);
       } catch (e) {
         err = e as Error;
       }
       expect(err?.message).to.match(/not found in service named: Greeter/);
     });
 
-    it("callService throws a wrapped error when the method throws", async () => {
+    it("call throws a wrapped error when the method throws", async () => {
       let err: Error | undefined;
       try {
-        await callService("fail", "Greeter", []);
+        await bridge().call("fail", "Greeter", []);
       } catch (e) {
         err = e as Error;
       }
       expect(err?.message).to.match(/cause: nope/);
     });
 
-    it("callOnOrmConnection throws for an unknown connection and for a failing call", async () => {
-      let err: Error | undefined;
-      try {
-        await callOnOrmConnection("none", "query");
-      } catch (e) {
-        err = e as Error;
-      }
-      expect(err?.message).to.match(/connection: none/);
-
-      err = undefined;
-      try {
-        await callOnOrmConnection("bad", "query");
-      } catch (e) {
-        err = e as Error;
-      }
-      expect((err?.cause as Error).message).to.eq("boom");
+    it("callSync throws for an unknown method", () => {
+      expect(() => bridge().callSync("missing", "Greeter")).to.throw(/not found in service named: Greeter/);
     });
 
-    it("callServiceSync reports an unknown method through returnValue", () => {
-      const event = { returnValue: undefined as unknown };
-      callServiceSync(event, "missing", "Greeter");
-      expect(event.returnValue).to.be.instanceOf(Error);
+    it("callSync throws for an unknown service", () => {
+      expect(() => bridge().callSync("hello", "NoSuchService")).to.throw(/no service named: NoSuchService/);
     });
 
-    it("callServiceSync reports an unknown service through returnValue", () => {
-      const event = { returnValue: undefined as unknown };
-      callServiceSync(event, "hello", "NoSuchService");
-      expect(event.returnValue).to.be.instanceOf(Error);
-      expect((event.returnValue as Error).message).to.match(/no service named: NoSuchService/);
+    it("callSync names the service and the cause when the method throws", () => {
+      expect(() => bridge().callSync("fail", "Greeter")).to.throw(/on service: Greeter, cause: nope/);
     });
   });
-});
 
-describe("electron renderer ORM bridge", () => {
-  const calls: Array<{ connection: string; method: string; args: unknown[] }> = [];
-  const answers = new Map<string, unknown>([
-    ["schemaExists", true],
-    ["tablesIn", new Set(["users", "orders"])],
-    ["tableInfo", [{ Name: "Id" }]],
-  ]);
-  const ipc: IpcRenderer = {
-    __spinaJsIpcBridge: {
-      call: () => Promise.reject(new Error("unexpected call")),
-      callSync: () => {
-        throw new Error("unexpected callSync");
-      },
-      callOnOrmConnection: () => Promise.reject(new Error("unexpected callOnOrmConnection")),
-      callOnOrmSchema: <T>(connection: string, method: string, ...args: unknown[]): Promise<T> => {
-        calls.push({ connection, method, args });
-        return Promise.resolve(answers.get(method) as T);
-      },
-    },
-  };
-  let bridge: RendererOrmDriverBridge;
+  describe("channels", () => {
+    it("answers call with the result of the method", async () => {
+      expect(await channels().call("hello", "Greeter", [], "x")).to.eq("hello x");
+    });
 
-  // node has no window; the renderer builder reads window.ipc on each call
-  before(async () => {
-    Object.defineProperty(globalThis, "window", { value: { ipc }, configurable: true });
-    DI.register(FakeLog).as(Log);
-    bridge = await DI.resolve(RendererOrmDriverBridge, [{ Name: "renderer-db", Driver: "orm-driver-renderer" }]);
-  });
+    it("answers callSync with the result of the method", () => {
+      expect(channels().callSync("hello", "Greeter", "x")).to.eq("hello x");
+    });
 
-  after(() => {
-    Reflect.deleteProperty(globalThis, "window");
-    DI.unregister(FakeLog);
-    DI.uncache(Log);
-  });
+    it("answers callSync with the error of a failed call", () => {
+      expect(channels().callSync("fail", "Greeter")).to.be.instanceOf(Error).with.property("message").that.matches(/cause: nope/);
+    });
 
-  beforeEach(() => {
-    calls.length = 0;
-  });
+    it("answers callSync with the text of an error only, also when its cause cannot be cloned", () => {
+      const answer = channels().callSync("failWithCause", "Greeter");
+      expect(answer).to.be.instanceOf(Error).with.property("message").that.matches(/cause: nope/);
+      expect(answer).not.to.have.property("cause");
+    });
 
-  it("forwards schema().tableInfo() to its connection's schema builder", async () => {
-    expect(await bridge.schema().tableInfo("users", "main")).to.deep.equal([{ Name: "Id" }]);
-    expect(calls).to.deep.equal([{ connection: "renderer-db", method: "tableInfo", args: ["users", "main"] }]);
-  });
+    it("answers callSync with an error when the result cannot be cloned", () => {
+      expect(channels().callSync("later", "Greeter")).to.be.instanceOf(Error).with.property("message").that.matches(/could not be cloned/);
+    });
 
-  it("answers driver.schema() with RendererSchemaQueryBuilder", () => {
-    expect(bridge.schema()).to.be.instanceOf(RendererSchemaQueryBuilder);
-  });
+    describe("with a bridge of the application", () => {
+      afterEach(() => {
+        DI.uncache(ElectronIpcBridge);
+        DI.uncache(GreeterOnlyBridge);
+        DI.uncache(BrokenBridge);
+        DI.unregister(GreeterOnlyBridge);
+        DI.unregister(BrokenBridge);
+      });
 
-  it("forwards schemaExists to its connection's schema builder and returns the answer", async () => {
-    expect(await bridge.schema().schemaExists("tenant_a")).to.eq(true);
-    expect(calls).to.deep.equal([{ connection: "renderer-db", method: "schemaExists", args: ["tenant_a"] }]);
-  });
+      it("uses the bridge registered after the channels", async () => {
+        const { call, callSync } = channels();
+        DI.uncache(ElectronIpcBridge);
+        DI.register(GreeterOnlyBridge).as(ElectronIpcBridge);
 
-  it("forwards tablesIn to its connection's schema builder and returns the answer", async () => {
-    expect([...(await bridge.schema().tablesIn("tenant_a"))]).to.deep.equal(["users", "orders"]);
-    expect(calls).to.deep.equal([{ connection: "renderer-db", method: "tablesIn", args: ["tenant_a"] }]);
-  });
+        expect(callSync("hello", "Greeter", "x")).to.eq("hello x");
+        expect(callSync("info", "Log", "x")).to.be.instanceOf(Error).with.property("message", "Log is not for this window");
+        expect(await call("hello", "Greeter", [], "x")).to.eq("hello x");
+      });
 
-  it("forwards tablesIn without a schema", async () => {
-    await bridge.schema().tablesIn();
-    expect(calls).to.deep.equal([{ connection: "renderer-db", method: "tablesIn", args: [undefined] }]);
+      it("answers callSync with an error when the bridge cannot be built", () => {
+        const { callSync } = channels();
+        DI.uncache(ElectronIpcBridge);
+        DI.register(BrokenBridge).as(ElectronIpcBridge);
+
+        expect(callSync("hello", "Greeter", "x")).to.be.instanceOf(Error);
+      });
+    });
   });
 });
 
@@ -290,5 +276,66 @@ describe("electron renderer logger", () => {
     expect(a.Name).to.eq("renderer-a");
     expect(b.Name).to.eq("renderer-b");
     expect(Log.Loggers.get("renderer-a")).to.equal(a);
+  });
+
+  describe("with a bridge in the window", () => {
+    const calls: unknown[][] = [];
+    const warnings: unknown[][] = [];
+    const warn = console.warn;
+    let answer: () => Promise<unknown>;
+
+    before(() => {
+      console.warn = (...args: unknown[]) => warnings.push(args);
+      (globalThis as { window?: unknown }).window = {
+        ipc: {
+          __spinaJsIpcBridge: {
+            call: (...args: unknown[]) => {
+              calls.push(args);
+              return answer();
+            },
+          },
+        },
+      };
+    });
+
+    after(() => {
+      console.warn = warn;
+      delete (globalThis as { window?: unknown }).window;
+    });
+
+    beforeEach(() => {
+      calls.length = 0;
+      warnings.length = 0;
+    });
+
+    for (const level of ["trace", "debug", "info", "warn", "error", "fatal", "security", "success"] as const) {
+      it(`sends ${level} to the logger of the same name`, () => {
+        answer = () => Promise.resolve();
+        DI.resolve(ElectronRendererLogger, ["renderer-a"])[level]({ id: 1 }, "a line");
+        expect(calls).to.deep.eq([[level, "Log", ["renderer-a"], { id: 1 }, "a line"]]);
+      });
+    }
+
+    it("reports a line that does not reach the main process in the console", async () => {
+      const lost = new Error("An object could not be cloned.");
+      answer = () => Promise.reject(lost);
+      DI.resolve(ElectronRendererLogger, ["renderer-a"]).info({ id: 1 }, "a line");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(warnings).to.deep.eq([["log line lost", lost]]);
+    });
+
+    it("does not throw into the caller when the preload refuses the call or is missing", () => {
+      const refused = new Error("IPC call Log.info() is not allowed from this window");
+      answer = () => {
+        throw refused;
+      };
+      const logger = DI.resolve(ElectronRendererLogger, ["renderer-a"]);
+      logger.info("a line");
+      expect(warnings).to.deep.eq([["log line lost", refused]]);
+
+      delete (globalThis as unknown as { window: { ipc?: unknown } }).window.ipc;
+      logger.info("a line");
+      expect(warnings).to.have.length(2);
+    });
   });
 });

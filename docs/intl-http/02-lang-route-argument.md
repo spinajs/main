@@ -6,25 +6,21 @@
 
 1. `@Lang(allowedLanguages?)` calls `Route(Parameter('LangArgument', null, { allowedLanguages }))`. The route parameter gets `Type = 'LangArgument'` and `Options = { allowedLanguages }`.
 2. On each call `extractRouteArgs()` in `@spinajs/http` resolves the handler with `DI.resolve('LangArgument')`, by name. Handlers run by `Priority`, higher first; `LangArgument` has none, so it counts as `0`.
-3. `LangArgument.extract()` reads the request again, with the same rules as the middleware: query `?<name>=`, then cookie `<name>`, then header `x-<name>`, where `<name>` is `intl.queryParameter`. It does **not** read `req.storage.language`.
-4. No value: the parameter receives `intl.defaultLocale`.
-5. A value must be a string of 2 to 5 characters, else `InvalidArgument`. With an allow-list, a value (or the default) outside it throws `InvalidArgument('Language not supported, allowed languages are en,pl')`. `@spinajs/http` maps both to `400`.
-6. The value is passed to the action parameter.
+3. `LangArgument.extract()` takes `req.storage.language`: the language [`IntlHttpMiddleware`](01-request-language.md) detected, or what a later middleware stored over it. It is the language templates and `guessLanguage()` see.
+4. With an allow-list, a language outside it, the default one included, throws `InvalidArgument('Language not supported, allowed languages are en,pl')`, which `@spinajs/http` maps to `400`.
+5. The language is passed to the action parameter.
 
 ## Decorators
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Lang(allowedLanguages?: string[])` | Controller action parameter, typed `string` | `allowedLanguages`: the languages the action accepts; omitted means any 2 to 5 character string | Injects the request language, or `intl.defaultLocale` when the request names none. Answers `400` for an invalid or disallowed value. |
+| `@Lang(allowedLanguages?: string[])` | Controller action parameter, typed `string` | `allowedLanguages`: the languages the action accepts; omitted means any language the middleware stored | Injects the request language, which is `intl.defaultLocale` when the request names none. Answers `400` for a language outside the list. |
 
-`@Lang()` combines with any other parameter decorator on the same action (`@Query()`, `@Body()`, ...). It needs no `@spinajs/validation` schema: `LangArgument` does its own checks and skips the schema step.
+`@Lang()` combines with any other parameter decorator on the same action (`@Query()`, `@Body()`, ...). It needs no `@spinajs/validation` schema: `LangArgument` does its own check and skips the schema step.
 
 ## Configuration
 
-| Key | Type | Default | Allowed values | Meaning |
-| --- | --- | --- | --- | --- |
-| `intl.queryParameter` | `string` | `'lang'` | any name | Query parameter, cookie and `x-<name>` header read by `LangArgument`. |
-| `intl.defaultLocale` | `string` | `'en'` | a locale code | Value injected when the request names no language. |
+`@Lang()` reads no configuration. The middleware reads `intl.queryParameter` and `intl.defaultLocale`; see [Request language](01-request-language.md#configuration).
 
 ## Services and extension points
 
@@ -37,14 +33,13 @@ Members a subclass uses:
 | Member | Kind | Meaning |
 | --- | --- | --- |
 | `extract(callData, args, param, req)` | method | Returns `{ CallData, Args }`; `Args` is the value passed to the action. |
-| `LangQueryParameter` | protected, `@Config('intl.queryParameter')` | Name looked up in query, cookies and `x-` header. |
-| `defaultLocale` | protected, `@Config('intl.defaultLocale')` | Fallback value. |
+| `req.storage.language` | `string` | The language of the request. |
 | `Priority` | public, optional number | Order among the action's argument handlers, higher first. |
 | `param.Options.allowedLanguages` | `string[] \| undefined` | The list given to `@Lang()`. |
 
 ### LangArgument: custom implementation
 
-Replace the handler when every `@Lang()` parameter needs different rules. This one honours `Accept-Language` when the request names no language, and never injects a language outside the allow-list.
+Replace the handler when every `@Lang()` parameter needs another rule for its allow-list. To change which language a request has, change the middleware instead ([Custom language resolution](03-custom-language-resolution.md)): `@Lang()` follows it. This handler never answers `400`: for a language outside the list it takes the best match with `Accept-Language`, else the first one listed.
 
 - Register it at startup, before the server handles requests: the first resolve caches the singleton.
 - Every existing `@Lang()` parameter uses it; controllers do not change.
@@ -55,28 +50,23 @@ import { BasePath, BaseController, Get, Ok, IRouteCall, IRouteParameter, Request
 import { Lang, LangArgument } from '@spinajs/intl-http';
 
 @Injectable()
-export class AcceptLanguageArgument extends LangArgument {
+export class NearestLanguageArgument extends LangArgument {
   public async extract(callData: IRouteCall, args: unknown[], param: IRouteParameter<{ allowedLanguages?: string[] }>, req: Request) {
-    const name = this.LangQueryParameter;
-    const explicit = req.query[name] || req.cookies?.[name] || req.headers[`x-${name}`];
-
-    if (explicit) {
+    const allowed = param.Options?.allowedLanguages;
+    if (!allowed?.length || allowed.includes(req.storage.language)) {
       return super.extract(callData, args, param, req);
     }
 
-    const allowed = param.Options?.allowedLanguages;
-    const best = allowed ? req.acceptsLanguages(...allowed) : false;
-
-    return { CallData: callData, Args: best || allowed?.[0] || this.defaultLocale };
+    return { CallData: callData, Args: req.acceptsLanguages(...allowed) || allowed[0] };
   }
 }
 
 // `@Lang()` resolves 'LangArgument' by name; the last registration under that name wins.
-DI.register(AcceptLanguageArgument).as(LangArgument);
+DI.register(NearestLanguageArgument).as(LangArgument);
 
 @BasePath('documents')
 export class TermsController extends BaseController {
-  // A browser sending `Accept-Language: de-DE,de;q=0.9,en;q=0.8` gets the English terms.
+  // GET /documents/terms?lang=de with `Accept-Language: de-DE,de;q=0.9,en;q=0.8` gets the English terms.
   @Get()
   public terms(@Lang(['en', 'pl']) lang: string) {
     return new Ok({ url: `/static/terms.${lang}.pdf` });
@@ -87,9 +77,10 @@ export class TermsController extends BaseController {
 ## Important behaviour
 
 - **Default is checked against the allow-list:** with `intl.defaultLocale = 'pl'` and `@Lang(['en', 'de'])`, a request with no language answers `400`. Include the default locale in the list, or use a custom handler as above.
-- **Independent of the middleware:** `LangArgument` re-reads the request. A language written to `req.storage.language` by another middleware does not reach `@Lang()`; see [Custom language resolution](03-custom-language-resolution.md#inject-the-stored-language).
+- **Same language as the rest of the request:** a subclass of `IntlHttpMiddleware` and a middleware with a higher `Order` change `@Lang()` too. The allow-list checks the language they store.
+- **It needs a middleware:** an application that unregisters `IntlHttpMiddleware` without a replacement that sets `req.storage.language` gets `undefined` here, or `400` with an allow-list.
 - **Case-sensitive allow-list:** `?lang=EN` fails `@Lang(['en'])` with `400`.
-- **Same input limits as the middleware:** 2 to 5 characters, one value, plain cookie only. See [Request language](01-request-language.md#important-behaviour).
+- **Input limits are the middleware's:** 2 to 5 characters, one value, plain cookie only. See [Request language](01-request-language.md#important-behaviour).
 - **Unregistered handler:** when `'LangArgument'` resolves to nothing, the call fails with `UnexpectedServerError` ("Route parameter not registered"). Importing `@spinajs/intl-http` registers it.
 
 ## Best practices
@@ -133,7 +124,7 @@ export class LegalController extends BaseController {
   // GET /legal/privacy?lang=pl    -> 200, Polish text
   // GET /legal/privacy            -> 200, text in intl.defaultLocale
   // GET /legal/privacy?lang=de    -> 400, "Language not supported, allowed languages are en,pl"
-  // GET /legal/privacy?lang=german -> 400, value longer than 5 characters
+  // GET /legal/privacy?lang=german -> 400 from the middleware, value longer than 5 characters
   @Get()
   public privacy(@Lang(['en', 'pl']) lang: string) {
     return new Ok({ lang, text: PRIVACY_POLICY[lang] ?? PRIVACY_POLICY.en });
@@ -143,7 +134,7 @@ export class LegalController extends BaseController {
 
 ## Related
 
-- [Request language](01-request-language.md): the middleware that stores the same language for templates and services.
-- [Custom language resolution](03-custom-language-resolution.md): your own argument types next to `@Lang()`.
+- [Request language](01-request-language.md): the middleware that stores the language `@Lang()` injects.
+- [Custom language resolution](03-custom-language-resolution.md): change the language of a request, for `@Lang()` too.
 - [`@spinajs/http`](../http/README.md): `RouteArgs`, `Parameter()`, `Route()` and argument `Priority`.
 - [`@spinajs/di`](../di/README.md): registering a class `.as()` another and resolving by name.

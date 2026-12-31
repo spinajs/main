@@ -64,13 +64,12 @@ export class RecordingSqsClient extends SqsQueueClient {
     return this.deliver(url, JSON.stringify(message), receipt);
   }
 
-  /** Hands a message to the subscription of the URL, so its handlers run. `meanwhile` runs after the receive, before the handlers. */
-  public receiveSubscribed(url: string, message: IQueueMessage, meanwhile?: () => void): Promise<void> {
+  /** Hands a message to the subscription of the URL, so its handlers run. */
+  public receiveSubscribed(url: string, message: IQueueMessage): Promise<void> {
     const desc = this.Subscriptions.all().find((s) => s.channel === url);
     if (!desc) {
       return Promise.reject(new Error(`no subscription for ${url}`));
     }
-    meanwhile?.();
     return this.handleMessage(desc, { Body: JSON.stringify(message), ReceiptHandle: 'rh-1', MessageId: 'sqs-1' });
   }
 
