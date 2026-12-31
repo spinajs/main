@@ -215,6 +215,7 @@ describe('lane fixtures', () => {
         session,
         world,
         domain: session.domain ?? 'root',
+        vars: new Map<string, unknown>(),
         authz: () => session.authz!,
         principal: (who) => resolvePrincipal(world, who),
         rows: () => [],
