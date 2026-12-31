@@ -6,50 +6,24 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger } from '@spinajs/log';
 import type { Log } from '@spinajs/log';
-import { CacheScope, CacheService } from '@spinajs/cache';
+import { CacheService } from '@spinajs/cache';
 import type { Cache, CacheLookup, CacheOptions } from '@spinajs/cache';
-import { BaseController, CacheControl, DataTransformer, IdempotencyScopePart, ParameterType, Response, RouteMiddleware, RouteType, sendReply } from '@spinajs/http';
-import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteOutcome, IRouteParameter } from '@spinajs/http';
-import { asPlainObject, isNonEmptyString, withTimeout } from '@spinajs/util';
+import { BaseController, DataTransformer, IdempotencyScopePart, Response, RouteMiddleware, sendReply } from '@spinajs/http';
+import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
+import { withTimeout } from '@spinajs/util';
 import { ResponseCacheKeyPart, principalIn, responseCacheKey, responseCacheNamespace } from './key.js';
 import { resolveResponseCacheOptions } from './options.js';
 import type { ResolvedResponseCacheOptions } from './options.js';
 import { CachedResponse, replayableReply, replyToStore } from './response.js';
 import { repliesPerPrincipal, runRoute } from './route-support.js';
+import { ResponseCacheRules } from './rules.js';
 import './schema.js';
 import { ResponseCacheWaits } from './waits.js';
 
 type HttpRequest = IRouteInvocation['req'];
 type HttpResponse = IRouteInvocation['res'];
 
-// onFinish too: like onAfter it runs only for a middleware the chain entered, so a hit skips it
-const HOOKS = ['onBefore', 'onAfter', 'onFinish', 'onAround'] as const;
-
-// Route arguments whose value the key holds: the URL as sent, Accept, the container. Every other one, an application's
-// own resolver included, is refused on a wider scope: the key cannot tell whether it differs per caller.
-const KEYED_ARGUMENTS: ReadonlySet<string> = new Set([ParameterType.FromQuery, ParameterType.QueryField, ParameterType.FromParams, ParameterType.ParamField, ParameterType.FromDi, ParameterType.RequestType]);
-const HEADER_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
-  [ParameterType.FromCookie, ['cookie']],
-  [ParameterType.UserAgent, ['user-agent']],
-  [ParameterType.Referer, ['referer', 'referrer']],
-]);
-const REQUEST_OBJECTS: ReadonlySet<string> = new Set([ParameterType.Req, ParameterType.Res]);
-const REQ: string = ParameterType.Req;
 const FAILURE_LOG_INTERVAL_MS = 60_000;
-const DECLARE = 'or take what it reads as @Query, @Param or @Header arguments';
-const FROM_HEADER: string = ParameterType.FromHeader;
-
-/**
- * The request headers an argument reads, undefined for one that reads no header; [] for `@Header()` without a key, whose
- * header is its argument's name, which http fills in only after the routes are registered.
- */
-function headersOf({ Type, Options }: IRouteParameter): readonly string[] | undefined {
-  if (Type !== FROM_HEADER) return HEADER_ARGUMENTS.get(Type);
-  const key = asPlainObject(Options)?.key;
-  return isNonEmptyString(key) ? [key.toLowerCase()] : [];
-}
-
-const nameOf = ({ Name, Index }: IRouteParameter): string => (Name === '' ? `#${Index + 1}` : Name);
 
 /** Why responseCacheKey gave a per-principal request no key; each reason asks for another fix. */
 function withoutPrincipal(storage: IActionLocalStoregeContext): string {
@@ -95,6 +69,9 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   @Config('cache.http.waitTimeout')
   protected WaitTimeout!: number;
 
+  @Autoinject(ResponseCacheRules)
+  protected Rules!: ResponseCacheRules;
+
   @Autoinject(ResponseCacheWaits)
   protected Waits!: ResponseCacheWaits;
 
@@ -129,23 +106,7 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     if (!this.resolvedByDecorator()) {
       throw new InvalidArgument(`${at}: ResponseCacheMiddleware is mounted by @ResponseCache(), not by @Middleware(); options it cannot prove valid are refused, never read as shared`);
     }
-    if (route.Type !== RouteType.GET && route.Type !== RouteType.HEAD) {
-      throw new InvalidArgument(`@ResponseCache caches GET and HEAD routes, not a ${String(route.Type).toUpperCase()} route`);
-    }
-    // also ResponseValidatorMiddleware's entry: a CacheControl must be entered before either
-    const own = route.Middlewares.findIndex((m) => m.Type === this.constructor);
-    if (route.Middlewares.some((m, i) => m.Type === CacheControl && i > own)) {
-      throw new InvalidArgument('@Middleware(CacheControl, ...) is mounted after @ResponseCache, so a stored reply would go out without its Cache-Control: write it below @ResponseCache, or on the controller');
-    }
-    const shaper = this.options.scope === 'principal' ? undefined : [...controller.Descriptor.Middlewares, ...route.Middlewares].find((m) => repliesPerPrincipal(m.Type));
-    if (shaper !== undefined) {
-      throw new InvalidArgument(`@ResponseCache scope '${this.options.scope}' would give one caller's reply to others, but ${shaper.Type.name} shapes the reply per principal: cache this route per principal or not at all`);
-    }
-    // without a tenant part the tenant key is the shared one
-    if (this.options.scope === 'tenant' && this.ScopeParts.length === 0 && !this.Container.hasRegistered(CacheScope)) {
-      throw new InvalidArgument(`${at}: @ResponseCache scope 'tenant' needs a tenant in the key: install @spinajs/tenancy-http, or register an IdempotencyScopePart or a CacheScope`);
-    }
-    this.refuseUnkeyedArguments(route, at, controller);
+    this.Rules.checkRoute(this, route, at, controller, this.options);
     // checked here: cache() refuses an unknown name only at the first request
     this.Caches.settings(this.options.cache);
     this.routeMethod = String(route.Type).toUpperCase();
@@ -192,7 +153,9 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   protected servesFromStore({ route, controller }: IRouteInvocation): boolean {
     if (this.servable === undefined) {
       const mounted = controller instanceof BaseController ? controller.MountedMiddlewares(route.Method) : [];
-      const refusal = this.refusalToServe(mounted);
+      // the validator and the body cache of one route may follow each other
+      const others = mounted.filter((middleware) => middleware === this || !(middleware instanceof ResponseCacheMiddleware));
+      const refusal = this.Rules.refusalToServe(this, others, this.options.scope);
       this.servable = refusal === undefined;
       if (refusal !== undefined) {
         this.Log.error({ route: this.namespace, refusal }, 'Response cache of ${route} never answers from the store: ${refusal}');
@@ -311,45 +274,6 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
       // what and outcome are this class's own texts, written into the template so the logger does not quote them
       this.Log.warn({ error, route: this.namespace, what }, `Response cache of \${route}: ${what} ${outcome}`);
     }
-  }
-
-  private refusalToServe(mounted: readonly RouteMiddleware[]): string | undefined {
-    const own = mounted.indexOf(this);
-    if (own < 0) return 'the middlewares mounted on the route cannot be read';
-    // outer and beforePolicy middlewares run before this one wherever they are written
-    const skipped = mounted.slice(own + 1).find((m) => !(m instanceof ResponseCacheMiddleware) && m.Stage !== 'outer' && m.Stage !== 'beforePolicy' && HOOKS.some((hook) => hook in m));
-    if (skipped !== undefined) {
-      return `${skipped.constructor.name} is mounted after @ResponseCache, so a stored reply would skip it: write its decorator below @ResponseCache`;
-    }
-    // a global route middleware is not among the descriptors onRegister checked
-    const shaper = this.options.scope === 'principal' ? undefined : mounted.find((m) => repliesPerPrincipal(m.constructor));
-    return shaper === undefined ? undefined : `${shaper.constructor.name} shapes the reply per principal, which scope '${this.options.scope}' would share`;
-  }
-
-  /** On a wider scope: any input of one caller the key does not hold. */
-  private refuseUnkeyedArguments(route: IRoute, at: string, controller: IController): void {
-    const unkeyed = this.options.scope === 'principal' ? undefined : this.unkeyedArgument(route, controller);
-    if (unkeyed !== undefined) {
-      throw new InvalidArgument(`${at}: @ResponseCache scope '${this.options.scope}' would give one caller's reply to others, but the route reads ${unkeyed[0]}: cache it with scope 'principal', ${unkeyed[1]}`);
-    }
-  }
-
-  /** What a route argument reads of the request that the key of a wider scope does not hold, and what to do about it. */
-  private unkeyedArgument(route: IRoute, controller: IController): readonly [string, string] | undefined {
-    const keyed = new Set(['accept', 'x-data-transform', ...this.options.vary.map((name) => name.toLowerCase())]);
-    for (const param of route.Parameters.values()) {
-      if (REQUEST_OBJECTS.has(param.Type)) return [`the ${param.Type === REQ ? 'request' : 'response'} object of the argument ${nameOf(param)}, whose reads the key cannot see`, DECLARE];
-      const headers = headersOf(param);
-      if (headers?.length === 0) return [`the header of the argument ${nameOf(param)}, which @Header() does not name`, "or write @Header('<name>') and name the header in vary"];
-      if (headers === undefined && !KEYED_ARGUMENTS.has(param.Type)) return [`the argument ${nameOf(param)} of type '${param.Type}', which is not in the key`, 'or read the value from the URL'];
-      const unkeyed = headers?.find((header) => !keyed.has(header));
-      if (unkeyed !== undefined) return [`the header ${unkeyed}, which is not in the key`, 'or name the header in vary'];
-    }
-    // http calls the action with req, res and next after the declared arguments; a default or rest parameter does not count in length
-    const action: unknown = Reflect.get(controller, route.Method);
-    const declared = route.Parameters.size;
-    if (typeof action === 'function' && action.length > declared) return [`the request http passes after the ${declared} declared argument${declared === 1 ? '' : 's'} (the action takes ${action.length}), whose reads the key cannot see`, DECLARE];
-    return undefined;
   }
 
   /** http resolves the transformer of `x-data-transform` at each reply, so it is looked up here the same way. */

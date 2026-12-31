@@ -18,8 +18,9 @@ From `packages/cache-http`, one file or one test:
 
 ## Invariants
 
-- **What a reply can depend on is in the key, or the route is refused.** `KEYED_ARGUMENTS` lists the argument types a
-  `'tenant'` or `'shared'` route may take; an unknown type is refused. Never turn it into a list of forbidden types.
+- **What a reply can depend on is in the key, or the route is refused.** `KEYED_ARGUMENTS` in `rules.ts` lists the
+  argument types a `'tenant'` or `'shared'` route may take; an unknown type is refused. Never turn it into a list of
+  forbidden types.
 - **A request with a body gets no key.** `keyOf()` checks the request, not the arguments of the route: do not add a list of
   body arguments.
 - **`key-vectors.test.ts` pins the digests.** A changed digest makes every stored reply a miss.
@@ -34,8 +35,8 @@ From `packages/cache-http`, one file or one test:
 - **A cache failure is a miss, never a failed request**, also when a `ResponseCacheKeyPart` throws.
 - **A stored value is untrusted.** It passes `replayableReply()` or `etagIn()` before it is sent: another application or
   version may have written it.
-- **Mounted middlewares are checked at the first request** (`servesFromStore`), not in `onRegister`: there the global
-  ones are missing, and `@Header()` arguments have no name yet.
+- **Mounted middlewares are checked at the first request** (`refusalToServe()` of `ResponseCacheRules`), not at
+  the registration (`checkRoute()`): there the global ones are missing, and `@Header()` arguments have no name yet.
 - **Only `src/orm/` imports `@spinajs/orm` and `@spinajs/cache-orm`.** They are optional peers; an import from
   `src/index.ts` breaks every app without them.
 
