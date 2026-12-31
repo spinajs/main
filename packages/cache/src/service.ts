@@ -126,11 +126,7 @@ export class CacheService extends AsyncService implements CacheHost {
       await this.bus.publish(bumps);
     } catch (error) {
       Perf.count(CACHE_METRICS.error, 1, { op: 'publish' });
-      try {
-        this.Log.warn({ error, tags: bumps.length }, `cache: publishing ${bumps.length} tag bumps failed; other processes keep their entries until they end`);
-      } catch {
-        // A logger that cannot write must not make this an error of the caller.
-      }
+      this.Log.warn({ error, tags: bumps.length }, `cache: publishing ${bumps.length} tag bumps failed; other processes keep their entries until they end`);
     }
   }
 

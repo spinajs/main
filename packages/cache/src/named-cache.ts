@@ -169,7 +169,7 @@ export class NamedCache extends Cache {
     try {
       await opened.guarded.store.clearLocal();
     } catch (error) {
-      this.report({ error }, `cache ${this.name}: dropping its entries in memory failed`);
+      this.Log.warn({ cache: this.name, error }, `cache ${this.name}: dropping its entries in memory failed`);
     }
   }
 
@@ -304,7 +304,7 @@ export class NamedCache extends Cache {
 
   private failed(op: CacheErrorOp, options: CacheReadOptions, error: unknown): undefined {
     this.count(CACHE_METRICS.error, options, { op });
-    this.report({ op, error }, `cache ${this.name}: ${op} failed; ${op === 'bump' ? 'kept; the store is not used until it is sent' : 'read as a miss'}`);
+    this.Log.warn({ cache: this.name, op, error }, `cache ${this.name}: ${op} failed; ${op === 'bump' ? 'kept; the store is not used until it is sent' : 'read as a miss'}`);
     return undefined;
   }
 
@@ -312,18 +312,9 @@ export class NamedCache extends Cache {
   private unopenable(error: unknown): undefined {
     if (!this.openFailureLogged) {
       this.openFailureLogged = true;
-      this.report({ error }, `cache ${this.name}: its store cannot be opened in this process, so invalidations here do not reach it`);
+      this.Log.warn({ cache: this.name, error }, `cache ${this.name}: its store cannot be opened in this process, so invalidations here do not reach it`);
     }
     return undefined;
-  }
-
-  /** Called where a failure was already answered as a miss: a logger that cannot write must not make it an error. */
-  private report(fields: Record<string, unknown>, message: string): void {
-    try {
-      this.Log.warn({ cache: this.name, ...fields }, message);
-    } catch {
-      return;
-    }
   }
 
   private labels(options: CacheReadOptions): Record<string, string> {

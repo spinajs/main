@@ -69,11 +69,7 @@ export class GuardedStore {
   private failed(op: CacheErrorOp, labels: Record<string, string>, error: unknown, opened = false): void {
     Perf.count(CACHE_METRICS.error, 1, { ...labels, op });
     const outcome = op === 'bump' ? 'kept; the store is not used until it is sent' : opened ? 'the store keeps failing and is skipped for a while' : 'read as a miss';
-    try {
-      this.Log.warn({ cache: this.settings.name, op, error }, `${this.title}: ${op} failed; ${outcome}`);
-    } catch {
-      // A logger that cannot write must not make this an error of the caller.
-    }
+    this.Log.warn({ cache: this.settings.name, op, error }, `${this.title}: ${op} failed; ${outcome}`);
   }
 
   private skipped(reason: CacheSkipReason, labels: Record<string, string>): undefined {
