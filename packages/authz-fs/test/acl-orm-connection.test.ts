@@ -42,35 +42,11 @@ describe('authz-fs OrmFileAclStore: the connection of fs_acl', function () {
     await env?.close();
   });
 
-  beforeEach(() => {
-    env?.config.set(['authz', 'fsAcl'], { connection: 'files' });
-  });
-
   it("reads and writes on the connection db.Aliases['authz-fs-acl'] names", async () => {
     await store.setOwnerIfAbsent('conn', 'a.txt', BOB);
     expect(await files.select().from('fs_acl').where({ fs: 'conn' })).to.have.length(1);
     expect(await main.select().from('fs_acl').where({ fs: 'conn' })).to.have.length(0);
     expect(await store.ownerOf('conn', 'a.txt')).to.deep.equal(BOB);
-  });
-
-  it('accepts a connection option that names the same connection, by its name or by the alias', async () => {
-    expect(await new OrmFileAclStore({ connection: 'files' }).ownerOf('conn', 'none.txt')).to.equal(null);
-    expect(await new OrmFileAclStore({ connection: FS_ACL_CONNECTION }).ownerOf('conn', 'none.txt')).to.equal(null);
-  });
-
-  it('refuses a configured connection that is not the one of FsAclRecord, and writes nothing', async () => {
-    env?.config.set(['authz', 'fsAcl', 'connection'], 'main');
-    const refused = store.grant({ fs: 'refused', path: 'a.txt', subject: ALICE, relation: 'viewer' });
-    await expect(refused).to.be.rejectedWith(AuthzConfigError, 'authz.fsAcl.connection');
-    await expect(refused).to.be.rejectedWith(`db.Aliases['${FS_ACL_CONNECTION}']`);
-    await expect(new OrmFileAclStore({ connection: 'main' }).list('refused', 'a.txt')).to.be.rejectedWith(AuthzConfigError);
-    expect(await main.select().from('fs_acl').where({ fs: 'refused' })).to.have.length(0);
-    expect(await files.select().from('fs_acl').where({ fs: 'refused' })).to.have.length(0);
-  });
-
-  it('refuses a connection the ORM does not have, naming authz.fsAcl.connection', async () => {
-    env?.config.set(['authz', 'fsAcl', 'connection'], 'nope');
-    await expect(store.ownerOf('conn', 'a.txt')).to.be.rejectedWith(AuthzConfigError, 'authz.fsAcl.connection');
   });
 
   it('on a case-insensitive table matches rows exactly in code', async () => {

@@ -180,7 +180,12 @@ describe('authz-fs file ACL of a provider whose paths are per scope', function (
   });
 
   it('refuses a scoped provider before any connection is resolved', async () => {
-    const unconnected = new OrmFileAclStore({ connection: 'no-such-connection' });
+    const unconnected = new OrmFileAclStore();
+    Object.defineProperty(unconnected, 'Orm', {
+      get: () => {
+        throw new Error('the Orm was read');
+      },
+    });
     scope(true);
     const calls: Record<string, () => Promise<unknown>> = {
       holds: () => unconnected.holds(TENANT_FILES, ['a.pdf'], ['user:alice'], 'viewer', new Date()),

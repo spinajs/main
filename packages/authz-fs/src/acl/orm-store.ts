@@ -2,15 +2,14 @@ import { randomUUID } from 'node:crypto';
 
 import { AuthzConfigError } from '@spinajs/authz';
 import type { PrincipalRef } from '@spinajs/authz';
-import { DI, Injectable } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Injectable, LazyInject } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Orm, OrmConnectionMissing, captureBatch, instantFromDb, modelDriver } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { chunk } from '@spinajs/util';
 import { DateTime } from 'luxon';
 
-import { FS_ACL_CONNECTION, FS_ACL_CONNECTION_KEY, FS_ACL_OWNER, fsAclConfig } from '../access-config/acl-config.js';
+import { FS_ACL_CONNECTION, FS_ACL_OWNER } from '../access-config/acl-config.js';
 import { FsAclRecord } from './record.js';
 import { FS_ACL_LIMITS, FS_ACL_TABLE, aclExpiry, aclFs, aclOwnerKey, aclPath, aclPathHash, aclRelation, aclSubjectKey, checkMove, fits, isWildcardKey, movedPath, subjectOfKey } from './shared.js';
 import { FileAclStore } from './store.js';
@@ -28,13 +27,6 @@ interface Row {
   readonly created_at: unknown;
 }
 
-export interface OrmFileAclStoreOptions {
-  /** Must name the connection of FsAclRecord (`db.Aliases['authz-fs-acl']`); default `authz.fsAcl.connection`, else 'default'. */
-  readonly connection?: string;
-  /** Where Configuration and Orm are resolved; default the DI root. */
-  readonly container?: IContainer;
-}
-
 const IN_CHUNK = 500;
 
 /**
@@ -46,9 +38,9 @@ const IN_CHUNK = 500;
  */
 @Injectable(FileAclStore)
 export class OrmFileAclStore extends FileAclStore {
-  constructor(private readonly opts: OrmFileAclStoreOptions = {}) {
-    super();
-  }
+  // Lazy: a store that is only registered, or refuses a scoped provider, must not boot the Orm.
+  @LazyInject(Orm)
+  protected Orm: Orm | Promise<Orm>;
 
   async holds(fs: string, paths: readonly string[], subjectKeys: readonly string[], relation: string, at: Date): Promise<boolean> {
     const f = aclFs(fs);
@@ -164,33 +156,20 @@ export class OrmFileAclStore extends FileAclStore {
     });
   }
 
-  /** The connection of FsAclRecord. The configured one must be that connection: the rows are written through the model. */
   private async driver(): Promise<OrmDriver> {
-    const container = this.opts.container ?? DI.RootContainer;
-    const name = this.opts.connection ?? fsAclConfig(container).connection;
-    const orm = (await container.resolve(Orm)) as Orm;
-    const asked = orm.Connections.get(name);
-    if (!asked) throw new AuthzConfigError(`OrmFileAclStore: ${FS_ACL_CONNECTION_KEY} names connection ${JSON.stringify(name)}, which the ORM does not have (connections: ${[...orm.Connections.keys()].join(', ') || 'none'})`);
-    const own = recordDriver();
-    if (own !== asked) {
-      throw new AuthzConfigError(`OrmFileAclStore: ${FS_ACL_CONNECTION_KEY} names connection ${JSON.stringify(name)}, but ${FsAclRecord.name} writes ${FS_ACL_TABLE} on connection ${JSON.stringify(own.Options.Name)}; remove the app's own db.Aliases['${FS_ACL_CONNECTION}'], which then follows ${FS_ACL_CONNECTION_KEY}, or set it to ${JSON.stringify(name)}`);
+    await this.Orm;
+    try {
+      return modelDriver(FsAclRecord);
+    } catch (err) {
+      if (err instanceof OrmConnectionMissing) throw new AuthzConfigError(`${FsAclRecord.name}: no ORM connection answers to "${FS_ACL_CONNECTION}"; set authz.fsAcl.connection, or db.Aliases['${FS_ACL_CONNECTION}'], to a connection the ORM has`, { cause: err });
+      throw err;
     }
-    return own;
   }
 }
 
 const rowKey = (path: string, r: Row): string => `${path}\0${r.subject_key}\0${r.relation}`;
 
 const utc = (date: Date): DateTime => DateTime.fromJSDate(date, { zone: 'utc' });
-
-function recordDriver(): OrmDriver {
-  try {
-    return modelDriver(FsAclRecord);
-  } catch (err) {
-    if (err instanceof OrmConnectionMissing) throw new AuthzConfigError(`${FsAclRecord.name}: no ORM connection answers to "${FS_ACL_CONNECTION}"; set db.Aliases['${FS_ACL_CONNECTION}']`, { cause: err });
-    throw err;
-  }
-}
 
 // Rows are read without a model, so no column converter runs: SQLite hands back ISO text, the others a Date.
 function toDate(value: unknown, column: string): Date | null {
