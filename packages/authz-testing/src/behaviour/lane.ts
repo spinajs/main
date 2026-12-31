@@ -8,9 +8,8 @@ import type { FakeRow } from '../fakes/index.js';
 import { agentPrincipal } from '../principals.js';
 import type { AgentOptions } from '../principals.js';
 import { assertDecision, assertThrows, isThrows } from './expect.js';
-import type { BehaviourAuthz, LaneHandles, StepContext } from './harness.js';
+import type { LaneHandles, StepContext } from './harness.js';
 import type { DecisionExpectation, DoStep, RunAsStep, Step, Throws, Who } from './types.js';
-import type { KitWorld } from './world.js';
 
 // Lane fixtures: what a lane builds is data in `World.lane`, which the lane's harness
 // materialises with the lane's own decorators and classes; the steps are `do` steps over the lane
@@ -251,17 +250,10 @@ export interface JobRun {
   readonly decisions: readonly Decision[];
 }
 
-/** A second app node over the same world and the same queue transport; `peer()` returns the same node for the whole case. */
-export interface QueuePeer {
-  readonly authz: BehaviourAuthz;
-  readonly kit: KitWorld;
-}
-
 /** queue facet: `emit` through QueueService.emit in the current ALS; `handle` through the consumer (outside any ALS). */
 export interface QueueHandle {
   emit(job: string, payload?: Readonly<Record<string, unknown>>): Promise<QueueMessage>;
   handle(message: QueueMessage): Promise<JobRun>;
-  peer(): Promise<QueuePeer>;
 }
 
 /** `Scope` of an authn token: Ceiling fields plus `agent` (design §22.9). */
@@ -634,23 +626,6 @@ export const handled = (key: string, expect: JobExpectation): DoStep => ({
     });
   },
 });
-
-/**
- * Waits (polling) until `fn` stops throwing; gives up after `timeoutMs` (default 10 s).
- * A harness on slow CI can pass a longer one if its step takes an option.
- */
-export async function eventually(fn: () => void | Promise<void>, timeoutMs = 10_000, everyMs = 10): Promise<void> {
-  const until = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      await fn();
-      return;
-    } catch (e) {
-      if (Date.now() >= until) throw e;
-      await new Promise((r) => setTimeout(r, everyMs));
-    }
-  }
-}
 
 // --- principals made at run time (token, authn) ---------------------------------------------------
 
