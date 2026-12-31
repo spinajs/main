@@ -8,7 +8,7 @@ New package `@spinajs/tenancy-cache`. Importing it does two things.
 
 **Every process forgets a changed tenant.** `TagBusTenantChangeBus` sends each change over `@spinajs/message-bus` as the tag `tenancy:registry:<id>`. `tenantChangeTag(tenant?)` names the tag: a cache entry that carries it is dropped by the same change, also in a store that processes share.
 
-- Import `@spinajs/cache-orm` or `@spinajs/cache-redis` to reach the other processes; each registers its transport. With both, set `messageBus.transport` to `DbMessageTransport` or `RedisMessageTransport`. Without it the application does not start.
+- Import `@spinajs/cache-orm` or `@spinajs/cache-redis` to reach the other processes, and finish its setup: the migration of `@spinajs/cache-orm`, or `cache.redis`. Each registers its transport. With both, set `messageBus.transport` to `DbMessageTransport` or `RedisMessageTransport`. Without it the application does not start.
 - A process that may have missed changes, at its start or after a lost connection, forgets every tenant once.
-- A message that the transport refuses is logged as an error and counted as `messageBus.publishFailed`. One that is not answered within 5 seconds is only logged. `tenantChanged()` fails for neither, and `tenancy.registryCacheMs` stays the limit for the other processes.
+- A message that the transport refuses is logged as an error and counted as `messageBus.publishFailed`. It does not fail `tenantChanged()`, and `tenancy.registryCacheMs` stays the limit for the other processes.
 - Listeners of the `TenantChangeBus` may hear one change several times.

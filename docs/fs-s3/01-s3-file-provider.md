@@ -8,7 +8,7 @@
 2. `fsService.resolve()` (from `@spinajs/fs`) reads `fs.providers`, finds the type registered under `fs` whose class name equals the entry's `service` (`fsS3`), and calls `DI.resolve(fsS3, [entry])`.
 3. `@PerInstanceCheck()` makes DI create one `fsS3` per provider `name`: `fs.__checkInstance__()` compares the cached instance's `Name` with `entry.name`.
 4. `fsS3.resolve()` creates an `S3Client` from `fs.s3.config` and routes the AWS SDK logger to the `fs` logger. Credentials are masked in the debug log.
-5. `fsS3.ensureBucketExists()` sends `HeadBucketCommand`. On `NotFound` or HTTP 404 it sends `CreateBucketCommand` (with `LocationConstraint` set to the client region outside `us-east-1`), unless `createBucketIfNotExists` is `false`, which throws `IOFail`. Any other error (403, network) is logged and rethrown.
+5. `fsS3.ensureBucketExists()` sends `HeadBucketCommand`. On `NotFound` or HTTP 404 it sends `CreateBucketCommand` (with `LocationConstraint` set to the client region outside `us-east-1`), unless `createBucketIfNotExists` is `false`, which throws `IOFail`. When another instance creates the bucket at the same moment (`BucketAlreadyOwnedByYou` or `OperationAborted`), it waits up to 60 seconds until the bucket is there and goes on, or throws `IOFail` when it never appears. Any other error (403, network) is logged and rethrown.
 6. When the entry has a `signer`, `fsS3.resolve()` resolves it by name. See [Signed URLs](04-signed-urls.md).
 7. `fsService` publishes the instance under `__file_provider_instance__`; `@FileSystem('<name>')`, `getFs('<name>')` and `DI.resolve('__file_provider__', ['<name>'])` return it.
 

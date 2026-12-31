@@ -1,18 +1,17 @@
-import { InvalidArgument, UnexpectedServerError, isCrash } from '@spinajs/exceptions';
-import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
+import { InvalidArgument, UnexpectedServerError, errorMessage, isCrash } from '@spinajs/exceptions';
+import { ConnectionLoop, IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, QueueSubscription, QueueSubscriptions, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
 import _ from 'lodash';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TaskTracker, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableReason, onceAsync, redactSecrets, settleWithin, withTimeout } from '@spinajs/util';
 import { isIPv6 } from 'net';
 import { AMQP_CONNECTION_OPTIONS_SCHEMA, type IAmqpConnectionOptions } from './options.js';
+import { RefusedCopies, type CopyDecision } from './refused-copies.js';
 
 const FORCED_DELAY_FLOOR_MS = 250;
 const FORCED_DELAY_CEILING_MS = 86_400_000;
 const RETRY_QUEUE_MIN_EXPIRY_MS = 60_000;
-const REFUSED_COPY_HOLD_MIN_MS = 1000;
-const REFUSED_COPY_HOLD_MAX_MS = 60_000;
 
 /** A forced delay is arbitrary. Rounded up to 250 ms * 2^n, it gives a work queue a handful of retry queues, not one per millisecond. */
 export function forcedDelayBucket(delayMs: number): number {
@@ -40,15 +39,6 @@ function loggableBroker(target: string): string {
   return `${loggableEndpoint(`${url.protocol}//${url.host}`)}${url.pathname}`;
 }
 
-/** A name with several addresses (the default `localhost`) fails with an AggregateError whose own message is empty. */
-function connectFailureText(err: unknown): unknown {
-  if (err instanceof AggregateError && err.message === '') {
-    const inner: unknown[] = err.errors;
-    return inner.map((e) => (e instanceof Error ? e.message : String(e))).join('; ');
-  }
-  return err instanceof Error ? err.message : err;
-}
-
 const BROKEN_USERINFO = "the host url has an '@' after the host: percent-encode a '/', '?', '#' or '@' in its userinfo, vhost or query";
 
 const SCHEMELESS_USERINFO = "the host has an '@' but no scheme: write it as amqp://user:password@broker/vhost, or set login / password";
@@ -61,52 +51,20 @@ function loggableConnectError(err: unknown, host: string | undefined, password: 
   const endpoint = host?.includes('://') ? host : '';
   const url = parsedUrl(endpoint);
   // the client dialed pieces of the userinfo as host and port, and its messages quote them at any length
-  const reason = url !== undefined && hasBrokenUserinfo(url) ? BROKEN_USERINFO : loggableReason(connectFailureText(err), endpoint);
+  const reason = url !== undefined && hasBrokenUserinfo(url) ? BROKEN_USERINFO : loggableReason(errorMessage(err), endpoint);
   const error = new Error(redactSecrets(reason, [password]));
   error.name = err instanceof Error ? err.name : 'Error';
   const code = err instanceof Error && 'code' in err ? err.code : undefined;
   return typeof code === 'string' || typeof code === 'number' ? Object.assign(error, { code }) : error;
 }
 
-interface ISubscriptionHandler {
-  /** Message class the handler was subscribed for; undefined for a raw channel subscription. */
-  owner?: Constructor<QueueMessage>;
-  callback: (e: IQueueMessage) => Promise<void>;
-}
-
-/**
- * Everything needed to re-establish a subscription after a reconnect. amqplib consumers do not
- * survive a dropped connection, so we keep descriptors and replay them on every (re)connect.
- */
-interface ISubscriptionDescriptor {
-  channel: string;
-  /** Runs every handler of the subscription; one broker consumer serves all of them. */
-  callback: (e: IQueueMessage) => Promise<void>;
-  handlers: ISubscriptionHandler[];
-  subscriptionId?: string;
-  durable: boolean;
-  /** Runtime state - refreshed on every (re)connect. */
-  consumerTag?: string;
-  queue?: string;
-}
-
-interface IPendingEmit {
-  message: IQueueMessage;
-  resolve: () => void;
-  reject: (err: unknown) => void;
-}
-
-type RetryDecision = Extract<DeliveryDecision, { action: 'retry' }>;
-
-interface IRefusedRetry {
-  refusals: number;
-  decision: RetryDecision;
-}
-
-interface IPendingDeadLetter {
-  dlq: string;
-  headers: Record<string, string>;
-  refusals: number;
+/** amqplib consumers end with their connection, so every (re)connect starts the consumer of each stored subscription again. */
+export class AmqpSubscription extends QueueSubscription {
+  /** The last start of the consumer. Until it settles, `consumerTag` and `queue` are missing or of the previous connection. */
+  public started?: Promise<void>;
+  public consumerTag?: string;
+  /** The broker queue the consumer reads. */
+  public queue?: string;
 }
 
 @PerInstanceCheck()
@@ -123,7 +81,7 @@ export class AmqpQueueClient extends QueueClient {
   /** Separate channel for consumers so publisher back-pressure cannot stall consumer acks. */
   protected ConsumeChannel: Channel;
 
-  protected Subscriptions = new Map<string, ISubscriptionDescriptor>();
+  protected Subscriptions = new QueueSubscriptions(AmqpSubscription, (channel, subscriptionId) => this.subscriptionKey(channel, subscriptionId));
 
   // destinations already declared on the broker, so we assert each one only once per connection
   // ( assert is a network round-trip ). Cleared on reconnect because channels are recreated.
@@ -131,44 +89,25 @@ export class AmqpQueueClient extends QueueClient {
   protected AssertedExchanges = new Set<string>();
   protected AssertedRetryQueues = new Set<string>();
 
-  /** Messages emitted while disconnected - flushed on (re)connect. */
-  protected PendingEmits: IPendingEmit[] = [];
+  /** Keeps the connection up. Emits wait for it, and it runs one redial at a time. */
+  protected Loop = new ConnectionLoop(this.Options.name);
 
+  /** The channels are open. `IsConnected` is true a little later, once the subscriptions are replayed. */
   protected Connected = false;
-  protected Disposing = false;
 
-  // the promise the last resolve() returned; while a connection is open, opening or about to be reopened, a second
-  // resolve() returns it
-  protected Resolving: Promise<void> | undefined;
+  /** Shares a connect that runs, keeps the outcome of one that succeeded and forgets a failure. */
+  private readonly open = onceAsync(() => this.connect());
 
-  // true while connect() runs, for the first connect and for every reconnect
-  protected Connecting = false;
+  private disposal: Promise<void> | undefined;
 
-  // set by the first connect() that completed: from then on the reconnect loop owns the connection until dispose()
-  protected HasConnected = false;
-  protected ReconnectTimer?: ReturnType<typeof setTimeout>;
+  protected RefusedCopies = new RefusedCopies();
 
-  /**
-   * Dead letters the broker refused, by message id. A redelivery of one is dead-lettered again without running the
-   * handler: a job's tracking row is `dead` by then, and the queue would ack it without writing the dead letter.
-   */
-  protected PendingDeadLetters = new Map<string, IPendingDeadLetter>();
-  protected RequeueTimers = new Set<ReturnType<typeof setTimeout>>();
+  /** Deliveries whose handler runs or whose copy is being published. */
+  protected Running = new TaskTracker((err) => this.Log.error({ error: err, connection: this.Options.name }, 'Cannot settle a message of ${connection}'));
 
-  /**
-   * Refused retry copies in a row, by queue and message id, with the decision the copy carried. The hold before the next
-   * requeue grows with them, and a redelivery replays the decision instead of running the handler: the copy's
-   * `x-retry-count` was never written, so a second run would count against the job row only.
-   */
-  protected RefusedRetries = new Map<string, IRefusedRetry>();
-
-  /** Publisher-side resilience: time-bound + retry each publish so transient broker hiccups
+  /** Publisher-side resilience: retry each publish so transient broker hiccups
    * don't lose an emit. Safe against the resulting duplicates because consumers dedupe by JobId. */
   protected EmitPipeline: ResiliencePipeline<void> = this.buildEmitPipeline();
-
-  public get ClientId() {
-    return this.Options.clientId ?? this.Options.name;
-  }
 
   protected get TopicPrefix() {
     return this.Options.options.topicPrefix;
@@ -176,6 +115,11 @@ export class AmqpQueueClient extends QueueClient {
 
   protected get ReconnectDelay() {
     return this.Options.reconnectDelay;
+  }
+
+  /** How long one attempt of an emit waits for the connection. */
+  protected get EmitReconnectTimeout() {
+    return this.Options.options.emitReconnectTimeout;
   }
 
   protected get Prefetch() {
@@ -193,7 +137,7 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   public get IsConnected() {
-    return this.Connected;
+    return this.Loop.IsUp;
   }
 
   /** @param options - an entry `checkOptions()` accepted: the client has no defaults of its own */
@@ -202,18 +146,12 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   public async resolve() {
-    // a disposed connection stays disposed: DI builds a new instance, it never resolves a disposed one again
+    // a disposed connection stays disposed: the container builds a new instance for the name
     if (this.Disposing) {
       throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
     }
 
-    // one connection per client: a second resolve() while a connection is open, opening or about to be reopened
-    // returns the first outcome instead of opening another, which the reconnect would orphan with its own consumers
-    if (this.Resolving !== undefined && (this.Connected || this.Connecting || this.ReconnectTimer !== undefined || this.HasConnected)) {
-      return this.Resolving;
-    }
-    this.Resolving = this.connect();
-    return this.Resolving;
+    return this.open();
   }
 
   /**
@@ -302,23 +240,27 @@ export class AmqpQueueClient extends QueueClient {
     return _.pick(this.Options.options, CONNECT_TUNING_OPTIONS);
   }
 
-  public async dispose() {
+  /** The queue service and the container both dispose a client: a second call returns the promise of the first. */
+  public dispose(): Promise<void> {
+    return (this.disposal ??= this.closeConnection());
+  }
+
+  protected async closeConnection(): Promise<void> {
     this.Log.info({ connection: this.Options.name }, 'Disposing queue connection ${connection} ...');
 
     this.Disposing = true;
-    if (this.ReconnectTimer) {
-      clearTimeout(this.ReconnectTimer);
-      this.ReconnectTimer = undefined;
-    }
-    // closing the consume channel hands every held delivery back to the broker
-    this.RequeueTimers.forEach((t) => clearTimeout(t));
-    this.RequeueTimers.clear();
+    // up, it stays so for the emits of the handlers that still run
+    if (!this.Loop.IsUp) this.Loop.end(this.disposedError());
 
-    const pending = this.PendingEmits;
-    this.PendingEmits = [];
-    pending.forEach((p) => p.reject(this.disposedError()));
+    const stopped = this.Subscriptions.clear();
+    // without a handler, a delivery that still arrives is requeued
+    stopped.forEach((s) => s.handlers.clear());
+    await this.waitForRunning(stopped);
+    this.Connected = false;
 
+    // the broker can still confirm what is published; the retries end only after that
     await this.closeChannel(this.PublishChannel);
+    this.Loop.end(this.disposedError());
     await this.closeChannel(this.ConsumeChannel);
 
     try {
@@ -329,93 +271,103 @@ export class AmqpQueueClient extends QueueClient {
       this.Log.warn({ error: err, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
     }
 
-    this.Connected = false;
-    this.Subscriptions.clear();
+    // last: closing the publish channel refuses the copies that still wait for a confirm
+    this.RefusedCopies.clear();
 
     this.Log.success({ connection: this.Options.name }, 'AMQP connection ${connection} disposed');
   }
 
+  /** Waits up to `shutdownTimeout` for the running handlers and their ack, retry copy or dead letter. */
+  protected async waitForRunning(stopped: AmqpSubscription[]) {
+    const { shutdownTimeout } = this.Options;
+    if (shutdownTimeout === 0 || this.Running.size === 0) return;
+
+    if (this.Connected) stopped.forEach((s) => this.stopConsumer(s, false));
+
+    const { status } = await settleWithin(this.Running.drain(), shutdownTimeout);
+    if (status === 'timeout') {
+      this.Log.warn({ connection: this.Options.name, running: this.Running.size, shutdownTimeout }, '${running} messages of ${connection} still in progress after ${shutdownTimeout} ms, closing: the broker delivers them again');
+    }
+  }
+
   /**
-   * Establishes the connection + channels, then replays subscriptions and flushes buffered emits.
+   * Establishes the connection + channels, then replays subscriptions.
    * Called on initial resolve and on every reconnect.
    */
   protected async connect() {
-    // first, before any await: a second resolve() in the same tick must see it
-    this.Connecting = true;
+    this.Log.info({ host: this.LoggableBroker, clientId: this.ClientId }, 'Connecting to AMQP queue at ${host} with client-id: ${clientId} ...');
+
+    // channels are recreated - forget what the previous ( dead ) channels had asserted
+    this.AssertedQueues.clear();
+    this.AssertedExchanges.clear();
+    this.AssertedRetryQueues.clear();
+
+    // declared outside the try so the error can mask the password actually sent, a subclass's secret lookup included
+    let target: Options.Connect | undefined;
     try {
-      this.Log.info({ host: this.LoggableBroker, clientId: this.ClientId }, 'Connecting to AMQP queue at ${host} with client-id: ${clientId} ...');
+      // resolve the connection target from config. A url-style host is parsed into an explicit
+      // Options.Connect object ( see buildConnectionTarget ) so the credentials and every other
+      // setting are clear fields instead of being hidden inside a url string.
+      target = this.buildConnectionTarget();
 
-      // channels are recreated - forget what the previous ( dead ) channels had asserted
-      this.AssertedQueues.clear();
-      this.AssertedExchanges.clear();
-      this.AssertedRetryQueues.clear();
-
-      // declared outside the try so the error can mask the password actually sent, a subclass's secret lookup included
-      let target: Options.Connect | undefined;
-      try {
-        // resolve the connection target from config. A url-style host is parsed into an explicit
-        // Options.Connect object ( see buildConnectionTarget ) so the credentials and every other
-        // setting are clear fields instead of being hidden inside a url string.
-        target = this.buildConnectionTarget();
-
-        this.Connection = await this.createConnection(target, {
-          clientProperties: { connection_name: this.ClientId },
-          ...this.Options.options,
-        });
-      } catch (err) {
-        if (target === undefined && err instanceof InvalidArgument) throw err;
-        throw new UnexpectedServerError(`Cannot connect to AMQP queue server at ${this.LoggableBroker}`, loggableConnectError(err, this.Options.host, target?.password));
-      }
-
-      // dispose() ran while the connection was opening: it could not close this one, and nothing else would
-      if (this.Disposing) {
-        const late = this.Connection;
-        // amqplib re-emits a socket error during the close handshake as 'error': unheard, it is an uncaught exception.
-        // The rejected close() below logs it.
-        late.on('error', () => undefined);
-        await late.close().catch((closeErr) => {
-          this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
-        });
-        throw new UnexpectedServerError(`Queue connection ${this.Options.name} was disposed before it connected`);
-      }
-
-      this.Connection.on('error', (err) => {
-        this.Log.error({ error: err, clientId: this.ClientId, connection: this.Options.name }, 'AMQP connection error, client-id: ${clientId}, name: ${connection}');
+      this.Connection = await this.createConnection(target, {
+        clientProperties: { connection_name: this.ClientId },
+        ...this.Options.options,
       });
-
-      this.Connection.on('close', () => {
-        this.onConnectionLost();
-      });
-
-      try {
-        // confirm channel for publishing ( emit() waits for the broker ack ), plain channel for consuming
-        this.PublishChannel = await this.Connection.createConfirmChannel();
-        this.ConsumeChannel = await this.Connection.createChannel();
-        this.watchChannel(this.PublishChannel);
-        this.watchChannel(this.ConsumeChannel);
-
-        // limit in-flight unacked messages per consumer. Defaults to 1 ( fair dispatch, mirrors STOMP
-        // `activemq.prefetchSize: 1` ). Raise via options.prefetch to trade fairness for throughput.
-        await this.ConsumeChannel.prefetch(this.Prefetch);
-
-        this.Connected = true;
-        this.Log.success({ clientId: this.ClientId }, 'Connected to AMQP broker, client-id: ${clientId}');
-
-        await this.replaySubscriptions();
-      } catch (err) {
-        // the caller retries with a fresh connection, so this one must not stay open
-        this.Connected = false;
-        await this.Connection.close().catch((closeErr) => {
-          this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
-        });
-        throw err;
-      }
-
-      await this.flushPendingEmits();
-      this.HasConnected = true;
-    } finally {
-      this.Connecting = false;
+    } catch (err) {
+      if (target === undefined && err instanceof InvalidArgument) throw err;
+      throw new UnexpectedServerError(`Cannot connect to AMQP queue server at ${this.LoggableBroker}`, loggableConnectError(err, this.Options.host, target?.password));
     }
+
+    // dispose() ran while the connection was opening: it could not close this one, and nothing else would
+    if (this.Disposing) {
+      const late = this.Connection;
+      // amqplib re-emits a socket error during the close handshake as 'error': unheard, it is an uncaught exception.
+      // The rejected close() below logs it.
+      late.on('error', () => undefined);
+      await late.close().catch((closeErr) => {
+        this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
+      });
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} was disposed before it connected`);
+    }
+
+    this.Connection.on('error', (err) => {
+      this.Log.error({ error: err, clientId: this.ClientId, connection: this.Options.name }, 'AMQP connection error, client-id: ${clientId}, name: ${connection}');
+    });
+
+    const connection = this.Connection;
+    connection.on('close', () => {
+      // a connection closed for its lost channel can report the close after the next one opened
+      if (connection === this.Connection) this.onConnectionLost();
+    });
+
+    try {
+      // confirm channel for publishing ( emit() waits for the broker ack ), plain channel for consuming
+      this.PublishChannel = await this.Connection.createConfirmChannel();
+      this.watchChannel(this.PublishChannel);
+      this.ConsumeChannel = await this.Connection.createChannel();
+      this.watchChannel(this.ConsumeChannel);
+
+      // limit in-flight unacked messages per consumer. Defaults to 1 ( fair dispatch, mirrors STOMP
+      // `activemq.prefetchSize: 1` ). Raise via options.prefetch to trade fairness for throughput.
+      await this.ConsumeChannel.prefetch(this.Prefetch);
+
+      this.Connected = true;
+      this.Log.success({ clientId: this.ClientId }, 'Connected to AMQP broker, client-id: ${clientId}');
+
+      await this.replaySubscriptions();
+      // the loop ignores a loss before up()
+      if (!this.Connected) throw new UnexpectedServerError(`Queue connection ${this.Options.name} was lost before it was ready`);
+    } catch (err) {
+      // the caller retries with a fresh connection, so this one must not stay open
+      this.Connected = false;
+      await this.Connection.close().catch((closeErr) => {
+        this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
+      });
+      throw err;
+    }
+
+    this.Loop.up();
   }
 
   /**
@@ -448,124 +400,101 @@ export class AmqpQueueClient extends QueueClient {
     });
   }
 
-  /**
-   * Handles an unexpected connection drop by scheduling a reconnect ( unless we are disposing ).
-   */
+  /** Handles an unexpected drop: reconnects, unless the client is being disposed. */
   protected onConnectionLost() {
-    if (this.Disposing || !this.Connected) {
+    if (!this.Connected) {
       return;
     }
 
     this.Connected = false;
-    this.Log.warn({ connection: this.Options.name, reconnectDelay: this.ReconnectDelay }, 'AMQP connection ${connection} lost, scheduling reconnect in ${reconnectDelay}ms');
-    this.scheduleReconnect();
-  }
-
-  protected scheduleReconnect() {
-    if (this.ReconnectTimer || this.Disposing) {
+    if (this.Disposing) {
+      this.Loop.end(this.disposedError());
       return;
     }
+    this.Loop.lost((signal) => this.redial(signal));
+  }
 
-    this.ReconnectTimer = setTimeout(() => {
-      this.ReconnectTimer = undefined;
-      this.connect().catch((err) => {
-        // dispose() ran during the reconnect: connect() closed the late connection, nothing is retried
-        if (this.Disposing) return;
-        this.Log.error({ error: err, connection: this.Options.name, reconnectDelay: this.ReconnectDelay }, 'AMQP reconnect for ${connection} failed. Retrying in ${reconnectDelay}ms');
-        this.scheduleReconnect();
-      });
-    }, this.ReconnectDelay);
+  /** Waits before the first dial, too: a delivery that breaks its channel each time would otherwise reconnect in a tight loop. */
+  protected redial(signal: AbortSignal): Promise<void> {
+    let waited = false;
+    return this.buildReconnectPipeline().execute(
+      () => {
+        if (waited) return this.connect();
+        waited = true;
+        return Promise.reject(new UnexpectedServerError(`Queue connection ${this.Options.name} was lost`));
+      },
+      { Signal: signal },
+    );
+  }
+
+  protected buildReconnectPipeline(): ResiliencePipeline<void> {
+    const delay = Math.max(1, this.ReconnectDelay);
+
+    return new ResiliencePipelineBuilder<void>()
+      .addRetry({
+        MaxRetryAttempts: Number.POSITIVE_INFINITY,
+        Delay: delay,
+        MaxDelay: Math.max(delay, this.Options.options.maxReconnectDelay),
+        BackoffType: BackoffType.Exponential,
+        UseJitter: true,
+        // disposed during the dial: connect() closed the late connection
+        ShouldHandle: ({ Error: err }) => err !== undefined && !this.Disposing,
+        OnRetry: ({ Outcome, RetryDelay }) => {
+          this.Log.warn({ error: Outcome.Error, connection: this.Options.name, delay: RetryDelay.totalMilliseconds }, 'AMQP connection ${connection} is down, next attempt in ${delay} ms');
+        },
+      })
+      .build();
   }
 
   public async emit(message: IQueueMessage) {
     this.warnOnUnsupportedScheduling(message);
 
-    if (this.Disposing) {
-      throw this.disposedError();
-    }
-
-    // buffer while disconnected so callers can emit during a reconnect window
-    if (!this.Connected) {
-      return new Promise<void>((resolve, reject) => {
-        this.PendingEmits.push({ message, resolve, reject });
-      });
-    }
-
     return this.publishMessage(message);
   }
 
   public async subscribe(channelOrMessage: string | Constructor<QueueMessage>, callback: (e: IQueueMessage) => Promise<void>, subscriptionId?: string, durable?: boolean): Promise<void> {
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
+    }
+
     const channels = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
+    const topics = channels.filter((c) => this.isTopic(c));
 
-    const owner = _.isString(channelOrMessage) ? undefined : channelOrMessage;
-
-    // refused before it is stored: every reconnect replays the stored subscriptions and would fail on this one
-    if (durable && !subscriptionId && channels.some((c) => this.isTopic(c))) {
+    // refused before it is stored: every reconnect starts the stored subscriptions and would fail on this one
+    if (durable && !subscriptionId && topics.length > 0) {
       throw new InvalidArgument('subscriptionId cannot be empty if using durable subscriptions');
     }
+    if (subscriptionId && topics.length > 0) this.checkQueueTopics(subscriptionId, topics);
 
-    // every channel is checked before any is registered, so a refused class leaves no handler behind
-    for (const c of channels) {
-      const registered = this.Subscriptions.get(this.subscriptionKey(c, subscriptionId))?.handlers.find((h) => h.owner === owner);
-      if (registered && registered.callback !== callback) {
-        throw new InvalidArgument(
-          `${c} already has a handler on this connection, and a queue channel has one subscription: its consumers share the messages, they do not each get a copy. ` +
-            `Use a topic with one subscriptionId per handler, or call both from one handler`,
-        );
-      }
-    }
+    const added = this.Subscriptions.add(channelOrMessage, channels, callback, { subscriptionId, durable });
 
-    for (const c of channels) {
-      const key = this.subscriptionKey(c, subscriptionId);
-      const existing = this.Subscriptions.get(key);
+    // the next connect starts whatever is stored
+    if (!this.Connected) return;
 
-      // several message classes can share a channel ( eg. unrouted events on defaultTopicChannel ).
-      // A second broker consumer on the same queue would get a round-robin share of the deliveries
-      // and drop the ones meant for the other class, so all handlers share one consumer instead.
-      if (existing) {
-        if (!existing.handlers.some((h) => h.owner === owner)) {
-          existing.handlers.push({ owner, callback });
-        }
-        continue;
-      }
-
-      const descriptor: ISubscriptionDescriptor = {
-        channel: c,
-        handlers: [{ owner, callback }],
-        callback: async (e) => {
-          for (const h of [...descriptor.handlers]) {
-            await h.callback(e);
-          }
-        },
-        subscriptionId,
-        durable: !!durable,
-      };
-      this.Subscriptions.set(key, descriptor);
-
-      await this.startConsumer(descriptor);
+    try {
+      // while connected only a new subscription has no start yet; a handler that joins one waits for the start under way
+      await Promise.all(added.map((s) => s.started ?? this.start(s)));
+    } catch (err) {
+      this.Subscriptions.drop(channelOrMessage, added).forEach((s) => this.stopConsumer(s, false));
+      throw err;
     }
   }
 
   public unsubscribe(channelOrMessage: string | Constructor<QueueMessage>, removeDurable?: boolean): void {
     const channels = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
-    const owner = _.isString(channelOrMessage) ? undefined : channelOrMessage;
+    this.Subscriptions.remove(channelOrMessage, channels).forEach((s) => this.stopConsumer(s, !!removeDurable));
+  }
 
-    for (const c of channels) {
-      for (const [key, sub] of this.Subscriptions) {
-        if (sub.channel !== c) {
-          continue;
-        }
-
-        if (owner) {
-          sub.handlers = sub.handlers.filter((h) => h.owner !== owner);
-          if (sub.handlers.length > 0) {
-            continue;
-          }
-        }
-
-        this.Subscriptions.delete(key);
-        this.stopConsumer(sub, !!removeDurable);
-      }
+  /**
+   * A subscription id names one broker queue. With other topics, the consumers of that queue would not know the same
+   * classes, and each would ack the messages of a class it does not know.
+   */
+  private checkQueueTopics(subscriptionId: string, topics: string[]) {
+    const named = this.Subscriptions.all()
+      .filter((s) => s.subscriptionId === subscriptionId && this.isTopic(s.channel))
+      .map((s) => s.channel);
+    if (named.length > 0 && _.xor(named, topics).length > 0) {
+      throw new InvalidArgument(`subscriptionId ${subscriptionId} already names the queue of ${named.join(', ')} on this connection, so ${topics.join(', ')} cannot use it: use one subscriptionId per topic`);
     }
   }
 
@@ -581,12 +510,13 @@ export class AmqpQueueClient extends QueueClient {
    * Cancels the consumer. The durable subscription queue is deleted only with `removeDurable`;
    * otherwise it keeps collecting messages while no consumer is attached ( same semantics as STOMP ).
    */
-  protected stopConsumer(sub: ISubscriptionDescriptor, removeDurable: boolean) {
-    const ch = this.ConsumeChannel;
-    const cancelled = sub.consumerTag ? ch.cancel(sub.consumerTag) : Promise.resolve();
-
-    cancelled
+  protected stopConsumer(sub: AmqpSubscription, removeDurable: boolean) {
+    Promise.resolve(sub.started)
+      // whoever started the consumer reports the failure
+      .catch(() => undefined)
       .then(async () => {
+        const ch = this.ConsumeChannel;
+        if (sub.consumerTag) await ch.cancel(sub.consumerTag);
         if (removeDurable && sub.durable && sub.queue && this.isTopic(sub.channel)) {
           await ch.deleteQueue(sub.queue);
         }
@@ -597,18 +527,22 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   /**
-   * Re-establishes every known subscription. Called after a (re)connect.
+   * Starts the consumer of every stored subscription. Called after a (re)connect. All starts begin in this tick, so a
+   * `subscribe()` that runs meanwhile never starts one of them a second time.
    */
   protected async replaySubscriptions() {
-    for (const descriptor of this.Subscriptions.values()) {
-      await this.startConsumer(descriptor);
-    }
+    await Promise.all(this.Subscriptions.all().map((s) => this.start(s)));
+  }
+
+  private start(subscription: AmqpSubscription): Promise<void> {
+    subscription.started = this.startConsumer(subscription);
+    return subscription.started;
   }
 
   /**
    * Declares the queue for a subscription and starts consuming, wiring ack/nack + retry/dead-letter.
    */
-  protected async startConsumer(descriptor: ISubscriptionDescriptor) {
+  protected async startConsumer(descriptor: AmqpSubscription) {
     const c = descriptor.channel;
     // delivery tags are per channel, so a delivery is settled on the channel it came from even
     // after a reconnect has replaced this.ConsumeChannel
@@ -624,13 +558,6 @@ export class AmqpQueueClient extends QueueClient {
           return;
         }
 
-        const pendingKey = this.pendingDeadLetterKey(queue, msg);
-        const pending = pendingKey !== undefined ? this.PendingDeadLetters.get(pendingKey) : undefined;
-        if (pending) {
-          this.deadLetterRaw(msg, pending.dlq, c, pending.headers, ch, queue);
-          return;
-        }
-
         let qMessage: IQueueMessage;
         try {
           qMessage = parseQueueMessage(msg.content.toString(), msg.properties.headers, msg.properties.messageId as string | undefined);
@@ -641,16 +568,23 @@ export class AmqpQueueClient extends QueueClient {
           return;
         }
 
-        const refused = pendingKey !== undefined ? this.RefusedRetries.get(pendingKey) : undefined;
+        const refused = this.RefusedCopies.decisionFor(this.deliveryKeyOf(queue, msg));
         if (refused) {
-          this.executeRetry(msg, qMessage, descriptor, refused.decision, ch);
+          this.executeCopy(msg, qMessage, descriptor, refused, ch);
           return;
         }
 
-        descriptor.callback(qMessage).then(
+        // unsubscribed, but the broker delivers until it has confirmed the cancel
+        if (descriptor.handlers.size === 0) {
+          this.requeueMessage(ch, msg);
+          return;
+        }
+
+        const handled = descriptor.run(qMessage).then(
           () => this.settleMessage(ch, msg, true),
           (err) => this.handleFailedMessage(msg, qMessage, descriptor, err, ch),
         );
+        this.Running.defer(() => handled);
       },
       { noAck: false },
     );
@@ -660,7 +594,7 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   /** A crash stands for a dead consumer: nothing is settled, and the broker redelivers when the channel closes. */
-  protected handleFailedMessage(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: ISubscriptionDescriptor, err: unknown, consumeChannel: Channel = this.ConsumeChannel) {
+  protected handleFailedMessage(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, err: unknown, consumeChannel: Channel = this.ConsumeChannel) {
     if (isCrash(err)) {
       this.Log.error({ error: err, channel: descriptor.channel, messageName: qMessage.Name }, 'The consumer of ${messageName} on ${channel} crashed; the delivery stays unsettled until the channel closes');
       return;
@@ -671,23 +605,44 @@ export class AmqpQueueClient extends QueueClient {
     this.executeDecision(msg, qMessage, descriptor, decision, consumeChannel);
   }
 
-  protected executeDecision(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: ISubscriptionDescriptor, decision: DeliveryDecision, consumeChannel: Channel = this.ConsumeChannel) {
+  protected executeDecision(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, decision: DeliveryDecision, consumeChannel: Channel = this.ConsumeChannel) {
     switch (decision.action) {
       case 'ack':
         if (decision.dropped) this.Log.warn({ channel: descriptor.channel, messageName: qMessage.Name, reason: decision.reason }, 'Handler failed on channel ${channel}, dropping message ${messageName}. ${reason}');
         this.settleMessage(consumeChannel, msg, true);
         return;
       case 'retry':
-        this.executeRetry(msg, qMessage, descriptor, decision, consumeChannel);
-        return;
       case 'dead-letter':
-        this.deadLetterRaw(msg, decision.channel, descriptor.channel, { ...decision.headers, [QueueHeaders.OriginalDestination]: descriptor.channel }, consumeChannel, descriptor.queue ?? descriptor.channel);
+        this.executeCopy(msg, qMessage, descriptor, decision, consumeChannel);
         return;
     }
   }
 
+  /**
+   * Publishes the retry copy or the dead letter. When the broker refuses it the delivery is held and requeued, and its
+   * redelivery replays `decision`.
+   */
+  protected executeCopy(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, decision: CopyDecision, consumeChannel: Channel = this.ConsumeChannel) {
+    const { channel } = descriptor;
+    const key = this.deliveryKeyOf(descriptor.queue ?? channel, msg);
+    const published =
+      decision.action === 'retry'
+        ? this.retryJob(msg, qMessage, descriptor, decision, consumeChannel)
+        : this.deadLetterRaw(msg, decision.channel, channel, { ...decision.headers, [QueueHeaders.OriginalDestination]: channel }, consumeChannel);
+
+    const settled = published
+      .then(() => this.RefusedCopies.forget(key))
+      .catch((err) => {
+        const delay = this.RefusedCopies.refuse(key, decision);
+        const deadLetterChannel = decision.action === 'dead-letter' ? decision.channel : undefined;
+        this.Log.error({ error: err, action: decision.action, messageName: qMessage.Name, channel, deadLetterChannel, delay }, 'Failed to publish the ${action} copy of ${messageName} from ${channel}, requeueing it in ${delay} ms');
+        this.requeueLater(consumeChannel, msg, delay);
+      });
+    this.Running.defer(() => settled);
+  }
+
   /** Into a TTL queue that dead-letters back into the subscriber's own queue; acks the original once the broker confirmed. */
-  protected async retryJob(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: ISubscriptionDescriptor, decision: Extract<DeliveryDecision, { action: 'retry' }>, consumeChannel: Channel = this.ConsumeChannel) {
+  protected async retryJob(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: AmqpSubscription, decision: Extract<DeliveryDecision, { action: 'retry' }>, consumeChannel: Channel = this.ConsumeChannel) {
     const workQueue = descriptor.queue ?? descriptor.channel;
     const durable = descriptor.durable || !this.isTopic(descriptor.channel);
     const delay = decision.forced ? forcedDelayBucket(decision.delayMs) : decision.delayMs;
@@ -715,8 +670,9 @@ export class AmqpQueueClient extends QueueClient {
   /**
    * Publishes the message to the dead-letter queue and acks the original once the broker confirmed. Without a
    * dead-letter queue the message is dropped ( acked ) with a warning: a poison message is never nack-looped.
+   * Rejects, with the original unsettled, when the broker refused the copy.
    */
-  protected deadLetterRaw(msg: ConsumeMessage, dlq: string | undefined, channel: string, headers: Record<string, string>, consumeChannel: Channel = this.ConsumeChannel, queue: string = channel) {
+  protected async deadLetterRaw(msg: ConsumeMessage, dlq: string | undefined, channel: string, headers: Record<string, string>, consumeChannel: Channel = this.ConsumeChannel) {
     const reason = headers[QueueHeaders.Error];
 
     if (!dlq) {
@@ -725,28 +681,15 @@ export class AmqpQueueClient extends QueueClient {
       return;
     }
 
-    const key = this.pendingDeadLetterKey(queue, msg);
-    this.assertQueue(this.ConsumeChannel, dlq)
-      .then(() =>
-        this.publishWithConfirm('', dlq, msg.content, {
-          persistent: true,
-          contentType: 'application/json',
-          messageId: msg.properties.messageId as string | undefined,
-          headers: { ...msg.properties.headers, ...headers },
-        }),
-      )
-      .then(() => {
-        if (key !== undefined) this.PendingDeadLetters.delete(key);
-        this.settleMessage(consumeChannel, msg, true);
-        this.Log.warn({ channel, deadLetterChannel: dlq, reason }, 'Message failed on channel ${channel}, routed to dead-letter ${deadLetterChannel}. ${reason}');
-      })
-      .catch((dlqErr) => {
-        const refusals = (key !== undefined ? (this.PendingDeadLetters.get(key)?.refusals ?? 0) : 0) + 1;
-        const delay = Math.min(REFUSED_COPY_HOLD_MIN_MS * 2 ** (refusals - 1), REFUSED_COPY_HOLD_MAX_MS);
-        if (key !== undefined) this.rememberDeadLetter(key, { dlq, headers, refusals }, delay);
-        this.Log.error({ error: dlqErr, deadLetterChannel: dlq, delay }, 'Failed to route message to dead-letter ${deadLetterChannel}, requeueing it in ${delay} ms');
-        this.requeueLater(consumeChannel, msg, delay);
-      });
+    await this.assertQueue(this.ConsumeChannel, dlq);
+    await this.publishWithConfirm('', dlq, msg.content, {
+      persistent: true,
+      contentType: 'application/json',
+      messageId: msg.properties.messageId as string | undefined,
+      headers: { ...msg.properties.headers, ...headers },
+    });
+    this.settleMessage(consumeChannel, msg, true);
+    this.Log.warn({ channel, deadLetterChannel: dlq, reason }, 'Message failed on channel ${channel}, routed to dead-letter ${deadLetterChannel}. ${reason}');
   }
 
   /**
@@ -754,60 +697,11 @@ export class AmqpQueueClient extends QueueClient {
    * so the delivery is held for `delay`, which also holds its prefetch slot.
    */
   protected requeueLater(channel: Channel, msg: ConsumeMessage, delay: number) {
-    this.later(delay, () => this.requeueMessage(channel, msg));
-  }
-
-  /** Forgotten when the requeued delivery has not come back within the longest hold: another consumer took it, or it is gone. */
-  protected rememberDeadLetter(key: string, entry: IPendingDeadLetter, delay: number) {
-    this.PendingDeadLetters.set(key, entry);
-    this.later(delay + REFUSED_COPY_HOLD_MAX_MS, () => {
-      if (this.PendingDeadLetters.get(key) === entry) this.PendingDeadLetters.delete(key);
-    });
-  }
-
-  /** Publishes the retry copy; a refused copy is held, and its redelivery replays this decision. */
-  protected executeRetry(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: ISubscriptionDescriptor, decision: RetryDecision, consumeChannel: Channel = this.ConsumeChannel) {
-    this.retryJob(msg, qMessage, descriptor, decision, consumeChannel)
-      .then(() => this.forgetRefusedRetry(descriptor, msg))
-      .catch((retryErr) => {
-        const delay = this.refusedRetryHold(descriptor, msg, decision);
-        this.Log.error({ error: retryErr, messageName: qMessage.Name, channel: descriptor.channel, delay }, 'Failed to reschedule ${messageName} on ${channel}, requeueing it in ${delay} ms');
-        this.requeueLater(consumeChannel, msg, delay);
-      });
-  }
-
-  /** 1 s, 2 s, 4 s ... at most 60 s for each refused retry copy of the delivery in a row; forgotten like a refused dead letter. */
-  protected refusedRetryHold(descriptor: ISubscriptionDescriptor, msg: ConsumeMessage, decision: RetryDecision): number {
-    const key = this.pendingDeadLetterKey(descriptor.queue ?? descriptor.channel, msg);
-    const refusals = (key !== undefined ? (this.RefusedRetries.get(key)?.refusals ?? 0) : 0) + 1;
-    const delay = Math.min(REFUSED_COPY_HOLD_MIN_MS * 2 ** (refusals - 1), REFUSED_COPY_HOLD_MAX_MS);
-    if (key !== undefined) {
-      const entry = { refusals, decision };
-      this.RefusedRetries.set(key, entry);
-      this.later(delay + REFUSED_COPY_HOLD_MAX_MS, () => {
-        if (this.RefusedRetries.get(key) === entry) this.RefusedRetries.delete(key);
-      });
-    }
-    return delay;
-  }
-
-  protected forgetRefusedRetry(descriptor: ISubscriptionDescriptor, msg: ConsumeMessage) {
-    const key = this.pendingDeadLetterKey(descriptor.queue ?? descriptor.channel, msg);
-    if (key !== undefined) this.RefusedRetries.delete(key);
-  }
-
-  /** A held delivery must not keep alive a process that exits without dispose(); dispose() clears these timers. */
-  protected later(delay: number, run: () => void) {
-    const timer = setTimeout(() => {
-      this.RequeueTimers.delete(timer);
-      run();
-    }, delay);
-    timer.unref?.();
-    this.RequeueTimers.add(timer);
+    this.RefusedCopies.later(delay, () => this.requeueMessage(channel, msg));
   }
 
   /** Per queue: a topic hands the same message id to every subscription's queue. */
-  protected pendingDeadLetterKey(queue: string, msg: ConsumeMessage): string | undefined {
+  protected deliveryKeyOf(queue: string, msg: ConsumeMessage): string | undefined {
     const id = this.deliveryIdOf(msg);
     return id === undefined ? undefined : `${queue}\u0000${id}`;
   }
@@ -834,16 +728,12 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   /**
-   * Publisher-side resilience pipeline: bounds each publish by a timeout and retries transient
-   * failures / nacks with exponential backoff. Consumer dedup ( by JobId ) makes the resulting
-   * rare duplicates harmless.
+   * Publisher-side resilience pipeline: retries transient failures / nacks with exponential backoff. Consumer dedup
+   * ( by JobId ) makes the resulting rare duplicates harmless. A timeout added here also covers the wait for a reconnect.
    */
   protected buildEmitPipeline(): ResiliencePipeline<void> {
-    const { receiptTimeout, retryDelay } = this.Options;
-
     return new ResiliencePipelineBuilder<void>()
-      .addRetry({ MaxRetryAttempts: this.Options.options.emitRetries, Delay: retryDelay > 0 ? retryDelay : 200, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true })
-      .addTimeout(receiptTimeout)
+      .addRetry({ MaxRetryAttempts: this.Options.options.emitRetries, Delay: 200, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true })
       .build();
   }
 
@@ -873,9 +763,17 @@ export class AmqpQueueClient extends QueueClient {
     }
 
     for (const c of channels) {
-      await this.EmitPipeline.execute(() => this.publishToChannel(c, buffer, publishOptions));
+      await this.EmitPipeline.execute(() => this.publishWhenConnected(c, buffer, publishOptions), { Signal: this.Loop.Signal });
       this.Log.trace({ messageType: message.Type, messageName: message.Name, channel: c, connection: this.Options.name }, 'Published ${messageType} Name: ${messageName} to channel ${channel} ( ${connection} )');
     }
+  }
+
+  /** One attempt of an emit. `receiptTimeout` covers the publish only, not the wait for the connection. */
+  protected async publishWhenConnected(channel: string, buffer: Buffer, options: Options.Publish): Promise<void> {
+    await this.Loop.whenReady(this.EmitReconnectTimeout);
+
+    const { receiptTimeout } = this.Options;
+    await withTimeout(this.publishToChannel(channel, buffer, options), receiptTimeout, () => new UnexpectedServerError(`No confirm from the broker for a message on ${channel} within ${receiptTimeout} ms`));
   }
 
   /** Asserts the destination ( once ) and publishes a single message on the confirm channel. */
@@ -902,21 +800,6 @@ export class AmqpQueueClient extends QueueClient {
         }
       });
     });
-  }
-
-  protected async flushPendingEmits() {
-    if (this.PendingEmits.length === 0) {
-      return;
-    }
-
-    const pending = this.PendingEmits;
-    this.PendingEmits = [];
-
-    this.Log.info({ count: pending.length, connection: this.Options.name }, 'Flushing ${count} buffered message(s) for queue ${connection}');
-
-    for (const p of pending) {
-      this.publishMessage(p.message).then(p.resolve).catch(p.reject);
-    }
   }
 
   /**

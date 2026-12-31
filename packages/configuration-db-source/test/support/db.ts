@@ -4,9 +4,9 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { Configuration } from '@spinajs/configuration';
+import { runWithPrincipal, SYSTEM } from '@spinajs/authz';
 
 import { DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter, DbConfigWatcher } from '../../src/index.js';
-import { asSystem } from '../../src/system.js';
 
 type SetConfig = (path: readonly string[], value: unknown) => void;
 
@@ -17,6 +17,9 @@ export interface DbHandle {
   value(path: string): unknown;
   dispose(): Promise<void>;
 }
+
+/** Query builders are thenables, hence PromiseLike. */
+export const asSystem = <T>(fn: () => PromiseLike<T>): Promise<T> => runWithPrincipal(SYSTEM, async () => fn());
 
 /** `migrateTestDatabase()`; the `orm.migrated` signal of its run is what sweeps the exposed options of a bootstrapped bootstrapper. */
 export async function migrateAndSignal(): Promise<Orm> {
@@ -40,7 +43,7 @@ export async function bootDb(setConfig: SetConfig, domain = 'root'): Promise<DbH
   return {
     async seed(rows) {
       for (const r of rows) {
-        await asSystem(() => DbConfig.insert({ Slug: r.path, Value: r.value, Group: 'test', Type: 'string', Watch: true, Exposed: true }), domain);
+        await asSystem(() => DbConfig.insert({ Slug: r.path, Value: r.value, Group: 'test', Type: 'string', Watch: true, Exposed: true }));
       }
     },
     poll: () => bootstrapper.refreshWatched(),

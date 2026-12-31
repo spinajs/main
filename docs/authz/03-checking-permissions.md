@@ -124,7 +124,7 @@ The errors extend `@spinajs/exceptions` classes, so `@spinajs/http` maps them by
 | `Unauthenticated` | `AuthenticationFailed` | 401 | An anonymous request on a route `@Access` guards (authz-http). |
 | `AuthzConfigError` | `InvalidOption` | 500 | Wrong setup: the service is not booted, a misconfigured domain, model or decorator, a glob instead of a name, a type outside `types`, a malformed request, `runAs` without a reason. |
 | `UnknownPermission` | `AuthzConfigError` | 500 | A check names an unregistered permission; an `implies` names one at boot. |
-| `AuthzAdminFailure` | `Exception` | 500 unless the adapter answers it (authz-http-admin does, by `code`) | A refused admin command; carries `code` and `field` ([AuthzAdmin](10-authz-admin.md)). |
+| `AuthzAdminFailure` | `Exception` | 500 unless the route answers it by its `code`, as `refused()` of authz-http does ([Refused admin commands](../authz-http/01-protecting-routes.md#refused-admin-commands)) | A refused admin command; carries `code` and `field` ([AuthzAdmin](10-authz-admin.md)). |
 
 `AuthzConfigError` and `AuthzAdminFailure` take the standard `{ cause }` option. The cause stays non-enumerable and `inner` stays unset, so it never reaches an HTTP error body.
 

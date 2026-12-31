@@ -17,7 +17,7 @@ export interface DescribedRead {
   readonly tags: readonly string[];
   /** Above 0. */
   readonly ttlMs: number;
-  /** The filter's statements at the top level of the builder; a read set describes the statement without them. */
+  /** The filter's statements at the top level of the builder; `key` and `tags` cover what they read. */
   readonly statements: readonly IQueryStatement[];
 }
 

@@ -16,6 +16,7 @@ import {
   HeadBucketCommand,
   CreateBucketCommand,
   BucketLocationConstraint,
+  waitUntilBucketExists,
 } from '@aws-sdk/client-s3';
 
 import { Upload } from '@aws-sdk/lib-storage';
@@ -41,6 +42,9 @@ const toDate = (v: string) => DateTime.fromISO(v);
 
 // 412: the condition does not hold (the key exists, or its ETag changed); 409: a concurrent write to the key won (AWS ConditionalRequestConflict)
 const conditionFailed =(err: unknown): boolean => err instanceof S3ServiceException && [409, 412].includes(err.$metadata?.httpStatusCode ?? 0);
+
+// S3 refuses the slower of two callers that create one bucket: OperationAborted while the other call still runs, BucketAlreadyOwnedByYou after it.
+const createdByAnother = (err: unknown): err is S3ServiceException => err instanceof S3ServiceException && ['BucketAlreadyOwnedByYou', 'OperationAborted'].includes(err.name);
 
 /** The algorithm of the `hash` metadata that write() and upload() store. */
 const STORED_HASH_ALGORITHM = 'sha256';
@@ -153,6 +157,13 @@ export class fsS3 extends fs {
           );
           this.Logger.info({ bucket: this.Options.bucket }, 'Successfully created bucket ${bucket}');
         } catch (createError) {
+          if (createdByAnother(createError)) {
+            await waitUntilBucketExists({ client: this.S3, maxWaitTime: 60, minDelay: 1, maxDelay: 5 }, { Bucket: this.Options.bucket }).catch((waitError: unknown) => {
+              throw new IOFail(`Bucket '${this.Options.bucket}' did not become available within 60 s after S3 refused to create it (${createError.name})`, waitError);
+            });
+            this.Logger.info({ bucket: this.Options.bucket }, 'Bucket ${bucket} was created by another instance');
+            return;
+          }
           this.Logger.error({ error: createError, bucket: this.Options.bucket }, 'Failed to create bucket ${bucket}');
           throw createError;
         }

@@ -10,6 +10,7 @@ import { ListDomains } from '../src/cli/ListDomains.js';
 import { SyncLists } from '../src/cli/SyncLists.js';
 import { UnlistDomains } from '../src/cli/UnlistDomains.js';
 import { DomainVerifier, EmailVerificationStore } from '../src/contracts.js';
+import { DomainLists } from '../src/lists.js';
 import { SafeFetch } from '../src/safe-fetch.js';
 import { EmailVerification } from '../src/service.js';
 import { MemoryEmailVerificationStore } from '../src/stores/memory.js';
@@ -20,14 +21,11 @@ import { boot, shutdown, stubFetch, text } from './support.js';
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-const TYPES = [DomainListSync, SafeFetch, ListVerifier, DomainVerifier, EmailVerificationStore, MemoryEmailVerificationStore, AllowDomains, BlockDomains, CheckEmail, ListDomains, SyncLists, UnlistDomains];
+const TYPES = [DomainListSync, SafeFetch, DomainLists, ListVerifier, DomainVerifier, EmailVerificationStore, MemoryEmailVerificationStore, AllowDomains, BlockDomains, CheckEmail, ListDomains, SyncLists, UnlistDomains];
 const OPTIONS = { verifiers: [{ service: 'ListVerifier' }], lists: { sources: [{ name: 'a', url: 'https://lists.example/a.txt', kind: 'block' }] } };
 // One boot per test, so every command of a test shares one memory store.
 const command = <T>(type: Class<T>) => DI.resolve(type) as Promise<T>;
-const entries = async () =>
-  (await (await DI.resolve(MemoryEmailVerificationStore)).loadLists())
-    .map((e) => `${e.kind}|${e.source}|${e.domain}`)
-    .sort();
+const entries = async () => (await (await DI.resolve(MemoryEmailVerificationStore)).loadLists()).map((e) => `${e.kind}|${e.source}|${e.domain}`).sort();
 
 describe('email-verification CLI', () => {
   let printed: string[];
@@ -46,6 +44,7 @@ describe('email-verification CLI', () => {
     await (await command(BlockDomains)).execute(['Trash.COM', 'trash.com'], {});
     await (await command(BlockDomains)).execute(['mx.trash.io'], { mx: true });
     expect(await entries()).to.deep.eq(['block-mx|admin|mx.trash.io', 'block|admin|trash.com']);
+    expect(printed).to.deep.eq(['Added 1 domain(s) to block', 'Added 1 domain(s) to block-mx']);
   });
 
   it('block refuses a value that is not a domain', async () => {
@@ -55,12 +54,14 @@ describe('email-verification CLI', () => {
   it('allow adds admin allow entries', async () => {
     await (await command(AllowDomains)).execute(['ok.com'], {});
     expect(await entries()).to.deep.eq(['allow|admin|ok.com']);
+    expect(printed).to.deep.eq(['Allowed 1 domain(s)']);
   });
 
   it('unlist removes entries of one kind and source', async () => {
     await (await command(BlockDomains)).execute(['a.com', 'b.com'], {});
     await (await command(UnlistDomains)).execute(['a.com'], { kind: 'block' });
     expect(await entries()).to.deep.eq(['block|admin|b.com']);
+    expect(printed.at(-1)).to.eq('Removed 1 domain(s) from block');
   });
 
   it('unlist refuses an unknown kind', async () => {
@@ -71,14 +72,14 @@ describe('email-verification CLI', () => {
     await (await command(BlockDomains)).execute(['b.com', 'a.com'], {});
     await (await command(AllowDomains)).execute(['c.com'], {});
     await (await command(ListDomains)).execute({ kind: 'block' });
-    expect(printed).to.deep.eq(['block admin a.com', 'block admin b.com']);
+    expect(printed.slice(2)).to.deep.eq(['block admin a.com', 'block admin b.com']);
   });
 
   it('check prints every verifier answer', async () => {
     await (await command(BlockDomains)).execute(['trash.com'], {});
-    await (await DI.resolve(ListVerifier)).reload();
+    await (await DI.resolve(DomainLists)).reload();
     await (await command(CheckEmail)).execute('a@trash.com');
-    expect(printed).to.deep.eq(['domain trash.com', 'list refuse listed list:admin']);
+    expect(printed.slice(1)).to.deep.eq(['domain trash.com', 'list refuse listed list:admin']);
   });
 
   it('sync prints one line per source and sets exit code 1 on a failure', async () => {
