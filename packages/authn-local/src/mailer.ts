@@ -12,16 +12,16 @@ export interface PasswordMail {
   readonly code?: string;
   /** `authn.local.reset.url`, or `authn.local.verify.url`: the page that redeems the secret. */
   readonly url: string;
-  /** `url` with the secret and the address in it, ready to send; the plain `url` without a secret, '' without a page and for a code. */
+  /** `url` with the secret and the address in it, ready to send; the plain `url` without a secret, '' for a code and when `url` is no absolute URL. */
   readonly link: string;
   readonly ttlSeconds: number;
   readonly lang?: string;
 }
 
 /**
- * Sends reset and invite mails. The secret is issued right before `send` and exists nowhere else, so an implementation renders
- * and sends at once and never puts `secret` (or `link`, which holds it) into a queued, persisted or logged payload (SR-09). A
- * failure must not carry the secret in its error either.
+ * Sends reset and invite mails. The secret is issued right before `send` and exists nowhere else, except in the answer of
+ * `inviteLink()`, so an implementation renders and sends at once and never puts `secret` (or `link`, which holds it) into a
+ * queued, persisted or logged payload (SR-09). A failure must not carry the secret in its error either.
  */
 export abstract class PasswordMailer {
   public abstract send(mail: PasswordMail): Promise<void>;

@@ -62,6 +62,9 @@ export class EmailPasswordMailer {
       if (!address) {
         throw new InvalidArgument('the recipient has no email address');
       }
+      if (mail.url && !mail.link && mail.purpose !== 'code') {
+        throw new InvalidArgument('it has no link to its page: the url of the page has to be an absolute URL');
+      }
       if (mail.link && mail.secret) {
         secrets.push(mail.link);
       }

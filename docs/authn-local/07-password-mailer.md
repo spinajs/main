@@ -19,7 +19,7 @@
 | `secret` | `string` | The raw single-use secret. For purpose `code`, the code itself. |
 | `code` | `string`, optional | The 6-digit code of purpose `code` ([Email codes](15-email-codes.md)). That mail has no link: `url` is `''`. |
 | `url` | `string` | `authn.local.reset.url`, the page that redeems the secret, for a reset and an invite; `authn.local.verify.url` for `verify` and `email-change`. May be `''`. |
-| `link` | `string` | `url` with the query parameters `token` (the secret) and `email`, ready to send. For `account-exists`, which has no secret, `url` as it is. `''` without a `url` and for a `code`. |
+| `link` | `string` | `url` with the query parameters `token` (the secret) and `email`, ready to send. For `account-exists`, which has no secret, `url` as it is. `''` for a `code` and when `url` is empty or not absolute. |
 | `ttlSeconds` | `number` | `authn.local.reset.ttlSeconds` or `authn.local.invite.ttlSeconds`. |
 | `lang` | `string`, optional | The language of the request, when it named one. |
 

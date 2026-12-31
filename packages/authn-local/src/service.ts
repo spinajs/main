@@ -140,9 +140,9 @@ function parseVerifySecret(secret: string): { id: IdentityRef; raw: string } | n
   }
 }
 
-/** `base` with the `token` and `email` query parameters the redemption page reads. */
+/** `base` with the `token` and `email` query parameters the redemption page reads; '' when `base` is no absolute URL. */
 function linkOf(base: string, secret: string, email: string): string {
-  if (!base) return '';
+  if (!URL.canParse(base)) return '';
   const url = new URL(base);
   url.searchParams.set('token', secret);
   url.searchParams.set('email', email);

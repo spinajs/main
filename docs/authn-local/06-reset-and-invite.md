@@ -85,7 +85,7 @@ The invitation as a link, for the caller to pass on: `{ url, expiresAt, mailed }
 2. The identity must wait for its invitation: exist, not be deleted or banned, and be invite-pending. Otherwise it throws `InvalidArgument` with one message for every reason, and audits `status`.
 3. The `authn.password.invite` [action hooks](16-action-hooks.md) run around the steps below, as for `invite()`. They never see the link.
 4. `SecretStore.issue(id, 'invite', authn.local.invite.ttlSeconds)`. This voids every earlier invite secret, mailed or handed out: only the last link works.
-5. The link is `authn.local.reset.url` with the query parameters `token` and `email`, the same as in the mail.
+5. The link is `authn.local.reset.url` with the query parameters `token` and `email`, the same as in the mail. Redeeming it [marks the address verified](#important-behaviour), as a mailed one does.
 6. With `mail: true` the same link is mailed through the `PasswordMailer` in the call. It does not go through the `AuthnMailDispatcher`, because a queued job may not hold a secret. Without a mailer, or when the mail fails, `mailed` is `false` and a warning is logged; the link works all the same.
 7. A `password.reset.request` event with `data: { purpose: 'invite', via: 'link', mailed }` and the actor, never the link.
 
@@ -127,6 +127,7 @@ The `reset` throttle is `authn.throttle.reset` in the [authn core](../authn/READ
 - **Equal redeem work (A02).** Every redeem path runs exactly two `SecretStore.redeem()` calls, so the timing does not tell a pending invite from a missing login.
 - **The secret exists only in the mail (SR-09), with one exception.** It is issued when the mail is delivered, right before `send()`, never returned to the caller, never put in a queued job, an event or a log line. Without a mailer no secret is issued. The exception is `inviteLink()`: its answer holds the link, once. The event, the hooks and the log never do.
 - **An invitation link is a credential.** Whoever holds it can set the password of the account. A route that answers it sends `Cache-Control: no-store` and logs no body.
+- **Handing out a link vouches for the address.** With `@spinajs/users`, redeeming an invitation marks the address of the account verified. A mailed invitation proves the address; a link passed on by hand does not, and the address is marked all the same. From then on these trust it: `authn.login.requireVerifiedAddress`, the [email code login and the email code second factor](15-email-codes.md). With a mistyped address, login codes go to a stranger's mailbox, so check the address before you hand out the link. It works this way because on an installation without mail and with `requireVerifiedAddress`, the invited person could otherwise never log in.
 - **A new request replaces the older secret.** `SecretStore.issue()` voids earlier secrets of the same purpose for that identity.
 - **A policy violation does not spend the secret.** The policy runs before the redeem. The login is resolved first, so the similarity rule also compares the new password with what the store shows for an eligible account; an unknown or ineligible login is checked against the typed login only.
 - **A reset ends everything.** Every session, including those where the user is the impersonator, and, by default, every token.
@@ -136,7 +137,7 @@ The `reset` throttle is `authn.throttle.reset` in the [authn core](../authn/READ
 
 ## Best practices
 
-- Set `authn.local.reset.url`. With `''`, `EmailPasswordMailer` builds no link, and its template shows the bare code.
+- Set `authn.local.reset.url` to an absolute URL. With `''`, the mail has no link, and the template of `EmailPasswordMailer` shows the bare code.
 - Keep the invite lifetime short unless your users need days to accept; the secret is a password-setting credential.
 - Raise `authn.local.invite.ttlSeconds` when links are passed on by hand. The default of 900 seconds is often over before the person opens the message; a day (`86400`) is a common choice.
 - Call `LocalPasswordService.drain()` in tests and on shutdown, so the deferred reset work and the dispatched mails finish.

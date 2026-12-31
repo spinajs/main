@@ -10,7 +10,7 @@ It is **not** registered by this package. `@spinajs/users` registers it as authn
 
 1. `@spinajs/authn-local` issues a single-use secret when it delivers the mail and calls `PasswordMailer.send(mail)` with an `IPasswordMail`.
 2. `EmailPasswordMailer.send(mail)` throws when `mail.to.email` is missing.
-3. It takes the link from `mail.link`: `@spinajs/authn-local` builds it from the redemption page, with the query parameters `token=<secret>` and `email=<address>`. It is `''` without a page and for purpose `code`, which is typed, not followed.
+3. It takes the link from `mail.link`: `@spinajs/authn-local` builds it from the redemption page, with the query parameters `token=<secret>` and `email=<address>`. It is `''` without a page and for purpose `code`, which is typed, not followed. A mail with a `url` and no `link` is refused: the URL of the page is not absolute.
 4. `compose()` builds the `IEmail`:
    - `connection`: `email.password.connection`, else `email.defaultConnection`; neither set throws `InvalidOperation`;
    - `subject`: `email.password.<purpose>.subject`, else the default of the purpose (see [Templates](#templates));
@@ -34,7 +34,7 @@ The fields of authn-local's `PasswordMail`, declared here so this package never 
 | `to` | `{ email?: string; name?: string }` | Recipient address and display name. |
 | `secret` | `string` | The raw single-use secret. For purpose `code`, the code itself. |
 | `code` | `string`, optional | The 6-digit code of purpose `code`. |
-| `url` | `string` | Page that redeems the secret, or `''`. Not used by this mailer. |
+| `url` | `string` | Page that redeems the secret, or `''`. This mailer only checks that a mail with a page has a `link`. |
 | `link` | `string` | The link to send: `url` with the secret and the address in it, or `''`. |
 | `ttlSeconds` | `number` | Secret lifetime; shown rounded to minutes. |
 | `lang` | `string`, optional | Template language; overrides `email.password.lang`. |
