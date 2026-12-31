@@ -21,9 +21,6 @@ With `@spinajs/cache-orm` installed the tags of a write travel through the table
   counted (`messageBus.publishFailed`) and a warning lists the known names. Reads work, and so do writes, which log
   their tags on their own connection. An application without an ORM needs no name.
 
-`@spinajs/authn-cache`, `@spinajs/authz-cache` and `@spinajs/tenancy-cache` still publish on the older `TagBus`. This package
-makes `DbTagBus` that bus, unless `cache.bus` names another one. It uses the same table and connection settings.
-
 ## Connections added at run time
 
 The tail and the clean-up leave out a connection added with `Orm.addConnection()`, such as the one `@spinajs/tenancy-orm`
@@ -147,8 +144,7 @@ writes to other tables insert nothing. An application that runs in one process c
 { "messageBus": { "transport": "InProcessTransport" } }
 ```
 
-`cache.bus` does not change how writes travel. With `InProcessTagBus` there, the packages that still use the older `TagBus`
-insert nothing either.
+`cache.bus` does not change how writes travel.
 
 The tail costs every process, per poll and per connection it reads that has the log, one select of the rows past its cursor
 (more while full batches come back) and one select of its open gaps, in chunks of 500; a tail that started on an empty

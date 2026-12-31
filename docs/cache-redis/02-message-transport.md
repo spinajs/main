@@ -31,4 +31,4 @@ With a second transport package installed, such as `@spinajs/cache-orm`, name th
 ## Related
 
 - [Transports](../message-bus/02-transports.md): how the bus chooses one.
-- [Tag bus over Redis pub/sub](01-tag-bus.md): the older bus of `@spinajs/cache`, which some packages still use.
+- [Tag bus over Redis pub/sub](01-tag-bus.md): the older bus of `@spinajs/cache`.

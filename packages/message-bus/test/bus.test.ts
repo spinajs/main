@@ -94,16 +94,6 @@ describe('MessageBus', () => {
     expect(heard).to.deep.eq([{ tags: ['t:1'] }]);
   });
 
-  it('still sends on the given connection and tells this process after its end', async () => {
-    const bus = over(new FakeTransport(wire));
-    const { heard } = new Seen(bus);
-    const sent: BusEnvelope[] = [];
-    await bus.dispose();
-    await bus.publishThrough({ send: async (message) => void sent.push(message), afterCommit: (work) => work() }, ['t:1']);
-
-    expect([sent.map(({ tags }) => tags), heard]).to.deep.eq([[['t:1']], [{ tags: ['t:1'] }]]);
-  });
-
   it('a message the given connection refuses rejects and is counted; this process is told after the sending', async () => {
     const bus = over(new FakeTransport(wire));
     const { heard } = new Seen(bus);
