@@ -33,6 +33,8 @@ A [JWS assertion](../authn-keys/05-jws-assertions.md) and an [HTTP signature](..
 
 A [recovered connection](14-shutdown-and-recovery.md#connection-state-recovery) brings a new handshake, whose credential is a first use: its nonce is claimed at the recovery check, and a used one closes the connection. If that check ends `'unavailable'`, the next one claims it.
 
+A key store or identity store that fails during a re-check closes the connection at once, for these credentials and for tokens: `AuthnService` answers a store failure like a wrong credential, so there is no grace window.
+
 A source of your own that inherits `SocketPrincipalSource.revalidate()` authenticates the handshake again. With a credential that works once, override `revalidate()` and ask your store whether the key is still good.
 
 ## Configuration
@@ -145,7 +147,7 @@ DI.register(ExplainingPrincipalGuard).as(SocketPrincipalGuard);
 
 ## Best practices
 
-- Keep `revalidateMs` above the cost of one `revalidate()` call per connection, and well below the lifetime of a token that ends its connection when it expires. For an assertion or an HTTP signature its lifetime does not matter: `revalidateMs` is how long a revoked key can keep its socket.
+- Keep `revalidateMs` above the cost of one `revalidate()` call per connection, and well below the lifetime of a token that ends its connection when it expires. For an assertion or an HTTP signature its lifetime does not matter: a revoked key can keep its socket for up to `revalidateMs`, plus `authn.keys.cache.ttlSeconds` when another process revokes it (see [Key cache](../authn-keys/02-key-registry.md#key-cache)).
 - Answer `'unavailable'` for store outages and `'invalid'` only for a definitive refusal; a flapping store then costs no reconnect storm.
 - Carry the principal in a `'valid'` answer whenever the source loaded a fresh one.
 
