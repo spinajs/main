@@ -1,6 +1,6 @@
-import { CacheConfigError, CacheKeys, CacheService, DEFAULT_CACHE, cache } from '@spinajs/cache';
+import { CacheConfigError, CacheService, DEFAULT_CACHE, cache } from '@spinajs/cache';
 import type { CacheMiss, CacheOptions } from '@spinajs/cache';
-import { Autoinject, DI, Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryResultCache, populatedFrom } from '@spinajs/orm';
 import type { ICompilerOutput, ResultCacheMiss, SelectQueryBuilder } from '@spinajs/orm';
@@ -134,9 +134,6 @@ class MissedEntry implements ResultCacheMiss {
  */
 @Injectable(QueryResultCache)
 export class OrmQueryResultCache extends QueryResultCache {
-  @Autoinject()
-  protected Keys: CacheKeys;
-
   public async lookup(query: SelectQueryBuilder, compiled: ICompilerOutput): Promise<unknown[] | ResultCacheMiss | undefined> {
     let plan: StatementPlan | undefined;
     try {
@@ -158,7 +155,7 @@ export class OrmQueryResultCache extends QueryResultCache {
 
   protected async read(query: SelectQueryBuilder, compiled: ICompilerOutput, plan: StatementPlan): Promise<unknown[] | ResultCacheMiss | undefined> {
     recentBumps.watch(await DI.resolve(CacheService));
-    const key = statementKey(this.Keys, String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
+    const key = statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
     const found = await cache(plan.cache).lookup<unknown[]>(key, plan.options);
     if (found.hit) {
       // A copy taken now: the refresh starts after the caller has the rows and may have changed the builder.

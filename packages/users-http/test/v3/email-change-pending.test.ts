@@ -129,6 +129,7 @@ describe('users-http v3: the email change of the own account waits for confirmat
 
     expect(res.status, res.text).to.eq(409);
     expect(res.body).to.include({ detail: 'Login already in use' });
+    expect(res.body).to.have.deep.property('parameter', [{ instancePath: '/Login', keyword: 'duplicate', params: { field: 'Login' }, message: 'Login already in use' }]);
     expect(await pending(me)).to.eq(null);
     expect(called('requestAddressChange')).to.deep.eq([]);
     expect(called('notifyAccountExists')).to.deep.eq([]);
