@@ -1,24 +1,22 @@
-import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
-import { OptionsSchema } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
-import { IQueueConnectionOptions, IQueueCredentialsProvider, QueueClient } from '@spinajs/queue';
-import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint } from '@spinajs/util';
+import { InvalidArgument, UnexpectedServerError, describeError } from '@spinajs/exceptions';
+import { Config, OptionsSchema } from '@spinajs/configuration';
+import { Container, IContainer, LazyInject } from '@spinajs/di';
+import { ConnectionLoop, IQueueConnectionOptions, IQueueCredentialsProvider, QueueClient } from '@spinajs/queue';
+import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint, loggableReason, redactSecrets, settleWithin } from '@spinajs/util';
 import Stomp from '@stomp/stompjs';
 
 import { CONNECTION_OPTIONS_SCHEMA, type IStompConnectionOptions, type IStompTransportOptions } from './options.js';
-import { reasonOf, withoutPasscode } from './redaction.js';
-import { createStompWebSocket, describeWebSocketError, guardSocket, socketFailure, STOMP_WEBSOCKET, unopenableHost } from './websocket.js';
-
-interface IReadyWaiter {
-  resolve: () => void;
-  reject: (err: unknown) => void;
-}
+import { describeWebSocketError, guardSocket, socketFailure, STOMP_WEBSOCKET, unopenableHost } from './websocket.js';
 
 // A connect attempt whose socket closed with no error before CONNECTED: the one boot failure stompjs dialled again after.
 class ClosedBeforeConnect extends UnexpectedServerError {}
 
 // A connection dropped before it had lived reconnectDelay: it counts as a failed attempt, so the loop waits before it dials.
 class ShortLived extends UnexpectedServerError {}
+
+// stompjs prints every frame it sends, the CONNECT frame with its passcode header too. Not `.*$`: `.` stops at a CR,
+// U+2028 or U+2029, which an unescaped CONNECT header can carry.
+const PASSCODE_HEADER = /^passcode:[^\n]*/gm;
 
 interface IAttempt {
   resolve: () => void;
@@ -35,26 +33,24 @@ interface IAttempt {
 export abstract class StompConnection extends QueueClient {
   declare public Options: IStompConnectionOptions;
 
+  @LazyInject(Container)
+  protected Container: IContainer;
+
+  @Config('process.env.QUEUE_INSTANCE_ID')
+  protected InstanceId: string | undefined;
+
   protected Client: Stomp.Client;
 
-  // settlers waiting for the connection to come up ( see whenReady ), rejected on dispose
-  protected ReadyWaiters: IReadyWaiter[] = [];
+  // its signal ends the boot, an attempt, the wait between two attempts and a waiting emit
+  protected Loop = new ConnectionLoop(this.Options.name);
 
   // settles the connect in flight: the boot, or one reconnect attempt
   protected Attempt: IAttempt | undefined;
 
-  // dispose() aborts it: it ends the boot, an attempt and the wait between two attempts
-  protected Lifetime = new AbortController();
-
   // a failure before the first connect rejects resolve(); after it, the connection reconnects
   private Booted = false;
 
-  // connected now: only a close of a live connection starts the reconnect loop
-  private Live = false;
-
   private ConnectedAt = 0;
-
-  private Reconnecting: Promise<void> | undefined;
 
   // undefined when reconnectDelay is 0: stompjs's way to turn reconnect off
   private ReconnectPipeline: ResiliencePipeline<void> | undefined;
@@ -67,7 +63,7 @@ export abstract class StompConnection extends QueueClient {
   // closes a socket whose connect has not finished in connectionTimeout; unref'd, so it never keeps a process alive
   protected ConnectWatcher: ReturnType<typeof setTimeout> | undefined;
 
-  protected Disposing = false;
+  private disposal: Promise<void> | undefined;
 
   // the promise the last resolve() returned; unless its boot failed, a second resolve() returns it
   protected Resolving: Promise<void> | undefined;
@@ -76,10 +72,14 @@ export abstract class StompConnection extends QueueClient {
     return this.Options.options;
   }
 
-  public get ClientId() {
-    const base = this.Options.clientId ?? this.Options.name;
+  protected get ReceiptTimeout(): number {
+    return this.Options.receiptTimeout ?? this.TransportOptions.receiptTimeout;
+  }
+
+  protected buildClientId(): string {
+    const base = super.buildClientId();
     // ActiveMQ refuses a second connection with the same client-id, so replicas need a stable per-instance suffix
-    const suffix = this.TransportOptions.clientIdSuffix || process.env.QUEUE_INSTANCE_ID;
+    const suffix = this.TransportOptions.clientIdSuffix || this.InstanceId;
     return suffix ? `${base}-${suffix}` : base;
   }
 
@@ -91,45 +91,11 @@ export abstract class StompConnection extends QueueClient {
   }
 
   /**
-   * Resolves once the client is connected. If already connected resolves immediately,
-   * otherwise waits for the next ( re )connect, optionally bounded by `timeoutMs`.
+   * Resolves once the client is connected, at once when it is, optionally bounded by `timeoutMs`.
+   * Rejects when nothing reconnects it, and once `dispose()` closes the connection.
    */
   public whenReady(timeoutMs?: number): Promise<void> {
-    if (this.Connected) {
-      return Promise.resolve();
-    }
-
-    if (this.Disposing) {
-      return Promise.reject(new UnexpectedServerError(`Queue connection ${this.Options.name} is disposing`));
-    }
-
-    return new Promise<void>((resolve, reject) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-
-      const waiter: IReadyWaiter = {
-        resolve: () => {
-          if (timer) {
-            clearTimeout(timer);
-          }
-          resolve();
-        },
-        reject: (err) => {
-          if (timer) {
-            clearTimeout(timer);
-          }
-          reject(err);
-        },
-      };
-
-      if (timeoutMs) {
-        timer = setTimeout(() => {
-          this.ReadyWaiters = this.ReadyWaiters.filter((w) => w !== waiter);
-          reject(new UnexpectedServerError(`Timeout waiting for queue connection ${this.Options.name} to become ready`));
-        }, timeoutMs);
-      }
-
-      this.ReadyWaiters.push(waiter);
-    });
+    return this.Loop.whenReady(timeoutMs);
   }
 
   /** @param options - an entry `checkOptions()` accepted for the class: the client has no defaults of its own */
@@ -150,17 +116,15 @@ export abstract class StompConnection extends QueueClient {
     const { host } = this.Options;
 
     try {
-      // nothing registered under the token ( the registry was cleared after this module loaded ): the default, as before the token existed
-      if (!DI.check(STOMP_WEBSOCKET)) return createStompWebSocket(DI.RootContainer, host);
-      return DI.resolve(STOMP_WEBSOCKET, [host]);
+      return this.Container.resolve(STOMP_WEBSOCKET, [host]);
     } catch (err) {
       // `ws` quotes an address it cannot parse
-      throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${reasonOf(err, host, [this.Options.password, this.Options.login, this.Client?.connectHeaders?.login, this.Client?.connectHeaders?.passcode])}`);
+      throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${this.reason(err)}`);
     }
   }
 
   public async resolve() {
-    // a disposed connection stays disposed: DI builds a new instance, it never resolves a disposed one again
+    // a disposed connection stays disposed: the container builds a new instance for the name
     if (this.Disposing) {
       throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
     }
@@ -181,11 +145,9 @@ export abstract class StompConnection extends QueueClient {
 
     const broker = loggableEndpoint(host);
     this.Log.info({ host: broker, clientId: this.ClientId }, 'Connecting to STOMP queue at ${host} with client-id: ${clientId} ...');
-    // read when a reason is built: a credential provider replaces the passcode before every connect
-    const secrets = (): Array<string | undefined> => [this.Options.password, this.Options.login, this.Client?.connectHeaders?.login, this.Client?.connectHeaders?.passcode];
 
     const socketFailed = (err: unknown): void => {
-      const reason = reasonOf(err, host, secrets());
+      const reason = this.reason(err);
       if (!this.Booted) {
         attempt()?.reject(new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${broker}: ${reason}`));
         return;
@@ -250,9 +212,9 @@ export abstract class StompConnection extends QueueClient {
 
     // stompjs reconnects at a fixed delay; the retry pipeline backs off instead
     const backoff = (retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined =>
-      this.buildReconnectPipeline(this.Client.reconnectDelay, Math.max(this.TransportOptions.maxReconnectDelay, this.Client.reconnectDelay), broker, (err) => reasonOf(err, host, secrets()), retries);
+      this.buildReconnectPipeline(this.Client.reconnectDelay, Math.max(this.TransportOptions.maxReconnectDelay, this.Client.reconnectDelay), broker, retries);
     this.ReconnectDelay = this.Client.reconnectDelay;
-    this.ReconnectPipeline = backoff((err) => !(err instanceof CanceledException));
+    this.ReconnectPipeline = backoff((err) => !this.Disposing && !(err instanceof CanceledException));
     // at boot only a socket that closed with no error is dialled again, as stompjs did; every other failure rejects resolve()
     const bootPipeline = backoff((err) => err instanceof ClosedBeforeConnect);
     this.Client.reconnectDelay = 0;
@@ -260,7 +222,7 @@ export abstract class StompConnection extends QueueClient {
     // stompjs is chatty; keep it at trace unless the connection asks for debug output
     const debugLevel = this.Options.debug ? 'debug' : 'trace';
     this.Client.debug = (str: string) => {
-      this.Log[debugLevel](`${reasonOf(withoutPasscode(str), host, secrets())}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
+      this.Log[debugLevel](`${this.reason(str.replace(PASSCODE_HEADER, 'passcode:***'))}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
     };
 
     // lifecycle handlers, installed once per client: they log, settle the attempt in flight and start the reconnect loop
@@ -277,16 +239,14 @@ export abstract class StompConnection extends QueueClient {
       // 1000 = clean close, 1006 = abnormal ( connect failed / dropped without a close frame ),
       // anything else usually comes from the broker with a reason
       this.Log.warn(
-        { code: evt?.code ?? 'unknown', reason: evt?.reason && reasonOf(evt.reason, host, secrets()), clientId: this.ClientId },
+        { code: evt?.code ?? 'unknown', reason: evt?.reason && this.reason(evt.reason), clientId: this.ClientId },
         'STOMP websocket closed ( code: ${code}${?reason}, reason: ${reason}${/reason} ), client-id: ${clientId} ( will auto-reconnect if active )',
       );
       if (this.Client !== client) return;
-      const wasLive = this.Live;
-      this.Live = false;
       // the previous attempt's socket can close late, while the next attempt still waits for it: that one has not failed
       const current = attempt();
       if (current?.activated) current.reject(new ClosedBeforeConnect(`Cannot connect to queue server at ${broker}: the websocket closed ( code: ${evt?.code ?? 'unknown'} )`));
-      if (wasLive && this.Client.active && !this.Disposing) this.reconnect();
+      if (this.Loop.IsUp) this.reconnect();
     };
 
     // an options.onChangeState lands here through the spread, as options.beforeConnect does
@@ -306,7 +266,7 @@ export abstract class StompConnection extends QueueClient {
     if (this.Options.credentialProvider) {
       this.Client.beforeConnect = async () => {
         try {
-          const provider = DI.resolve<IQueueCredentialsProvider>(this.Options.credentialProvider!);
+          const provider = await this.Container.resolve<IQueueCredentialsProvider>(this.Options.credentialProvider!);
           const creds = await provider.getCredentials(this.Options);
 
           this.Client.connectHeaders = {
@@ -318,7 +278,7 @@ export abstract class StompConnection extends QueueClient {
           // stompjs does not await its connect loop: a throw here would be an unhandled rejection
           // with no socket close, so no reconnect would ever be scheduled. The provider's error can quote the
           // credential it failed to fetch, so only its redacted reason is kept.
-          const reason = reasonOf(err, host, secrets());
+          const reason = this.reason(err);
           if (!this.Booted) {
             attempt()?.reject(new UnexpectedServerError(`Cannot get credentials for queue connection ${this.Options.name} from provider ${this.Options.credentialProvider}`, new Error(reason)));
             return;
@@ -336,7 +296,7 @@ export abstract class StompConnection extends QueueClient {
           if (typeof appHook === 'function') await appHook.call(this.Client);
         } catch (err) {
           // the same un-awaited connect loop as the credential provider's: a throw would hang resolve() and print raw
-          const reason = reasonOf(err, host, secrets());
+          const reason = this.reason(err);
           if (!this.Booted) {
             attempt()?.reject(new InvalidArgument(`Queue connection ${this.Options.name}: options.beforeConnect failed: ${reason}`));
             return;
@@ -349,15 +309,14 @@ export abstract class StompConnection extends QueueClient {
       };
     }
 
-    // onConnect fires on EVERY ( re )connect: onConnected() replays subscriptions and flushes buffered emits there
+    // onConnect fires on EVERY ( re )connect: onConnected() replays subscriptions there
     this.Client.onConnect = () => {
       clearTimeout(this.ConnectWatcher);
       this.ConnectWatcher = undefined;
-      this.Live = true;
       this.ConnectedAt = Date.now();
       this.Log.success({ clientId: this.ClientId }, 'Connected to STOMP client, client-id: ${clientId}');
       this.onConnected();
-      this.flushReadyWaiters();
+      this.Loop.up();
       attempt()?.resolve();
     };
 
@@ -365,8 +324,8 @@ export abstract class StompConnection extends QueueClient {
       // Compliant brokers terminate the connection after an ERROR frame.
       // Bad login / passcode typically surfaces here.
       // a broker can echo the CONNECT frame's login and passcode headers
-      const brokerMessage = reasonOf(frame.headers['message'] ?? '', host, secrets());
-      const details = reasonOf(frame.body, host, secrets());
+      const brokerMessage = this.reason(frame.headers['message'] ?? '');
+      const details = this.reason(frame.body);
       this.Log.error({ brokerMessage }, 'Broker reported error: ${brokerMessage}');
       this.Log.error({ details }, 'Additional details: ${details}');
 
@@ -379,7 +338,7 @@ export abstract class StompConnection extends QueueClient {
       // thrown here ( a bad log call, a serializer choking on the event ) becomes an
       // uncaughtException and, worse, would leave the initial-connect promise pending
       // forever, hanging whoever awaits resolve() ( QueueService boot ).
-      const reason = reasonOf(describeWebSocketError(err), host, secrets());
+      const reason = this.reason(describeWebSocketError(err));
 
       attempt()?.reject(new UnexpectedServerError(`Cannot connect to queue server at ${broker}, websocket error: ${reason}`, socketFailure(err, reason)));
 
@@ -394,8 +353,11 @@ export abstract class StompConnection extends QueueClient {
     };
 
     // reconnectDelay 0 has no pipeline: one attempt, and a close with no error rejects too ( v4 stayed pending for ever )
-    const boot = bootPipeline ? bootPipeline.execute((ctx) => this.connectOnce(ctx.Signal), { Signal: this.Lifetime.signal }) : this.connectOnce(this.Lifetime.signal);
+    const boot = bootPipeline ? bootPipeline.execute((ctx) => this.connectOnce(ctx.Signal), { Signal: this.Loop.Signal }) : this.connectOnce(this.Loop.Signal);
     const booting = async (): Promise<void> => {
+      // the container learns of the client only when the boot ends, so its dispose() cannot reach it before
+      const stop = (): void => void this.dispose();
+      this.Container.once('di.dispose', stop);
       try {
         await boot;
       } catch (err) {
@@ -404,6 +366,8 @@ export abstract class StompConnection extends QueueClient {
         if (this.Disposing) throw new UnexpectedServerError(`Queue connection ${this.Options.name} was disposed before it connected`);
         if (err instanceof CanceledException) throw new UnexpectedServerError(`Queue connection ${this.Options.name} was deactivated before it connected`);
         throw err;
+      } finally {
+        this.Container.off('di.dispose', stop);
       }
       this.Booted = true;
     };
@@ -411,20 +375,23 @@ export abstract class StompConnection extends QueueClient {
     return this.Resolving;
   }
 
-  public async dispose() {
-    this.Log.info({ connection: this.Options.name }, 'Disposing queue connection ${connection} ...');
+  /** The queue service and the container both dispose a client: a second call returns the promise of the first. */
+  public dispose(): Promise<void> {
+    if (!this.disposal) {
+      this.Log.info({ connection: this.Options.name }, 'Disposing queue connection ${connection} ...');
+      this.disposal = this.closeConnection();
+    }
+    return this.disposal;
+  }
 
+  protected async closeConnection(): Promise<void> {
     this.Disposing = true;
     this.onDisposing();
+    // read before the deactivate: stompjs lets go of it there, and its forceDisconnect() then does nothing
+    const socket = this.Client?.webSocket;
 
-    const waiters = this.ReadyWaiters;
-    this.ReadyWaiters = [];
-    for (const w of waiters) {
-      w.reject(new UnexpectedServerError(`Queue connection ${this.Options.name} disposed before it became ready`));
-    }
-
-    // ends the boot, an attempt and the wait between attempts; resolve() maps it to "disposed before it connected"
-    this.Lifetime.abort(new CanceledException(`Queue connection ${this.Options.name} is disposed`));
+    // resolve() maps it to "disposed before it connected"
+    this.Loop.end(new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`));
     clearTimeout(this.ConnectWatcher);
     this.ConnectWatcher = undefined;
 
@@ -432,15 +399,20 @@ export abstract class StompConnection extends QueueClient {
       return;
     }
 
-    // deactivate() resolves once the underlying websocket is disposed
-    await this.deactivateClient();
+    // stompjs waits without a limit for the receipt of its DISCONNECT and for the socket to close
+    const { status } = await settleWithin(this.deactivateClient(), this.ReceiptTimeout);
+    if (status === 'timeout') {
+      this.Log.warn({ connection: this.Options.name, receiptTimeout: this.ReceiptTimeout }, 'The broker of ${connection} did not confirm the disconnect in ${receiptTimeout} ms, closing the socket');
+      if (socket?.terminate) socket.terminate();
+      else socket?.close();
+    }
 
     this.Log.success('STOMP client deactivated');
   }
 
   /** One connect: resolves on the CONNECTED frame, rejects on its first failure or when `signal` aborts. */
   protected connectOnce(signal: AbortSignal): Promise<void> {
-    // dispose() aborts with a CanceledException; any other reason is a plain cancel, as in @spinajs/util
+    // dispose() aborts with its own error; any other reason is a plain cancel, as in @spinajs/util
     const aborted = (): Error => (signal.reason instanceof Error ? signal.reason : new CanceledException(`Queue connection ${this.Options.name} connect was canceled`));
 
     return new Promise<void>((resolve, reject) => {
@@ -493,31 +465,40 @@ export abstract class StompConnection extends QueueClient {
   }
 
   protected reconnect(): void {
-    if (this.Reconnecting) return;
-    if (!this.ReconnectPipeline) {
-      this.Log.warn({ connection: this.Options.name }, 'Reconnect is off ( reconnectDelay 0 ), queue connection ${connection} stays down');
+    const pipeline = this.ReconnectPipeline;
+    // an extender's deactivate() closed the socket: nothing dials before its activate()
+    if (!pipeline || !this.Client.active) {
+      if (!pipeline) this.Log.warn({ connection: this.Options.name }, 'Reconnect is off ( reconnectDelay 0 ), queue connection ${connection} stays down');
+      this.Loop.lost();
       return;
     }
 
     const lived = Date.now() - this.ConnectedAt;
     let shortLived = lived < this.ReconnectDelay;
-    this.Reconnecting = this.ReconnectPipeline.execute(
-      (ctx) => {
-        if (!shortLived) return this.connectOnce(ctx.Signal);
-        shortLived = false;
-        return Promise.reject(new ShortLived(`Queue connection ${this.Options.name} was dropped ${lived}ms after it connected`));
-      },
-      { Signal: this.Lifetime.signal },
-    )
-      // only dispose() or an extender's deactivate() end the loop, and both are logged where they happen
-      .catch(() => undefined)
-      .finally(() => {
-        this.Reconnecting = undefined;
-      });
+    this.Loop.lost((signal) =>
+      pipeline.execute(
+        (ctx) => {
+          if (!shortLived) return this.connectOnce(ctx.Signal);
+          shortLived = false;
+          return Promise.reject(new ShortLived(`Queue connection ${this.Options.name} was dropped ${lived}ms after it connected`));
+        },
+        { Signal: signal },
+      ),
+    );
+  }
+
+  /**
+   * The text of an error for a log line or another error. It masks the broker address and the credentials of this moment:
+   * a provider replaces them before every connect.
+   */
+  private reason(err: unknown): string {
+    const { host, password, login } = this.Options;
+    const headers = this.Client?.connectHeaders;
+    return redactSecrets(loggableReason(describeError(err), host), [password, login, headers?.login, headers?.passcode]);
   }
 
   /** `retries` says which failed attempts are followed by another one; every other failure ends the pipeline. */
-  private buildReconnectPipeline(baseDelay: number, maxDelay: number, broker: string, reason: (err: unknown) => string, retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined {
+  private buildReconnectPipeline(baseDelay: number, maxDelay: number, broker: string, retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined {
     if (!(baseDelay > 0)) return undefined;
 
     return new ResiliencePipelineBuilder<void>()
@@ -531,7 +512,7 @@ export abstract class StompConnection extends QueueClient {
         OnRetry: ({ AttemptNumber, Outcome, RetryDelay }) => {
           try {
             this.Log.warn(
-              { attempt: AttemptNumber, broker, reason: reason(Outcome.Error), delay: RetryDelay.totalMilliseconds, clientId: this.ClientId },
+              { attempt: AttemptNumber, broker, reason: this.reason(Outcome.Error), delay: RetryDelay.totalMilliseconds, clientId: this.ClientId },
               'Reconnect attempt ${attempt} to ${broker} failed: ${reason}, next attempt in ${delay}ms, client-id: ${clientId}',
             );
           } catch {
@@ -542,25 +523,9 @@ export abstract class StompConnection extends QueueClient {
       .build();
   }
 
-  /**
-   * Resolves everyone waiting on {@link whenReady}. Called from `onConnect`.
-   */
-  protected flushReadyWaiters() {
-    if (this.ReadyWaiters.length === 0) {
-      return;
-    }
-
-    const waiters = this.ReadyWaiters;
-    this.ReadyWaiters = [];
-
-    for (const w of waiters) {
-      w.resolve();
-    }
-  }
-
   /** Runs on every ( re )connect, before `whenReady()` callers are released. */
   protected abstract onConnected(): void;
 
-  /** Runs in `dispose()` once `Disposing` is set, before waiters are rejected and the client is deactivated. */
+  /** Runs in `dispose()` once `Disposing` is set, before `whenReady()` callers are rejected and the client is deactivated. */
   protected abstract onDisposing(): void;
 }

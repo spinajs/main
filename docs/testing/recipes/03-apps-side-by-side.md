@@ -74,6 +74,16 @@ Pick the scope by what the code under test reads:
 | Calls the static `DI` API (`DI.resolve`, `DI.get`), as `@spinajs/http` does | `root` (default): snapshot, boot in root, restore | One |
 | Uses only what its container injects | `child` | Any number |
 
+### Packages
+
+A process runs one app. Apps work side by side only when their packages keep to the container that built them:
+
+| Packages | Apps at once |
+| --- | --- |
+| `orm` and every package that stores through models (`workflow`, `scheduler`, `configuration-db-source`, `email-verification-orm`), `http`, `fs` and what stores files through it (`templates*`, `upload`), `queue`, `intl` | One. They read the root container, and in two child apps they mix without an error: the models of the first app use the database of the second, and two file stores with one name share a folder. Boot the apps one after the other with the `root` scope, or give the second one its own process. |
+| `log`, `internal-logger`, `tracing`, `threading`, `usage` | Shared by the whole process on purpose. |
+| Your own services that use only `@Autoinject`, `@Config` and the injected `Container` | Any number |
+
 ## Variations
 
 - **Prove a root suite leaks nothing.** Run the tests with `SPINAJS_TEST_STRICT=1`. A root-scope `dispose()` then throws when the root cache holds a different number of entries than before the boot, and names them.

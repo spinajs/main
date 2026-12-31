@@ -127,7 +127,7 @@ class AccountIpGates extends ReferenceBackoffThrottle {
   }
 }
 
-// Session issuer mutants (A07)
+// Session issuer mutants (A07, A08)
 
 /** M07a: a raw copy of every id lands in storage. */
 class StoresRawId extends MemorySessionIssuer {
@@ -164,6 +164,19 @@ class RotateKeepsOld extends MemorySessionIssuer {
     const next = await this.issue(r.identity, r.facts);
     for (const [k, v] of r.data) await this.set(next, k, v);
     return next;
+  }
+}
+
+/** M08a: a move saves the new session whether or not the old one still exists. */
+class MovesEndedSession extends MemorySessionIssuer {
+  async rotate(h: SessionHandle): Promise<SessionHandle> {
+    const s = (await this.restore(h.id))!;
+    const next = await this.issue(s.identity, s.facts);
+    await this.revoke(h);
+    return next;
+  }
+  async elevate(h: SessionHandle): Promise<SessionHandle> {
+    return this.rotate(h);
   }
 }
 
@@ -279,4 +292,12 @@ describe('mutation checks (design §10.4)', function () {
       issuer,
       withIssuer((o) => new RotateKeepsOld(o)),
     ));
+  for (const move of ['rotates', 'is elevated']) {
+    it(`M08a a session that ${move} outlives revokeAll`, () =>
+      bites(
+        `A08 revokeAll ends a session that ${move} at the same moment`,
+        issuer,
+        withIssuer((o) => new MovesEndedSession(o)),
+      ));
+  }
 });

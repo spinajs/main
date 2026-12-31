@@ -1,7 +1,10 @@
 ---
 "@spinajs/cache-redis": patch
+"@spinajs/redis": patch
 ---
 
-The errors of failed Redis commands no longer hold the arguments of the command. The log lines of `@spinajs/cache` and `@spinajs/cache-redis` could show the password of `cache.redis`, cache keys and tags while Redis refused a command.
+`RedisCacheConnection` now extends `RedisConnection` of `@spinajs/redis` instead of having its own code to open, watch and close Redis. `createSubscriber()` is replaced by `duplicate(options, outage)`, `standalone()` takes the commands to run as a function, and `RedisCacheStore` gets its connection injected, so its `useConnection()` is gone.
 
-`RedisCacheConnection` now extends `RedisConnection` of `@spinajs/redis`. An outage is one line of level `error` with the text `Redis connection error`, where it was a warning. A message on the bump channel that is not a list of bumps is logged with its text. `createSubscriber()` is replaced by `duplicate(options, outage)`, `standalone()` takes the commands to run as a function, and `RedisCacheStore` gets its connection injected, so its `useConnection()` is gone.
+When Redis answers that it does not know a command, it repeats the arguments in its message. They no longer reach the log lines of `@spinajs/cache` and `@spinajs/cache-redis`.
+
+`RedisConnection` has a protected `reportOutage(error, outage)`, which a subclass overrides to log an outage at another level. An outage of the cache stays a warning.

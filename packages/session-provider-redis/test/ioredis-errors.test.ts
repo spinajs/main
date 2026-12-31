@@ -25,10 +25,11 @@ class IoredisStore extends RedisSessionStore {
 }
 
 const KEY = randomBytes(32).toString('hex');
+const OTHER = randomBytes(32).toString('hex');
 const TOKEN = `tok-${randomBytes(16).toString('hex')}`;
 const EXTERNAL_KEY = `ek-${randomBytes(16).toString('hex')}`;
 const PASSWORD = `pw-${randomBytes(16).toString('hex')}`;
-const SECRETS = [KEY, TOKEN, EXTERNAL_KEY, PASSWORD];
+const SECRETS = [KEY, OTHER, TOKEN, EXTERNAL_KEY, PASSWORD];
 
 const user = { type: 'user', id: 'u-42' };
 const STORED = JSON.stringify({
@@ -57,6 +58,7 @@ function replies(over: Override): Rule {
   const defaults: Record<string, (args: string[]) => Reply> = {
     get: () => bulk(STORED),
     smembers: ([set]) => (set.includes(':impersonator:') ? '*0\r\n' : array([bulk(KEY)])),
+    srandmember: () => array([bulk(OTHER)]),
     mget: (keys) => array(keys.map(() => bulk(STORED))),
     eval: () => ':1\r\n',
     scan: () => array([bulk('0'), array([bulk(`app:session:${KEY}`)])]),
@@ -141,6 +143,8 @@ const CELLS: ICell[] = [
   { op: 'restore', fails: 'GET: WRONGTYPE', over: { get: error(WRONGTYPE) }, run: op('restore'), type: 'ReplyError', message: WRONGTYPE },
   { op: 'restore', fails: 'GET: connection closed', over: { get: { close: '' } }, run: op('restore'), type: 'Error', message: 'Connection is closed.' },
   { op: 'save', fails: 'GET: WRONGTYPE', over: { get: error(WRONGTYPE) }, run: op('save'), type: 'ReplyError', message: WRONGTYPE },
+  { op: 'save', fails: 'SRANDMEMBER: WRONGTYPE', over: { srandmember: error(WRONGTYPE) }, run: op('save'), type: 'ReplyError', message: WRONGTYPE },
+  { op: 'save', fails: 'MGET: MASTERDOWN', over: { mget: error(MASTERDOWN) }, run: op('save'), type: 'ReplyError', message: MASTERDOWN },
   { op: 'save', fails: 'MULTI: SET READONLY, EXECABORT', over: refusedTransaction, run: op('save'), type: 'ReplyError', message: EXECABORT, previous: READONLY },
   { op: 'save', fails: 'MULTI: connection closed after MULTI', over: cutTransaction, run: op('save'), type: 'AbortError', message: ABORTED, previous: ABORTED },
   { op: 'save', fails: 'EXEC: a reply in the result is WRONGTYPE', over: { exec: array([error(WRONGTYPE), ':1\r\n', ':1\r\n', ':1\r\n']) }, run: op('save'), type: 'ReplyError', message: WRONGTYPE },
