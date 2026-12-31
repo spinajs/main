@@ -66,9 +66,6 @@ rows created that long before it started. An invalidation whose transaction stay
 its write is missed by other processes and bounded by the entry's TTL. `cache.orm.tagLog.gapExpired` counts every gap
 given up, also those dropped beyond the 10000 the tail keeps per connection.
 
-The start of a tail is a time, compared with the clock of the process that wrote the row. A row written before the first
-poll is missed when the two clocks differ by more than `lagWindowMs`. After the first poll the clocks no longer matter.
-
 A tail that starts on an empty log, as retention leaves an idle one, takes its first row at the autoincrement's
 high-water mark. It reads up to 10000 sequences below that row again for `lagWindowMs`, since a late commit may be
 among them, and does not count them when it gives them up. A tail that starts inside a log counts the gaps below its
