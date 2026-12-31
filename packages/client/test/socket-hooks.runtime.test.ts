@@ -88,7 +88,7 @@ class FakeSocket {
   }
 
   public stream(name: string, payload: unknown): FakeStream {
-    expect(name).to.equal('history');
+    expect(name).to.equal('chat.history');
     const stream = new FakeStream(payload);
     this.streams.push(stream);
     return stream;
@@ -175,11 +175,11 @@ describe('socket hooks at runtime', () => {
       const socket = new FakeSocket();
       const received: unknown[] = [];
       const view = await mount((p: { listener: Listener }) => socketHooks.useChatMessageEvent(socket, p.listener), { listener: (m) => received.push(m) });
-      expect([socket.subscriptions, socket.listenerCount('message')]).to.deep.equal([1, 1]);
-      await step(() => socket.emit('message', message));
+      expect([socket.subscriptions, socket.listenerCount('chat.message')]).to.deep.equal([1, 1]);
+      await step(() => socket.emit('chat.message', message));
       expect(received).to.deep.equal([message]);
       await view.unmount();
-      expect(socket.listenerCount('message')).to.equal(0);
+      expect(socket.listenerCount('chat.message')).to.equal(0);
     });
 
     it('calls the latest listener after a re-render without subscribing again', async () => {
@@ -188,7 +188,7 @@ describe('socket hooks at runtime', () => {
       const second: unknown[] = [];
       const view = await mount((p: { listener: Listener }) => socketHooks.useChatMessageEvent(socket, p.listener), { listener: (m) => first.push(m) });
       await view.rerender({ listener: (m) => second.push(m) });
-      await step(() => socket.emit('message', message));
+      await step(() => socket.emit('chat.message', message));
       expect([first, second, socket.subscriptions]).to.deep.equal([[], [message], 1]);
       await view.unmount();
     });
@@ -198,10 +198,10 @@ describe('socket hooks at runtime', () => {
       const second: unknown[] = [];
       const view = await mount<{ listener: Listener }, void>((p) => socketHooks.useChatMessageEvent(socket, p.listener), { listener: () => undefined }, strict);
       await view.rerender({ listener: (m) => second.push(m) });
-      await step(() => socket.emit('message', message));
-      expect([socket.listenerCount('message'), second]).to.deep.equal([1, [message]]);
+      await step(() => socket.emit('chat.message', message));
+      expect([socket.listenerCount('chat.message'), second]).to.deep.equal([1, [message]]);
       await view.unmount();
-      expect(socket.listenerCount('message')).to.equal(0);
+      expect(socket.listenerCount('chat.message')).to.equal(0);
     });
 
     it('updates the listener in the commit, before a sibling layout effect emits', async () => {
@@ -213,7 +213,7 @@ describe('socket hooks at runtime', () => {
       };
       const Emitter = (p: { tick: number }) => {
         useLayoutEffect(() => {
-          if (p.tick > 0) socket.emit('message', message);
+          if (p.tick > 0) socket.emit('chat.message', message);
         }, [p.tick]);
         return null;
       };
@@ -228,7 +228,7 @@ describe('socket hooks at runtime', () => {
       const [a, b] = [new FakeSocket(), new FakeSocket()];
       const view = await mount((p: { socket: FakeSocket }) => socketHooks.useChatMessageEvent(p.socket, () => undefined), { socket: a });
       await view.rerender({ socket: b });
-      expect([a.listenerCount('message'), b.listenerCount('message')]).to.deep.equal([0, 1]);
+      expect([a.listenerCount('chat.message'), b.listenerCount('chat.message')]).to.deep.equal([0, 1]);
       await view.unmount();
     });
   });
@@ -333,12 +333,12 @@ describe('socket hooks at runtime', () => {
     it('holds the latest payload of the event and unsubscribes on unmount', async () => {
       const socket = new FakeSocket();
       const view = await mount(() => ({ data: swrHooks.useChatMessageLatest(socket).data }), {});
-      expect([view.result().data, socket.listenerCount('message')]).to.deep.equal([undefined, 1]);
-      await step(() => socket.emit('message', message));
-      await step(() => socket.emit('message', { id: 'm2', text: 'again' }));
+      expect([view.result().data, socket.listenerCount('chat.message')]).to.deep.equal([undefined, 1]);
+      await step(() => socket.emit('chat.message', message));
+      await step(() => socket.emit('chat.message', { id: 'm2', text: 'again' }));
       expect(view.result().data).to.deep.equal({ id: 'm2', text: 'again' });
       await view.unmount();
-      expect(socket.listenerCount('message')).to.equal(0);
+      expect(socket.listenerCount('chat.message')).to.equal(0);
     });
 
     it('shares one subscription between two components on one socket, and keeps two sockets apart', async () => {
@@ -351,9 +351,9 @@ describe('socket hooks at runtime', () => {
       };
       const tree = createElement(StrictMode, null, createElement(Probe, { name: 'one', socket: 'a' }), createElement(Probe, { name: 'two', socket: 'a' }), createElement(Probe, { name: 'three', socket: 'b' }));
       const root = await render(tree);
-      const counts = () => [sockets.a.listenerCount('message'), sockets.b.listenerCount('message')];
+      const counts = () => [sockets.a.listenerCount('chat.message'), sockets.b.listenerCount('chat.message')];
       expect(counts()).to.deep.equal([1, 1]);
-      await step(() => sockets.a.emit('message', message));
+      await step(() => sockets.a.emit('chat.message', message));
       expect([results.one.data, results.two.data, results.three.data]).to.deep.equal([message, message, undefined]);
       await step(() => root.unmount());
       expect(counts()).to.deep.equal([0, 0]);

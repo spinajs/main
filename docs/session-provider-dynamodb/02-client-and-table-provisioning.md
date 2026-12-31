@@ -1,39 +1,41 @@
 # Client and table provisioning
 
-On boot, `DynamoDbSessionProvider.resolve()` builds the `DynamoDBClient`, creates the session table with TTL when it does not exist, and turns TTL on for an existing table that has it off. Override its protected hooks to change the client (retries, instrumentation, credentials) or the table (on-demand billing, extra indexes, tags).
+On boot, `DynamoDbSessionProvider.resolve()` builds the `DynamoDBClient`, creates the session table when it does not exist, and turns on its TTL. Set `createTable: false` when infrastructure code creates the table. Override `createClient` to change the client (retries, instrumentation, credentials).
 
 ## How it works
 
 DI calls `resolve()` once, when the singleton store is first resolved (usually while `DefaultSessionIssuer` is being built):
 
-1. **Client config.** A missing `authn.session.aws.table` fails the boot with `Error('DynamoDbSessionProvider: config key authn.session.aws.table is required')`; the schema refuses an empty one with `InvalidConfiguration`. When `authn.session.aws.configPath` is set, `resolve()` reads the file with `readFileSync` and `JSON.parse`. It is merged over `authn.session.aws.config` (the file wins on a clash), and its top-level `accessKeyId`/`secretAccessKey` (and `sessionToken`) become `credentials` when no `credentials` is set. With neither, the config is `{}`.
-2. **Client.** `createClient(cfg)` returns the client; the default is `new DynamoDBClient(cfg)`. The result goes to the protected `DynamoDb` field.
-3. **Table check.** `checkSessionTable()` sends `DescribeTableCommand`. A `ResourceNotFoundException` returns `null`; any other error fails the boot.
-4. **Table creation** (only when step 3 returned `null`):
-   1. `createSessionTable()` sends `CreateTableCommand`: hash key `SessionId` (`S`), provisioned throughput from `readCapacityUnits` and `writeCapacityUnits`.
-   2. `waitUntilTableExists` polls until the table is `ACTIVE`, up to 120 seconds.
-   3. `updateTimeToLive()` enables TTL on the `Expiration` attribute.
-5. **TTL check** (only when the table existed): `isTimeToLiveEnabled()` sends `DescribeTimeToLiveCommand`; unless the status is `ENABLED` or `ENABLING`, `updateTimeToLive()` enables it.
-6. **Shutdown.** `dispose()` calls `DynamoDb.destroy()`.
+1. **Table name.** A missing `authn.session.aws.table` fails the boot with `InvalidOption('DynamoDbSessionProvider: authn.session.aws.table is required')`; the schema refuses an empty one with `InvalidConfiguration`.
+2. **Client.** `createClient(cfg)` gets `authn.session.aws.config` as it is and returns the client; the default is `new DynamoDBClient(cfg)`. The result goes to the protected `DynamoDb` field.
+3. **Table.** Unless `createTable` is `false`, `DynamoDbTables` of [`@spinajs/dynamodb`](../dynamodb/README.md) makes the table ready:
+   1. It looks the table up. A missing one is created: hash key `SessionId` (`S`), on-demand billing.
+   2. While the table is being created, it waits, up to 120 seconds.
+   3. It turns on TTL on the `Expiration` attribute, unless TTL is on.
+4. **Shutdown.** `dispose()` calls `DynamoDb.destroy()`.
 
-An existing table is used as it is: the store does not check its key schema or throughput. When the `DescribeTimeToLive` call fails, `isTimeToLiveEnabled()` logs a warning and answers `true`, so TTL is left as it is. If another instance creates the table first, the `ResourceInUseException` is ignored and the store waits for the table.
+An existing table is used as it is: the store does not check its key schema or billing mode.
 
 ```mermaid
 sequenceDiagram
   participant DI
   participant Store as DynamoDbSessionProvider
+  participant Tables as DynamoDbTables
   participant DDB as DynamoDB
   DI->>Store: resolve()
   Store->>Store: createClient(cfg)
-  Store->>DDB: DescribeTable
-  alt ResourceNotFoundException
-    Store->>DDB: CreateTable (createSessionTable)
-    Store->>DDB: waitUntilTableExists (max 120 s)
-    Store->>DDB: UpdateTimeToLive Expiration (updateTimeToLive)
-  else table exists
-    Store->>DDB: DescribeTimeToLive (isTimeToLiveEnabled)
+  opt createTable
+    Store->>Tables: ensure(client, table)
+    Tables->>DDB: DescribeTable
+    opt table missing
+      Tables->>DDB: CreateTable
+    end
+    opt table is CREATING
+      Tables->>DDB: DescribeTable until ACTIVE (max 120 s)
+    end
+    Tables->>DDB: DescribeTimeToLive
     opt TTL off
-      Store->>DDB: UpdateTimeToLive Expiration (updateTimeToLive)
+      Tables->>DDB: UpdateTimeToLive Expiration
     end
   end
 ```
@@ -42,20 +44,17 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.session.aws.table` | `string` | none | any DynamoDB table name | Table to describe, create and use. |
-| `authn.session.aws.config` | `DynamoDBClientConfig` | none | client config object | Argument of `createClient`. Merged with the `configPath` file. |
-| `authn.session.aws.configPath` | `string` | none | path to a JSON file | JSON client config, read synchronously on boot; wins over `config` on a clash. |
-| `authn.session.aws.readCapacityUnits` | `number` | `10` | positive integer | `ReadCapacityUnits` of a table the store creates. |
-| `authn.session.aws.writeCapacityUnits` | `number` | `10` | positive integer | `WriteCapacityUnits` of a table the store creates. |
+| `authn.session.aws.table` | `string` | none | any DynamoDB table name | Table to create and use. |
+| `authn.session.aws.config` | `DynamoDBClientConfig` | `{}` | client config object | Argument of `createClient`. |
+| `authn.session.aws.createTable` | `boolean` | `true` | | Create the table and turn on its TTL at boot. `false` sends no table command at all. |
 
 ```ts
 authn: {
   session: {
     aws: {
       table: 'app_sessions',
-      configPath: '/run/secrets/dynamo-client.json',
-      readCapacityUnits: 25,
-      writeCapacityUnits: 25,
+      createTable: false,
+      config: { region: 'eu-central-1' },
     },
   },
 }
@@ -66,16 +65,13 @@ authn: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Client factory `createClient(cfg: DynamoDBClientConfig): DynamoDBClient` | Protected method of the `SessionProvider` singleton; called once in `resolve()`. | `new DynamoDBClient(cfg)` | none | Override in a subclass; return any `DynamoDBClient`, or call `super.createClient()` with a changed config. |
-| `checkSessionTable()` | Protected; called in `resolve()`. | `DescribeTableCommand`, `null` on `ResourceNotFoundException` | none | Override to skip the check (return a non-null value) or to validate the table. |
-| `createSessionTable()` | Protected; called when the check returned `null`. | Provisioned table, hash key `SessionId` | none | Override to change billing mode, add indexes, tags or encryption. Keep `SessionId` (`S`) as the hash key. |
-| `isTimeToLiveEnabled()` | Protected; called in `resolve()` for an existing table. | `DescribeTimeToLiveCommand`; `true` for `ENABLED` or `ENABLING`, and when the call fails | none | Override to skip the check (return `true`). |
-| `updateTimeToLive()` | Protected; called after the new table is `ACTIVE`, or when an existing table has TTL off. | TTL on `Expiration` | none | Override to skip TTL or to tag the table. |
+| Table creation | `DynamoDbTables` of [`@spinajs/dynamodb`](../dynamodb/README.md), injected; singleton. | On-demand table keyed by `SessionId`, TTL on `Expiration` | none | Set `createTable: false` and create the table yourself, for example for tags, encryption, indexes or provisioned capacity. |
 
 The subclass is registered and selected like any store: `@Injectable(SessionProvider)` and `authn.session.service` set to its class name. See [Selecting the store](01-dynamodb-session-store.md#selecting-the-store).
 
 ### Client factory: custom implementation
 
-Override `createClient` to add retries, timeouts, request middleware or credentials that a JSON config cannot express. The hook also lets tests return a fake client.
+Override `createClient` to add request middleware or credentials that a plain config object cannot express.
 
 ```ts sample
 import { DynamoDbSessionProvider } from '@spinajs/session-provider-dynamodb';
@@ -109,102 +105,35 @@ export class ResilientDynamoSessionStore extends DynamoDbSessionProvider {
 }
 ```
 
-### Table hooks: custom implementation
-
-Override `createSessionTable` when the store should create an on-demand table. The default always sends `ProvisionedThroughput`.
-
-```ts sample
-import { DynamoDbSessionProvider } from '@spinajs/session-provider-dynamodb';
-import { SessionProvider } from '@spinajs/authn-session';
-import { Injectable } from '@spinajs/di';
-import { CreateTableCommand } from '@aws-sdk/client-dynamodb';
-
-// Config: authn.session.service = 'OnDemandDynamoSessionStore'
-@Injectable(SessionProvider)
-export class OnDemandDynamoSessionStore extends DynamoDbSessionProvider {
-  protected createSessionTable() {
-    return this.DynamoDb.send(
-      new CreateTableCommand({
-        TableName: this.Table,
-        AttributeDefinitions: [{ AttributeName: 'SessionId', AttributeType: 'S' }],
-        KeySchema: [{ AttributeName: 'SessionId', KeyType: 'HASH' }],
-        BillingMode: 'PAY_PER_REQUEST',
-        Tags: [{ Key: 'purpose', Value: 'sessions' }],
-      }),
-    );
-  }
-}
-```
-
-To manage the table only with infrastructure code, make the check always succeed so the app role needs no `CreateTable` permission:
-
-```ts sample
-import { DynamoDbSessionProvider } from '@spinajs/session-provider-dynamodb';
-import { SessionProvider } from '@spinajs/authn-session';
-import { Injectable } from '@spinajs/di';
-import { DescribeTableCommand } from '@aws-sdk/client-dynamodb';
-
-// Config: authn.session.service = 'ManagedTableDynamoSessionStore'
-@Injectable(SessionProvider)
-export class ManagedTableDynamoSessionStore extends DynamoDbSessionProvider {
-  // A missing table fails the boot instead of being created.
-  protected async checkSessionTable() {
-    return this.DynamoDb.send(new DescribeTableCommand({ TableName: this.Table }));
-  }
-}
-```
+In a test, return the `FakeDynamo` of [`@spinajs/dynamodb/testing`](../dynamodb/README.md) from `createClient`.
 
 ## Important behaviour
 
-- **Concurrent first boots are tolerated.** The instance whose `CreateTable` gets `ResourceInUseException` waits for the table instead of failing.
-- **`resolve()` can block boot up to 120 seconds** while a new table becomes `ACTIVE`.
-- **`configPath` is read synchronously and parsed as plain JSON.** A missing file or invalid JSON fails the boot.
-- **Capacity keys apply only at creation.** Changing `readCapacityUnits` later does not update an existing table.
+- **Several instances may boot at the same time on a new table.** The ones that come second accept the table and the TTL of the first.
+- **The boot can wait up to 120 seconds** while a new table is being created. It does not wait for a table that is being changed, because DynamoDB serves it.
+- **TTL on another attribute stays.** The store logs a warning. Sessions still end on time, but DynamoDB never deletes their items.
+- **A TTL setting that cannot be read stays.** When `DescribeTimeToLive` fails, the store logs a warning and boots.
+- **With `createTable: false` a missing table does not fail the boot.** The first call that needs a session fails with the `ResourceNotFoundException` of the AWS SDK.
 
 ## Best practices
 
-- Create the table with infrastructure code in production and use the `ManagedTableDynamoSessionStore` pattern above, so the app role has no `CreateTable` permission.
+- Create the table with infrastructure code in production and set `createTable: false`, so the app role needs no table permission. See [Provision the session table with least-privilege IAM](recipes/02-provision-the-table-with-least-privilege-iam.md).
 - Keep `createClient` overrides calling `super.createClient()` with a changed config; you keep the default construction if it changes.
 - Use the `endpoint` key of `authn.session.aws.config` for DynamoDB Local instead of overriding `createClient`.
+- On AWS leave `credentials` out, so the instance or task role signs. Elsewhere, take the keys from a secret: see [Keep secrets out of config files](../configuration/recipes/03-keep-secrets-out-of-files.md).
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: long-lived access keys in a file on AWS, where a role can sign the requests
-// /etc/app/dynamo.json
-{ "region": "eu-central-1", "accessKeyId": "AKIA...", "secretAccessKey": "..." }
-
-// Do: no credentials; the instance or task role signs
-{ "region": "eu-central-1" }
-```
-
-```ts
-// Don't: a custom table without SessionId as the string hash key; every store call fails.
+// Don't: a table without SessionId as the string hash key; every store call fails.
 KeySchema: [{ AttributeName: 'Id', KeyType: 'HASH' }]
 
 // Do
 KeySchema: [{ AttributeName: 'SessionId', KeyType: 'HASH' }]
 ```
 
-## Examples
-
-### Load client settings from a mounted secrets file
-
-```ts
-// /run/secrets/dynamo-client.json
-{ "region": "eu-west-1", "maxAttempts": 4 }
-
-// config
-authn: {
-  session: {
-    service: 'DynamoDbSessionProvider',
-    aws: { table: 'app_sessions', configPath: '/run/secrets/dynamo-client.json' },
-  },
-}
-```
-
 ## Related
 
 - [DynamoDB session store](01-dynamodb-session-store.md): the operations that use the client and table.
-- [Subject lookup](03-subject-lookup.md): add secondary indexes here and use them there.
+- [Subject lookup](03-subject-lookup.md): use a secondary index of your own table.
 - [`@spinajs/di` service lifecycle](../di/10-service-lifecycle.md): when `resolve()` and `dispose()` of an `AsyncService` run.

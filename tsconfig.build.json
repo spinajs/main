@@ -149,6 +149,9 @@
       "path": "packages/session-provider-db/tsconfig.build.json"
     },
     {
+      "path": "packages/dynamodb/tsconfig.build.json"
+    },
+    {
       "path": "packages/session-provider-dynamodb/tsconfig.build.json"
     },
     {
@@ -420,6 +423,9 @@
     },
     {
       "path": "packages/cache/tsconfig.build.json"
+    },
+    {
+      "path": "packages/redis/tsconfig.build.json"
     },
     {
       "path": "packages/cache-redis/tsconfig.build.json"

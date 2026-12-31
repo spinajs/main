@@ -1,6 +1,6 @@
 # Add your own routes under a team
 
-Serve your app's team data, such as a team's projects, at `/teams/:team/projects`, guarded by the caller's role in that team. `@spinajs/teams-http` exports the pieces its own controllers use: the `TEAM` resource extractor, the `guarded()` error mapping and the paging helpers. Your routes then check access, page and answer errors the same way the shipped team routes do.
+Serve your app's team data, such as a team's projects, at `/teams/:team/projects`, guarded by the caller's role in that team. `@spinajs/teams-http` exports the pieces its own controllers use: the `TEAM` resource extractor, the `teamsErrorResponse` error handler and the paging helpers. Your routes then check access, page and answer errors the same way the shipped team routes do.
 
 ## When to use
 
@@ -16,16 +16,16 @@ Serve your app's team data, such as a team's projects, at `/teams/:team/projects
 
 ## Steps
 
-1. Write the controller. `@Access(permission, { resource: TEAM })` checks the permission at the team named by `:team`; `fromParam('project', 'project')` checks at the project row for routes that address one project. Wrap each action in `guarded()`.
+1. Write the controller. `@Access(permission, { resource: TEAM })` checks the permission at the team named by `:team`; `fromParam('project', 'project')` checks at the project row for routes that address one project. Put `teamsErrorResponse` on the class with `@OnError`, for the stage `action`.
 
 ```ts sample
 import { randomUUID } from 'node:crypto';
 
 import { Access, fromParam } from '@spinajs/authz-http';
 import { AccessResource, Parent } from '@spinajs/authz-orm';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Param, Patch, Post, Query } from '@spinajs/http';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
-import { TEAM, done, guarded, pageOf, pageQuery, sizeQuery } from '@spinajs/teams-http';
+import { TEAM, done, pageOf, pageQuery, sizeQuery, teamsErrorResponse } from '@spinajs/teams-http';
 import { Schema } from '@spinajs/validation';
 
 @AccessResource('project')
@@ -50,49 +50,43 @@ export class ProjectBody {
 }
 
 @BasePath('teams')
+@OnError(Error, teamsErrorResponse, { stages: ['action'] })
 export class TeamProjectsController extends BaseController {
   @Get(':team/projects')
   @Access('project:read', { resource: TEAM })
   public async list(@Param() team: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
-    return guarded(async () => {
-      const { limit, offset } = pageOf(page, size);
-      const query = () => Project.query().within({ type: 'team', id: team }).accessible('project:read');
-      const total = await query().selectCount();
-      const items = await query().orderBy('name').skip(offset).take(limit);
-      return new Ok({ items, total: Number(total) });
-    });
+    const { limit, offset } = pageOf(page, size);
+    const query = () => Project.query().within({ type: 'team', id: team }).accessible('project:read');
+    const total = await query().selectCount();
+    const items = await query().orderBy('name').skip(offset).take(limit);
+    return new Ok({ items, total: Number(total) });
   }
 
   @Post(':team/projects')
   @Access('project:create', { resource: TEAM })
   public async create(@Param() team: string, @Body() body: ProjectBody) {
-    return guarded(async () => {
-      const project = new Project({ id: randomUUID(), team_id: team, name: body.name });
-      await project.insert();
-      return new Ok(project);
-    });
+    const project = new Project({ id: randomUUID(), team_id: team, name: body.name });
+    await project.insert();
+    return new Ok(project);
   }
 }
 
 @BasePath('projects')
+@OnError(Error, teamsErrorResponse, { stages: ['action'] })
 export class ProjectsController extends BaseController {
   @Patch(':project')
   @Access('project:update', { resource: fromParam('project', 'project') })
   public async rename(@Param() project: string, @Body() body: ProjectBody) {
-    return guarded(async () => {
-      const row = await Project.getOrFail(project);
-      await row.update({ name: body.name });
-      return new Ok(row);
-    });
+    const row = await Project.getOrFail(project);
+    await row.update({ name: body.name });
+    return new Ok(row);
   }
 
   @Del(':project')
   @Access('project:delete', { resource: fromParam('project', 'project') })
   public async remove(@Param() project: string) {
-    return guarded(async () => {
-      await (await Project.getOrFail(project)).destroy();
-      return done();
-    });
+    await (await Project.getOrFail(project)).destroy();
+    return done();
   }
 }
 ```
@@ -119,14 +113,14 @@ Content-Type: application/json
 - `TEAM` is `fromParam('team', 'team')`: the ref `{ type: 'team', id: req.params.team }`. At boot authz-http checks that the permission applies to type `team`; a permission without `team` in its `types` fails there, not at the first request.
 - At request time `@Access` checks the caller's roles at the team, including roles that come through a group or a parent team. A row under the team (`@Parent('team')`) inherits them, which is why `fromParam('project', 'project')` works with no team in the path.
 - `.within()` narrows the query to the team's subtree and `.accessible()` adds the caller's access as SQL, so `total` counts only rows the caller may read.
-- `guarded()` turns a known error into `{ error: { code, message, field? } }`: `ResourceNotFound` 404 `not_found`, `ResourceDuplicated` (a unique key, `UniqueViolation`) 409 `conflict`, `InvalidArgument` 400 `invalid_request`, and the `AuthzAdminFailure` and `InvitationRefused` codes of the teams services. Anything else is rethrown to http's error handler.
+- `@OnError(Error, teamsErrorResponse, { stages: ['action'] })` turns a known error of the class's actions into `{ error: { code, message, field? } }`: `ResourceNotFound` 404 `not_found`, `ResourceDuplicated` (a unique key, `UniqueViolation`) 409 `conflict`, `InvalidArgument` 400 `invalid_request`, and the `AuthzAdminFailure` and `InvitationRefused` codes of the teams services. For anything else `teamsErrorResponse` returns nothing, and http's error map answers. So does it for a body or query that fails its schema: that is the stage `arguments`, not `action`.
 - `pageOf(page, size)` turns the validated `page` and `size` query parameters into `{ limit, offset }` with the teams defaults: page 0, size 50, at most 200.
 
 Details: [Resource extractors](../../authz-http/02-resource-extractors.md), [Protecting routes](../../authz-http/01-protecting-routes.md), [Access lists](../../authz-orm/01-access-lists.md).
 
 ## Variations
 
-- **Call the teams services from your route.** Resolve `TeamService` with `@Autoinject(TeamService)` and pass the caller: a "create a project and its team in one step" route calls `createTeam(caller, ...)` first, and `guarded()` maps its refusals as on `POST /teams`.
+- **Call the teams services from your route.** Resolve `TeamService` with `@Autoinject(TeamService)` and pass the caller: a "create a project and its team in one step" route calls `createTeam(caller, ...)` first, and `teamsErrorResponse` maps its refusals as on `POST /teams`.
 - **A route for the caller only.** Use `@Policy(IsAuthenticated)` from `@spinajs/authz-http` instead of `@Access` when the route answers about the caller, as `GET /user/teams` does.
 - **Rate-limit an expensive route.** Put http's `@RateLimit` on it ([Rate-limit routes](../../http/recipes/06-rate-limit-routes.md)). `TeamsRateLimit` only knows the four names of the shipped routes.
 
@@ -134,7 +128,7 @@ Details: [Resource extractors](../../authz-http/02-resource-extractors.md), [Pro
 
 - **Check creates at the team, not at the new row.** The row has no id yet; `@Access('project:create', { resource: TEAM })` asks the question that matters, and the archived-team policy of `@spinajs/teams` denies creates under an archived team there.
 - **Do not take the team from the body for a create** without checking it: an extractor on the path and a `team_id` from the body can disagree. Write the row with the path's team, as above.
-- **`guarded()` is not a catch-all.** `getOrFail()` throws `OrmNotFoundException`, which is not a `ResourceNotFound`: `guarded()` rethrows it and http's error handler answers it (404 with the `OrmNotFound` mapping of `@spinajs/orm-http`), not in the teams shape. Most callers never get there: for an id that does not exist the `@Access` check on the row answers 403 first.
+- **`teamsErrorResponse` is not a catch-all.** `getOrFail()` throws `OrmNotFoundException`, which is not a `ResourceNotFound`: `teamsErrorResponse` leaves it to http's error map, which answers it (404 with the `OrmNotFound` mapping of `@spinajs/orm-http`), not in the teams shape. Most callers never get there: for an id that does not exist the `@Access` check on the row answers 403 first.
 - **Leave `team` out of a permission's `types` and the boot fails** for a route that checks it with `TEAM`; the team roles cannot grant it either ([Put your own resources under a team](../../teams/recipes/03-team-owned-resources.md#pitfalls)).
 
 ## See also

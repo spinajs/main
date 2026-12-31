@@ -355,8 +355,31 @@ describe('query middleware conditions on joins', function () {
 
     await UowOrder.where('Id', 1).populate('Tags');
 
-    expect(seen.map((j) => [j.table, j.alias, j.model, j.method, j.relation?.Name, j.executing])).to.deep.equal([['uow_tag', '$Tags$', undefined, JoinMethod.LEFT, 'Tags', true]]);
+    expect(seen.map((j) => [j.table, j.alias, j.model, j.method, j.relation?.Name, j.executing])).to.deep.equal([['uow_tag', '$Tags$', undefined, JoinMethod.INNER, 'Tags', true]]);
     expect(seen[0].query.Table).to.eq('uow_order_tag');
+  });
+
+  it('a condition on a many-to-many target drops the member and keeps the owner', async () => {
+    rule = (join) => {
+      if (join.relation?.Name === 'Tags') {
+        join.on(function () {
+          this.where('Name', 'red');
+        });
+      }
+    };
+    await UowTag.insert([{ Name: 'red' }, { Name: 'blue' }]);
+    await UowOrderTag.insert([
+      { order_id: 1, tag_id: 1 },
+      { order_id: 1, tag_id: 2 },
+      { order_id: 2, tag_id: 2 },
+    ]);
+
+    const orders = await UowOrder.select().order('Id').populate('Tags');
+
+    expect(orders.map((o) => [o.Id, o.Tags.map((t) => t.Name)])).to.deep.equal([
+      [1, ['red']],
+      [2, []],
+    ]);
   });
 
   it('the target of whereExist on a many-to-many relation is asked with its relation', () => {
