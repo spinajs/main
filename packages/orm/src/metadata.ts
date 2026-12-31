@@ -52,6 +52,10 @@ export abstract class MetadataModel<T> extends ModelBase<MetadataModel<T>> {
       return 'string';
     }
 
+    if (typeof val === 'number') {
+      return Number.isInteger(val) ? 'number' : 'float';
+    }
+
     if (typeof val === 'object') {
       return 'json';
     }
