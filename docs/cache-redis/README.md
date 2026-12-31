@@ -27,10 +27,9 @@ import '@spinajs/cache-redis';
 
 `cache.redis` is this package's own connection: the session and email-verification packages keep theirs. Every key
 except `url` and `keyPrefix` is an [ioredis option](https://github.com/redis/ioredis) (`host`, `port`, `password`,
-`db`, `tls`, `sentinels`, ...). A `url` with another scheme, a `port` outside 1 to 65535, a negative `db` and a `tls`
-that is not an object stop the app at boot. So does a [secret](../configuration/recipes/03-keep-secrets-out-of-files.md)
-for `url` that could not be read, and a `password` that begins like `name://`, such as a reference whose
-[protocol](../configuration/05-config-var-protocols.md) nobody registered. For a Unix socket set `path`.
+`db`, `tls`, `sentinels`, ...). A `url` must start with `redis://` or `rediss://`;
+for a Unix socket set `path`. A `password` that begins like `name://`, such as a reference whose
+[protocol](../configuration/05-config-var-protocols.md) nobody registered, stops the app at boot.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -63,8 +62,8 @@ tier of a `TieredCacheStore`.
 
 A Redis that is down or does not answer within `commandTimeout` is a miss: the value is computed and returned, and the
 failure is counted (`cache.error`) and logged. After `cache.breaker.failures` failures in a row the store is not called
-for `cache.breaker.resetAfter`, then one call tries it again. The connection logs an outage once, as the
-error `Redis connection error`, until Redis was ready again. No logged error holds a key, a value or the password.
+for `cache.breaker.resetAfter`, then one call tries it again. The connection logs an outage as one
+warning until Redis was ready again. No logged error holds the arguments of a failed command.
 
 A bump Redis did not confirm (it was down, or slower than `commandTimeout`) is kept and sent again before Redis is read
 or written by that process; until then that process reads misses. A bump that timed out at the client but ran in Redis
