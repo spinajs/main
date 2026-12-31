@@ -8,7 +8,7 @@ import { ACCESS_DESCRIPTOR, accessDescriptorOf } from '@spinajs/authz-http';
 import type { IAccessDescriptor } from '@spinajs/authz-http';
 import { ListStaticModel, testHost, userPrincipal } from '@spinajs/authz-testing';
 import type { ScriptedVote } from '@spinajs/authz-testing';
-import { DbConfig, resetSystemPrincipal } from '@spinajs/configuration-db-source';
+import { DbConfig } from '@spinajs/configuration-db-source';
 import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
@@ -95,7 +95,6 @@ describe('configuration-http api', function () {
     unregisterModel?.();
     await stopApp();
     unregisterSource();
-    resetSystemPrincipal();
   });
 
   beforeEach(async () => {
@@ -536,7 +535,6 @@ describe('configuration-http ORM guard', function () {
     DI.uncache(OrmMigrationGuard);
     unregisterModel?.();
     await stopApp();
-    resetSystemPrincipal();
   });
 
   it('registers DbConfig as the configuration access resource: a principal without configuration:read is refused', async () => {

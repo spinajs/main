@@ -2973,22 +2973,6 @@
       "count": 1
     }
   },
-  "packages/configuration-db-source/src/system.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/configuration-db-source/test/authz-poll.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 3
-    },
-    "promise/param-names": {
-      "count": 1
-    }
-  },
   "packages/configuration-db-source/test/codec.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
