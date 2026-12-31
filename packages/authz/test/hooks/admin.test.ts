@@ -306,11 +306,11 @@ describe('authz admin hooks', function () {
       expect(SpyHooks.runs).to.include('authz.admin.batch');
     });
 
-    it('the admin runs no batch hooks, and on each command only the built-in ListSupportHook', async () => {
+    it('the admin runs no hooks when none matches', async () => {
       SpyHooks.runs = [];
       const d = await hookedAdminDomain([new RecordingActionHook(['authz.check'])], { register: (c) => c.register(SpyHooks).as(Hooks) });
       expect((await d.admin.execute(alice, [grant('bob'), grant('dan')])).every((r) => r.ok)).to.equal(true);
-      expect(SpyHooks.runs).to.deep.equal(['authz.admin.command', 'authz.admin.command']);
+      expect(SpyHooks.runs).to.deep.equal([]);
     });
   });
 
