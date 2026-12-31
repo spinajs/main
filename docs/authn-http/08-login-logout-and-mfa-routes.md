@@ -118,7 +118,7 @@ Works for any authenticated principal, including API tokens and keys.
 
 ### `POST /auth/mfa/step-up`
 
-Raises an active `aal1` session to `aal2`, for a route behind `MfaSatisfied` that answered `403 mfa_required`. An `aal2` session may call it too: the code is verified in the same way. It calls `AuthnService.stepUp`.
+Raises an active `aal1` session to `aal2`, for a route behind `MfaSatisfied` that answered `403 mfa_required`. An `aal2` session calls it to renew `mfaAt`, for a route behind `FreshMfa` that answered `403 fresh_mfa_required`: the code is verified in the same way. It calls `AuthnService.stepUp`.
 
 | | |
 | --- | --- |
