@@ -176,7 +176,7 @@ describe('authz-http-admin swagger', function () {
     const options = query('/authz/links', 'post');
     expect(options.reason.schema.maxLength).to.eq(512);
     expect(options.idempotencyKey.schema.maxLength).to.eq(128);
-    expect(query('/authz/assignments', 'get').limit.schema).to.include({ type: 'integer', minimum: 0, maximum: 500 });
+    expect(query('/authz/assignments', 'get').limit.schema).to.include({ type: 'integer', minimum: 1, maximum: 500 });
     expect(doc.paths['/authz/assignments/{id}'].delete.parameters.find((p: any) => p.in === 'path').schema.maxLength).to.eq(160);
   });
 

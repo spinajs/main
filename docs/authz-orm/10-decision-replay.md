@@ -95,7 +95,7 @@ tree:
 | `maxKeys` | 5,000 | `unreplayable`, `history-budget` |
 | `maxDepth`, `maxCalls` | 8, 10,000 | `unreplayable`, `limit` |
 | `timeoutMs` | 15,000 | `unreplayable`, `timeout` |
-| `concurrency` | 2 | `ReplayBusy`: HTTP 429 with `Retry-After: 5`; the CLI waits |
+| `concurrency` | 2 | `DecisionReplayBusy`: HTTP 429 with `Retry-After: 5`; the CLI waits |
 | `clockSkewMs` | 1,000 | the window on both sides of `T` |
 | `commitLagMs` | 5,000 | the window before `T` |
 
