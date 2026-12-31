@@ -1,6 +1,6 @@
 # Built-in route middlewares
 
-The package ships route middlewares that check the request's `Accept` and `Content-Type` headers, set cache headers, keep replies uncompressed, time a route, change its slow-request threshold or announce that it is deprecated. Put one on a route, or on a controller for all its routes, with its decorator or with `@Middleware`.
+The package ships route middlewares that check the request's `Accept` and `Content-Type` headers, set cache headers, keep replies uncompressed, time a route, change its slow-request threshold, document the paging headers of a list or announce that a route is deprecated. Put one on a route, or on a controller for all its routes, with its decorator or with `@Middleware`.
 
 The decorators `@Deadline`, `@BotCheck`, `@Idempotent` and `@RateLimit` have pages of their own: see the [list of decorators](14-route-middlewares.md#decorators).
 
@@ -167,6 +167,30 @@ export class ProductsController extends BaseController {
 Both are registered as `RouteMiddleware`: `http.routes.middlewares: ['NoStore']` marks every route, `{ service: 'CacheControl', options: [60] }` every GET route. The `private` downgrade only sees `Authorization` and cookies set on the reply: a per-user reply authenticated by a session cookie the request carries, with no `no-store` from the authentication (authn-http sets one), goes out `max-age=60`, and a shared cache may keep it. Declare `private: true` or `NoStore` on routes that answer per user. `CacheControl` is `@NewInstance()`, so each declaration keeps its own options.
 
 For one answer only, put the exported `NO_STORE` header (`{ Name: 'Cache-Control', Value: 'no-store' }`) in its `IResponseOptions.Headers`: `new Ok(body, { Headers: [NO_STORE] })`.
+
+## `@Paged`
+
+`@Paged()` on a list route adds the paging headers to its API document. It has no hook and changes no reply: the headers come from the [`PagedOk` or `CursorOk`](10-responses.md#list-replies) the action returns.
+
+| Decorator | Documents on the success answers |
+| --- | --- |
+| `@Paged()`, or `by: 'offset'` | `X-Total-Count`, `Content-Range`, `Link` |
+| `@Paged({ by: 'cursor' })` | `Link` |
+
+It mounts `PagedMiddleware`, which `@spinajs/http-swagger` asks for its [documentation](14-route-middlewares.md#in-api-documents). The compiler does not record `@Paged`, so the manifest and the document `@spinajs/openapi` generates from it do not show these headers.
+
+```ts sample
+import { BaseController, BasePath, Get, offsetLinks, Paged, PagedOk } from '@spinajs/http';
+
+@BasePath('invoices')
+export class InvoicesController extends BaseController {
+  @Get('/')
+  @Paged()
+  public list() {
+    return new PagedOk([{ id: 1 }], { total: 1, offset: 0, limit: 50, links: offsetLinks() });
+  }
+}
+```
 
 ## `@Deprecated`
 

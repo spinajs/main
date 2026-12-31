@@ -10,6 +10,7 @@ export * from './json.js';
 export * from './rawJson.js';
 export * from './xml.js';
 export * from './ok.js';
+export * from './paged.js';
 export * from './template.js';
 export * from './redirect.js';
 export * from './serverError.js';
