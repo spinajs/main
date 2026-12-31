@@ -37,8 +37,6 @@ export class GuardedStore {
   public async call<R>(op: CacheErrorOp, labels: Record<string, string>, run: (store: CacheStore) => Promise<R>): Promise<R | undefined> {
     const store = await this.usable(labels);
     if (store === undefined) return undefined;
-    // Asked before the breaker: nothing is sent to the store here, so it must not count as a call that succeeded.
-    if (this.refused.waiting) return this.skipped('refused', labels);
     const before = this.breaker.state;
     let running = op;
     try {
@@ -86,7 +84,7 @@ export class GuardedStore {
     try {
       await this.store?.clearLocal();
     } catch (error) {
-      this.warn({ error }, 'dropping its entries in memory failed');
+      this.Log.warn({ cache: this.settings.name, error }, `${this.title}: dropping its entries in memory failed`);
     }
   }
 
@@ -94,7 +92,7 @@ export class GuardedStore {
   public failed(op: CacheErrorOp, labels: Record<string, string>, error: unknown, opened = false): void {
     Perf.count(CACHE_METRICS.error, 1, { ...labels, op });
     const outcome = op === 'bump' ? 'kept; the store is not used until it is sent' : opened ? 'the store keeps failing and is skipped for a while' : 'read as a miss';
-    this.warn({ op, error }, `${op} failed; ${outcome}`);
+    this.Log.warn({ cache: this.settings.name, op, error }, `${this.title}: ${op} failed; ${outcome}`);
   }
 
   private async usable(labels: Record<string, string>): Promise<CacheStore | undefined> {
@@ -111,19 +109,11 @@ export class GuardedStore {
   private unopenable(error: CacheConfigError): void {
     if (this.unopenableSaid) return;
     this.unopenableSaid = true;
-    this.warn({ error }, 'its store cannot be opened in this process, so invalidations here do not reach it');
+    this.Log.warn({ cache: this.settings.name, error }, `${this.title}: its store cannot be opened in this process, so invalidations here do not reach it`);
   }
 
   private replay(store: CacheStore): Promise<boolean> {
     return this.refused.replay((bumps) => store.bump(bumps));
-  }
-
-  private warn(fields: Record<string, unknown>, text: string): void {
-    try {
-      this.Log.warn({ cache: this.settings.name, ...fields }, `${this.title}: ${text}`);
-    } catch {
-      // A logger that cannot write must not make this an error of the caller.
-    }
   }
 
   private skipped(reason: CacheSkipReason, labels: Record<string, string>): undefined {

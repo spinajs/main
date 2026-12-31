@@ -1,12 +1,12 @@
-import { CacheKeys } from '@spinajs/cache';
-import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
+import { hashKey } from '@spinajs/cache';
+import { Injectable, NewInstance } from '@spinajs/di';
 import { BaseController, NotModified, ServerMiddleware, etagMatches, proceedUnlessGone, sendReply } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRouteInvocation, IRouteOutcome } from '@spinajs/http';
 import { asPlainObject } from '@spinajs/util';
 import { CachedRouteMiddleware } from './cached-route.js';
 import type { HttpRequest, HttpResponse } from './cached-route.js';
 import type { ResponseReads } from './reads.js';
-import { isHeaderValue, repliesPerPrincipal } from './route-support.js';
+import { repliesPerPrincipal } from './route-support.js';
 
 interface StoredValidator {
   readonly etag: string;
@@ -20,15 +20,11 @@ const NO_CACHE = /(?:^|,)\s*no-cache\s*(?:,|$)/i;
 // an entity-tag (RFC 9110 8.8.3); anything else could make setHeader throw on the 304
 const ENTITY_TAG = /^(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"$/;
 
-/** The ETag and the Cache-Control; undefined without a valid ETag. The value may come from a store, written by another version or application. */
-function validatorOf(etag: unknown, cacheControl: unknown): StoredValidator | undefined {
+/** The ETag and the Cache-Control of a kept entry or of a reply; undefined without a valid ETag. */
+function validatorIn(value: unknown): StoredValidator | undefined {
+  const { etag, cacheControl } = asPlainObject(value) ?? {};
   if (typeof etag !== 'string' || !ENTITY_TAG.test(etag)) return undefined;
-  return isHeaderValue('Cache-Control', cacheControl) ? { etag, cacheControl } : { etag };
-}
-
-function storedValidator(value: unknown): StoredValidator | undefined {
-  const entry = asPlainObject(value);
-  return validatorOf(entry?.etag, entry?.cacheControl);
+  return typeof cacheControl === 'string' ? { etag, cacheControl } : { etag };
 }
 
 /**
@@ -39,11 +35,6 @@ function storedValidator(value: unknown): StoredValidator | undefined {
 @Injectable()
 @NewInstance()
 export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
-  @Autoinject(CacheKeys)
-  protected Keys!: CacheKeys;
-
-  protected override readonly Store = 'validator';
-
   // settled by the first request, as in servesFromStore
   private shaped?: boolean;
 
@@ -73,7 +64,7 @@ export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
   /** The stored reply's key under a prefix of its own: an ETag is never read as a reply of the same key (decision H8). */
   protected override keyOf(req: HttpRequest, storage: IActionLocalStoregeContext): string | undefined {
     const key = super.keyOf(req, storage);
-    return key === undefined ? undefined : this.Keys.hash(['http-validator', key]);
+    return key === undefined ? undefined : hashKey(['http-validator', key]);
   }
 
   private shapedPerCaller({ route, controller }: IRouteInvocation): boolean {
@@ -87,7 +78,7 @@ export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
     const asked = req.headers['if-none-match'];
     if (asked === undefined || NO_CACHE.test(req.headers['cache-control'] ?? '')) return false;
     // get answers a fresh entry only, and none whose tag versions the store no longer holds
-    const kept = storedValidator(await this.inStore(storage, 'lookup', () => this.replies.get<unknown>(key, { layer: 'http' })));
+    const kept = validatorIn(await this.inStore(storage, 'lookup', () => this.replies.get<unknown>(key, { layer: 'http' })));
     if (kept === undefined || !etagMatches(asked, kept.etag)) return false;
     const headers = [{ Name: 'ETag', Value: kept.etag }];
     // the 304 says what the 200 says: the route's own header wins over one set before the route (authn-http's no-store)
@@ -99,8 +90,8 @@ export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
   private async keepValidator(reads: ResponseReads, outcome: IRouteOutcome, res: HttpResponse, storage: IActionLocalStoregeContext): Promise<void> {
     // none with http.etag: false and no ETag of the route's own: nothing a later If-None-Match could be compared with
     const headers = this.replyToKeep(outcome, res)?.headers;
-    const validator = validatorOf(headers?.etag, headers?.['cache-control']);
+    const validator = validatorIn({ etag: headers?.etag, cacheControl: headers?.['cache-control'] });
     if (validator === undefined) return;
-    this.refused(await this.inStore(storage, 'store', () => reads.keep<StoredValidator>(reads.key, { ttl: this.options.ttl }, validator, (held) => storedValidator(held)?.etag !== validator.etag)));
+    this.refused(await this.inStore(storage, 'store', () => reads.keep<StoredValidator>(reads.key, { ttl: this.options.ttl }, validator, (held) => validatorIn(held)?.etag !== validator.etag)));
   }
 }

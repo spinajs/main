@@ -88,7 +88,7 @@ export interface ResponseCacheRequest {
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
 }
 
-// Not CacheKeys.hash(): another encoding, so every stored key would change.
+// Not hashKey() of @spinajs/cache: another encoding, so every stored key would change.
 const digest = (parts: readonly unknown[]): string => sha256(JSON.stringify(parts), 'base64url');
 
 /**
