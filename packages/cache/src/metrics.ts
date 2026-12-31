@@ -12,4 +12,4 @@ export const CACHE_METRICS = Object.freeze({
 
 export type CacheMetric = (typeof CACHE_METRICS)[keyof typeof CACHE_METRICS];
 export type CacheSkipReason = 'scope' | 'breaker' | 'refused';
-export type CacheErrorOp = 'get' | 'set' | 'delete' | 'versions' | 'bump' | 'decode' | 'refresh' | 'publish' | 'open';
+export type CacheErrorOp = 'get' | 'set' | 'delete' | 'versions' | 'bump' | 'decode' | 'refresh' | 'open';
