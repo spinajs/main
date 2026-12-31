@@ -82,7 +82,7 @@ describe('amqp transport - options schema', function () {
       receiptTimeout: 5000,
       retryDelay: 0,
       shutdownTimeout: 10_000,
-      options: { prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3, emitRetryDelay: 200, emitReconnectTimeout: 60_000, maxReconnectDelay: 60_000 },
+      options: { prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3, emitReconnectTimeout: 60_000, maxReconnectDelay: 60_000 },
     });
   });
 
@@ -101,7 +101,7 @@ describe('amqp transport - options schema', function () {
   });
 
   it('accepts the ends of each range', () => {
-    const low = { port: 1, reconnectDelay: 0, receiptTimeout: 1, retryDelay: 0, options: { prefetch: 0, emitRetries: 0, emitRetryDelay: 0, emitReconnectTimeout: 0, maxReconnectDelay: 1, heartbeat: 0 } };
+    const low = { port: 1, reconnectDelay: 0, receiptTimeout: 1, retryDelay: 0, options: { prefetch: 0, emitRetries: 0, emitReconnectTimeout: 0, maxReconnectDelay: 1, heartbeat: 0 } };
     const high = { port: 65535, reconnectDelay: 2 ** 31 - 1, receiptTimeout: 2 ** 31 - 1, options: { prefetch: 65535, heartbeat: 65535 } };
     expect(clientOptions({ ...ENTRY, ...low })).to.deep.include({ ...low, options: { ...low.options, topicPrefix: '/topic/', vhost: '/' } });
     expect(clientOptions({ ...ENTRY, ...high })).to.include({ port: 65535, reconnectDelay: 2 ** 31 - 1, receiptTimeout: 2 ** 31 - 1 });
@@ -121,7 +121,6 @@ describe('amqp transport - options schema', function () {
     ['options.prefetch', { options: { prefetch: -1 } }],
     ['options.prefetch', { options: { prefetch: 65536 } }],
     ['options.emitRetries', { options: { emitRetries: -1 } }],
-    ['options.emitRetryDelay', { options: { emitRetryDelay: -1 } }],
     ['options.emitReconnectTimeout', { options: { emitReconnectTimeout: 2 ** 31 } }],
     ['options.maxReconnectDelay', { options: { maxReconnectDelay: 0 } }],
     ['options.heartbeat', { options: { heartbeat: 65536 } }],
@@ -257,7 +256,7 @@ describe('amqp transport - options schema', function () {
       const client = keep(await DI.resolve(AmqpQueueClient, [entry()]));
 
       expect(client.IsConnected).to.equal(true);
-      expect(client.Options.options).to.deep.equal({ prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3, emitRetryDelay: 200, emitReconnectTimeout: 60_000, maxReconnectDelay: 60_000 });
+      expect(client.Options.options).to.deep.equal({ prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3, emitReconnectTimeout: 60_000, maxReconnectDelay: 60_000 });
       expect(await DI.resolve(AmqpQueueClient, [entry()])).to.equal(client);
 
       await DI.dispose();

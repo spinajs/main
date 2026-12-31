@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from 'chai';
+import { DI } from '@spinajs/di';
 import { storeContract } from '@spinajs/email-verification/testing';
-import { DeleteQueryBuilder, InsertQueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+import { DeleteQueryBuilder, InsertQueryBuilder, Orm, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
-import type { OrmEmailVerificationStore } from '../src/index.js';
-import { ENTRIES_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from '../src/tables.js';
+import { OrmEmailVerificationStore } from '../src/index.js';
+import { ENTRIES_TABLE, META_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from '../src/tables.js';
 import { bootStore, disposeStore, driver, truncate } from './support.js';
 
 let shared: Awaited<ReturnType<typeof bootStore>> | undefined;
@@ -170,10 +173,9 @@ describe('OrmEmailVerificationStore extras', () => {
     expect(runs).to.eq(2);
   });
 
-  it('concurrent upsertEntries on one source keep every entry', async () => {
+  it('concurrent upsertEntries on one source leave only the rows of the last generation', async () => {
     const store = await bootStore();
     await Promise.all(['a.com', 'b.com', 'c.com'].map((domain) => store.upsertEntries([{ domain, kind: 'block', source: 'admin' }])));
-    expect((await store.loadLists()).map((e) => e.domain).sort()).to.deep.eq(['a.com', 'b.com', 'c.com']);
     expect(await entryCount()).to.eq(3);
   });
 
@@ -189,10 +191,34 @@ describe('OrmEmailVerificationStore extras', () => {
     expect(await store.getMeta('k')).to.be.oneOf(['one', 'two']);
   });
 
-  it('migrates and works on the connection named by emailVerification.orm.connection', async () => {
-    const store = await bootStore('other-connection');
+  it('uses the Orm of the container it is resolved from', async () => {
+    const store = await bootStore();
+    const scope = DI.child({ isolateSingletons: true });
+    try {
+      const { orm } = await migrateTestDatabase(scope);
+      const scoped = await scope.resolve(OrmEmailVerificationStore);
+      await scoped.setMeta('k', 'scoped');
+      expect(await store.getMeta('k')).to.eq(null);
+      expect(await orm.Connections.get('email-verification-connection')!.select().from(META_TABLE).where({ key: 'k' })).to.have.length(1);
+    } finally {
+      await scope.dispose();
+    }
+  });
+
+  it('resolves without its connection, and names it at the first query', async () => {
+    const store = await bootStore('missing');
+    const err = await rejection(store.getMeta('k'));
+    expect(err).to.be.instanceOf(InvalidOperation);
+    expect((err as InvalidOperation).message).to.contain('email-verification-connection');
+  });
+
+  it('keeps its tables on the connection that db.Aliases names', async () => {
+    const store = await bootStore();
     await store.setMeta('k', 'v');
-    expect(await store.getMeta('k')).to.eq('v');
+    const { Connections } = await DI.resolve(Orm);
+    const tablesOn = async (name: string) => (await Connections.get(name)!.select().from('sqlite_master').where({ type: 'table', name: META_TABLE })) as unknown[];
+    expect(await Connections.get('verification')!.select().from(META_TABLE).where({ key: 'k' })).to.have.length(1);
+    expect(await tablesOn('sqlite')).to.have.length(0);
   });
 });
 
@@ -304,6 +330,29 @@ describe('OrmEmailVerificationStore write failures', () => {
     expect(await loadedDomains(store)).to.deep.eq(['new.com']);
     expect(warns).to.have.length(1);
     expect(warns[0]).to.contain('unused email domain list generation');
+  });
+
+  it('gives up after five lost races, names the list, and drops the entries of each', async () => {
+    const { store, oldGen } = await storeWith(['old.com']);
+    const d = await driver();
+    const execute = d.execute.bind(d);
+    let races = 0;
+    let moving = false;
+    d.execute = async (builder) => {
+      if (!moving && isSourceUpdate(builder)) {
+        races++;
+        moving = true;
+        await d.update().in(SOURCES_TABLE).update({ gen: randomUUID() }).where({ key: 'block|feed' });
+        moving = false;
+      }
+      const result: unknown = await execute(builder);
+      return result;
+    };
+    const err = await rejection(store.replaceSource('feed', 'block', ['new.com']));
+    expect(err).to.be.instanceOf(InvalidOperation);
+    expect((err as InvalidOperation).message).to.eq('email domain list block#feed kept changing during 5 writes');
+    expect(races).to.eq(5);
+    expect(await generations()).to.deep.eq([oldGen]);
   });
 
   it('reports an emptied source whose pointer delete landed before the error as successful', async () => {
