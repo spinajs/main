@@ -1,4 +1,4 @@
-import { BaseController, BasePath, Body, Get, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Get, Ok, Policy, Post, SseResponse } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
 import { Autoinject } from '@spinajs/di';
@@ -10,7 +10,7 @@ import { HasPrincipal, IsAuthenticated } from '../access/principal-policies.js';
 import { answerClientChecks } from '../client-access/checks.js';
 import { AccessChecksDto } from '../dto/access-checks.js';
 import { CurrentPrincipal } from '../principals/current-principal.js';
-import { AccessEventStream, SseAccessPushTransport } from '../client-access/sse.js';
+import { SseAccessPushTransport } from '../client-access/sse.js';
 import { AuthzHttpRateLimit } from '../rate-limit/index.js';
 import '../storage.js';
 
@@ -50,6 +50,6 @@ export class AccessController extends BaseController {
   @AuthzHttpRateLimit('events')
   @Policy(IsAuthenticated)
   public async events(@CurrentPrincipal() principal: Principal) {
-    return new AccessEventStream(this.Transport, principal);
+    return new SseResponse((stream) => this.Transport.add(stream, principal));
   }
 }
