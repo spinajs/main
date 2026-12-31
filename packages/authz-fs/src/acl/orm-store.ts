@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { AuthzConfigError } from '@spinajs/authz';
 import type { PrincipalRef } from '@spinajs/authz';
-import { Injectable, LazyInject } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Orm, OrmConnectionMissing, captureBatch, instantFromDb, modelDriver } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -38,10 +38,6 @@ const IN_CHUNK = 500;
  */
 @Injectable(FileAclStore)
 export class OrmFileAclStore extends FileAclStore {
-  // Lazy: a store that is only registered, or refuses a scoped provider, must not boot the Orm.
-  @LazyInject(Orm)
-  protected Orm: Orm | Promise<Orm>;
-
   async holds(fs: string, paths: readonly string[], subjectKeys: readonly string[], relation: string, at: Date): Promise<boolean> {
     const f = aclFs(fs);
     const r = aclRelation(relation);
@@ -156,8 +152,9 @@ export class OrmFileAclStore extends FileAclStore {
     });
   }
 
-  private async driver(): Promise<OrmDriver> {
-    await this.Orm;
+  protected async driver(): Promise<OrmDriver> {
+    // From the root, as the connection of a model: injected into a store that a child container owns, it would be a second Orm.
+    await DI.resolve(Orm);
     try {
       return modelDriver(FsAclRecord);
     } catch (err) {
