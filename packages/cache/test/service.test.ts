@@ -127,6 +127,7 @@ describe('cache()', () => {
   });
 
   afterEach(async () => {
+    sinon.restore();
     clock.restore();
     await app.dispose();
   });
@@ -203,6 +204,15 @@ describe('cache()', () => {
     await cache().wrap('w', { ttl: '1m' }, compute);
     expect(runs).to.eq(2);
     expect(await cache().get('k')).to.eq(undefined);
+
+    const writes = [sinon.spy(MemoryCacheStore.prototype, 'set'), sinon.spy(MemoryCacheStore.prototype, 'delete')];
+    await cache().set('k', 'unscoped', { ttl: '1m' });
+    const missed = await cache().lookup<string>('k', { ttl: '1m' });
+    if (!missed.hit) await missed.fill('unscoped');
+    await cache().delete('k');
+    expect([missed.hit, ...writes.map((write) => write.callCount)]).to.deep.eq([false, 0, 0]);
+    TenantScope.current = ['t1'];
+    expect(await cache().get('k')).to.eq('t1');
   });
 
   it('reads a store failure as a miss and still returns the computed value', async () => {

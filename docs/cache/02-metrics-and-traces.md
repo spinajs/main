@@ -9,7 +9,7 @@ Every cache counts through `Perf`, so the numbers reach every registered `PerfSi
 | `cache.stale` | counter | `cache`, `layer` | a stale value was served while a refresh runs |
 | `cache.miss` | counter | `cache`, `layer` | nothing usable was found |
 | `cache.store` | counter | `cache`, `layer` | an entry was written |
-| `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`, `refused`) | caching was off for the call, the store is skipped after failures, or it refused bumps that are not sent yet; `@spinajs/cache-orm` adds [its own](#the-query-cache-of-the-orm) |
+| `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`, `refused`) | caching was off for the call, the store is skipped after failures, or it refused bumps that are not sent yet; [`@spinajs/cache-http`](../cache-http/01-tags-and-validators.md#tags-from-the-orm) and [`@spinajs/cache-orm`](#the-query-cache-of-the-orm) add reasons of their own |
 | `cache.invalidate` | counter, by tags | `cache`, `layer` | `invalidate(tags)` |
 | `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`); `@spinajs/cache-orm` adds [its own](#the-query-cache-of-the-orm) |
 | `messageBus.publishFailed` | counter | none | the transport refused a message, for example of `invalidate(tags)`. `@spinajs/message-bus` counts it |
