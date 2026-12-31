@@ -46,8 +46,7 @@ Data is a `BinaryInput`: a `Uint8Array`, or a string taken as its UTF-8 bytes. D
 | `cipherKeyRingFrom(options, configPath)` | Builds a `CipherKeyRing` from `CipherKeyOptions`: `{ secret, previous? }`, each key in a form `parseKeyMaterial` accepts for 32 bytes. A missing or malformed key throws `InvalidOption` that names `configPath` and never the value. util reads no configuration: pass the options and the path you read them from |
 | `ring.encrypt(context, plain)` | `{ enc, keyId }`, always under the current key and with a new random IV. `enc` is `v1.<iv>.<tag>.<ct>`, each part base64url |
 | `ring.decrypt(context, enc, keyId)` | The plain text, with the key whose id is `keyId`. Throws `InvalidArgument` for an unknown key id, a malformed or changed text, or another context |
-| `ring.currentKeyId` | The first 16 characters of base64url(SHA-256(key)), so one key has the same id in every form and process |
-| `ring.toJSON()` | `{ keyIds }`. The key bytes show neither in JSON nor in `util.inspect` |
+| `ring.currentKeyId` | The first 16 characters of base64url(SHA-256(key)), so one key has the same id in every form and process. It is all that JSON and `util.inspect` show of a ring |
 
 `context` binds the cipher text to its place: it is authenticated but not stored, and `decrypt` needs the same text. Name the table, the column and the row. The ring does not check that two rows have different contexts; that is up to you. Join the parts with a separator that at most one of them can contain, or `a|b` and `c` give the same text as `a` and `b|c`.
 

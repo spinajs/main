@@ -133,10 +133,10 @@ describe('cipher key ring', () => {
     expect(refusal({ secret: KEY, previous: [undefined as unknown as string] })).to.contain(`${PATH}.previous[0] must be 32 bytes`);
   });
 
-  it('shows key ids only in JSON and no key bytes in inspect', () => {
+  it('shows only the current key id in JSON and in inspect', () => {
     const secret = randomBytes(32).toString('hex');
     const two = cipherKeyRingFrom({ secret, previous: [KEY] }, PATH);
-    expect(JSON.parse(JSON.stringify(two))).to.deep.equal({ keyIds: [two.currentKeyId, KEY_ID] });
-    expect(inspect(two, { depth: 5, showHidden: true })).to.not.match(/Buffer|Uint8Array/);
+    expect(JSON.parse(JSON.stringify(two))).to.deep.equal({ currentKeyId: two.currentKeyId });
+    expect(inspect(two, { depth: 5, showHidden: true })).to.equal(`CipherKeyRing { currentKeyId: '${two.currentKeyId}' }`);
   });
 });
