@@ -122,7 +122,7 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 ## Important behaviour
 
 - Without an app env, the secret checks are strict: a missing or public cookie secret fails the boot. [`@spinajs/authn-session`](../authn-session/README.md) reads the env the same way for the cookie. Set `APP_ENV` or `NODE_ENV` in every deployment.
-- `authn.audit` and `authn.throttle` refuse unknown keys, so a typo fails the boot instead of being dropped.
+- `authn.audit`, `authn.throttle`, `authn.mfa.totp` and `authn.webauthn` refuse unknown keys, so a typo fails the boot instead of being ignored.
 - Switches that disable a protection (`authn.impersonation.requirePassword`, `requireMfa`, `authn.local.reset.revokeTokens`, `authn.http.csrf.enabled`) take only `true` or `false`; `null` is refused rather than read as `false`.
 
 ## Best practices

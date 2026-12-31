@@ -4,7 +4,7 @@ export const AUTHN_TOTP_CONFIGURATION_SCHEMA = {
   $configurationModule: 'authn.mfa.totp',
   description: 'TOTP step configuration (authn.mfa.totp)',
   type: 'object',
-  // The app validator drops an unknown key without a word; a typo must fail the boot.
+  // An unknown key would only be ignored; a typo must fail the boot.
   propertyNames: { enum: ['issuer', 'algorithm', 'digits', 'period', 'window', 'recoveryCodes'] },
   properties: {
     issuer: { type: 'string', minLength: 1, default: 'SpinaJS', description: 'Shown by authenticator apps; set your app name.' },
