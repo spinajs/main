@@ -1,0 +1,24 @@
+---
+import { routeOf } from '@docs-platform/model/content-rules';
+import Card from '../../components/ui/Card.astro';
+import CardGrid from '../../components/ui/CardGrid.astro';
+import Section from '../../components/ui/Section.astro';
+import { release } from '../../navigation/shell.ts';
+import { getStarted, github } from '../links.ts';
+
+const pages = [
+  { title: 'Getting started', href: getStarted.href, text: 'Create an app with npm create spinajs, run it, check it and test it.' },
+  ...(release === undefined ? [] : [{ title: "What's new in 4.x", href: routeOf(release.whatsNew).url, text: 'The manifest, doctor, validation from types and the typed client.' }]),
+  { title: 'Examples', href: '/examples/', text: 'Short samples of each part, and a map of how the parts fit together.' },
+  { title: 'Package index', href: '/packages/', text: 'Every package grouped by area, with what it does and a link to its docs.' },
+  { title: 'Docs for AI agents', href: '/ai-agents/', text: 'llms.txt and the @spinajs/docs-mcp server with search and code mode.' },
+  { title: 'Source on GitHub', href: github.href, text: 'Code and issues.' },
+];
+---
+
+<Section label="Documentation" title="Start with the docs." soft="Written for people and agents." surface>
+  <Fragment slot="lead">Every package has its own page: what it does and how to use it. The same docs are served as llms.txt and through a local MCP server for your editor.</Fragment>
+  <CardGrid large arrows>
+    {pages.map(({ title, href, text }) => <Card title={title} href={href} note={href.replace('https://', '')}>{text}</Card>)}
+  </CardGrid>
+</Section>

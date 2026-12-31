@@ -1,19 +1,17 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { CacheService, TagBus } from '@spinajs/cache';
+import { CacheService } from '@spinajs/cache';
 import type { FaultRule } from '@spinajs/simulation';
 import type { TestApp } from '@spinajs/testing';
-import { bootCacheApp } from '../support/app.js';
 import { IgnoresTtlCache } from './mutants.js';
-import { FAULT_READS, FAULT_TTL_MS, FAULT_WRITES, FaultWorld, FaultyDbTagBus, FaultyInProcessTagBus, SeedRun, faultSeeds, resetFaultData, tagLogRows } from './world.js';
-import type { FaultWorldOptions, Tiering, Transport } from './world.js';
+import { FAULT_READS, FAULT_TTL_MS, FAULT_WRITES, FaultWorld, SeedRun, bootFaultApp, faultSeeds, resetFaultData, tagLogRows } from './world.js';
+import type { FaultWorldOptions, Tiering } from './world.js';
 
-const BUS: Readonly<Record<Transport, string>> = { db: 'FaultyDbTagBus', pubsub: 'FaultyInProcessTagBus' };
 const POINT = { db: 'test.cache.deliver', pubsub: 'test.cache.publish' } as const;
 
 for (const transport of ['db', 'pubsub'] as const) {
-  describe(`the ${transport === 'db' ? 'DbTagBus' : 'pub/sub'} transport under faults`, function () {
+  describe(`the ${transport === 'db' ? 'tag log' : 'pub/sub'} transport under faults`, function () {
     this.timeout(0);
 
     let app: TestApp;
@@ -26,20 +24,14 @@ for (const transport of ['db', 'pubsub'] as const) {
       return world;
     };
 
-    /** The bound of the transport: the next tail with DbTagBus, the TTL with pub/sub. */
+    /** The bound of the transport: the next tail with the tag log, the TTL with pub/sub. */
     const catchUp = async (current: FaultWorld, name: string): Promise<void> => {
       if (transport === 'db') await current.poll(name);
       else clock.tick(FAULT_TTL_MS + 1);
     };
 
     before(async () => {
-      app = await bootCacheApp({
-        cache: { bus: BUS[transport], orm: { tagLog: { pollMs: 3_600_000 } } },
-        register: (container) => {
-          container.register(FaultyDbTagBus).as(TagBus);
-          container.register(FaultyInProcessTagBus).as(TagBus);
-        },
-      });
+      app = await bootFaultApp(transport);
       service = await app.resolve(CacheService);
     });
 

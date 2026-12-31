@@ -1,0 +1,21 @@
+---
+/** The quarter of the logo as a bullet, in the accent colour. */
+interface Props {
+  /** In px. 7 stands before a label, 8 in a button, 12 in a list of points or steps. */
+  size: 7 | 8 | 12;
+}
+
+const { size } = Astro.props;
+---
+
+<svg width={size} height={size} viewBox="0 0 7 7" aria-hidden="true">
+  <path fill="currentColor" d="M0 0h2.8A4.2 4.2 0 0 1 7 4.2V7H0z"></path>
+</svg>
+
+<style>
+  svg {
+    display: block;
+    flex: none;
+    color: var(--docs-accent);
+  }
+</style>

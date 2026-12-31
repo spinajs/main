@@ -38,6 +38,11 @@ Create an app.
 `;
 
 describe('parseIndexPage', () => {
+  it('reads the headlines of the page and of Start here, which are no lead', () => {
+    const { headline, startHeadline, lead } = parseIndexPage('# Docs\n\n**All of it. Find it.**\n\nLead.\n\n## Start here\n\n**Three ways in.**\n\n## Core\n\n**Not shown.**\n');
+    expect({ headline, startHeadline, lead }).toEqual({ headline: 'All of it. Find it.', startHeadline: 'Three ways in.', lead: [{ text: 'Lead.', code: false }] });
+  });
+
   it('reads the lead, the groups under Start here and the page tables with the URLs of the site', () => {
     expect(parseIndexPage(readme)).toEqual({
       lead: [

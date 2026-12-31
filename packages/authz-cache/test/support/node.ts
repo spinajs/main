@@ -1,45 +1,52 @@
 import type { AuthzChange } from '@spinajs/authz';
-import type { TagBus } from '@spinajs/cache';
-import { TagBusChangeBus } from '../../src/index.js';
-import type { TagTransport } from '../../src/index.js';
+import type { BusEnvelope, MessageTransport } from '@spinajs/message-bus';
+import { FakeTransport, ProcessBus } from '@spinajs/message-bus/testing';
+import type { FakeWire } from '@spinajs/message-bus/testing';
+import { MessageBusChangeBus } from '../../src/index.js';
 
-/** One process of a test: a TagBusChangeBus over a tag bus the nodes share, with what it applied to its cache recorded. */
-export class Node extends TagBusChangeBus {
+/** One process of a test: a MessageBusChangeBus on a message bus of its own. */
+export class Node extends MessageBusChangeBus {
   public readonly heard: AuthzChange[] = [];
-  public readonly applied: string[] = [];
+  /** The tags the message bus gives every listener of this process, its caches among them. */
+  public readonly delivered: string[] = [];
+  protected override Bus: ProcessBus;
 
-  constructor(
-    private readonly shared: TagBus,
-    private failures = 0,
-  ) {
+  constructor(transport: MessageTransport) {
     super();
-    this.retryMs = 5;
+    this.Bus = new ProcessBus(transport);
+    this.Bus.subscribe(
+      ({ tags }) => this.delivered.push(...tags),
+      () => undefined,
+    );
     this.subscribe((change) => this.heard.push(change));
   }
 
-  public ready(): Promise<unknown> {
-    return this.connect();
+  /** Resolves once this process hears the others. */
+  public ready(): Promise<void> {
+    return this.Bus.live();
   }
 
-  protected async transport(): Promise<TagTransport> {
-    if (this.failures > 0) {
-      this.failures -= 1;
-      throw new Error('the cache is not started');
-    }
-    return {
-      bus: this.shared,
-      apply: async (bumps) => {
-        this.applied.push(...bumps.map((bump) => bump.tag));
-      },
-    };
+  public dispose(): Promise<void> {
+    return this.Bus.dispose();
   }
 }
 
-/** Two processes on one tag bus, both listening. */
-export async function pair(shared: TagBus): Promise<readonly [Node, Node]> {
-  const nodes = [new Node(shared), new Node(shared)] as const;
+/** Two processes on one wire, both listening. */
+export async function pair(wire: FakeWire): Promise<readonly [Node, Node]> {
+  const nodes = [new Node(new FakeTransport(wire)), new Node(new FakeTransport(wire))] as const;
   await Promise.all(nodes.map((node) => node.ready()));
   // Every start delivers one local '*' (its own test pins it); the other tests start after it.
   for (const node of nodes) node.heard.splice(0);
   return nodes;
+}
+
+/** Listens only once open() was called. */
+export class LateTransport extends FakeTransport {
+  private readonly gate = Promise.withResolvers<void>();
+  public readonly open = this.gate.resolve;
+
+  public override async listen(receive: (message: BusEnvelope) => void, gap: () => void): Promise<() => void> {
+    await this.gate.promise;
+    return super.listen(receive, gap);
+  }
 }

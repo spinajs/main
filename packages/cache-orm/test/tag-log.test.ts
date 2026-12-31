@@ -1,12 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { CACHE_METRICS, CacheService, cache } from '@spinajs/cache';
+import { cache } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import { Log, Perf } from '@spinajs/log-common';
+import { QueryContext } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { CACHE_TAG_LOG_TABLE, CacheTagLog, CacheTagLog_2026_11_17_00_00_00 } from '../src/index.js';
-import { bootCacheApp, driverNamed, mainDriver, sqlite } from './support/app.js';
+import { CacheTagLog, CacheTagLog_2026_11_17_00_00_00 } from '../src/index.js';
+import { CACHE_TAG_LOG_TABLE } from '../src/tag-log.js';
+import { bootCacheApp, driverNamed, heard, mainDriver, sqlite } from './support/app.js';
 import { logRows } from './support/log.js';
 import { Customer } from './support/models.js';
 
@@ -17,17 +19,14 @@ describe('CacheTagLog', function () {
 
   const log = (): CacheTagLog => DI.resolve(CacheTagLog);
 
-  /** An invalidation outside a write: what the bus delivered here, whether it was counted, and the errors logged. */
+  /** An invalidation outside a write: what this process heard, whether it was counted, and the errors logged. */
   async function invalidated(): Promise<{ seen: string[]; counted: boolean; logged: string[] }> {
-    const { bus } = await app.resolve(CacheService);
-    const seen: string[] = [];
-    const stop = bus.subscribe((bumps) => seen.push(...bumps.map((bump) => bump.tag)));
+    const seen = await heard(app);
     const count = sinon.spy(Perf, 'count');
     const warn = sinon.spy(DI.resolve(Log, ['cache']), 'warn');
     await cache().invalidate(['report:totals']);
-    stop();
     const logged = warn.getCalls().map((call) => String((call.args[0] as { error?: unknown }).error));
-    return { seen, counted: count.calledWithMatch(CACHE_METRICS.error, 1, { op: 'publish' }), logged };
+    return { seen: seen.flat(), counted: count.calledWith('messageBus.publishFailed', 1), logged };
   }
 
   afterEach(async () => {
@@ -49,6 +48,14 @@ describe('CacheTagLog', function () {
     await new CacheTagLog_2026_11_17_00_00_00().up(mainDriver());
 
     expect(await log().ready(mainDriver())).to.eq(true);
+  });
+
+  it('leaves no table and no index behind when its migration is rolled back', async () => {
+    app = await bootCacheApp();
+    await new CacheTagLog_2026_11_17_00_00_00().down(mainDriver());
+    const left = await mainDriver().executeOnDb('SELECT name FROM sqlite_master WHERE name LIKE ?', [`${CACHE_TAG_LOG_TABLE}%`], QueryContext.Select);
+
+    expect(left).to.deep.eq([]);
   });
 
   it('reports an invalidation outside a write when the application has no default connection, with the known names', async () => {

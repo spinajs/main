@@ -1,8 +1,6 @@
 # `@spinajs/session-provider-db`
 
-A relational database session store for `@spinajs/authn-session`. `DbSessionStore` implements `SessionProvider` over one table, `user_sessions`, through `@spinajs/orm`, and ships the migrations of that table.
-
-It does **not** issue, hash or rotate session ids, and it does not set cookies: `DefaultSessionIssuer` in `@spinajs/authn-session` does that and calls this store for storage. It runs on MySQL / MariaDB, PostgreSQL and SQLite.
+A relational database session store for `@spinajs/authn-session`. `DbSessionStore` implements `SessionProvider` over one table, `user_sessions`, through `@spinajs/orm`, and ships the migrations of that table. It runs on MySQL / MariaDB, PostgreSQL and SQLite.
 
 ## Install
 
@@ -16,13 +14,10 @@ Add one ORM driver, for example `@spinajs/orm-mysql`.
 
 | Feature | What it does |
 | --- | --- |
-| [Database session store](01-db-session-store.md) | `DbSessionStore`: selection by `authn.session.service`, save, restore, touch, revocation by subject, the expired-session sweep |
-| [Session table and migrations](02-session-table-and-migrations.md) | The `user_sessions` table, the `DbSession` model, the `session-provider-connection` name and the four migrations |
-| [Extending the session store](03-extending-the-session-store.md) | Every extension point: the `SessionProvider` token, subclassing `DbSessionStore`, the expiration strategy, the connection binding, extra migrations, the log category |
-
-## Recipes
-
-Step-by-step guides for common tasks, from moving sessions into a SQL table to running the expired-session sweep from one scheduled job: [session-provider-db recipes](recipes/README.md).
+| [Database session store](01-db-session-store.md) | Select and configure `DbSessionStore`; how it saves, renews, revokes and sweeps sessions |
+| [Session table and migrations](02-session-table-and-migrations.md) | Create the `user_sessions` table on the connection you pick; its columns and indexes |
+| [Extending the session store](03-extending-the-session-store.md) | Subclass `DbSessionStore`, add your own migrations or your own expiration strategy |
+| [Recipes](recipes/README.md) | Move sessions into a SQL table; sweep expired ones from one scheduled job |
 
 ## Quick start
 
@@ -75,10 +70,14 @@ export async function activeDeviceCount(userUuid: string): Promise<number> {
 
 Importing `@spinajs/session-provider-db` registers `DbSessionStore` and its migrations. `authn.session.service: 'DbSessionStore'` makes the session issuer use it; `db.Aliases` points the store's connection name at the main database.
 
+## Not in this package
+
+Session ids, rotation and cookies: `DefaultSessionIssuer` in [`@spinajs/authn-session`](../authn-session/README.md) issues and hashes the ids and calls this store for storage only.
+
 ## Related packages
 
 - [`@spinajs/authn-session`](../authn-session/README.md): the session contract, the issuer, ids, states and revocation this store serves.
 - [`@spinajs/orm`](../orm/README.md): models, [connections and aliases](../orm/01-connections.md) and [migrations](../orm/10-migrations.md) the store runs on.
-- [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-sqlite`](../orm-sqlite/README.md): drivers the migration runs on; each maps the column types its own way.
+- [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md), [`@spinajs/orm-sqlite`](../orm-sqlite/README.md): drivers the migrations run on; each maps the column types its own way.
 - [`@spinajs/session-provider-redis`](../session-provider-redis/README.md), [`@spinajs/session-provider-dynamodb`](../session-provider-dynamodb/README.md): the other shipped `SessionProvider` stores.
 - [`@spinajs/users`](../users/README.md): ends a user's sessions through `SessionIssuer.revokeAll()` on a ban or deletion; `user_sessions` has no foreign key to `users`.
