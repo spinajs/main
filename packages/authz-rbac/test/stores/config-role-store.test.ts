@@ -485,6 +485,71 @@ describe('authz-rbac stores: authz.rbac schema', function () {
     await fails({ setsWithin: ['org', 'org'] }, 'setsWithin');
   });
 
+  it('refuses every role and ladder that would read broader than it says, or as no role at all', async () => {
+    const grant = (extra: Record<string, unknown>) => ({ roles: { a: { grants: [{ permission: 'x:read', ...extra }] } } });
+    const refused: [unknown, string][] = [
+      [{ roles: 'admin' }, 'roles'],
+      [{ roles: null }, 'roles'],
+      [{ roles: [{ name: 'a' }] }, 'roles'],
+      [{ roles: { a: 'x' } }, 'roles.a'],
+      [{ roles: { a: null } }, 'roles.a'],
+      [{ roles: { a: ['x:read'] } }, 'roles.a'],
+      [{ ladders: [] }, 'ladders'],
+      [{ ladders: null }, 'ladders'],
+      [{ ladders: { l: null } }, 'ladders.l'],
+      [{ ladders: { l: ['a'] } }, 'ladders.l'],
+      // a misspelt key drops the restriction it names
+      [{ roles: { a: { grants: ['x:read'], revok: ['x:read'] } } }, 'roles.a.revok'],
+      [{ roles: { a: { scopeType: ['org'] } } }, 'roles.a.scopeType'],
+      [{ roles: { a: { name: 'b' } } }, 'roles.a.name'],
+      [grant({ relations: 'self' }), 'roles.a.grants.0.relations'],
+      [grant({ onn: [{ type: 'doc', id: 'd1' }] }), 'roles.a.grants.0.onn'],
+      [grant({ requiresTags: 'pro' }), 'roles.a.grants.0.requiresTags'],
+      [{ ladders: { l: { roles: ['a'], resourceType: ['project'] } } }, 'ladders.l.resourceType'],
+      ...['x:read', null, { 'x:read': true }].map((revoke): [unknown, string] => [{ roles: { a: { grants: ['x:read'], revoke } } }, 'roles.a.revoke']),
+      [{ roles: { a: { revoke: [null] } } }, 'roles.a.revoke.0'],
+      ...['x:read', null, { permission: 'x:read' }].map((grants): [unknown, string] => [{ roles: { a: { grants } } }, 'roles.a.grants']),
+      [{ roles: { a: { grants: ['x:read', ['x:write']] } } }, 'roles.a.grants.1'],
+      ...['project', null, {}].map((grantedAt): [unknown, string] => [grant({ grantedAt }), 'roles.a.grants.0.grantedAt']),
+      [grant({ grantedAt: [null] }), 'roles.a.grants.0.grantedAt.0'],
+      ...['project', null, {}].map((scopeTypes): [unknown, string] => [{ roles: { a: { scopeTypes } } }, 'roles.a.scopeTypes']),
+      ...['yes', '', 2, []].map((deny): [unknown, string] => [{ roles: { a: { deny } } }, 'roles.a.deny']),
+      ...['yes', '', 2, []].map((assignable): [unknown, string] => [{ roles: { a: { assignable } } }, 'roles.a.assignable']),
+      ...['viewer', null, {}].map((roles): [unknown, string] => [{ ladders: { l: { roles } } }, 'ladders.l.roles']),
+      [{ ladders: { l: { resourceTypes: ['project'] } } }, 'ladders.l.roles'],
+      ...['project', null, {}].map((resourceTypes): [unknown, string] => [{ ladders: { l: { roles: ['a'], resourceTypes } } }, 'ladders.l.resourceTypes']),
+    ];
+    // set() runs the check of the boot; one Configuration serves every case.
+    const { child, configuration } = await bootRbac({});
+    try {
+      for (const [rbac, path] of refused) {
+        const set = async (): Promise<void> => configuration.set('authz.rbac', rbac);
+        expect(await violationPaths(set()), JSON.stringify(rbac)).to.include(`authz.rbac.${path}`);
+      }
+    } finally {
+      await child.dispose();
+    }
+  });
+
+  it('reads the text and number forms of a flag as the flag, before the store sees them', async () => {
+    const forms: [unknown, boolean][] = [['true', true], [1, true], ['false', false], [0, false], [null, false]];
+    for (const [value, flag] of forms) {
+      expect(await configured({ roles: { a: { deny: value, assignable: value } } }), String(value)).to.deep.include({ roles: { a: { deny: flag, assignable: flag } } });
+    }
+  });
+
+  it('Configuration.set refuses a malformed role and keeps the one before it', async () => {
+    const { child, configuration } = await bootRbac({ roles: { a: { grants: ['x:read'], scopeTypes: ['org'] } } });
+    try {
+      for (const roles of [{ a: { grants: ['x:read'], scopeType: ['org'] } }, { a: { grants: ['x:read'], scopeTypes: 'org' } }]) {
+        expect(() => configuration.set('authz.rbac.roles', roles), JSON.stringify(roles)).to.throw(InvalidConfiguration);
+      }
+      expect(configuration.get('authz.rbac.roles')).to.deep.equal({ a: { grants: ['x:read'], scopeTypes: ['org'] } });
+    } finally {
+      await child.dispose();
+    }
+  });
+
   it('refuses a requiresTag holding the tag separator and takes a plain one', async () => {
     const grants = (requiresTag: string) => ({ roles: { viewer: { grants: [{ permission: 'x:read', requiresTag }] } } });
     expect(await violationPaths(bootRbac(grants('beta,pro')))).to.include('authz.rbac.roles.viewer.grants.0.requiresTag');
