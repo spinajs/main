@@ -1,4 +1,4 @@
-import { GLOBAL } from '@spinajs/authz';
+import { GLOBAL, matchesPermission } from '@spinajs/authz';
 import type { IRCompileContext, Permission, PermissionRegistry, ResourceType } from '@spinajs/authz';
 import { storedPolicyName } from '@spinajs/authz-ir';
 import type { FragmentBinding, IRFragment, RelationDef, Rewrite, TypeDef } from '@spinajs/authz-ir';
@@ -254,7 +254,7 @@ class Compiler {
 
   private denyTerms(p: Permission): Rewrite[] {
     const terms: Rewrite[] = this.graph.names.filter((r) => this.graph.get(r)!.def.deny === true && this.grants.denies(r, p) && this.at(r).length > 0).map((r) => ({ computed: roleRelation(r) }));
-    for (const rule of this.options.rules ?? []) if (rule.kind !== 'threshold' || rule.permissions === undefined || rule.permissions.includes(p)) terms.push(this.opaqueTerm(`rbac rule ${rule.id}`));
+    for (const rule of this.options.rules ?? []) if (rule.kind !== 'threshold' || rule.permissions === undefined || rule.permissions.some((glob) => matchesPermission(glob, p))) terms.push(this.opaqueTerm(`rbac rule ${rule.id}`));
     const store = this.options.storedRules === true ? 'db' : this.options.storedRules;
     if (typeof store === 'string') terms.push(this.opaqueTerm(storedPolicyName(this.options.model ?? 'rbac', store)));
     return terms;
