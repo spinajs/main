@@ -295,7 +295,7 @@ export class FakeAuthnService extends AuthnService {
       return failure('invalid_credentials');
     }
     await this.d.throttle.succeed(keys, 'mfa');
-    const session = await this.d.sessions.elevate(pending, { assurance: 'aal2', mfa: [step] });
+    const session = await this.d.sessions.elevate(pending, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
     const now = await this.d.sessions.restore(session.id);
     const { authenticatedAt: _at, ...facts } = now!.facts;
     await this.announce(ctx, session, { type: 'mfa.verify', outcome: 'success', identity: id, session: facts.sessionHandle }, { type: 'login', outcome: 'success', strategy: facts.strategy, identity: id, session: facts.sessionHandle });
@@ -359,7 +359,7 @@ export class FakeAuthnService extends AuthnService {
       return failure('invalid_credentials');
     }
     await this.d.throttle.succeed(keys, 'mfa');
-    const next = await this.d.sessions.reissue(session, { assurance: 'aal2', mfa: [step] });
+    const next = await this.d.sessions.reissue(session, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
     const { authenticatedAt: _at, ...facts } = (await this.d.sessions.restore(next.id))!.facts;
     await this.announce(ctx, next, { type: 'mfa.verify', outcome: 'success', identity: id, session: facts.sessionHandle }, { type: 'session.rotate', outcome: 'success', reason: 'step_up', identity: id, session: facts.sessionHandle });
     return { status: 'success', identity: id, facts, session: next };

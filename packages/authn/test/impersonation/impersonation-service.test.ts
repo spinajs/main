@@ -3,7 +3,7 @@ import 'mocha';
 import { fakeHash } from '@spinajs/authn-testing';
 import { RecordingActionHook } from '@spinajs/hooks/testing';
 
-import { ACTIVE_ROLE_KEY, FreshAuthCheck, AuthnImpersonationService, activeRoleCeiling, isFresh } from '../../src/index.js';
+import { ACTIVE_ROLE_KEY, FreshAuthCheck, AuthnImpersonationService, activeRoleCeiling, isFresh, isMfaFresh } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, AuthnEventType, AuthnFacts, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
 import { Session } from '../../src/contracts/session-state.js';
 import { IMPERSONATION_BLOCK } from '../../src/impersonation/impersonation-service.js';
@@ -50,7 +50,7 @@ describe('AuthnImpersonationService', function () {
     return { p: parts, svc: await parts.child.resolve(AuthnImpersonationService), a, b };
   }
 
-  const ADMIN: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: T0 };
+  const ADMIN: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: T0, mfaAt: T0 };
 
   const issue = (p: CoreParts, id: IdentityRef, over: Partial<AuthnFacts> = {}, pending = false): Promise<SessionHandle> => p.sessions.issue(id, { ...ADMIN, ...over }, pending ? { pending: { steps: ['fake'] } } : undefined);
 
@@ -858,6 +858,8 @@ describe('AuthnImpersonationService', function () {
       const stored = await p.sessions.restore(imp.id);
       assert.strictEqual(isFresh(stored!.facts, T0, 300), false);
       assert.strictEqual(isFresh({ authenticatedAt: T0 }, T0, 300), true);
+      assert.strictEqual(stored!.facts.mfaAt?.getTime(), T0.getTime());
+      assert.strictEqual(isMfaFresh(stored!.facts, T0, 300), false);
       const fresh = await p.child.resolve(FreshAuthCheck);
       const c = ctx(T0, { purpose: 'reauth', session: imp });
       assert.strictEqual(await fresh.check(imp, c), false);

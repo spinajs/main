@@ -1,6 +1,6 @@
 # Policies
 
-The package ships `@spinajs/http` policies that guard a controller or a route by the state of authentication: an authenticated caller, a fresh login, a passed second factor, no session, no per-request credential, no impersonation. Attach them with `@Policy`. They read `req.storage.AuthnPrincipal` and `req.storage.AuthnSession`, which [`AuthnMiddleware`](01-request-authentication.md) wrote.
+The package ships `@spinajs/http` policies that guard a controller or a route by the state of authentication: an authenticated caller, a fresh login, a passed or recent second factor, no session, no per-request credential, no impersonation. Attach them with `@Policy`. They read `req.storage.AuthnPrincipal` and `req.storage.AuthnSession`, which [`AuthnMiddleware`](01-request-authentication.md) wrote.
 
 They decide **who** may call, not **what** the caller may do. Permissions belong to [`@spinajs/authz-http`](../authz-http/README.md).
 
@@ -16,6 +16,7 @@ They decide **who** may call, not **what** the caller may do. Permissions belong
 | --- | --- | --- | --- |
 | `@Policy(Authenticated)` | class or method | | 401 `unauthenticated` unless `req.storage.AuthnPrincipal` is set and `authenticated: true`. A pending (pre-MFA) session has no principal and fails. |
 | `@Policy(FreshAuth, maxAgeSeconds?)` | class or method | `maxAgeSeconds`: integer `>= 1`; default `authn.freshAuth.maxAgeSeconds`, read when the policy runs | Passes a session principal that logged in within `maxAgeSeconds`, or one that sends its password in the body field `reauthPassword`. See [Fresh authentication](#fresh-authentication). |
+| `@Policy(FreshMfa, maxAgeSeconds?)` | class or method | as for `FreshAuth` | Passes a session principal that answered an MFA step within `maxAgeSeconds`; otherwise 403 `fresh_mfa_required`. See [A recent second factor](#a-recent-second-factor). |
 | `@Policy(MfaSatisfied)` | class or method | | 401 without a principal. Passes when `principal.authn.assurance` is `aal2`, or the MFA policy (`authn.mfa.policy.service`) requires no step for the principal. Otherwise 403 `mfa_required`. |
 | `@Policy(NoSession)` | class or method | | 403 `session_exists` when the request restored any session, active or pending. |
 | `@Policy(NotLoggedPolicy)` | class or method | | 403 `already_authenticated` when a principal exists. A pending session passes, so a half-finished login can start over. |
@@ -42,11 +43,17 @@ With a `maxAgeSeconds` stricter than `authn.freshAuth.maxAgeSeconds`, the passwo
 
 An inline `reauthPassword` counts for that request only. [`POST /auth/reauth`](08-login-logout-and-mfa-routes.md#post-authreauth) refreshes the session's `authenticatedAt` instead, so the following requests pass step 4.
 
+### A recent second factor
+
+`FreshMfa` refuses the same callers as steps 1 to 3 above, then tests `principal.authn.mfaAt` with [`isMfaFresh`](../authn/09-fresh-authentication.md#a-recent-second-factor). It reads no code from the request. On 403 `fresh_mfa_required` the client asks for the second factor, sends it to [`POST /auth/mfa/step-up`](08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retries.
+
+`MfaSatisfied` asks whether a second factor was ever passed in this session, `FreshMfa` whether one was passed a moment ago. A login with a passkey or through an external provider can reach `aal2` without an MFA step: `MfaSatisfied` passes it, `FreshMfa` asks for a step.
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`. |
+| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`, and of the last MFA step for `FreshMfa`. |
 | `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks. An unregistered name fails the request with `InvalidOption`. |
 
 Both keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md).
@@ -56,7 +63,7 @@ Both keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `Authenticated`, `NoSession`, `MfaSatisfied`, `NotLoggedPolicy`, `NoTokenAuthPolicy`, `NoImpersonationPolicy` | resolved by class from `@Policy`, default lifetime | the exported classes | | Subclass and `DI.register(Mine).as(Authenticated)` before `Controllers` resolves. |
-| `FreshAuth` | `@NewInstance()`: one instance per route | the exported class | | As above. |
+| `FreshAuth`, `FreshMfa` | `@NewInstance()`: one instance per route | the exported classes | | As above. |
 | `MfaPolicy` | named registration read from `authn.mfa.policy.service` | `DefaultMfaPolicy` from `@spinajs/authn` | your own | See [`@spinajs/authn`: MFA](../authn/04-mfa-policy-and-steps.md). |
 | `FreshAuthCheck`, `AuthnService`, `IdentityStore` | resolved per call by `assertFreshAuth` | from `@spinajs/authn` and `@spinajs/users` | | See [`@spinajs/authn`](../authn/README.md). |
 
@@ -66,7 +73,8 @@ Both keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks
 - **`FreshAuth` passes only session principals.** A per-request credential always looks fresh, so it is refused.
 - **`MfaSatisfied` treats an MFA policy refusal as `mfa_required`.** An enrolment the step list does not cover gives 403; any other policy error fails the request.
 - **No policy, no check.** A route without `Authenticated` is open to anonymous callers.
-- `FreshAuth` validates `maxAgeSeconds` in its constructor: a value that is not an integer `>= 1` fails at route registration.
+- **An identity enrolled in no MFA step never passes `FreshMfa`.** Put it on routes whose callers must have a second factor, and [force the enrolment](../authn/recipes/03-require-a-second-factor.md).
+- `FreshAuth` and `FreshMfa` validate `maxAgeSeconds` in the constructor: a value that is not an integer `>= 1` fails at route registration.
 
 ## Best practices
 

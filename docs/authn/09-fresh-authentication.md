@@ -21,6 +21,16 @@ A route can make a re-authentication last: after `reauthenticate` succeeds, `Ses
 
 `isFresh(facts, now, maxAgeSeconds)` is the pure age test, also usable on `principal.authn`. It is `true` when `authenticatedAt` lies within `maxAgeSeconds` before `now`, the boundary included. A time after `now`, an invalid time and any impersonation are not fresh. A `maxAgeSeconds` that is not a positive finite number throws `InvalidArgument`.
 
+### A recent second factor
+
+`isMfaFresh(facts, now, maxAgeSeconds)` is the same test on `facts.mfaAt`, the time an MFA step was last verified. `AuthnService.completeMfa` and `AuthnService.stepUp` set it, with a recovery code too; a password re-authentication leaves it as it is. Without `mfaAt` the answer is `false`, however recent the login is:
+
+- a session that reached `aal2` without an MFA step, through a passkey login or an external provider;
+- a session stored by a release without `mfaAt`;
+- a per-request credential, such as a token or a key.
+
+To pass, the user answers a step again through `AuthnService.stepUp` (`POST /auth/mfa/step-up`). An identity enrolled in no step cannot. `@spinajs/authn-http` wraps the test in the [`FreshMfa` route policy](../authn-http/05-policies.md#a-recent-second-factor).
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
@@ -68,6 +78,6 @@ export async function guarded(check: FreshAuthCheck, session: SessionHandle, ctx
 ## Related
 
 - [Authentication flow](01-authentication-flow.md#re-authentication-reauthenticate): what `reauthenticate` checks.
-- [`@spinajs/authn-http`](../authn-http/README.md): the `FreshAuth` policy, the `reauthPassword` body field and [`POST /auth/reauth`](../authn-http/08-login-logout-and-mfa-routes.md#post-authreauth).
+- [`@spinajs/authn-http`](../authn-http/README.md): the `FreshAuth` and `FreshMfa` policies, the `reauthPassword` body field and [`POST /auth/reauth`](../authn-http/08-login-logout-and-mfa-routes.md#post-authreauth).
 - [OIDC login flow](../authn-oidc/01-login-flow.md#re-authentication-get-authoidcproviderreauth): re-authentication through the provider.
 - [Account linking](10-account-linking.md) and [Impersonation](11-impersonation-and-active-role.md): both call `FreshAuthCheck`.

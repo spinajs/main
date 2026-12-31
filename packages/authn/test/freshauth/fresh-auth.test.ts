@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { fakeHash } from '@spinajs/authn-testing';
 
-import { FreshAuthCheck, isFresh } from '../../src/index.js';
-import type { AuthnContext, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
+import { FreshAuthCheck, isFresh, isMfaFresh } from '../../src/index.js';
+import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
 import { buildCore, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
@@ -36,6 +36,20 @@ describe('fresh auth', function () {
 
     it('rejects a maxAgeSeconds that is not a positive number', () => {
       for (const bad of [0, -1, Number.NaN, Infinity, '300' as unknown as number]) assert.throws(() => isFresh(facts, T0, bad), String(bad));
+    });
+  });
+
+  describe('isMfaFresh', () => {
+    it('is fresh up to and including maxAgeSeconds', () => {
+      assert.strictEqual(isMfaFresh({ mfaAt: T0 }, at(300 * SECOND), 300), true);
+      assert.strictEqual(isMfaFresh({ mfaAt: T0 }, at(300 * SECOND + 1), 300), false);
+      assert.strictEqual(isMfaFresh({ mfaAt: T0 }, at(-1), 300), false);
+    });
+
+    it('is not fresh without mfaAt, however recent the login is, nor while impersonating', () => {
+      const facts: Pick<AuthnFacts, 'authenticatedAt' | 'mfaAt'> = { authenticatedAt: T0 };
+      assert.strictEqual(isMfaFresh(facts, T0, 300), false);
+      assert.strictEqual(isMfaFresh({ mfaAt: T0, impersonator: { type: 'user', id: 'admin' } }, T0, 300), false);
     });
   });
 

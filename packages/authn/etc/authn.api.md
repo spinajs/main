@@ -285,6 +285,11 @@ import type { AuthnFacts } from "./principal.js";
  * an invalid one is not fresh, nor is an impersonation: the impersonator must not act on the target's credentials (M6).
  */
 export declare function isFresh(facts: Pick<AuthnFacts, "authenticatedAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
+/**
+ * `isFresh` for the last verified MFA step (`mfaAt`). False without one: `authenticatedAt` never stands in for it, so a
+ * session that reached aal2 by another way (a passkey login) or was stored before `mfaAt` existed is not fresh.
+ */
+export declare function isMfaFresh(facts: Pick<AuthnFacts, "mfaAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
 ```
 
 ## src/contracts/hooks.ts
@@ -1210,6 +1215,8 @@ export interface SessionFactsChange {
     readonly assurance?: "aal2";
     readonly mfa?: readonly string[];
     readonly authenticatedAt?: Date;
+    /** Only after a step was verified. */
+    readonly mfaAt?: Date;
 }
 /** Implemented by @spinajs/authn-session. */
 export declare abstract class SessionIssuer {
@@ -1594,6 +1601,8 @@ export interface AuthnFacts {
     /** Passed steps: ['totp']. */
     readonly mfa: readonly string[];
     readonly authenticatedAt: Date;
+    /** When an MFA step was last verified; absent when none was, also at aal2 (a passkey login, a session stored before this field). */
+    readonly mfaAt?: Date;
     /** Set while impersonating. */
     readonly impersonator?: PrincipalRef;
     /** Hashed session id, never the raw one. */

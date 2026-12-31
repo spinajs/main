@@ -14,8 +14,8 @@ export declare function isPrincipalRef(v: unknown): v is PrincipalRef;
 /** Every field `ceilingHash` reads has the declared type, so `ceilingHash` cannot throw on `v`. */
 export declare function isCeiling(v: unknown): v is Ceiling;
 /**
- * Checks the method, the strategy, the assurance, the MFA steps and the impersonator. Not checked: the sign-in time,
- * the session handle, the external login and the tenant.
+ * Checks the method, the strategy, the assurance, the MFA steps and the impersonator. Not checked: the times of the sign-in
+ * and of the last MFA step, the session handle, the external login and the tenant.
  */
 export declare function isAuthnFacts(v: unknown): v is AuthnFacts;
 /**
@@ -78,6 +78,8 @@ export interface AuthnFacts {
     /** Passed steps: ['totp']. */
     readonly mfa: readonly string[];
     readonly authenticatedAt: Date;
+    /** When an MFA step was last verified; absent when none was, also at aal2 (a passkey login, a session stored before this field). */
+    readonly mfaAt?: Date;
     /** Set while impersonating. */
     readonly impersonator?: PrincipalRef;
     /** Hashed session id, never the raw one. */

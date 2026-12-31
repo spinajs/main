@@ -364,7 +364,7 @@ export class DefaultAuthnService extends AuthnService {
     let session: SessionHandle;
     let facts: Success['facts'];
     try {
-      session = await this.Sessions.elevate({ id: pendingId, state: 'pending' }, { assurance: 'aal2', mfa: [step] });
+      session = await this.Sessions.elevate({ id: pendingId, state: 'pending' }, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
       const now = await this.Sessions.restore(session.id);
       if (!now) throw new InvalidOperation('the elevated session is gone');
       const { authenticatedAt: _at, ...rest } = now.facts;
@@ -487,7 +487,7 @@ export class DefaultAuthnService extends AuthnService {
     let next: SessionHandle;
     let facts: Success['facts'];
     try {
-      next = await this.Sessions.reissue(stored.handle, { assurance: 'aal2', mfa: [step] });
+      next = await this.Sessions.reissue(stored.handle, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
       const now = await this.Sessions.restore(next.id);
       if (!now) throw new InvalidOperation('the reissued session is gone');
       const { authenticatedAt: _at, ...rest } = now.facts;
