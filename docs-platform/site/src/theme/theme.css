@@ -178,6 +178,9 @@
 
 /* Product pages have the class `product` on `html`. The parts of components/ui/ are the same, with more room and larger titles on phones. */
 :root.product {
+  --docs-bar-line: #cfcfcf; /* the bar on wide screens */
+  --docs-menu-shadow: 0 0.75rem 2rem rgb(0 0 0 / 12%);
+
   --docs-type-display: 500 2.5rem / 2.75rem var(--docs-font);
   --docs-type-headline: 500 2rem / 2.375rem var(--docs-font);
   --docs-tracking-headline: -0.05rem;

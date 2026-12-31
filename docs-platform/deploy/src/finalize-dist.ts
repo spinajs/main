@@ -10,7 +10,7 @@ export interface FinalizeOptions {
   siteOrigin: string;
 }
 
-const HOSTING_FILES = ["_headers", "robots.txt"] as const;
+const HOSTING_FILES = ["_headers", "_redirects", "robots.txt"] as const;
 
 export function parseMode(value: string | undefined): DeployMode {
   if (value === "production" || value === "preview") return value;

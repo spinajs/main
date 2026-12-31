@@ -8,7 +8,7 @@ import { codeTitle } from '@docs-platform/model/markdown-conventions';
 import { getEntry } from 'astro:content';
 import { slug } from 'github-slugger';
 import { twoTone } from '../content/headline.ts';
-import { packageAreas } from '../content/package-index.ts';
+import { countPackages, packageAreas } from '../content/package-index.ts';
 import TextParts from './TextParts.astro';
 import Card from './ui/Card.astro';
 import CardGrid from './ui/CardGrid.astro';
@@ -27,7 +27,7 @@ const morePages = pages.filter(({ section }) => section !== START_SECTION);
 const moreSections = [...new Set(morePages.map(({ section }) => section))];
 
 const areas = packageAreas(parseIndexGroups(readme));
-const packageCount = areas.reduce((sum, { packages }) => sum + packages.length, 0);
+const packageCount = countPackages(areas);
 
 const agentsPage = await getEntry('docs', 'ai-agents');
 const agentsNodes = parseMarkdown((await getEntry('raw', 'ai-agents.md'))?.body ?? '').children;

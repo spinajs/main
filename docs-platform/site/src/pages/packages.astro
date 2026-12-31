@@ -7,7 +7,7 @@ import PackageRows from '../components/PackageRows.astro';
 import FilterRow from '../components/ui/FilterRow.astro';
 import Hero from '../components/ui/Hero.astro';
 import Icon from '../components/ui/Icon.astro';
-import { KIND_LABELS, kindCounts, packageAreas, toolsLast } from '../content/package-index.ts';
+import { countPackages, KIND_LABELS, kindCounts, packageAreas, toolsLast } from '../content/package-index.ts';
 import { TAB_LABELS } from '../navigation/tabs.ts';
 
 /** The first areas show their first rows, the others are folded. */
@@ -15,7 +15,7 @@ const OPEN_AREAS = 3;
 const OPEN_ROWS = 8;
 
 const areas = packageAreas(parseIndexGroups((await getEntry('raw', INDEX_SOURCE))?.body ?? ''));
-const total = areas.reduce((sum, { packages }) => sum + packages.length, 0);
+const total = countPackages(areas);
 const kinds = kindCounts(areas).map(({ kind, count }) => ({ value: kind, label: KIND_LABELS[kind], count }));
 const ordered = toolsLast(areas);
 const openAreas = ordered.slice(0, OPEN_AREAS).map((area) => ({ ...area, first: area.packages.slice(0, OPEN_ROWS), more: area.packages.slice(OPEN_ROWS) }));

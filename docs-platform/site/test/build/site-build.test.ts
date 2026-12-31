@@ -35,9 +35,12 @@ describe('site build over a fixture repository', () => {
     for (const page of ['docs/index.html', 'whats-new-4.0/index.html', 'upgrading/4.0/index.html', 'alpha/index.html', 'alpha/01-first/index.html', 'alpha/02-conventions/index.html', 'beta/index.html']) {
       expect(files).toContain(page);
     }
-    // The product page takes this address.
-    expect(files).not.toContain('index.html');
-    expect(await readDist(fixture, '_redirects')).toMatch(/^\/ \/docs\/ 302\r?$/m);
+  });
+
+  it('shows the product page at /', async () => {
+    expect(await readDist(fixture, 'index.html')).toContain('<html lang="en" class="product"');
+    // A redirect of the host would win over the page.
+    expect(await listDist(fixture)).not.toContain('_redirects');
   });
 
   it('publishes nothing from untracked or private folders', async () => {
@@ -287,8 +290,8 @@ describe('site build over a fixture repository', () => {
     expect((await listDist(fixture)).some((file) => file.startsWith('pagefind/filter/'))).toBe(true);
   });
 
-  it('keeps the button in the header that SearchButton.astro clicks, on every page', async () => {
-    for (const file of (await listDist(fixture)).filter((path) => path.endsWith('.html'))) {
+  it('keeps the button in the header that SearchButton.astro clicks, on every page of the docs', async () => {
+    for (const file of (await listDist(fixture)).filter((path) => path.endsWith('.html') && path !== 'index.html')) {
       expect(await readDist(fixture, file), file).toMatch(/<site-search(?:(?!<\/site-search>)[\s\S])*<button[^>]*\sdata-open-modal[\s>=]/);
     }
   });

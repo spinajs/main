@@ -11,9 +11,9 @@ import { scopeOf, SEARCH_SCOPES, TAB_LABELS, tabOf, visibleTabs, type TabId } fr
 
 // What the header, the phone menu and the footer share.
 const settings = readSiteSettings(process.env, process.cwd());
-export const { repoUrl } = settings;
+export const { repoUrl, repoRoot } = settings;
 
-const version = await readFrameworkVersion(settings.repoRoot);
+const version = await readFrameworkVersion(repoRoot);
 const sourcePaths = (await getCollection('raw')).map((entry) => entry.id);
 
 /** The version these docs are for, and whether npm has it. `undefined` when `docs/` has no What's new page. */

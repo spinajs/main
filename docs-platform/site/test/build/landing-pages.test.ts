@@ -1,13 +1,15 @@
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadDocsTree } from '../../src/content/tree.ts';
 import { buildSite, createFixture, readDesignTree, readDist, removeFixture, type SiteFixture } from './fixture.ts';
 
 const ORIGIN = 'https://docs.test';
 const PLAYWRIGHT = process.env.DOCS_TEST_PLAYWRIGHT === '1';
 // One of each kind. /parts/ has every variant of the shared parts.
-const PAGES = ['/docs/', '/packages/', '/http/', '/http/02-controllers-and-routing/', '/http/recipes/', '/blocks/', '/whats-new-4.0/', '/examples/', '/tooling/', '/compiler/diagnostics/', '/compiler/diagnostics/DI002/', '/integrations/', '/parts/', '/404.html'];
+const PAGES = ['/', '/docs/', '/packages/', '/http/', '/http/02-controllers-and-routing/', '/http/recipes/', '/blocks/', '/whats-new-4.0/', '/examples/', '/tooling/', '/compiler/diagnostics/', '/compiler/diagnostics/DI002/', '/integrations/', '/parts/', '/404.html'];
 
 describe('pages of the design fixture', () => {
   let fixture: SiteFixture;
@@ -32,6 +34,67 @@ describe('pages of the design fixture', () => {
       const { pathname } = new URL(route.request().url());
       return route.fulfill({ path: join(fixture.outDir, pathname.endsWith('/') ? `${pathname}index.html` : pathname) });
     });
+
+  it('links the product page only to pages of the real docs, and keeps it out of the search', async () => {
+    const page = await readDist(fixture, 'index.html');
+    const docs = await loadDocsTree(fileURLToPath(new URL('../../../../', import.meta.url)));
+    const known = new Set([...docs.map(({ url }) => url), '/', '/packages/']);
+    const links = [...page.matchAll(/<a [^>]*href="([^"]+)"/g)].map(([, href = '']) => href);
+    expect(links.filter((href) => !href.startsWith('https://') && href !== '#content' && !known.has(href.replace(/#.*/, '')))).toEqual([]);
+    expect(links).toEqual(expect.arrayContaining(['/docs/', '/packages/', '/examples/', '/tooling/', '/ai-agents/', '/whats-new-4.0/', '/getting-started/', '/usage/', 'https://github.com/spinajs/main', 'https://ckit.dev/']));
+    expect(page).not.toContain('data-pagefind-body');
+    expect(page).toContain('<link rel="canonical" href="https://docs.test/">');
+    expect([...page.matchAll(/<svg[^>]* aria-label="(\d+)"/g)].map(([, number]) => number)).toEqual(['5', '22', '4', '1']);
+  });
+
+  it.runIf(PLAYWRIGHT)('shows the links of the product page without JavaScript, in one line and without a sideways scroll', async () => {
+    const browser = await chromium.launch();
+    try {
+      for (const width of [320, 390, 1023, 1024, 1440, 1920]) {
+        const page = await browser.newPage({ viewport: { width, height: 844 }, javaScriptEnabled: false });
+        await serve(page);
+        await page.goto(`${ORIGIN}/`);
+        const bar = page.getByRole('banner');
+        expect((await bar.boundingBox())?.height, `${width}`).toBe(width < 1024 ? 56 : 80);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        if (width < 1024) await bar.getByLabel('Menu').click();
+        else await bar.locator('summary:visible').click();
+        for (const href of ['/docs/', '/packages/', '/examples/', '/tooling/', '/ai-agents/', '/whats-new-4.0/', '/getting-started/']) expect(await bar.locator(`a[href="${href}"]:visible`).count(), `${href} at ${width}`).toBe(1);
+        const boxes = await bar.locator('.home, .links > li, .wide.buttons > a').evaluateAll((all) => all.map((element) => element.getBoundingClientRect()).filter((box) => box.width > 0).map(({ left, right }) => ({ left, right })));
+        boxes.forEach((box, index) => {
+          expect(box.left, `${width}`).toBeGreaterThanOrEqual((boxes[index - 1]?.right ?? 0) + (index === 0 ? 0 : 12));
+        });
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it.runIf(PLAYWRIGHT)('closes the menus of the product page with Escape and with a click outside', async () => {
+    const browser = await chromium.launch();
+    try {
+      for (const width of [390, 1440]) {
+        const page = await browser.newPage({ viewport: { width, height: 844 } });
+        await serve(page);
+        await page.goto(`${ORIGIN}/`);
+        const menu = page.locator('details[data-menu]:visible');
+        const summary = menu.locator('> summary');
+        await summary.click();
+        await page.getByRole('banner').getByRole('link', { name: 'Tooling' }).focus();
+        await page.keyboard.press('Escape');
+        expect(await menu.getAttribute('open')).toBeNull();
+        expect(await summary.evaluate((element) => element === document.activeElement)).toBe(true);
+        await summary.click();
+        expect(await menu.getAttribute('open')).toBe('');
+        await page.mouse.click(5, 5);
+        expect(await menu.getAttribute('open')).toBeNull();
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  });
 
   it('marks the tab of the page', async () => {
     expect(current(examples)).toEqual(['/examples/']);
@@ -134,6 +197,9 @@ describe('pages of the design fixture', () => {
         await page.goto(ORIGIN + path, { waitUntil: 'networkidle' });
         await check(path);
       }
+      await page.goto(`${ORIGIN}/`);
+      await page.getByRole('banner').locator('summary:visible').click();
+      await check('product menu');
       await page.goto(`${ORIGIN}/blocks/`);
       await page.getByRole('checkbox', { name: 'Boot in require mode' }).check();
       await check('ticked checklist');
@@ -151,6 +217,9 @@ describe('pages of the design fixture', () => {
       await page.goto(`${ORIGIN}/http/`);
       await page.click('.menu-button');
       await check('phone menu');
+      await page.goto(`${ORIGIN}/`);
+      await page.getByLabel('Menu').click();
+      await check('phone menu of the product page');
     };
     try {
       await Promise.all(['dark', 'light'].map(checkTheme));
