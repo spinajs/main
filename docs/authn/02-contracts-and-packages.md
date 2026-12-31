@@ -83,7 +83,7 @@ An action hook's refusal is part of some results: `PasswordRefusal` and `Passwor
 
 ### Stored provider tokens
 
-`ProviderTokenStore` keeps the access and refresh tokens an OAuth provider issued to one identity, so the app can call the provider's API for that user later. A `ProviderTokenRecord` holds the `authn.oidc.providers` key (never the strategy name), the external subject the tokens were issued for, both tokens, the access token's expiry, the granted scopes, the revocation and a `version` that every write raises. Implementations encrypt both tokens under `authn.providerTokens.encryptionKey`.
+`ProviderTokenStore` keeps the access and refresh tokens an OAuth provider issued to one identity, so the app can call the provider's API for that user later. A `ProviderTokenRecord` holds the `authn.oidc.providers` key (never the strategy name), the external subject the tokens were issued for, both tokens, the access token's expiry, the granted scopes, the revocation and a `version` that every write raises and that never repeats for the identity and provider, also after `remove`, so a write that carries a version read before a `remove` never matches a row saved later. Implementations encrypt both tokens under `authn.providerTokens.encryptionKey`.
 
 | Method | Obligation |
 | --- | --- |

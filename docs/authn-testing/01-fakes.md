@@ -24,6 +24,7 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 | `MemorySessionIssuer` | `SessionIssuer` | Sessions keyed by the SHA-256 of the id, idle and absolute timeouts, pending sessions | `storage.storedKeys()` |
 | `MemoryLinkStore` | `IdentityLinkStore` | External links; `(provider, subject)` is unique | `links` |
 | `MemoryTokenService` | `TokenService` | Tokens in memory with rotation and narrowing; takes its time from `ctx.now`; no owner status or role checks | none |
+| `MemoryProviderTokenStore` | `ProviderTokenStore` | Provider tokens per identity and provider, in plain text, with version-checked writes; takes its time from `now()` | `rows` |
 | `FakeMfaStep` | `MfaStep` | Six-digit codes, each accepted once; optional recovery codes | `verifyCalls` |
 | `EnrolledMfaPolicy` | `MfaPolicy` | Requires every configured step the identity is enrolled in | none |
 | `FakeStrategy` | `AuthenticationStrategy` | A strategy from two functions, plus `password`, `bearer` and `external` presets | `verifyCalls`, `keyCalls` |
@@ -69,6 +70,31 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 - `issue()` returns a 32-byte random base64url secret and keeps only its SHA-256; with a fourth argument `value` it issues that string instead. Issuing again for the same identity and purpose replaces the older secret.
 - `redeem()` succeeds once, for the right identity and purpose, before `expiresAt`, comparing in constant time.
 - `rows()` lists the stored rows; `seedHash(identity, purpose, hashHex, expiresAt, createdAt)` plants a row directly.
+
+### `MemoryProviderTokenStore`
+
+- One frozen row per `(identity, provider)`. `save` inserts or replaces the row and clears a revocation.
+- `saveIf`, `markRevoked` and `dropAccessToken` write only while the row still has the version you pass.
+- Every write takes the next number of one counter the store keeps, so a version never repeats, also for a row saved after a `remove`.
+- `rows` is a copy of the stored rows, keyed `<type>:<id>|<provider>`. `now` (default `() => new Date()`) stamps `updatedAt` and `revokedAt`; replace it to pin the time.
+- It keeps the tokens unencrypted: it stands in for a store in tests and is never a production store.
+
+```ts sample
+import assert from 'node:assert/strict';
+import { MemoryProviderTokenStore } from '@spinajs/authn-testing';
+
+export async function revokeKeepsTheRow(): Promise<void> {
+  const store = new MemoryProviderTokenStore();
+  store.now = () => new Date('2026-12-19T10:00:00.000Z');
+
+  const alice = { type: 'user', id: '0b6a3c1e-8a55-4c41-9f0e-4b1d2a7c9e10' };
+  const row = await store.save({ identity: alice, provider: 'corp', subject: 'tid-1:oid-1', accessToken: 'at', accessTokenExpiresAt: null, refreshToken: 'rt', scopes: ['mail.send'] });
+
+  assert.strictEqual(await store.markRevoked(alice, 'corp', 'invalid_grant', row.version), true);
+  assert.strictEqual((await store.get(alice, 'corp'))?.refreshToken, null);
+  assert.strictEqual(store.rows.size, 1);
+}
+```
 
 ### `MemorySessionIssuer`
 
