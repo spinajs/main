@@ -96,7 +96,7 @@ The `SYSTEM` load in `getStatus()` also runs through this service. The `jobs` do
 
 ### `getStatus()`: return a smaller response
 
-Redeclare the route and build the response with the hooks. To change only the body, call `super.getStatus()` and replace its `data`, as in [the download link variation](recipes/01-show-job-progress-in-the-browser.md#variations). This status route for a public progress widget returns no `result` and no `error`.
+Redeclare the route and build the response with the hooks. To change only the body, call `super.getStatus()` and build a new `Ok` from its `data`, as in [the download link variation](recipes/01-show-job-progress-in-the-browser.md#variations). This status route for a public progress widget returns no `result` and no `error`.
 
 ```ts sample
 import { DI } from '@spinajs/di';

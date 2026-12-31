@@ -62,7 +62,7 @@ export class CatalogExportController extends BaseController {
 import type { IJobStatusResponse } from '@spinajs/queue-http-progress';
 
 // Dates arrive as ISO strings in JSON.
-type JobStatusJson = Omit<IJobStatusResponse, 'createdAt' | 'finishedAt'> & { createdAt?: string; finishedAt?: string };
+type JobStatusJson = Omit<IJobStatusResponse, 'createdAt' | 'finishedAt'> & { createdAt?: string; finishedAt?: string | null };
 
 const FINAL = new Set(['success', 'error', 'dead']);
 const PICKUP_TIMEOUT_MS = 30_000;
@@ -147,7 +147,7 @@ The full route flow, the response fields and the status codes are in [Job status
 
 ## Variations
 
-- **Return a download link instead of the raw result.** `getStatus()` returns an `Ok` whose `data` you can replace. Subclass `JobsController`, redeclare the route, call `super.getStatus()` and reshape the body; the lookup and the owner check stay as they are.
+- **Return a download link instead of the raw result.** Subclass `JobsController`, redeclare the route, call `super.getStatus()` and return a new `Ok` built from its `data`; the lookup and the owner check stay as they are.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -160,12 +160,10 @@ export class DownloadLinkJobsController extends JobsController {
   @Get(':jobId/status')
   @Access('job:read')
   public async getStatus(@Param() jobId: string, @Req() req: Request): Promise<Ok> {
-    const res = await super.getStatus(jobId, req);
-    const { result, ...status } = res.data as IJobStatusResponse;
+    const { result, ...status } = (await super.getStatus(jobId, req)).data as IJobStatusResponse;
     const file = status.status === 'success' ? (result as { file?: string } | undefined)?.file : undefined;
 
-    res.data = { ...status, downloadUrl: file ? `/downloads/${encodeURIComponent(file)}` : undefined };
-    return res;
+    return new Ok({ ...status, downloadUrl: file ? `/downloads/${encodeURIComponent(file)}` : undefined });
   }
 }
 

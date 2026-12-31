@@ -892,7 +892,8 @@ export class FrameworkConfiguration extends Configuration {
       try {
         obj[key] = await protocol.getVar(match[2], this.Config);
       } catch (err) {
-        InternalLogger.error({ error: err, key: fullPath, protocol: protocol.Protocol, value: val }, 'Error loading configuration var for key ${key} using protocol ${protocol}, value: ${value}', 'Configuration');
+        const reference = `${protocol.Protocol}${match[2].split('?')[0]}`;
+        InternalLogger.error({ error: err, key: fullPath, protocol: protocol.Protocol, value: reference }, 'Error loading configuration var for key ${key} using protocol ${protocol}, value: ${value}', 'Configuration');
         failed.push({ path: fullPath, schema: protocol.Protocol, message: `cannot be loaded by protocol ${protocol.Protocol}` });
       }
     };
