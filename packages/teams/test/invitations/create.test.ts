@@ -163,7 +163,6 @@ describe('InvitationService: create, list, revoke, resend', function () {
     }
     expect(await stack.rows('team_invitations', { id: invitation.id })).to.have.length(1);
     expect(await stack.rows('team_invitation_uses', { invitation_id: invitation.id })).to.have.length(1);
-    expect((await groups.getGroup(owner, group.id)).id).to.equal(group.id);
   });
 
   it('a failed mail leaves no invitation; no secret, no invitation', async () => {

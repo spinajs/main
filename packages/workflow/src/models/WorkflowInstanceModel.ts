@@ -1,7 +1,6 @@
-import { Bool, Connection, Json, Model, ModelBase, Primary } from '@spinajs/orm';
+import { Bool, Connection, Int64, Json, Model, ModelBase, Primary } from '@spinajs/orm';
 import type { SerializedError, WorkflowStatus } from '../contract.js';
 import { WORKFLOW_CONNECTION } from '../workflow-config.js';
-import { Int8 } from './converters.js';
 
 @Connection(WORKFLOW_CONNECTION)
 @Model('__workflow')
@@ -26,7 +25,7 @@ export class WorkflowInstanceModel extends ModelBase {
   @Json()
   public Error: SerializedError | null;
 
-  @Int8()
+  @Int64('number')
   public WakeAt: number | null;
 
   public WaitingFor: string | null;
@@ -35,7 +34,7 @@ export class WorkflowInstanceModel extends ModelBase {
 
   public ClaimedBy: string | null;
 
-  @Int8()
+  @Int64('number')
   public ClaimedUntil: number | null;
 
   public ClaimEpoch: number;
@@ -43,13 +42,13 @@ export class WorkflowInstanceModel extends ModelBase {
   @Bool()
   public CancelRequested: boolean;
 
-  @Int8()
+  @Int64('number')
   public CreatedAt: number;
 
-  @Int8()
+  @Int64('number')
   public UpdatedAt: number;
 
-  @Int8()
+  @Int64('number')
   public FinishedAt: number | null;
 
   public TraceParent: string | null;

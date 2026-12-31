@@ -3,10 +3,10 @@ import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import { AbsoluteExpiration, DefaultSessionIssuer, SessionExpirationProvider, SessionProvider, SlidingCappedExpiration, SlidingExpiration } from '@spinajs/authn-session';
-import type { Redis } from 'ioredis';
+import type { Redis, RedisOptions } from 'ioredis';
 import RedisMock from 'ioredis-mock';
 import _ from 'lodash';
-import { RedisSessionStore } from '../src/index.js';
+import { RedisSessionConnection, RedisSessionStore } from '../src/index.js';
 
 let sessionOverrides: Record<string, unknown> = {};
 
@@ -31,16 +31,18 @@ export class RedisSessionTestConfiguration extends FrameworkConfiguration {
   }
 }
 
-// ioredis-mock instances share one keyspace per host:port, so the store's client and rawClient() see the same keys.
-(RedisSessionStore.prototype as unknown as { createClient: (this: RedisSessionStore) => Redis }).createClient = function () {
-  return new RedisMock((this as unknown as { RedisConfig: object }).RedisConfig ?? {}) as unknown as Redis;
-};
+/** ioredis-mock instances share one keyspace per host:port, so the store's client and rawClient() see the same keys. */
+class MockSessionConnection extends RedisSessionConnection {
+  protected createClient(_url: string | undefined, options: RedisOptions): Redis {
+    return new RedisMock(options) as unknown as Redis;
+  }
+}
 
 /** Types these tests resolve; uncached between boots instead of a blanket DI.clearCache(). */
-const OWNED_TYPES: unknown[] = [Configuration, RedisSessionTestConfiguration, SessionProvider, RedisSessionStore, SessionExpirationProvider, AbsoluteExpiration, SlidingExpiration, SlidingCappedExpiration, DefaultSessionIssuer, SessionIssuer];
+const OWNED_TYPES: unknown[] = [Configuration, RedisSessionTestConfiguration, SessionProvider, RedisSessionStore, RedisSessionConnection, MockSessionConnection, SessionExpirationProvider, AbsoluteExpiration, SlidingExpiration, SlidingCappedExpiration, DefaultSessionIssuer, SessionIssuer];
 
 let registered = false;
-let current: RedisSessionStore | undefined;
+let current: RedisSessionConnection | undefined;
 
 async function shutdown(): Promise<void> {
   if (current) {
@@ -58,13 +60,14 @@ export async function bootStore(session: Record<string, unknown> = {}): Promise<
   if (!registered) {
     // The configuration loader reads every @spinajs package's config; without this it tries their CommonJS builds.
     DI.register(RedisSessionTestConfiguration).as(Configuration);
+    DI.register(MockSessionConnection).as(RedisSessionConnection);
     registered = true;
   }
 
   sessionOverrides = session;
   await DI.resolve(Configuration);
-  current = await DI.resolve(RedisSessionStore);
-  return current;
+  current = await DI.resolve(RedisSessionConnection);
+  return DI.resolve(RedisSessionStore);
 }
 
 export const disposeStore = shutdown;

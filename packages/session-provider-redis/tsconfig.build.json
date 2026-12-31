@@ -27,6 +27,9 @@
       "path": "../authn-session/tsconfig.build.json"
     },
     {
+      "path": "../redis/tsconfig.build.json"
+    },
+    {
       "path": "../util/tsconfig.build.json"
     }
   ]
