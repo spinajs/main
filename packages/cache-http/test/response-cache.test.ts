@@ -1,11 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import sinon from 'sinon';
 import { CacheScope, CacheStore, cache } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware, RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRoute, Request } from '@spinajs/http';
+import { Perf } from '@spinajs/log-common';
 import { sleep } from '@spinajs/util';
 import { ResponseCache, ResponseCacheKeyPart, ResponseCacheKeys } from '../src/index.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
@@ -327,7 +329,31 @@ describe('@ResponseCache', function () {
   it('answers uncached when the store does not answer within cache.http.timeout, with one warning per route and minute', async function () {
     this.timeout(10000);
     for (const n of [1, 2, 3]) expect((await get('/items/hung', { 'x-user': 'uma' })).body).to.deep.eq({ run: n });
-    expect(cacheWarnings().filter((text) => text.includes('/items/hung') && text.includes('lookup failed'))).to.have.length(1);
+    const said = () => cacheWarnings().filter((text) => text.includes('/items/hung') && text.includes('lookup failed'));
+    expect(said()).to.have.length(1);
+    const clock = sinon.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] });
+    try {
+      await get('/items/hung', { 'x-user': 'uma' });
+    } finally {
+      clock.restore();
+    }
+    expect(said()).to.have.length(2);
+  });
+
+  it('counts a miss and a hit of the layer http', async () => {
+    const count = sinon.spy(Perf, 'count');
+    try {
+      await get('/items/list', { 'x-user': 'max' });
+      await sleep(100);
+      await get('/items/list', { 'x-user': 'max' });
+      const looked = count.getCalls().filter((call) => call.args[0] === 'cache.hit' || call.args[0] === 'cache.miss');
+      expect(looked.map((call) => [call.args[0], call.args[2]])).to.deep.eq([
+        ['cache.miss', { cache: 'default', layer: 'http' }],
+        ['cache.hit', { cache: 'default', layer: 'http' }],
+      ]);
+    } finally {
+      count.restore();
+    }
   });
 
   it('reads a store that does not answer once per request, also while another request of the key runs', async function () {
