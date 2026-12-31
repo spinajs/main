@@ -85,7 +85,7 @@ Details: [Table provisioning](../01-dynamodb-store.md#table-provisioning) and [I
 
 ## Variations
 
-- **Let the store create the table once.** Keep `createTable: true` and add `dynamodb:DescribeTable`, `dynamodb:CreateTable`, `dynamodb:DescribeTimeToLive` and `dynamodb:UpdateTimeToLive` to the policy. Concurrent first boots are safe: an instance that loses the `CreateTable` race waits for the table.
+- **Let the store create the table once.** Keep `createTable: true` and add `dynamodb:DescribeTable`, `dynamodb:CreateTable`, `dynamodb:DescribeTimeToLive` and `dynamodb:UpdateTimeToLive` to the policy. Several instances may boot at the same time.
 - **SDK retries.** Plain client options need no code: `config: { region: 'eu-central-1', maxAttempts: 5 }`.
 - **Middleware on the client.** Subclass the store and override `createClient(cfg)`, for example to log slow calls:
 

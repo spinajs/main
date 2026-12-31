@@ -176,7 +176,7 @@ describe('stomp transport - an options.beforeConnect that throws rejects resolve
   });
 
   const printed = 'Error: cannot fetch a token for ws://127.0.0.1:';
-  const unprintable = 'a thrown value that cannot be printed';
+  const unprintable = '[object Object]';
   const failing: Array<[what: string, hook: (port: number) => () => void | Promise<void>, reason: string]> = [
     [
       'throws',

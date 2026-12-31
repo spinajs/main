@@ -1,6 +1,6 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 import { FIELD_NAME_PATTERN } from '@spinajs/http';
-import { isNonEmptyString, isPlainObject, isStringArray, parseDuration, quote, tryStringify } from '@spinajs/util';
+import { isNonEmptyString, isPlainObject, isStringArray, parseDuration } from '@spinajs/util';
 
 /** Who shares a stored reply: the principal that asked (default), every principal of the tenant, or everyone. */
 export type ResponseCacheScope = 'principal' | 'tenant' | 'shared';
@@ -47,7 +47,7 @@ const SCOPES: ReadonlySet<unknown> = new Set(['principal', 'tenant', 'shared']);
 function texts(value: unknown, option: string): string[] {
   if (value === undefined) return [];
   if (isStringArray(value, { nonEmpty: true })) return value;
-  throw new InvalidArgument(`@ResponseCache ${option} must be a list of non-empty strings, got ${tryStringify(value) ?? quote(value)}`);
+  throw new InvalidArgument(`@ResponseCache ${option} must be a list of non-empty strings, got ${JSON.stringify(value)}`);
 }
 
 /** undefined for a value that is neither a number nor text; throws for one that is no duration. */
@@ -58,7 +58,7 @@ function milliseconds(value: unknown, option: string): number | undefined {
 function storeOf(store: unknown): { store?: ResponseCacheStore } {
   if (store === undefined) return {};
   if (store === 'body' || store === 'validator') return { store };
-  throw new InvalidArgument(`@ResponseCache store must be 'body' or 'validator', got ${quote(store)}`);
+  throw new InvalidArgument(`@ResponseCache store must be 'body' or 'validator', got ${JSON.stringify(store)}`);
 }
 
 /** The trimmed reason of a tenant or shared scope; a wider scope without one, or a reason on the default scope, throws. */
@@ -77,7 +77,7 @@ function sharedReason(scope: ResponseCacheScope, given: unknown): string | undef
 function varyNames(value: unknown): string[] {
   const names = texts(value, 'vary').map((name) => name.toLowerCase());
   if (names.some((name) => name === '*' || !FIELD_NAME_PATTERN.test(name))) {
-    throw new InvalidArgument(`@ResponseCache vary must be a list of request header names, got ${tryStringify(value) ?? quote(value)}`);
+    throw new InvalidArgument(`@ResponseCache vary must be a list of request header names, got ${JSON.stringify(value)}`);
   }
   return [...new Set(names)].sort();
 }
@@ -85,7 +85,7 @@ function varyNames(value: unknown): string[] {
 function checked(options: ResponseCacheOptions): ResolvedResponseCacheOptions {
   const given: unknown = options;
   if (!isPlainObject(given)) {
-    throw new InvalidArgument(`@ResponseCache options must be an object, got ${quote(given)}`);
+    throw new InvalidArgument(`@ResponseCache options must be an object, got ${JSON.stringify(given)}`);
   }
   const unknown = Object.keys(given).filter((name) => !OPTIONS.has(name));
   if (unknown.length > 0) {
@@ -93,18 +93,18 @@ function checked(options: ResponseCacheOptions): ResolvedResponseCacheOptions {
   }
   const { ttl, swr, scope = 'principal', cache = 'default' } = options;
   if ((milliseconds(ttl, 'ttl') ?? 0) <= 0) {
-    throw new InvalidArgument(`@ResponseCache ttl must be a duration above 0 such as '5m', got ${quote(ttl)}`);
+    throw new InvalidArgument(`@ResponseCache ttl must be a duration above 0 such as '5m', got ${JSON.stringify(ttl)}`);
   }
   if (swr !== undefined && milliseconds(swr, 'swr') === undefined) {
-    throw new InvalidArgument(`@ResponseCache swr must be a duration such as '1m', got ${quote(swr)}`);
+    throw new InvalidArgument(`@ResponseCache swr must be a duration such as '1m', got ${JSON.stringify(swr)}`);
   }
   if (!SCOPES.has(scope)) {
-    throw new InvalidArgument(`@ResponseCache scope must be 'principal', 'tenant' or 'shared', got ${quote(scope)}`);
+    throw new InvalidArgument(`@ResponseCache scope must be 'principal', 'tenant' or 'shared', got ${JSON.stringify(scope)}`);
   }
   const sharedBecause = sharedReason(scope, options.sharedBecause);
   const vary = varyNames(options.vary);
   if (!isNonEmptyString(cache)) {
-    throw new InvalidArgument(`@ResponseCache cache must be the name of a cache, got ${quote(cache)}`);
+    throw new InvalidArgument(`@ResponseCache cache must be the name of a cache, got ${JSON.stringify(cache)}`);
   }
   return Object.freeze({ ttl, ...(swr === undefined ? {} : { swr }), ...storeOf(options.store), scope, ...(sharedBecause === undefined ? {} : { sharedBecause }), vary, tags: texts(options.tags, 'tags'), cache });
 }
