@@ -1375,7 +1375,7 @@ export interface AuthnFacts {
     /** Passed steps: ['totp']. */
     readonly mfa: readonly string[];
     readonly authenticatedAt: Date;
-    /** When an MFA step was last verified; absent when none was, also at aal2 (a passkey login, a session stored before this field). */
+    /** When a second factor was last verified: an MFA step, or a passkey login that verified the user. Absent when none was, also at aal2 (an external provider, a session stored before this field). */
     readonly mfaAt?: Date;
     /** Set while impersonating. */
     readonly impersonator?: PrincipalRef;

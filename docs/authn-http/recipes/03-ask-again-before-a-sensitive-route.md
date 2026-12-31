@@ -109,7 +109,7 @@ Details: [Policies](../05-policies.md#fresh-authentication), [`POST /auth/mfa/st
 ## Variations
 
 - **One password for several actions.** `POST /auth/reauth` with `{ password }` refreshes the session's `authenticatedAt` and moves it to a new id, so the next `FreshAuth` routes pass without `reauthPassword` for `authn.freshAuth.maxAgeSeconds`. OIDC users re-authenticate with `GET /auth/oidc/:provider/reauth` ([`@spinajs/authn-oidc`](../../authn-oidc/01-login-flow.md#re-authentication-get-authoidcproviderreauth)).
-- **The second factor again, not only once.** `MfaSatisfied` passes a session that gave a code at login, hours ago. `@Policy(FreshMfa)` or `@Policy(FreshMfa, 60)` asks for a code or a security key verified within the age, and answers 403 `fresh_mfa_required` otherwise. The client above handles it like `mfa_required`. A user enrolled in no step can never pass.
+- **The second factor again, not only once.** `MfaSatisfied` passes a session that gave a code at login, hours ago. `@Policy(FreshMfa)` or `@Policy(FreshMfa, 60)` asks for a code or a security key verified within the age, and answers 403 `fresh_mfa_required` otherwise. The client above handles it like `mfa_required`. A user enrolled in no step passes only right after a passkey login that verified them.
 - **Freshness only.** `@Policy(FreshAuth)` or `@Policy(FreshAuth, 60)` on a route that needs a recent login but no second factor.
 - **A route that also has a gate policy.** All policies of a route run at once, so a `FreshAuth` next to a policy that answers 404 would still verify the password. Check freshness in the handler with `assertFreshAuth(container, req, maxAgeSeconds?, password?)`, as the package's own routes do:
 

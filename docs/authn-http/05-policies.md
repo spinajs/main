@@ -16,7 +16,7 @@ They decide **who** may call, not **what** the caller may do. Permissions belong
 | --- | --- | --- | --- |
 | `@Policy(Authenticated)` | class or method | | 401 `unauthenticated` unless `req.storage.AuthnPrincipal` is set and `authenticated: true`. A pending (pre-MFA) session has no principal and fails. |
 | `@Policy(FreshAuth, maxAgeSeconds?)` | class or method | `maxAgeSeconds`: integer `>= 1`; default `authn.freshAuth.maxAgeSeconds`, read when the policy runs | Passes a session principal that logged in within `maxAgeSeconds`, or one that sends its password in the body field `reauthPassword`. See [Fresh authentication](#fresh-authentication). |
-| `@Policy(FreshMfa, maxAgeSeconds?)` | class or method | as for `FreshAuth` | Passes a session principal that answered an MFA step within `maxAgeSeconds`; otherwise 403 `fresh_mfa_required`. See [A recent second factor](#a-recent-second-factor). |
+| `@Policy(FreshMfa, maxAgeSeconds?)` | class or method | as for `FreshAuth` | Passes a session principal whose second factor was verified within `maxAgeSeconds`; otherwise 403 `fresh_mfa_required`. See [A recent second factor](#a-recent-second-factor). |
 | `@Policy(MfaSatisfied)` | class or method | | 401 without a principal. Passes when `principal.authn.assurance` is `aal2`, or the MFA policy (`authn.mfa.policy.service`) requires no step for the principal. Otherwise 403 `mfa_required`. |
 | `@Policy(NoSession)` | class or method | | 403 `session_exists` when the request restored any session, active or pending. |
 | `@Policy(NotLoggedPolicy)` | class or method | | 403 `already_authenticated` when a principal exists. A pending session passes, so a half-finished login can start over. |
@@ -47,13 +47,13 @@ An inline `reauthPassword` counts for that request only. [`POST /auth/reauth`](0
 
 `FreshMfa` refuses the same callers as steps 1 to 3 above, then tests `principal.authn.mfaAt` with [`isMfaFresh`](../authn/09-fresh-authentication.md#a-recent-second-factor). It reads no code from the request. On 403 `fresh_mfa_required` the client asks for the second factor, sends it to [`POST /auth/mfa/step-up`](08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retries.
 
-`MfaSatisfied` asks whether a second factor was ever passed in this session, `FreshMfa` whether one was passed a moment ago. A login with a passkey or through an external provider can reach `aal2` without an MFA step: `MfaSatisfied` passes it, `FreshMfa` asks for a step.
+`MfaSatisfied` asks whether a second factor was ever passed in this session, `FreshMfa` whether one was passed a moment ago. A passkey login that verified the user counts for both. A strategy that reports `aal2` without the time of the second factor passes `MfaSatisfied`, and `FreshMfa` asks for a step.
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`, and of the last MFA step for `FreshMfa`. |
+| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`, and of the last second factor for `FreshMfa`. |
 | `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks. An unregistered name fails the request with `InvalidOption`. |
 
 Both keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md).
@@ -73,7 +73,7 @@ Both keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks
 - **`FreshAuth` passes only session principals.** A per-request credential always looks fresh, so it is refused.
 - **`MfaSatisfied` treats an MFA policy refusal as `mfa_required`.** An enrolment the step list does not cover gives 403; any other policy error fails the request.
 - **No policy, no check.** A route without `Authenticated` is open to anonymous callers.
-- **An identity enrolled in no MFA step never passes `FreshMfa`.** Put it on routes whose callers must have a second factor, and [force the enrolment](../authn/recipes/03-require-a-second-factor.md).
+- **An identity enrolled in no MFA step passes `FreshMfa` only right after a passkey login that verified the user.** Put it on routes whose callers must have a second factor, and [force the enrolment](../authn/recipes/03-require-a-second-factor.md).
 - `FreshAuth` and `FreshMfa` validate `maxAgeSeconds` in the constructor: a value that is not an integer `>= 1` fails at route registration.
 
 ## Best practices

@@ -214,6 +214,11 @@ export type StrategyOutcome = {
     /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification (D7). */
     readonly assurance?: "aal1" | "aal2";
     /**
+     * AuthnFacts.mfaAt of the login's session. Only for a second factor this verification saw itself, as a passkey with user
+     * verification: an external provider's may be hours old. Ignored for per-request credentials.
+     */
+    readonly mfaAt?: Date;
+    /**
      * The tenant the credential is bound to: a tenant id, '*' across all tenants. It becomes AuthnFacts.tenant of a
      * per-request success; an interactive login's session is bound by its issuer, and this is ignored there.
      */
@@ -287,7 +292,7 @@ import type { AuthnFacts } from "./principal.js";
 export declare function isFresh(facts: Pick<AuthnFacts, "authenticatedAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
 /**
  * `isFresh` for the last verified MFA step (`mfaAt`). False without one: `authenticatedAt` never stands in for it, so a
- * session that reached aal2 by another way (a passkey login) or was stored before `mfaAt` existed is not fresh.
+ * session that reached aal2 by another way (an external provider) or was stored before `mfaAt` existed is not fresh.
  */
 export declare function isMfaFresh(facts: Pick<AuthnFacts, "mfaAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
 ```
@@ -1601,7 +1606,7 @@ export interface AuthnFacts {
     /** Passed steps: ['totp']. */
     readonly mfa: readonly string[];
     readonly authenticatedAt: Date;
-    /** When an MFA step was last verified; absent when none was, also at aal2 (a passkey login, a session stored before this field). */
+    /** When a second factor was last verified: an MFA step, or a passkey login that verified the user. Absent when none was, also at aal2 (an external provider, a session stored before this field). */
     readonly mfaAt?: Date;
     /** Set while impersonating. */
     readonly impersonator?: PrincipalRef;

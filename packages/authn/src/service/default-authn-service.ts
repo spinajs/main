@@ -6,7 +6,7 @@ import { Log, Logger, Perf } from '@spinajs/log-common';
 import { Hooks } from '@spinajs/hooks';
 import { withSpan } from '@spinajs/tracing';
 
-import { asciiLower, isNonEmptyString, isPlainObject, uniqueBy } from '@spinajs/util';
+import { asciiLower, isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs/util';
 
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
@@ -115,6 +115,7 @@ function checkOutcome(o: unknown): StrategyOutcome | null {
   if (o.delegation !== undefined && !(isPlainObject(o.delegation) && isRef(o.delegation.onBehalfOf) && (o.delegation.mode === 'inherit' || o.delegation.mode === 'intersect'))) return null;
   if ((o.ceiling !== undefined && !isPlainObject(o.ceiling)) || (o.attributes !== undefined && !isPlainObject(o.attributes))) return null;
   if (o.assurance !== undefined && o.assurance !== 'aal1' && o.assurance !== 'aal2') return null;
+  if (o.mfaAt !== undefined && !isValidDate(o.mfaAt)) return null;
   if (o.tenant !== undefined && !isNonEmptyString(o.tenant)) return null;
   return o as StrategyOutcome;
 }
@@ -122,6 +123,8 @@ function checkOutcome(o: unknown): StrategyOutcome | null {
 /** AuthnFacts.external of an external login: the provider, and the IdP session id back-channel logout names. */
 const externalFactsOf = (e: ExternalSubject | undefined): { external?: { provider: string; sid?: string } } =>
   e ? { external: { provider: e.provider, ...(isNonEmptyString(e.sid) ? { sid: e.sid } : {}) } } : {};
+
+const mfaAtOf = (s: AuthenticationStrategy, r: Verified): { mfaAt?: Date } => (s.interactive && r.mfaAt ? { mfaAt: r.mfaAt } : {});
 
 const validKeys = (v: unknown): v is readonly ThrottleKey[] => Array.isArray(v) && v.every((k) => isPlainObject(k) && isNonEmptyString(k.kind) && typeof k.value === 'string');
 
@@ -581,7 +584,7 @@ export class DefaultAuthnService extends AuthnService {
   private async admit(s: AuthenticationStrategy, r: Verified, id: IdentityRef, found: Found, keys: readonly ThrottleKey[], ctx: AuthnContext, clean: boolean, attributes: Readonly<Record<string, unknown>> | undefined): Promise<AuthenticationResult> {
     if (found.link && !found.provisioned) await this.link(ctx, s, id, found.link);
 
-    const facts = { method: r.method, strategy: s.name, assurance: r.assurance ?? ('aal1' as const), mfa: [] as string[], ...externalFactsOf(r.external) };
+    const facts = { method: r.method, strategy: s.name, assurance: r.assurance ?? ('aal1' as const), mfa: [] as string[], ...mfaAtOf(s, r), ...externalFactsOf(r.external) };
     const extra = { ...(r.ceiling !== undefined ? { ceiling: r.ceiling } : {}), ...(r.delegation ? { delegation: r.delegation } : {}), ...(attributes !== undefined ? { attributes } : {}) };
     // A token or key is used on every request: its success skips a succeed with nothing to do and waits for no listener.
     if (!s.interactive) {
