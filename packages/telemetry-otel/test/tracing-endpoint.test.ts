@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import { inspect } from 'node:util';
 import { expect } from 'chai';
-import { DEFAULT_TRACING_OPTIONS, ensureTracing } from '@spinajs/tracing';
+import { DEFAULT_TRACING_OPTIONS, ensureTracing, tracingState, withSpan } from '@spinajs/tracing';
 import { resetTracing } from '@spinajs/tracing/testing';
 
 import { OtelTracing } from '../src/tracing.js';
@@ -17,24 +17,25 @@ const plantedEndpoint = (port: number): string => `http://user:${SECRET}@127.0.0
 interface Collector {
   server: Server;
   port: number;
+  /** The status of the next answers. */
+  status: number;
   requests: Array<Pick<IncomingMessage, 'method' | 'url' | 'headers'>>;
 }
 
 /** `statusMessage` gets the collector's own port, so a status text can quote the endpoint it was sent to. */
 async function collector(status: number, statusMessage?: (port: number) => string): Promise<Collector> {
-  const requests: Collector['requests'] = [];
-  let port = 0;
   const server = createServer((req, res) => {
-    requests.push({ method: req.method, url: req.url, headers: req.headers });
+    target.requests.push({ method: req.method, url: req.url, headers: req.headers });
     req.resume();
     const headers = { 'content-type': 'application/json' };
-    req.on('end', () => (statusMessage ? res.writeHead(status, statusMessage(port), headers) : res.writeHead(status, headers)).end('{}'));
+    req.on('end', () => (statusMessage ? res.writeHead(target.status, statusMessage(target.port), headers) : res.writeHead(target.status, headers)).end('{}'));
   });
+  const target: Collector = { server, port: 0, status, requests: [] };
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('the collector is not listening on a TCP port');
-  port = address.port;
-  return { server, port, requests };
+  target.port = address.port;
+  return target;
 }
 
 async function closedPort(): Promise<number> {
@@ -67,6 +68,7 @@ function startTracing(endpoint: string | undefined): Started {
   setField(tracing, 'endpoint', endpoint);
   setField(tracing, 'log', { info: record('info'), warn: record('warn'), error: record('error') });
   setField(tracing, 'cfg', { get: (_path: string, fallback?: unknown) => fallback });
+  setField(tracing, 'tracing', { ensure: tracingState });
   tracing.start();
   return { tracing, calls, text: () => inspect(calls, { depth: 20, showHidden: true, breakLength: Infinity }) };
 }
@@ -98,7 +100,7 @@ describe('OtelTracing endpoint in logs', () => {
     const { tracing, calls, text } = startTracing(plantedEndpoint(target.port));
     try {
       expect(tracing.active).to.eq(true);
-      await tracing.withSpan('unit.op', {}, async () => 'ok');
+      await withSpan('unit.op', {}, () => 'ok');
       expect(await flushError(tracing)).to.eq(undefined);
       expect(target.requests.map(({ method, url }) => [method, url])).to.deep.eq([['POST', '/v1/traces']]);
       expectNoCredential(text());
@@ -113,12 +115,12 @@ describe('OtelTracing endpoint in logs', () => {
     const target = await collector(401);
     const { tracing, text } = startTracing(plantedEndpoint(target.port));
     try {
-      await tracing.withSpan('unit.op', {}, async () => 'ok');
+      await withSpan('unit.op', {}, () => 'ok');
       const flushed = await flushError(tracing);
       expect(flushed).to.be.instanceOf(Error);
       expectNoCredential(inspect(flushed, { depth: 20, showHidden: true }));
       // A span still queued at dispose fails its export there, and that error goes to the log.
-      await tracing.withSpan('unit.last', {}, async () => 'ok');
+      await withSpan('unit.last', {}, () => 'ok');
       await tracing.dispose();
       expect(target.requests.map(({ url }) => url)).to.deep.eq(['/v1/traces', '/v1/traces']);
       expect(text()).to.contain('the spans still buffered at shutdown were not exported');
@@ -132,11 +134,11 @@ describe('OtelTracing endpoint in logs', () => {
   it('keeps the credential out of the log and of the error when the collector port is closed', async () => {
     const { tracing, text } = startTracing(plantedEndpoint(await closedPort()));
     try {
-      await tracing.withSpan('unit.op', {}, async () => 'ok');
+      await withSpan('unit.op', {}, () => 'ok');
       const flushed = await flushError(tracing);
       expect(flushed).to.be.instanceOf(Error);
       expectNoCredential(inspect(flushed, { depth: 20, showHidden: true }));
-      await tracing.withSpan('unit.last', {}, async () => 'ok');
+      await withSpan('unit.last', {}, () => 'ok');
       await tracing.dispose();
       expect(text()).to.contain('the spans still buffered at shutdown were not exported');
       expectNoCredential(text());
@@ -154,7 +156,7 @@ describe('OtelTracing endpoint in logs', () => {
       const target = await collector(400, quoted);
       const { tracing, calls, text } = startTracing(plantedEndpoint(target.port));
       try {
-        await tracing.withSpan('unit.last', {}, async () => 'ok');
+        await withSpan('unit.last', {}, () => 'ok');
         await tracing.dispose();
         const atShutdown = calls.filter(([level, , template]) => level === 'warn' && String(template).includes('still buffered at shutdown'));
         expect(atShutdown).to.have.length(1);
@@ -167,6 +169,26 @@ describe('OtelTracing endpoint in logs', () => {
         await tracing.dispose();
         await stop(target);
       }
+    }
+  });
+
+  it('logs the first failed export of an outage once, and again after an export succeeded', async () => {
+    const target = await collector(400, (port) => `refused ${plantedEndpoint(port)}`);
+    const { tracing, calls, text } = startTracing(plantedEndpoint(target.port));
+    const exportOne = async (status: number): Promise<number> => {
+      target.status = status;
+      await withSpan('unit.op', {}, () => 'ok');
+      await flushError(tracing);
+      return calls.filter(([level]) => level === 'warn').length;
+    };
+    try {
+      expect([await exportOne(400), await exportOne(400), await exportOne(200), await exportOne(400), await exportOne(400)]).to.deep.eq([1, 1, 1, 2, 2]);
+      const endpoint = `http://127.0.0.1:${target.port}/v1/traces`;
+      expect(calls[1]).to.deep.eq(['warn', { endpoint, reason: `OTLPExporterError: refused ${endpoint}` }, 'otel export to ${endpoint} failed (${reason}); further failures are not logged until an export succeeds']);
+      expectNoCredential(text());
+    } finally {
+      await tracing.dispose();
+      await stop(target);
     }
   });
 
@@ -213,7 +235,7 @@ describe('OtelTracing without otel.endpoint', () => {
     setEndpointVariables({ OTEL_EXPORTER_OTLP_ENDPOINT: `http://user:${SECRET}@127.0.0.1:${target.port}` });
     const { tracing, calls, text } = startTracing(undefined);
     try {
-      await tracing.withSpan('unit.op', {}, async () => 'ok');
+      await withSpan('unit.op', {}, () => 'ok');
       expect(await flushError(tracing)).to.eq(undefined);
       expect(target.requests.map(({ method, url }) => [method, url])).to.deep.eq([['POST', '/v1/traces']]);
       expect(calls).to.deep.eq([['info', { endpoint: `http://127.0.0.1:${target.port}/` }, 'otel export started (endpoint=${endpoint})']]);
@@ -235,7 +257,7 @@ describe('OtelTracing without otel.endpoint', () => {
       ]) {
         setEndpointVariables({ OTEL_EXPORTER_OTLP_ENDPOINT: other, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: traces ?? other });
         const { tracing, calls } = startTracing(configured);
-        await tracing.withSpan('unit.op', {}, async () => 'ok');
+        await withSpan('unit.op', {}, () => 'ok');
         expect(await flushError(tracing)).to.eq(undefined);
         expect(calls[0][1]).to.deep.eq({ endpoint: url });
         await tracing.dispose();
@@ -251,7 +273,7 @@ describe('OtelTracing without otel.endpoint', () => {
     setEndpointVariables({ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: plantedEndpoint(target.port) });
     const { tracing, text } = startTracing(undefined);
     try {
-      await tracing.withSpan('unit.last', {}, async () => 'ok');
+      await withSpan('unit.last', {}, () => 'ok');
       await tracing.dispose();
       expect(text()).to.contain('the spans still buffered at shutdown were not exported');
       expectNoCredential(text());

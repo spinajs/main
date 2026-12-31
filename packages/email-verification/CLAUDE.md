@@ -13,6 +13,8 @@ file needs a network or a server.
   other singleton the test creates; one left out keeps its state for the next test.
 - Fake HTTP with `stubFetch` from `test/support.ts`.
 - `config-defaults.test.ts` runs the built `lib/cli`: build this package first.
+- `manifest.test.ts` reads the built manifest: after a change to `schema.ts` also run
+  `node scripts/build-fragments.mjs --only email-verification` from the root.
 
 ## Invariants
 
@@ -23,7 +25,7 @@ file needs a network or a server.
 - **An answer that came from a failure is `UNKNOWN`, without a `reason`.** That is what keeps it out of the caches;
   `rate_limited` of RDAP is the one exception. A new reason in `DnsVerifier` is cached for 24 h unless it is added to
   `NEGATIVE`.
-- **`ListVerifier.reload()` reads the version before the lists.** The other way round, a write between the two reads is
+- **`DomainLists.reload()` reads the version before the lists.** The other way round, a write between the two reads is
   missed until the next write.
 - **`DomainListSync` clears `origin` before it writes and sets it last.** A crash in between then leads to a full
   download. With the origin still set, the next `304` would keep a half-applied change.
@@ -38,7 +40,8 @@ They hold for the ORM, Redis and DynamoDB packages and for stores in application
 - **Write the list first, the version after it** (or both in one transaction). A node that reads the new version with
   the old list keeps the old list until the next write.
 - **`loadLists()` returns the old or the new set of a source, never a mix.** The ORM and DynamoDB stores fill a new
-  generation and move a pointer to it. The two `mutateSource()` are twins: check a fix in one against the other.
+  generation and move a pointer to it. The write loop is `GenerationListStore` (`src/stores/`): a change there needs the
+  tests of both. It repeats a lost race, never a step that threw: that write may have landed.
 - **`setMeta()` must not reach the version.** The ORM store breaks this rule: there it is the meta key `listVersion`.
 - **A new rule needs a case in `src/testing/store-contract.ts`.** The store packages run that suite from `lib/`: build
   this package, then run their tests.
@@ -56,7 +59,5 @@ They hold for the ORM, Redis and DynamoDB packages and for stores in application
 
 ## Old patterns
 
-They break the rules of `using-di` and `using-configuration`. Do not copy or extend them: the schema values built by
-`integer()` and `ttlPair()` in `schema.ts`, which the manifest leaves out; the resolver that `DnsVerifier` creates
-itself and its tests patch; `DnsVerifier` injecting the concrete `ListVerifier`; `@AutoinjectService` for
-`emailVerification.store`.
+They break the rules of `using-di`. Do not copy or extend them: the resolver that `DnsVerifier` creates itself and its
+tests patch; `@AutoinjectService` for `emailVerification.store`.

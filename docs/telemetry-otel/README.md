@@ -16,7 +16,7 @@ Importing the package registers `OtelTracing`, `LongSpanRegistry` and the `PerfS
 
 | Feature | What it does |
 | --- | --- |
-| [Tracing service](01-tracing-service.md) | `OtelTracing`: the `otel.*` config, `start()`, `tracer()`, `withSpan()`, `flush()`, `dispose()`, what is exported, and the disabled no-op mode |
+| [Tracing service](01-tracing-service.md) | `OtelTracing`: the `otel.*` config, `start()`, `tracer()`, `flush()`, `dispose()`, what is exported, and the disabled no-op mode |
 | [Long-lived spans](02-long-lived-spans.md) | `LongSpanRegistry`: open a span under a key, add events from any handler, close it on the terminal state, orphan sweep |
 | [Span processors](03-span-processors.md) | The `start( processor )` override: in-memory export for tests, console export, fan-out and filtering processors |
 | [Customizing the tracing service](04-customizing-the-tracing-service.md) | Subclass or replace `OtelTracing`: another exporter, auth headers, sampling |
@@ -58,13 +58,14 @@ export default {
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { OtelTracing } from '@spinajs/telemetry-otel';
+import { withSpan } from '@spinajs/tracing';
 
 export async function renderInvoice(invoiceId: string): Promise<number> {
   await DI.resolve(Configuration);
 
-  const tracing = await DI.resolve(OtelTracing);
+  await DI.resolve(OtelTracing);
 
-  const pages = await tracing.withSpan('invoice.render', { 'invoice.id': invoiceId }, async (span) => {
+  const pages = await withSpan('invoice.render', { attributes: { 'invoice.id': invoiceId } }, async (span) => {
     span.addEvent('template.loaded');
     return 3;
   });
