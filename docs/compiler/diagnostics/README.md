@@ -2,11 +2,9 @@
 
 Every code `spinajs doctor` and `spinajs build` can report, what it means and how to fix it.
 
-Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity (`error` by default; `--fail-on warning` fails on warnings too), otherwise with `0`. `spinajs build` prints its diagnostics and a count per severity. It exits with `1` when a diagnostic is an `error`, or a `warning` with `--fail-on-warning`; `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs doctor`](../doctor.md) and [`spinajs build`](../../cli/08-command-reference.md#build).
+Codes marked **doctor** come from `spinajs doctor`, which reads `app.manifest.json`. Codes marked **build** come from `spinajs build`. Run `spinajs doctor --fail-on warning` to fail a CI run on warnings too.
 
-In the Output of each page, line numbers count from the first line after the sample's file-name comment.
-
-## DI: dependency injection
+## DI · Dependency injection
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -14,7 +12,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [DI002](DI002.md) | error / warning | `spinajs doctor` | A dependency cycle between services (warning when an `optional` or `@LazyInject` edge breaks it). |
 | [DI003](DI003.md) | error / warning | `spinajs doctor` | An asynchronous service injected into a synchronous one, or `DI.resolve()` of an asynchronous service without `await`. |
 
-## HTTP: routes and controllers
+## HTTP · Routes
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -26,7 +24,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [HTTP006](HTTP006.md) | warning | `spinajs doctor` | A route marked `@Public` that also has `@Access` or `@Policy` on it or on its class. |
 | [HTTP007](HTTP007.md) | warning | `spinajs doctor`, `spinajs build` | A route that returns `Page<T>` or `CursorPage<T>` but has no page parameter. |
 
-## CFG: configuration
+## CFG · Configuration
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -36,21 +34,21 @@ In the Output of each page, line numbers count from the first line after the sam
 | [CFG004](CFG004.md) | error | `spinajs doctor` | A name in `http.routes.middlewares` that no registered `RouteMiddleware` has. |
 | [CFG010](CFG010.md) | warning | `spinajs build` | A configuration schema that is not a literal with `$id` and `$configurationModule`. |
 
-## BLD: build
+## BLD · Build fragments
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [BLD001](BLD001.md) | error | `spinajs doctor` | A dependency fragment older than its build output, or missing. |
 
-## ORM: models and queries
+## ORM · Models and queries
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [ORM001](ORM001.md) | warning | `spinajs doctor` | A model loaded by `@FromModel` that is not an `@AccessResource`. |
-| [ORM101](ORM101.md) | warning; error with strict columns | `spinajs build` | A relation read inside a loop over rows that never populated it. |
-| [ORM102](ORM102.md) | warning; error with strict columns | `spinajs build` | A query awaited inside a loop (N+1). |
+| [ORM101](ORM101.md) | warning / error | `spinajs build` | A relation read inside a loop over rows that never populated it (an error with strict columns). |
+| [ORM102](ORM102.md) | warning / error | `spinajs build` | A query awaited inside a loop, N+1 (an error with strict columns). |
 
-## SCH: schemas
+## SCH · Schemas
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -61,7 +59,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [SCH005](SCH005.md) | warning | `spinajs build` | Two different types that derive to one schema `$id`. |
 | [SCH006](SCH006.md) | warning | `spinajs build` | An explicit `@Schema` the build cannot fully evaluate. |
 
-## SOCK: socket contracts
+## SOCK · Socket contracts
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -72,7 +70,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [SOCK005](SOCK005.md) | error | `spinajs doctor` | Two `defineContract` declarations with one id. |
 | [SOCK006](SOCK006.md) | warning | `spinajs doctor` | A `$data` pointer that names no property, or an optional one. |
 
-## TEN: tenancy
+## TEN · Tenancy
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -90,13 +88,13 @@ In the Output of each page, line numbers count from the first line after the sam
 | [TEN014](TEN014.md) | warning | `spinajs doctor` | A tenant model with `rls` on a connection that is neither PostgreSQL nor PGlite. |
 | [TEN016](TEN016.md) | warning | `spinajs build` | A `registerTenantModel()` call whose first argument names no class. |
 
-## PRV: privacy
+## PRV · Privacy
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [PRV001](PRV001.md) | warning | `spinajs build` | A `registerDataSubject()` or `registerPersonalData()` call whose first argument names no class. |
 
-## AUTHZ: authorization
+## AUTHZ · Authorization
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -114,7 +112,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [AUTHZ012](AUTHZ012.md) | error | `spinajs build` | A class registered twice as an access resource with different options. |
 | [AUTHZ013](AUTHZ013.md) | warning | `spinajs build` | `@Access` or `@Policy` on a socket controller or handler. |
 
-## CACHE: cached replies and queries
+## CACHE · Caching
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -125,7 +123,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [CACHE005](CACHE005.md) | warning | `spinajs build`, `spinajs doctor` | A `.cache()` call that throws when the query runs. |
 | [CACHE010](CACHE010.md) | warning | `spinajs build`, `spinajs doctor` | A `@ResponseCache` route that reaches a read filtered by `.accessible()`. |
 
-## WF: workflows
+## WF · Workflows
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -137,7 +135,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [WF006](WF006.md) | warning | `spinajs build` | A `@Workflow` name or version the build cannot read. |
 | [WF007](WF007.md) | error | `spinajs build` | A `@Workflow` name or version the registry refuses at start. |
 
-## SQL: `sql` templates
+## SQL · SQL templates
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -150,7 +148,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [SQL010](SQL010.md) | info | `spinajs doctor` | A dynamic template, which is not checked. |
 | [SQL011](SQL011.md) | warning | `spinajs doctor` | A connection with templates and no dialect. |
 
-## CMP: the compiler
+## CMP · Compiler
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -166,7 +164,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [CMP010](CMP010.md) | warning | `spinajs build` | An `@SqlDialect` class the build cannot record. |
 | [CMP011](CMP011.md) | info | `spinajs build` | A class that extends a class with a framework base's name declared elsewhere. |
 
-## PLG: compiler plugins
+## PLG · Compiler plugins
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -182,7 +180,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [PLG010](PLG010.md) | info | `spinajs build` | `@spinajs` markers of a package `spinajs.compilerPlugins` does not allow. |
 | [PLG011](PLG011.md) | error | `spinajs build` | A plugin hook that throws. |
 
-## CLI: the command line
+## CLI · Command line
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -190,9 +188,24 @@ In the Output of each page, line numbers count from the first line after the sam
 | [CLI002](CLI002.md) | error | `spinajs build` | A written manifest that fails its JSON Schema; the file is removed. |
 | [DOCTOR](DOCTOR.md) | error | `spinajs doctor` | A manifest that cannot be read: missing, not JSON, another `manifestVersion` or failing its schema. |
 
-## TYP: runtime types
+## TYP · Runtime types
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [TYP001](TYP001.md) | info | `spinajs build` | A route argument, socket payload or injected property whose class is not exported. |
 | [TYP002](TYP002.md) | info | `spinajs build` | Such a type declared in a package without a manifest fragment or in an ambient module. |
+
+## Severity and exit code
+
+- Each diagnostic has a severity: `error`, `warning` or `info`.
+- `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity, `error` by default, otherwise with `0`. See [Exit code](../doctor.md#exit-code).
+- `spinajs build` prints its diagnostics and a count per severity. It exits with `1` on an `error`, and with `--fail-on-warning` also on a `warning`. `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs build`](../../cli/08-command-reference.md#build).
+
+In the Output of each page, line numbers count from the first line after the sample's file-name comment.
+
+## Related
+
+- [`spinajs doctor`](../doctor.md): the rules, own packages, and how to silence a finding.
+- [Authz flow findings](../authz-flow.md): what the build follows from an entry point to a query.
+- [N+1 diagnostics](../n-plus-one.md): how the build finds a query in a loop.
+- [Manifest](../../manifest/README.md): the file that doctor reads.

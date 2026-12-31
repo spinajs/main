@@ -477,7 +477,8 @@ nav + .dp-page-title h1 {
   border-color: var(--docs-line);
 }
 
-.sl-markdown-content .dp-table-scroll tbody tr:last-child td {
+/* The last one that a filter leaves. */
+.sl-markdown-content .dp-table-scroll tbody tr:not(:has(~ tr:not([hidden]))) td {
   border-bottom: 0;
 }
 
@@ -507,6 +508,36 @@ nav + .dp-page-title h1 {
 .sl-markdown-content .dp-table-scroll code {
   font-size: var(--sl-text-code);
   font-weight: 400;
+}
+
+/* Diagnostic codes */
+.dp-codes td:first-child a {
+  font: var(--docs-type-cell);
+}
+
+.dp-codes__by {
+  display: block;
+  margin-top: 0.125rem;
+  color: var(--docs-text-soft);
+  font: var(--docs-type-chip);
+}
+
+.dp-codes .dp-chips {
+  gap: 0.375rem;
+}
+
+.dp-codes .dp-chip {
+  white-space: nowrap;
+}
+
+@media (min-width: 50rem) {
+  .dp-codes th:nth-child(1) {
+    width: 8.75rem;
+  }
+
+  .dp-codes th:nth-child(2) {
+    width: 11rem;
+  }
 }
 
 /* Steps */
@@ -1434,6 +1465,16 @@ nav + .dp-page-title h1 {
 
 .dp-chip.dp-chip--accent {
   border-color: var(--docs-link);
+  color: var(--docs-link);
+}
+
+.dp-chip--error {
+  border-color: var(--docs-caution);
+  background-color: var(--docs-caution-bg);
+  color: var(--docs-caution);
+}
+
+.dp-chip--info {
   color: var(--docs-link);
 }
 

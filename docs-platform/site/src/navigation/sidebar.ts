@@ -1,7 +1,11 @@
 import type { StarlightRouteData } from '@astrojs/starlight/route-data';
-import type { DocFileInfo } from '@docs-platform/model/content-rules';
+import { parseMarkdown, resolveDocLink, type DocFileInfo } from '@docs-platform/model/content-rules';
 import { INDEX_SOURCE, parseIndexGroups, sectionPages, type IndexGroup } from '@docs-platform/model/index-groups';
 import { parseFeatureGroups } from '@docs-platform/model/package-readme';
+import { DIAGNOSTICS_INDEX } from '@docs-platform/model/page-template';
+import { slug } from 'github-slugger';
+import { toString } from 'mdast-util-to-string';
+import { visit } from 'unist-util-visit';
 import { tabOf, type TabId } from './tabs.ts';
 
 type StarlightSidebar = StarlightRouteData['sidebar'];
@@ -9,6 +13,14 @@ type StarlightSidebar = StarlightRouteData['sidebar'];
 export interface SidebarGroup {
   /** Undefined for the pages above the first label. */
   label: string | undefined;
+  pages: DocFileInfo[];
+  /** Below the pages. A section is a link with the number of its pages, or on one of them the list of these pages. */
+  sections?: SidebarSection[];
+}
+
+export interface SidebarSection {
+  label: string;
+  url: string;
   pages: DocFileInfo[];
 }
 
@@ -23,8 +35,6 @@ export interface Sidebar {
 const GUIDES = 'Guides';
 const RECIPES = 'Recipes';
 const NOT_IN_TABLE = 'More';
-/** A longer group, such as the diagnostic codes, is open only on its own pages. */
-const MAX_OPEN = 30;
 
 /** One sidebar per tab and one per package. `markdown` holds the source of each page by its path. */
 export function buildSidebars(pages: readonly DocFileInfo[], markdown: ReadonlyMap<string, string>): Map<string, Sidebar> {
@@ -40,6 +50,11 @@ export function buildSidebars(pages: readonly DocFileInfo[], markdown: ReadonlyM
   const sidebars = new Map<string, Sidebar>();
   for (const [id, own] of inTab) {
     if (id === 'packages') continue;
+    const codes = own.find((page) => page.sourcePath === DIAGNOSTICS_INDEX);
+    if (codes !== undefined) {
+      sidebars.set(sidebarKey(id, ''), toolingSidebar(own, codes, markdown.get(DIAGNOSTICS_INDEX) ?? ''));
+      continue;
+    }
     const groups = tabGroups(own, guides, areas);
     sidebars.set(sidebarKey(id, ''), { groups, order: groups.flatMap((group) => group.pages) });
   }
@@ -91,6 +106,34 @@ function packageSidebar(folder: string, pages: readonly DocFileInfo[], tab: (pag
   };
 }
 
+/** The codes stand under the headings of their index. The landing page of the tab is the link above the list. */
+function toolingSidebar(pages: readonly DocFileInfo[], index: DocFileInfo, markdown: string): Sidebar {
+  const bySource = new Map(pages.map((page) => [page.sourcePath, page]));
+  const sections: SidebarSection[] = [];
+  for (const node of parseMarkdown(markdown).children) {
+    if (node.type === 'heading' && node.depth === 2) {
+      const label = toString(node);
+      sections.push({ label, url: `${index.url}#${slug(label)}`, pages: [] });
+    } else if (node.type === 'table') {
+      visit(node, 'link', ({ url }) => {
+        const target = resolveDocLink(index.sourcePath, url);
+        const page = target.kind === 'doc' ? bySource.get(target.sourcePath) : undefined;
+        if (page !== undefined) sections.at(-1)?.pages.push(page);
+      });
+    }
+  }
+  const byPrefix = sections.filter((section) => section.pages.length > 0);
+  const listed = byPrefix.flatMap((section) => section.pages);
+  const [codes, others] = [pages.filter((page) => folderOf(page) === folderOf(index) && page !== index), pages.filter((page) => folderOf(page) !== folderOf(index))];
+  const missing = codes.filter((page) => !listed.includes(page));
+  const landing = others.filter((page) => folderOf(page) === '');
+  const main = [index, ...others.filter((page) => !landing.includes(page))];
+  return {
+    groups: [{ label: 'Diagnostics', pages: main }, { label: 'By prefix', pages: [], sections: byPrefix }, ...(missing.length === 0 ? [] : [{ label: NOT_IN_TABLE, pages: missing }])],
+    order: [...landing, ...main, ...listed, ...missing],
+  };
+}
+
 /** Each folder with a README in this tab is a group. The order is that of `docs/README.md`, inside a folder that of the file names. */
 function tabGroups(pages: readonly DocFileInfo[], guides: readonly string[], areas: readonly IndexGroup[]): SidebarGroup[] {
   const members = areas.flatMap((area) => area.members);
@@ -105,13 +148,29 @@ function tabGroups(pages: readonly DocFileInfo[], guides: readonly string[], are
 }
 
 export function toStarlight({ groups, order }: Sidebar, current: string): Pick<StarlightRouteData, 'sidebar' | 'pagination'> {
-  const sidebar = groups.flatMap(({ label, pages }): StarlightSidebar => {
-    const links = pages.map((page) => link(page, isOverview(page) ? 'Overview' : page.title, current));
-    return label === undefined ? links : [{ type: 'group', label, entries: links, collapsed: links.length > MAX_OPEN, badge: undefined }];
+  const links = (pages: readonly DocFileInfo[]): StarlightSidebar => pages.map((page) => link(page, isOverview(page) ? 'Overview' : page.title, current));
+  const sidebar = groups.flatMap(({ label, pages, sections = [] }): StarlightSidebar => {
+    const entries = [...links(pages), ...sections.map((section) => sectionEntry(section, links(section.pages)))];
+    return label === undefined ? entries : [{ type: 'group', label, entries, collapsed: false, badge: undefined }];
   });
   const place = order.findIndex((page) => page.sourcePath === current);
   const neighbour = (page: DocFileInfo | undefined): StarlightRouteData['pagination']['prev'] => page && link(page, page.title, current);
   return { sidebar, pagination: place === -1 ? { prev: undefined, next: undefined } : { prev: neighbour(order[place - 1]), next: neighbour(order[place + 1]) } };
+}
+
+function sectionEntry({ label, url }: SidebarSection, entries: StarlightSidebar): StarlightSidebar[number] {
+  const badge = { text: String(entries.length), variant: 'default' as const, class: 'count' };
+  if (entries.some((entry) => entry.type === 'link' && entry.isCurrent)) return { type: 'group', label, entries, collapsed: false, badge };
+  return { type: 'link', label, href: url, isCurrent: false, badge, attrs: {} };
+}
+
+/** Where the link above the list goes. */
+export function backLink({ package: owner, groups, order }: Sidebar, current: string): { label: string; url: string } | undefined {
+  if (owner !== undefined) return { label: 'All packages', url: '/packages/' };
+  const sections = groups.flatMap((group) => group.sections ?? []);
+  const isCode = sections.some(({ pages }) => pages.some((page) => page.sourcePath === current));
+  const target = order.find((page) => (isCode ? page.sourcePath === DIAGNOSTICS_INDEX : folderOf(page) === ''));
+  return sections.length === 0 || target === undefined ? undefined : { label: target.title, url: target.url };
 }
 
 function link(page: DocFileInfo, label: string, current: string): Extract<StarlightSidebar[number], { type: 'link' }> {

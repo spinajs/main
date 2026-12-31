@@ -39,6 +39,8 @@ it('puts the tab first and names its landing page once', () => {
   expect(underTab(examples, [area, examples])).toEqual([examples]);
   expect(underTab({ label: 'Docs', url: '/getting-started/' }, [area])).toEqual([{ label: 'Docs', url: '/getting-started/' }, area]);
   expect(underTab({ label: 'Packages' }, [area])).toEqual([{ label: 'Packages' }, area]);
+  const codes = { label: 'Codes', url: '/compiler/diagnostics/' };
+  expect(underTab({ label: 'Tooling' }, [area, { label: '@spinajs/compiler', url: '/compiler/' }, codes], '/compiler/')).toEqual([{ label: 'Tooling' }, codes]);
 });
 
 it('leaves the area out of the place in a search hit, except when nothing follows it', () => {

@@ -20,7 +20,8 @@ const SCOPE = '@spinajs/';
 const isLanding = entry.data.template === 'splash';
 // Nothing is above the landing page of a tab and the home page, whose id is empty in Starlight.
 const hasBreadcrumb = !isLanding && entry.id !== '' && tab?.url !== `/${entry.id}/`;
-const above = meta && tab ? underTab(tab, meta.breadcrumb) : [];
+// The sidebar of a tool page does not show its package either; the chip below the lead links to it.
+const above = meta && tab ? underTab(tab, meta.breadcrumb, tabId === 'tooling' ? `/${meta.package}/` : tab.url) : [];
 ---
 
 {meta && hasBreadcrumb && <Breadcrumb above={above} current={entry.data.title} />}

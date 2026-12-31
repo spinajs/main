@@ -9,6 +9,8 @@ it.each([
   ['examples/README.md', 'landing'],
   ['examples/03-rest-controller.md', 'article'],
   ['tooling.md', 'landing'],
+  ['compiler/diagnostics/README.md', 'diagnostics'],
+  ['compiler/diagnostics/DI001.md', 'article'],
   ['integrations/README.md', 'article'],
   ['getting-started.md', 'article'],
   ['whats-new-4.0.md', 'whats-new'],

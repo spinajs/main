@@ -17,15 +17,15 @@ const { value, pressed = false, count } = Astro.props;
   button {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    height: 2.25rem;
+    gap: var(--dp-filter-gap, 0.5rem);
+    height: var(--dp-filter-height, 2.25rem);
     margin: 0;
     padding: 0 0.75rem;
     border: var(--docs-border);
     border-radius: var(--docs-radius);
     background: none;
     color: var(--docs-text-muted);
-    font: var(--docs-type-small);
+    font: var(--dp-filter-font, var(--docs-type-small));
     cursor: pointer;
   }
 

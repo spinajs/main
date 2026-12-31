@@ -16,6 +16,7 @@ import { rehypeTables } from './src/markdown/rehype-tables.ts';
 import { rehypeTaskLists } from './src/markdown/rehype-task-lists.ts';
 import { remarkAlerts } from './src/markdown/remark-alerts.ts';
 import { remarkCodeTabs } from './src/markdown/remark-code-tabs.ts';
+import { remarkDiagnosticCodes } from './src/markdown/remark-diagnostic-codes.ts';
 import { remarkFeatureCards } from './src/markdown/remark-feature-cards.ts';
 import { remarkFileTree } from './src/markdown/remark-file-tree.ts';
 import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
@@ -33,7 +34,7 @@ const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join
 const pages = await loadDocsTree(settings.repoRoot);
 const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
 const sources = new Map(pages.map((page) => [page.url, page.sourcePath]));
-const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree, remarkFeatureCards, remarkPackageSections, remarkSystemMap];
+const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree, remarkFeatureCards, remarkPackageSections, remarkSystemMap, remarkDiagnosticCodes];
 if (settings.mermaid === 'svg') remarkPlugins.push([remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]);
 
 export default defineConfig({

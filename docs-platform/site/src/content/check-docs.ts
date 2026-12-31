@@ -46,6 +46,7 @@ export async function checkDocs(repoRoot: string): Promise<string[]> {
 /** What the Markdown of a page needs for its template. The rules of `package` look at the whole folder: packageReadmeProblems. */
 const TEMPLATE_RULES: Record<PageTemplate, ((markdown: string) => ConventionProblem[]) | undefined> = {
   article: undefined,
+  diagnostics: undefined,
   home: (markdown) => [...validateIndex(markdown), ...validateStartGroups(markdown)],
   landing: undefined,
   package: undefined,
