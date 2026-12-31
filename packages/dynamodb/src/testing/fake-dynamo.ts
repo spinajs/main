@@ -1,5 +1,5 @@
-import { ConditionalCheckFailedException, CreateTableCommand, DeleteItemCommand, DeleteTableCommand, DescribeTableCommand, DescribeTimeToLiveCommand, GetItemCommand, PutItemCommand, ResourceInUseException, ResourceNotFoundException, ScanCommand, UpdateItemCommand, UpdateTimeToLiveCommand } from '@aws-sdk/client-dynamodb';
-import type { AttributeValue } from '@aws-sdk/client-dynamodb';
+import { ConditionalCheckFailedException, CreateTableCommand, DeleteItemCommand, DeleteTableCommand, DescribeTableCommand, DescribeTimeToLiveCommand, DynamoDBClient, GetItemCommand, PutItemCommand, ResourceInUseException, ResourceNotFoundException, ScanCommand, UpdateItemCommand, UpdateTimeToLiveCommand } from '@aws-sdk/client-dynamodb';
+import type { AttributeValue, TableStatus } from '@aws-sdk/client-dynamodb';
 
 export type Item = Record<string, AttributeValue>;
 
@@ -39,7 +39,7 @@ function tokenize(expression: string): string[] {
 }
 
 /**
- * Parses the subset of the DynamoDB expression grammar the store may use:
+ * Parses the subset of the DynamoDB expression grammar a store may use:
  * OR / AND / NOT, parentheses, the comparators = < <= > >=, and the functions
  * attribute_exists / attribute_not_exists. Attribute names must go through
  * `#placeholders` (stricter than DynamoDB, so a reserved word such as Data or
@@ -278,20 +278,25 @@ function assertAllUsed(p: Placeholders): void {
 const metadata = { $metadata: {} };
 
 /**
- * Stateful in-memory stand-in for the AWS SDK v3 `DynamoDBClient`, for one
- * table keyed by one string hash key (`SessionId` unless given). It honours what the store's
- * correctness rests on: ConditionExpression on every write (failing with
+ * Stateful in-memory `DynamoDBClient` for one table keyed by the string hash key
+ * `keyAttribute`. It honours what a store's correctness rests on:
+ * ConditionExpression on every write (failing with
  * ConditionalCheckFailedException), UpdateItem creating a missing item when
  * no condition stops it, FilterExpression applied after the page is read,
  * paging through LastEvaluatedKey with a small page, and ValidationException
  * for unknown or unused placeholders. Unsupported commands and grammar throw.
  */
-export class FakeDynamo {
-  constructor(public readonly keyAttribute = 'SessionId') {}
+export class FakeDynamo extends DynamoDBClient {
+  constructor(public readonly keyAttribute: string) {
+    super({ region: 'fake' });
+  }
 
   public readonly items = new Map<string, Item>();
 
   public tableExists = false;
+
+  /** What DescribeTable answers for an existing table. While it is CREATING, item commands and UpdateTimeToLive are refused. */
+  public tableStatus: TableStatus = 'ACTIVE';
 
   public ttlAttribute: string | undefined;
 
@@ -304,20 +309,19 @@ export class FakeDynamo {
   /** Runs around every command; tests use it to interleave a concurrent write. */
   public around: ((command: string, input: Record<string, unknown>, run: () => Promise<unknown>) => Promise<unknown>) | undefined;
 
-  public async send(command: unknown): Promise<unknown> {
+  public override async send<Output>(command: unknown): Promise<Output> {
     const name = (command as { constructor: { name: string } }).constructor.name;
     const input = copy((command as { input: Record<string, unknown> }).input);
     this.sent.push({ command: name, input });
-    const run = () => this.dispatch(command, input);
-    return this.around ? this.around(name, input, run) : run();
+    const run = async () => this.tableCommand(command, input) ?? this.itemCommand(command, input);
+    return (await (this.around ? this.around(name, input, run) : run())) as Output;
   }
 
-  public destroy(): void {}
-
-  private async dispatch(command: unknown, input: Record<string, unknown>): Promise<unknown> {
+  /** undefined for a command on items. */
+  private tableCommand(command: unknown, input: Record<string, unknown>): unknown {
     if (command instanceof DescribeTableCommand) {
       this.requireTable();
-      return { Table: { TableName: input.TableName, TableStatus: 'ACTIVE' } };
+      return { Table: { TableName: input.TableName, TableStatus: this.tableStatus } };
     }
     if (command instanceof CreateTableCommand) {
       if (this.tableExists) {
@@ -332,7 +336,13 @@ export class FakeDynamo {
     }
     if (command instanceof UpdateTimeToLiveCommand) {
       this.requireTable();
+      if (this.tableStatus === 'CREATING') {
+        throw new ResourceInUseException({ message: `Table is being created: ${String(input.TableName)}`, ...metadata });
+      }
       const spec = input.TimeToLiveSpecification as { AttributeName: string; Enabled: boolean };
+      if (spec.Enabled && this.ttlAttribute) {
+        throw new ValidationException('TimeToLive is already enabled');
+      }
       this.ttlAttribute = spec.Enabled ? spec.AttributeName : undefined;
       return { TimeToLiveSpecification: spec };
     }
@@ -347,8 +357,14 @@ export class FakeDynamo {
       this.ttlAttribute = undefined;
       return {};
     }
+    return undefined;
+  }
 
+  private itemCommand(command: unknown, input: Record<string, unknown>): unknown {
     this.requireTable();
+    if (this.tableStatus === 'CREATING') {
+      throw new ResourceNotFoundException({ message: 'Requested resource not found', ...metadata });
+    }
 
     if (command instanceof GetItemCommand) {
       this.refuseExpressions(input);
@@ -379,7 +395,7 @@ export class FakeDynamo {
   }
 
   private update(input: Record<string, unknown>): unknown {
-    const p = placeholders(input as ExpressionInput);
+    const p = placeholders(input);
     const condition = typeof input.ConditionExpression === 'string' ? Parser.condition(input.ConditionExpression, p) : undefined;
     if (typeof input.UpdateExpression !== 'string') {
       throw new ValidationException('The fake requires an UpdateExpression');
@@ -409,7 +425,7 @@ export class FakeDynamo {
   }
 
   private scan(input: Record<string, unknown>): unknown {
-    const p = placeholders(input as ExpressionInput);
+    const p = placeholders(input);
     const filter = typeof input.FilterExpression === 'string' ? Parser.condition(input.FilterExpression, p) : undefined;
     const projection = typeof input.ProjectionExpression === 'string' ? input.ProjectionExpression.split(',').map((t) => t.trim()) : undefined;
     const projected = projection?.map((t) => {
@@ -437,7 +453,7 @@ export class FakeDynamo {
   }
 
   private check(input: Record<string, unknown>, old: Item | undefined): void {
-    const p = placeholders(input as ExpressionInput);
+    const p = placeholders(input);
     const condition = typeof input.ConditionExpression === 'string' ? Parser.condition(input.ConditionExpression, p) : undefined;
     assertAllUsed(p);
     if (condition && !evaluate(condition, old ?? {})) {
