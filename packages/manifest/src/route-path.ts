@@ -47,5 +47,5 @@ export function withRoutePrefix(prefix: string | undefined, path: string): strin
   return prefix ? `/${prefix}${path}` : path;
 }
 
-/** The id of a route, `GET /users/:id`: its key in a manifest diff and its `id` in `authz.entryPoints`. */
+/** The id of a route, `GET /users/:id`: its key in a manifest diff and its `id` in the `entryPoints` of `authz` and `tenancy`. */
 export const routeKey = (r: RouteEntry): string => `${r.method.toUpperCase()} ${r.fullPath}`;

@@ -20,7 +20,7 @@
 2. Walk the entries. Each controller lists its routes, inherited ones included, with the method, the request path (`fullPath`), the parameters, the return type and the guards. This check fails when a write route, or its controller, is declared `@Public` or `@AllowAnonymous`:
 
 ```ts sample
-import { publishedManifest, readManifest } from '@spinajs/manifest';
+import { publishedManifest, readManifest, routeKey } from '@spinajs/manifest';
 import type { ControllerEntry, RouteEntry } from '@spinajs/manifest';
 
 const WRITES: ReadonlySet<RouteEntry['method']> = new Set(['post', 'put', 'patch', 'delete']);
@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   const manifest = publishedManifest(await readManifest('app.manifest.json'));
 
   const open = manifest.controllers.flatMap((controller) =>
-    controller.routes.filter((route) => WRITES.has(route.method) && isOpen(controller, route)).map((route) => `${route.method.toUpperCase()} ${route.fullPath} (${controller.className}.${route.handler})`),
+    controller.routes.filter((route) => WRITES.has(route.method) && isOpen(controller, route)).map((route) => `${routeKey(route)} (${controller.className}.${route.handler})`),
   );
 
   for (const route of open) {

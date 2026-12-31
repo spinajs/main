@@ -18,7 +18,7 @@ Your team has rules the framework does not know: every route under `/admin` chec
 
 ```ts sample
 import { createDoctorContext, DEFAULT_RULES, formatDiagnostics, runDoctor, summarize, type DoctorFormat, type DoctorRule } from '@spinajs/compiler';
-import { readManifest, type Diagnostic } from '@spinajs/manifest';
+import { readManifest, routeKey, type Diagnostic } from '@spinajs/manifest';
 
 const adminRoutesCheckAccess: DoctorRule = {
   code: 'APP001',
@@ -32,7 +32,7 @@ const adminRoutesCheckAccess: DoctorRule = {
         out.push({
           code: 'APP001',
           severity: 'error',
-          message: `${controller.className}.${route.handler} (${route.method.toUpperCase()} ${route.fullPath}) has no @Access`,
+          message: `${controller.className}.${route.handler} (${routeKey(route)}) has no @Access`,
           // an inherited route is fixed on the subclass, not in the base it came from
           source: route.inheritedFrom ? controller.source : route.source,
         });
