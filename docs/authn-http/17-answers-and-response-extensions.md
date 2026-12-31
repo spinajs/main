@@ -93,9 +93,9 @@ DI.register(TermsResponseExtension).as(AuthnResponseExtension);
 
 ```ts sample
 import '@spinajs/authn-http';
-import { ClientContext, authnFailureResponse, authnSessionCookie } from '@spinajs/authn-http';
+import { ClientContext, authnFailureResponse, authnSessionCookie, stampClient } from '@spinajs/authn-http';
 import type { AuthnClientContext } from '@spinajs/authn-http';
-import { AuthnService } from '@spinajs/authn/contracts';
+import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -134,10 +134,13 @@ export class MagicLinkController extends BaseController {
     const ip = client.ip;
     const result = await authn.authenticate({ kind: 'external', provider: 'magic-link', payload: { token } }, { ...(ip ? { ip } : {}), now: new Date(), purpose: 'login' });
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined);
+    const sessions = await this.Container.resolve(SessionIssuer);
     if (result.status === 'mfa_required') {
+      await stampClient(sessions, result.pending, client);
       return new Ok({ MfaRequired: [...result.steps] }, { Coockies: [authnSessionCookie(this._cfg, result.pending)], Headers: [NO_STORE] });
     }
     if (!result.session) return authnFailureResponse();
+    await stampClient(sessions, result.session, client);
     const principal = await authn.principalOf(result);
     return new Ok({ Identity: { type: principal.type, id: principal.id } }, { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
   }
