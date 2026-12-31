@@ -127,7 +127,7 @@ DI.register(DenyOnlyPolicies).as(ActionHook);
 
 | Error code | Field | When |
 | --- | --- | --- |
-| `invalid_command` | the policy field, such as `policy.effect` | Bad shape, `source` set, past `expiresAt`, too long for the columns, an id another store holds. |
+| `invalid_command` | the policy field, such as `policy.effect` | Bad shape, `source` set, past `expiresAt`, too long for the columns, an id another store holds, a resource type that a named permission is not checked on. |
 | `unknown_permission` | `policy.permissions` | An exact permission that is not registered. |
 | `rule_not_compilable` | `policy.when` | A condition that does not parse, or calls an unknown function. |
 | `not_list_filterable` | `policy` | The policy would make a `list: true` permission need the row. |

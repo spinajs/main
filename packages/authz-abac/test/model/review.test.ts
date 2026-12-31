@@ -553,6 +553,14 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       expect(() => m.validate({ id: 'x', effect: 'permit', permissions: ['file:read'], when: { fn: 'nope' } })).to.throw(AuthzConfigError, /unknown condition function "nope"/);
     });
 
+    it('validate() refuses a resource type its permission is not checked on, as the boot does', async () => {
+      const m = await model({ stores: [new MemoryPolicyStore([])] });
+      const validate = (over: Partial<Policy>) => () => m.validate({ id: 'x', effect: 'deny', permissions: ['file:read'], ...over });
+      expect(validate({ resourceTypes: ['file', 'invoice'] })).to.throw(AuthzConfigError, 'resourceTypes names "invoice", which file:read is not checked on');
+      expect(validate({ resourceTypes: ['file', '$global'] })).not.to.throw();
+      expect(validate({ permissions: ['file:*'], resourceTypes: ['invoice'] })).not.to.throw();
+    });
+
     it('a disposed model neither reloads nor retries (m3)', async () => {
       const store = new MemoryPolicyStore([policy('read')]);
       const m = await model({ stores: [store], retryMs: 2 });

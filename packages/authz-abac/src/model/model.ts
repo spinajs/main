@@ -482,9 +482,9 @@ export class AbacModel extends AuthorizationModel {
 
   /**
    * Checks a policy a write handler is about to store as this model would load it: shape, condition
-   * with this model's functions, registered permissions, and an id no other store's policy uses.
-   * One bad row would make every reload fail, and the model indeterminate, so the handler (L9's
-   * `policy.put`) calls this first.
+   * with this model's functions, registered permissions, an id no other store's policy uses, and resource
+   * types the named permissions are checked on. One bad row would make every reload fail, and the model
+   * indeterminate, or stop the next boot, so the handler (L9's `policy.put`) calls this first.
    */
   validate(policy: Omit<Policy, 'source'>, source = 'db'): void {
     if (!this.registry) throw new AuthzConfigError(`${this.name}: the model is used before init`);
@@ -492,6 +492,12 @@ export class AbacModel extends AuthorizationModel {
     const holder = this.policies.storeOf.get(p.policy.id);
     if (holder !== undefined && holder !== source) throw new AuthzConfigError(`${p.where}: the id is already used by a policy from store ${JSON.stringify(holder)}`);
     new PolicyIndex([p], this.registry);
+    // Boot rule 7 (validateBoot): a stored policy that breaks it would stop the next start.
+    for (const name of p.policy.permissions.filter((n) => !n.includes('*'))) {
+      const { types } = this.registry.require(name);
+      const wrong = p.policy.resourceTypes?.find((type) => type !== GLOBAL.type && !types.includes(type));
+      if (wrong !== undefined) throw new AuthzConfigError(`${p.where}: resourceTypes names ${JSON.stringify(wrong)}, which ${name} is not checked on`);
+    }
   }
 
   /** Boot refs for validateBoot (design §6.5 rules 7 and 10), fed through AbacContributor. */
