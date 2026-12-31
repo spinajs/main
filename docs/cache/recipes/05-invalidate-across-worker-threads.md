@@ -30,7 +30,6 @@ export async function pricesChanged(): Promise<void> {
 
 ## How it works
 
-
 ```mermaid
 sequenceDiagram
   participant A as Worker thread A
@@ -50,11 +49,13 @@ See [The message bus](../01-bus-and-tiers.md#the-message-bus) for the full rules
 
 ## Variations
 
-- **Name the transport in configuration.** With a second transport package installed, the bus needs the name, and the application does not start without it. In tests, name `InProcessTransport`:
+- **Name the transport in configuration.** With a second transport package installed, the bus needs the name, and the application does not start without it:
 
 ```json
 { "messageBus": { "transport": "WorkerTransport" } }
 ```
+
+  In a test, name `InProcessTransport` instead, and no message leaves the thread.
 
 - **A shared store behind a local tier.** `TieredCacheStore` puts a `MemoryCacheStore` (`upper`) in front of a shared store (`lower`). `lower` names a `CacheStore` registered under its class name: `RedisCacheStore` of [`@spinajs/cache-redis`](../../cache-redis/README.md), or your own `CacheStore` that keeps the version contract described in [Tags and versions](../README.md#tags-and-versions).
 
