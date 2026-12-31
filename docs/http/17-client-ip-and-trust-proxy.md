@@ -8,14 +8,14 @@ When it resolves, `RealIp` (Order 1, as `AuthnRealIp`, which `@spinajs/authn-htt
 
 Per request (`onBefore`), RealIp stores that trust (`effectiveTrust()`) in `req.storage.proxyTrust`, so later middlewares and controllers read it with `requestProxyTrust(req)` instead of parsing a setting again. Then it writes `clientAddress(req)` to `req.storage.realIp`, which computes `trustedClientAddress(socketAddress, xForwardedFor, trust)`:
 
-1. Starts from the socket address (IPv4-mapped IPv6 such as `::ffff:10.0.0.5` becomes `10.0.0.5`). Node appends a zone id to a link-local peer (`fe80::1%eth0`); it is dropped, so the peer is `fe80::1` and matches `linklocal`. No socket address: `undefined`.
+1. Starts from the socket address (IPv4-mapped IPv6 such as `::ffff:10.0.0.5` becomes `10.0.0.5`). Node appends a zone id to a link-local peer (`fe80::1%eth0`); it is dropped, so the peer is `fe80::1` and matches `linklocal`. A Unix socket or named pipe (`http.port` set to a path) has no address: a hop count counts it as the first proxy; with an address list or no trust the client address is `undefined`.
 2. Walks the `X-Forwarded-For` entries from right to left. It steps to the next entry only while the current address is trusted:
    - hop count `n`: for the first `n` steps;
    - address list: while the current address is in the list.
 3. Stops at the first entry that is not an IP address. An IPv6 address with a zone id (`fe80::1%eth0`) counts as none, though `isIP` accepts it.
 4. The result is always an IP address without a zone id.
 
-`requestOrigin(req, trust)` returns the app's origin as the client sees it: `X-Forwarded-Proto` and `X-Forwarded-Host` (first value) count only when the socket peer is trusted.
+`requestOrigin(req, trust)` returns the app's origin as the client sees it: `X-Forwarded-Proto` and `X-Forwarded-Host` (first value) count only when the socket peer is trusted. The peer of a Unix socket or named pipe is trusted by a hop count only.
 
 Express's own `trust proxy` setting and `req.ip` are not used.
 
@@ -123,6 +123,7 @@ With `@spinajs/authn-http`, extend `AuthnRealIp` instead of `RealIp`.
 - Without `http.trustProxy` (or `authn.http.trustProxy` with `@spinajs/authn-http`), behind a proxy every request shows the proxy's address: rate limits and logs then treat all clients as one, and one client can use up a route's whole budget.
 - Trusting too much lets clients forge their address: with `trustProxy: 2` and only one real proxy, a client-sent `X-Forwarded-For` entry is believed.
 - A hop count trusts any peer for that many steps; an address list trusts only listed peers. Prefer a list when proxy addresses are known.
+- When the proxy reaches the app over a Unix socket or named pipe, set a hop count (`trustProxy: 1` for one proxy). A list of addresses cannot match a socket path.
 - A non-IP entry in `X-Forwarded-For` (eg. `unknown`, or `fe80::1%eth0` with a zone id) stops the walk at the last good address, so a zone id never reaches `realIp` or a throttle key. The zone id of a link-local socket address comes from the kernel, not the client, so it is dropped instead: the peer is a client address and a trusted peer like any other.
 - `requestOrigin()` takes only the first `X-Forwarded-Proto` and `X-Forwarded-Host` value, as express does; the trusted proxy must overwrite both headers, not append to them. This is kept on purpose: reading the hop-aligned entry would change what `http.trustProxy` means.
 

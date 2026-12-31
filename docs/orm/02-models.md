@@ -109,7 +109,7 @@ sequenceDiagram
 | `Comment` | `string` | Column comment. |
 | `DefaultValue` | `any` | Database default. The `ModelBase` constructor copies it onto the instance. A default the server computes is a `RawQuery` here and is not copied. |
 | `Unsigned` | `boolean` | Numeric sign. |
-| `Nullable` | `boolean` | `false` on a non-key column makes `toSql()` and `dehydrate()` throw `Field <name> cannot be null` on an empty value. |
+| `Nullable` | `boolean` | `false` on a non-key column makes `toSql()` and `dehydrate()` throw `Field <name> cannot be null` on an empty value. An `undefined` column whose `DefaultValue` is a `RawQuery` is left out instead. |
 | `PrimaryKey` | `boolean` | Reflected key flag. It does **not** feed `descriptor.PrimaryKey`. |
 | `AutoIncrement` | `boolean` | Reflected identity flag. |
 | `Unique` | `boolean` | Unique constraint. `fresh()` falls back to unique columns when the model has no key; `getOrCreate()` and `getOrNew()` match on them. |
@@ -199,11 +199,10 @@ without such a default refuses the insert on most servers (SQLite stores a NULL 
 `NOT NULL`; see the `'auto'` row above); use `@Primary({ generated: 'uuid' })` when the application generates
 the key. Measured on the other servers: SQL Server inserts the row with its default (`binary(16) DEFAULT
 CAST(NEWID() AS binary(16))`) but reports no key, so the model stays without one and `save()` of a parent with
-new children throws `OrmException` (`... returned no generated key ...`). MySQL reads an expression default
-(`DEFAULT (UUID_TO_BIN(UUID()))`) as text, the constructor copies that text onto the key, and the row is written
-with 16 zero bytes. With the manifest source MySQL inserts the row with its default but reports no key either (it
-reports only an `AUTO_INCREMENT` key, see [MySQL](../orm-mysql/04-inserts-and-generated-keys.md)), with the same
-result as SQL Server.
+new children throws `OrmException` (`... returned no generated key ...`). MySQL inserts the row with its default
+(`DEFAULT (UUID_TO_BIN(UUID()))`) but reports no key either (it reports only an `AUTO_INCREMENT` key, see
+[MySQL](../orm-mysql/04-inserts-and-generated-keys.md)), with the same result as SQL Server. On MariaDB, which does
+not mark expression defaults, use the manifest source or `@Primary({ generated: 'uuid' })` for such a key.
 
 `model.insert()`, `Model.insert(...)` and the unit of work take generated keys from the
 connection's `ServerResponseMapper.insertedKeys(response, insert)`: one key per inserted row, in
@@ -685,6 +684,63 @@ Applications rarely call it themselves; a package's decorator does, on the model
 - [`@spinajs/orm-history`](../orm-history/README.md): `@History()` adds `Model.history()` and `row.history()`.
 - `@spinajs/audit-orm`: `@Auditable()` gives a model `Model.audit()` and `row.audit()` ([Reading the trail](../audit/02-reading-the-trail.md)).
 - [`@spinajs/intl-orm`](../intl-orm/01-translatable-models.md): `@Translatable()` adds `row.translate()` and `row.setLanguage()`, typed by `TranslatableRow`.
+
+### Models that opt in to a package
+
+A package that treats marked models differently needs two parts: a decorator that writes a declaration on the model
+descriptor and registers the class under a token of the package, and a service that knows the marked models. The service
+extends `DeclaredModels<Declaration, Index>`. It adds no method to call from outside; a subclass offers its own.
+
+The declaration extends `ModelDeclaration`: its `model` is the class that declared it. The descriptor of a subclass holds
+a copy of its base's fields, and `declared()` tells the copy from the original by that class.
+
+```ts sample
+import { DI, Injectable, Singleton, token } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
+import { DeclaredModels, extractDecoratorDescriptor } from '@spinajs/orm';
+import type { IModelDescriptor, ModelBase, ModelDeclaration } from '@spinajs/orm';
+
+declare module '@spinajs/orm' {
+  interface IModelDescriptor {
+    Exported?: ModelDeclaration;
+  }
+}
+
+const EXPORTED_MODELS = token<ModelBase>('exported_models');
+
+export function Exported(): ClassDecorator {
+  return extractDecoratorDescriptor((descriptor: IModelDescriptor, target: Class<ModelBase>) => {
+    descriptor.Exported = { model: target };
+    DI.register(target).asToken(EXPORTED_MODELS);
+  }) as ClassDecorator;
+}
+
+@Singleton()
+@Injectable()
+export class ExportedModels extends DeclaredModels<ModelDeclaration, ReadonlySet<object>> {
+  protected readonly Recorded = EXPORTED_MODELS;
+
+  public has(model: object): boolean {
+    return this.index()?.has(model) ?? this.declared(model) !== undefined;
+  }
+
+  protected declarationOn(descriptor: IModelDescriptor): ModelDeclaration | undefined {
+    return descriptor.Exported;
+  }
+
+  protected createIndex(models: readonly object[]): ReadonlySet<object> {
+    return new Set(models.filter((model) => this.declared(model) !== undefined));
+  }
+
+  protected unlisted(): Error {
+    return new Error('an @Exported() model needs its own @Model()');
+  }
+}
+```
+
+The Orm takes no more models once it resolved, so a decorator should refuse a class from then on (`DI.get(Orm)`). The
+index holds for its Orm and the classes marked so far: a class declared after the index was built is checked as well.
+`CacheableModels` of `@spinajs/cache-orm` and `TenantModels` of `@spinajs/tenancy-orm` are built on it.
 
 ## Column SQL specs, indexes and partial models
 

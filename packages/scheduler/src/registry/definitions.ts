@@ -143,6 +143,13 @@ export function buildDefinitions(input: BuildDefinitionsInput): ScheduleDefiniti
         problems.push(`schedule '${name}': unknown task '${task}' (no @Schedule class with this name)`);
         continue;
       }
+      const namesake = input.declarations.find((d) => d.target !== t.target && d.target.name === task);
+      if (namesake) {
+        problems.push(
+          `schedule '${name}': task '${task}' names two classes, of schedules '${t.name}' and '${namesake.name}'; rename one of the two classes`,
+        );
+        continue;
+      }
       target = t.target;
       if (!base) baseOptions = t.options;
     }

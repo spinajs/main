@@ -1,15 +1,14 @@
-import { isDeepStrictEqual } from 'node:util';
 import { CACHE_METRICS, DEFAULT_CACHE } from '@spinajs/cache';
 import type { CacheOptions } from '@spinajs/cache';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable, Singleton } from '@spinajs/di';
-import { Perf } from '@spinajs/log-common';
-import { extractModelDescriptor, populatedFrom } from '@spinajs/orm';
+import { Log, Logger, Perf } from '@spinajs/log-common';
+import { populatedFrom } from '@spinajs/orm';
 import type { SelectQueryBuilder } from '@spinajs/orm';
 import { CacheableModels } from './cacheable-models.js';
-import type { CacheableEntry, ReadTags } from './cacheable-models.js';
+import type { ReadTags } from './cacheable-models.js';
 import type { OpaquePolicy } from './config.js';
-import { CacheOpaqueStatement, CacheUntrackedTable } from './errors.js';
+import { CacheOpaqueStatement, CacheUnlistedModel, CacheUntrackedTable } from './errors.js';
 import type { CacheQueryMark } from './query.js';
 import { readSet } from './read-set.js';
 import type { ReadSet } from './read-set.js';
@@ -23,27 +22,19 @@ export interface StatementPlan {
 
 export type OrmSkipReason = 'opaque' | 'untracked' | 'principal' | 'transaction';
 
-// Tags hold the values of the entry's model. A select without a model, or through another model of the table, may
-// compare a converted column with another spelling, so such a column names no partition.
-function partitionsOf(entry: CacheableEntry | undefined, query: SelectQueryBuilder): readonly string[] {
-  if (entry === undefined) return [];
-  const own = extractModelDescriptor(query.Model)?.Converters;
-  return entry.partitionBy.filter((column) => isDeepStrictEqual(own?.get(column), entry.descriptor.Converters.get(column)));
-}
-
 const quoted = (tables: readonly string[]): string => tables.map((table) => `'${table}'`).join(', ');
 
 function untrackedMessage(site: string, tables: readonly string[]): string {
   const verb = tables.length === 1 ? 'is' : 'are';
-  return `.cache() at ${site}: ${quoted(tables)} ${verb} not the table of a cacheable model, so a write there would not invalidate the entry. Declare its model with @Cacheable() or registerCacheable(Model)`;
+  return `.cache() ${site}: ${quoted(tables)} ${verb} not the table of a cacheable model, so a write there would not invalidate the entry. Declare its model with @Cacheable() or registerCacheable(Model)`;
 }
 
 function opaqueMessage(site: string, tables: readonly string[]): string {
-  return `.cache() at ${site}: the statement on ${quoted(tables)} holds a raw fragment, a sub-select, a CTE or a relation callback, so what it reads cannot be described. Name the tags it depends on with .cache({ tags }), or set cache.orm.onOpaque to 'skip'`;
+  return `.cache() ${site}: the statement on ${quoted(tables)} holds a raw fragment, a sub-select, a CTE or a relation callback, so what it reads cannot be described. Name the tags it depends on with .cache({ tags }), or set cache.orm.onOpaque to 'skip'`;
 }
 
 function principalMessage(site: string, sources: readonly string[]): string {
-  return `.cache() at ${site}: the statement is filtered for the current user by ${sources.join(', ')}. Such a statement cannot be cached, also not with tags. Remove .cache() from it`;
+  return `.cache() ${site}: the result depends on the current user (${sources.join(', ')}). Such a statement cannot be cached, also not with tags. Remove .cache() from it`;
 }
 
 /** The nearest `.cache()` up the chain of selects that populated this one. */
@@ -61,6 +52,9 @@ function inheritedRefusal(query: SelectQueryBuilder, read: ReadSet, untracked: r
   return read.opaque ? 'opaque' : undefined;
 }
 
+/** The errors of `.cache()` that fail the statement; any other failure of the cache leaves it uncached. */
+const isRefusal = (error: unknown): boolean => error instanceof CacheOpaqueStatement || error instanceof CacheUntrackedTable || error instanceof CacheUnlistedModel;
+
 /** Decides how a select is cached, or why not. */
 @Singleton()
 @Injectable()
@@ -71,22 +65,36 @@ export class SelectCachePlanner {
   @Config('cache.orm.onOpaque')
   protected OnOpaque: OpaquePolicy;
 
-  /** The plan of a select, undefined when it consults no cache; throws the refusals. */
+  @Logger('cache')
+  protected Log: Log;
+
+  /** The plan of a select, undefined when it consults no cache or planning fails; throws the refusals only. */
   public plan(query: SelectQueryBuilder): StatementPlan | undefined {
-    const own = query.Context.cache;
-    if (own !== undefined) return this.planAsked(query, own);
-    const inherited = inheritedMark(query);
-    return inherited === undefined ? this.planRowLookup(query) : this.planInherited(query, inherited);
+    try {
+      return this.planStatement(query);
+    } catch (error) {
+      if (isRefusal(error)) throw error;
+      Perf.count(CACHE_METRICS.error, 1, { layer: 'orm', op: 'get' });
+      this.Log.warn({ op: 'get', error }, 'cache-orm: get failed; the statement runs as if nothing were cached');
+      return undefined;
+    }
   }
 
   /** The read set with the declared partitions, never undefined, so an undeclared column never becomes a `part` read. */
   public describe(query: SelectQueryBuilder): ReadSet {
-    return readSet(query, { partitions: (table) => partitionsOf(this.Models.ofTable(table), query) });
+    return readSet(query, { partitions: (table) => this.Models.ofTable(table)?.partitionBy ?? [] });
   }
 
   /** Counts a select that `.cache()` covers and that runs uncached. */
   public skipped(cache: string, reason: OrmSkipReason): void {
     Perf.count(CACHE_METRICS.skip, 1, { cache, layer: 'orm', reason });
+  }
+
+  private planStatement(query: SelectQueryBuilder): StatementPlan | undefined {
+    const own = query.Context.cache;
+    if (own !== undefined) return this.planAsked(query, own);
+    const inherited = inheritedMark(query);
+    return inherited === undefined ? this.planRowLookup(query) : this.planInherited(query, inherited);
   }
 
   /** What the statement's own `.cache()` asked for. */

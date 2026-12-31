@@ -5,9 +5,9 @@ import { ReplyError } from 'ioredis';
 import { CacheService, cache, preferredTagBus, stampBumps } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
-import { RedisCacheConnection, RedisCacheStore, RedisTagBus } from '../src/index.js';
+import { RedisCacheConnection, RedisTagBus } from '../src/index.js';
 import { bumpChannel } from '../src/keys.js';
-import { HOUR, mockApp, settle, until } from './support.js';
+import { mockApp, openStore, settle, until } from './support.js';
 
 // ioredis types ReplyError as any.
 const refusal = (): Error => new (ReplyError as new (message: string) => Error)('NOPERM this user has no permissions to access one of the channels used as arguments');
@@ -72,7 +72,7 @@ describe('RedisTagBus (ioredis-mock)', () => {
   // Fails for a bus that reports only a re-subscription (gaps() stays 0), and for one that replays past gaps to a
   // listener added later.
   it('reports a gap after every subscription, the first one included, to the listeners registered at that moment', async () => {
-    const created = sinon.spy(connection, 'createSubscriber');
+    const created = sinon.spy(connection, 'duplicate');
     const bus = new RedisTagBus().useConnection(connection);
     const gaps = gapCounter(bus);
     await until(() => gaps() === 1);
@@ -84,7 +84,7 @@ describe('RedisTagBus (ioredis-mock)', () => {
   });
 
   it('reports the gap only after Redis confirmed the subscription', async () => {
-    const created = sinon.spy(connection, 'createSubscriber');
+    const created = sinon.spy(connection, 'duplicate');
     const bus = new RedisTagBus().useConnection(connection);
     const gaps = gapCounter(bus);
     await until(() => gaps() === 1);
@@ -107,7 +107,7 @@ describe('RedisTagBus (ioredis-mock)', () => {
   });
 
   it('keeps the connection when Redis refuses SUBSCRIBE, and asks again on it later', async () => {
-    const created = sinon.spy(connection, 'createSubscriber');
+    const created = sinon.spy(connection, 'duplicate');
     const bus = new RedisTagBus().useConnection(connection);
     const gaps = gapCounter(bus);
     await until(() => gaps() === 1);
@@ -126,7 +126,7 @@ describe('RedisTagBus (ioredis-mock)', () => {
   });
 
   it('drops the pending retry of a refused SUBSCRIBE when the connection is ready again', async () => {
-    const created = sinon.spy(connection, 'createSubscriber');
+    const created = sinon.spy(connection, 'duplicate');
     const bus = new RedisTagBus().useConnection(connection);
     const gaps = gapCounter(bus);
     await until(() => gaps() === 1);
@@ -142,7 +142,7 @@ describe('RedisTagBus (ioredis-mock)', () => {
   });
 
   it('reconnects when SUBSCRIBE fails without an answer from Redis, and reports no gap', async () => {
-    const created = sinon.spy(connection, 'createSubscriber');
+    const created = sinon.spy(connection, 'duplicate');
     const bus = new RedisTagBus().useConnection(connection);
     const gaps = gapCounter(bus);
     await until(() => gaps() === 1);
@@ -156,7 +156,7 @@ describe('RedisTagBus (ioredis-mock)', () => {
   });
 
   it('closes its subscriber connection when the app is disposed', async () => {
-    const created = sinon.spy(connection, 'createSubscriber');
+    const created = sinon.spy(connection, 'duplicate');
     new RedisTagBus().useConnection(connection);
     const ended = new Promise<void>((resolve) => created.returnValues[0].once('end', () => resolve()));
     await app.dispose();
@@ -174,13 +174,13 @@ describe('RedisTagBus (ioredis-mock)', () => {
     await app.dispose();
     app = await mockApp({ bus: 'RedisTagBus', caches: { shared: { store: 'TieredCacheStore', lower: 'RedisCacheStore' } } });
     connection = await app.resolve(RedisCacheConnection);
-    const created = sinon.spy(connection, 'createSubscriber');
+    const created = sinon.spy(connection, 'duplicate');
     const gaps = gapCounter(await app.resolve(RedisTagBus));
     await app.resolve(CacheService);
     await until(() => gaps() === 1);
     await cache('shared').set('k', 7, { ttl: '1m', tags: ['any:t'] });
     // Another process's write: it bumps Redis, and its message never arrives here.
-    await new RedisCacheStore().useConnection(connection, HOUR).bump([{ tag: 'any:t', version: 'lost' }]);
+    await (await openStore(app)).bump([{ tag: 'any:t', version: 'lost' }]);
     expect(await cache('shared').get('k')).to.eq(7);
     created.returnValues[0].emit('ready');
     await until(() => gaps() === 2);

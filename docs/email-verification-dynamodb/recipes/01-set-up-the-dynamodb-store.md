@@ -98,7 +98,7 @@ The AWS CLI also needs some credentials, for example `AWS_ACCESS_KEY_ID=local` a
 ## How it works
 
 - Importing the package registers `DynamoDbEmailVerificationStore` under the `EmailVerificationStore` token. `emailVerification.store` picks it by class name.
-- On `resolve()` the store builds the client from `emailVerification.dynamodb.config`. With `createTable: true` (the default) it describes the table and creates it when missing: string hash key `pk`, on-demand billing. It then waits up to 120 s for the table and enables TTL on the `ExpiresAt` attribute.
+- On `resolve()` the store builds the client from `emailVerification.dynamodb.config`. With `createTable: true` (the default) it looks the table up and creates it when missing: string hash key `pk`, on-demand billing. It waits up to 120 s while the table is being created, and enables TTL on the `ExpiresAt` attribute.
 - Everything lives in that one table, told apart by the `pk` prefix: `V#` verdicts, `S#` list manifests and the source index, `C#` chunks of domains, `L#version` the list version, `M#` sync state. The store uses `GetItem`, `PutItem` and `DeleteItem` only.
 - A cached verdict carries `ExpiresAt` in epoch seconds, and DynamoDB TTL deletes it later. A read ignores a verdict whose `ExpiresAt` has passed, so expiry does not depend on when TTL runs.
 - A domain list larger than the 400 KB item limit is split into chunk items of up to about 300 KB. An edit writes a new generation of chunks and swaps it in with a conditional write, so a reader sees the old list or the new one, never a mix.

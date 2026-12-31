@@ -87,6 +87,7 @@ Every column of `DbConfig`, `Value` and `Default` in their canonical stored stri
 | `Type` | `"number"` | One of the entry types of `@spinajs/configuration-db-source`. |
 | `Required`, `Watch`, `Exposed` | `true` | Flags as stored. |
 | `Environment` | `null` | As stored. |
+| `Scope` | `"shared"` | Always `shared`: the api serves no rows of a branch. |
 
 ## Errors
 

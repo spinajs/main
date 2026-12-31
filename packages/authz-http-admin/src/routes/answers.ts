@@ -1,34 +1,9 @@
 import { AuthzAdminFailure } from '@spinajs/authz';
-import { UnknownAuthzDomain } from '@spinajs/authz-http';
+import { UnknownAuthzDomain, refused, respond } from '@spinajs/authz-http';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { BadRequestResponse, Conflict, ForbiddenResponse, NotFound, Ok, ServerError } from '@spinajs/http';
 import type { Response } from '@spinajs/http';
 import { ValidationFailed } from '@spinajs/validation';
 import type { IValidationError } from '@spinajs/validation';
-
-import { adminErrorStatus } from './status.js';
-
-export function respond(status: number, body: unknown): Response {
-  switch (status) {
-    case 200:
-      return new Ok(body);
-    case 403:
-      return new ForbiddenResponse(body);
-    case 404:
-      return new NotFound(body);
-    case 409:
-      return new Conflict(body);
-    case 500:
-      return new ServerError(body);
-    default:
-      return new BadRequestResponse(body);
-  }
-}
-
-/** The answer of an AuthzAdminFailure: its status with `{ error: { code, message, field? } }`. */
-export function refused(e: AuthzAdminFailure): Response {
-  return respond(adminErrorStatus(e.code), { error: { code: e.code, message: e.message, ...(e.field === undefined ? {} : { field: e.field }) } });
-}
 
 const COMPOSITE = new Set(['anyOf', 'oneOf', 'allOf', 'if', 'not']);
 const inBranch = (e: IValidationError): boolean => /\/(anyOf|oneOf|allOf)\/\d+\//.test(e.schemaPath);

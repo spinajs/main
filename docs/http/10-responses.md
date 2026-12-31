@@ -56,7 +56,7 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | `FileResponse` | 200, 206, 304, 412 or 416 | none | | Sends a file from a provider (default `local`) as an attachment or inline. See [File responses](#file-responses). |
 | `BufferResponse` | 200 or `options.StatusCode` | none | | `new BufferResponse(bytes, mimeType, options?)`. Sends a `Buffer` or `Uint8Array`, such as a rendered PNG, always with the given `Content-Type`. The bytes are not copied, so do not change them afterwards. Anything else, or an empty mime type, throws `InvalidArgument`. |
 | `SseResponse` | 200 | none | | `new SseResponse(handler, options?)`. See [Server-sent events](30-server-sent-events.md). |
-| `ZipResponse` | 200 | none | | Zips a file from a provider and sends the archive; the archive is deleted afterwards. |
+| `ZipResponse` | 200 | none | | Zips a file from a provider and sends the archive; the archive is deleted afterwards. It is written to the `fs-temp` provider when that is on local disk, otherwise the file's own provider decides where it goes. |
 | `JsonFileResponse` | 200 or `options.StatusCode` | none | | `Json` sent as an attachment named `filename`: `new JsonFileResponse(data, filename, options?)`. Sent whole, without byte ranges. |
 | `Redirect` | 302 or the given status | none | | `new Redirect(url, status?, responseOptions?)`. |
 | `NotModified` | 304 | none | | No body; sends only its `Headers`. For a middleware that answers a conditional request itself; see [ETag and 304](#etag-and-304). |
@@ -85,9 +85,9 @@ The classes with a data argument take `(data, options?: IResponseOptions)`. The 
 
 ## File responses
 
-`FileResponse` checks the file on its provider, then sends it with Express' `res.sendFile` (the `send` module). For a remote provider it downloads a temporary copy and deletes it after sending; a local file is sent in place.
+`FileResponse` checks the file on its provider, then sends it with Express' `res.sendFile` (the `send` module). For a remote provider it downloads a temporary copy and deletes it after sending; a local file is sent in place and kept, also through a wrapping provider such as `fsReadOnly`, `fsTemp` or `fsTenant`.
 
-1. `getFs(provider)`: a missing provider throws `IOFail` (500).
+1. `getFs(provider)`: a provider name that is not configured throws `ResolveException` (500).
 2. `provider.exists(path)`: `false` throws `ResourceNotFound` (404).
 3. `provider.download(path)`: the local path of the file.
 4. A `Range: bytes=-N` with `N` at least the file size becomes `bytes=0-`, the whole file (RFC 9110 §14.1.2), and `Range: bytes=-` is dropped. `send` would answer both with 416. Only these exact spellings are rewritten, sent once and at most 64 characters long, with `N` of 1 to 15 digits (leading zeros count as digits). Any other `Range` (spaces or tabs inside, `BYTES=`, a list, more digits, a repeated header) reaches `send` as the client sent it, and range-parser alone judges it.
@@ -362,7 +362,7 @@ An `execute()` that needs only part of the built-in work returns one of these. E
 
 A class that writes the body itself applies the options with `_setHeaders(res, options)` and `_setCoockies(res, options)` before it writes. `_setCoockies` signs the cookies marked `signed` and adds the defaults of `http.cookie.options`.
 
-`mergeVary(...values)` returns the field names of several `Vary` values (`VaryValue`, a header value or `undefined`), each name once.
+`mergeVary(...values)` returns the field names of several `Vary` values (`VaryValue`, a header value or `undefined`), each name once. `headerFields(value)` splits one value of any header that lists names, as sent.
 
 ## Important behaviour
 

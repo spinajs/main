@@ -73,6 +73,7 @@ export * from './schema-diff/index.js';
 export * from './session-settings.js';
 export * from './replica-router.js';
 export * from './connection-router.js';
+export * from './declared-models.js';
 export * from './capture/index.js';
 export * from './result-cache.js';
 export * from './populated-from.js';

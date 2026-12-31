@@ -3,9 +3,9 @@ import 'mocha';
 import sinon from 'sinon';
 import { cache } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
-import { RedisCacheConnection, RedisCacheStore } from '../src/index.js';
+import { RedisCacheConnection } from '../src/index.js';
 import { versionKey } from '../src/keys.js';
-import { HOUR, mockApp, settle } from './support.js';
+import { mockApp, openStore, settle } from './support.js';
 
 describe('RedisCacheStore in a cache', () => {
   let app: TestApp;
@@ -30,7 +30,7 @@ describe('RedisCacheStore in a cache', () => {
     app = await mockApp({ caches: { shared: { store: 'TieredCacheStore', lower: 'RedisCacheStore', consistency: 'strict' } } });
     await cache('shared').set('k', 7, { ttl: '1m', tags: ['any:t'] });
     expect(await cache('shared').get('k')).to.eq(7);
-    const elsewhere = new RedisCacheStore().useConnection(await app.resolve(RedisCacheConnection), HOUR);
+    const elsewhere = await openStore(app);
     await elsewhere.bump([{ tag: 'any:t', version: 'elsewhere' }]);
     expect(await cache('shared').get('k')).to.eq(undefined);
   });
@@ -46,7 +46,7 @@ describe('RedisCacheStore in a cache', () => {
   // Fails when an invalidation reaches only the caches this process has read or written.
   it('a process that never read through the cache still invalidates it in Redis', async () => {
     app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
-    const elsewhere = new RedisCacheStore().useConnection(await app.resolve(RedisCacheConnection), HOUR);
+    const elsewhere = await openStore(app);
     await elsewhere.set('k', { value: new Uint8Array([1]), tags: ['any:t'], versions: await elsewhere.versions(['any:t']), storedAt: Date.now(), ttlMs: 60_000, swrMs: 0 });
     await cache('shared').invalidate(['any:t']);
     expect((await elsewhere.get('k'))?.valid).to.not.eq(true);

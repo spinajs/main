@@ -500,7 +500,8 @@ export class ManyToManyRelation extends NativeOrmRelation {
       return;
     }
 
-    this._joinQuery.join(this._description.JoinMode === 'RightJoin' ? JoinMethod.RIGHT : JoinMethod.LEFT,
+    // A link whose target row is gone is no member.
+    this._joinQuery.join(JoinMethod.INNER,
       {
         joinTable: this._targetModelDescriptor.TableName,
         joinTableAlias: this.Alias,
