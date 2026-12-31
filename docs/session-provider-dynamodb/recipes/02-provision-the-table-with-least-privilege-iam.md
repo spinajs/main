@@ -85,7 +85,7 @@ With `createTable: false`, `resolve()` only builds the client and sends nothing.
 | Action | Store calls that use it |
 | --- | --- |
 | `dynamodb:GetItem` | `restore`, `touch` |
-| `dynamodb:PutItem` | `save` (issue, rotate, elevate) |
+| `dynamodb:PutItem` | `save` (issue, rotate, elevate, reissue) |
 | `dynamodb:UpdateItem` | `touch` (a restore that renews, `SessionIssuer.set`) |
 | `dynamodb:DeleteItem` | `delete`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` |
 | `dynamodb:Scan` | `listBySubject`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` |
