@@ -50,7 +50,7 @@ export class Connection {
   // no automatic attempt may start: before connect(), after disconnect()/close(), after a fatal refusal
   private stopped = true;
   private attempt = 0;
-  // bumped whenever an attempt is abandoned, so a late auth callback cannot revive it
+  // bumped whenever an attempt starts or is abandoned, so a late auth callback cannot revive it
   private attemptId = 0;
   private retryAfterMs: number | undefined;
   private kickCode: ErrorCode | undefined;
@@ -91,6 +91,11 @@ export class Connection {
 
   public get connected(): boolean {
     return this.current === 'online' && this.socket.connected;
+  }
+
+  /** Differs after every reconnect, also after one that recovered the socket id. */
+  public get epoch(): number {
+    return this.attemptId;
   }
 
   public connect(): void {
