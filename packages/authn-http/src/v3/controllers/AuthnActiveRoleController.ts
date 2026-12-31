@@ -10,6 +10,7 @@ import { ClientContext } from '../../args/authn.js';
 import { AuthnActiveRoleBody, ROLE_CAP } from '../../dto/active-role.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
+import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy, RoleSourceRegistered } from '../index.js';
@@ -18,7 +19,7 @@ import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { ACTIVE_ROLE_KEY } from '../../resolvers/session.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
-import { answerFor, contextOf, onLiveSession, publishAuthnEvent } from '../routes.js';
+import { answerFor, contextOf, publishAuthnEvent } from '../routes.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 

@@ -178,7 +178,7 @@ A user who logs in through an OIDC provider re-authenticates with `GET /auth/oid
 - **Logging in ends the held session.** A second login on the same browser revokes the first session, even an active one; the route has no `NotLoggedPolicy`.
 - **A pending session answers only `MfaRequired` and `MfaEnrol`.** `GET /auth` reveals no identity until the second factor passed. `MfaEnrol` empties once the pending session has enrolled the step, and it then verifies as any other.
 - **MFA success rotates the session id.** The pending cookie stops working; the answer carries the new one. A step-up does the same to the `aal1` cookie.
-- **The client ip and user agent are stored** with each new session (user agent cut to 512 characters); `GET /user/sessions` shows them.
+- **The client ip and user agent are stored** with each new session, the ones of [`@spinajs/authn-oidc`](../authn-oidc/README.md) included (user agent cut to 512 characters); `GET /user/sessions` shows them.
 - **The cookie is a browser-session cookie** with no max-age; the server enforces idle and total lifetime.
 - **Logout clears the browser storage of the origin by default.** `"storage"` removes localStorage, sessionStorage and IndexedDB, including preferences an app keeps across sessions (theme, saved filters). Leave it out of `authn.http.logout.clearSiteData` only when that data holds nothing about the user: on a shared machine the next person sees what stays.
 

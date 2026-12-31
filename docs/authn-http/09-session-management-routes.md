@@ -43,7 +43,7 @@
 - **Impersonators cannot see or end the target's sessions.** The route refuses while impersonating; the target sees the impersonation session in its own list.
 - **One 404 for every foreign handle.** A handle of another user answers like an unknown one.
 - **Per-request credentials are refused.** An API token has no session to manage.
-- `Ip` and `UserAgent` are the values stored at password login, key login, and impersonation start and stop; MFA completion keeps those of the pending session. They are absent when the client sent none.
+- `Ip` and `UserAgent` are the values stored at password login, key login, OpenID Connect login, and impersonation start and stop; MFA completion keeps those of the pending session. They are absent when the client sent none.
 
 ## Best practices
 

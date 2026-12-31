@@ -33,7 +33,7 @@ A user signs in at an external identity provider (IdP) and comes back with a ses
 9. `rawClaims()` merges the claims, `hasRequiredClaims()` checks `requiredClaims`, and `mapClaims()` builds the `OidcExternalSubject`. See [Claims mapping](04-claims-mapping.md).
 10. `OidcStrategy.gate()` applies the provider's linking switches. An unlinked subject that no switch admits gives `not_linked`. See [Identity linking](05-identity-linking.md).
 11. The core maps the subject to an identity, checks its status, runs the [`authn.login.identified` hooks](07-login-hooks.md), asks the `MfaPolicy` and issues the session.
-12. `OidcLogin` clears the flow cookie, sets the session cookie, and moves the client on to `returnTo`, else `authn.oidc.redirects.success`.
+12. `OidcLogin` stores the client ip and user agent in the session, for [`GET /user/sessions`](../authn-http/09-session-management-routes.md). It clears the flow cookie, sets the session cookie, and moves the client on to `returnTo`, else `authn.oidc.redirects.success`.
 
 Any exception in steps 5 to 10 becomes the strategy outcome `invalid_credentials`. The client sees one [failure answer](#answers) for every reason; the reason goes to the audit only.
 
