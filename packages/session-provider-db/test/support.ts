@@ -11,7 +11,7 @@ import { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
 
 /** `session` replaces keys of `authn.session`. Without a `db` of its own the sweep timer never ticks in a test. */
-export function configOf(session: Record<string, unknown> = {}, connection: Partial<IDriverOptions> = {}): Record<string, unknown> {
+function configOf(session: Record<string, unknown>, connection: Partial<IDriverOptions>): Record<string, unknown> {
   return {
     authn: {
       session: {
@@ -58,8 +58,8 @@ export async function bootStore(session: Record<string, unknown> = {}, connectio
 }
 
 /** Only the store, as an application that never resolves the Orm itself; the database is not migrated. */
-export async function bootStoreAlone(connection: Partial<IDriverOptions>): Promise<DbSessionStore> {
-  return (await boot({}, connection)).resolve(DbSessionStore);
+export async function bootStoreAlone(): Promise<DbSessionStore> {
+  return (await boot({}, {})).resolve(DbSessionStore);
 }
 
 export async function sessionConnection(): Promise<OrmDriver> {

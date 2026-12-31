@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
-import { IColumnDescriptor, ModelBase, ModelToSqlConverter, OrmException, normalizeSqlType, relationKeyColumns } from '@spinajs/orm';
+import { IColumnDescriptor, ModelBase, ModelToSqlConverter, OrmException, RawQuery, normalizeSqlType, relationKeyColumns } from '@spinajs/orm';
 import { IsoDatetimeValueConverter } from '@spinajs/orm-sql';
 
 // The type names SQLite documents for the INTEGER and REAL affinities, plus NUMERIC and DECIMAL. DATETIME, DATE and
@@ -31,6 +31,8 @@ export class SqliteModelToSqlConverter extends ModelToSqlConverter {
     // not persisted - neither is ever written.
     model.ModelDescriptor!.Columns?.filter((x) => !x.Virtual && !x.Ignore && (!x.IsForeignKey || !managedForeignKeys.has(x.Name))).forEach((c) => {
       const val = (model as any)[c.Name];
+      // the column's default is an expression only the database can evaluate
+      if (val === undefined && c.DefaultValue instanceof RawQuery) return;
       if (!c.PrimaryKey && !c.Nullable && (val === null || val === undefined || val === '')) {
         throw new OrmException(`Field ${c.Name} cannot be null`);
       }

@@ -8,14 +8,14 @@
 
 1. Importing `@spinajs/session-provider-db` runs `@Injectable(SessionProvider)` on `DbSessionStore`. It is registered under the `SessionProvider` token and as itself.
 2. `DefaultSessionIssuer` (from `@spinajs/authn-session`) declares `@AutoinjectService('authn.session', SessionProvider) Store`. When the issuer is built, the DI container reads `authn.session.service` and picks the registered `SessionProvider` whose class name equals that value.
-3. The container builds `DbSessionStore` once (singleton). The store injects the `Orm`, so building it also starts the `Orm`: with [pending migrations](02-session-table-and-migrations.md#connection) the start of the application fails, not the first request. An application that migrates itself calls `resolveMigrationTool()` and `migrate()` before it resolves the session store, the session issuer or anything that uses them; after the store the call [is refused](../orm/31-running-migrations.md). Then `DbSessionStore.resolve()` starts a timer that calls `cleanupExpired()` every `authn.session.db.cleanupInterval` milliseconds; `0` starts no timer. The timer is `unref()`-ed, so it never keeps the process alive.
+3. The container builds `DbSessionStore` once (singleton). The store injects the `Orm`, so building it also starts the `Orm`: with [pending migrations](02-session-table-and-migrations.md#connection) the start of the application fails, not the first request. See [Running migrations](../orm/31-running-migrations.md). Then `DbSessionStore.resolve()` starts a timer that calls `cleanupExpired()` every `authn.session.db.cleanupInterval` milliseconds; `0` starts no timer. The timer is `unref()`-ed, so it never keeps the process alive.
 4. `DbSessionStore.dispose()` stops the timer. The container disposes the store before the `Orm`, so no sweep starts on a closed connection.
 
 ### Save, `save(session)`
 
 1. When `session.Expiration` is `undefined`, `SessionProvider.applyInitialExpiration()` asks the configured `SessionExpirationProvider` for the initial expiration. A `pending` session without an expiration throws `InvalidOperation`: the issuer must set it from `authn.session.pendingTtlSeconds`.
-2. The store builds a `DbSession` with every column set: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. `CreatedAt` is `session.Creation`, also when the row already exists.
-3. `insert(InsertBehaviour.InsertOrUpdate)` writes the row as one upsert, without reading it first. On a stored `SessionId` it replaces every other column: a session without an impersonator, external key or tenant clears the stored one.
+2. The store builds a row with every column set: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. A row that already exists keeps its `CreatedAt`.
+3. `DbSession.insert(row, InsertBehaviour.InsertOrUpdate)` writes it as one upsert, without reading the stored row first. On a stored `SessionId`, a session without an impersonator, external key or tenant clears the stored one.
 
 ### Restore, `restore(sessionId)`
 
@@ -34,12 +34,12 @@
 
 ### Revocation, `deleteBySubject(subject, opts)`
 
-It selects the rows whose `Subject` equals the subject's principal key, plus those whose `ImpersonatorId` does when `includeImpersonations` is `true`, without the row keyed `opts.except`. It reads no row:
+It ends the sessions whose `Subject` equals the subject's principal key, plus those whose `ImpersonatorId` does when `includeImpersonations` is `true`, without the row keyed `opts.except`. It does so with two statements and without reading them:
 
 1. The first `DELETE` removes the live ones: `Expiration` in the future, or `NULL` on an `active` row. The returned count is the number of rows it removed.
 2. The second `DELETE` removes the rest: the expired rows, which are not counted, and rows saved since step 1, for example by a rotation that raced the revocation.
 
-`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns. Both throw `InvalidArgument` for a value that is not text.
+`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns. `deleteByTenant` throws `InvalidArgument` for a value that is not text.
 
 ### List, `listBySubject(subject, opts)`
 
@@ -51,7 +51,7 @@ It selects the rows whose `Subject` equals the subject's principal key, plus tho
 2. A second pass does the same for pending rows without an expiration: `Expiration IS NULL AND (State IS NULL OR State != 'active')`. `isExpired()` counts such a row as expired, and a `NULL` or unknown `State` reads as `pending`. Each pass is its own query, so both read through the `Expiration` index; one `OR` of the two conditions would scan the whole index.
 3. It returns the number of deleted rows. The timer logs a positive count at `info` level; a thrown error is logged at `error` level and the next tick tries again.
 
-The timer runs in every application instance. To sweep once per cluster, set `authn.session.db.cleanupInterval` to `0` and import `@spinajs/session-provider-db/scheduler`, which needs `@spinajs/scheduler`. It declares `SessionSweepTask` under the schedule `authn.session.db.sweep`: every 10 minutes, `runOn: 'leader'` (one node in a cluster), `overlap: 'skip'`, `misfire: 'run-once'`. The task calls `cleanupExpired()` of the store that `authn.session.service` names and stores `{ removed }` as the result of the run; it fails when that store is not a `DbSessionStore`. See [Sweep expired sessions from one scheduled job](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md).
+With `authn.session.db.cleanupInterval: 0` the store starts no timer: run the sweep [from a scheduled job of your own](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md).
 
 ```mermaid
 sequenceDiagram
@@ -131,7 +131,7 @@ this.Config = _.merge(this.Config, {
 | `resolve()` / `dispose()` | public | Start and stop the sweep timer. |
 | `toSession(row, lenient?)` | protected | Row to `ISession`. Override to read extra columns. |
 | `matching(subject, includeImpersonations?)` | protected | Sessions of a subject for `listBySubject()`, expired included. |
-| `CleanupInterval`, `CleanupBatch`, `CleanupTimer`, `Log`, `Orm` | protected | Sweep period, sweep batch size, timer handle, `db-session-store` logger, the injected `Orm`. |
+| `CleanupInterval`, `CleanupBatch`, `CleanupTimer`, `Log` | protected | Sweep period, sweep batch size, timer handle, `db-session-store` logger. |
 
 ## Important behaviour
 
@@ -188,7 +188,7 @@ SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'b
 ## Best practices
 
 - Revoke through `SessionIssuer.revokeAll()`, not `DbSessionStore.deleteBySubject()`: the issuer converts the `except` handle to the storage key.
-- With `authn.session.db.cleanupInterval: 0`, run the sweep from the [scheduled task](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md) or call `cleanupExpired()` from a maintenance job.
+- With `authn.session.db.cleanupInterval: 0`, call `cleanupExpired()` from a [scheduled job](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md) or a maintenance job.
 
 ## Patterns and antipatterns
 
@@ -219,12 +219,10 @@ public async resolve() {
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
 import { DbSessionStore } from '@spinajs/session-provider-db';
 
 export async function purgeExpiredSessions(): Promise<string> {
-  // resolves the Orm, which fails on pending migrations: run `npx spinajs migrate-up` first
-  await DI.resolve(Orm);
+  // fails on pending migrations: run `npx spinajs migrate-up` first
   const store = await DI.resolve(DbSessionStore);
   const removed = await store.cleanupExpired();
   return `Removed ${removed} expired sessions`;
@@ -235,11 +233,9 @@ export async function purgeExpiredSessions(): Promise<string> {
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
 import { DbSessionStore } from '@spinajs/session-provider-db';
 
 export async function impersonatedBy(operatorUuid: string): Promise<string[]> {
-  await DI.resolve(Orm);
   const store = await DI.resolve(DbSessionStore);
   const operator = { type: 'user', id: operatorUuid };
 

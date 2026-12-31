@@ -276,10 +276,9 @@ describe('TenantSettingsService', function () {
     await admitTenant('acme');
     services.registry.invalidate('acme');
     const { registry: { inner }, settings } = services;
-    const [get, load] = [inner.get.bind(inner), settings.load.bind(settings)];
+    const [get, reload] = [inner.get.bind(inner), settings.reload.bind(settings)];
     const oldRowRead = Promise.withResolvers<void>();
     const hold = Promise.withResolvers<void>();
-    let loads = 0;
     inner.get = async (id) => {
       const record = await get(id);
       oldRowRead.resolve();
@@ -287,10 +286,10 @@ describe('TenantSettingsService', function () {
       return record;
     };
     // The refresh is held until the write asks for the settings: the write then finds it running.
-    settings.load = (tenant) => {
-      const loading = load(tenant);
-      if (++loads === 2) hold.resolve();
-      return loading;
+    settings.reload = (tenant) => {
+      const reloading = reload(tenant);
+      hold.resolve();
+      return reloading;
     };
 
     try {
@@ -302,7 +301,7 @@ describe('TenantSettingsService', function () {
       expect(await read('acme', 'mail.from')).to.equal('new@acme.test');
     } finally {
       inner.get = get;
-      settings.load = load;
+      settings.reload = reload;
     }
   });
 

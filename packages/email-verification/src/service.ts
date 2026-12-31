@@ -1,15 +1,14 @@
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import { AsyncService, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
+import { LruTtlCache, singleFlight, withTimeout } from '@spinajs/util';
 
 import './register-schema.js';
 import { DomainVerifier, EmailVerificationStore, UNKNOWN } from './contracts.js';
 import type { CachedVerdict, DomainVerdict, EmailCheckResult } from './contracts.js';
 import { emailDomain } from './domain.js';
-import { LruCache } from './lru.js';
 import type { EmailVerificationOptions } from './options.js';
-import { withTimeout } from './timeout.js';
 
 export interface VerifierOutcome {
   readonly verifier: string;
@@ -31,7 +30,7 @@ export class EmailVerification extends AsyncService {
   @AutoinjectService('emailVerification.store', EmailVerificationStore)
   protected Store: EmailVerificationStore;
 
-  protected Lru: LruCache<CachedVerdict>;
+  protected Lru: LruTtlCache<string, CachedVerdict>;
 
   protected InFlight = new Map<string, Promise<EmailCheckResult>>();
 
@@ -40,7 +39,7 @@ export class EmailVerification extends AsyncService {
     if (missing.length > 0) {
       throw new InvalidOperation(`emailVerification.verifiers names ${missing.join(', ')}, which no DomainVerifier registers`);
     }
-    this.Lru = new LruCache(this.Options.lru.maxEntries);
+    this.Lru = new LruTtlCache({ maxEntries: this.Options.lru.maxEntries });
     await super.resolve();
   }
 
@@ -49,11 +48,7 @@ export class EmailVerification extends AsyncService {
     const domain = emailDomain(email);
     if (domain === null) return this.refused(null, 'address', 'invalid_domain');
 
-    const running = this.InFlight.get(domain);
-    if (running) return running;
-    const decision = this.decide(domain).finally(() => this.InFlight.delete(domain));
-    this.InFlight.set(domain, decision);
-    return decision;
+    return singleFlight(this.InFlight, domain, () => this.decide(domain));
   }
 
   /** Every verifier's live answer, in config order, with no cache read or write. */
@@ -103,7 +98,7 @@ export class EmailVerification extends AsyncService {
     const ttl = verifier.cacheable ? verifier.ttlFor(verdict) : 0;
     if (ttl > 0) {
       const cached: CachedVerdict = { ...verdict, checkedAt: Date.now() };
-      this.Lru.set(key, cached, Math.min(ttl, this.Options.lru.ttlSeconds) * 1000);
+      this.Lru.set(key, cached, { ttlMs: Math.min(ttl, this.Options.lru.ttlSeconds) * 1000 });
       await this.writeStore(verifier.name, domain, cached, ttl);
     }
     return verdict;
@@ -112,7 +107,7 @@ export class EmailVerification extends AsyncService {
   protected async readStore(verifier: string, domain: string): Promise<CachedVerdict | null> {
     try {
       const cached = await withTimeout(this.Store.getVerdict(verifier, domain), this.Options.timeoutMs);
-      if (cached) this.Lru.set(`${verifier}:${domain}`, cached, this.Options.lru.ttlSeconds * 1000);
+      if (cached) this.Lru.set(`${verifier}:${domain}`, cached, { ttlMs: this.Options.lru.ttlSeconds * 1000 });
       return cached;
     } catch (err) {
       this.Log.warn({ verifier, domain, error: (err as Error).message }, 'Cannot read the cached ${verifier} verdict of ${domain}: ${error}');

@@ -32,7 +32,7 @@ type EmailCheckResult =
 | `source` | What decided: `list:<source>`, `http:<provider>`, the verifier name (`dns`, `rdap`) or `address` |
 | `domain` | The normalised domain, `null` for an unusable address |
 
-`source` and `reason` are for logs and audit. Returning them to the client would reveal which checks are configured. Every refusal is logged at info with the domain, never the full address. An address with no usable domain is logged as `(invalid)`.
+`source` and `reason` are for logs and audit. Returning them to the client would reveal which checks are configured. When a log package such as `@spinajs/log` is loaded, every refusal is logged at info with the domain, never the full address. An address with no usable domain is logged as `(invalid)`.
 
 ## `explain(email)`
 
@@ -46,7 +46,7 @@ type EmailCheckResult =
 | Verifiers | `DomainVerifier`, resolved by class name from `emailVerification.verifiers` | `ListVerifier`, `DnsVerifier` | `RdapVerifier`, `HttpDomainVerifier`, your own | [Custom verifiers](07-custom-verifiers-and-stores.md#custom-domainverifier) |
 | Store | `EmailVerificationStore`, resolved by class name from `emailVerification.store` | `MemoryEmailVerificationStore` | ORM, Redis, DynamoDB | [Choosing a store](06-choosing-a-store.md) |
 
-At boot `resolve()` throws `InvalidOperation` when `emailVerification.verifiers` names a class that no `DomainVerifier` registers.
+Resolving `EmailVerification` fails with `ServiceNotFound` when `emailVerification.verifiers` or `emailVerification.store` names a class that is not registered.
 
 ## Important behaviour
 
@@ -54,7 +54,7 @@ At boot `resolve()` throws `InvalidOperation` when `emailVerification.verifiers`
 - `onError: 'refuse'` turns every verifier error and timeout into a refusal. Use it only when a missed check costs more than a refused signup.
 - Verdicts are cached per verifier and domain. The `list` verifier is never cached, so `block` and `allow` edits apply within `lists.refreshSeconds`.
 - `block-mx` entries act through the cached `dns` verdict. A new entry reaches a domain that was already checked only when its `resolves` verdict expires (`dns.ttl.positive`, 24 h by default). A removed entry stops refusing when the `disposable_mx` verdict expires (`dns.ttl.negative`, 1 h by default). The same applies to domains checked before the first sync.
-- The LRU is per process. With `lru.maxEntries: 0` it is off.
+- The LRU is per process. With `lru.maxEntries: 0` it is off. A verdict read from the store stays in it for `lru.ttlSeconds`, also when its store entry expires sooner.
 - Logs hold the domain only. Provider headers and API keys are never logged.
 
 ## Examples

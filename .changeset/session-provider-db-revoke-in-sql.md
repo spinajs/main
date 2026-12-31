@@ -2,7 +2,7 @@
 "@spinajs/session-provider-db": major
 ---
 
-`deleteBySubject()`, `deleteByExternalKey()` and `deleteByTenant()` of `DbSessionStore` run two `DELETE` statements and no longer load the sessions first, so ending the sessions of a large tenant does not read them into memory. The conditions are query scopes of the model: `DbSession.query().ofSubject(key).live(DateTime.now())`, also `passed(now)` and `pendingForever()`.
+`deleteBySubject()`, `deleteByExternalKey()` and `deleteByTenant()` of `DbSessionStore` run two `DELETE` statements and no longer load the sessions first, so ending the sessions of a large tenant does not read them into memory.
 
 Migration:
 

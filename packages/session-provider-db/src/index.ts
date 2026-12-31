@@ -66,7 +66,6 @@ export class DbSessionStore extends SessionProvider {
   protected CleanupTimer: ReturnType<typeof setInterval> | undefined;
 
   public async resolve() {
-    await super.resolve();
     if (this.CleanupInterval === 0) {
       return;
     }
@@ -148,20 +147,20 @@ export class DbSessionStore extends SessionProvider {
       this.applyInitialExpiration(session);
     }
 
-    // Values go through the constructor: the upsert skips a null assigned later, as a default nobody set, and an old value would stay.
-    const row = new DbSession({
-      SessionId: session.SessionId,
-      CreatedAt: session.Creation,
-      Expiration: this.persistable(session.Expiration),
-      Subject: principalKey(session.Subject),
-      ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null,
-      State: session.State,
-      Data: encodeSessionData(session.Data),
-      ExternalKey: session.ExternalKey ?? null,
-      Tenant: session.Tenant ?? null,
-    } satisfies Partial<DbSession>);
-
-    await row.insert(InsertBehaviour.InsertOrUpdate);
+    await DbSession.insert(
+      {
+        SessionId: session.SessionId,
+        CreatedAt: session.Creation,
+        Expiration: this.persistable(session.Expiration),
+        Subject: principalKey(session.Subject),
+        ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null,
+        State: session.State,
+        Data: encodeSessionData(session.Data),
+        ExternalKey: session.ExternalKey ?? null,
+        Tenant: session.Tenant ?? null,
+      },
+      InsertBehaviour.InsertOrUpdate,
+    );
   }
 
   /**
@@ -224,8 +223,6 @@ export class DbSessionStore extends SessionProvider {
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    // where('ExternalKey', null) would select every row without an external key.
-    _check_arg(_is_string())(externalKey, 'externalKey');
     return this.revoke(() => DbSession.destroy().where('ExternalKey', externalKey));
   }
 
