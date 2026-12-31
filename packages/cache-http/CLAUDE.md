@@ -46,8 +46,3 @@ From `packages/cache-http`, one file or one test:
   package and `@spinajs/idempotency` alike. A new sign-in fact: `signIn()` of `ResponseCacheKeys`.
 - **A renamed `ResponseCache` or its middleware**: `packages/compiler/src/extractors/policies.ts`.
 - **`static PerPrincipalReply`**: `packages/authz-http/src/fields.ts` and `docs/http/14-route-middlewares.md`.
-
-## Old patterns
-
-They break the rules of `using-di`. Do not copy or extend them: the service look-ups
-with `DI.get()` and `DI.resolve()` in `orm/collector.ts`.

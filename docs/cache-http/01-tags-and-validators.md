@@ -84,7 +84,9 @@ With `import '@spinajs/cache-http/orm'` in the app entry, next to `import '@spin
 it reads as the `row:`, `part:`, `any:` and `bulk:` tags of `@Cacheable` models, and the version of each tag is read
 before the select reads its rows. A write through the ORM bumps those tags after its commit, so the next request runs the
 action again. The module registers `ResponseReadCollector`, the result cache of `@spinajs/cache-orm` with the collector
-added; import it before the Orm boots and register no other `QueryResultCache`.
+added; import it before the Orm boots and register no other `QueryResultCache`. A later import also turns the caching of
+selects off: every `.cache()` and every lookup by key runs uncached and counts `cache.error` with `op: 'port'`, and one
+warning names the class.
 
 ```ts
 import '@spinajs/cache-orm';
