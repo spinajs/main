@@ -6820,9 +6820,6 @@
       "count": 1
     },
     "promise/always-return": {
-      "count": 2
-    },
-    "promise/catch-or-return": {
       "count": 1
     }
   },
@@ -6837,7 +6834,7 @@
       "count": 3
     },
     "promise/param-names": {
-      "count": 8
+      "count": 2
     }
   },
   "packages/queue-http-progress/test/JobsController.test.ts": {
@@ -6876,10 +6873,10 @@
   },
   "packages/queue-sqs-transport/test/integration/sqs-transport.test.ts": {
     "@typescript-eslint/no-unsafe-call": {
-      "count": 6
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 30
+      "count": 22
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -6899,14 +6896,9 @@
       "count": 3
     }
   },
-  "packages/queue-stomp-transport/src/stomp-connection.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
   "packages/queue-stomp-transport/src/websocket.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/queue-stomp-transport/test/stomp-transport.unit.test.ts": {
@@ -7030,11 +7022,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 5
-    }
-  },
-  "packages/session-provider-dynamodb/test/fake-dynamo.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "packages/session-provider-dynamodb/test/session.test.ts": {
