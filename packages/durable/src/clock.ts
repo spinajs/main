@@ -32,7 +32,8 @@ export class DurableSystemClock extends Clock {
     return Date.now();
   }
   public setTimeout(fn: () => void, ms: number): TimerHandle {
-    return setTimeout(fn, ms);
+    // Node runs a timer longer than this after 1 ms
+    return setTimeout(fn, Math.min(ms, 2 ** 31 - 1));
   }
   public clearTimeout(handle: TimerHandle): void {
     clearTimeout(handle as NodeJS.Timeout);

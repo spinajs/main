@@ -4,16 +4,17 @@ For every socket controller in the manifest the generator writes a contract: a c
 
 ## Contracts
 
-A controller with the prefix `chat`, a command `send`, a stream `history` and an event `message` gives this in `client.ts`:
+Take a controller with the prefix `chat`, a command `send`, a stream `history` and an `@OnEvent('typing')` handler. It is bound to a contract that declares the server event `chat.message`. The generator writes this in `client.ts`:
 
 ```ts
 export const chatContract = defineContract<{
-  commands: { send: [{ text: string }, { id: string }]; history: [{ since: string }, AsyncIterable<ChatMessage>] };
-  events: { message: ChatMessage };
+  commands: { 'chat.send': [{ text: string }, { id: string }]; 'chat.history': [{ since: string }, AsyncIterable<ChatMessage>] };
+  events: { 'chat.message': ChatMessage };
+  clientEvents: { 'chat.typing': { on: boolean } };
 }>();
 ```
 
-The name is the controller's prefix (its class name when the prefix is empty) in camel case, then `Contract`. Use it with a socket client:
+The constant is named after the controller's prefix (its class name when the prefix is empty) in camel case, then `Contract`. Commands and client events have the name the server registers: the prefix, a dot and the name of the handler. A server event has the name the contract gives it, which must be the name the server passes to `emit()`. Use the constant with a socket client:
 
 ```ts
 import { SocketClient } from '@spinajs/http-socket-client';
@@ -22,14 +23,16 @@ import { chatContract } from './generated/client.js';
 const socket = new SocketClient({ url: 'https://api.example.com' });
 const chat = socket.typed(chatContract);
 
-const { id } = await chat.command('send', { text: 'hello' }, { whenOffline: 'wait' });
-for await (const message of chat.stream('history', { since: '2026-01-01' })) console.log(message.text);
-const stop = chat.on('message', (message) => console.log(message.id));
+const { id } = await chat.command('chat.send', { text: 'hello' }, { whenOffline: 'wait' });
+for await (const message of chat.stream('chat.history', { since: '2026-01-01' })) console.log(message.text);
+const stop = chat.on('chat.message', (message) => console.log(message.id));
+chat.emit('chat.typing', { on: true });
 ```
 
 - `client.ts` imports `@spinajs/http-socket-common`, so install it with `@spinajs/http-socket-client`. An app that uses no sockets generates with `--no-socket`.
 - A command that filters fields (`@SocketAccess(..., { fields })`) has the result `Redacted<T>`: every property is optional.
-- The manifest records commands and server events. Events a client sends are not in the contract, so `chat.emit()` accepts no name. Declare those in a contract of your own ([Typed contracts](../http-socket-client/07-typed-contracts.md)).
+- `clientEvents` are the `@OnEvent` handlers of the controller: what a client sends with `emit()`.
+- `events` are what the server sends. The build knows them only from the contract the controller is bound to, `@SocketController('chat', { contract })` ([Typed contracts](../http-socket-client/07-typed-contracts.md)). Without one `events` is empty, `chat.on()` takes only the events of the client itself, and no event hook is written.
 - One socket client serves every contract: call `typed()` once per contract.
 
 ## Socket hooks
@@ -43,9 +46,9 @@ spinajs generate:client --hooks react-query,swr --socket-hooks
 | Generated | For | Returns |
 | --- | --- | --- |
 | `ChatSocket` | the contract | the type of `socket.typed(chatContract)` |
-| `useChatMessageEvent(socket, listener)` | each event | nothing; calls the current `listener` for every event while the component is mounted |
+| `useChatMessageEvent(socket, listener)` | each server event | nothing; calls the current `listener` for every event while the component is mounted |
 | `useChatHistoryStream(socket, payload \| null)` | each stream command | `SocketStreamState<Item>`: `items`, `status` (`idle`, `streaming`, `done`, `error`) and `error` |
-| `useChatMessageLatest(socket)` | each event, with `swr` | SWR's `{ data, error }`, where `data` is the last event |
+| `useChatMessageLatest(socket)` | each server event, with `swr` | SWR's `{ data, error }`, where `data` is the last event |
 
 ```tsx
 'use client';
@@ -71,9 +74,9 @@ export function Chat({ socket, since }: { socket: ChatSocket; since: string | nu
 
 ## Names the generator refuses
 
-- An event named like an event of the socket client itself: `state`, `auth_required`, `incompatible`, `refused`, `acked`, `failed`, `held`. `on()` would listen to the client's own.
+- A server event named like an event of the socket client itself: `state`, `auth_required`, `incompatible`, `refused`, `acked`, `failed`, `held`. `on()` would listen to the client's own.
 - A stream payload that may be `null`, or `unknown`: `null` turns the hook off. The check does not see a `null` behind a `$ref` to `{}`, `not`, `if`/`then`/`else`, or a `$ref` with a sibling `type: 'null'`; keep it out of those payloads yourself.
-- Two hooks or types with one name, for example the events `chat.message` and `chat:message`.
+- Two hooks or types with one name, for example the events `chat.message.sent` and `chat.message-sent`.
 
 Rename the command or the event, or generate without `--socket-hooks`: the contracts have none of these limits.
 

@@ -8,6 +8,7 @@ const REMOVED_NAMES: Record<string, string> = {
   '@spinajs/configuration-common': 'IFrameworkVersion',
   '@spinajs/di': '_resolve uniqBy',
   '@spinajs/email': 'BlackHoleEmailTransport _emailDeferred _emailSend',
+  '@spinajs/email-verification': 'LruCache withTimeout',
   '@spinajs/fs': '_append _copy _dirExists _download _exists _fileHash _fileInfo _fs _hash _isDir _isOfMimetype _isOfType _list _mkdir _move _read _readFile _rename _rm _stat _unzip _upload _write _zip',
   '@spinajs/http': 'UuidVersion markStage toErrorDescriptor',
   '@spinajs/orm': 'DeleteChunkedOptions ForwardBelongsTo IForwardReference IN_CHUNK ITransaction JoinQueryCompiler NonFunctionPropertyNames PartialModel PurgeBatchOptions SCHEMA_SYMBOL SelectQueryBuilderC _delete _descriptor _getEntity _insert _insertOrUpdate _update bumpVersionRow deleteChunked deleteModel forwardRef getEntity insertChunked insertOrUpdateModel purgeBatch updateModel whereInGroups',

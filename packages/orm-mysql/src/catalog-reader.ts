@@ -1,5 +1,5 @@
 import { NewInstance } from '@spinajs/di';
-import { CatalogReader, groupIndexColumns, OrmException, QueryContext, referentialRule } from '@spinajs/orm';
+import { CatalogReader, groupIndexColumns, OrmException, QueryContext, RawQuery, referentialRule } from '@spinajs/orm';
 import type { IColumnDescriptor, LiveForeignKey, LiveIndex } from '@spinajs/orm';
 import type { MySqlOrmDriver } from './index.js';
 import type { IIndexInfo, ITableColumnInfo, ITableTypeInfo } from './types.js';
@@ -14,6 +14,9 @@ import type { IIndexInfo, ITableColumnInfo, ITableTypeInfo } from './types.js';
  */
 const MYSQL_NUMERIC_DEFAULT_TYPES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint', 'float', 'double']);
 
+const INSTANT_TYPES = new Set(['datetime', 'timestamp']);
+const CURRENT_TIME = /^current_timestamp(\(\d*\))?$/i;
+
 /**
  * A column's DEFAULT, as the type of the column it belongs to.
  *
@@ -25,13 +28,23 @@ const MYSQL_NUMERIC_DEFAULT_TYPES = new Set(['tinyint', 'smallint', 'mediumint',
  * published schema - built from the column TYPE, which is right - says `number`, and a generated
  * client rejected the 201 whose row had been written perfectly well.
  *
- * Only literal defaults are converted. MySQL also reports EXPRESSIONS here ( `CURRENT_TIMESTAMP`,
- * `uuid()`, and in 8.0 any parenthesised expression ), which are not values in any type and are
- * passed through untouched, as before.
+ * An expression ( `CURRENT_TIMESTAMP`, `uuid()` ) is a value in no type: it becomes a `RawQuery`, which a new model
+ * leaves unset so the insert takes the default. MySQL 8 marks it with `DEFAULT_GENERATED` in `EXTRA`; MySQL 5.7 and
+ * MariaDB do not, there only the current time of a DATETIME or TIMESTAMP column is recognised.
  */
-export function parseColumnDefault(raw: string | null | undefined, dataType: string): unknown {
+export function parseColumnDefault(raw: string | null | undefined, dataType: string, extra = ''): unknown {
   if (raw === null || raw === undefined) {
     return raw;
+  }
+
+  if (INSTANT_TYPES.has(dataType?.toLowerCase()) && CURRENT_TIME.test(raw)) {
+    return RawQuery.create(raw);
+  }
+
+  // The server reports an expression with its quotes and backslashes escaped ( `_utf8mb4\'abc\'` ), a literal as it is,
+  // and leaves out the parentheses a column definition needs.
+  if (extra.includes('DEFAULT_GENERATED')) {
+    return RawQuery.create(`(${raw.replace(/\\(.)/gs, '$1')})`);
   }
 
   if (!MYSQL_NUMERIC_DEFAULT_TYPES.has(dataType?.toLowerCase())) {
@@ -91,7 +104,7 @@ export class MySqlCatalogReader<D extends MySqlOrmDriver = MySqlOrmDriver> exten
         Type: r.DATA_TYPE,
         MaxLength: BOUNDED_TEXT_TYPES.has(r.DATA_TYPE) ? Number(r.CHARACTER_MAXIMUM_LENGTH) : -1,
         Comment: r.COLUMN_COMMENT,
-        DefaultValue: parseColumnDefault(r.COLUMN_DEFAULT, r.DATA_TYPE),
+        DefaultValue: parseColumnDefault(r.COLUMN_DEFAULT, r.DATA_TYPE, r.EXTRA),
         NativeType: r.DATA_TYPE,
         // anchored: the members of an enum are part of COLUMN_TYPE
         Unsigned: /^\w+(\([\d,]+\))? unsigned/.test(r.COLUMN_TYPE),

@@ -25,6 +25,8 @@ Choosing the channels, in `QueueClient.getChannelForMessage(message)` (called by
 4. An object route: its `channel`, or the default channel as in step 2.
 5. An array route: only the items of this connection (an object's `connection`, `queue.default` for a string item or an object without one); each string item, or each object's `channel` (or the default channel), duplicates removed.
 
+An empty channel counts as none. When the route names no channel and the connection has no default for that message type, the lookup throws `InvalidArgument`, so `emit()` and `consume()` of that message fail.
+
 Choosing the dead-letter channel, in `QueueClient.getDeadLetterChannelForMessage(message)`: the route's `deadLetterChannel`, else the first array item of this connection that has one, else the connection's `defaultQueueDeadLetterChannel`, else `undefined`.
 
 Reading any other route option, in `QueueClient.getRouteOption(message, key)`: the value of the first item of this connection that declares `key`, else `undefined`. The delivery options below are read this way; see [Delivery contract](11-delivery-contract.md).
@@ -45,6 +47,7 @@ Reading any other route option, in `QueueClient.getRouteOption(message, key)`: t
 | `queue.connections[].host`, `port`, `login`, `password`, `clientId`, `queue`, `options` | | | | Connection details, read by the transport |
 | `queue.connections[].reconnectDelay`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout`, `receiptTimeout` | `number` (ms) | | | Timing, read by the transports that support it |
 | `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base delay of the transport's retry backoff for failed jobs |
+| `queue.connections[].shutdownTimeout` | `number` (ms) | `10000` | integer `0`..`2147483647` | How long `dispose()` waits for handlers that are still running, on a transport that reads it. `0` does not wait |
 | `queue.connections[].debug` | `boolean` | | | Log transport protocol chatter at `debug` instead of `trace` |
 | `queue.connections[].credentialProvider` | `string` | | DI name of an `IQueueCredentialsProvider` | See [Credential providers](05-credential-providers.md) |
 | `queue.routing` | `IQueueMessageRoutingOptions` | `{}` | | Routes keyed by message class name |

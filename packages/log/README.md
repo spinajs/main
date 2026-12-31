@@ -613,6 +613,10 @@ name:
 - `CountLogRetentionStrategy` — keep the newest `maxArchiveFiles`.
 - `AgeLogRetentionStrategy` — delete archives older than `maxAge` seconds.
 
+Each target prunes only the archives of its own log file. With a date in `path`,
+the files of earlier dates are neither archived nor deleted: use a fixed `path`
+and a `rotate` schedule to keep one file per day.
+
 ```js
 { name: "File", type: "FileTarget", options: {
   path: "logs/app.log",

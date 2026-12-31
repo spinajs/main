@@ -3,6 +3,8 @@ import { DateTime } from 'luxon';
 import { join, resolve } from 'node:path';
 import { InvalidArgument } from '@spinajs/exceptions';
 import {
+  DURATION_PATTERN,
+  POSITIVE_DURATION_PATTERN,
   arrayOrEmpty,
   asNonEmptyString,
   escapeJsonPointer,
@@ -177,6 +179,24 @@ describe('shared date helpers', () => {
       parseDuration('x', 'ttl');
     } catch (e) {
       expect((e as InvalidArgument).fieldName).to.eq('ttl');
+    }
+  });
+
+  it('the duration patterns accept what parseDuration reads, the positive one without a zero amount', () => {
+    // a JSON schema validator compiles a pattern with the u flag
+    const any = new RegExp(DURATION_PATTERN, 'u');
+    const positive = new RegExp(POSITIVE_DURATION_PATTERN, 'u');
+    for (const text of ['500ms', '500MS', '10s', ' 5 M ', '1.5h', '0.05s', '10d', '1w']) {
+      expect(() => parseDuration(text), text).to.not.throw();
+      expect([any.test(text), positive.test(text)], text).to.deep.eq([true, true]);
+    }
+    for (const text of ['0s', '0.0h', ' 00 ms ']) {
+      expect(parseDuration(text), text).to.eq(0);
+      expect([any.test(text), positive.test(text)], text).to.deep.eq([true, false]);
+    }
+    for (const text of ['', '10', '1y', 's', '-1s', '.5s', '1.s', '5m 3s']) {
+      expect(() => parseDuration(text), text).to.throw(InvalidArgument);
+      expect([any.test(text), positive.test(text)], text).to.deep.eq([false, false]);
     }
   });
 });
