@@ -52,8 +52,7 @@ function pending(secretEnc: string, keyId: string, createdAt: DateTime): Partial
  * the step name. The store keeps cipher text and its key id only (SR-09); recovery codes are stored as hex SHA-256,
  * never raw, and callers normalise a code before passing it. Replay and single use are decided in SQL (SR-15, D10).
  *
- * Without transactions (the sqlite driver shares one handle) `replaceRecoveryCodes` deletes and then inserts: two
- * parallel calls for one identity may leave both sets.
+ * Two parallel `replaceRecoveryCodes` calls for one identity may leave both sets.
  */
 @PerChildInstance()
 @Injectable()

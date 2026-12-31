@@ -50,7 +50,7 @@ Every method first builds the identity key with `identityKey(id)` (`<type>:<id>`
 
 ### Recovery codes
 
-1. `replaceRecoveryCodes(id, rawCodes)` hashes each code with SHA-256. An empty code or a repeated one throws `InvalidArgument`. It deletes every code of the identity, then inserts the new hashes in one statement; an empty list only deletes.
+1. `replaceRecoveryCodes(id, rawCodes)` hashes each code with SHA-256. An empty code or a repeated one throws `InvalidArgument`. In one transaction it deletes every code of the identity, then inserts the new hashes in one statement; an empty list only deletes.
 2. `redeemRecoveryCode(id, raw)` resolves `false` for a `raw` that is not a non-empty string of at most 1024 characters. Otherwise one `UPDATE` sets `used_at` = now where the identity and hash match and `used_at IS NULL`; it resolves `true` for exactly one caller.
 3. `countRecoveryCodes(id)` resolves with the number of unused codes.
 4. `removeRecoveryCodes(id)` deletes every code of the identity.
