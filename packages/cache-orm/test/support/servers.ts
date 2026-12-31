@@ -5,7 +5,8 @@ import { DI } from '@spinajs/di';
 import { Connection, Model, ModelBase, Orm, Primary } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { Cacheable } from '../../src/index.js';
-import { sqlite } from './app.js';
+import type { TestApp } from '@spinajs/testing';
+import { bootCacheApp, sqlite } from './app.js';
 
 export const ISO_TABLE = 'cache_orm_iso_doctor';
 
@@ -76,14 +77,14 @@ export const MYSQL: Server = {
 };
 
 /** The test models' sqlite connection stays the default; the server is the connection `iso`. */
-export const serverDb = (server: Server): Record<string, unknown> => ({
+const serverDb = (server: Server): Record<string, unknown> => ({
   DefaultConnection: 'main',
   StrictTableCheck: false,
   Connections: [sqlite('main'), server.connection],
 });
 
 /** True once the server itself answers: a port proxy whose server is down accepts the connection and closes it. */
-export function reachable(server: Server): Promise<boolean> {
+function reachable(server: Server): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ host: server.host, port: server.port });
     const done = (ok: boolean): void => {
@@ -97,6 +98,31 @@ export function reachable(server: Server): Promise<boolean> {
     socket.once('data', () => done(true));
     socket.once('close', () => done(false));
     socket.once('error', () => done(false));
+  });
+}
+
+/** A suite with an application per test; skipped when the server does not answer, unless ORM_TEST_<SERVER>_REQUIRED is 1. */
+export function onServer(server: Server, title: string, body: () => void): void {
+  describe(`${title} on ${server.label}`, function () {
+    this.timeout(30_000);
+
+    let app: TestApp | undefined;
+
+    before(async function () {
+      if (await reachable(server)) return;
+      if (server.required) throw new Error(`${server.label} at ${server.host}:${server.port} does not answer`);
+      this.skip();
+    });
+
+    beforeEach(async () => {
+      app = await bootCacheApp({ db: serverDb(server) });
+    });
+
+    afterEach(async () => {
+      await app?.dispose();
+    });
+
+    body();
   });
 }
 

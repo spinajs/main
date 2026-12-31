@@ -1,0 +1,47 @@
+import 'mocha';
+import { expect } from 'chai';
+import { DI } from '@spinajs/di';
+import { CacheTagLog, CacheTagLog_2026_11_17_00_00_00 } from '../../src/index.js';
+import { appendForeign } from '../support/log.js';
+import { MYSQL, POSTGRES, isoDriver, onServer } from '../support/servers.js';
+
+for (const server of [MYSQL, POSTGRES]) {
+  onServer(server, 'cache_tag_log', () => {
+    const migration = new CacheTagLog_2026_11_17_00_00_00();
+    let log: CacheTagLog;
+
+    beforeEach(async () => {
+      log = DI.resolve(CacheTagLog);
+      await migration.down(isoDriver());
+      await migration.up(isoDriver());
+    });
+
+    const tagsAfter = async (seq: number, limit = 100): Promise<string[]> => (await log.readAfter(isoDriver(), seq, limit)).map((row) => row.tag);
+
+    it('keeps the rows of a committed transaction, in order, and none of one that rolled back', async () => {
+      await isoDriver()
+        .transaction(async () => {
+          await log.append(isoDriver(), ['undone'], 'here');
+          throw new Error('roll back');
+        })
+        .catch(() => undefined);
+      await isoDriver().transaction(() => log.append(isoDriver(), ['a', 'b', 'c'], 'here'));
+      const [first, second, third] = await log.readAfter(isoDriver(), 0, 100);
+
+      expect([first.tag, second.tag, third.tag]).to.deep.eq(['a', 'b', 'c']);
+      expect(first.origin).to.eq('here');
+      expect(first.createdAt).to.be.closeTo(Date.now(), 60_000);
+      expect(await tagsAfter(first.seq, 1)).to.deep.eq(['b']);
+      expect((await log.readSeqs(isoDriver(), [first.seq, third.seq, third.seq + 1])).map((row) => row.tag).sort()).to.deep.eq(['a', 'c']);
+      expect(await log.lastSeqBefore(isoDriver(), Date.now())).to.eq(third.seq);
+    });
+
+    it('prunes the rows past the retention and keeps the others', async () => {
+      await appendForeign(1, 'old', 0, isoDriver());
+      await appendForeign(2, 'new', Date.now(), isoDriver());
+
+      expect(await log.prune()).to.eq(1);
+      expect(await tagsAfter(0)).to.deep.eq(['new']);
+    });
+  });
+}
