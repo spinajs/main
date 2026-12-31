@@ -3,8 +3,8 @@ import { Findings } from './findings.js';
 import { IMPERSONATE_RESOURCE, VERBS, convertGrants } from './grants.js';
 import type { GrantsOptions } from './grants.js';
 import { HTTP_2X_COOKIE_SECRET, RBAC_2X_DEFAULTS, RBAC_2X_PACKAGE_ROLES } from './legacy.js';
-import { getOwnPath, stringItems } from '@spinajs/util';
-import { isPlain, keyPath } from './values.js';
+import { getOwnPath, isStrictPlainObject, stringItems } from '@spinajs/util';
+import { keyPath } from './values.js';
 import type { Plain } from './values.js';
 
 export interface AnalyzeOptions extends GrantsOptions {
@@ -20,7 +20,7 @@ type Grants2 = Map<string, Plain>;
 
 function grantsOf(merged: Plain): Grants2 {
   const g = getOwnPath(merged, ['rbac', 'grants']);
-  return new Map(isPlain(g) ? Object.entries(g).filter((e): e is [string, Plain] => isPlain(e[1])) : []);
+  return new Map(isStrictPlainObject(g) ? Object.entries(g).filter((e): e is [string, Plain] => isStrictPlainObject(e[1])) : []);
 }
 
 // accesscontrol's getFlatRoles: the role and everything it reaches through $extend.
@@ -64,7 +64,7 @@ function absorbedScopes(grants: Grants2, f: Findings): void {
     const resources = new Set(roles.flatMap((r) => Object.keys(grants.get(r)!).filter((k) => k !== '$extend')));
     for (const resource of resources) {
       for (const verb of VERBS) {
-        const carriers = roles.filter((r) => isPlain(grants.get(r)![resource]));
+        const carriers = roles.filter((r) => isStrictPlainObject(grants.get(r)![resource]));
         if (carriers.length < 2) continue;
         const lists = carriers.map((r) => {
           const actions = grants.get(r)![resource] as Plain;
@@ -85,7 +85,7 @@ function absorbedScopes(grants: Grants2, f: Findings): void {
 }
 
 function namesAndCase(merged: Plain, grants: Grants2, f: Findings, withDb: boolean): void {
-  const declared = stringItems((Array.isArray(getOwnPath(merged, ['rbac', 'roles'])) ? (getOwnPath(merged, ['rbac', 'roles']) as unknown[]) : []).map((r) => (isPlain(r) ? r.Name : undefined)));
+  const declared = stringItems((Array.isArray(getOwnPath(merged, ['rbac', 'roles'])) ? (getOwnPath(merged, ['rbac', 'roles']) as unknown[]) : []).map((r) => (isStrictPlainObject(r) ? r.Name : undefined)));
   const known = new Set([...grants.keys(), ...declared]);
   const twin = (name: string) => [...known].find((k) => k !== name && k.toLowerCase() === name.toLowerCase());
 
@@ -131,7 +131,7 @@ function namesAndCase(merged: Plain, grants: Grants2, f: Findings, withDb: boole
 function ownership(merged: Plain, opts: AnalyzeOptions, f: Findings): void {
   const rbac = getOwnPath(merged, ['rbac']);
   const scratch = new Findings();
-  const { relations } = convertGrants(isPlain(rbac) ? { grants: rbac.grants } : {}, opts, scratch);
+  const { relations } = convertGrants(isStrictPlainObject(rbac) ? { grants: rbac.grants } : {}, opts, scratch);
   for (const [resource, rels] of relations) {
     for (const rel of rels) {
       if (rel === 'self') {
@@ -162,7 +162,7 @@ function ownership(merged: Plain, opts: AnalyzeOptions, f: Findings): void {
 
 function dbFacts(merged: Plain, grants: Grants2, db: DbFacts, f: Findings): void {
   const declared = (getOwnPath(merged, ['rbac', 'roles']) as unknown[] | undefined) ?? [];
-  const known = new Set([...grants.keys(), ...stringItems(Array.isArray(declared) ? declared.map((r) => (isPlain(r) ? r.Name : undefined)) : [])]);
+  const known = new Set([...grants.keys(), ...stringItems(Array.isArray(declared) ? declared.map((r) => (isStrictPlainObject(r) ? r.Name : undefined)) : [])]);
   const multi = db.users.filter((u) => u.roles.length > 1);
   if (multi.length > 0) {
     f.warn(
@@ -221,16 +221,16 @@ function httpAndSecrets(merged: Plain, f: Findings): void {
 
   if (getOwnPath(merged, ['rbac']) === undefined) return;
   const cookie = getOwnPath(merged, ['rbac', 'session', 'cookie']);
-  const hostPrefix = isPlain(cookie) ? cookie.hostPrefix : undefined;
+  const hostPrefix = isStrictPlainObject(cookie) ? cookie.hostPrefix : undefined;
   if (hostPrefix !== false && hostPrefix !== 'false') {
-    const name = isPlain(cookie) && typeof cookie.name === 'string' ? cookie.name : 'ssid';
+    const name = isStrictPlainObject(cookie) && typeof cookie.name === 'string' ? cookie.name : 'ssid';
     f.warn(
       'cookie-rename',
       `The session cookie becomes '__Host-${name}' outside development and test (authn.session.cookie.hostPrefix 'auto'). Every 2.x session is logged out at the upgrade, and clients that send '${name}' by name must change.`,
       'rbac.session.cookie',
     );
   }
-  if (isPlain(cookie) && (cookie.secure === false || cookie.secure === 'false')) {
+  if (isStrictPlainObject(cookie) && (cookie.secure === false || cookie.secure === 'false')) {
     f.warn('cookie-secure', "secure: false alone no longer relaxes the cookie: hostPrefix 'auto' forces Secure outside development and test. For local http set authn.session.cookie.hostPrefix: false in a development config.", 'rbac.session.cookie.secure');
   }
 }

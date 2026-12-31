@@ -14,8 +14,8 @@ import { RBAC_2X_DEFAULTS } from './legacy.js';
 import type { KeyOutput } from './keys.js';
 import { loadLayers } from './load.js';
 import type { ConfigLayers } from './load.js';
-import { getOwnPath, stringItems } from '@spinajs/util';
-import { isPlain, setPath } from './values.js';
+import { getOwnPath, isStrictPlainObject, stringItems } from '@spinajs/util';
+import { setPath } from './values.js';
 import type { Plain } from './values.js';
 
 export interface ConvertOptions {
@@ -55,12 +55,12 @@ interface LayerOutput {
 
 function grantedRoles(view: Plain): Set<string> {
   const g = getOwnPath(view, ['rbac', 'grants']);
-  return new Set(isPlain(g) ? Object.keys(g) : []);
+  return new Set(isStrictPlainObject(g) ? Object.keys(g) : []);
 }
 
 function convertLayer(name: string, layer: Plain, merged: Plain, selfResources: readonly string[], common?: Plain): LayerOutput {
   const f = new Findings(name);
-  const rbac = isPlain(layer.rbac) ? layer.rbac : {};
+  const rbac = isStrictPlainObject(layer.rbac) ? layer.rbac : {};
   const grants = convertGrants(rbac, { selfResources }, f, { granted: grantedRoles(merged) });
   const out = convertKeys(layer, merged, f, common);
   if (grants.roles.size > 0) setPath(out.authz, ['authz', 'rbac', 'roles'], Object.fromEntries([...grants.roles].map(([n, r]) => [n, roleLiteral(r)])));
@@ -88,18 +88,18 @@ function markAssignable(layers: LayerOutput[], views: Plain[], db: DbFacts, f: F
   const implicit = new Set<string>(['guest']);
   for (const view of views) {
     const grants = getOwnPath(view, ['rbac', 'grants']);
-    for (const d of isPlain(grants) ? Object.values(grants).filter(isPlain) : []) for (const r of stringItems(d.$extend)) extended.add(r);
+    for (const d of isStrictPlainObject(grants) ? Object.values(grants).filter(isStrictPlainObject) : []) for (const r of stringItems(d.$extend)) extended.add(r);
     const roles = getOwnPath(view, ['rbac', 'roles']);
-    for (const r of Array.isArray(roles) ? roles : []) if (isPlain(r) && typeof r.Name === 'string') declared.add(r.Name);
+    for (const r of Array.isArray(roles) ? roles : []) if (isStrictPlainObject(r) && typeof r.Name === 'string') declared.add(r.Name);
     const dr = getOwnPath(view, ['rbac', 'defaultRole']);
     if (typeof dr === 'string') implicit.add(dr);
   }
   const marked: string[] = [];
   for (const layer of layers) {
     const roles = getOwnPath(layer.out.authz, ['authz', 'rbac', 'roles']);
-    if (!isPlain(roles)) continue;
+    if (!isStrictPlainObject(roles)) continue;
     for (const [name, def] of Object.entries(roles)) {
-      if (held.has(name) || !extended.has(name) || declared.has(name) || implicit.has(name) || !isPlain(def)) continue;
+      if (held.has(name) || !extended.has(name) || declared.has(name) || implicit.has(name) || !isStrictPlainObject(def)) continue;
       roles[name] = { ...(def.description === undefined ? {} : { description: def.description }), ...(def.extends === undefined ? {} : { extends: def.extends }), assignable: false, grants: def.grants };
       marked.push(name);
     }
@@ -115,12 +115,12 @@ function markAssignable(layers: LayerOutput[], views: Plain[], db: DbFacts, f: F
 function sharedGrantKeys(common: Plain, env: Plain, name: string, f: Findings): void {
   const c = getOwnPath(common, ['rbac', 'grants']);
   const e = getOwnPath(env, ['rbac', 'grants']);
-  if (!isPlain(c) || !isPlain(e)) return;
+  if (!isStrictPlainObject(c) || !isStrictPlainObject(e)) return;
   for (const [role, def] of Object.entries(e)) {
     const base = c[role];
-    if (!isPlain(def) || !isPlain(base)) continue;
+    if (!isStrictPlainObject(def) || !isStrictPlainObject(base)) continue;
     for (const [resource, actions] of Object.entries(def)) {
-      if (resource === '$extend' || !isPlain(actions) || !isPlain(base[resource])) continue;
+      if (resource === '$extend' || !isStrictPlainObject(actions) || !isStrictPlainObject(base[resource])) continue;
       for (const key of Object.keys(actions)) {
         if (key in (base[resource] as Plain)) {
           f.refuse(`rbac.grants['${role}']['${resource}']['${key}'] is set in common and in env '${name}'; 2.x joins the two attribute lists before it reads them, which separate files cannot express. Move the key into one layer`);
@@ -139,8 +139,8 @@ function defaultStrategy(layers: ConfigLayers, outputs: LayerOutput[]): void {
   const LOCAL = [{ name: 'local', service: 'LocalPasswordStrategy' }];
   const DEFAULT = String(RBAC_2X_DEFAULTS['auth.service']);
   // The provider 2.x logged in with in a view; undefined where the view has no rbac keys at all.
-  const effective = (view: Plain) => (isPlain(view.rbac) ? String(getOwnPath(view, ['rbac', 'auth', 'service']) ?? DEFAULT) : undefined);
-  const unset = (view: Plain) => isPlain(view.rbac) && getOwnPath(view, ['rbac', 'auth', 'service']) === undefined;
+  const effective = (view: Plain) => (isStrictPlainObject(view.rbac) ? String(getOwnPath(view, ['rbac', 'auth', 'service']) ?? DEFAULT) : undefined);
+  const unset = (view: Plain) => isStrictPlainObject(view.rbac) && getOwnPath(view, ['rbac', 'auth', 'service']) === undefined;
   const [common, ...envs] = outputs;
   const base = effective(layers.view(null));
   if (base !== undefined && unset(layers.view(null))) setPath(common.out.authn, ['authn', 'strategies'], LOCAL);
@@ -169,7 +169,7 @@ function joinEnvArrays(env: Plain, common: Plain, path: readonly string[]): void
   for (const [key, value] of Object.entries(env)) {
     const at = [...path, key];
     const base = common[key];
-    if (isPlain(value) && isPlain(base)) joinEnvArrays(value, base, at);
+    if (isStrictPlainObject(value) && isStrictPlainObject(base)) joinEnvArrays(value, base, at);
     else if (Array.isArray(value) && Array.isArray(base) && !isComposedConfigArray(at) && !SCALAR_TO_ARRAY_KEYS.includes(at.join('.'))) env[key] = _.uniqWith([...base, ...value], (a, b) => _.isEqual(a, b));
   }
 }

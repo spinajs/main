@@ -4,11 +4,12 @@ import { pathToFileURL } from 'node:url';
 import { BaseFileSource } from '@spinajs/configuration';
 import type { ConfigFile, IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import { isStrictPlainObject } from '@spinajs/util';
 import _ from 'lodash';
 
 import { ConversionError } from './findings.js';
 import { probeFiles } from './probe.js';
-import { firstNonData, isPlain } from './values.js';
+import { firstNonData } from './values.js';
 import type { Plain } from './values.js';
 
 /** One layer's files: JS/CJS and JSON are separate sources of the configuration, JS first. */
@@ -107,7 +108,7 @@ async function loadStrict(file: string): Promise<IConfigLike> {
 }
 
 function leafValues(v: unknown, at: string, out: Map<string, unknown>): Map<string, unknown> {
-  if (isPlain(v) && Object.keys(v).length > 0) for (const [k, c] of Object.entries(v)) leafValues(c, at === '' ? k : `${at}.${k}`, out);
+  if (isStrictPlainObject(v) && Object.keys(v).length > 0) for (const [k, c] of Object.entries(v)) leafValues(c, at === '' ? k : `${at}.${k}`, out);
   else if (at !== '') out.set(at, v);
   return out;
 }
@@ -187,7 +188,7 @@ async function computedLeaves(envs: readonly string[], first: Read, baseEnv: Nod
 }
 
 function leaves(v: unknown, at: string, out: Set<string>): Set<string> {
-  if (isPlain(v) && Object.keys(v).length > 0) for (const [k, c] of Object.entries(v)) leaves(c, at === '' ? k : `${at}.${k}`, out);
+  if (isStrictPlainObject(v) && Object.keys(v).length > 0) for (const [k, c] of Object.entries(v)) leaves(c, at === '' ? k : `${at}.${k}`, out);
   else if (at !== '') out.add(at);
   return out;
 }

@@ -1,8 +1,9 @@
 import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, isFieldGlob, isPermission, normalizeFieldGlobs } from '@spinajs/authz';
+import { isStrictPlainObject } from '@spinajs/util';
 
 import type { Findings } from './findings.js';
 import { RBAC_2X_PACKAGE_EXTENDS, RBAC_2X_PACKAGE_GRANTS } from './legacy.js';
-import { isPlain, keyPath, sameList } from './values.js';
+import { keyPath, sameList } from './values.js';
 import type { Plain } from './values.js';
 
 export const VERBS = ['create', 'read', 'update', 'delete'] as const;
@@ -263,14 +264,14 @@ export function convertGrants(rbac: Plain, opts: GrantsOptions, f: Findings, ctx
   };
 
   const grants = rbac.grants;
-  if (grants !== undefined && !isPlain(grants)) f.refuse('rbac.grants must be an object of roles');
-  for (const [role, def] of Object.entries(isPlain(grants) ? grants : {})) {
+  if (grants !== undefined && !isStrictPlainObject(grants)) f.refuse('rbac.grants must be an object of roles');
+  for (const [role, def] of Object.entries(isStrictPlainObject(grants) ? grants : {})) {
     const at = keyPath('rbac.grants', role);
     if (role.trim() === '' || ['*', '!', '$', '$extend'].includes(role)) {
       f.refuse(`${at}: '${role}' is not a valid role name`);
       continue;
     }
-    if (!isPlain(def)) {
+    if (!isStrictPlainObject(def)) {
       f.refuse(`${at} must be an object`);
       continue;
     }
@@ -288,7 +289,7 @@ export function convertGrants(rbac: Plain, opts: GrantsOptions, f: Findings, ctx
         continue;
       }
       const rat = keyPath(at, resource);
-      if (!isPlain(actions)) {
+      if (!isStrictPlainObject(actions)) {
         f.refuse(`${rat} must be an object of actions`);
         continue;
       }
@@ -337,7 +338,7 @@ export function convertGrants(rbac: Plain, opts: GrantsOptions, f: Findings, ctx
     else {
       declared.forEach((entry, i) => {
         const at = `rbac.roles[${i}]`;
-        if (!isPlain(entry) || typeof entry.Name !== 'string' || entry.Name.trim() === '') {
+        if (!isStrictPlainObject(entry) || typeof entry.Name !== 'string' || entry.Name.trim() === '') {
           f.refuse(`${at} must be an object with a non-empty Name`);
           return;
         }
