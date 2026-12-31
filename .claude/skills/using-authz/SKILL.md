@@ -45,9 +45,10 @@ and a role grant with `relation: 'owner'`.
 - `SYSTEM` skips the admin guard. Give `AuthzAdmin` the user who asked, or an escalation goes through.
 - An `idempotencyKey` names one click of the user and one call, not the values: the same change can be right twice.
 - Write `@AccessResource` rows through the model. Raw SQL leaves the ancestor table wrong until
-  `authz:ancestors-rebuild <type>`, and keeps the grants held at a deleted row. Give such rows text or integer keys.
+  `authz:ancestors-rebuild <type>`, and keeps the grants held at a deleted row. Give such rows string, integer or `@Uuid()` keys.
 - Filter a list with `.accessible()`, never in code after the read: page and total would be wrong. A `list: true`
-  permission takes only grants and policies that a query can express. The `authz.check` hook does not see lists.
+  permission takes only grants and policies that a query can express. The `authz.check` hook does not see lists,
+  `checkMany()` or `checkAll()`.
 - Pass on the principal you were given (`@CurrentPrincipal()`, `current()` of the service). Without one the caller is
   `UNATTENDED` and everything is denied, also in a job without `runAs`. `SYSTEM` is only for the app's own work.
 - Check a permission, not a role name. Write roles, rules and tuples through `AuthzAdmin`, not a store or a table: it
