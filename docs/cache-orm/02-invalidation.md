@@ -33,13 +33,19 @@ this process applies them after the commit. The caches and the replica guard sub
 
 ## Writes the ORM cannot see
 
-Raw SQL through `executeSql` or a driver's `executeOnDb`, another application and triggers bypass the ORM. Name them:
+Raw SQL through `executeSql` or a driver's `executeOnDb`, another application and triggers bypass the ORM. Tell the
+service `CachedModelInvalidator` what they changed:
+
+```ts
+@Autoinject(CachedModelInvalidator)
+protected Invalidator: CachedModelInvalidator;
+```
 
 | Call | Tags |
 |---|---|
-| `invalidateModel(Invoice)` | every entry of the table |
-| `invalidateRow(Customer, 1)` | the row (a model without `partitionBy`) |
-| `invalidateRow(Invoice, 1, { customer_id: 5 })` | the row and its partition; without the partition values, the whole table |
+| `Invalidator.model(Invoice)` | every entry of the table |
+| `Invalidator.row(Customer, 1)` | the row (a model without `partitionBy`) |
+| `Invalidator.row(Invoice, 1, { customer_id: 5 })` | the row and its partition; without the partition values, the whole table |
 
 Both publish like a write: inside a transaction, after its commit, and with `DbTagBus` a failed append to the tag log
 fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
@@ -91,10 +97,10 @@ the connection returns as a number above 2^53. Keep `'table'` for such models.
 What it does not see: rows the database changes by itself. A bulk delete of a table with a self-referencing
 `ON DELETE CASCADE`, or a bulk write whose trigger changes other rows of the same table, drops every entry of the
 table with `'table'` and only the rows the capture read with `'capture'`. For such a table keep `'table'`, or call
-`invalidateModel(Model)` after the write. The setting is one switch for every `@Cacheable` model.
+`CachedModelInvalidator.model(Model)` after the write. The setting is one switch for every `@Cacheable` model.
 
 Writes whose rows are known already (instance writes, unit-of-work saves, inserts, a `WHERE` on the key of a model
 without `partitionBy`) are not read. An instance write whose rows cannot be named from what it holds (a row loaded
 without its partition column, a partition value without an exact text) is read like a bulk write. Upserts and truncate stay whole-table. A statement built without a model is not
-read by the capture and gets the tags of the rules above; raw SQL is not seen at all: call `invalidateModel(Model)`
-after it.
+read by the capture and gets the tags of the rules above; raw SQL is not seen at all: call
+`CachedModelInvalidator.model(Model)` after it.

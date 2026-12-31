@@ -103,8 +103,9 @@ export class CatalogController extends BaseController {
 4. Tell the cache about writes the ORM cannot see, such as raw SQL or an import run by another program:
 
 ```ts sample
+import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
-import { Cacheable, invalidateModel, invalidateRow } from '@spinajs/cache-orm';
+import { Cacheable, CachedModelInvalidator } from '@spinajs/cache-orm';
 
 @Connection('default')
 @Model('products')
@@ -116,14 +117,21 @@ export class Product extends ModelBase<Product> {
   public CategoryId: number;
 }
 
-export async function afterNightlyImport(): Promise<void> {
-  // every entry that read the products table
-  await invalidateModel(Product);
-}
+@Injectable()
+@Singleton()
+export class ProductFeeds {
+  @Autoinject(CachedModelInvalidator)
+  protected Invalidator: CachedModelInvalidator;
 
-export async function afterPriceFeed(productId: number, categoryId: number): Promise<void> {
-  // the row and its partition only
-  await invalidateRow(Product, productId, { CategoryId: categoryId });
+  public async afterNightlyImport(): Promise<void> {
+    // every entry that read the products table
+    await this.Invalidator.model(Product);
+  }
+
+  public async afterPriceFeed(productId: number, categoryId: number): Promise<void> {
+    // the row and its partition only
+    await this.Invalidator.row(Product, productId, { CategoryId: categoryId });
+  }
 }
 ```
 
@@ -162,7 +170,7 @@ sequenceDiagram
 ## Pitfalls
 
 - **Import before the ORM boots.** `.cache()`, `readSet()` and the write tracking exist only when `@spinajs/cache-orm` was imported before `Orm` resolved.
-- **Raw SQL is invisible.** `executeSql`, triggers and other programs bypass the ORM; call `invalidateModel` or `invalidateRow` after them. Every entry still ends at its `ttl`, capped by `cache.maxTtl`.
+- **Raw SQL is invisible.** `executeSql`, triggers and other programs bypass the ORM; call `CachedModelInvalidator` after them. Every entry still ends at its `ttl`, capped by `cache.maxTtl`.
 - **A shared reply must be the same for everyone.** A header the action reads goes into `vary`; a value a middleware puts in the request store needs a `ResponseCacheKeyPart`. Otherwise one caller's reply reaches another.
 - **Values are copied.** Class instances, functions and symbols are refused with `CacheValueNotSerializable`. Cache plain data (`dehydrate()` a model), or cache the rows through `@spinajs/cache-orm`, which stores raw rows.
 - **Give each app its own `keyPrefix`** when two apps share one Redis.
