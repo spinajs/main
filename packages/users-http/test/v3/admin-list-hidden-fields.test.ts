@@ -30,6 +30,7 @@ describe('users-http v3: user look-ups on fields the caller may not read', funct
         'profile-uuid-reader': reader('User.Uuid'),
         'profile-login-reader': reader('User.Login'),
         'profile-no-email-reader': reader('*', '!User.Email'),
+        'no-email-reader': { grants: [{ permission: 'users:read', fields: { hide: ['Email'] } }] },
         'role-reader': reader('Login', 'Role'),
         'metadata-key-reader': reader('Login', 'Metadata.Key'),
         'metadata-reader': reader('Login', 'Metadata'),
@@ -37,7 +38,7 @@ describe('users-http v3: user look-ups on fields the caller may not read', funct
     });
 
     target = await app.seedUser({ login: 'target', email: 'target@hidden.test', roles: ['user'], metadata: { 'user:niceName': 'Nice Target' } });
-    for (const role of ['admin', 'login-reader', 'profile-uuid-reader', 'profile-login-reader', 'profile-no-email-reader', 'role-reader', 'metadata-key-reader', 'metadata-reader']) {
+    for (const role of ['admin', 'login-reader', 'profile-uuid-reader', 'profile-login-reader', 'profile-no-email-reader', 'no-email-reader', 'role-reader', 'metadata-key-reader', 'metadata-reader']) {
       clients[role] = await app.signIn((await app.seedUser({ login: `the-${role}`, roles: [role] })).Uuid);
     }
   });
@@ -146,6 +147,7 @@ describe('users-http v3: user look-ups on fields the caller may not read', funct
       { role: 'profile-uuid-reader', login: 404, email: 404, uuid: 200 },
       { role: 'profile-login-reader', login: 200, email: 404, uuid: 200 },
       { role: 'profile-no-email-reader', login: 200, email: 404, uuid: 200 },
+      { role: 'no-email-reader', login: 200, email: 404, uuid: 200 },
     ];
     for (const { role, ...want } of PROFILE_BY) {
       it(`finds a profile for ${role} only by a uuid or a field it may read`, async () => {
