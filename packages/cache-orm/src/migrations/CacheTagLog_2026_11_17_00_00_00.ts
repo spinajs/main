@@ -11,8 +11,8 @@ export class CacheTagLog_2026_11_17_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     await connection.schema().createTable(CACHE_TAG_LOG_TABLE, (table) => {
       table.bigint('seq').primaryKey().autoIncrement();
-      // text: a tag cut to a column width would never match the entry that holds it. exact(): neither would one that lost
-      // the characters a database default such as latin1 cannot hold.
+      // text: a tag cut to a column width would never match the entry that holds it. exact(): utf8mb4 on MySQL also in a
+      // latin1 database, which refuses other characters.
       table.text('tag').notNull().exact();
       table.string('origin', 32).notNull();
       table.bigint('created_at').notNull();

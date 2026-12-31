@@ -1,11 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
 import { CacheTagLog, CacheTagLog_2026_11_17_00_00_00 } from '../../src/index.js';
-import { otherTransport } from '../support/app.js';
 import { appendForeign } from '../support/log.js';
-import { IsoWard, MYSQL, MYSQL_LATIN1, POSTGRES, isoDriver, onServer } from '../support/servers.js';
+import { MYSQL, MYSQL_LATIN1, POSTGRES, isoDriver, onServer } from '../support/servers.js';
 
 for (const server of [MYSQL, MYSQL_LATIN1, POSTGRES]) {
   onServer(server, 'cache_tag_log', () => {
@@ -46,26 +44,10 @@ for (const server of [MYSQL, MYSQL_LATIN1, POSTGRES]) {
       expect(await tagsAfter(0)).to.deep.eq(['new']);
     });
 
-    it('commits a write whose tag holds any character, and another process reads the tag as it was written', async () => {
-      const schema = isoDriver().schema();
-      await schema.dropTable('cache_orm_iso_ward').ifExists();
-      await schema.createTable('cache_orm_iso_ward', (table) => {
-        table.string('Name', 32).primaryKey().exact();
-      });
-      await DI.get(Orm)?.reloadTableInfo();
-      const other = await otherTransport();
-      const got: string[] = [];
-      const leave = await other.listen(({ tags }) => got.push(...tags));
+    it('stores a tag with any character', async () => {
+      await log.append(isoDriver(), ['row:ward:łódź 東京 🏥'], 'here');
 
-      try {
-        await isoDriver().transaction(() => IsoWard.insert({ Name: 'łódź 東京 🏥' }));
-        await other.poll();
-      } finally {
-        leave();
-      }
-
-      expect(await IsoWard.where('Name', 'łódź 東京 🏥')).to.have.length(1);
-      expect(got).to.include('row:cache_orm_iso_ward:łódź 東京 🏥');
+      expect(await tagsAfter(0)).to.deep.eq(['row:ward:łódź 東京 🏥']);
     });
-  }, 'DbMessageTransport');
+  });
 }

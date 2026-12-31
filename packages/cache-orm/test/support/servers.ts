@@ -24,15 +24,6 @@ export class IsoDoctor extends ModelBase<IsoDoctor> {
   public Name!: string;
 }
 
-/** A model whose key, and so the tag of its rows, is a text of the application. */
-@Connection('iso')
-@Model('cache_orm_iso_ward')
-@Cacheable({ ttl: '1m' })
-export class IsoWard extends ModelBase<IsoWard> {
-  @Primary()
-  public Name!: string;
-}
-
 export interface Server {
   readonly label: string;
   readonly required: boolean;
@@ -130,7 +121,7 @@ function reachable(server: Server): Promise<boolean> {
 }
 
 /** A suite with an application per test; skipped when the server does not answer, unless ORM_TEST_<SERVER>_REQUIRED is 1. */
-export function onServer(server: Server, title: string, body: () => void, transport?: string): void {
+export function onServer(server: Server, title: string, body: () => void): void {
   describe(`${title} on ${server.label}`, function () {
     this.timeout(30_000);
 
@@ -143,7 +134,7 @@ export function onServer(server: Server, title: string, body: () => void, transp
     });
 
     beforeEach(async () => {
-      app = await bootCacheApp({ db: serverDb(server), transport });
+      app = await bootCacheApp({ db: serverDb(server) });
     });
 
     afterEach(async () => {
