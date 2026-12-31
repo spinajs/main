@@ -44,6 +44,7 @@ These exports are the seams other packages build on:
 |---|---|
 | `TransactionalTagBus` | a bus that carries the bumps of a write inside its transaction (`publishIn`) |
 | `DbTagBus.poll()` | reads every tag log once and delivers what other processes appended |
+| `DbMessageTransport` | carries the messages of `@spinajs/message-bus` through the tag log, see [the tag log](03-tag-log.md#messages-of-the-message-bus) |
 | `SelectCachePlanner` | `plan(query)`: the cache name, options and tags of a select (`StatementPlan`), or the refusal; `describe(query)`: what it reads |
 | `OrmQueryResultCache` | the result cache the Orm consults; a subclass changes how a select is looked up |
 | `CacheableModels` | which tables and models the cache tracks: `DI.resolve(CacheableModels).of(Model)`, `.ofTable(table)`, `.all()` |

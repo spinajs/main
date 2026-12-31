@@ -12,6 +12,8 @@ Without the key the bus takes the only registered transport that leaves the proc
 
 The check runs when the bus is created. `MessageBusBootstrapper` creates it with the configuration, so import every transport in the entry file, before `DI.resolve(Configuration)`. The `spinajs` bin does not run that file: list a module that imports the transport in `system.cli.imports` too, or every command stops. In an application that does not [run the bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers) the first service that uses the bus fails instead.
 
+[`DbMessageTransport`](../cache-orm/03-tag-log.md#messages-of-the-message-bus) of `@spinajs/cache-orm` sends the messages through the database.
+
 ```ts
 export default {
   messageBus: { transport: 'WorkerTransport' },
