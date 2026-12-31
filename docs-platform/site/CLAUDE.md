@@ -28,6 +28,7 @@ part is missing, add it to the file that owns it:
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, the landing page of each tab, and the scopes of the search |
 | `src/navigation/shell.ts` | What the header with its search window, the phone menu and the footer share: the tabs, the breadcrumb, what a hit shows of a page, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
 | `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. The areas of tools go last; the first three areas show eight rows, the others are `<details>`. The rows are `PackageRows.astro`, with the version once it is released. Not in the search, because each package page says the same and more |
+| `src/pages/index.astro`, `src/product/` | The product page at `/`, see "Product pages" |
 | `src/pages/404.astro` | The page for every address without a page, see "Search" |
 | `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
 | `src/components/ui/` | The parts that pages are built from, see below |
@@ -35,7 +36,7 @@ part is missing, add it to the file that owns it:
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `src/components/VersionLabel.astro` | The version in the header and the phone menu |
-| `public/` | The favicon, and `_redirects` for the host. The previews do not apply it |
+| `public/` | The favicon. |
 | `../model/src/page-template.ts` | Which template a page has |
 | `../model/src/markdown-conventions.ts` | The syntax of callouts, status lines, tabs and file trees, and their checks |
 
@@ -51,7 +52,9 @@ part is missing, add it to the file that owns it:
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
 | `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, several values with commas between them, groups with `data-filter-group`, a number that follows the filter with `data-filter-count="<id of the group>"`. A `<details>` around items is open while the filter is in use. `small` for an article | Search over pages |
 | `SearchButton` | Opening the search from the docs home or the 404 page | Filtering a list |
-| `Button` | An action, or a link that must look like one | Links in text |
+| `Button` | An action, or a link that must look like one. `filled` for the main action of a page, `marker` and `large` for the buttons below a headline | Links in text |
+| `TextLink` | A link with an arrow on a line of its own, in the colour of the text | Links in text, links in a card |
+| `Marker` | The green quarter before a label, a point or a step | An icon |
 
 - The page `/parts/` shows all of them: `npm run preview:fixture -w @docs-platform/site`, or the screenshots with `-- --page parts`. It is
   `test/fixtures/parts.astro` and never gets into the published site. Add a new part or variant there.
@@ -59,6 +62,19 @@ part is missing, add it to the file that owns it:
 - A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id to `ASTRO_LANDINGS` in `src/navigation/shell.ts`.
 - `SearchButton` clicks `site-search button[data-open-modal]` in the header; without it the button stays disabled. To open the search with
   a query, set the `value` of the button: `document.querySelector('button[data-opens-search]').value = 'queue retry'`.
+
+## Product pages
+
+A product page is plain Astro without Starlight: a file in `src/pages/` with `ProductLayout` around its bands. `src/product/home/` has the bands of `/`,
+each with its texts. The design is the page `Main page` of the Figma file.
+
+- It uses the parts above and the variables of `theme.css`. `:root.product` there gives the parts more room; a value that only product pages need goes into it.
+- The page is always light and has no theme switch. `data-theme="dark"` on an element gives it and all inside the dark values: `dark` on `Section`,
+  `art="product"` on `Hero`. A new variable that is made from a colour variable has to be set in the block of `--docs-border` too.
+- `src/product/links.ts` has the links of the bar, its menus and the footer. A link goes only to a page that exists: `landing-pages.test.ts` checks each one against `docs/`.
+- `src/product/facts.ts` computes the numbers. `Digits` draws a number in the digits of the brand.
+- The bar changes to the phone menu below 64rem and not at a breakpoint of Starlight: from there on its links and buttons fit side by side.
+- `<main>` has no `data-pagefind-body`, so the search leaves the page out. Links and menus work without JavaScript; the script in `TopBar.astro` only closes the menus.
 
 ## Sidebars
 
@@ -148,7 +164,7 @@ Colour and shape
 - Green marks a link, the current place or a small marker. It is never a large strong fill.
 - `--docs-accent-ui` is for state (current item, focus), `--docs-accent` for decoration. They differ in the light theme.
 - Red and orange belong to callouts, badges and diffs. Always add a word or a sign; colour alone is not enough.
-- Corners are `--docs-radius`. No pills, circles, shadows or colour gradients. Hairlines separate, fills group.
+- Corners are `--docs-radius`. No pills, circles, shadows or colour gradients; only the Product menu has a shadow. Hairlines separate, fills group.
 - Code blocks are dark in both themes. Inside them use the `--docs-code-*` colours.
 
 Type
@@ -165,7 +181,7 @@ Blocks and facts
 - The first paragraph of a page is its lead, unless it ends with a colon. Chips and the contents box go below it: `MarkdownContent.astro`.
 - Icons are SVG, not text arrows or emoji.
 - Counts, versions, kinds and dates are computed at build. No data source means no number, and an empty block is left out.
-- Breakpoints are `50rem` and `72rem`: Starlight has them in its own code.
+- Breakpoints are `50rem` and `72rem`: Starlight has them in its own code. Product pages have two more: `64rem` for the bar, `110rem` for the large headline.
 
 ## Accessibility
 

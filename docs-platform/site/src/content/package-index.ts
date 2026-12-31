@@ -21,6 +21,10 @@ export function packageAreas(groups: readonly IndexGroup[]): PackageArea[] {
     .filter(({ packages }) => packages.length > 0);
 }
 
+export function countPackages(areas: readonly PackageArea[]): number {
+  return areas.reduce((sum, { packages }) => sum + packages.length, 0);
+}
+
 /** The tools go last: an app needs the framework first. */
 export function toolsLast(areas: readonly PackageArea[]): PackageArea[] {
   const isTools = ({ packages }: PackageArea): boolean => packages[0]?.packageKind === 'Tooling';

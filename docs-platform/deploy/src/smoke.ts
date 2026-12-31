@@ -71,7 +71,7 @@ function siteChecks(options: SmokeOptions): SmokeCheck[] {
     },
   ];
   if (options.fullSite) {
-    checks.push(pageCheck(origin, "sitemap", "/sitemap-index.xml", 200, "application/xml"), {
+    checks.push(pageCheck(origin, "product page", "/", 200, "text/html"), pageCheck(origin, "sitemap", "/sitemap-index.xml", 200, "application/xml"), {
       name: "security headers",
       async run(fetchImpl) {
         const response = await fetchImpl(new URL("/docs/", origin).href);

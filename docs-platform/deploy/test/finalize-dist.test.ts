@@ -42,12 +42,6 @@ describe("finalizeDist", () => {
     ).rejects.toThrow(/robots\.txt must not come from the site build/);
   });
 
-  it("keeps the redirects of the site build", async () => {
-    await writeFile(join(dist, "_redirects"), "/old/ /new/ 301\n");
-    await finalizeDist({ distDir: dist, headersFile, mode: "production", siteOrigin: "https://docs.example.com" });
-    expect(await readFile(join(dist, "_redirects"), "utf8")).toBe("/old/ /new/ 301\n");
-  });
-
   it("refuses a dist without the docs home", async () => {
     await rm(join(dist, "docs", "index.html"));
     await expect(

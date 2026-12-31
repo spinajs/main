@@ -89,14 +89,17 @@ describe("runSmoke", () => {
   });
 
   it("checks security headers and the sitemap on the full site", async () => {
-    const site = fakeSite({ "/docs/": () => new Response("<!doctype html>", { headers: SECURE_HEADERS }) });
+    const site = fakeSite({
+      "/": () => new Response('<a href="/docs/">Docs</a>', { headers: SECURE_HEADERS }),
+      "/docs/": () => new Response("<!doctype html>", { headers: SECURE_HEADERS }),
+    });
     const results = await runSmoke({ ...base, fullSite: true, fetchImpl: site });
     expect(failed(results)).toEqual([]);
     expect(results.map((r) => r.name)).toContain("security headers");
     expect(results.map((r) => r.name)).toContain("sitemap");
   });
 
-  it("fails the full site without a CSP", async () => {
-    expect(failed(await runSmoke({ ...base, fullSite: true, fetchImpl: fakeSite() }))).toEqual(["security headers"]);
+  it("fails the full site without a CSP and without the product page", async () => {
+    expect(failed(await runSmoke({ ...base, fullSite: true, fetchImpl: fakeSite() }))).toEqual(["product page", "security headers"]);
   });
 });

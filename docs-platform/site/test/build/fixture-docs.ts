@@ -157,6 +157,7 @@ export const FIXTURE_TRACKED: Record<string, string> = {
     }),
   ),
   '.changeset/config.json': '{}\n',
+  'package.json': '{ "name": "root", "private": true, "engines": { "node": ">=22.0.0" } }\n',
   'packages/alpha/src/index.ts': 'export const alpha = 1;\n',
 };
 
