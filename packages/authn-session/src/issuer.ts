@@ -11,7 +11,7 @@ import './register-schema.js';
 import { SessionIssuer, SessionKeys, resolveSession } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
-import { SessionExpirationProvider, SessionProvider } from './contracts.js';
+import { SessionExpirationProvider, SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { UserSession } from './session.js';
 import { refMatches } from './match.js';
@@ -268,7 +268,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
     const session = await this.need(h);
     session.Data.set(key, value);
     // touch is the store's update-only write, so a revocation since the read stays in force.
-    await this.Store.touch(session);
+    await this.Store.touch(session, key);
     if (!(await this.Store.restore(session.SessionId))) {
       throw new InvalidOperation('Unknown or expired session');
     }
@@ -366,10 +366,18 @@ export class DefaultSessionIssuer extends SessionIssuer {
     if (!seenMoved && !this.expiryMoves(session, threshold)) {
       return;
     }
-    if (seenMoved) {
-      session.Data.set(LAST_SEEN_KEY, now);
+    // Also when only the expiry moves: the changed entry tells parallel renewals that this one was written.
+    session.Data.set(LAST_SEEN_KEY, now);
+    // An override may have added entries of its own to session.Data, so for a subclass that has one all of it is written.
+    const overridden = this.refresh !== DefaultSessionIssuer.prototype.refresh;
+    try {
+      await this.Store.touch(session, overridden ? undefined : LAST_SEEN_KEY);
+    } catch (err) {
+      // The session is live and the next request renews it, so a lost renewal is no reason to fail this one.
+      if (!(err instanceof SessionWriteConflict)) {
+        throw err;
+      }
     }
-    await this.Store.touch(session);
   }
 
   private touchThresholdMs(): number {

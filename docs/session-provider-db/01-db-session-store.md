@@ -25,12 +25,14 @@
 3. It decodes `Data` (a `Buffer` is read as UTF-8 text first). A row whose `Data` does not decode throws.
 4. An expired session returns `null`. The row stays until the sweep deletes it.
 
-### Touch, `touch(session)`
+### Touch, `touch(session, only?)`
 
-1. `SessionProvider.applyRenewedExpiration()` computes the new expiration. A `pending` session keeps its expiration.
-2. One `UPDATE` writes `Expiration` and `Data` where `SessionId` matches, the stored `State` equals `session.State`, and the stored `Expiration` is `NULL` or in the future.
-3. When no row was updated, the store restores `session.Expiration` to its old value and returns `false`.
-4. Otherwise it returns `true` when the expiration changed, `false` when it stayed the same.
+1. A `SELECT` reads the row, its `Data` also as text. The touch returns `false` when the row is gone, expired or stored in another `State`. `Data` that does not decode throws, as in `restore()`.
+2. With `only`, `session` supplies that one entry and the stored `Data` all others, so a value another request stored meanwhile stays. The issuer gives `only` unless a subclass of it overrides `refresh`. Without `only`, the whole `Data` of `session` is written.
+3. `SessionProvider.applyRenewedExpiration()` renews the stored expiration. A `pending` session keeps its expiration.
+4. One `UPDATE` writes `Expiration` and `Data` where `SessionId` matches, the stored `State` equals `session.State`, and the stored `Expiration` is `NULL` or in the future. With `only`, `Data` must also still be the text read in step 1.
+5. When no row was updated, it starts again at step 1, and stops with `false` when the entry `only` itself changed: the other write counts as the later one. After ten lost writes in a row it throws `SessionWriteConflict('Another write of the session came first 10 times in a row')`.
+6. It returns `true` when the expiration changed, `false` when it stayed the same.
 
 ### Revocation, `deleteBySubject(subject, opts)`
 
@@ -113,7 +115,7 @@ this.Config = _.merge(this.Config, {
 | --- | --- | --- |
 | `restore(sessionId)` | public | Live session or `null`. |
 | `save(session)` | public | Upsert; applies the initial expiration only when none is set. |
-| `touch(session)` | public | Update-only renewal; never re-creates a deleted row. |
+| `touch(session, only?)` | public | Update-only renewal; never re-creates a deleted row. With `only`, writes that one entry of `Data`. |
 | `delete(sessionId)` | public | `true` only when this call removed the row. |
 | `deleteBySubject(subject, opts?)` | public | Revokes a subject's sessions; returns the live count. |
 | `listBySubject(subject, opts?)` | public | The subject's live sessions. |
@@ -129,6 +131,8 @@ this.Config = _.merge(this.Config, {
 - `restore()` throws when one row's `Data` does not decode. `deleteBySubject()` and `listBySubject()` do not: they log a warning and treat that row's `Data` as empty, so one bad row cannot block a revocation.
 - A stored `State` other than exactly `active` reads back as `pending` (fail closed). A row without a readable `Subject` reads as absent.
 - `touch()` never extends a row that is expired, deleted, or stored in another `State`, a `NULL` `State` included. A forged `active` view of a `pending` row returns `false` and changes nothing.
+- Do not call `SessionIssuer.set()` inside your own transaction on the session connection. On MySQL every read in it sees the same old snapshot, so after a lost write the store reads the old row ten times and `set` throws.
+- Let the session connection read from the server it writes to. Behind a proxy that sends reads to a replica, a write that lost once can read the old row ten times: `SessionIssuer.set()` then throws, and a renewal is skipped.
 - `touch()` writes `Data` even when it returns `false` because the expiration did not change.
 - The store does not hash ids. It keys rows by whatever `SessionId` it gets; the issuer passes `sha256(rawId)`.
 - `user_sessions` has no foreign key to `users`, so deleting a user does not end the user's sessions; call `SessionIssuer.revokeAll()` first.

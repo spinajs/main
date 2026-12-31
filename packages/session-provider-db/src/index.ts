@@ -4,7 +4,7 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
-import { InsertBehaviour } from '@spinajs/orm';
+import { IdentifierQuoter, InsertBehaviour, RawQuery, SqlExpressions, sql, toRawQuery } from '@spinajs/orm';
 import type { IUpdateResult } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
@@ -132,13 +132,39 @@ export class DbSessionStore extends SessionProvider {
     await s.insert(InsertBehaviour.InsertOrUpdate);
   }
 
-  /** Update-only: a row deleted since the read stays deleted, and a row stored in another State is left alone (SR-07). */
-  public async touch(session: ISession): Promise<boolean> {
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
+  /**
+   * Update-only: a row deleted since the read stays deleted, and a row stored in another State is left alone (SR-07).
+   * With `only`, that one entry of Data.
+   */
+  public touch(session: ISession, only?: string): Promise<boolean> {
+    return this.renewStored(
+      session,
+      only,
+      () => this.readForTouch(session.SessionId),
+      (stored, next) => this.writeRenewal(next, only === undefined ? undefined : stored.sameData),
+    );
+  }
 
+  /** The stored session, with the condition that its Data is still the text read here: a json column has no other exact compare. */
+  private async readForTouch(sessionId: string): Promise<{ session: ISession; sameData: RawQuery } | null> {
+    const query = DbSession.query();
+    const quoter = query.Container.resolve(IdentifierQuoter);
+    const expressions = query.Container.resolve(SqlExpressions);
+    const text = expressions.castText(quoter.quote('Data'));
+
+    const row = (await query
+      .select('*')
+      .select(RawQuery.create(`${text} AS ${quoter.quote('DataText')}`))
+      .where({ SessionId: sessionId })
+      .first()) as (DbSession & { DataText: string }) | undefined;
+    const session = row ? this.toSession(row) : null;
+
+    return row && session ? { session, sameData: toRawQuery(expressions.equalsExactly(text, sql`${row.DataText}`)) } : null;
+  }
+
+  private async writeRenewal(session: ISession, sameData?: RawQuery): Promise<boolean> {
     const now = DateTime.now();
-    const result = await DbSession.update({
+    const query = DbSession.update({
       Expiration: (session.Expiration ?? null) as DateTime,
       Data: encodeSessionData(session.Data),
     })
@@ -147,13 +173,11 @@ export class DbSessionStore extends SessionProvider {
       .where(function () {
         this.whereNull('Expiration').orWhere('Expiration', '>', now);
       });
-
-    if (rowsAffected(result) === 0) {
-      session.Expiration = current;
-      return false;
+    if (sameData) {
+      query.where(sameData);
     }
 
-    return !this.expirationEquals(current, session.Expiration);
+    return rowsAffected(await query) > 0;
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -253,12 +277,5 @@ export class DbSessionStore extends SessionProvider {
       Data: data,
       ExternalKey: row.ExternalKey ?? undefined,
     });
-  }
-
-  private expirationEquals(a: DateTime | undefined, b: DateTime | undefined): boolean {
-    if (a === undefined || b === undefined) {
-      return a === b;
-    }
-    return a.toMillis() === b.toMillis();
   }
 }

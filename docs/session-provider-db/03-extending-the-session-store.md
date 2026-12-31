@@ -230,8 +230,9 @@ public async touch(session: ISession): Promise<boolean> {
 }
 
 // Do: call super, add your side effect around it.
-public async touch(session: ISession): Promise<boolean> {
-  const renewed = await super.touch(session);
+// Pass `only` on: without it the whole Data is written, over values other requests stored meanwhile.
+public async touch(session: ISession, only?: string): Promise<boolean> {
+  const renewed = await super.touch(session, only);
   this.Log.trace(`touch ${renewed}`);
   return renewed;
 }

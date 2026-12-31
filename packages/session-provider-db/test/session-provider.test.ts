@@ -4,7 +4,7 @@ import { DbSession } from '../src/models/DbSession.js';
 import { UserSession as Session, encodeSessionData, decodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import { DateTime } from 'luxon';
-import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import { bootStore, disposeStore, sessionConnection } from './support.js';
 
 chai.use(chaiAsPromised);
@@ -27,6 +27,7 @@ describe('db session provider', function () {
   });
 
   runSessionProviderConformance(conformanceFactory);
+  runSingleEntryTouchConformance(conformanceFactory);
 
   describe('DbSessionStore regressions', () => {
     it('reads the correctly-spelled authn.session.db.cleanupInterval config key (B2)', async () => {
@@ -196,6 +197,48 @@ describe('db session provider', function () {
 
       expect(await store.touch(view)).to.be.false;
       expect(await store.restore('k-expired')).to.be.null;
+    });
+  });
+
+  describe('touch of one entry', () => {
+    async function savedWith(id: string, data: Record<string, unknown>) {
+      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+      await store.truncate();
+      await store.save(session({ SessionId: id, Data: new Map(Object.entries(data)) }));
+      return { store, view: (await store.restore(id))!, data: async () => Object.fromEntries((await store.restore(id))?.Data ?? []) };
+    }
+
+    const session = (over: Partial<ISession>) => new Session({ Subject: user('u-1'), State: 'active', Expiration: DateTime.now().plus({ minutes: 10 }), Data: new Map<string, unknown>(), ...over });
+
+    /** Runs `between` once, after touch has read the row and before its UPDATE. */
+    const beforeUpdate = (between: () => Promise<unknown>) => {
+      const update = DbSession.update.bind(DbSession);
+      DbSession.update = (...args: Parameters<typeof update>) => {
+        DbSession.update = update;
+        const query = update(...args);
+        const then = query.then.bind(query);
+        query.then = ((ok: never, fail: never) => between().then(() => then(ok, fail), fail)) as typeof query.then;
+        return query;
+      };
+    };
+    const write = (id: string, data: Record<string, unknown>) => sessionConnection().then((c) => c.update().in('user_sessions').update({ Data: encodeSessionData(new Map(Object.entries(data))) }).where('SessionId', id));
+
+    it('reads again after a lost write and keeps the value stored meanwhile', async () => {
+      const { store, view, data } = await savedWith('o-other', { cart: 1 });
+      view.Data.set('theme', 'dark');
+      beforeUpdate(() => write('o-other', { cart: 2 }));
+
+      expect(await store.touch(view, 'theme')).to.be.true;
+      expect(await data()).to.deep.equal({ cart: 2, theme: 'dark' });
+    });
+
+    it('SR-session revocation: never re-creates a row deleted between its read and its write', async () => {
+      const { store, view } = await savedWith('o-del', {});
+      view.Data.set('theme', 'dark');
+      beforeUpdate(() => store.delete('o-del'));
+
+      expect(await store.touch(view, 'theme')).to.be.false;
+      expect(await DbSession.where({ SessionId: 'o-del' }).first()).to.not.exist;
     });
   });
 

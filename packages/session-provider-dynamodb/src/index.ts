@@ -129,6 +129,10 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   public async restore(sessionId: string): Promise<ISession | null> {
+    return (await this.readLiveItem(sessionId))?.session ?? null;
+  }
+
+  private async readLiveItem(sessionId: string): Promise<{ item: AttributeMap; session: ISession } | null> {
     const result = await this.DynamoDb.send(
       new GetItemCommand({
         TableName: this.Table,
@@ -154,7 +158,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
       return null;
     }
 
-    return session;
+    return { item: result.Item, session };
   }
 
   public async save(session: ISession): Promise<void> {
@@ -192,12 +196,20 @@ export class DynamoDbSessionProvider extends SessionProvider {
 
   /**
    * One conditional UpdateItem of Expiration and Data: only an item that still
-   * exists, is live and is stored in the caller's State (SR-07).
+   * exists, is live and is stored in the caller's State (SR-07). A GetItem
+   * reads the item first; with `only`, that one entry of Data, the write also
+   * needs the item to still hold the Data it read.
    */
-  public async touch(session: ISession): Promise<boolean> {
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
+  public touch(session: ISession, only?: string): Promise<boolean> {
+    return this.renewStored(
+      session,
+      only,
+      () => this.readLiveItem(session.SessionId),
+      (stored, next) => this.writeRenewal(next, only === undefined ? undefined : stored.item.Data),
+    );
+  }
 
+  private async writeRenewal(session: ISession, readData?: AttributeValue): Promise<boolean> {
     const values: AttributeMap = {
       ':state': { S: session.State },
       ':now': { N: toTtl(DateTime.now()) },
@@ -208,6 +220,11 @@ export class DynamoDbSessionProvider extends SessionProvider {
       values[':exp'] = { N: toTtl(session.Expiration) };
       update = 'SET #exp = :exp, #data = :data';
     }
+    let condition = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now)';
+    if (readData) {
+      values[':read'] = readData;
+      condition += ' AND #data = :read';
+    }
 
     try {
       await this.DynamoDb.send(
@@ -215,20 +232,19 @@ export class DynamoDbSessionProvider extends SessionProvider {
           TableName: this.Table,
           Key: { SessionId: { S: session.SessionId } },
           UpdateExpression: update,
-          ConditionExpression: 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now)',
+          ConditionExpression: condition,
           ExpressionAttributeNames: { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data' },
           ExpressionAttributeValues: values,
         }),
       );
     } catch (err) {
-      session.Expiration = current;
       if (isConditionFailure(err)) {
         return false;
       }
       throw err;
     }
 
-    return !this.expirationEquals(current, session.Expiration);
+    return true;
   }
 
   public async delete(sessionId: string): Promise<boolean> {

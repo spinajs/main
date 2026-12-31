@@ -21,7 +21,7 @@ Protected members of `DefaultSessionIssuer`:
 | `Store: SessionProvider` | The store, injected from `authn.session` | Read rows directly in your own methods |
 | `Container: IContainer` | The container `resolveSession` builds sessions in | |
 | `PendingTtlSeconds: number` | `authn.session.pendingTtlSeconds` | |
-| `refresh(session)` | Records last-seen and calls `Store.touch`, only once last-seen or the expiry moves by `authn.session.touchThresholdSeconds`; runs on every non-peeking `restore` of an active session | Record more data in the same write |
+| `refresh(session)` | Records last-seen and calls `Store.touch`, only once last-seen or the expiry moves by `authn.session.touchThresholdSeconds`; runs on every non-peeking `restore` of an active session | Record more data in the same write; see [below](#important-behaviour) |
 | `publicData(session)` | The entries `Session.data` gets: all except `authn:` ones, plus the pending steps | Hide or add entries |
 | `factsOf(session, stored)` | Builds `AuthnFacts` from the stored facts, the row's impersonator and the handle | Rarely; its `stored` parameter type is not exported |
 | `need(h)` | Reads the row of a handle or throws `InvalidArgument` / `InvalidOperation` | |
@@ -51,6 +51,7 @@ Import the module in the app entry, before the HTTP server starts. `GET /user/se
 
 ## Important behaviour
 
+- **An overridden `refresh` writes the whole session data.** The default writes the last-seen entry only. The issuer cannot know which entries an override added, so for a subclass that has its own `refresh`, `super.refresh(session)` stores all of `session.Data` as the request read it. A value another request stored meanwhile is then overwritten. To keep it, leave `refresh` alone and write your entry by itself with `set(h, key, value)`.
 - **`peek` and `peekingSessions` belong to `DefaultSessionIssuer`.** An issuer that does not extend it ignores `peekingSessions`; socket revalidation then restores its sessions like a request does.
 - **The contract's guarantees are yours to keep** when you implement `SessionIssuer` from scratch: hashed storage, rotation on privilege change, `revoke` true once, owner-bound `revokeHandle`, pending sessions with no principal. `runSessionIssuerConformance()` of `@spinajs/authn-testing` checks them.
 - **One issuer per container.** The instance a container builds on its first resolve stays in that container's cache and in every object it was injected into; a registration after that has no effect on them. A child container that resolves `SessionIssuer` gets its own instance, with the store and `pendingTtlSeconds` of its own `authn.session`.

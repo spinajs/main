@@ -8,6 +8,7 @@ Entries: `src/contracts.ts`.
 
 ```ts
 import { AsyncService } from "@spinajs/di";
+import { Exception } from "@spinajs/exceptions";
 import "./register-schema.js";
 import type { IdentityRef, SessionHandle } from "@spinajs/authn/contracts";
 import { DateTime } from "luxon";
@@ -40,6 +41,9 @@ export declare abstract class SessionExpirationProvider {
     abstract initial(session: ISession): DateTime | undefined;
     abstract renew(session: ISession): DateTime | undefined;
 }
+/** `SessionProvider.touch` gave up: other writes of the session came first each time. Nothing was stored. */
+export declare class SessionWriteConflict extends Exception {
+}
 /** Storage only: SessionIssuer hashes ids; a store keys rows by whatever SessionId it gets. */
 export declare abstract class SessionProvider<T extends ISession = ISession> extends AsyncService {
     /** Shared by every store so expiration means the same everywhere. */
@@ -48,8 +52,13 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     abstract restore(sessionId: string): Promise<T | null>;
     /** Upsert. Persists `Expiration` verbatim; only a session without one gets the initial expiration. */
     abstract save(session: ISession): Promise<void>;
-    /** Renews through applyRenewedExpiration, so a pending session is never extended; true when the expiration changed and was written. */
-    abstract touch(session: ISession): Promise<boolean>;
+    /**
+     * Renews through applyRenewedExpiration, so a pending session is never extended; true when the expiration changed and was written.
+     *
+     * With `only` the session supplies that one entry of `Data`: the store puts it into the `Data` it holds, so a value another
+     * request stored since the caller read the session stays. A store that ignores `only` writes the whole `Data`.
+     */
+    abstract touch(session: ISession, only?: string): Promise<boolean>;
     /** True only when this call removed the row: one atomic store operation, so parallel deletes of one key yield one true. */
     abstract delete(sessionId: string): Promise<boolean>;
     /**
@@ -74,9 +83,35 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     }): Promise<void>;
     protected applyInitialExpiration(s: ISession): void;
     protected applyRenewedExpiration(s: ISession): void;
+    /**
+     * touch for a store whose read and write are two steps. `read` answers null when the row is gone or cannot be read.
+     * `write` says whether it wrote; with `only` it must write only when the row still is what `read` answered. A lost write
+     * reads again. With `only` it ends once that entry changed since the first read: the other write of it counts as the later one.
+     *
+     * @throws SessionWriteConflict when the write was lost ten times in a row
+     */
+    protected renewStored<R extends {
+        session: ISession;
+    }>(view: ISession, only: string | undefined, read: () => Promise<R | null>, write: (stored: R, next: ISession) => Promise<boolean>): Promise<boolean>;
     /** Public so SessionIssuer judges a row the way its store does. */
     isExpired(s: ISession): boolean;
 }
+
+// values
+const RENEWAL_ROUNDS = 10;
+```
+
+## src/match.ts
+
+```ts
+import type { DateTime } from "luxon";
+import type { IdentityRef } from "@spinajs/authn/contracts";
+import type { ISession } from "./contracts.js";
+/** A missing ref (a session without an Impersonator) matches nothing. */
+export declare const refMatches: (a: IdentityRef | undefined, b: IdentityRef) => boolean;
+/** Matching rule of deleteBySubject / listBySubject. */
+export declare function belongsTo(session: ISession, subject: IdentityRef, includeImpersonations?: boolean): boolean;
+export declare function expirationEquals(a: DateTime | undefined, b: DateTime | undefined): boolean;
 ```
 
 ## src/register-schema.ts

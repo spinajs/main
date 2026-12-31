@@ -1,9 +1,9 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { UserSession as Session, decodeSessionData } from '@spinajs/authn-session';
+import { UserSession as Session, decodeSessionData, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import { DateTime } from 'luxon';
-import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import { bootStore, disposeStore, fake, storedKeys } from './support.js';
 
 chai.use(chaiAsPromised);
@@ -45,6 +45,7 @@ describe('dynamodb session provider', function () {
   });
 
   runSessionProviderConformance(conformanceFactory);
+  runSingleEntryTouchConformance(conformanceFactory);
 
   describe('DynamoDbSessionProvider regressions', () => {
     it("deleteBySubject removes only the target subject's sessions, matched on the Subject attribute (B4)", async () => {
@@ -159,6 +160,37 @@ describe('dynamodb session provider', function () {
 
       expect(await store.touch(view)).to.be.false;
       expect((await store.restore('t-race-state'))!.Expiration!.toMillis()).to.equal(fixed.toMillis());
+    });
+  });
+
+  describe('touch of one entry', () => {
+    async function savedWith(id: string, data: Record<string, unknown>) {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(session({ SessionId: id, Data: new Map(Object.entries(data)) }));
+      return { store, view: (await store.restore(id))!, data: async () => Object.fromEntries((await store.restore(id))?.Data ?? []) };
+    }
+
+    const write = (id: string, data: Record<string, unknown>) => {
+      item(id).Data = { S: encodeSessionData(new Map(Object.entries(data))) };
+    };
+
+    it('reads again after a lost write and keeps the value stored meanwhile', async () => {
+      const { store, view, data } = await savedWith('o-other', { cart: 1 });
+      view.Data.set('theme', 'dark');
+      before('UpdateItemCommand', () => write('o-other', { cart: 2 }));
+
+      expect(await store.touch(view, 'theme')).to.be.true;
+      expect(await data()).to.deep.equal({ cart: 2, theme: 'dark' });
+    });
+
+    it('SR-session revocation: never re-creates an item deleted between its read and its write', async () => {
+      const { store, view } = await savedWith('o-del', {});
+      view.Data.set('theme', 'dark');
+      before('UpdateItemCommand', () => fake.items.delete('o-del'));
+
+      expect(await store.touch(view, 'theme')).to.be.false;
+      expect(fake.items.has('o-del')).to.be.false;
     });
   });
 
