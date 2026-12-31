@@ -155,6 +155,16 @@ describe('amqp transport - resolve() after dispose() refuses', function () {
     expect(unhandled).to.have.length(0);
   });
 
+  it('a second dispose() closes nothing again', async () => {
+    const client = new ProbeClient(options());
+    const broker = fakeBroker(client);
+    await client.resolve();
+
+    await Promise.all([client.dispose(), client.dispose()]);
+
+    expect(broker.models.map((model) => model.closes)).to.deep.equal([1]);
+  });
+
   it('closes a connection that opens after dispose() and rejects the pending resolve()', async () => {
     const client = new ProbeClient(options());
     const broker = fakeBroker(client, 1);
@@ -191,7 +201,7 @@ describe('amqp transport - resolve() after dispose() refuses', function () {
 
     // dispose() closes the dropped first connection, which this.Connection still holds; the late second one is closed by connect()
     expect({ calls: broker.calls(), closes: broker.models.map((model) => model.closes), connected: client.live }).to.deep.equal({ calls: 2, closes: [1, 1], connected: false });
-    expect(client.logged('error', 'AMQP reconnect')).to.deep.equal([]);
+    expect(client.logged('warn', 'AMQP connection ${connection} is down')).to.have.length(1);
     expect(unhandled).to.have.length(0);
   });
 

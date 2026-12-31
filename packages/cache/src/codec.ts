@@ -45,5 +45,6 @@ export function encodeValue(value: unknown): Uint8Array {
 /** Throws on bytes that are not a serialized value; a caller reads that as a miss. */
 export function decodeValue<T>(bytes: Uint8Array): T {
   // The type is the contract of the key, as with any generic cache: the bytes cannot prove it.
-  return deserialize(bytes) as T;
+  // Copied, because a Buffer or typed array comes back as a view of the bytes it was read from.
+  return deserialize(new Uint8Array(bytes)) as T;
 }

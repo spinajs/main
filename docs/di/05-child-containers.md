@@ -181,6 +181,7 @@ Limits of a custom container:
 - A child does not see registrations made in a sibling, and the root never sees a child's registrations.
 - Resolving in a child writes nothing into the child's registry when an ancestor owns the key, so a later root registration stays visible to the child.
 - `DI.*` calls always use the root, even inside an object a child built. Use `@Autoinject`, `@LazyInject` or the injected container for scoped lookups.
+- A child container is a scope inside one app, not a second app. Packages that use the root container, such as `@spinajs/http`, `@spinajs/fs` and `@spinajs/orm`, serve one app per process; see [which packages work in a child app](../testing/recipes/03-apps-side-by-side.md#packages).
 - `dispose()` on the root disposes every live child first.
 - A disposed child is removed from its parent's children set, but it stays usable: its registry is kept and its cache is rebuilt on the next resolve.
 - `get()` and `isResolved()` look in ancestors by default, also on a `child({ isolateSingletons: true })`: they can return an ancestor's cached instance while `resolve()` in that child builds its own.

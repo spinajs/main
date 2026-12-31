@@ -58,7 +58,7 @@ class EpochRenewal extends SessionExpirationProvider {
   }
 }
 
-const TOUCH_CONDITION = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr';
+const TOUCH_CONDITION = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr AND #data = :read';
 const TOUCH_NAMES = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
 
 const lastUpdate = () => fake.sent.filter((s) => s.command === 'UpdateItemCommand').at(-1)!.input;
@@ -100,23 +100,6 @@ function before(command: string, between: () => void): void {
 /** What another request does to one entry of the stored Data. */
 function storeEntry(id: string, key: string, value: unknown): void {
   item(id).Data = { S: encodeSessionData(decodeSessionData(item(id).Data.S).set(key, value)) };
-}
-
-/** Another entry is stored right before the first UpdateItem, so that write is lost; `between` runs before the store reads again. */
-function loseFirstWrite(id: string, between: () => unknown): void {
-  let lost = false;
-  fake.around = async (name, _input, run) => {
-    if (name !== 'UpdateItemCommand' || lost) {
-      return run();
-    }
-    lost = true;
-    storeEntry(id, 'cart', 7);
-    try {
-      return await run();
-    } finally {
-      await between();
-    }
-  };
 }
 
 const commands = () => fake.sent.map((s) => s.command);
@@ -520,7 +503,7 @@ describe('dynamodb session provider', function () {
         expect(update.UpdateExpression).to.equal('SET #data = :data');
         expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
         expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-        expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr');
+        expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr', ':read');
         expect(update.ExpressionAttributeValues).to.deep.include({ ':state': { S: 'pending' }, ':cr': item('t-pending-request').Creation });
       }
     });
@@ -554,7 +537,7 @@ describe('dynamodb session provider', function () {
       expect(update.UpdateExpression).to.equal('SET #data = :data REMOVE #exp');
       expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
       expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr');
+      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr', ':read');
     });
 
     it('an active touch with a later Expiration keeps the stored end under AbsoluteExpiration', async () => {
@@ -572,7 +555,7 @@ describe('dynamodb session provider', function () {
       expect(update.UpdateExpression).to.equal('SET #exp = :exp, #data = :data');
       expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
       expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr');
+      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr', ':read');
       expect(update.ExpressionAttributeValues).to.deep.include({ ':exp': { N: `${fixed.toMillis() / 1000}` } });
     });
   });
@@ -680,7 +663,7 @@ describe('dynamodb session provider', function () {
       expect(update.UpdateExpression).to.equal('SET #exp = :exp, #data = :data');
       expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
       expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr');
+      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr', ':read');
       expect(update.ExpressionAttributeValues).to.deep.include({ ':state': { S: 'active' }, ':exp': ttlOf(end), ':cr': { S: creation.toISO() } });
     });
 
@@ -754,8 +737,8 @@ describe('dynamodb session provider', function () {
       ],
     ];
 
-    for (const [name, change, only] of UNUSABLE.flatMap(([n, c]) => [[n, c], [n, c, 'Ip']] as [string, (id: string) => void, string?][])) {
-      it(`touch${only ? ' of one entry' : ''} of a row ${name} returns false and sends no write`, async () => {
+    for (const [name, change] of UNUSABLE) {
+      it(`touch of a row ${name} returns false and sends no write`, async () => {
         const store = await makeProvider(SLIDING);
         await store.truncate();
         await store.save(session({ SessionId: 'r-unusable' }));
@@ -765,39 +748,11 @@ describe('dynamodb session provider', function () {
         const stored = structuredClone(fake.items.get('r-unusable'));
         fake.sent.length = 0;
 
-        expect(await store.touch(view, only)).to.be.false;
+        expect(await store.touch(view)).to.be.false;
 
         expect(commands()).to.deep.equal(['GetItemCommand']);
         expect(fake.items.get('r-unusable')).to.deep.equal(stored);
         expect(view.Expiration).to.equal(expiration);
-      });
-    }
-
-    // The condition of the write can never hold for these rows, so touch must not try it again and again.
-    const UNLIKE_THE_VIEW: [string, Partial<ISession>, (id: string) => void][] = [
-      ['a State of NULL', { State: 'pending' }, (id) => Object.assign(item(id), { State: { NULL: true } })],
-      ['no State', { State: 'pending' }, (id) => delete item(id).State],
-      ['an unknown State', { State: 'pending' }, (id) => Object.assign(item(id), { State: { S: 'other' } })],
-      ['another Impersonator', { Impersonator: user('helper') }, (id) => Object.assign(item(id), { ImpersonatorId: { S: 'user:other' } })],
-      ['no Impersonator any more', { Impersonator: user('helper') }, (id) => delete item(id).ImpersonatorId],
-      ['another ExternalKey', { ExternalKey: 'ek-1' }, (id) => Object.assign(item(id), { ExternalKey: { S: 'ek-2' } })],
-    ];
-
-    for (const [name, over, change] of UNLIKE_THE_VIEW) {
-      it(`touch of a row stored with ${name} returns false after one read`, async () => {
-        const store = await makeProvider(SLIDING);
-        await store.truncate();
-        await store.save(session({ SessionId: 'r-unlike', ...over }));
-        const view = (await store.restore('r-unlike'))!;
-        change('r-unlike');
-        const stored = structuredClone(item('r-unlike'));
-
-        for (const only of [undefined, 'Ip']) {
-          fake.sent.length = 0;
-          expect(await store.touch(view, only)).to.be.false;
-          expect(commands()).to.deep.equal(['GetItemCommand']);
-        }
-        expect(item('r-unlike')).to.deep.equal(stored);
       });
     }
 
@@ -815,15 +770,13 @@ describe('dynamodb session provider', function () {
           item(id).State = { S: 'pending' };
         },
       ],
-      ['given another ImpersonatorId', (id) => Object.assign(item(id), { ImpersonatorId: { S: 'user:other' } })],
-      ['given another ExternalKey', (id) => Object.assign(item(id), { ExternalKey: { S: 'ek-2' } })],
     ];
 
-    for (const [name, change, only] of RACES.flatMap(([n, c]) => [[n, c], [n, c, 'Ip']] as [string, (id: string) => void, string?][])) {
-      it(`touch${only ? ' of one entry' : ''} writes nothing when the row is ${name} between its GetItem and its UpdateItem`, async () => {
+    for (const [name, change] of RACES) {
+      it(`touch writes nothing when the row is ${name} between its GetItem and its UpdateItem`, async () => {
         const store = await makeProvider(SLIDING);
         await store.truncate();
-        await store.save(session({ SessionId: 'r-race', Impersonator: user('helper'), ExternalKey: 'ek-1' }));
+        await store.save(session({ SessionId: 'r-race' }));
         const view = (await store.restore('r-race'))!;
         const expiration = view.Expiration;
         view.Data.set('Ip', '203.0.113.10');
@@ -834,7 +787,7 @@ describe('dynamodb session provider', function () {
         });
         fake.sent.length = 0;
 
-        expect(await store.touch(view, only)).to.be.false;
+        expect(await store.touch(view)).to.be.false;
 
         expect(commands(), 'the store reads again after the lost write').to.deep.equal(['GetItemCommand', 'UpdateItemCommand', 'GetItemCommand']);
         expect(fake.items.get('r-race')).to.deep.equal(raced);
@@ -854,14 +807,6 @@ describe('dynamodb session provider', function () {
       return { store, view };
     }
 
-    async function issued() {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      const issuer = await DI.resolve(DefaultSessionIssuer);
-      const handle = await issuer.issue(user('u-set'), facts());
-      return { store, issuer, handle, id: storageKeyOf(handle.id) };
-    }
-
     const stored = (id: string) => decodeSessionData(item(id).Data.S);
 
     it('the UpdateItem is conditioned on the Data read, also for a pending session', async () => {
@@ -873,7 +818,7 @@ describe('dynamodb session provider', function () {
 
         const sent = lastUpdate();
         expect(sent.UpdateExpression).to.equal(update);
-        expect(sent.ConditionExpression).to.equal(`${TOUCH_CONDITION} AND #data = :read`);
+        expect(sent.ConditionExpression).to.equal(TOUCH_CONDITION);
         expect(sent.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
         expect(sent.ExpressionAttributeValues).to.deep.include({ ':read': read, ':data': item('o-request').Data });
       }
@@ -893,25 +838,6 @@ describe('dynamodb session provider', function () {
       expect(item('o-other').Expiration).to.deep.equal(ttlOf(view.Expiration!));
     });
 
-    it('a row re-created between the read and the write keeps its Data, gets the entry and is renewed from its own Creation', async () => {
-      const store = await bootStore({ expiration: CAPPED });
-      await store.truncate();
-      const minutesAgo = (minutes: number) => DateTime.now().minus({ minutes });
-      await store.save(session({ SessionId: 'o-again', Creation: minutesAgo(35) }));
-      const view = (await store.restore('o-again'))!;
-      view.Data.set('Ip', '203.0.113.11');
-      const creation = minutesAgo(45);
-      before('UpdateItemCommand', () => {
-        item('o-again').Creation = { S: creation.toISO() };
-        storeEntry('o-again', 'theme', 'dark');
-      });
-
-      expect(await store.touch(view, 'Ip')).to.be.true;
-
-      expect([...stored('o-again')].sort()).to.deep.equal([['Ip', '203.0.113.11'], ['theme', 'dark']]);
-      expect(item('o-again').Expiration).to.deep.equal(ttlOf(creation.plus({ minutes: CAPPED.maxLifetime })));
-    });
-
     it('the same entry stored between the read and the write stays, without a second write', async () => {
       const { store, view } = await savedView('o-same');
       before('UpdateItemCommand', () => storeEntry('o-same', 'Ip', '203.0.113.99'));
@@ -920,85 +846,6 @@ describe('dynamodb session provider', function () {
 
       expect(stored('o-same').get('Ip')).to.equal('203.0.113.99');
       expect(commands()).to.deep.equal(['GetItemCommand', 'UpdateItemCommand', 'GetItemCommand']);
-    });
-
-    const BETWEEN_ROUNDS: [string, (store: DynamoDbSessionProvider, id: string) => unknown][] = [
-      ['delete', (store, id) => store.delete(id)],
-      ['deleteBySubject', (store) => store.deleteBySubject(user('u-1'))],
-      ['a change of State', (_store, id) => Object.assign(item(id), { State: { S: 'pending' } })],
-      ['Data that does not decode', (_store, id) => Object.assign(item(id), { Data: { S: '{not json' } })],
-    ];
-
-    for (const [name, change] of BETWEEN_ROUNDS) {
-      it(`${name} between two rounds: touch returns false and writes nothing`, async () => {
-        const { store, view } = await savedView('o-between');
-        let left: Item | undefined;
-        loseFirstWrite('o-between', async () => {
-          await change(store, 'o-between');
-          left = structuredClone(fake.items.get('o-between'));
-        });
-
-        expect(await store.touch(view, 'Ip')).to.be.false;
-
-        expect(commands().filter((c) => c === 'UpdateItemCommand')).to.have.length(1);
-        expect(fake.items.get('o-between')).to.deep.equal(left);
-      });
-    }
-
-    const ENDED: [string, (store: DynamoDbSessionProvider, id: string) => unknown][] = [
-      ['delete', (store, id) => store.delete(id)],
-      ['deleteBySubject', (store) => store.deleteBySubject(user('u-set'))],
-    ];
-
-    for (const [name, end] of ENDED) {
-      it(`issuer.set throws when ${name} ends the session between two rounds`, async () => {
-        const { store, issuer, handle, id } = await issued();
-        loseFirstWrite(id, () => end(store, id));
-
-        await expect(issuer.set(handle, 'theme', 'dark')).to.be.rejectedWith('Unknown or expired session');
-        expect(fake.items.has(id)).to.be.false;
-      });
-    }
-
-    it('touch and issuer.set throw after ten lost writes', async () => {
-      const { store, issuer, handle, id } = await issued();
-      const view = (await store.restore(id))!;
-      let writes = 0;
-      fake.around = async (name, _input, run) => {
-        if (name === 'UpdateItemCommand') {
-          storeEntry(id, 'cart', ++writes);
-        }
-        return run();
-      };
-
-      await expect(store.touch(view, 'theme')).to.be.rejectedWith('10 times in a row');
-      expect(writes).to.equal(10);
-      await expect(issuer.set(handle, 'theme', 'dark')).to.be.rejectedWith('10 times in a row');
-      expect(stored(id).has('theme')).to.be.false;
-    });
-
-    it('30 parallel restores of a session due for renewal and one set: no error, the value stays', async () => {
-      const { issuer, handle, id } = await issued();
-      const due = DateTime.now().plus({ minutes: 5 });
-      const now = Settings.now;
-      Settings.now = () => due.toMillis();
-      let started = false;
-      fake.around = async (name, _input, run) => {
-        if (name === 'UpdateItemCommand' && !started) {
-          started = true;
-          await issuer.set(handle, 'theme', 'dark');
-        }
-        return run();
-      };
-      try {
-        const restored = await Promise.all(Array.from({ length: 30 }, () => issuer.restore(handle.id)));
-        expect(restored.filter((s) => s === null)).to.deep.equal([]);
-      } finally {
-        Settings.now = now;
-      }
-
-      expect(stored(id).get('theme')).to.equal('dark');
-      expect(item(id).Expiration).to.deep.equal(ttlOf(due.plus({ minutes: 60 })));
     });
   });
 

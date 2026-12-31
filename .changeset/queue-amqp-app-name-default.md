@@ -2,4 +2,4 @@
 "@spinajs/queue-amqp-transport": patch
 ---
 
-The client factory takes the default of `app.name` (`spinajs`) from the schema of `@spinajs/configuration` instead of its own `no-app`.
+The default client id takes the default of `app.name` (`spinajs`) from the schema of `@spinajs/configuration` instead of its own `no-app`.

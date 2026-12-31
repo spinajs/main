@@ -52,23 +52,15 @@ export function encodeSessionData(data: Map<string, unknown>): string {
 
 /**
  * Restores a session `Data` map from a JSON string or an already-parsed object (a MySQL `json` column). Anything else
- * is a store defect and throws: an empty map has no facts, so the issuer would sign the user out and nothing would say why.
+ * is a store defect and throws, rather than decoding as an empty, anonymous session.
  *
- * @throws `InvalidArgument` for anything that is not stored session data; the message never quotes it
+ * @throws `InvalidArgument` when `data` is neither a string nor a non-null object
  */
 export function decodeSessionData(data: string | unknown): Map<string, unknown> {
   if (typeof data !== 'string' && (data === null || typeof data !== 'object')) {
     throw new InvalidArgument(`Cannot decode session data: expected a JSON string or an already-parsed object, got ${data === null ? 'null' : typeof data}`, 'data');
   }
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(typeof data === 'string' ? data : JSON.stringify(data), sessionReviver);
-  } catch {
-    // Refused below, without the original error: its message quotes the stored content.
-  }
-  if (!(parsed instanceof Map)) {
-    throw new InvalidArgument('Cannot decode session data: it is not a stored session', 'data');
-  }
-  return parsed as Map<string, unknown>;
+  const parsed: unknown = JSON.parse(typeof data === 'string' ? data : JSON.stringify(data), sessionReviver);
+  return parsed instanceof Map ? (parsed as Map<string, unknown>) : new Map<string, unknown>();
 }

@@ -11,7 +11,7 @@
 | `GET` | `/user/tokens/profiles` | `user:read` on the caller's own row | a session that is not impersonating | `{ Profiles: string[] }` |
 | `GET` | `/user/tokens/permissions` | `user:read` on the caller's own row | a session that is not impersonating | `{ Permissions: string[] }` |
 
-Query parameter of `GET /user/tokens/roles` and `GET /user/tokens/permissions`: `profile` (optional), one role name of 1 to 128 characters; anything else answers `400`.
+Query parameter of `GET /user/tokens/roles` and `GET /user/tokens/permissions`: `profile` (optional), one role name of 1 to 128 characters; anything else answers `400` (`Validation Failed`), also while no `TokenService` is registered.
 
 ## How it works
 

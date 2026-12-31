@@ -5,7 +5,6 @@ import { Orm } from '@spinajs/orm';
 import type { UuidVersion } from '@spinajs/http';
 import * as util from '@spinajs/util';
 import { groupBy as lodashGroupBy } from 'lodash';
-import { DynamoDbEmailVerificationStore } from '@spinajs/email-verification-dynamodb';
 import { RedisEmailVerificationStore } from '@spinajs/email-verification-redis';
 import { DynamoDbSessionProvider } from '@spinajs/session-provider-dynamodb';
 import { RedisSessionStore } from '@spinajs/session-provider-redis';
@@ -42,9 +41,4 @@ export class MyDynamoStore extends DynamoDbSessionProvider {
   protected createSessionTable() {
     return Promise.resolve();
   }
-}
-
-export class MyDynamoVerificationStore extends DynamoDbEmailVerificationStore {
-  // TODO(spinajs-4): DynamoDbEmailVerificationStore no longer calls createTable(): create the table yourself and set createTable to false, see docs/codemods/04-removed-names.md#members
-  protected async createTable() {}
 }
