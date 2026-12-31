@@ -27,11 +27,11 @@ From `packages/cache-redis`, one file or one test:
   evicted key would start again at a version an old entry still holds.
 - **Every store call goes through `Connection.standalone()`, and `PUBLISH` through `Connection.run()`.** On a Cluster
   node, reads would work while bumps fail. An error of a command sent on `client` directly holds its arguments (keys,
-  the password of `AUTH`), and `@spinajs/cache` logs it.
+  tags, values), and `@spinajs/cache` logs it.
 - **Redis errors leave the store.** `@spinajs/cache` counts them and keeps a refused bump; a caught one is a lost
   invalidation.
-- **`RedisMessageTransport` reports a gap only after Redis confirmed a later `SUBSCRIBE`.** An earlier gap would lose what is
-  sent in between; the first one comes from the bus.
+- **`RedisMessageTransport` reports a gap only after Redis confirmed a later `SUBSCRIBE`.** An earlier gap would lose
+  what is sent in between; the first one comes from the bus.
 
 ## Where a change reaches further
 

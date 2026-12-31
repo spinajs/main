@@ -20,7 +20,8 @@ From `packages/redis`, one file or one test:
 - **`watch()` cleans the error on every attempt, before it decides whether to log.** `ioredis` rejects the waiting
   commands with that same object, so the attempts that write no line carry the password too.
 - **Every client goes through `watch()`.** It logs the outage and puts the client on the list that `dispose()` closes.
-- **`strip()` changes the error in place.** The caller branches on its class and message.
+- **`strip()` changes the error in place.** A cleaned copy would not reach the commands that wait with the same object,
+  and it would lose the class and message that callers branch on.
 - Read the comments in `close()` and in `errors.ts` before you change them.
 
 ## Where a change reaches further
