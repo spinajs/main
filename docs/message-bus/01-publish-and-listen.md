@@ -33,6 +33,8 @@ When the transport cannot listen, the bus logs the error and tries again every 5
 
 A database transport stores the message in the transaction in scope, so the other processes hear it after the commit, and not at all after a rollback. The listeners of this process then hear it **twice**: at once, and again after the commit. The second time removes what was read in between and is old after the commit.
 
+`RedisMessageTransport` and `InProcessTransport` know no transaction: `publish` delivers once and at once, and a rollback does not take the message back. Call `publish` after the commit there.
+
 When the transaction is on another connection than the one of the transport, publish with `publishThrough(channel, tags)`. The message is stored on that connection, and the listeners of this process hear it once, after the commit. A rollback leaves nothing. `@spinajs/cache-orm` sends every write of a cacheable model this way, with [`DbMessageTransport.on(driver)`](../cache-orm/03-tag-log.md#messages-of-the-message-bus).
 
 A listener must accept the same message twice. Work that must happen once, such as sending an e-mail, belongs in [`@spinajs/queue`](../queue/README.md).
@@ -85,7 +87,7 @@ export class SharedPrices extends BusMember {
 - **A listener that fails is logged** and does not stop the others.
 - **A refused message is not sent again.** `publish` rejects, and the metric `messageBus.publishFailed` counts it. The caller decides: a price change can go on, because the old price ends with its time to live.
 - **Publish after the change is committed,** or inside its transaction on the connection of the transport. With an open transaction on another connection, a process can read the old value again before the commit.
-- **Each container has its own bus.** Two applications in one process hear each other through the transport.
+- **Each application has its own bus.** A plain child container shares the bus of its parent. Two applications in one process, [each in a container of its own](../testing/recipes/03-apps-side-by-side.md), hear each other through the transport.
 
 ## Related
 

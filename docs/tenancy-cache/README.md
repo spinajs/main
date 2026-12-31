@@ -10,6 +10,19 @@ It does **not** decide the tenant: it reads the scope that `runInTenant`, `runAc
 npm install @spinajs/tenancy-cache
 ```
 
+## Quick start
+
+```ts sample
+import '@spinajs/tenancy-cache';
+import { cache } from '@spinajs/cache';
+import { runInTenant } from '@spinajs/tenancy';
+
+export async function dashboardOf(tenant: string, load: () => Promise<string[]>): Promise<string[]> {
+  // Stored under the tenant: another tenant's 'dashboard' is a different entry.
+  return runInTenant(tenant, () => cache().wrap('dashboard', { ttl: '1m' }, load));
+}
+```
+
 ## How it works
 
 1. `import '@spinajs/tenancy-cache'` registers `TenantCacheScope` as a `CacheScope` of `@spinajs/cache`.
@@ -41,22 +54,9 @@ const plan = await DI.resolve(AsyncLocalStorage).run(ctx.storage, () => cache().
 
 - Entries of a tenant are not dropped when the tenant is suspended or deleted: a refused tenant's requests never reach them, and they leave the store when their time limit ends.
 
-## Quick start
-
-```ts sample
-import '@spinajs/tenancy-cache';
-import { cache } from '@spinajs/cache';
-import { runInTenant } from '@spinajs/tenancy';
-
-export async function dashboardOf(tenant: string, load: () => Promise<string[]>): Promise<string[]> {
-  // Stored under the tenant: another tenant's 'dashboard' is a different entry.
-  return runInTenant(tenant, () => cache().wrap('dashboard', { ttl: '1m' }, load));
-}
-```
-
 ## Tenant changes on every process
 
-`@spinajs/tenancy` keeps a cache of the tenant registry in each process (`tenancy.registryCacheMs`, default 5 s). A change is announced with `tenantChanged(id)` on the `TenantChangeBus`; `@spinajs/tenancy-orm` does it after every state move, provision, suspension and settings write. This package registers `MessageBusTenantChangeBus`, which:
+`@spinajs/tenancy` keeps a cache of a [cacheable tenant registry](../tenancy/03-tenant-registries.md#shipped-registries), such as `DbTenantRegistry`, in each process (`tenancy.registryCacheMs`, default 5 s). A change is announced with `tenantChanged(id)` on the `TenantChangeBus`; `@spinajs/tenancy-orm` does it after every state move, provision, suspension and settings write. This package registers `MessageBusTenantChangeBus`, which:
 
 1. makes the registry cache of this process forget the tenant at once;
 2. publishes the tag `tenancy:registry:<id>` (`tenancy:registry:*` for `tenantChanged()`) on the message bus, which also drops the entries with that tag in every cache of this process;
@@ -72,6 +72,7 @@ Import one of the two and finish its setup: [the migration](../cache-orm/03-tag-
 - A message that the transport refuses never fails the change, except inside a transaction on PostgreSQL (see below). It is logged as an error and counted as `messageBus.publishFailed`; this process is correct, the others see the change after `tenancy.registryCacheMs`. It is not sent again.
 - A process does not wait until it hears the others: its first tenant lookup is as fast as without the bus. As soon as it hears them, it forgets every tenant once, so a change it missed at the start is made up for. The message bus [keeps trying to listen](../message-bus/01-publish-and-listen.md#gaps).
 - The bus shortens the time a changed tenant is still served from a registry cache; `tenancy.registryCacheMs` stays the bound whenever a message is lost. Do not raise it because this package is installed.
+- Open sockets of a tenant that is no longer active end within 5 seconds in every process that hears the change. In a process that did not hear it, they end up to `tenancy.registryCacheMs` + 5 seconds later ([Sockets](../tenancy-http/03-sockets.md#sockets-of-a-tenant-that-is-no-longer-active)).
 - That bound does not cover an open database connection of a tenant in [schema mode](../tenancy-orm/05-schema-mode.md). A process that lost the message about a deleted tenant, or about one that was given another schema, keeps the connection until it was unused for `tenancy.orm.idleCloseMs` (5 minutes by default), a gap makes the process check it, or the process ends. A tenant in constant use therefore stays on its old schema without a time limit.
 - When messages may have been lost, for example after a reconnect, this process forgets the record of every tenant once; see [Gaps](../message-bus/01-publish-and-listen.md#gaps). The settings it holds are not read again by that; they wait for `tenancy.registryCacheMs`.
 - Call `tenantChanged(id)` after the write is committed. `DbMessageTransport` also allows it inside an open transaction on its own connection: the other processes hear the change after the commit, and this process hears it at once and again after the commit. A message that cannot be written then costs that transaction on PostgreSQL: `tenantChanged` does not fail, the commit does ([why](../message-bus/02-transports.md#important-behaviour)). Announced inside a transaction on another connection, the change is heard before the new row is visible: a lookup made in between caches the old record again for up to `tenancy.registryCacheMs`.
@@ -93,6 +94,7 @@ export async function onTenantChanged(tenant: string): Promise<void> {
   await tenantChanged(tenant);
 }
 ```
+
 ## Recipes
 
 Task-first guides: [tenancy-cache recipes](recipes/README.md).

@@ -91,7 +91,7 @@ See [Tags and versions](../../cache/README.md#tags-and-versions) and [Important 
 ## Variations
 
 - **Several tags on one value.** Put the tenant tag next to table tags: `tags: [settingsTag(tenant.id), anyTag('billing_plan')]`. A plan change made by an operator drops the values of every tenant through `anyTag`; a tenant's own change drops only its values.
-- **Drop every value of a tenant.** Add one tag such as `` `tenant@${tenantId}` `` to every value you cache in a tenant, and invalidate it when the tenant is suspended or deleted. Without it, a refused tenant's entries stay until their `ttl` ends; no request of that tenant reads them.
+- **Drop every value of a tenant.** Add one tag such as `` `tenant@${tenantId}` `` to every value you cache in a tenant, and invalidate it when the tenant is suspended or deleted. Without it, a refused tenant's entries stay until their `ttl` ends; no request of that tenant reads them. With the tag `tenantChangeTag(tenantId)` of `@spinajs/tenancy-cache` you need no call: [every announced change of the tenant](../README.md#tenant-changes-on-every-process) drops the value, a change of its settings included.
 
 ## Pitfalls
 
