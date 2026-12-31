@@ -7323,11 +7323,6 @@
       "count": 6
     }
   },
-  "packages/telemetry/test/service-token.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/telemetry/test/support/app.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 6

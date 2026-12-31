@@ -123,7 +123,7 @@ import { DI } from '@spinajs/di';
 import { Metrics, TelemetryStore, metricsHandler, statsHandler } from '@spinajs/telemetry';
 
 export async function mountTelemetry(app: express.Express, token: string): Promise<void> {
-  const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
+  const metrics = DI.resolve(Metrics);
   const store = await DI.resolve(TelemetryStore);
 
   // The handlers are unguarded: check the token yourself.
