@@ -351,6 +351,17 @@ describe('DefaultSessionIssuer', () => {
       expect(await issuer.restore(imp.id)).to.be.null;
     });
 
+    it('of parallel revokeHandle calls for one session exactly one answers true', async () => {
+      const { issuer } = await setup();
+      const h = await issuer.issue(alice, facts());
+      const [{ handle }] = await issuer.list(alice);
+
+      const answers = await Promise.all([issuer.revokeHandle(alice, handle), issuer.revokeHandle(alice, handle)]);
+
+      expect(answers.filter((ended) => ended)).to.have.length(1);
+      expect(await issuer.restore(h.id)).to.be.null;
+    });
+
     it('revokeHandle answers false for a handle longer than 128 characters without reading the store', async () => {
       const { issuer, store } = await setup();
       await issuer.issue(alice, facts());
