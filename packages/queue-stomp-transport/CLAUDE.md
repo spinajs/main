@@ -28,7 +28,7 @@ Connection (`stomp-connection.ts`):
   `resolve()` would never settle. Wrap new code there as `guardSocket()` does.
 - **An event of an old client or attempt must not touch the current one.** Compare `Attempt` and the client first ("a
   late close of a client whose boot failed does not touch the next resolve()").
-- **Every reason that is logged or thrown goes through `reasonOf()`**, with the secrets read at that moment, because a
+- **Every reason that is logged or thrown goes through `reason()`**, with the secrets read at that moment, because a
   credential provider may have changed them. Never attach a raw websocket event as a cause: it holds the broker URL.
 
 Delivery (`connection.ts`):
@@ -37,7 +37,12 @@ Delivery (`connection.ts`):
   with `AMQ_SCHEDULED_DELAY` and ack after the receipt.
 - **An event is never republished to a topic**: every subscriber would get it again. It needs the consumer queue of a
   virtual topic, and `assertSubscribable()` refuses a class with `onEventFailure: 'retry'` that has none.
-- **`onConnected()` replays every descriptor.** Work done once at subscribe time is gone after a reconnect.
+- **An `emit()` waits in the publish pipeline, there is no buffer.** Hand `Loop.Signal` to every pipeline run, or a
+  disposed client goes on retrying.
+- **Work that settles a delivery is tracked in `Running`.** `dispose()` closes the connection when it is empty, so an ack
+  or a copy outside it is lost.
+- **`dispose()` sends no UNSUBSCRIBE while handlers run**: ActiveMQ would hand their unacked messages to another consumer.
+- **`onConnected()` replays every subscription.** Work done once at subscribe time is gone after a reconnect.
 - **A receipt that times out leaves no watcher behind**, or they pile up until the socket closes.
 
 ## Where a change reaches further
@@ -49,7 +54,6 @@ Delivery (`connection.ts`):
 
 ## Old patterns
 
-They break the rules of `using-di` and of the root guide. Do not copy or extend them: the factory that calls
-`new StompQueueClient()` in `connection-factory.ts`; `DI.resolve()` and `DI.check()` in `stomp-connection.ts`; the
-functions beside the class in `websocket.ts` and `redaction.ts`; the cast to the private `_receiptWatchers` of stompjs
-in `sendWithReceipt()`.
+They break the rules of `using-di` and of the root guide. Do not copy or extend them: the
+functions beside the class in `websocket.ts`; the cast to the private `_receiptWatchers` of stompjs in
+`sendWithReceipt()`.

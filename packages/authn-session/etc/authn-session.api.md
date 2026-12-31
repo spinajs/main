@@ -8,6 +8,7 @@ Entries: `src/contracts.ts`.
 
 ```ts
 import { AsyncService } from "@spinajs/di";
+import { Exception } from "@spinajs/exceptions";
 import "./register-schema.js";
 import type { IdentityRef, SessionHandle } from "@spinajs/authn/contracts";
 import { DateTime } from "luxon";
@@ -41,6 +42,9 @@ export declare abstract class SessionExpirationProvider {
     /** `undefined` = never expires. */
     abstract initial(session: ISession): DateTime | undefined;
     abstract renew(session: ISession): DateTime | undefined;
+}
+/** `SessionProvider.touch` gave up: other writes of the session came first each time. Nothing was stored. */
+export declare class SessionWriteConflict extends Exception {
 }
 /** Storage only: SessionIssuer hashes ids; a store keys rows by whatever SessionId it gets. */
 export declare abstract class SessionProvider<T extends ISession = ISession> extends AsyncService {
@@ -99,7 +103,7 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
      * `read` answered and says whether it did; a lost write reads again. With `only` it ends once that entry changed since
      * the first read: the other write of it counts as the later one.
      *
-     * @throws Error when another write came first ten times in a row
+     * @throws SessionWriteConflict when another write came first ten times in a row
      */
     protected renewStored<R extends {
         session: ISession;

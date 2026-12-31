@@ -1,4 +1,4 @@
-import { ConditionalCheckFailedException, DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, UpdateItemCommand, paginateScan } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, UpdateItemCommand, ScanCommand } from '@aws-sdk/client-dynamodb';
 import type { AttributeValue, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import { DateTime } from 'luxon';
 
@@ -35,6 +35,9 @@ function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | '
   return item.Tenant !== undefined && typeof item.Tenant.S !== 'string' ? 'Tenant' : undefined;
 }
 
+/** A function, not `?.S` inline, so toSession stays under the complexity limit. */
+const textOf = (value: AttributeValue | undefined): string | undefined => value?.S;
+
 /** Fractional seconds keep the millisecond precision the session round-trips. */
 const toTtl = (d: DateTime) => `${d.toMillis() / 1000}`;
 
@@ -47,7 +50,7 @@ const expirationTtl = (d: DateTime) => {
   return toTtl(d > now ? d : now);
 };
 
-const isConditionFailure = (err: unknown) => err instanceof ConditionalCheckFailedException;
+const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.name === 'ConditionalCheckFailedException';
 
 /**
  * Session store on DynamoDB, one item per session keyed by `SessionId`.
@@ -228,8 +231,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items carrying `externalKey`. */
-  public async deleteByExternalKey(externalKey: string): Promise<number> {
-    _check_arg(_is_string())(externalKey, 'externalKey');
+  public deleteByExternalKey(externalKey: string): Promise<number> {
     return this.deleteMatching('ExternalKey', externalKey, (s) => s.ExternalKey === externalKey);
   }
 
@@ -298,9 +300,19 @@ export class DynamoDbSessionProvider extends SessionProvider {
   /** Every page of a strongly consistent Scan. */
   protected async scan(input: IScanInput): Promise<AttributeMap[]> {
     const items: AttributeMap[] = [];
-    for await (const page of paginateScan({ client: this.DynamoDb }, { TableName: this.Table, ConsistentRead: true, ...input })) {
+    let start: AttributeMap | undefined;
+    do {
+      const page = await this.DynamoDb.send(
+        new ScanCommand({
+          TableName: this.Table,
+          ConsistentRead: true,
+          ExclusiveStartKey: start,
+          ...input,
+        }),
+      );
       items.push(...(page.Items ?? []));
-    }
+      start = page.LastEvaluatedKey;
+    } while (start);
 
     return items;
   }
@@ -337,8 +349,8 @@ export class DynamoDbSessionProvider extends SessionProvider {
       Creation: DateTime.fromISO(item.Creation?.S ?? ''),
       Expiration: this.expirationOf(item, subject),
       Data: data,
-      ExternalKey: this.textOf(item.ExternalKey),
-      Tenant: this.textOf(item.Tenant),
+      ExternalKey: textOf(item.ExternalKey),
+      Tenant: textOf(item.Tenant),
     });
   }
 
@@ -354,11 +366,6 @@ export class DynamoDbSessionProvider extends SessionProvider {
     }
     this.Log.warn(`A session of ${principalKey(subject)} has an ${attribute} the store cannot read; it is treated as expired`);
     return DateTime.fromMillis(0);
-  }
-
-  /** A method, not `?.S` inline, so toSession stays under the complexity limit. */
-  private textOf(value: AttributeValue | undefined): string | undefined {
-    return value?.S;
   }
 
   /** An Expiration that is not a number counts as already passed. */

@@ -20,20 +20,8 @@ export * from './migrations/index.js';
 
 type SessionCondition = <B extends IWhereBuilder<DbSession> & DbSessionScopes>(query: B, now: DateTime) => B;
 
-/** A row read through `rows()`: whether its Expiration column holds a value; for touch also `renewableBy` and Data as the server's text. */
-type SessionRow = DbSession & { ExpirationSet?: boolean; Renewable?: boolean; DataText?: string };
-
-/** Which rows a renewal of `view` may write. Read and UPDATE share it: a row only the UPDATE refused would be read again until touch gives up. */
-function renewableBy(view: ISession) {
-  return function (this: IWhereBuilder<DbSession> & DbSessionScopes) {
-    this.where('State', view.State).live(DateTime.now());
-    if (view.Impersonator) {
-      this.where('ImpersonatorId', principalKey(view.Impersonator));
-    } else {
-      this.whereNull('ImpersonatorId');
-    }
-  };
-}
+/** A row read through `rows()`: whether its Expiration column holds a value; for touch also Data as the server's text. */
+type SessionRow = DbSession & { ExpirationSet?: boolean; DataText?: string };
 
 /** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored Data; decodeSessionData's InvalidArgument names only a type. */
 function withoutStoredText(err: unknown, message: string): unknown {
@@ -78,7 +66,6 @@ export class DbSessionStore extends SessionProvider {
   protected CleanupTimer: ReturnType<typeof setInterval> | undefined;
 
   public async resolve() {
-    await super.resolve();
     if (this.CleanupInterval === 0) {
       return;
     }
@@ -160,20 +147,20 @@ export class DbSessionStore extends SessionProvider {
       this.applyInitialExpiration(session);
     }
 
-    // Values go through the constructor: the upsert skips a null assigned later, as a default nobody set, and an old value would stay.
-    const row = new DbSession({
-      SessionId: session.SessionId,
-      CreatedAt: session.Creation,
-      Expiration: this.persistable(session.Expiration),
-      Subject: principalKey(session.Subject),
-      ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null,
-      State: session.State,
-      Data: encodeSessionData(session.Data),
-      ExternalKey: session.ExternalKey ?? null,
-      Tenant: session.Tenant ?? null,
-    } satisfies Partial<DbSession>);
-
-    await row.insert(InsertBehaviour.InsertOrUpdate);
+    await DbSession.insert(
+      {
+        SessionId: session.SessionId,
+        CreatedAt: session.Creation,
+        Expiration: this.persistable(session.Expiration),
+        Subject: principalKey(session.Subject),
+        ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null,
+        State: session.State,
+        Data: encodeSessionData(session.Data),
+        ExternalKey: session.ExternalKey ?? null,
+        Tenant: session.Tenant ?? null,
+      },
+      InsertBehaviour.InsertOrUpdate,
+    );
   }
 
   /**
@@ -185,17 +172,20 @@ export class DbSessionStore extends SessionProvider {
     const quoter = Container.resolve(IdentifierQuoter);
     const expressions = Container.resolve(SqlExpressions);
     const text = expressions.castText(quoter.quote('Data'));
+    // Read and UPDATE share it: a row only the UPDATE refuses would be read again until renewStored gives up.
+    const renewable = { SessionId: session.SessionId, State: session.State, ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null };
 
     return this.renewStored(
       session,
       only,
       async () => {
-        const row = await this.rows()
+        const row: SessionRow | undefined = await this.rows()
           .select(RawQuery.create(`${text} AS ${quoter.quote('DataText')}`))
-          .selectCondition('Renewable', renewableBy(session))
-          .where({ SessionId: session.SessionId })
+          .where(renewable)
+          .live(DateTime.now())
           .first();
-        return row ? this.renewed(row) : null;
+        const stored = row ? this.toSession(row) : null;
+        return stored && { session: stored, text: row.DataText };
       },
       async (stored, next) => {
         const values: Partial<DbSession> = { Data: encodeSessionData(next.Data) };
@@ -203,26 +193,11 @@ export class DbSessionStore extends SessionProvider {
         if (next.State !== 'pending') {
           values.Expiration = this.persistable(next.Expiration);
         }
-        // The read is not locked: this WHERE makes a delete, a State change or an expiry since the read write nothing.
-        const update = DbSession.update(values).where('SessionId', session.SessionId).where(renewableBy(session));
-        if (only !== undefined) {
-          update.where(toRawQuery(expressions.equalsExactly(text, sql`${stored.text}`)));
-        }
-        return rowsAffected(await update) > 0;
+        // The read is not locked: this WHERE makes a delete, a State change, an expiry or another write of Data since the read write nothing.
+        const unchanged = toRawQuery(expressions.equalsExactly(text, sql`${stored.text}`));
+        return rowsAffected(await DbSession.update(values).where(renewable).live(DateTime.now()).where(unchanged)) > 0;
       },
     );
-  }
-
-  /** The session of a row read for a renewal and its Data as text; null when the UPDATE would refuse the row whatever its Data is. */
-  private renewed(row: SessionRow): { session: ISession; text?: string } | null {
-    try {
-      const session = this.toSession(row);
-      return session && row.Renewable ? { session, text: row.DataText } : null;
-    } catch {
-      // Writing one entry would replace the Data nobody could read.
-      this.Log.warn(`A session of ${row.Subject} has Data that does not decode; it is not renewed`);
-      return null;
-    }
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -242,8 +217,6 @@ export class DbSessionStore extends SessionProvider {
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    // where('ExternalKey', null) would select every row without an external key.
-    _check_arg(_is_string())(externalKey, 'externalKey');
     return this.revoke(() => DbSession.destroy().where('ExternalKey', externalKey));
   }
 

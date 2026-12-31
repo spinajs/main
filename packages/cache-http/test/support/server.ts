@@ -2,7 +2,6 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
@@ -110,15 +109,16 @@ export interface Answer {
 /**
  * Boots the server in `before` and stops it in `after` of the enclosing describe; `runs` is cleared before each test.
  * `routeMiddlewares` are names of RouteMiddleware registrations for `http.routes.middlewares`; `overrides` replaces
- * keys of `cache.http`.
+ * keys of `cache.http`; `scope` 'child' runs the server in a child of the root container.
  */
-export function useServer(controllers: readonly (typeof BaseController)[], register: (c: IContainer) => void = () => undefined, routeMiddlewares: readonly string[] = [], overrides: Readonly<Record<string, number>> = {}) {
+export function useServer(controllers: readonly (typeof BaseController)[], register: (c: IContainer) => void = () => undefined, routeMiddlewares: readonly string[] = [], overrides: Readonly<Record<string, number>> = {}, scope: 'root' | 'child' = 'root') {
   const server: { port: number; app?: TestApp } = { port: 0 };
 
   before(async () => {
     globalRouteMiddlewares = routeMiddlewares;
     cacheHttp = overrides;
     server.app = await createTestApp({
+      scope,
       configuration: CacheHttpConfiguration,
       register: (c) => {
         for (const type of controllers) c.register(type).as(BaseController);
@@ -136,13 +136,13 @@ export function useServer(controllers: readonly (typeof BaseController)[], regis
   });
 
   after(async () => {
-    await DI.get(HttpServer)?.stop();
+    await server.app?.container.get(HttpServer)?.stop();
     await server.app?.dispose();
   });
 
   beforeEach(() => runs.clear());
 
-  const send = (method: string, path: string, headers: Record<string, string> = {}): Promise<Answer> =>
+  const send = (method: string, path: string, headers: Record<string, string> = {}, body?: string): Promise<Answer> =>
     new Promise((resolve, reject) => {
       const req = request({ method, host: '127.0.0.1', port: server.port, path, headers: { accept: 'application/json', ...headers } }, (res) => {
         let text = '';
@@ -151,7 +151,7 @@ export function useServer(controllers: readonly (typeof BaseController)[], regis
         res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text === '' ? null : (JSON.parse(text) as unknown) }));
       });
       req.on('error', reject);
-      req.end();
+      req.end(body);
     });
   const get = (path: string, headers: Record<string, string> = {}): Promise<Answer> => send('GET', path, headers);
 

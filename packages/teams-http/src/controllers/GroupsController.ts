@@ -1,12 +1,12 @@
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Param, Patch, Post, Query } from '@spinajs/http';
 import { GroupService, parseSubjectLabel } from '@spinajs/teams';
 import '../schemas/provider.js';
 
 import { done, membersJson } from '../http/answers.js';
-import { guarded } from '../http/errors.js';
+import { teamsErrorResponse } from '../http/errors.js';
 import { GROUP } from '../http/refs.js';
 import { definedOnly, pageOf, pageQuery, sizeQuery } from '../http/request.js';
 import { AddGroupMemberBody, MoveGroupBody, UpdateGroupBody } from '../schemas/bodies.js';
@@ -17,6 +17,7 @@ import { AddGroupMemberBody, MoveGroupBody, UpdateGroupBody } from '../schemas/b
  * @tags Groups
  */
 @BasePath('groups')
+@OnError(Error, teamsErrorResponse, { stages: ['action'] })
 export class GroupsController extends BaseController {
   @Autoinject(GroupService)
   protected Groups: GroupService;
@@ -32,7 +33,7 @@ export class GroupsController extends BaseController {
   @Get(':group')
   @Access('group:read', { resource: GROUP })
   public async get(@CurrentPrincipal() caller: Principal, @Param() group: string) {
-    return guarded(async () => new Ok(await this.Groups.getGroup(caller, group)));
+    return new Ok(await this.Groups.getGroup(caller, group));
   }
 
   /**
@@ -49,7 +50,7 @@ export class GroupsController extends BaseController {
   @Patch(':group')
   @Access('group:update', { resource: GROUP })
   public async update(@CurrentPrincipal() caller: Principal, @Param() group: string, @Body() body: UpdateGroupBody) {
-    return guarded(async () => new Ok(await this.Groups.updateGroup(caller, group, definedOnly({ slug: body.slug, name: body.name, description: body.description }))));
+    return new Ok(await this.Groups.updateGroup(caller, group, definedOnly({ slug: body.slug, name: body.name, description: body.description })));
   }
 
   /**
@@ -65,10 +66,8 @@ export class GroupsController extends BaseController {
   @Del(':group')
   @Access('group:delete', { resource: GROUP })
   public async remove(@CurrentPrincipal() caller: Principal, @Param() group: string) {
-    return guarded(async () => {
-      await this.Groups.deleteGroup(caller, group);
-      return done();
-    });
+    await this.Groups.deleteGroup(caller, group);
+    return done();
   }
 
   /**
@@ -84,7 +83,7 @@ export class GroupsController extends BaseController {
   @Post(':group/move')
   @Access('group:update', { resource: GROUP })
   public async move(@CurrentPrincipal() caller: Principal, @Param() group: string, @Body() body: MoveGroupBody) {
-    return guarded(async () => new Ok(await this.Groups.moveGroup(caller, group, definedOnly({ teamId: body.teamId, parentId: body.parentId }))));
+    return new Ok(await this.Groups.moveGroup(caller, group, definedOnly({ teamId: body.teamId, parentId: body.parentId })));
   }
 
   /**
@@ -102,7 +101,7 @@ export class GroupsController extends BaseController {
   @Get(':group/members')
   @Access('group:read', { resource: GROUP })
   public async members(@CurrentPrincipal() caller: Principal, @Param() group: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
-    return guarded(async () => new Ok(membersJson(await this.Groups.members(caller, group, pageOf(page, size)))));
+    return new Ok(membersJson(await this.Groups.members(caller, group, pageOf(page, size))));
   }
 
   /**
@@ -119,10 +118,8 @@ export class GroupsController extends BaseController {
   @Post(':group/members')
   @Access('group:members.manage', { resource: GROUP })
   public async addMember(@CurrentPrincipal() caller: Principal, @Param() group: string, @Body() body: AddGroupMemberBody) {
-    return guarded(async () => {
-      await this.Groups.addGroupMember(caller, group, parseSubjectLabel(body.subject));
-      return done();
-    });
+    await this.Groups.addGroupMember(caller, group, parseSubjectLabel(body.subject));
+    return done();
   }
 
   /**
@@ -138,9 +135,7 @@ export class GroupsController extends BaseController {
   @Del(':group/members/:subject')
   @Access('group:members.manage', { resource: GROUP })
   public async removeMember(@CurrentPrincipal() caller: Principal, @Param() group: string, @Param() subject: string) {
-    return guarded(async () => {
-      await this.Groups.removeGroupMember(caller, group, parseSubjectLabel(subject));
-      return done();
-    });
+    await this.Groups.removeGroupMember(caller, group, parseSubjectLabel(subject));
+    return done();
   }
 }
