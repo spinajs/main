@@ -206,9 +206,6 @@ export class OfferTemplateValidator extends ConfigFileValidator {
 
 ## Under authz
 
-An app that guards `DbConfig` (for example through `@spinajs/configuration-http`) calls
-`requireSystemPrincipal()`. From then on, persistence of exposed options and the watch poll run as `SYSTEM`
-(`runAs(SYSTEM, 'config-poll')`). They start once the root authz service boots (the http server does it). An app without an http server
-waits 15 s, logs a warning and boots the service itself; an http app slower than that would lose the
-boot-time check of `@Access` permissions of controllers registered later.
-Without that call, queries run as before.
+Persistence of exposed options and the watch poll run as `SYSTEM`, so they pass when an app guards `DbConfig` (for
+example through `@spinajs/configuration-http`). They do not wait for the authorization service; once it is booted, each
+query is audited as `runAs(SYSTEM, 'config-poll')`.

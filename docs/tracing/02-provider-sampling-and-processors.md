@@ -6,7 +6,7 @@
 
 1. Importing `@spinajs/tracing` registers `TRACING_CONFIGURATION_SCHEMA` and `TracingBootstrapper`.
 2. `TracingBootstrapper.bootstrap()` waits for `Configuration` to resolve (or takes it at once when it already did).
-3. `readTracingOptions(configuration)` turns `tracing.*` into `TracingOptions`.
+3. The `Tracing` service reads `tracing.*`. Its `ensure()` calls `ensureTracing()` with them.
 4. `ensureTracing(options)` registers the provider, an `AsyncLocalStorage` context manager and the W3C propagator (`traceparent`, `tracestate`, `baggage`) with the OpenTelemetry API, and stores the outcome for `tracingState()`.
 5. A package or your code adds span processors to `tracingState().hub`. Until one is there, no span is recorded.
 
@@ -28,6 +28,19 @@ With owner `'none'` no context manager is registered either, so the process has 
 
 `ensureTracing()` runs once per process. While the owner is not `'none'`, a second call returns the current state and ignores its options, also with `enabled: false`.
 
+## The `Tracing` service
+
+Code that needs tracing to run, for example to attach a processor at boot, injects `Tracing` or resolves it once the configuration is resolved:
+
+| Member | Meaning |
+| --- | --- |
+| `ensure()` | Starts tracing as `tracing.*` configures it, and returns the `TracingState`. Tracing that already runs, an SDK of another owner and `tracing.enabled: false` are left as they are |
+| `Resource` | The OpenTelemetry resource of the spans: `service.name` and `tracing.resourceAttributes`. Give it to the exporter of another signal, so that the backend shows one service |
+
+It is one per container (`@PerChildInstance()`), because a child container can have its own configuration. The provider is one per process, so the first container that calls `ensure()` decides its options.
+
+An isolated child container (`DI.child({ isolateSingletons: true })`) needs a `Configuration` registered in it. One that only inherits the registration of its parent gets no tracing.
+
 ## An OpenTelemetry SDK of your own
 
 When another OpenTelemetry SDK registered a tracer provider before SpinaJS starts tracing, `tracingState().owner` is `'external'`. SpinaJS starts nothing of its own, and every SpinaJS span goes to that SDK through the OpenTelemetry API. There is no hub then:
@@ -38,7 +51,7 @@ When another OpenTelemetry SDK registered a tracer provider before SpinaJS start
 
 ## Options
 
-`TracingOptions` is what `ensureTracing()` takes. `readTracingOptions()` fills it from the [`tracing.*` keys](recipes/02-configure-tracing.md#configuration).
+`TracingOptions` is what `ensureTracing()` takes. `Tracing.ensure()` fills it from the [`tracing.*` keys](recipes/02-configure-tracing.md#configuration).
 
 | Field | Type | Default |
 | --- | --- | --- |
@@ -107,6 +120,7 @@ In a bundle (esbuild and similar) the tracer's version is `'unknown'`: the bundl
 | Service | DI token and lifetime | Default implementation | How to replace or extend |
 | --- | --- | --- | --- |
 | Bootstrapper | `Bootstrapper` list | `TracingBootstrapper` | Call `ensureTracing()` or register your own SDK before the app boots; the bootstrapper then changes nothing |
+| `Tracing` | `Tracing`, one per container | `Tracing` | Inject it for `ensure()` and `Resource` |
 | Span output | `SpanProcessorHub`, one per process, from `tracingState().hub` | no processor | `hub.add(processor, options)` |
 | Sampler, propagator, context manager | not in DI | the ones above | [Bring your own SDK](#an-opentelemetry-sdk-of-your-own) |
 
