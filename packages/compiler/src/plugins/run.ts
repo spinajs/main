@@ -19,7 +19,10 @@ import {
   type SectionRef,
 } from '@spinajs/compiler-api';
 import { DIR_SECTIONS, type DirSection } from '../extractors/declared-dirs.js';
-import { compareCodeUnits, sortBySource } from '../sort.js';
+import { compareStrings } from '@spinajs/util';
+import { sortBySource } from '../sort.js';
+import { errorMessage } from '@spinajs/exceptions';
+import { errorDiagnostic } from './order.js';
 
 /** A discovered plugin or an engine step, as the pass runs it. `C` is the context its hooks receive. */
 export interface Runnable<C extends PluginContext = PluginContext> {
@@ -47,7 +50,6 @@ const OBJECTS = Object.keys(SECTIONS).filter(isObjectSectionName);
 const DIRS: ReadonlySet<string> = new Set(Object.values(DIR_SECTIONS));
 
 const isDirSection = (name: string): name is DirSection => DIRS.has(name);
-const error = (code: string, message: string): Diagnostic => ({ code, severity: 'error', message });
 
 // The store is typed by the generic S, not by ArraySectionName: an indexed write to ListSections takes only what fits every section.
 function put<S extends ArraySectionName>(store: { [P in S]?: Array<EntryOf<P>> }, name: S, entries: Array<EntryOf<S>>): void {
@@ -83,7 +85,7 @@ export function guardedSchemaHooks<C extends PluginContext>(plugin: Runnable<C>,
       try {
         return call(...args);
       } catch (err) {
-        if (!reported.has(hook)) report(error('PLG011', `compiler plugin ${plugin.name} threw in schema.${hook}: ${err instanceof Error ? err.message : String(err)}`));
+        if (!reported.has(hook)) report(errorDiagnostic('PLG011', `compiler plugin ${plugin.name} threw in schema.${hook}: ${errorMessage(err)}`));
         reported.add(hook);
         return fallback;
       }
@@ -116,7 +118,7 @@ export class PluginRun<C extends PluginContext> {
     private readonly plugins: ReadonlyArray<Runnable<C>>,
     private readonly host: RunHost<C>,
   ) {
-    this.byName = [...plugins].sort((a, b) => compareCodeUnits(a.name, b.name));
+    this.byName = [...plugins].sort((a, b) => compareStrings(a.name, b.name));
   }
 
   /** Runs `analyze` of every plugin, in the order given. */
@@ -192,7 +194,7 @@ export class PluginRun<C extends PluginContext> {
   }
 
   private refuse(plugin: Runnable<C>, what: string): void {
-    this.host.report(error('PLG007', `compiler plugin ${plugin.name} returned ${what}, which it does not declare in writes; it is left out`));
+    this.host.report(errorDiagnostic('PLG007', `compiler plugin ${plugin.name} returned ${what}, which it does not declare in writes; it is left out`));
   }
 
   /** What `ctx.sections` of `plugin` shows: the lists it amends as their writers left them, the lists it reads after every amender, and the keys written so far of the object sections it reads. */
@@ -249,11 +251,11 @@ export class PluginRun<C extends PluginContext> {
     });
     if (result === undefined) return entry;
     if (!isObject(result)) {
-      this.reportOnce(`PLG009:${plugin.name}:${name}`, error('PLG009', `compiler plugin ${plugin.name} returned no ${name} entry from amend, so the entry is kept as it was`));
+      this.reportOnce(`PLG009:${plugin.name}:${name}`, errorDiagnostic('PLG009', `compiler plugin ${plugin.name} returned no ${name} entry from amend, so the entry is kept as it was`));
       return entry;
     }
     if (keepsFields(entry, result)) return frozen(result);
-    this.reportOnce(`PLG009:${plugin.name}:${name}`, error('PLG009', `compiler plugin ${plugin.name} changed or removed a field of a ${name} entry in amend; amend may only add fields, so the entry is kept as it was`));
+    this.reportOnce(`PLG009:${plugin.name}:${name}`, errorDiagnostic('PLG009', `compiler plugin ${plugin.name} changed or removed a field of a ${name} entry in amend; amend may only add fields, so the entry is kept as it was`));
     return entry;
   }
 
@@ -274,7 +276,7 @@ export class PluginRun<C extends PluginContext> {
     try {
       return call();
     } catch (err) {
-      this.reportOnce(`PLG011:${plugin.name}:${hook}`, error('PLG011', `compiler plugin ${plugin.name} threw in ${hook}: ${err instanceof Error ? err.message : String(err)}`));
+      this.reportOnce(`PLG011:${plugin.name}:${hook}`, errorDiagnostic('PLG011', `compiler plugin ${plugin.name} threw in ${hook}: ${errorMessage(err)}`));
       return undefined;
     }
   }

@@ -8,9 +8,9 @@ import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { BaseController, BasePath, Controllers, Get, HttpServer, Ok } from '@spinajs/http';
-import { MemoryTenantRegistry, currentTenant, tenantRegistry } from '@spinajs/tenancy';
+import { MemoryTenantRegistry, TENANCY_CONFIGURATION_SCHEMA, currentTenant, tenantRegistry } from '@spinajs/tenancy';
 import '@spinajs/tenancy-http';
-import { SpinaAttr } from '@spinajs/tracing';
+import { DEFAULT_TRACING_OPTIONS, SpinaAttr } from '@spinajs/tracing';
 import { resetTracing, useInMemorySpans } from '@spinajs/tracing/testing';
 import type { InMemorySpans } from '@spinajs/tracing/testing';
 import { createTestApp } from '@spinajs/testing';
@@ -27,8 +27,8 @@ class TenantRoutes extends BaseController {
 }
 
 class TracedTenancyConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const provider = (name: string) => ({ service: 'fsNative', name, basePath: tmpdir() });
     this.Config = {
       system: { dirs: { controllers: [] } },
@@ -39,7 +39,11 @@ class TracedTenancyConfiguration extends FrameworkConfiguration {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '${message}' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       http: { port: 0, middlewares: [], AcceptHeaders: 1 | 2, routes: { middlewares: ['TenantMiddleware'] } },
       tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1'] } },
+      // Replacing Config drops the schema defaults that turn tracing on.
+      tracing: structuredClone(DEFAULT_TRACING_OPTIONS),
     };
+    // The tree is replaced after the boot check: fill the tenancy defaults as that check does.
+    this.validateModule(TENANCY_CONFIGURATION_SCHEMA);
   }
 }
 

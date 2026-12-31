@@ -18,8 +18,7 @@ Bound how long a request may take, shed load before the process drowns, switch t
 
 1. Turn the guards on in a config file of the app:
 
-```ts
-// src/config/resilience.ts
+```ts title="src/config/resilience.ts"
 export default {
   http: {
     // 504 when nothing was sent after 10 s; keep it below the proxy's own timeout
@@ -104,6 +103,7 @@ import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { fsService } from '@spinajs/fs';
 import { Controllers, HttpServer } from '@spinajs/http';
+import { Log } from '@spinajs/log';
 
 async function main() {
   for (const bootstrapper of DI.resolve(Array.ofType(Bootstrapper))) {
@@ -118,6 +118,8 @@ async function main() {
 
   process.once('SIGTERM', async () => {
     await server.stop();
+    // process.exit() drops what a log target still buffers
+    await Log.flushAll();
     process.exit(0);
   });
 }
@@ -136,7 +138,7 @@ curl -i -X POST -H "authorization: Bearer $OPS_TOKEN" localhost:3000/admin/maint
 
 ## How it works
 
-Each guard is a server middleware with a fixed `Order`, so it runs before throttling (3), CSRF (4), authentication (5) and routing, and after the request id and the access log, so its refusals are logged and carry `x-request-id`:
+Each guard is a server middleware with a fixed `Order`, before throttling (3), CSRF (4), authentication (5) and routing. The request id (1) and the access log (2) have run when any of them answers, so the refusals are logged and carry `x-request-id`:
 
 | Order | Middleware | Answers |
 | --- | --- | --- |

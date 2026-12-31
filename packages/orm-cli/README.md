@@ -1,7 +1,7 @@
 # @spinajs/orm-cli
 
-Command line front end for spinajs ORM migrations. Six commands — apply, seed, roll back,
-report, force a state, scaffold — over `OrmMigrator` and its `Runner` in `@spinajs/orm`.
+Command line front end for spinajs ORM migrations. Seven commands: apply, seed, roll back, report,
+force a state, scaffold, and generate from the models. All but `migrate-create` run on `@spinajs/orm`.
 
 `npx spinajs migrate-up` is the deploy step. The application never migrates: its `Orm.resolve()`
 fails with `PendingMigrationsException` while a migration is pending or failed, so run
@@ -26,6 +26,7 @@ Full documentation lives in **[docs/](../../docs/orm-cli/README.md)**.
 | 06 | [The CLI migrator](../../docs/orm-cli/06-cli-orm.md) |
 | 07 | [Command discovery](../../docs/orm-cli/07-command-discovery.md) |
 | 08 | [Customizing commands](../../docs/orm-cli/08-customizing-commands.md) |
+| 09 | [Generating migrations](../../docs/orm-cli/09-generating-migrations.md) |
 | 09 | [Seeding](../../docs/orm-cli/09-seeding.md) |
 
 ## Install
@@ -36,9 +37,9 @@ npm i @spinajs/orm-cli
 
 The package ships a config fragment that appends its own command directory to
 `system.dirs.cli`, which is where `@spinajs/cli` looks for commands. Installing it is therefore
-enough — `spinajs migrate-status` works with no import and no wiring on your side. If your
-application builds its own command list instead, `import '@spinajs/orm-cli'` is all that is
-needed: `@Command` registers each class in DI the moment the module is evaluated.
+enough — `spinajs migrate-status` works with no import and no wiring on your side. An
+`import '@spinajs/orm-cli'` alone adds no command to the bin: `Cli` reads the directories, not the
+DI registration `@Command` makes. See [Command discovery](../../docs/orm-cli/07-command-discovery.md).
 
 The commands are also plain DI classes, so a script can drive them without commander:
 
@@ -76,7 +77,9 @@ Worth knowing:
   re-read of the table info they touched, then their `data()` hooks. `--fake` and `--skip-seed`
   seed nothing; `migrate-seed` reruns the seeds of applied migrations.
 - **Several `migrate-up` runs at once are safe.** Each holds one lock per connection for the whole
-  run, seeds included, so replicas that all run it in their deploy wait for each other.
+  run, seeds included, so replicas that all run it in their deploy wait for each other. On postgres,
+  mysql and mssql there are two exceptions: the connection that holds the lock breaks during a
+  migration, or one of the runs is version 3.0.28 or earlier.
 - **Other packages' commands are not in tool mode.** The CLI commands of `@spinajs/authn-keys`,
   `authn-local`, `authn-orm`, `authn-token`, `authn-totp`, `authz-orm`, `authz-rbac`, `scheduler`,
   `upload` and `users` boot the Orm as an application does, so they refuse an unmigrated database:
@@ -91,7 +94,8 @@ Worth knowing:
 | `migrate-down` | `-n, --name [name]`, `-c, --connection [connection]`, `-a, --all`, `-f, --fake` | Rolls back — **the last applied batch only** unless `--all` |
 | `migrate-status` | `-c, --connection [connection]`, `--json` | Prints one line per migration per connection, with its applied-at time, and the pending list; the deploy gate |
 | `migrate-resolve` | `-n, --name [name]` (required), `--applied`, `--rolled-back` | Records the outcome of a FAILED migration |
-| `migrate-create` | `-n, --name [name]` (required), `-d, --dir [dir]`, `-c, --connection [connection]` | Scaffolds a migration file |
+| `migrate-create` | `-n, --name [name]` (required), `-d, --dir [dir]`, `-c, --connection [connection]`, `-e, --env [env]` | Scaffolds a migration file, for one environment with `--env` |
+| `migrate-diff` | `[name]`, `-c, --connection [connection]`, `--check`, `--sql`, more on [its page](../../docs/orm-cli/09-generating-migrations.md) | Writes a migration from the difference between the models and the database; needs a build manifest |
 
 ### `migrate-up`
 
@@ -140,11 +144,8 @@ A rollback drops the tracking row rather than stamping it "rolled back": the tab
 hold only migrations that are actually present in the database, and both a missing row and a
 rolled-back one read as pending to the next `migrate-up`.
 
-`--name` has a known sharp edge in the migration service: it is handed a one-element unit list,
-so every *other* applied row in the target batch looks unmatched and gets warned about as
-"no registered migration matches them (file deleted or renamed)". Those rows are healthy, and
-the remedy that warning suggests — removing the row by hand — is destructive here. This command
-prints a line saying exactly that before the run, so the warnings can be ignored.
+`--name` finds the migration in whatever batch it was applied and touches no other one. It does
+not check whether a later migration needs what it created.
 
 ### `migrate-status`
 
@@ -176,12 +177,13 @@ survive being skimmed in a wall of `applied`. Below the table the command prints
 `migrate-resolve` invocations for each failed migration.
 
 `??` marks an **interrupted** migration — one that was started and never finished, because the
-process running it was killed before it could record either outcome. It carries the opposite
+process running it was killed before it could record either outcome, or lost the connection that
+holds the migration lock and is still working. It carries the opposite
 warning to `FAILED`: it blocks nothing, and the next `migrate-up` re-runs it from the top, whether
 or not anybody looked. Under the default `Transaction.Mode: None` that means non-idempotent data
 changes get applied twice, silently. The same two `migrate-resolve` invocations are printed for
 it. See "Migration states" in
-[the ORM migration docs](../../docs/orm/10-migrations.md#migration-states).
+[the ORM migration docs](../../docs/orm/31-running-migrations.md#migration-states).
 
 `[checksum mismatch]` marks a migration whose source changed after it was applied. It is
 reported but does **not** on its own make the command exit non-zero — only pending and failed
@@ -211,6 +213,7 @@ a database connection.
 ```bash
 spinajs migrate-create --name AddInvoices
 spinajs migrate-create --name AddInvoices --dir ./src/migrations --connection reporting
+spinajs migrate-create --name SeedDemoCustomers --env local   # runs in the local environment only
 ```
 
 Prints the path it wrote, on its own line, so `$(spinajs migrate-create -n AddInvoices)` is
@@ -221,9 +224,9 @@ usable. Defaults: `./src/migrations` and the `default` connection.
 only ordering the migration runner has, and it is read back out of the class name. A name the
 runner cannot parse is refused up front, and an existing file is never overwritten.
 
-The generated class only takes effect once it is *imported* — the `@Migration` decorator has to
-run to register it. Re-export it from your package or application index, the way `src/migrations/*.ts`
-files are re-exported elsewhere in spinajs.
+A file in one of the application's own `system.dirs.migrations` directories is found by itself. A
+migration inside a package must be re-exported from the package's index, so that the `@Migration`
+decorator runs and registers it.
 
 ## Exit codes
 
@@ -234,7 +237,8 @@ files are re-exported elsewhere in spinajs.
 | `migrate-down` | rollback completed, or nothing to roll back | a `--connection` nothing answers to; any error from the run |
 | `migrate-status` | every migration is applied | anything is pending or failed |
 | `migrate-resolve` | the state was recorded | both/neither flag given; the row is neither failed nor interrupted |
-| `migrate-create` | file written | invalid name or connection; the file already exists |
+| `migrate-create` | file written | invalid name, connection or environment; the file already exists |
+| `migrate-diff` | file written, DDL printed, or no difference | `--check` with a difference; an error diagnostic; invalid name, connection, package or manifest |
 
 `migrate-status` is meant to be a deploy gate — "is this database current?" — so an un-run
 migration is a "no", not just a failed one.

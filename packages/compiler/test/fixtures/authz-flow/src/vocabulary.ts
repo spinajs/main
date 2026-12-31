@@ -1,4 +1,4 @@
-import type { DeleteQueryBuilder, IDeleteQueryBuilder, ISelectQueryBuilder, IUpdateQueryBuilder, InsertQueryBuilder, SelectQueryBuilderC, UpdateQueryBuilder } from '@spinajs/orm';
+import type { DeleteQueryBuilder, IDeleteQueryBuilder, ISelectQueryBuilder, IUpdateQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import { SYSTEM, authz, type DefaultAuthzService } from '@spinajs/authz';
 import type { Invoice, Note } from './models.js';
@@ -6,7 +6,7 @@ import { Invoice as InvoiceModel } from './models.js';
 
 export declare const iSelect: ISelectQueryBuilder<Invoice>;
 export declare const select: SelectQueryBuilder<Invoice>;
-export declare const selectC: SelectQueryBuilderC<Invoice>;
+export declare const paged: PagedInvoices;
 export declare const iUpdate: IUpdateQueryBuilder<Invoice>;
 export declare const update: UpdateQueryBuilder<Invoice>;
 export declare const iDelete: IDeleteQueryBuilder<Invoice>;

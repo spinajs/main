@@ -45,6 +45,8 @@ No key sets the argon2 cost (memory, time, parallelism). Small hosts lower `maxC
 
 Argon2 runs on the libuv thread pool, which `UV_THREADPOOL_SIZE` sizes (default 4, at most 1024). The default `maxConcurrent` leaves one thread free for the file system, DNS and other crypto work. Raise `UV_THREADPOOL_SIZE` in the process environment before Node.js starts, and the default follows: 7 with `UV_THREADPOOL_SIZE=8`. A `maxConcurrent` above the pool size only queues work inside the pool, behind the same threads.
 
+An unknown key in `pepper` or in an entry of `previous` fails the boot and names the key. A misspelt `pepper` itself is not noticed.
+
 `pepper.secret` is a reference the configuration resolves, never an inline value. See [Config var protocols](../configuration/05-config-var-protocols.md).
 
 ```ts

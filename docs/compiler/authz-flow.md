@@ -1,6 +1,6 @@
 # Authz flow findings (AUTHZ001, AUTHZ002, AUTHZ006)
 
-While it builds a package's fragment, `@spinajs/compiler` follows every entry point of the package through the code it calls and looks for queries of access-resource models that run without `.accessible(permission)`. What it finds goes into the fragment's `authz.findings`; how much of the code it could follow goes into `authz.flow` ([Authorization facts](../manifest/README.md#authorization-facts)).
+While it builds a package's fragment, `@spinajs/compiler` follows every entry point of the package through the code it calls and looks for queries of access-resource models that run without `.accessible(permission)`. What it finds goes into the fragment's `authz.findings`; how much of the code it could follow goes into `authz.flow` ([Authorization facts](../manifest/07-recorded-facts.md#authorization-facts)).
 
 ## Why
 
@@ -47,7 +47,7 @@ One finding per query site and code (and per `runAs` site). Its message names th
 
 A single-row read (`first()`, `get`) is not reported: the route's own check covers the row, as `require-accessible` assumes. A static model member that is no read of rows (`insert`, `count`, `exists`, `truncate`) is recorded in the pass's summaries with its scope and not reported, so a create route gets no warning.
 
-All three are **warnings** in 4.x and become errors in 5.0. A finding never fails a build or a boot: it is data in the fragment, and nothing reads it at runtime.
+All three are **warnings**. A finding never fails a build or a boot: it is data in the fragment, and nothing reads it at runtime.
 
 ## Entry points
 
@@ -83,7 +83,7 @@ In the code an entry point reaches, no call and no builder is silently safe. Wha
 ## When a builder counts as executed
 
 - It is awaited, returned from an `async` function, returned as a promise, or a call is made on it whose result runs the query: a part of the result is `any` or `unknown`, or is no select, update or delete builder and can be awaited or iterated with `for await` (`first`, `all`, `then`, `stream`, `paginate`), or the result is a type parameter with no constraint. The rule is in [Declaration markers](markers.md). A static read that returns a promise at once (`Model.find(pks)`) is the same.
-- It leaves what the pass can follow: it is passed to a callee the pass does not follow (`Promise.all([q1, q2])`, `new Ok(q)`), put into an array or object literal that is returned, assigned to a property or an element, or returned by a function written inline. Such a builder may never run; then silence the finding with an ignore comment.
+- It leaves what the pass can follow: it is passed to a callee the pass does not follow (`Promise.all([q1, q2])`, `new Ok(q)`), put into an array or object literal that is returned, yielded, assigned to a property or an element, or returned by a function written inline. Such a builder may never run; then silence the finding with an ignore comment.
 - A builder passed to a followed callee is judged by the callee: it is not executed when the callee neither runs nor returns it. A parameter not typed as a builder (`any`, a type parameter, `PromiseLike`) hides what the callee does with it, so there the builder counts as executed at the call.
 - What an entry point's handler returns, the framework runs: a builder returned by a handler that is not `async` is executed there.
 
@@ -138,12 +138,12 @@ Three doctor rules report the findings, one per code: `AUTHZ001` (`flowUnscopedR
 
 `spinajs doctor --fail-on warning` makes the findings fail a CI run.
 
-## In `spinajs doctor`
-
-Three doctor rules report the findings, one per code: `AUTHZ001` (`flowUnscopedRead`), `AUTHZ002` (`flowUnscopedWrite`) and `AUTHZ006` (`flowSystemWithoutReason`), all warnings ([doctor](doctor.md#rules)). They read `authz.findings` of the app manifest and report the findings of the app's own packages (the app, and those `spinajs.doctor.ownPackages` lists, [doctor](doctor.md#authz001-authz009-details)): any other dependency's fragment carries findings for its own entry points, and they are its maintainers' to fix. An ignore comment silences its code at its own line and the line below, nothing else; the silenced finding stays in the manifest.
-
-`spinajs doctor --fail-on warning` makes the findings fail a CI run.
-
 ## Relation to `require-accessible`
 
 Lint is the fast path: it runs in the editor and sees one file. The compiler follows calls across files, injected services, overrides and `DI.resolve`, at build time. Keep both.
+
+## Related
+
+- [Access lists on query builders](../authz-orm/01-access-lists.md): what `.accessible()` and `.unscoped()` do to a query.
+- [Declaration markers](markers.md): how the pass recognises builders, scopes and system runs.
+- [spinajs doctor](doctor.md): the command that prints the findings.

@@ -16,13 +16,13 @@ Load `@spinajs/telemetry`, set one scrape token, and point Prometheus at `GET /m
 
 ## Steps
 
-1. Import the package barrel once, in your app entry. The import registers the request middleware, the perf sinks, the bootstrappers and the access policies. The package config adds its controllers directory, so `/metrics` and `/telemetry/*` mount with no code.
+1. Import the package barrel once, in your app entry. The import registers the request middleware, the perf sinks, the scrape token source, the bootstrapper and the access policies. The package config adds its controllers directory, so `/metrics` and `/telemetry/*` mount with no code.
 
 ```ts sample
 import '@spinajs/telemetry';
 ```
 
-2. Set the scrape token from the environment. At bootstrap it becomes the service principal `service:telemetry`, which the shipped RBAC role `telemetry` lets read every telemetry data endpoint.
+2. Set the scrape token from the environment. A request that carries it gets the service principal `service:telemetry`, which the shipped RBAC role `telemetry` lets read every telemetry data endpoint.
 
 ```ts sample
 // src/config/telemetry.ts
@@ -74,21 +74,25 @@ histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_ms_bucke
 
 - `TelemetryMiddleware` times every request and records `http_requests_total`, `http_request_duration_ms` and `http_requests_in_flight`, labelled by `method`, the mounted route pattern (never the raw path) and `status`. See [HTTP request metrics](../03-http-request-metrics.md).
 - All series live on one private prom-client registry, the `Metrics` singleton from `@spinajs/telemetry-common`. `TelemetryBootstrapper` adds the `process_*` and `nodejs_*` defaults; `PromMetricSink` adds `perf_*`; `@spinajs/orm` and `@spinajs/http-socket` add `orm_*` and `socket_*`. See [Prometheus registry](../02-prometheus-registry.md#metrics-reference).
-- `TelemetryServiceTokenBootstrapper` appends two entries named `telemetry` to `authz.http.services`, one per header. The service principal source of `@spinajs/authz-http` turns a matching header into `service:telemetry`, and the package config maps that principal to the role `telemetry`.
+- `TelemetryTokenSource` turns a header that holds the token into the principal `service:telemetry`, and the package config maps that principal to the role `telemetry`.
 - Each endpoint is guarded by its slot in `telemetry.auth.policies`. The default `'AccessPolicy'` checks `telemetry:read`: no principal answers 401, a principal without the permission 403. See [Endpoint access](../10-endpoint-access.md).
 
 ## Variations
 
-- **Rotate the token without downtime.** Define the `telemetry` service yourself with a list of tokens; the bridge then leaves `telemetry.auth.token` alone and logs one line. Set `authenticated: false` as the bridge does, or the token passes every `IsAuthenticated` route of the app.
+- **Rotate the token without downtime.** Put the new token in `telemetry.auth.token` and keep the old one as an entry in `authz.http.services` until every scraper has moved. Set `authenticated: false`, or the old token passes every `IsAuthenticated` route of the app.
 
 ```ts sample
+const old = process.env.METRICS_TOKEN_OLD;
+
 export default {
   authz: {
     http: {
-      services: [
-        { name: 'telemetry', header: 'x-metrics-token', token: [process.env.METRICS_TOKEN_NEW ?? '', process.env.METRICS_TOKEN_OLD ?? ''], authenticated: false },
-        { name: 'telemetry', header: 'authorization', token: [`Bearer ${process.env.METRICS_TOKEN_NEW ?? ''}`, `Bearer ${process.env.METRICS_TOKEN_OLD ?? ''}`], authenticated: false },
-      ],
+      services: old
+        ? [
+            { name: 'telemetry', header: 'x-metrics-token', token: old, authenticated: false },
+            { name: 'telemetry', header: 'authorization', token: `Bearer ${old}`, authenticated: false },
+          ]
+        : [],
     },
   },
 };
@@ -101,9 +105,9 @@ export default {
 
 ## Pitfalls
 
-- **Without `import '@spinajs/telemetry'` the token grants nothing.** The controllers still mount through the directory scan, but no bootstrapper runs: the scraper gets 401, and the `process_*` and `perf_*` series are missing.
+- **Without `import '@spinajs/telemetry'` the token grants nothing.** The controllers still mount through the directory scan, but the scrape token source, the bootstrapper and the request middleware register too late: the scraper gets 401, and the `process_*` and `http_*` series are missing.
 - **401 and 403 mean different things.** 401: the header is missing or the token does not match. 403: the token matched, but nothing grants `service:telemetry` the permission, usually because `@spinajs/authz-rbac` is not loaded or `authz.rbac.stores.roles` leaves out the config role store.
-- **The token is read once, at bootstrap.** A new value needs a restart.
+- **The old token stops at once.** The token is read on each request, so a scraper that still sends the old value gets 401 as soon as the configuration changes. Keep both valid for a while as shown above.
 - **`service:telemetry` is not authenticated.** A route that asks for a signed-in principal answers 401 to the scraper. Its permissions are checked by the telemetry slots and by an `@Access` route with `@AllowAnonymous`; a `HasPrincipal` route lets it in, as it lets in an anonymous caller. Give an explicit `authz.http.services` entry named `telemetry` `authenticated: false` to keep it that way, and grant the principal telemetry permissions only.
 - **With the token middleware of `@spinajs/authn-http` loaded, a Bearer scrape also costs a token lookup and a warning.** Send `x-metrics-token` when the scraper can set headers.
 - **The numbers are per process.** Scrape every replica; Prometheus sums them.

@@ -40,7 +40,6 @@ describe('Swagger @RequestStream() and @ContentDigest()', function () {
     const route = {
       Path: path,
       Type: RouteType.PUT,
-      InternalType: RouteType.PUT,
       Method: 'putPart',
       Parameters: new Map(params.map((p) => [p.Index, p])),
       Middlewares: [],

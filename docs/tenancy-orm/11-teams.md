@@ -67,6 +67,10 @@ another table, that names `teams` makes the rebuild fail: the migration then thr
 changes nothing. Drop them first and create them again after it. On every engine it fails first, changing nothing,
 when `teams` has no unique key over `slug`.
 
+The file is `src/teams/migration.ts`, outside `src/migrations/`, so that only this entry loads it: a process started in
+the package folder scans `src/migrations/` and would alter team tables that do not exist. A check in `up()` cannot
+replace that, since a skipped migration counts as applied and would never run once the app adds teams.
+
 ## Joining a team joins its tenant
 
 Membership of a tenant is explicit: `tenant.member` at `tenant:<id>`. Giving a principal a role at a team or a group of

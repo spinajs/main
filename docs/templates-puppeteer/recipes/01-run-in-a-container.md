@@ -37,10 +37,9 @@ USER node
 CMD ["node", "lib/index.js"]
 ```
 
-2. Point `templates.pdf` at that Chromium and pass the container flags. Your app's arrays replace the package defaults, so `static.portRange: []` switches the asset server to an OS-assigned port, which never collides with another render or with your app.
+2. Point `templates.pdf` at that Chromium and pass the container flags.
 
-```ts sample
-// src/config/templates.ts
+```ts sample title="src/config/templates.ts"
 const config = {
   templates: {
     pdf: {
@@ -48,9 +47,6 @@ const config = {
       args: {
         headless: true,
         args: ['--no-sandbox', '--disable-dev-shm-usage'],
-      },
-      static: {
-        portRange: [],
       },
       // a cold container is slower than a laptop
       renderTimeout: 60000,
@@ -62,7 +58,7 @@ const config = {
 export default config;
 ```
 
-3. Launch Chromium once at startup and close it on `SIGTERM`. A warm-up render surfaces a missing library or a wrong path when the container starts, not on the first user request. The renderer's `dispose()` closes its pooled Chromium, and `DI.dispose()` closes the rest of the container, so the process can exit before Docker kills it.
+3. Launch Chromium once at startup and close it on `SIGTERM`. A warm-up render surfaces a missing library or a wrong path when the container starts, not on the first user request. `DI.dispose()` closes the Chromium of every renderer, so the process can exit before Docker kills it.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -79,11 +75,7 @@ async function startPdfWorker(): Promise<PdfRenderer> {
   await renderer.renderHtmlToFile('<p>warm-up</p>', join(tmpdir(), 'pdf-warm-up.pdf'));
 
   process.once('SIGTERM', () => {
-    // a renderer resolved with options is not always the instance DI.dispose() closes
-    void renderer
-      .dispose()
-      .then(() => DI.dispose())
-      .finally(() => process.exit(0));
+    void DI.dispose().finally(() => process.exit(0));
   });
 
   return renderer;
@@ -105,7 +97,7 @@ docker run --init my-invoicing-app
 - `PuppeteerRenderer` builds the launch options from `args` and adds `executablePath` when it is set; that value wins over `args.executablePath`. See [Browser pool](../04-browser-pool.md).
 - `BrowserPool.acquire()` launches Chromium on the first render only. The warm-up render pays that cost at startup; later renders open a page on the running browser.
 - `--no-sandbox` turns off Chromium's sandbox, which needs user namespaces that Docker's default profile usually blocks. `--disable-dev-shm-usage` makes Chromium write shared memory to `/tmp` instead of the small `/dev/shm`, so large pages do not crash the tab.
-- `LocalAssetServer` binds to `127.0.0.1` inside the container. Chromium runs in the same container, so it reaches the server; nothing else does. With `portRange: []` the OS picks the port. See [Local asset server](../05-local-asset-server.md).
+- `LocalAssetServer` binds to `127.0.0.1` inside the container. Chromium runs in the same container, so it reaches the server; nothing else does. The OS picks the port, so it never collides with another render or with your app. See [Local asset server](../05-local-asset-server.md).
 - `PdfRenderer` reads `templates.pdf`; `ImageRenderer` reads `templates.image`. Each launches its own Chromium. If you use both, set the same keys under `templates.image`.
 
 ## Variations
@@ -117,11 +109,11 @@ docker run --init my-invoicing-app
 
 ## Pitfalls
 
-- **`--no-sandbox` runs page scripts unsandboxed.** Render only HTML you control, or block every request that does not go to the asset server, as in [Extend a shipped renderer: block remote requests](../03-custom-renderers.md#extend-a-shipped-renderer-block-remote-requests).
+- **`--no-sandbox` runs page scripts unsandboxed.** Render only HTML you control in such a container. For HTML that users write, keep the sandbox and use the renderer from [Untrusted content](../06-untrusted-content.md).
 - **A slim image has almost no fonts.** Text falls back to whatever font is installed, and characters outside it render as boxes. Install the font packages your templates need, or ship the font files next to the template and load them with `@font-face` from `__http_template_address__`.
 - **A distro Chromium is not the version Puppeteer was built for.** Puppeteer supports the Chrome version it ships with. If an `apt-get upgrade` brings a Chromium that fails on a Puppeteer call, pin the base image tag or let Puppeteer download its Chrome.
-- **Without `dispose()` the container stops slowly.** A live Chromium keeps Node running, so `docker stop` waits for its timeout and sends `SIGKILL`. Handle `SIGTERM` as in step 3.
-- **`DI.dispose()` closes only the renderer instances the container cached.** A `PdfRenderer` resolved with another option set than the cached one has its own Chromium; keep it and call its `dispose()` yourself, as step 3 does. See [Renderer instances and PDF options](../../templates-pdf/03-renderer-instances-and-pdf-options.md).
+- **Without a `SIGTERM` handler the container stops slowly.** Puppeteer's own handler closes Chromium but does not end the process, so `docker stop` waits for its timeout and sends `SIGKILL`. Handle `SIGTERM` as in step 3.
+- **`SIGTERM` fails running renders.** Puppeteer closes Chromium as soon as the signal arrives. To let them finish, see the signal handling in [Browser pool](../04-browser-pool.md#important-behaviour).
 - **`debug.close: false` leaks pages.** It keeps every page and its asset server open; never ship it in an image.
 
 ## See also

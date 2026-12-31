@@ -1,6 +1,6 @@
 # Applying migrations
 
-`migrate-up` applies pending migrations and their `data()` seeds through `OrmMigrator.migrate()`. It is the deploy step: the application never migrates, and its `Orm.resolve()` refuses to boot while a migration is pending or failed (see [Migrations: boot check](../orm/10-migrations.md#boot-check-diresolveorm)). Run it before the application starts.
+`migrate-up` applies pending migrations and their `data()` seeds through `OrmMigrator.migrate()`. It is the deploy step: the application never migrates, and its `Orm.resolve()` refuses to boot while a migration is pending or failed (see [Migrations: boot check](../orm/31-running-migrations.md#boot-check-diresolveorm)). Run it before the application starts.
 
 ```sh
 spinajs migrate-up                                              # everything pending, every connection
@@ -20,7 +20,7 @@ Run `npx spinajs migrate-up` once per release, before the new application versio
 - a Kubernetes `Job` the rollout waits for, or an init container of the application's pod;
 - a `predeploy` script in `package.json`.
 
-Several replicas or init containers running it at the same time are safe. Each run holds one lock per connection for the whole run, seeds included (see [Migrations: locking](../orm/10-migrations.md#locking)), so the others wait and then find nothing pending. Behind PgBouncer in transaction pooling, or on a mysql multi-primary cluster, set `Migration.Lock.Mode: 'table'` first.
+Several replicas or init containers running it at the same time are safe. Each run holds one lock per connection for the whole run, seeds included (see [Migrations: locking](../orm/31-running-migrations.md#locking)), so the others wait and then find nothing pending. On postgres, mysql and mssql there are two exceptions: the connection that holds the lock breaks during a migration, or one of them still runs version 3.0.28 or earlier (see [Session locks](../orm/31-running-migrations.md#session-locks-postgres-mysql-and-mssql)). Behind PgBouncer in transaction pooling, or on a mysql multi-primary cluster, set `Migration.Lock.Mode: 'table'` first.
 
 ```json
 {
@@ -43,13 +43,13 @@ A start that skipped the step fails at `Orm.resolve()` with `PendingMigrationsEx
 
 ## How it works
 
-1. `MigrateUpCommand.execute(options)` calls [`resolveCliMigrator()`](06-cli-orm.md). The migrator and its `Orm` resolve in tool mode: no boot check, nothing applied.
-   - With `--dry-run` it calls `MigrateUpCommand.printPlan(migrator, options)` and stops: see [Dry run](#dry-run).
+1. `MigrateUpCommand.execute(options)` calls `requestedPlacements()`: the `PlacementMigrations` service a package registered, when the unit of work asks for placements (tenant schemas; `--tenant` or `--all-tenants` of `@spinajs/tenancy/cli`), else `undefined`. With placements and `--name`, `--connection` or `--fake` it applies nothing, logs an error and sets `process.exitCode = 1`. Then it calls [`resolveCliMigrator()`](06-cli-orm.md). The migrator and its `Orm` resolve in tool mode: no boot check, nothing applied.
+   - With `--dry-run` it calls `MigrateUpCommand.printPlan(migrator, options)` and stops: see [Dry run](#dry-run). It plans the shared migrations only, and logs a warning when placements were asked for.
 2. It calls `migrator.migrate({ name, fake, connection, skipSeed })`.
-3. `OrmMigrator.Runner` plans, orders and applies the migrations; the migrator then re-reads the table info of the models they touched and runs their `data()` hooks (none with `--fake` or `--skip-seed`). See [Migrations: `OrmMigrator`](../orm/10-migrations.md#ormmigrator). Ordering, batches, locking and transactions are described in [Migrations: a run](../orm/10-migrations.md#a-run-migrationrunnerup). It throws, and the command fails, when:
+3. `OrmMigrator.Runner` plans, orders and applies the migrations; the migrator then re-reads the table info of the models they touched and runs their `data()` hooks (none with `--fake` or `--skip-seed`). See [Migrations: `OrmMigrator`](../orm/31-running-migrations.md#ormmigrator). Ordering, batches, locking and transactions are described in [Migrations: a run](../orm/31-running-migrations.md#a-run-migrationrunnerup). It throws, and the command fails, when:
    - `--name` matches no registered migration (`OrmException`, message contains `not registered`);
    - `--connection` matches no configured connection or alias (`OrmException` naming it);
-   - the connection holds a [failed](../orm/10-migrations.md#migration-states) migration;
+   - the connection holds a [failed](../orm/31-running-migrations.md#migration-states) migration;
    - a migration's `up()` throws;
    - a `data()` hook throws (`OrmException` `Migration data() phase failed for: ...`, after every hook ran).
 4. `MigrateUpCommand.reportRun(migrator, executed, options)` reports the result. With a non-empty result, it logs `Applied <n> migration(s): <names>` at `success` level, or `Recorded as applied ( --fake, nothing was executed ) ...` with `--fake`.
@@ -62,7 +62,8 @@ A start that skipped the step fails at `Orm.resolve()` with `PendingMigrationsEx
    - with [`db.StrictTableCheck`](../orm/01-connections.md#configuration) `false`, it returns at once: the `Orm` resolve already logged each missing table as a warning;
    - otherwise it calls `orm.reloadTableInfo({ strict: true })`. A registered model whose table is still missing makes it log `Migrations are applied, but the application will not boot: Missing tables (db.StrictTableCheck): ...` at error level (`Migrations are recorded as applied ( --fake ), but ...` with `--fake`), set `process.exitCode = 1` and resolve with the `OrmException`. The migrations stay applied;
    - any other error from `reloadTableInfo()` is rethrown, and the command fails.
-8. `execute()` resolves with `IMigrateUpResult`: `applied` (the migrations of the shared run, empty for `--dry-run` and for a run refused because placements were asked for with `--name`, `--connection` or `--fake`), `tableCheckError` (the exception of step 7, when a model has no table) and `placements` (the `IPlacementMigrationReport` of the placements, when the unit of work asked for them: `--tenant` or `--all-tenants` of `@spinajs/tenancy/cli`, with a package that registers `PlacementMigrations`). A caller that runs the command in-process reads the result; the bin ignores it and exits with `process.exitCode`.
+8. With placements, `MigrateUpCommand.migratePlacements(placements)` runs their migrations and logs one line per placement (`describePlacements(report)` builds the lines). A failed placement, or an aborted run, sets `process.exitCode = 1`. It runs also when the table check of step 7 failed.
+9. `execute()` resolves with `IMigrateUpResult`: `applied` (the migrations of the shared run, empty for `--dry-run` and for a run refused because placements were asked for with `--name`, `--connection` or `--fake`), `tableCheckError` (the exception of step 7, when a model has no table) and `placements` (the `IPlacementMigrationReport` of the placements, when the unit of work asked for them). A caller that runs the command in-process reads the result; the bin ignores it and exits with `process.exitCode`.
 
 ```mermaid
 sequenceDiagram
@@ -84,6 +85,9 @@ sequenceDiagram
   end
   opt no --name and no --connection
     Cmd->>Cmd: checkModelTables() -> exitCode 1 when a model has no table (db.StrictTableCheck)
+  end
+  opt placements asked for
+    Cmd->>Cmd: migratePlacements() -> exitCode 1 when one failed
   end
 ```
 
@@ -131,20 +135,22 @@ Blocked by 1 FAILED migration(s), the run stops at the first one ( BATCH  CONNEC
 | `--name` given and the migration is already applied | `0` |
 | `--name` given and the migration did not run (connection not configured, excluded by `--connection`, failed or still pending) | `1` |
 | A full run (no `--name`, no `--connection`) leaves a registered model without its table, with `db.StrictTableCheck` on | `1` |
+| Placements asked for with `--name`, `--connection` or `--fake`, or a placement whose migrations failed | `1` |
 | Unknown `--name`, unknown `--connection`, a failed row on the connection, a migration or a `data()` hook that throws, a table check that fails for another reason than a missing table | `-1` (255 on POSIX), the error through the `CLI` logger |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateUpCommand` | Class token `MigrateUpCommand`, singleton (no lifetime decorator); `@Command` also registers it under `'__cli_command__'`. `Cli` resolves it lazily, only when `migrate-up` is invoked | `MigrateUpCommand` | none shipped | `DI.register(MySub).as(MigrateUpCommand)` before `Cli` dispatches; override `execute()`, `printPlan()`, `reportRun()`, `explainEmptyNamedRun()` or `checkModelTables()`. See [Customizing commands](08-customizing-commands.md) |
+| `MigrateUpCommand` | Class token `MigrateUpCommand`, singleton (no lifetime decorator). `Cli` resolves it lazily, only when `migrate-up` is invoked | `MigrateUpCommand` | none shipped | `DI.register(MySub).as(MigrateUpCommand)` before `Cli` dispatches; override `execute()`, `requestedPlacements()`, `printPlan()`, `reportRun()`, `explainEmptyNamedRun()`, `checkModelTables()` or `migratePlacements()`. See [Customizing commands](08-customizing-commands.md) |
 | Migration service per connection | `db.Connections[].Migration.Service` (a DI token), resolved by the runner | `DefaultMigrationService` from `@spinajs/orm` | none shipped | Owned by `@spinajs/orm`; see [Migrations: services](../orm/10-migrations.md#services-and-extension-points). `migrate-up` uses whatever service the connection configures |
 
 ### `MigrateUpCommand`: refuse to migrate production without a confirmation
 
-`execute()` runs the migrations and calls the hooks: `reportRun(migrator, executed, options)` logs the result, `explainEmptyNamedRun(migrator, name, connection?)` decides how an empty named run is reported, and `checkModelTables(orm, fake?)` checks the tables after a full run. This subclass adds a guard before the shipped behaviour.
+`execute()` runs the migrations and calls the hooks: `reportRun(migrator, executed, options)` logs the result, `explainEmptyNamedRun(migrator, name, connection?)` decides how an empty named run is reported, and `checkModelTables(orm, fake?)` checks the tables after a full run. This subclass adds a guard before the shipped behaviour. The guard asks the loaded configuration, which chose the database: `process.argv` and `process.env` do not show an environment set through DI or in a config file, and a config file can change `process.env` after the choice.
 
 ```ts sample
+import { Configuration, explicitAppEnv, isProduction } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IMigrateUpCommandOptions, IMigrateUpResult, MigrateUpCommand } from '@spinajs/orm-cli';
@@ -152,9 +158,11 @@ import { IMigrateUpCommandOptions, IMigrateUpResult, MigrateUpCommand } from '@s
 /** `migrate-up` that runs against production only when MIGRATE_CONFIRM=yes is set. */
 export class ConfirmedMigrateUpCommand extends MigrateUpCommand {
   public async execute(options: IMigrateUpCommandOptions): Promise<IMigrateUpResult | void> {
-    const production = (process.env.APP_ENV ?? 'production').startsWith('prod');
+    const configuration = DI.get(Configuration)!;
+    // an environment nobody named counts as production here
+    const production = isProduction(configuration) || (explicitAppEnv(configuration) ?? 'prod').startsWith('prod');
 
-    if (production && !options.fake && process.env.MIGRATE_CONFIRM !== 'yes') {
+    if (production && !options.fake && !options.dryRun && process.env.MIGRATE_CONFIRM !== 'yes') {
       throw new InvalidArgument('Refusing to migrate production: set MIGRATE_CONFIRM=yes to apply, or pass --fake to only record');
     }
 
@@ -212,7 +220,7 @@ await migrator.migrate({ connection: 'reporting' });
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { MigrateUpCommand } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** Applies pending migrations on the reporting replica only, during its maintenance window. */
 async function migrateReporting(): Promise<void> {
@@ -222,6 +230,7 @@ async function migrateReporting(): Promise<void> {
   await up.execute({ connection: 'reporting' });
 
   // a run narrowed by connection skips the table check; errors have already thrown
+  await Log.flushAll();
   process.exit(process.exitCode ?? 0);
 }
 
@@ -252,7 +261,7 @@ The result carries the condition the bin reads from `process.exitCode`, so the s
 
 ## Related
 
-- [Migrations](../orm/10-migrations.md): what `OrmMigrator.migrate()` and `MigrationRunner.up()` do, the tracking table and the lock.
+- [Running migrations](../orm/31-running-migrations.md): what `OrmMigrator.migrate()` and `MigrationRunner.up()` do, the tracking table and the lock.
 - [Rolling back migrations](02-rolling-back-migrations.md): the reverse operation.
 - [Migration status](03-migration-status.md): check the result.
 - [The CLI migrator](06-cli-orm.md): why the command boots without the application's boot check.

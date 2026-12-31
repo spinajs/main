@@ -1,7 +1,7 @@
-import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
-import { _columnWrap, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
+import { ColumnMethods, IdentifierQuoter, IDriverOptions, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
+import { _columnWrap, SqlColumnMethodStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlInSetStatement, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
  * Membership test against a delimited `@Set()` column, MSSQL dialect.
@@ -14,32 +14,9 @@ import { _columnWrap, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlSta
  * `ISNULL` keeps a NULL column out of the result instead of propagating NULL.
  */
 @NewInstance()
-export class MsSqlInSetStatement extends InSetStatement {
-  @Autoinject(IdentifierQuoter)
-  public Quoter: IdentifierQuoter;
-
-  public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
-    const bindings: string[] = [];
-
-    const expressions = this.values().map((value) => {
-      bindings.push(`${SET_DELIMITER}${value}${SET_DELIMITER}`);
-      return `(CHARINDEX(?, '${SET_DELIMITER}' + ISNULL(${column}, '') + '${SET_DELIMITER}') > 0)`;
-    });
-
-    return {
-      Bindings: bindings,
-      Statements: [this.combine(expressions)],
-    };
-  }
-
-  public clone(): IQueryStatement {
-    const clone = new MsSqlInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
-    // a hand-constructed clone never goes through the container, so the injected
-    // quoter has to be carried over explicitly
-    clone.Quoter = this.Quoter;
-
-    return clone;
+export class MsSqlInSetStatement extends SqlInSetStatement {
+  protected membership(column: string, value: string): { sql: string; bindings: string[] } {
+    return { sql: `(CHARINDEX(?, '${SET_DELIMITER}' + ISNULL(${column}, '') + '${SET_DELIMITER}') > 0)`, bindings: [`${SET_DELIMITER}${value}${SET_DELIMITER}`] };
   }
 }
 
@@ -109,12 +86,7 @@ export class MsSqlJoinStatement extends SqlJoinStatement {
 }
 
 @NewInstance()
-@Inject(Container)
 export class MsSqlLiteralQuoter extends SqlLiteralQuoter {
-  constructor(container: IContainer) {
-    super(container);
-  }
-
   // N'' keeps non-latin text intact whatever the database collation is
   protected quoteString(value: string): string {
     // executeOnDb strips every backtick from every statement, so one in an inlined literal
@@ -157,11 +129,35 @@ export class MsSqlWhereStatement extends SqlWhereStatement {
   }
 }
 
+/** AVG of an integer column is an integer in T-SQL. Unlike a cast, `* 1.0` keeps decimal and float columns in their own type. */
+@NewInstance()
+export class MsSqlColumnMethodStatement extends SqlColumnMethodStatement {
+  protected argument(column: string): string {
+    return this._method === ColumnMethods.AVG ? `${column} * 1.0` : column;
+  }
+}
+
 /** NVARCHAR keeps non-latin ids intact; 4000 is the longest NVARCHAR that is not MAX. */
 @NewInstance()
 export class MsSqlTextWrapper extends SqlTextWrapper {
   protected textType(): string {
     return 'NVARCHAR(4000)';
+  }
+}
+
+/** The instant type of the dialect: a DATETIME2 column has no offset and is read as UTC, as the driver reads it. */
+@NewInstance()
+export class MsSqlDateTimeWrapper extends SqlDateTimeWrapper {
+  public wrap(): string {
+    return `CAST(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)} AS DATETIMEOFFSET)`;
+  }
+}
+
+/** The UTC date, as on the other dialects: a cast to DATE alone takes the day in the offset the value was stored with. */
+@NewInstance()
+export class MsSqlDateWrapper extends SqlDateWrapper {
+  public wrap(): string {
+    return `CAST(SWITCHOFFSET(CAST(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)} AS DATETIMEOFFSET), '+00:00') AS DATE)`;
   }
 }
 

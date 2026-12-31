@@ -1,19 +1,10 @@
-import { join, normalize, resolve } from 'path';
+import { packageLibDirs } from '@spinajs/util';
 
-function dir(path: string) {
-  return [
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'authz-orm', 'lib', path))),
-
-    // one up if we run from app or build folder
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), '../', 'node_modules', '@spinajs', 'authz-orm', 'lib', path))),
-  ];
-}
-
-// Only cli/commands: the Cli takes the first export of each file there, so helpers and barrels must stay out.
+// Not cli/: the Cli imports every file it scans, and ancestors.ts there registers a model, whose table migrate-up then expects.
 const authzOrmCli = {
   system: {
     dirs: {
-      cli: [...dir('cli/commands')],
+      cli: packageLibDirs('authz-orm', 'cli/commands'),
     },
   },
 };

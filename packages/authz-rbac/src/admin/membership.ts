@@ -31,6 +31,29 @@ export function membershipEdges(roles: RoleIndex, rows: readonly Assignment[]): 
   return out;
 }
 
+/** The keys of the sets holding `role` at `scope` makes a subject a direct member of; none for a row the model ignores. */
+export function setKeysOf(roles: RoleIndex, { role, scope }: Pick<Assignment, 'role' | 'scope'>): string[] {
+  return honoured(roles, { role, scope }) ? setRolesOf(roles, role).map((name) => subjectKeyOf({ set: { role: name, scope } })) : [];
+}
+
+/**
+ * The live rows held by the sets `keys` and by every set these belong to, followed through the rows themselves: the
+ * closure table can lag behind rows written outside AuthzAdmin, and the next write below those sets makes them count.
+ * Unlike `computeClosures` it accepts a cycle or a chain past maxSetDepth, so a guard does not stop who repairs one.
+ * `read` answers the live rows of subject keys (`AdminAssignmentStore.forSubjectKeys`).
+ */
+export async function rowsUpward(roles: RoleIndex, keys: readonly string[], read: (keys: readonly string[]) => Promise<readonly Assignment[]>): Promise<Assignment[]> {
+  const known = new Set(keys);
+  const out: Assignment[] = [];
+  for (let next = [...known]; next.length > 0; ) {
+    const rows = await read(next);
+    out.push(...rows);
+    next = [...new Set(rows.flatMap((a) => setKeysOf(roles, a)))].filter((k) => !known.has(k));
+    for (const k of next) known.add(k);
+  }
+  return out;
+}
+
 /** The subjects of the rows whose role makes them a set member: only those need a refresh. */
 export async function memberSubjects(ctx: AdminContext, rows: readonly Pick<Assignment, 'subject' | 'role'>[]): Promise<AssignmentSubject[]> {
   if (rows.length === 0) return [];

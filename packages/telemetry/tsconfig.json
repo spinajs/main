@@ -12,9 +12,6 @@
   ],
   "references": [
     {
-      "path": "../configuration-common/tsconfig.json"
-    },
-    {
       "path": "../telemetry-common/tsconfig.json"
     },
     {
@@ -55,6 +52,9 @@
     },
     {
       "path": "../manifest/tsconfig.json"
+    },
+    {
+      "path": "../util/tsconfig.json"
     }
   ]
 }

@@ -3,8 +3,6 @@ import { ResolveException } from './exceptions.js';
 import { AsyncService, SyncService } from './interfaces.js';
 import { Factory, Class } from './types.js';
 import { isToken } from './token.js';
-// re-exported from @spinajs/util to keep a single implementation across the framework
-export { isPromise } from '@spinajs/util';
 
 const constructable = new WeakMap<object, boolean>();
 
@@ -91,16 +89,6 @@ export function isContextual(value: unknown): boolean {
 
 export function isMap(value: any): value is Map<string, any> {
   return value instanceof Map && value.constructor.name === 'Map';
-}
-
-export function uniqBy<T>(arr: T[], comparator: (a: T, b: T) => boolean) {
-  const uniques = [];
-  for (const a of arr) {
-    if (uniques.findIndex((u) => comparator(a, u)) === -1) {
-      uniques.push(a);
-    }
-  }
-  return uniques;
 }
 
 const anonymousNames = new WeakMap<Function, string>();

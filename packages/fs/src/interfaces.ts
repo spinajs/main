@@ -6,7 +6,7 @@ import { DateTime } from 'luxon';
 import { PassThrough } from 'stream';
 import { v4 as uuidv4 } from 'uuid';
 import type { BinaryToTextEncoding } from 'node:crypto';
-import { getFs } from './helpers.js';
+import { getFs, provider } from './helpers.js';
 import { basename } from 'path';
 import { executeFsAction, fsTarget } from './actions.js';
 import type { FsTarget, FsTargetSpec } from './actions.js';
@@ -132,29 +132,30 @@ export interface IFsLocalOptions {
   name: string;
 }
 
+/** The options as fsTemp and its cleanup strategy get them: checked, with the defaults of the fsTemp options schema. */
 export interface ITempOptions {
   /**
-   * Should cleanup of old temp files be enabled
+   * Should cleanup of old temp files be enabled. Default is false
    */
-  cleanup?: boolean;
+  cleanup: boolean;
 
   /**
    * Cleanup interval in milliseconds, used by interval-based cleanup strategies.
    * Default is 10 minutes
    */
-  cleanupInterval?: number;
+  cleanupInterval: number;
 
   /**
    * Max temp file age in seconds. Older than this will be deleted.
    * Default is 1 hour
    */
-  maxFileAge?: number;
+  maxFileAge: number;
 
   /**
    * Class name of TempCleanupStrategy implementation to use.
    * Default is MaxAgeTempCleanupStrategy
    */
-  cleanupStrategy?: string;
+  cleanupStrategy: string;
 
   /**
    * Cron expression used by CronTempCleanupStrategy ( 6-field with seconds supported,
@@ -233,7 +234,7 @@ function writeStreamArgs(
 const FS_ACTION_METHODS = [
   'download', 'upload', 'hash', 'metadata', 'read', 'readStream', 'write', 'writeStream', 'append',
   'exists', 'dirExists', 'stat', 'isDir', 'list', 'hasEntries', 'mkdir', 'rm', 'copy', 'move', 'rename', 'zip', 'unzip',
-  'signedUrl', 'getSignedUrl',
+  'signedUrl',
 ] as const;
 
 const checkedClasses = new WeakSet<object>();
@@ -490,10 +491,6 @@ export abstract class fs extends AsyncService implements IMappableService, IInst
     });
   }
 
-  public getSignedUrl(path: string, until?: DateTime): Promise<string> {
-    return this.signedUrl(path, until ? { until } : {});
-  }
-
   public abstract tmppath(ext?: string): string;
 
   public tmpname(ext?: string) {
@@ -593,10 +590,10 @@ export abstract class fs extends AsyncService implements IMappableService, IInst
    * Copies local file into fs
    *
    * @param srcPath source path ( full absolute path eg. file from local disk )
-   * @param destPath dest path ( relative to base path of provider )
+   * @param destPath dest path, default the source file name in the default provider ( fs.defaultProvider )
    */
   public static upload(srcPath: string, destPath?: URI): Promise<void> {
-    return destPath!.Fs.upload(srcPath, destPath!.Path);
+    return destPath ? destPath.Fs.upload(srcPath, destPath.Path) : provider().upload(srcPath);
   }
 
   /**

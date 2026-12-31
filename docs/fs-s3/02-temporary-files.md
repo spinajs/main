@@ -18,13 +18,12 @@ Operations built on it:
 | Method | Flow | Local copy |
 | --- | --- | --- |
 | `download(path)` | steps above | kept; the caller owns it, or `fs-temp-s3` cleanup removes it |
-| `read(path, encoding?)` | `download()`, `TempFs.read()` | deleted after reading |
 | `append(path, data, encoding?)` | `download()`, `TempFs.append()`, `upload()` | deleted in `finally` |
 | `copy(path, dest, dstFs)` | `download()`, `dstFs.upload()` | deleted in `finally` |
 | `unzip(srcPath, destPath?, dstFs?)` | `download()`, `TempFs.unzip(local, destPath, dstFs ?? TempFs)` | archive deleted in `finally`; the extracted files stay |
 | `zip(paths, dstFs?, dstFile?)` | `download()` per entry, `TempFs.zip(entries, dstFs ?? TempFs, dstFile)` | downloads deleted in `finally`; the archive stays |
 
-`zip()` accepts a key or a `[key, entryName]` pair per entry. A plain key is passed as the entry name.
+`zip()` accepts a key or a `[key, entryName]` pair per entry. A plain key is passed as the entry name. Each entry is one object: a prefix rejects with `NoSuchKey`.
 
 ## Configuration
 
@@ -34,9 +33,9 @@ Operations built on it:
 | --- | --- | --- | --- | --- |
 | `fs.providers[name='fs-temp-s3'].service` | `string` | none | `'fsTemp'` | The name `fs-temp-s3` is fixed in `fsS3`. |
 | `fs.providers[name='fs-temp-s3'].provider` | `string` | none | name of a **local** provider | Backend holding the files. `download()` returns its paths as local paths. |
-| `fs.providers[name='fs-temp-s3'].cleanup` | `boolean` | `undefined` (off) | `true`, `false` | Deletes old temp files on a schedule. |
+| `fs.providers[name='fs-temp-s3'].cleanup` | `boolean` | `false` | `true`, `false` | Deletes old temp files on a schedule. |
 | `fs.providers[name='fs-temp-s3'].cleanupInterval` | `number` (ms) | 10 minutes | positive integer | Cleanup interval. |
-| `fs.providers[name='fs-temp-s3'].maxFileAge` | `number` (s) | 1 hour | positive integer | Age after which a temp file is deleted. |
+| `fs.providers[name='fs-temp-s3'].maxFileAge` | `number` (s) | 1 hour | `>= 0` | Age after which a temp file is deleted. |
 
 ```ts
 fs: {
@@ -69,7 +68,6 @@ import { FrameworkConfiguration } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { FileSystem, fs } from '@spinajs/fs';
 import { fsS3 } from '@spinajs/fs-s3';
-import _ from 'lodash';
 
 @Injectable('fs')
 @PerInstanceCheck()
@@ -79,10 +77,8 @@ export class fsS3Media extends fsS3 {
 }
 
 export class AppConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = _.merge(this.Config, {
+  protected onLoad() {
+    return {
       fs: {
         providers: [
           { service: 'fsS3Media', name: 'media', bucket: 'acme-media' },
@@ -90,7 +86,7 @@ export class AppConfiguration extends FrameworkConfiguration {
           { service: 'fsTemp', name: 'fs-temp-media', provider: 'fs-temp-media-disk', cleanup: true, cleanupInterval: 600 * 1000, maxFileAge: 3600 },
         ],
       },
-    });
+    };
   }
 }
 ```
@@ -103,13 +99,14 @@ export class AppConfiguration extends FrameworkConfiguration {
 - **`append()` re-uploads the whole object.** It costs a full download and upload per call, and it replaces the object's metadata with freshly computed file info.
 - **`unzip()` and `zip()` without `dstFs` write to `this.TempFs` (`fs-temp-s3`).** The results are temp files and get cleaned up; pass a `dstFs` to keep them.
 - **Temp fs calls made during an action run unchecked.** They happen inside the action frame, so [middlewares](../fs/07-middlewares.md#important-behaviour) see the outer action once and never the `fs-temp-s3` calls.
-- **Extracting straight into S3 is not supported.** `unzip()` needs a local-path destination filesystem.
+- **Extracting straight into S3 is not supported.** `unzip()` needs a local-path destination filesystem; with an `fsS3` as `dstFs` it throws `MethodNotImplemented`.
+- **An archive written to S3 is read back with `read()`.** `zip(paths, s3, 'a.zip')` uploads the archive, but `asStream()` and `asBase64()` of the result read a local path and fail for an `fsS3`.
 
 ## Best practices
 
-- Put `fs-temp-s3-local` on a volume sized for the largest object you `read`, `append` or `zip`.
+- Put `fs-temp-s3-local` on a volume sized for the largest object you `append`, `unzip` or `zip`.
 - Set `maxFileAge` above the longest job that holds a downloaded file; cleanup deletes files still in use.
-- Use `readStream()` instead of `read()` when the object does not need a local file.
+- Use `readStream()` instead of `download()` when you do not need a local file.
 
 ## Examples
 
@@ -146,5 +143,5 @@ export async function bundleInvoices(customerId: string, invoiceNos: string[]) {
 ## Related
 
 - [S3 file provider](01-s3-file-provider.md): the operations listed above.
-- [Custom S3 provider](05-custom-s3-provider.md): more `fsS3` subclass examples.
+- [Extending the S3 provider](05-custom-s3-provider.md): more `fsS3` subclass examples.
 - [`@spinajs/fs`](../fs/README.md): `fsTemp`, `fsNative` and temp cleanup strategies.

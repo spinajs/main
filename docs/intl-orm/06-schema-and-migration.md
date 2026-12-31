@@ -6,7 +6,7 @@ The package stores model translations in `intl_resources` and phrase translation
 
 1. Importing `@spinajs/intl-orm` evaluates `@Migration('default')` on `IntlOrm_2022_06_28_01_13_00`, which registers it in DI. `DiRegistryMigrationSource` of `@spinajs/orm` finds it with no directory scan.
 2. The models `IntlResource` (`@Model('intl_resources')`) and `IntlTranslation` (`@Model('intl_translations')`) are bound to `@Connection('default')`, the connection named by `db.DefaultConnection`.
-3. `Orm.resolve()` discovers the migration but never applies it: it fails while the migration is pending. Apply it with [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) or `OrmMigrator.migrate()`. See [Migrations](../orm/10-migrations.md).
+3. `Orm.resolve()` discovers the migration but never applies it: it fails while the migration is pending. Apply it with [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) or `OrmMigrator.migrate()`. See [Migrations](../orm/10-migrations.md).
 4. `up()` creates both tables and their unique indexes. `down()` drops both tables.
 
 ## Configuration

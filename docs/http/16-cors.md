@@ -50,7 +50,7 @@ export default {
 
 ## Per-route policy: `@Cors`
 
-`@Cors({ origins, credentials?, maxAge? })` on an action, or on a controller for all its actions (an action's own wins), replaces `http.cors.origins` for that route, also when `http.cors` is not set. `exposedHeaders` and `allowedHeaders` still come from `http.cors`.
+`@Cors({ origins, credentials?, maxAge? })` (`ICorsRouteOptions`) on an action, or on a controller for all its actions (an action's own wins), replaces `http.cors.origins` for that route, also when `http.cors` is not set. `exposedHeaders` and `allowedHeaders` still come from `http.cors`.
 
 A route policy replaces the global one, so it can allow more origins than `http.cors.origins`, also when it comes from a controller another package ships, and a subclass inherits it with the action. An overridden `allowance()` clamps it: a route's origin is allowed only when `allowance(origin)` allows it too, and with credentials only when both give them. The boot log lists every mounted route with a policy; `http.cors.allowRoutePolicies: false` ignores them all.
 
@@ -87,7 +87,7 @@ export class WidgetController extends BaseController {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `CorsMiddleware` | `ServerMiddleware` list, Order -1, singleton | `CorsMiddleware` | none shipped | Subclass and `DI.register(Mine).as(CorsMiddleware)` before `HttpServer` resolves; override `allowance(origin)`, which returns `{ allowOrigin, credentials }` or `undefined`; it decides routes without `@Cors` and clamps the `@Cors` ones; an overridden `allowance()` always sends `Vary: Origin`. Or replace it with your own `ServerMiddleware`. |
+| `CorsMiddleware` | `ServerMiddleware` list, Order -1, singleton | `CorsMiddleware` | none shipped | Subclass and `DI.register(Mine).as(CorsMiddleware)` before `HttpServer` resolves; override `allowance(origin)`, which returns a `CorsAllowance` (`{ allowOrigin, credentials }`) or `undefined`; it decides routes without `@Cors` and clamps the `@Cors` ones; an overridden `allowance()` always sends `Vary: Origin`. Or replace it with your own `ServerMiddleware`. |
 | `parseOrigin(value)` | exported function | | | Returns the normalized origin, or `undefined` for anything that is not an origin. Reuse it to compare origins the same way. |
 
 ### `CorsMiddleware`: custom implementation
@@ -119,7 +119,7 @@ DI.register(SubdomainCors).as(CorsMiddleware);
 - No origins, no CORS. An empty, `null` or missing `origins` list sends no CORS headers; it does not reflect every origin.
 - Origins are compared as serialized origins: `https://App.Example.com:443/` in configuration matches the browser's `https://app.example.com`.
 - `'*'` never comes with credentials. An origin listed explicitly next to `'*'` still gets its echo with credentials.
-- A preflight from a disallowed origin is not answered by this middleware; it continues to routing and usually ends in 404.
+- A preflight from a disallowed origin is not answered by this middleware; it continues to routing, where Express answers `OPTIONS` with 200 and an `Allow` header for a path it serves, and 404 otherwise. Neither answer carries CORS headers, so the browser stops there.
 - `Access-Control-Max-Age` is sent only for a `@Cors({ maxAge })` route; elsewhere browsers repeat the preflight with their default cache time.
 - A route policy reaches only framework replies of that route and preflights every route serving the asked method agrees on. A static file is answered with the global policy, and an `http.middlewares` handler answers before CORS runs at all.
 - A preflight only lets the browser send the request; whether it may read the answer is decided again by the route that answers it.

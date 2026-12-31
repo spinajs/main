@@ -9,7 +9,7 @@ A client that lost the answer to `POST /orders` cannot know whether the order wa
 
 ## What you need
 
-- Packages: `@spinajs/http`, `@spinajs/idempotency`
+- Packages: `@spinajs/http`, `@spinajs/idempotency`; for the default store also an ORM driver and `@spinajs/orm-cli`
 - A store for the keys: `OrmIdempotencyStore` (the default, a `__idempotency` table on the `default` connection) or `MemoryIdempotencyStore` for one process; see [`@spinajs/idempotency`](../../idempotency/README.md).
 
 ## Steps
@@ -44,7 +44,15 @@ export default {
 };
 ```
 
-2. Mark the route. With `required: true` a request without the header is refused with 400, so no client can forget it.
+2. For the default store, configure the `default` connection and import its driver ([Connections](../../orm/01-connections.md)), then create the `__idempotency` table before the first start:
+
+```sh
+npx spinajs migrate-up
+```
+
+   The app never creates it: while the migration is pending, the ORM refuses to resolve and the boot fails. The command must load the driver and `@spinajs/idempotency` too: list the module that imports them in [`system.cli.imports`](../../cli/01-running-the-cli.md#configuration).
+
+3. Mark the route. With `required: true` a request without the header is refused with 400, so no client can forget it.
 
 ```ts sample
 import { Singleton, Autoinject } from '@spinajs/di';
@@ -91,39 +99,41 @@ export class OrdersController extends BaseController {
 }
 ```
 
-3. On the client, draw one random UUID per operation and send it with every attempt of that operation:
+4. On the client, draw one random UUID per operation and send it with every attempt of that operation. Repeat after a lost answer, a 5xx, 408, 409, 425 or 429; every other refusal is final:
 
 ```ts sample
 import { randomUUID } from 'node:crypto';
 
+const RETRYABLE = new Set([408, 409, 425, 429]);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function placeOrder(order: { sku: string; quantity: number }): Promise<unknown> {
   const key = randomUUID();
 
   for (let attempt = 1; attempt <= 5; attempt++) {
+    let res: Response | undefined;
     try {
-      const res = await fetch('https://shop.example.com/orders', {
+      res = await fetch('https://shop.example.com/orders', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'idempotency-key': key },
         body: JSON.stringify(order),
       });
-      if (res.status === 409) {
-        // The first attempt is still running.
-        await sleep(Number(res.headers.get('retry-after') ?? '1') * 1000);
-        continue;
+      if (res.ok) {
+        return await res.json();
       }
-      return await res.json();
     } catch {
       // The answer was lost: send the same request with the same key again.
-      await sleep(attempt * 500);
     }
+    if (res && !res.ok && res.status < 500 && !RETRYABLE.has(res.status)) {
+      throw new Error(`order refused with ${res.status}`);
+    }
+    await sleep(Number(res?.headers.get('retry-after') ?? attempt * 0.5) * 1000);
   }
   throw new Error('order not confirmed');
 }
 ```
 
-4. Try it:
+5. Try it:
 
 ```sh
 KEY=$(uuidgen)
@@ -143,6 +153,7 @@ curl -i -X POST localhost:3000/orders -H "idempotency-key: $KEY" -H 'content-typ
 | repeat of a completed key | the stored status, body and route headers, plus `Idempotent-Replayed: true` |
 | repeat while the first still runs | 409 `idempotency.in-flight` with `Retry-After` |
 | repeat with another body or URL | 422 `idempotency.key-reuse` |
+| a claim inside a database transaction that lost a deadlock or serialization check | 409 `idempotency.claim-conflict` with `Retry-After: 1` |
 | 5xx, 401, 403, 408, 425 or 429 reply, or a reply that is not JSON | not stored; the key is released, so a retry runs the route again |
 
 - A key belongs to one route and one principal: the same key from two users runs twice. Anonymous callers share one key space, so they must send a random UUID (v4 or v7), or get 400 `idempotency.key-not-random`.
@@ -157,7 +168,7 @@ Every case and option: [Idempotency-Key](../26-idempotency.md).
 - **Compare the URL only.** `fingerprint: 'none'` replays a repeat whatever its body.
 - **Large replies.** A reply above `maxReplyBytes` (1 MiB) is not stored and its key is released; raise it for a route that answers more.
 - **Clients with their own random keys.** `sharedScope: 'any'` accepts any key from anonymous callers, for clients that already draw their keys at random in another format.
-- **With a rate limit.** Put `@RateLimit` below `@Idempotent()` to count every attempt; above it, replays and 409s are not counted ([Rate-limit expensive routes](06-rate-limit-routes.md)).
+- **With a rate limit.** Put `@RateLimit` below `@Idempotent()` to count retries; above it, replays and 409s are not counted ([Rate-limit expensive routes](06-rate-limit-routes.md)).
 
 ## Pitfalls
 

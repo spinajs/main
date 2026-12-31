@@ -105,13 +105,13 @@ See [Registering services](../01-registering-services.md#replacing-a-registered-
 
 - **Replace only in one environment.** Wrap the registration in a condition (`if (process.env.APP_ENV === 'staging')`), as in [Swap the mail transport in a staging build](../01-registering-services.md#swap-the-mail-transport-in-a-staging-build).
 - **Re-register a class to make it win again.** `DI.register(Sha256Hasher).as(PasswordHasher, { replace: true })` moves an already registered class to the end of the list.
-- **Remove the default.** `DI.unregister(Sha256Hasher)` removes it from every list. Call `DI.uncache(PasswordHasher)` too when it may already be built.
+- **Remove the default.** `DI.unregister(Sha256Hasher)` removes it from every list. A list resolved before keeps its instance: call `DI.uncache(PasswordHasher)` when something may already have resolved `Array.ofType(PasswordHasher)`.
 
 ## Pitfalls
 
 - **Registering after the first resolve.** A singleton already built stays in the cache and in every object it was injected into. Register at the top of your entry file, before bootstrap.
-- **Two classes with the same name.** Keys are class names, so two `PasswordHasher` classes from different modules share one key and one cache entry. Give every injectable class a unique name.
-- **Registering under the concrete class.** `DI.register(PepperedHasher).as(Sha256Hasher)` only reaches code that injects `Sha256Hasher`. Register under the contract consumers inject.
+- **Two classes with the same name.** Keys are class names, so registering two different classes named `PasswordHasher` under one key throws `BindException`. Give every injectable class a unique name.
+- **Registering under the concrete class.** `DI.register(PepperedHasher).as(Sha256Hasher)` puts your class in the place of `Sha256Hasher` only: code that injects the contract gets it as long as `Sha256Hasher` is the last registration there, and loses it when another package registers its own class under `PasswordHasher`. Register under the contract to replace the service. Use the concrete class to replace one member of a list, see [Change or replace a shipped engine](../../templates/recipes/04-change-a-shipped-engine.md).
 
 ## See also
 

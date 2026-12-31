@@ -1,7 +1,8 @@
 import { Constructor, Injectable, isConstructor } from '@spinajs/di';
-import { IRoute, IRouteCall, IRouteParameter, ParameterType, RouteArgs } from '@spinajs/http';
+import { IRoute, IRouteCall, IRouteParameter, RouteArgs } from '@spinajs/http';
 import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { isObjectLike } from '@spinajs/util';
 import express from 'express';
 import { aggregateColumnsOf, aggregateSchemaFor } from './aggregate.js';
 import { AggregateDTO } from './dto.js';
@@ -23,11 +24,7 @@ function parseJson(value: unknown, name: string): unknown {
 /** The request's value of a list argument: the query string first, then the body. */
 function requestValue(req: express.Request, name: string): unknown {
   const body: unknown = req.body;
-  return req.query[name] ?? (isRecord(body) ? body[name] : undefined);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
+  return req.query[name] ?? (isObjectLike(body) ? body[name] : undefined);
 }
 
 // The validator compiles a schema once per object identity, so each model or column list gets one schema object.
@@ -45,10 +42,6 @@ function aggregateSchemaOf(options: Constructor<ModelBase> | IAggregateColumns):
 @Injectable()
 export class AggregateModelRouteArg extends RouteArgs {
   async resolve(): Promise<void> {}
-
-  public get SupportedType(): ParameterType | string {
-    return 'AggregateModelRouteArg';
-  }
 
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<Constructor<ModelBase> | IAggregateColumns>, req: express.Request, _res: express.Response, route: IRoute) {
     const raw = requestValue(req, param.Name);
@@ -69,10 +62,6 @@ export class AggregateModelRouteArg extends RouteArgs {
 @Injectable()
 export class IncludeModelRouteArg extends RouteArgs {
   async resolve(): Promise<void> {}
-
-  public get SupportedType(): ParameterType | string {
-    return 'IncludeModelRouteArg';
-  }
 
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<Constructor<ModelBase>>, req: express.Request) {
     const includable = [...(extractModelDescriptor(param.Options)?.IncludableRelations ?? [])];

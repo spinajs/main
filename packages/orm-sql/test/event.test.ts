@@ -88,6 +88,13 @@ describe('database events', () => {
     expect(result.expression).to.match(/DO DELETE FROM `sessions` WHERE `CreatedAt` < '2026-01-01'$/);
   });
 
+  it('refuses a delete without a condition as an action', () => {
+    const purgeAll = event((e) => {
+      e.every(1, 'DAY').do(dqb().from('sessions'));
+    });
+    expect(() => purgeAll.toDB()).to.throw(InvalidArgument, 'delete of sessions has no where clause');
+  });
+
   it('wraps several actions in BEGIN ... END, one statement per line', () => {
     const result = event((e) => e.every(1, 'DAY').do([new RawQuery('TRUNCATE TABLE a;'), new RawQuery('DELETE FROM b WHERE id > ?', [10])])).toDB();
 

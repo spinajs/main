@@ -38,8 +38,8 @@ const FRONTEND = 'https://app.example';
 
 // The session cookie makes CsrfGuard check unsafe requests; the frontend's origin is the one it accepts besides its own.
 class CsrfConfiguration extends E2eConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     (this.Config as { http: Record<string, unknown> }).http.csrf = { ambientCookies: ['session'], allowedOrigins: [FRONTEND] };
   }
 }

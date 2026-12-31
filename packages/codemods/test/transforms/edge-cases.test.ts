@@ -86,6 +86,26 @@ describe('lib-mjs-imports edge cases', () => {
   });
 });
 
+describe('lib-mjs-imports notes', () => {
+  it('keep CRLF line endings', () => {
+    const { text } = run('lib-mjs-imports', "import '@spinajs/orm/lib/mjs/config/orm.js';\r\nfoo();\r\n");
+    expect(text).to.contain('TODO(spinajs-4)');
+    expect(text).to.not.match(/[^\r]\n/);
+  });
+
+  it('go above the JSDoc of the statement', () => {
+    const { text } = run('lib-mjs-imports', "/** Loads the queue. */\nconst lazy = import('@spinajs/queue/lib/mjs/job.js');\n");
+    expect(text).to.match(/^\/\/ TODO\(spinajs-4\)[^\n]*\n\/\*\* Loads the queue\. \*\/\nconst lazy/);
+    expect(run('lib-mjs-imports', text).changed, 'idempotent').to.equal(false);
+  });
+
+  it('keep every note of a line', () => {
+    const { text } = run('lib-mjs-imports', "  const lazy = [import('@spinajs/queue/lib/mjs/job.js'), import('@spinajs/fs/lib/mjs/local.js'), import('@spinajs/queue/lib/mjs/job.js')];\n");
+    expect(text).to.match(/^ {2}\/\/ TODO\(spinajs-4\): "@spinajs\/queue[^\n]*\n {2}\/\/ TODO\(spinajs-4\): "@spinajs\/fs[^\n]*\n {2}const lazy/);
+    expect(run('lib-mjs-imports', text).changed, 'idempotent').to.equal(false);
+  });
+});
+
 describe('http-middleware-hooks edge cases', () => {
   it('notes a class expression and leaves a one-context hook alone', () => {
     const source = 'export const M = class extends RouteMiddleware {\n  onBefore(ctx) {}\n  onAfter(req, res) {}\n};\n';
@@ -131,5 +151,26 @@ describe('notes', () => {
   it('keep the line ending most of the file uses', () => {
     const { text } = run('http-middleware-hooks', 'class S extends ServerMiddleware {\n  before() {}\r\n  isEnabled() {}\n}\n');
     expect(text).to.not.contain('\r\n');
+  });
+});
+
+describe('removed-names edge cases', () => {
+  it('reports an import it marks, and not one of a subpath, an own name or a re-export', () => {
+    const source = "import { getUserUnsafe } from '@spinajs/users';\nimport { groupBy } from '@spinajs/util/array';\nimport { uniqBy } from './di';\nexport { deepEqual } from '@spinajs/util';\n";
+    const { text, warnings } = run('removed-names', source);
+    expect(warnings).to.deep.equal(['not in @spinajs/users any more: getUserUnsafe; see docs/codemods/04-removed-names.md']);
+    expect(text).to.equal(`// TODO(spinajs-4): imports a name @spinajs/users no longer has, see docs/codemods/04-removed-names.md\n${source}`);
+  });
+
+  it('writes no second TODO when one of two names was replaced by hand', () => {
+    const { text } = run('removed-names', "import { groupBy, nextTick } from '@spinajs/util';\n");
+    const second = run('removed-names', text.replace('groupBy, ', ''));
+    expect(second.changed).to.equal(false);
+    expect(second.warnings).to.deep.equal(['not in @spinajs/util any more: nextTick; see docs/codemods/04-removed-names.md']);
+  });
+
+  it('marks an import that lib-mjs-imports rewrote before it', () => {
+    const { text } = run('lib-mjs-imports', "import { uniqBy } from '@spinajs/di/lib/mjs/index.js';\n");
+    expect(run('removed-names', text).warnings).to.have.length(1);
   });
 });

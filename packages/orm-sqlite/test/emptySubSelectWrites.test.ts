@@ -28,8 +28,8 @@ describe('a write narrowed by a sub-select whose where groups add no condition',
   });
 
   beforeEach(async () => {
-    await db().Connections.get('sqlite')!.del().from('uow_order_item');
-    await db().Connections.get('sqlite')!.del().from('uow_order');
+    await db().Connections.get('sqlite')!.del().from('uow_order_item').where(true);
+    await db().Connections.get('sqlite')!.del().from('uow_order').where(true);
     await UowOrder.insert([new UowOrder({ Total: 1 }), new UowOrder({ Total: 2 }), new UowOrder({ Total: 3 })]);
     // only the order of Total 1 has an item
     const first = (await rows<{ Id: number; Total: number }>('uow_order')).find((o) => o.Total === 1);

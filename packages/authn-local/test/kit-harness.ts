@@ -307,7 +307,7 @@ const CACHED: Function[] = [
 /** Registers the per-case types; call once before the kit suites run (in a `before`). */
 export function registerHarnessTypes(): void {
   for (const [type, as] of REGISTRATIONS) {
-    DI.register(type as never).as(as as never);
+    DI.register(type as never).as(as);
   }
 }
 
@@ -325,7 +325,7 @@ export function unregisterHarnessTypes(): void {
 /** Never DI.clearCache(): only the types this harness registered or builds. */
 function freshContainer(): void {
   for (const type of CACHED) {
-    DI.uncache(type as never);
+    DI.uncache(type);
   }
 }
 
@@ -376,7 +376,7 @@ async function buildParts(config: ConfigOverrides): Promise<LocalParts> {
   applyConfig(config);
   freshContainer();
   await DI.resolve(Configuration);
-  const strategy = (await DI.resolve(LocalPasswordStrategy)) as LocalPasswordStrategy;
+  const strategy = await DI.resolve<LocalPasswordStrategy>(LocalPasswordStrategy);
   const identities = DI.resolve(IdentityStore) as HarnessIdentityStore;
   const secrets = DI.resolve(SecretStore) as HarnessSecretStore;
   const password = (await DI.resolve(PasswordService)) as LocalPasswordService;

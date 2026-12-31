@@ -7,15 +7,15 @@
 1. A migration or your code calls `driver.schema().createTable()`, `alterTable()`, `createView()`, `createEvent()`, `cloneTable()` or `truncate()`.
 2. Awaiting the builder calls `toDB()`, which resolves the compiler for its token from the connection's container. `MySqlOrmDriver.resolve()` registered the MySQL set (table below).
 3. A compiler returns one `ICompilerOutput` or an array. `SqlDriver.execute()` sends an array one statement after another, in compile order, one `executeOnDb()` per statement, with `QueryContext.Schema`.
-4. `executeOnDb()` resolves the raw `mysql2` result. Errors go through `mapMySqlError()` (see [MySQL driver](01-mysql-driver.md#errors)) and are retried only on transport failure.
+4. `executeOnDb()` resolves the raw `mysql2` result. Errors go through `mapMySqlError()` (see [Connection](01-mysql-driver.md#errors)) and are retried only on transport failure.
 
 | Token | MySQL registers | Emits |
 | --- | --- | --- |
 | `ColumnQueryCompiler` | `MySqlColumnQueryCompiler` | `` `name` TYPE [UNSIGNED] [CHARACTER SET '...'] [COLLATE '...'] [NOT NULL \| NULL] [DEFAULT ...] [AUTO_INCREMENT] [COMMENT '...'] [UNIQUE] ``; `NULL` only on a `TIMESTAMP` without `notNull()`; `exact()` fills the character set and collation, see below |
-| `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | one `ALTER TABLE` per dropped column (`` DROP COLUMN `c` ``), rename and changed column |
+| `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | one `ALTER TABLE` per dropped column (`` DROP COLUMN `c` ``) and changed column, then the table rename |
 | `IndexQueryCompiler` | `SqlIndexQueryCompiler` (from `SqlDriver`) | `` CREATE [UNIQUE] INDEX `i` ON `t` (...) ``, or `` DROP INDEX `i` ON `t` `` after `drop()` |
 | `AlterColumnQueryCompiler` | `SqlAlterColumnQueryCompiler` | `ADD <column> [AFTER x]`, `MODIFY <column>`, `RENAME COLUMN a TO b` |
-| `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `date()`: `(CURRENT_DATE())`; `dateTime()`: `CURRENT_TIMESTAMP(3)`, the precision of a `DATETIME(3)` column; `value(v)`; `raw(q)`. Both read the session clock, in the session zone (`TimeZone`, see [MySQL driver](01-mysql-driver.md)). |
+| `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `date()`: `(CURRENT_DATE())`; `dateTime()`: `CURRENT_TIMESTAMP(3)`, the precision of a `DATETIME(3)` column; `value(v)`; `raw(q)`. Both read the session clock, in the session zone (`TimeZone`, see [Connection](01-mysql-driver.md)). |
 | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` | `TRUNCATE TABLE <table>` |
 | `TableCloneQueryCompiler` | `SqlTableCloneQueryCompiler` | `CREATE [TEMPORARY] TABLE t LIKE src`, then for a deep clone `INSERT INTO t SELECT ...` |
 | `CreateViewCompiler` | `MySqlCreateViewCompiler` | `CREATE [OR REPLACE] [ALGORITHM=...] [SQL SECURITY ...] VIEW ... AS ... [WITH [CASCADED\|LOCAL] CHECK OPTION]` |
@@ -87,6 +87,7 @@ MySQL commits implicitly before and after `CREATE`, `ALTER`, `DROP`, `TRUNCATE` 
 - `Migration.Transaction.Mode = PerMigration` or `PerRun` opens a transaction, but a migration that fails after its third `CREATE TABLE` leaves all three applied.
 - A data change made before DDL in the same transaction is committed by that DDL.
 - A data change made after the DDL stays in the transaction. The driver runs a transaction with `autocommit = 0`, so the transaction's `COMMIT` or rollback decides it (see [Transactions](03-transactions.md#important-behaviour)).
+- `down()` may run against a half-applied `up()`.
 - Under `PerRun` this includes the tracking rows: when a later migration of the same run fails, the "finished" rows of the migrations since the last DDL are rolled back while their DDL stays, so the next run sees them as interrupted and runs them again. On MySQL prefer `PerMigration`, where each migration's tracking row commits with it. The default, `None`, is not affected.
 
 #### Repairing a `PerRun` run that hit this
@@ -98,13 +99,10 @@ Example: migration `A` created a table, then `B` failed in the same run. `A`'s t
 3. If nothing of it is missing, or you applied the missing data change by hand, record it as applied: `npx spinajs migrate-resolve --name A_2026_11_01_00_00_00 --applied`. Otherwise undo its DDL by hand and record `--rolled-back`, so that the next run applies it whole.
 4. Fix `B`, record its outcome with `migrate-resolve` as [Resolving failed migrations](../orm-cli/04-resolving-failed-migrations.md) describes, set `Migration.Transaction.Mode` to `PerMigration`, and run `migrate-up`.
 
-These steps were not run against this branch.
-- `down()` may run against a half-applied `up()`.
-
 ### Migrations
 
 - The tracking table defaults to `spinajs_migration` and is created with `createTableIfAbsent`, scoped to the connection's own database (`table_schema = DATABASE()`).
-- Inside a transaction every statement runs on the transaction's connection, in order. Outside one, the statements of a multi-statement compile run on separate pooled connections at the same time.
+- The statements of a multi-statement compile run one after another, in compile order. Inside a transaction they run on the transaction's connection; outside one, each may take a different pooled connection.
 
 ## Configuration
 
@@ -114,7 +112,7 @@ These steps were not run against this branch.
 | `db.Connections[].Migration.Table` | `string` | `spinajs_migration` | | Tracking table. |
 | `db.Connections[].Migration.Transaction.Mode` | `MigrationTransactionMode` | `None` | `None`, `PerMigration`, `PerRun` | Wraps migrations in a transaction; DDL still commits implicitly. |
 
-Server settings this page depends on: `event_scheduler = ON` for events; MySQL 8.0 or MariaDB 10.5.2 for `RENAME COLUMN`. Nullable `TIMESTAMP` columns work with either `explicit_defaults_for_timestamp` value.
+Server settings this page depends on: `event_scheduler = ON` for events; MySQL 8.0 or MariaDB 10.5.2 for `RENAME COLUMN`; MySQL 8.0.13 for `default().date()`, which writes an expression default. Nullable `TIMESTAMP` columns work with either `explicit_defaults_for_timestamp` value.
 
 ## Services and extension points
 
@@ -133,38 +131,14 @@ Server settings this page depends on: `event_scheduler = ON` for events; MySQL 8
 MySQL defaults a view to `SQL SECURITY DEFINER`: it runs with its creator's privileges. This compiler makes `INVOKER` the default, so a reporting user reads only what its own grants allow, unless a migration asks for `security('DEFINER')`.
 
 ```ts sample
-import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
-import { CreateViewCompiler, CreateViewQueryBuilder } from '@spinajs/orm';
-import { SqlCreateViewQueryCompiler } from '@spinajs/orm-sql';
-import { MySqlOrmDriver } from '@spinajs/orm-mysql';
+import { Injectable, NewInstance } from '@spinajs/di';
+import { CreateViewCompiler } from '@spinajs/orm';
+import { MySqlCreateViewCompiler, MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 @NewInstance()
-@Inject(Container)
-export class InvokerByDefaultViewCompiler extends SqlCreateViewQueryCompiler {
-  protected Engine = 'mysql';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
-
-  protected _replace(): string {
-    return this.builder.Replace ? 'OR REPLACE' : '';
-  }
-
+export class InvokerByDefaultViewCompiler extends MySqlCreateViewCompiler {
   protected _prefixOptions(): string {
-    const options: string[] = [];
-
-    if (this.builder.Algorithm) {
-      options.push(`ALGORITHM=${this.builder.Algorithm}`);
-    }
-
-    options.push(`SQL SECURITY ${this.builder.Security ?? 'INVOKER'}`);
-
-    return options.join(' ');
-  }
-
-  protected _checkOption(): string {
-    return this.checkOptionSql();
+    return [super._prefixOptions(), this.builder.Security ? '' : 'SQL SECURITY INVOKER'].filter(Boolean).join(' ');
   }
 }
 
@@ -181,6 +155,7 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 ## Important behaviour
 
 - A multi-statement compile (`alterTable()` with several changes, `cloneTable()` with `deepClone()`) is sent one statement after another, in compile order. Outside a transaction each statement may take a different pooled connection.
+- `comment()`, `enum()` and `set()` members and string defaults are written with the connection's `LiteralQuoter`, which escapes quotes and backslashes: write the text as you want it stored.
 - `TRUNCATE TABLE` resets the auto-increment counter and cannot be rolled back.
 - `onDelete` / `onUpdate` foreign keys need InnoDB tables; MyISAM accepts the syntax and ignores the constraint.
 - A view body has no placeholders: its bindings are inlined by `MySqlLiteralQuoter`, which escapes backslashes (`'it\'s'`).
@@ -193,22 +168,7 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 
 - Keep one DDL change per migration step, so a partial failure is easy to reason about.
 - Write `down()` with `ifExists()` on every drop, since it may run after a half-applied `up()`.
-- Await DDL statements one at a time, or run them inside `driver.transaction()`, when their order matters.
 - Guard event migrations with `supportedFeatures().events`, so the same migration runs on SQLite in tests.
-
-## Patterns and antipatterns
-
-```ts
-// Don't: one alterTable() with a rename and a new column; the two ALTER statements race
-await connection.schema().alterTable('invoices', (t) => {
-  t.rename('invoice');
-  t.int('DueDays').addColumn();
-});
-
-// Do: await each change
-await connection.schema().alterTable('invoices', (t) => t.int('DueDays').addColumn());
-await connection.schema().alterTable('invoices', (t) => t.rename('invoice'));
-```
 
 ## Examples
 
@@ -276,7 +236,8 @@ export class PurgeResetTokens_2026_10_17_10_00_00 extends OrmMigration {
 ## Related
 
 - [Schema builder](../orm/09-schema-builder.md): the builder API and the dialect support table.
-- [Migrations](../orm/10-migrations.md): `@Migration`, transaction modes, the tracking table.
+- [Migrations](../orm/10-migrations.md): `@Migration`, transaction modes.
+- [Running migrations](../orm/31-running-migrations.md): the tracking table.
 - [View compiler hooks](../orm-sql/06-view-compiler-hooks.md): every hook `SqlCreateViewQueryCompiler` offers.
 - [Query compilers](../orm-sql/02-query-compilers.md): the shared `Sql*` compilers MySQL registers.
 - [Set membership and literal quoting](07-set-membership-and-literals.md): how view and event bodies are quoted.

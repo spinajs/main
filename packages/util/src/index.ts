@@ -1,5 +1,4 @@
 export * from "./array.js";
-export * from "./assert.js";
 export * from "./hash.js";
 export * from "./json.js";
 export * from "./args.js";
@@ -23,3 +22,5 @@ export * from "./ip.js";
 export * from "./file-url.js";
 export * from "./loggable-endpoint.js";
 export * from "./system-task.js";
+export * from "./http.js";
+export * from "./optional-import.js";

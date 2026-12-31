@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { QueryMiddleware, SelectQueryBuilder, SelectQueryExtension, defineQueryExtension } from '@spinajs/orm';
+import { QueryMiddleware, SelectQueryBuilder, SelectQueryExtension } from '@spinajs/orm';
 import type { BuilderExecution, QueryBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -26,16 +26,16 @@ const merges: string[] = [];
 const events: string[] = [];
 let refuse = false;
 
-const MergeRecorder = defineQueryExtension({
-  name: 'test.merge-recorder',
-  target: 'select',
-  methods: {},
-  onMerge(source, target) {
+class MergeRecorder extends SelectQueryExtension {
+  public readonly name = 'test.merge-recorder';
+  public readonly methods = {};
+
+  public onMerge(source: QueryBuilder, target: QueryBuilder): void {
     if (refuse) throw new InvalidOperation('merge refused');
     merges.push(`${modelOf(source)} -> ${modelOf(target)}: ${label(source.state().execution)}`);
     events.push(`onMerge ${modelOf(source)} -> ${modelOf(target)}`);
-  },
-});
+  }
+}
 
 class ExecutionRecorder extends QueryMiddleware {
   public afterQueryCreation(): void {}

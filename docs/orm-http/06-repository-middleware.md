@@ -39,7 +39,7 @@ export class TenantScope extends QueryMiddleware {
 
 ### `JsonApiIncomingObject`
 
-A JSON:API request body. It is exported and annotated with `@Schema('http://json-schema.org/draft-07/schema#')`; the package also ships `src/schemas/json-api.json`. Nothing in the package reads it.
+A JSON:API request body. It is exported and annotated with `@Schema('http://json-schema.org/draft-07/schema#')`. Nothing in the package reads it.
 
 ```ts
 export class JsonApiIncomingObject {
@@ -62,6 +62,6 @@ export class JsonApiIncomingObject {
 
 ## Related
 
-- [Query middleware hooks](../orm/05-query-builder.md#query-middleware-hooks): the full contract and ordering.
+- [Query middleware hooks](../orm/30-query-middlewares.md#query-middleware-hooks): the full contract and ordering.
 - [Route arguments](02-route-args.md): `@FromModel()` lookups pass through `QueryMiddleware`.
 - [Custom route arguments and hydrators](08-custom-route-args-and-hydrators.md): per-route-argument rules when `QueryMiddleware` is too broad.

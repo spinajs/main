@@ -30,7 +30,7 @@ export class StampedSignalPrincipalFactory extends SignalPrincipalFactory {
   async principalOf(ref: PrincipalRef): Promise<Principal> {
     if (!this.warned) {
       this.warned = true;
-      if (this.options.warn ?? this.WarningSwitch !== false) this.Log.warn('authz-workflow: signals are authorized from their principal stamp alone; register a SignalPrincipalFactory that reloads the user so deactivated users stop signalling');
+      if (this.options.warn ?? this.WarningSwitch) this.Log.warn('authz-workflow: signals are authorized from their principal stamp alone; register a SignalPrincipalFactory that reloads the user so deactivated users stop signalling');
     }
     if (ref.type === 'system') return SYSTEM;
     if (ref.type === 'unattended') return UNATTENDED;

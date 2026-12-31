@@ -1,4 +1,4 @@
-import { UNSAFE_KEYS } from '@spinajs/util';
+import { UNSAFE_KEYS, isStrictPlainObject } from '@spinajs/util';
 import type { Principal, ResourceRef } from './principal.js';
 
 export type FilterOp = 'true' | 'false' | 'and' | 'or' | 'not' | 'cmp' | 'relation' | 'under' | `native:${string}`;
@@ -176,7 +176,7 @@ function valueHash(v: unknown, h: number, path: Set<object>): number | null {
           for (let i = 0; i < v.length && out !== null; i++) out = v[i] === undefined ? null : valueHash(v[i], out, path);
           return out;
         }
-        if (!isPlain(v)) return null;
+        if (!isStrictPlainObject(v)) return null;
         let out: number | null = mix(h, 7);
         for (const k of Object.keys(v).sort()) {
           const item = (v as Record<string, unknown>)[k];
@@ -225,20 +225,15 @@ function sameValue(x: unknown, y: unknown): boolean {
         for (let i = 0; i < x.length; i++) if (x[i] === undefined || !sameValue(x[i], y[i])) return false;
         return true;
       }
-      if (!isPlain(x as object) || !isPlain(y as object)) return false;
-      const xk = definedKeys(x as object);
-      const yk = definedKeys(y as object);
-      return xk.length === yk.length && xk.every((k, i) => k === yk[i] && sameValue((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k]));
+      if (!isStrictPlainObject(x) || !isStrictPlainObject(y)) return false;
+      const xk = definedKeys(x);
+      const yk = definedKeys(y);
+      return xk.length === yk.length && xk.every((k, i) => k === yk[i] && sameValue(x[k], y[k]));
     }
     default:
       return false;
   }
 }
-
-const isPlain = (o: object): boolean => {
-  const proto = Object.getPrototypeOf(o);
-  return proto === Object.prototype || proto === null;
-};
 
 function definedKeys(o: object): string[] {
   return Object.keys(o)
@@ -265,7 +260,7 @@ export function bindRefs(f: ResourceFilter, scope: { principal: Principal; env: 
 
 const MISSING = Symbol('missing');
 
-const isRef = (v: object): v is { ref: string } => isPlain(v) && Object.keys(v).length === 1 && Object.hasOwn(v, 'ref') && typeof (v as { ref?: unknown }).ref === 'string';
+const isRef = (v: object): v is { ref: string } => isStrictPlainObject(v) && Object.keys(v).length === 1 && Object.hasOwn(v, 'ref') && typeof (v as { ref?: unknown }).ref === 'string';
 
 function bind(f: ResourceFilter, scope: { principal: Principal; env: Readonly<Record<string, unknown>> }, negated: boolean): ResourceFilter {
   switch (f.op) {

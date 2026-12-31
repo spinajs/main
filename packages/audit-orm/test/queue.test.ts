@@ -442,7 +442,7 @@ describe('audit queue sink', function () {
       await expect(archiveAuditBatch(signed([wire(event(2))], OTHER))).to.be.rejectedWith('audit_signature: ');
 
       queueConfig({ verify: { required: true, keys: { app: [KEY] } } });
-      await driver().del().from(ARCHIVE);
+      await driver().del().from(ARCHIVE).where(true);
       await refused(new AuditBatchRecorded({ Trail: 'remote', Source: 'app', Events: [wire(event(1))] }), undefined, 'it is not signed and audit.queue.verify.required is set');
     });
 
@@ -456,6 +456,12 @@ describe('audit queue sink', function () {
       expect(() => queueConfig({ signing: { keyId: 'k'.repeat(65), secret: KEY.secret } })).to.throw();
       expect(() => queueConfig({ verify: { required: true } })).to.throw();
       expect(() => queueConfig({ verify: { keys: { app: [] } } })).to.throw();
+    });
+
+    it('refuses a misspelt key instead of dropping it', () => {
+      expect(() => queueConfig({ verfy: { required: true, keys: { app: [KEY] } } })).to.throw(/audit\.queue\.verfy/);
+      expect(() => queueConfig({ verify: { requried: true, keys: { app: [KEY] } } })).to.throw(/audit\.queue\.verify\.requried/);
+      expect(() => queueConfig({ signing: { keyId: KEY.id, secret: KEY.secret, key: 'x' } })).to.throw(/audit\.queue\.signing\.key/);
     });
   });
 

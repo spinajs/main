@@ -1,10 +1,15 @@
 import 'mocha';
-import { expect } from 'chai';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { CachedTenantRegistry, ConfigTenantRegistry, MemoryTenantRegistry, TenantRegistry, tenantRecord } from '../src/index.js';
 import type { TenantRecord, TenantState } from '../src/index.js';
 import { tenancyApp } from './support/app.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
 
 async function ids(registry: TenantRegistry, filter?: { states?: TenantState[] }): Promise<string[]> {
   const found: string[] = [];
@@ -127,12 +132,10 @@ describe('ConfigTenantRegistry', () => {
     expect(registry.cacheable).to.eq(false);
   });
 
-  it('refuses a state the schema would refuse, rather than making the tenant active', () => {
-    const registry = new ConfigTenantRegistry();
-    Object.defineProperty(registry, 'Listed', { value: [{ id: 'acme', state: 'disabled' }] });
-    expect(() => registry.get('acme')).to.throw(InvalidOption, 'tenancy.tenants[0].state "disabled" is not a tenant state');
+  it('refuses at boot a tenant without an id or in a state that is not a tenant state', async () => {
+    await expect(tenancyApp({ tenants: [{ id: 'acme', state: 'disabled' }] })).to.be.rejectedWith(InvalidConfiguration, 'tenancy.tenants.0.state');
+    await expect(tenancyApp({ tenants: [{ slug: 'acme' }] })).to.be.rejectedWith(InvalidConfiguration, 'tenancy.tenants.0');
   });
-
   it('refuses an id, a slug or a domain listed for two tenants', () => {
     const cases: [unknown[], string][] = [
       [[{ id: 'acme' }, { id: 'acme', name: 'Acme again' }], 'tenancy.tenants[1].id "acme" is already used by tenancy.tenants[0]'],

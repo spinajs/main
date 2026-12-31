@@ -23,7 +23,7 @@ const world: World = {
   combine: fixtureDsl.combine('deny-overrides', 'rbac'),
   rbac: {
     roles: [role('admin', ['users:update']), role('ops', ['authz:assignments.manage'])],
-    assignments: [assignment('a-root', root, 'admin', GLOBAL), assignment('a-root2', root2, 'admin', GLOBAL), assignment('o-ops', ops, 'ops', GLOBAL)],
+    assignments: [assignment('a-root', root, 'admin', GLOBAL), assignment('a-root2', root2, 'admin', GLOBAL), assignment('o-root2', root2, 'ops', GLOBAL), assignment('o-ops', ops, 'ops', GLOBAL)],
   },
 };
 
@@ -78,7 +78,7 @@ describe('DefaultAdminGuard on the RbacModel: last_holder asks the AccountStatus
 
   it('the other admin in service: revoking root passes', async () => {
     source.states = { 'user:root2': true };
-    expect(code(await admin.execute(ops, [{ kind: 'assignment.revoke', id: 'a-root' }]))).to.equal('ok');
+    expect(code(await admin.execute(root2, [{ kind: 'assignment.revoke', id: 'a-root' }]))).to.equal('ok');
     expect(await holds(root)).to.equal(false);
     expect(await holds(root2)).to.equal(true);
   });

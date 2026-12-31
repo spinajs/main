@@ -50,8 +50,8 @@ export function accessRead(marks: AccessMarks, domain: string, plan: AccessPlan 
   if ('read' in terms) return terms.read;
   const ttlMs = ttlLeft(plan, plan.cache.ttlMs);
   if (ttlMs <= 0) return uncached('the access plan has expired');
-  if (!DI.hasImplementation(AuthzCacheTags)) return uncached('no package carries authz changes to the cache: install @spinajs/authz-cache and set authz.bus.service to TagBusChangeBus');
+  if (!DI.hasImplementation(AuthzCacheTags)) return uncached('no package carries authz changes to the cache: install @spinajs/authz-cache and set authz.bus.service to MessageBusChangeBus');
   const tags = DI.resolve(AuthzCacheTags).render(domain, [...plan.cache.tags, ...terms.tags]);
-  if (tags === undefined) return uncached(`the changes of authz domain ${domain} do not reach the cache: its ChangeBus is not TagBusChangeBus`);
+  if (tags === undefined) return uncached(`the changes of authz domain ${domain} do not reach the cache: its ChangeBus is not MessageBusChangeBus`);
   return { kind: 'read', key: plan.cache.key, tags, ttlMs, statements };
 }

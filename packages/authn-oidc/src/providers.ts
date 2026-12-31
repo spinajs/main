@@ -14,7 +14,7 @@ import type { ConfiguredOidc, OidcOptions } from './options/options.js';
 import { OidcHttpClient } from './http/client.js';
 import { OidcProvider } from './provider.js';
 import { OidcStrategy } from './strategy.js';
-import { isRelaxedEnv } from './support.js';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 
 /**
  * The configured providers (`authn.oidc`) of a container's Configuration, read and checked at boot, each with its
@@ -45,7 +45,7 @@ export class OidcProviders extends AsyncService {
   protected Oidc: ConfiguredOidc;
 
   @Config('authn.linking')
-  protected GlobalLinking: { jit: boolean; byVerifiedEmail: boolean } | undefined;
+  protected GlobalLinking: { jit: boolean; byVerifiedEmail: boolean };
 
   @Config('authn.http.publicOrigin')
   protected PublicOrigin: string | null | undefined;
@@ -58,15 +58,14 @@ export class OidcProviders extends AsyncService {
   public async resolve(): Promise<void> {
     // A @Config read needs the container's Configuration resolved; the env needs the object itself (SR-16).
     this.env = appEnvOf(this.Configuration);
-    // === true: the strategy reads these as truthy, and a value set at runtime never went through the schema.
-    this.linking = { jit: this.GlobalLinking?.jit === true, byVerifiedEmail: this.GlobalLinking?.byVerifiedEmail === true };
+    this.linking = { jit: this.GlobalLinking.jit, byVerifiedEmail: this.GlobalLinking.byVerifiedEmail };
     this.options = buildOidcOptions(this.Oidc, this.env, {
       linking: this.linking,
       log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)) },
     });
     if (this.options.providers.size > 0) {
       const identities = this.Identities ?? null;
-      const relaxed = isRelaxedEnv(this.env);
+      const relaxed = isDevOrTestEnv(this.env);
       for (const [name, options] of this.options.providers) {
         this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, this.Nonces, relaxed), links: this.Links, identities, linking: this.linking }));
       }
@@ -80,7 +79,7 @@ export class OidcProviders extends AsyncService {
    * client chooses: only the provider's exact match of the registered URI guards it then.
    */
   protected warnRequestOrigins(): void {
-    if (isRelaxedEnv(this.env) || publicOriginOf(this.PublicOrigin) !== undefined) return;
+    if (isDevOrTestEnv(this.env) || publicOriginOf(this.PublicOrigin) !== undefined) return;
     for (const [name, options] of this.options.providers) {
       if (options.redirectUri !== null) continue;
       this.Log?.warn(

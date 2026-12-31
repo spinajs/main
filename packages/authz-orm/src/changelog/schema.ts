@@ -1,5 +1,4 @@
-import { Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { cfg, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const CHANGELOG_RETENTION_DAYS_DEFAULT = 400;
 
@@ -21,8 +20,7 @@ export const AUTHZ_CHANGELOG_CONFIGURATION_SCHEMA = {
 
 registerConfigurationSchemaAtImport(AUTHZ_CHANGELOG_CONFIGURATION_SCHEMA);
 
-/** `authz.changelog.policyVersion`, the schema default when the configuration has none. */
+/** `authz.changelog.policyVersion`. */
 export function policyVersionMode(): PolicyVersionMode {
-  const v = (DI.get(Configuration) as Configuration | undefined)?.get<unknown>(['authz', 'changelog', 'policyVersion']);
-  return v === 'hash' || v === 'off' || v === 'record' ? v : POLICY_VERSION_MODE_DEFAULT;
+  return cfg<PolicyVersionMode>('authz.changelog.policyVersion');
 }

@@ -1,14 +1,13 @@
 import { ts } from '@spinajs/compiler-api';
 import type { TypeHandler } from '../derive.js';
 import { SPINAJS_TYPE } from '../wellknown.js';
+import { escapeRegExp } from '@spinajs/util';
 
 /** Ajv is draft-07 and validates bigint as a string pattern; `format: int64` applies only to numbers. */
 const BIGINT_SCHEMA = { type: 'string', pattern: '^-?[0-9]+$', [SPINAJS_TYPE]: 'bigint' };
 
 // ts.pseudoBigIntToString is not part of the public API.
 const bigintLiteral = ({ negative, base10Value }: ts.PseudoBigInt): string => (negative ? `-${base10Value}` : base10Value);
-
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 /** Only `${string}` spans become a pattern (`.*`); `${number}` and the like have no exact regex worth emitting. */
 function templateLiteral(type: ts.TemplateLiteralType): { type: 'string'; pattern?: string } {

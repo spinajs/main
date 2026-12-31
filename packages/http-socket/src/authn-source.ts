@@ -91,13 +91,12 @@ export class AuthnCredentialSource extends SocketPrincipalSource {
   @Logger('http-socket')
   protected Log: Log;
 
-  // authn's own default, for an app whose configuration has no authn.token section
-  @Config('authn.token.headerName', { defaultValue: 'x-api-key' })
-  protected ApiKeyHeader: string | undefined;
+  @Config('authn.token.headerName')
+  protected ApiKeyHeader: string;
 
   /** The headers whose repeat refuses the handshake: the singleton credential fields and `authn.token.headerName`. */
   protected get singletonHeaders(): readonly string[] {
-    return typeof this.ApiKeyHeader === 'string' ? [...SINGLETON_CREDENTIAL_HEADERS, this.ApiKeyHeader] : SINGLETON_CREDENTIAL_HEADERS;
+    return [...SINGLETON_CREDENTIAL_HEADERS, this.ApiKeyHeader];
   }
 
   public async authenticate(handshake: ISocketHandshake): Promise<Principal | null> {

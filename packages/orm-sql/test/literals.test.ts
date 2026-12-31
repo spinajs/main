@@ -11,6 +11,7 @@ import { DatetimeValueConverter, LiteralQuoter, Orm } from '@spinajs/orm';
 
 import { SqlDatetimeValueConverter } from '../src/converters.js';
 import { inlineBindings, SqlLiteralQuoter } from '../src/literals.js';
+import { escapeStringLiteral } from '../src/index.js';
 import { ConnectionConf, FakeSqliteDriver } from './fixture.js';
 
 describe('literal quoting', () => {
@@ -29,6 +30,12 @@ describe('literal quoting', () => {
 
   it('resolves from the driver container', () => {
     expect(quoter()).to.be.instanceOf(SqlLiteralQuoter);
+  });
+
+  it('doubles every single quote of a string literal and nothing else', () => {
+    expect(quoter().quote("it's ''x'' \\ \"q\" ü")).to.eq("'it''s ''''x'''' \\ \"q\" ü'");
+    expect(escapeStringLiteral("it's ''x'' \\ \"q\" ü")).to.eq("it''s ''''x'''' \\ \"q\" ü");
+    expect(escapeStringLiteral('plain')).to.eq('plain');
   });
 
   it('writes null and undefined as NULL', () => {

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { identityKey } from '@spinajs/authn-orm/identity';
@@ -15,8 +15,6 @@ export abstract class WebAuthnRecoveryCodeStore {
   abstract remove(id: IdentityRef): Promise<void>;
 }
 
-const sha256hex = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
-
 export class MemoryWebAuthnRecoveryCodeStore extends WebAuthnRecoveryCodeStore {
   /** identity key -> code hash -> used */
   private readonly codes = new Map<string, Map<string, boolean>>();
@@ -24,7 +22,7 @@ export class MemoryWebAuthnRecoveryCodeStore extends WebAuthnRecoveryCodeStore {
   async replace(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
     const hashes = [...rawCodes].map((code) => {
       if (typeof code !== 'string' || code === '') throw new InvalidArgument('MemoryWebAuthnRecoveryCodeStore.replace: an empty code');
-      return sha256hex(code);
+      return sha256(code);
     });
     if (new Set(hashes).size !== hashes.length) throw new InvalidArgument('MemoryWebAuthnRecoveryCodeStore.replace: the codes repeat');
     this.codes.set(identityKey(id), new Map(hashes.map((h) => [h, false])));
@@ -33,7 +31,7 @@ export class MemoryWebAuthnRecoveryCodeStore extends WebAuthnRecoveryCodeStore {
   async redeem(id: IdentityRef, raw: string): Promise<boolean> {
     const set = this.codes.get(identityKey(id));
     if (!set || typeof raw !== 'string' || raw === '') return false;
-    const hash = sha256hex(raw);
+    const hash = sha256(raw);
     if (set.get(hash) !== false) return false;
     set.set(hash, true);
     return true;

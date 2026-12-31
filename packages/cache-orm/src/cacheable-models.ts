@@ -1,6 +1,6 @@
-import { DI, Injectable, Singleton, token } from '@spinajs/di';
-import { MODELS, Orm, extractModelDescriptor, pkColumns } from '@spinajs/orm';
-import type { IModelDescriptor, ModelBase } from '@spinajs/orm';
+import { Injectable, Singleton, token } from '@spinajs/di';
+import { DeclaredModels, SelectQueryBuilder, extractModelDescriptor, pkColumns } from '@spinajs/orm';
+import type { IModelDescriptor, ModelBase, ModelDeclaration, QueryBuilder } from '@spinajs/orm';
 import { CacheUnlistedModel } from './errors.js';
 import type { TableRead } from './read-set.js';
 import { tagsOfRead } from './read-tags.js';
@@ -15,9 +15,7 @@ export interface CacheableOptions {
 }
 
 /** What `@Cacheable()` and `registerCacheable()` write on a model descriptor. */
-export interface CacheableDeclaration {
-  /** The class that declared it. The descriptor of a subclass holds a copy of its base's fields, this one too. */
-  readonly model: object;
+export interface CacheableDeclaration extends ModelDeclaration {
   readonly ttl: number | string | undefined;
   readonly partitionBy: readonly string[];
   readonly cache: string | undefined;
@@ -53,8 +51,7 @@ export interface ReadTags {
   readonly untracked: readonly string[];
 }
 
-interface ModelIndex {
-  readonly orm: Orm;
+interface CacheableIndex {
   /** Every model of the Orm, with its entry or `undefined`, so a model that is not cacheable is not walked again. */
   readonly byClass: ReadonlyMap<object, CacheableEntry | undefined>;
   readonly byTable: ReadonlyMap<string, CacheableEntry>;
@@ -64,27 +61,11 @@ interface ModelIndex {
 /** @internal */
 export const nameOf = (model: unknown): string => (typeof model === 'function' && model.name !== '' ? model.name : 'the model');
 
-function tableOf(model: unknown): string | undefined {
-  const table = extractModelDescriptor(model)?.TableName;
-  return table === undefined || table === '' ? undefined : table;
-}
-
-function refuseUnlisted(listed: readonly unknown[]): void {
-  for (const model of DI.getRegisteredTypes<unknown>(DECLARED_CACHEABLE_MODELS.key) ?? []) {
-    if (listed.includes(model) || tableOf(model) === undefined) continue;
-    const name = nameOf(model);
-    throw new CacheUnlistedModel(
-      `${name} is declared cacheable, but the Orm does not list it, so its statements run as the listed model it extends and their writes would not invalidate; give ${name} its own @Model()`,
-    );
-  }
-}
-
 // Registered, not only a singleton: a query resolves it from its connection's child container.
 @Singleton()
 @Injectable()
-export class CacheableModels {
-  // Orm.Models is fixed once the Orm resolved, and declarations are refused from then on.
-  protected indexed: ModelIndex | undefined;
+export class CacheableModels extends DeclaredModels<CacheableDeclaration, CacheableIndex> {
+  protected readonly Recorded = DECLARED_CACHEABLE_MODELS;
 
   /** Whether any model of the Orm is cacheable. Read for every statement. */
   public get Any(): boolean {
@@ -111,6 +92,13 @@ export class CacheableModels {
     return undefined;
   }
 
+  /** The entry whose table the statement writes; undefined for a select. */
+  public ofWrite(query: QueryBuilder): CacheableEntry | undefined {
+    if (query instanceof SelectQueryBuilder) return undefined;
+    const table: unknown = query.Table;
+    return typeof table === 'string' && table !== '' ? this.ofTable(table) : undefined;
+  }
+
   public all(): CacheableEntry[] {
     const index = this.index();
     const entries = index === undefined ? this.classes().map((model) => this.entry(model)) : [...index.byClass.values()];
@@ -134,19 +122,14 @@ export class CacheableModels {
     return { tags: [...tags], tables, untracked };
   }
 
-  protected declared(model: unknown): CacheableDeclaration | undefined {
-    for (let c: unknown = model; typeof c === 'function' && c !== Function.prototype; c = Object.getPrototypeOf(c)) {
-      const declared = extractModelDescriptor(c)?.Cacheable;
-      // A decorated subclass holds a copy of what its base declared.
-      if (declared?.model === c) return declared;
-    }
-    return undefined;
+  protected declarationOn(descriptor: IModelDescriptor): CacheableDeclaration | undefined {
+    return descriptor.Cacheable;
   }
 
   protected entry(model: object): CacheableEntry | undefined {
     const declared = this.declared(model);
     if (declared === undefined) return undefined;
-    const mapping = tableOf(model) === undefined ? declared.model : model;
+    const mapping = extractModelDescriptor(model)?.TableName ? model : declared.model;
     const descriptor = extractModelDescriptor(mapping);
     if (descriptor === null || !descriptor.TableName) return undefined;
     return Object.freeze({
@@ -162,29 +145,21 @@ export class CacheableModels {
     });
   }
 
-  /** The Orm's models; before the Orm resolved, every class `@Model()` registered. */
-  protected classes(): object[] {
-    const orm = DI.get(Orm);
-    const types: unknown[] = orm ? orm.Models.map((m): unknown => m.type) : (DI.getRegisteredTypes<unknown>(MODELS.key) ?? []);
-    return types.filter((type): type is object => typeof type === 'function');
+  protected createIndex(models: readonly object[]): CacheableIndex {
+    const byClass = new Map<object, CacheableEntry | undefined>();
+    const byTable = new Map<string, CacheableEntry>();
+    for (const model of models) {
+      const entry = this.entry(model);
+      byClass.set(model, entry);
+      if (entry !== undefined && !byTable.has(entry.table)) byTable.set(entry.table, entry);
+    }
+    return { byClass, byTable, any: byTable.size > 0 };
   }
 
-  // DI caches the Orm only once its resolve() finished, so Orm.Models is complete here.
-  protected index(): ModelIndex | undefined {
-    const orm = DI.get(Orm);
-    if (!orm) return undefined;
-    if (this.indexed?.orm !== orm) {
-      const classes = this.classes();
-      refuseUnlisted(classes);
-      const byClass = new Map<object, CacheableEntry | undefined>();
-      const byTable = new Map<string, CacheableEntry>();
-      for (const model of classes) {
-        const entry = this.entry(model);
-        byClass.set(model, entry);
-        if (entry !== undefined && !byTable.has(entry.table)) byTable.set(entry.table, entry);
-      }
-      this.indexed = { orm, byClass, byTable, any: byTable.size > 0 };
-    }
-    return this.indexed;
+  protected unlisted(model: object): Error {
+    const name = nameOf(model);
+    return new CacheUnlistedModel(
+      `${name} is declared cacheable, but the Orm does not list it, so its statements run as the listed model it extends and their writes would not invalidate; give ${name} its own @Model()`,
+    );
   }
 }

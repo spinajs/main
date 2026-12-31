@@ -13,8 +13,10 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { FILE_PROVIDER_INSTANCES, fsService } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
-import { BaseController, Controllers, HttpServer } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
+import { ActionHook } from '@spinajs/hooks';
+import type { BeforeContext } from '@spinajs/hooks';
+import { BaseController, Controllers, HttpServer, RouteMiddleware } from '@spinajs/http';
+import type { IMiddlewareContext, IRouteOutcome, Request } from '@spinajs/http';
 import { AuthorizationModel, ScopeAttributeStore, WritableScopeAttributeStore } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { AbacModel, ConfigPolicyStore } from '@spinajs/authz-abac';
@@ -33,6 +35,8 @@ chai.use(chaiHttp);
 
 export const USER_HEADER = 'x-user';
 export const EMAIL_HEADER = 'x-user-email';
+/** `x-ceiling: <type>:<id>` limits the principal to that resource, as a scoped token does. */
+export const CEILING_HEADER = 'x-ceiling';
 
 const INVITATION_SECRET = 'teams-http-test-invitation-secret-0123456789abcdef';
 const LINK_SECRET = 'teams-http-test-link-secret-0123456789abcdef';
@@ -49,7 +53,33 @@ class HeaderPrincipalSource extends PrincipalSource {
     const id = req.headers[USER_HEADER];
     if (typeof id !== 'string' || id.length === 0) return null;
     const email = req.headers[EMAIL_HEADER];
-    return userPrincipal(id, typeof email === 'string' && email.length > 0 ? { attributes: { email, emailVerified: true } } : {});
+    const attributes = typeof email === 'string' && email.length > 0 ? { attributes: { email, emailVerified: true } } : {};
+    const [type, limit] = String(req.headers[CEILING_HEADER] ?? '').split(':');
+    return userPrincipal(id, { ...attributes, ...(type && limit ? { ceiling: { resources: [{ type, id: limit }] } } : {}) });
+  }
+}
+
+/** On every route, as an audit trail or an idempotent route is: keeps the outcome of the last request, and throws `refuseWith` before the action. */
+export class RouteProbe extends RouteMiddleware {
+  public static outcome: IRouteOutcome | undefined;
+  public static refuseWith: Error | undefined;
+
+  public override async onAround(_ctx: IMiddlewareContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
+    RouteProbe.outcome = undefined;
+    if (RouteProbe.refuseWith) throw RouteProbe.refuseWith;
+    RouteProbe.outcome = await proceed();
+  }
+}
+
+/** Refuses a grant of `test.frozen` and crashes on one of `test.crashing`. */
+class RoleGrantHook extends ActionHook<'authz.admin.command'> {
+  public readonly actions = ['authz.admin.command'] as const;
+
+  public before(ctx: BeforeContext<'authz.admin.command'>): void {
+    const { command } = ctx.input;
+    if (command.kind !== 'assignment.grant') return;
+    if (command.role === 'test.frozen') ctx.refuse('frozen');
+    if (command.role === 'test.crashing') throw new Error('test: the hook crashed');
   }
 }
 
@@ -83,6 +113,7 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
     // Set after the defaults merged: they list the controller dirs of every installed package.
     this.set(['system', 'dirs', 'controllers'], []);
     this.set(['http', 'port'], 0);
+    this.set(['http', 'routes', 'middlewares'], [...(this.get<unknown[]>(['http', 'routes', 'middlewares']) ?? []), 'RouteProbe']);
     const providers = (this.get<{ name?: string }[]>(['fs', 'providers']) ?? []).filter((p) => p.name !== '__fs_controller_cache__');
     this.set(['fs', 'providers'], [...providers, { service: 'fsNative', name: '__fs_controller_cache__', basePath: join(tmpdir(), 'spinajs-teams-http-test-cache') }]);
     // The env authz-orm's runtime guard reads: 'test' makes an unscoped multi-row select throw.
@@ -118,6 +149,7 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
       });
       this.set(['authz', 'rbac', 'roles', 'test.tenant-reader'], { scopeTypes: ['$global'], grants: ['tenant:read'] });
       this.set(['authz', 'rbac', 'roles', 'test.tenant-auditor'], { scopeTypes: ['tenant'], grants: ['tenant:read'] });
+      this.set(['authz', 'rbac', 'roles', 'test.tenant-adder'], { scopeTypes: ['tenant'], grants: ['tenant:members.add'] });
       // First among the global route middlewares: the scope must exist before any other beforePolicy middleware.
       this.set(['http', 'routes', 'middlewares'], ['TenantMiddleware', ...(this.get<unknown[]>(['http', 'routes', 'middlewares']) ?? [])]);
     }
@@ -130,8 +162,8 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
       authz: {
-        // AuthzAdmin checks it for the SYSTEM seeds at $global; the teams fragment maps only team and group scopes.
-        permissions: { 'authz:assignments.manage': {} },
+        // AuthzAdmin checks it for the SYSTEM seeds at $global and at an org; the teams fragment maps only team and group scopes.
+        permissions: { 'authz:assignments.manage': { types: ['authz', 'org'] } },
         admin: {
           backend: 'DbAuthzAdminBackend',
           guard: { service: 'DefaultAdminGuard', privilegedPermission: 'authz:assignments.manage', protectSystemRole: true, preventEscalation: true, preventSelfLockout: true, preventLastPrivilegedRemoval: true },
@@ -139,7 +171,14 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
         rbac: {
           stores: { roles: ['ConfigRoleStore'], assignments: ['DbAssignmentStore'] },
           links: { secret: LINK_SECRET },
-          roles: { 'test.platform': { grants: ['team:create'], scopeTypes: ['$global'] } },
+          roles: {
+            'test.platform': { grants: ['team:create'], scopeTypes: ['$global'] },
+            'test.reader': { grants: ['team:read', 'team:update', 'team:archive'] },
+            'test.barred': { deny: true, grants: ['team:read'] },
+            // For RoleGrantHook.
+            'test.frozen': { grants: ['team:read'], scopeTypes: ['team'] },
+            'test.crashing': { grants: ['team:read'], scopeTypes: ['team'] },
+          },
         },
       },
       teams: { invitations: { secret: INVITATION_SECRET } },
@@ -187,6 +226,8 @@ export async function startTeamsApp(options: { readonly tenancy?: boolean } = {}
   DI.register(HeaderPrincipalSource).as(PrincipalSource);
   DI.register(RecordingInvitationMailer).as(InvitationMailer);
   DI.register(AttributesEmailSource).as(VerifiedEmailSource);
+  DI.register(RouteProbe).as(RouteMiddleware);
+  DI.register(RoleGrantHook).as(ActionHook);
 
   for (const b of (await DI.resolve(Array.ofType(Bootstrapper))) as Bootstrapper[]) {
     await b.bootstrap();

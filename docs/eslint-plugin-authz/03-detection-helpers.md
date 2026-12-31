@@ -1,6 +1,6 @@
 # Detection helpers
 
-The package exports the pieces `require-accessible` is built from. Use them to write a lint rule of your own about `@AccessResource` models, such as "no `.unscoped()` in controllers", without re-implementing model detection.
+The package exports the pieces `require-accessible` is built from. The helpers read types, so a rule that uses them needs type information. Use them to write a lint rule of your own about `@AccessResource` models, such as "no `.unscoped()` in controllers", without re-implementing model detection.
 
 ## How it works
 
@@ -37,8 +37,7 @@ The package exports the pieces `require-accessible` is built from. Use them to w
 
 ### Forbid `.unscoped()` on access resources in controllers
 
-```ts
-// lint-rules/no-unscoped.ts
+```ts title="lint-rules/no-unscoped.ts"
 import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils';
 import type { TSESTree } from '@typescript-eslint/utils';
 import type ts from 'typescript';
@@ -89,8 +88,7 @@ export const noUnscoped = createRule({
 
 Ship the rule in a plugin of your own and turn it on for controller files only, next to `@spinajs/authz/require-accessible`:
 
-```js
-// eslint.config.mjs
+```js title="eslint.config.mjs"
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import authz from '@spinajs/eslint-plugin-authz';

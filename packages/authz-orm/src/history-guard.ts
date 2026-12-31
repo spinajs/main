@@ -10,14 +10,7 @@ import type { ModelClass, ResourceEntry } from './registry.js';
 /** A write of an `@AccessResource` model that no history observer records, refused under `authz.orm.requireHistory`. */
 export class UnrecordedResourceWrite extends AuthzConfigError {}
 
-/** `authz.orm.requireHistory`. Only an unset key reads as off: a value of another type the schema did not check must not. */
-export function historyRequired(value: unknown): boolean {
-  if (value === undefined) return false;
-  if (typeof value !== 'boolean') throw new AuthzConfigError('authz-orm: authz.orm.requireHistory must be a boolean');
-  return value;
-}
-
-const requireHistory = (): boolean => historyRequired(DI.get(Configuration)?.get<unknown>(['authz', 'orm', 'requireHistory']));
+const requireHistory = (): boolean | undefined => DI.get(Configuration)?.get<boolean>(['authz', 'orm', 'requireHistory']);
 
 /**
  * The relation and type columns decision replay reads of a resource, when the write changes them: the row itself, its

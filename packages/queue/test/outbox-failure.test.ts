@@ -3,14 +3,14 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import type { OrmDriver } from '@spinajs/orm';
-import { OutboxRelay, OutboxStore, type IQueueOutboxConfig, type OutboxRelayOptions } from '../src/index.js';
-import { bootOutbox, broker, deferred, disposeOutbox, OrderPlaced, outboxRows, T0, TestCrash, type OutboxEnv } from './support/outbox-env.js';
+import { OutboxRelay, OutboxStore, type OutboxRelayOptions } from '../src/index.js';
+import { bootOutbox, broker, deferred, disposeOutbox, OrderPlaced, outboxRows, T0, TestCrash, type OutboxEnv, type OutboxSettings } from './support/outbox-env.js';
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
 
 const relay = (replicaId = 'r1') => DI.resolve(OutboxRelay, [{ replicaId, autoStart: false, random: () => 0.5 }]);
-const FIXED: Partial<IQueueOutboxConfig> = { backoff: { backoff: 'fixed', delay: 1000 } };
+const FIXED: OutboxSettings = { backoff: { backoff: 'fixed', delay: 1000 } };
 const DAY = 86_400_000;
 
 interface StoreSwapOptions extends OutboxRelayOptions {
@@ -58,6 +58,14 @@ describe('queue outbox: failures and retention', function () {
     [row] = await outboxRows(env.orders);
     expect(row.Status).to.equal('published');
     expect(broker.sent).to.have.length(1);
+  });
+
+  it('records a failure that cannot be turned into text', async () => {
+    const env = await bootOutbox({ outbox: FIXED });
+    await env.orders.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: '1' })));
+    broker.failures.set('bus-a', [Object.create(null)]);
+    await (await relay()).tick();
+    expect((await outboxRows(env.orders))[0]).to.include({ Status: 'pending', Attempts: 1, LastError: '[object Object]', ClaimedBy: null });
   });
 
   it('keeps retrying through a broker outage shorter than maxAge, whatever the number of attempts', async () => {

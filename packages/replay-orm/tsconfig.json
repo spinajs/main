@@ -19,6 +19,7 @@
     { "path": "../orm-postgres/tsconfig.json" },
     { "path": "../orm-sqlite/tsconfig.json" },
     { "path": "../testing/tsconfig.json" },
-    { "path": "../testing-orm/tsconfig.json" }
+    { "path": "../testing-orm/tsconfig.json" },
+    { "path": "../util/tsconfig.json" }
   ]
 }

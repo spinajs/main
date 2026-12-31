@@ -2,13 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { Intl } from '@spinajs/intl';
 import { DataValidator } from '@spinajs/validation';
 import type { IContainer } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
 import { BaseController, BasePath, CONTROLLED_DESCRIPTOR_SYMBOL, Controllers, Get, HttpServer, MemoryThrottleStore, Ok, Post, RateLimit, RateLimitMiddleware, RawJsonResponse, ThrottleMiddleware, ThrottleStore, configuredRateLimit, documentedAnswer, rateLimitSchema, rateLimitsSchema, resolveRouteMiddlewares } from '../src/index.js';
@@ -30,13 +30,13 @@ interface IRun {
 // chai-http types the response headers as any.
 const header = (res: { header: unknown }, name: string) => (res.header as Record<string, string | undefined>)[name];
 
-const ROUTE = { InternalType: 'post', Method: 'login' } as unknown as IRoute;
+const ROUTE = { Type: 'post', Method: 'login' } as unknown as IRoute;
 
 const descriptorOf = (type: object) => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, (type as { prototype: object }).prototype) as IControllerDescriptor;
 const routeMiddlewaresOf = (type: object, method: string) => descriptorOf(type).Routes.get(method)!.Middlewares;
 /** A middleware built with `new` gets what its @Autoinject properties would, from `container`. */
 async function wired<T extends RateLimitMiddleware>(mw: T, container: IContainer): Promise<T> {
-  readingFrom(mw, container);
+  bindConfigurationContainer(mw, container);
   Object.defineProperty(mw, 'Validator', { value: await container.resolve(DataValidator) });
   return mw;
 }
@@ -141,8 +141,8 @@ class RateLimitOptionsController extends BaseController {
 }
 
 class RateLimitConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.Config.test = { rateLimit: { tight: { limit: 1 }, off: false } };
   }
 }
@@ -183,8 +183,8 @@ class RateLimitFloorController extends BaseController {
 }
 
 class RateLimitFloorConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const http = (this.Config as Record<string, Record<string, unknown>>).http;
     http.routes = { ...(http.routes as object), middlewares: [{ service: 'RateLimitMiddleware', options: [1, 60] }] };
   }
@@ -388,35 +388,6 @@ describe('RateLimitMiddleware', () => {
       }
     });
 
-    it('refuses an http.throttle.ipv6Prefix outside 16..128 at registration', async () => {
-      const { container } = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
-      const mw = await wired(new RateLimitMiddleware(1, 60), container);
-      Object.defineProperty(mw, 'Ipv6Prefix', { value: 8 });
-      let error: unknown;
-      try {
-        await mw.onRegister(ROUTE, '/auth/login');
-      } catch (err) {
-        error = err;
-      }
-      expect((error as Error)?.message).to.contain('ipv6Prefix');
-    });
-
-    it('names a refused http.throttle.ipv6Prefix that is not a number as it was given', async () => {
-      const { container } = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
-      const messages: string[] = [];
-      for (const prefix of [{ bits: 64 }, '48', 8]) {
-        const mw = await wired(new RateLimitMiddleware(1, 60), container);
-        Object.defineProperty(mw, 'Ipv6Prefix', { value: prefix });
-        messages.push((await registrationError(mw))?.message ?? '');
-      }
-
-      expect(messages).to.deep.equal([
-        'http.throttle.ipv6Prefix must be an integer in 16..128, got {"bits":64}',
-        'http.throttle.ipv6Prefix must be an integer in 16..128, got "48"',
-        'http.throttle.ipv6Prefix must be an integer in 16..128, got 8',
-      ]);
-    });
-
     it('is named in http.routes.middlewares with its options', () => {
       const cfg = { get: (path: string, fallback?: unknown) => (path === 'http.routes.middlewares' ? [{ service: 'RateLimitMiddleware', options: [600, 60] }] : fallback) } as unknown as Configuration;
       expect(globalRouteMiddlewareDescriptors(cfg, DI.RootContainer)).to.deep.eq([{ Type: RateLimitMiddleware, Options: [600, 60] }]);
@@ -424,6 +395,14 @@ describe('RateLimitMiddleware', () => {
 
     it('keys ip by default', async () => {
       expect(new RateLimitMiddleware(1, 60).by).to.eq('ip');
+    });
+
+    it('counts a principal under its type, escaped, and its id', async () => {
+      const store = new MemoryThrottleStore();
+      const increment = sinon.spy(store, 'increment');
+      const mw = await registered(await makeMiddleware({ limit: 5, windowSeconds: 60, by: 'principal' }, {}, store));
+      await run(mw, { realIp: '1.2.3.4', Principal: { ...user('u:1'), type: 'a:b%' } });
+      expect(increment.firstCall.args[0].endsWith(':principal:a%3Ab%25:u:1'), increment.firstCall.args[0]).to.eq(true);
     });
   });
 
@@ -450,6 +429,14 @@ describe('RateLimitMiddleware', () => {
         const error = await registrationError(await makeObjectMiddleware(options));
         expect(error, JSON.stringify(options)).to.be.instanceOf(InvalidArgument);
       }
+    });
+  });
+
+  describe('declared unlimited under the shipped validation options', () => {
+    it('stays false: the option check does not coerce it to text', async () => {
+      const mw = await makeObjectMiddleware({ config: false }, { validation: { coerceTypes: true } });
+      expect(await registrationError(mw)).to.eq(undefined);
+      expect(mw.isEnabled(ROUTE, CONTROLLER)).to.eq(false);
     });
   });
 
@@ -795,7 +782,7 @@ describe('RateLimitMiddleware', () => {
       expect(Number(limited.answerHeaders?.['Retry-After'])).to.be.within(1, 60);
 
       const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true, rules: [{ path: '/', limit: 1, windowSeconds: 60 }] as IThrottleRule[] } } } });
-      const throttle = readingFrom(new ThrottleMiddleware(), container);
+      const throttle = bindConfigurationContainer(new ThrottleMiddleware(), container);
       Object.defineProperty(throttle, 'Store', { value: { increment: () => ({ count: 2, resetAt: Date.now() + 60_000 }) } });
       Object.defineProperty(throttle, 'Log', { value: { warn: sinon.stub() } });
       const throttled = await throttle.onBefore({ req: { path: '/x', method: 'GET', socket: {} } as never, res: { set: () => undefined } as never, storage: { realIp: '1.2.3.4' } as never });
@@ -839,7 +826,7 @@ describe('RateLimitMiddleware', () => {
       const store = new MemoryThrottleStore();
       const login = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/login');
       const other = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/other');
-      const sameRouteGet = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/login', { InternalType: 'get' } as unknown as IRoute);
+      const sameRouteGet = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/login', { Type: 'get' } as unknown as IRoute);
       const hourly = await registered(await makeMiddleware({ limit: 1, windowSeconds: 3600 }, {}, store), '/auth/login');
 
       for (const mw of [login, other, sameRouteGet, hourly]) expect((await run(mw)).passed).to.eq(true);

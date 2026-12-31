@@ -78,7 +78,7 @@ The returned function unsubscribes.
 
 ## Important behaviour
 
-- A delivery that fails is lost. If you need every event, record them with [`@spinajs/audit-authn`](../../packages/audit-authn/README.md) instead.
+- A delivery that fails is lost. If you need every event, record them with [`@spinajs/audit-authn`](../audit-authn/README.md) instead.
 - Redirects are not followed, so a target cannot bounce the signed body to another host.
 - Logs name the target origin only; the URL path and query, which may carry a token, are never logged.
 - `types: []` matches no event; leave `types` out to receive all of them.
@@ -88,7 +88,7 @@ The returned function unsubscribes.
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `authn.webhooks` | none | The authn targets. |
+| `authn.webhooks` | `[]` | The authn targets. |
 | `authn.webhooks[].url` | required | Endpoint that receives the POST. |
 | `authn.webhooks[].secret.secret` | required | HMAC key, a configuration reference. |
 | `authn.webhooks[].types` | all events | Event types to send. |

@@ -2,8 +2,9 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
+import { inspect } from 'util';
 import { InternalLogger } from '@spinajs/internal-logger';
-import { parseAwsPath, extractValue, resolveFallback, TtlCache, assignNested, extractWithFallback, parseBoolParam, warnUnknownParams } from '../src/utils.js';
+import { parseAwsPath, extractValue, resolveFallback, TtlCache, assignNested, parseBoolParam, warnUnknownParams } from '../src/utils.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -91,6 +92,17 @@ describe('utils', () => {
 
     it('Should throw a clear error when the value is not valid JSON', () => {
       expect(() => extractValue('not json', 'a')).to.throw(/not valid JSON/);
+    });
+
+    it('Should not repeat the value in the error', () => {
+      let error: unknown;
+      try {
+        extractValue('made-up-value', 'a');
+      } catch (err) {
+        error = err;
+      }
+      expect(error).to.be.instanceOf(Error);
+      expect(inspect(error)).to.not.include('made-up');
     });
   });
 
@@ -207,20 +219,6 @@ describe('utils', () => {
       assignNested(o, ['b', 'prototype'], 1);
       expect(({} as Record<string, unknown>).polluted).to.eq(undefined);
       expect(Object.keys(o)).to.deep.eq([]);
-    });
-  });
-
-  describe('extractWithFallback', () => {
-    it('Should apply ?default= when the value is not valid JSON', () => {
-      expect(extractWithFallback('nope', 'a', new URLSearchParams('default=d'), 'X', 'id')).to.eq('d');
-    });
-
-    it('Should throw on invalid JSON without a fallback', () => {
-      expect(() => extractWithFallback('nope', 'a', new URLSearchParams(), 'X', 'id')).to.throw('not valid JSON');
-    });
-
-    it('Should return an empty string for a missing key', () => {
-      expect(extractWithFallback('{"a":1}', 'b', new URLSearchParams(), 'X', 'id')).to.eq('');
     });
   });
 

@@ -1,8 +1,9 @@
 import type { AuditKind, AuditPage, StoredAuditEvent } from '@spinajs/audit';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { errorMessage, InvalidOperation } from '@spinajs/exceptions';
 
 import type { EvidenceOptions, EvidenceWindow } from '../bundle.js';
 import type { EventRef, UnreadableTrail } from './refs.js';
+import { compareStrings } from '@spinajs/util';
 
 const AUDIT = '@spinajs/audit';
 const importAudit = () => import('@spinajs/audit');
@@ -34,7 +35,7 @@ export function auditModule(): Promise<AuditModule | undefined> {
  */
 export function readFailed(section: string, options: EvidenceOptions): (e: unknown) => never {
   return (e) => {
-    const reason = e instanceof Error ? e.message : String(e);
+    const reason = errorMessage(e);
     const hint = options.scope === 'all' ? "; inside a tenant scope, collect one tenant's evidence with scope 'current' (--tenant <id>), or every tenant's outside it (--all-tenants <reason>)" : '';
     throw new InvalidOperation(`compliance: section ${section} could not read its log: ${reason}${hint}`, e);
   };
@@ -78,9 +79,8 @@ export const actorType = (actor: string): string => (actor.includes(':') ? actor
 export const refOf = (trail: string, connection: string | undefined, e: StoredAuditEvent): EventRef => ({ trail, ...(connection === undefined ? {} : { connection }), seq: e.seq, at: e.at.toISOString(), action: e.action, actor: e.actor, ...(e.subject === undefined ? {} : { subject: e.subject }), outcome: e.outcome });
 
 type Placed = Pick<EventRef, 'at' | 'trail' | 'connection' | 'seq'>;
-const compare = (a: string, b: string): number => (a === b ? 0 : a < b ? -1 : 1);
 // The trail's own connection ('') before the others: a seq orders one connection only.
-export const byTime = (a: Placed, b: Placed): number => compare(a.at, b.at) || compare(a.trail, b.trail) || compare(a.connection ?? '', b.connection ?? '') || a.seq - b.seq;
+export const byTime = (a: Placed, b: Placed): number => compareStrings(a.at, b.at) || compareStrings(a.trail, b.trail) || compareStrings(a.connection ?? '', b.connection ?? '') || a.seq - b.seq;
 
 /** Counts rows under a composite key, sorted by that key. */
 export class Tally<T extends object> {
@@ -94,6 +94,6 @@ export class Tally<T extends object> {
   }
 
   public sorted(): Array<T & { count: number }> {
-    return [...this.rows].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, row]) => row);
+    return [...this.rows].sort(([a], [b]) => compareStrings(a, b)).map(([, row]) => row);
   }
 }

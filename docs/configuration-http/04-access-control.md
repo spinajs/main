@@ -5,9 +5,7 @@ Configuration values can hold secrets, so every route is guarded by `@spinajs/au
 ## How it works
 
 1. **Config fragment.** The package config declares `configuration:read` (`fields`, `list`), `configuration:update` (`fields`) and `configuration:manage`, the role `admin.configuration` that grants all three, and adds it to `admin` through `extends`.
-2. **Boot.** `ConfigurationHttpBootstrapper.bootstrap()` runs with the other bootstrappers, before the authz domain boots:
-   - `registerAccessResource(DbConfig, 'configuration')` makes `DbConfig` an access resource. Multi-row selects must use `.accessible()`, `.unscoped()` or `runAs(SYSTEM)`.
-   - `requireSystemPrincipal()` opts the root domain in: `@spinajs/configuration-db-source` then persists exposed options and runs the watch poll as `SYSTEM`, after the root authz service boots.
+2. **Boot.** `ConfigurationHttpBootstrapper.bootstrap()` runs with the other bootstrappers, before the authz domain boots. `registerAccessResource(DbConfig, 'configuration')` makes `DbConfig` an access resource: multi-row selects must use `.accessible()`, `.unscoped()` or `runAs(SYSTEM)`. `@spinajs/configuration-db-source` persists exposed options and runs the watch poll as `SYSTEM`, so they pass.
 3. **Route check.** `@Access(permission, { fields: 'filter' })` on each route: 401 without a principal, 403 without the permission at type level.
 4. **Row check.** The list uses `.accessible('configuration:read')`. A single entry is loaded as `SYSTEM` and checked with `authz().can(caller, permission, { type: 'configuration', id }, entry)`; a refusal answers 404.
 5. **Fields.** `fields: 'filter'` limits the response to the decision's `fields.read` and the `PATCH` body to `fields.write`.
@@ -139,11 +137,11 @@ const visible = await DbConfig.where('Group', 'mail').accessible('configuration:
 ```ts sample
 import { SYSTEM, authz } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
-import { DbConfig } from '@spinajs/configuration-db-source';
+import { DbConfig, SHARED_SCOPE } from '@spinajs/configuration-db-source';
 
 export async function readEntryFor(caller: Principal, slug: string): Promise<DbConfig | null> {
   const service = authz();
-  const entry = await service.runAs(SYSTEM, 'report-job:load-config', async () => DbConfig.where('Slug', slug).first());
+  const entry = await service.runAs(SYSTEM, 'report-job:load-config', async () => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first());
   if (!entry) return null;
   const allowed = await service.can(caller, 'configuration:read', { type: 'configuration', id: String(entry.Id) }, entry);
   return allowed ? entry : null;
@@ -156,4 +154,4 @@ export async function readEntryFor(caller: Principal, slug: string): Promise<DbC
 - [`@spinajs/authz`](../authz/04-host-boot-and-configuration.md#configuration): permission definitions, field sets and config merging.
 - [RBAC model](../authz-rbac/README.md) and [ABAC model](../authz-abac/README.md): role and policy syntax.
 - [ORM adapter](../authz-orm/README.md): `registerAccessResource`, `.accessible()`, the ORM guard.
-- [`@spinajs/configuration-db-source`](../configuration-db-source/README.md): `requireSystemPrincipal()` and the watch poll.
+- [`@spinajs/configuration-db-source`](../configuration-db-source/README.md): the exposed options and the watch poll, which run as `SYSTEM`.

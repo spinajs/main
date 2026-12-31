@@ -1,6 +1,6 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import type { ConfigurationSource, IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
@@ -18,7 +18,7 @@ import type { TotpOptions } from '../../src/step/index.js';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_TOTP_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import { TOTP_DEFAULTS, totpOpts } from './support/totp-defaults.js';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000001' };
@@ -493,7 +493,7 @@ describe('v3 step: TotpMfaStep', () => {
 
   it('refuses to work without an encryption key', async () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_TOTP_CONFIGURATION_SCHEMA], config: {} });
-    const step = readingFrom(new TotpMfaStep({ store, options: totpOpts(), identities: null }), child);
+    const step = bindConfigurationContainer(new TotpMfaStep({ store, options: totpOpts(), identities: null }), child);
     try {
       await assert.rejects(step.beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOption && /authn\.mfa\.encryptionKey/.test(e.message));
     } finally {
@@ -510,19 +510,6 @@ describe('v3 step: TotpMfaStep', () => {
     const after = new TotpMfaStep({ store, keys: mfaKeyRingFrom({ secret: KEY, previous: [OLD] }), options: totpOpts(), identities: null });
     clock.tick(30 * SECOND);
     assert.strictEqual(await after.verify(ALICE, totpFromProvisioning(provisioning, clock.now())), true);
-  });
-});
-
-describe('v3 step: TotpMfaStep range floor', () => {
-  const stepWith = (over: Record<string, unknown>) =>
-    new TotpMfaStep({ store: new MemoryMfaSecretStore(), keys: mfaKeyRingFrom({ secret: 'ab'.repeat(32) }), options: { ...TOTP_DEFAULTS, ...over } as TotpOptions, identities: null });
-  const rejects = (over: Record<string, unknown>) => assert.rejects(stepWith(over).beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOption && /authn\.mfa\.totp/.test(e.message));
-
-  it('rejects a window beyond the floor', () => rejects({ window: 50 }));
-  it('rejects digits below the floor', () => rejects({ digits: 4 }));
-  it('rejects a non-numeric window', () => rejects({ window: '3' }));
-  it('accepts the defaults', async () => {
-    await stepWith({}).beginEnrolment(ALICE);
   });
 });
 

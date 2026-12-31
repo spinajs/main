@@ -256,7 +256,7 @@ describe('authz-rbac model: extensions', () => {
       extensions: [{ init: (ctx: ModelInitContext) => void seen.push(['first', ctx.config('groupPrincipal'), compiled()]) }, { init: () => void seen.push(['second', compiled()]) }],
     });
     await m.init(initCtx());
-    expect(seen).to.deep.equal([['first', { role: 'group.member' }, false], ['second', false], 'load']);
+    expect(seen).to.deep.equal([['first', { role: 'group.member', scopeType: 'group' }, false], ['second', false], 'load']);
   });
 
   it('extraEdges join the role graph', async () => {

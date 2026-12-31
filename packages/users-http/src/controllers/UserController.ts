@@ -1,7 +1,6 @@
-import { BaseController, BasePath, Get, Ok, Req } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
+import { BaseController, BasePath, Get, Ok, Query } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { ROLE_NAME_MAX_LENGTH } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { ACCESS_DOMAIN_KEY } from '@spinajs/users';
@@ -12,16 +11,7 @@ import { ownUser } from '../services/own-user.js';
 import { NO_STORE, SESSION_CALLER } from '../services/session-callers.js';
 import { assertTokenRoutesOn, offeredTokenPermissions, offeredTokenProfiles, offeredTokenRoles } from '../services/token-offer.js';
 
-const PROFILE_MAX_LENGTH = 128;
-
-function profileOf(req: Request): string | undefined {
-  const profile: unknown = req.query?.profile;
-  if (profile === undefined) return undefined;
-  if (typeof profile !== 'string' || profile === '' || profile.length > PROFILE_MAX_LENGTH) {
-    throw new InvalidArgument(`profile must be one role name of 1 to ${PROFILE_MAX_LENGTH} characters`, 'profile');
-  }
-  return profile;
-}
+const PROFILE = { type: 'string', minLength: 1, maxLength: ROLE_NAME_MAX_LENGTH };
 
 /**
  * The signed-in user's own account.
@@ -61,9 +51,8 @@ export class UserController extends BaseController {
    */
   @Get('tokens/roles')
   @Access('user:read', { resource: ownUser, subject: 'load', also: SESSION_CALLER })
-  public async tokenRoles(@CurrentPrincipal() caller: Principal, @Req() req: Request) {
+  public async tokenRoles(@CurrentPrincipal() caller: Principal, @Query(PROFILE) profile?: string) {
     assertTokenRoutesOn();
-    const profile = profileOf(req);
     return new Ok({ Roles: await offeredTokenRoles(caller, this.AccessDomain, profile) }, { Headers: [NO_STORE] });
   }
 
@@ -82,9 +71,8 @@ export class UserController extends BaseController {
    */
   @Get('tokens/permissions')
   @Access('user:read', { resource: ownUser, subject: 'load', also: SESSION_CALLER })
-  public async tokenPermissions(@CurrentPrincipal() caller: Principal, @Req() req: Request) {
+  public async tokenPermissions(@CurrentPrincipal() caller: Principal, @Query(PROFILE) profile?: string) {
     assertTokenRoutesOn();
-    const profile = profileOf(req);
     return new Ok({ Permissions: await offeredTokenPermissions(caller, this.AccessDomain, profile) }, { Headers: [NO_STORE] });
   }
 

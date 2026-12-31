@@ -2,7 +2,7 @@ import { audit, trailConfig } from '@spinajs/audit';
 import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
 import { Logger } from '@spinajs/log-common';
 import type { Log } from '@spinajs/log-common';
-import { ModelBase, Orm, OrmMigrationGuard, extractModelDescriptor } from '@spinajs/orm';
+import { Orm, OrmMigrationGuard, extractModelDescriptor, isModelClass } from '@spinajs/orm';
 import type { ModelBaseClass, OrmDriver } from '@spinajs/orm';
 
 import { coverageColumns, restarts, sameColumns } from './coverage-columns.js';
@@ -46,8 +46,6 @@ interface Stream {
   readonly specs: readonly HistorySpec[];
 }
 
-const isModel = (c: unknown): c is ModelBaseClass => typeof c === 'function' && c.prototype instanceof ModelBase;
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The clock of a process that pruned may run ahead of the reader's: a cutoff up to this much later than the reader's
@@ -65,7 +63,7 @@ function retentionFloor(trail: string, now: Date): number[] {
 function tablesOf(orm: Orm): Table[] {
   const tables: Table[] = [];
   for (const { type } of orm.Models) {
-    if (!isModel(type)) continue;
+    if (!isModelClass(type)) continue;
     const d = extractModelDescriptor(type);
     const driver = d?.Driver;
     if (!d || !driver) continue;

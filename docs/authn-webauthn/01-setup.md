@@ -9,7 +9,8 @@
 | `PasskeyStrategy` | `AuthenticationStrategy` | `authn.strategies` lists `{ name: 'passkey', service: 'PasskeyStrategy' }` |
 | `WebAuthnMfaStep` | `MfaStep` | `authn.mfa.steps` lists `{ name: 'webauthn', service: 'WebAuthnMfaStep' }` |
 | `WebAuthnPasskeyService` | `PasskeyService` | the passkey routes of `@spinajs/authn-http` |
-| `AuthnWebAuthnConfigBootstrapper` | `Bootstrapper` | always: validates `authn.webauthn` and fills its defaults |
+
+It also registers the schema of `authn.webauthn`, which checks the section and fills its defaults.
 
 Registered strategies and steps never run until the configuration lists them.
 
@@ -23,7 +24,7 @@ Registered strategies and steps never run until the configuration lists them.
 | `rpName` | `'SpinaJS'` | Shown by the authenticator. |
 | `origins` | `[]` | Exact origins (scheme, host, port) a ceremony may come from. With none, every ceremony fails. |
 | `userVerification` | `'preferred'` | Asked of the authenticator. Only `'required'` refuses an assertion without user verification. |
-| `challengeTtlSeconds` | `300` | How long a challenge stays usable (30 to 600). |
+| `challengeTtlSeconds` | `300` | How long a challenge stays usable (1 to 3600). |
 | `recoveryCodes` | `10` | Recovery codes issued when the second factor is confirmed (0 to 100). |
 | `challenges.maxRows` | `100000` | Challenges kept for anonymous passkey logins (1 to 16000000). Past it `WebAuthnPasskeyService.challenge` throws `PasskeyChallengesFull` and the route answers 503. Registration and MFA challenges are not capped. |
 

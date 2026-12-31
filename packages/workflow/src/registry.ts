@@ -1,20 +1,22 @@
-import { AsyncService, Injectable, Singleton, type Constructor } from '@spinajs/di';
-import { parseDuration } from '@spinajs/durable';
+import { AsyncService, Autoinject, ClassInfo, Container, DI, getTypeName, Injectable, LazyInject, Singleton, token, type Constructor, type IContainer } from '@spinajs/di';
+import { normalizeRetry } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
-import type { WorkflowContext, WorkflowOptions } from './contract.js';
+import { parseDuration } from '@spinajs/util';
+import { WorkflowConnection } from './connection.js';
+import type { WorkflowContext, WorkflowOptions, WorkflowStatus } from './contract.js';
 import { DuplicateWorkflowDefinition, WorkflowNotRegistered } from './errors.js';
 import { identifierProblem } from './identifier.js';
-import { normalizeRetry } from './policy.js';
+import { WORKFLOW_RETRY_DEFAULTS } from './policy.js';
+import type { MissingVersion } from './service.js';
 
 export abstract class WorkflowDefinition<TInput = unknown, TResult = unknown> {
   public abstract run(ctx: WorkflowContext<TInput>): Promise<TResult>;
 }
 
-export interface WorkflowDeclaration {
+interface WorkflowDeclaration {
   name: string;
   options: WorkflowOptions;
-  target: Constructor<WorkflowDefinition>;
 }
 
 export interface RegisteredWorkflow {
@@ -25,54 +27,66 @@ export interface RegisteredWorkflow {
   timeoutMs: number | null;
 }
 
-const DECLARATIONS: WorkflowDeclaration[] = [];
+/** Every class `@Workflow()` declared. */
+const DECLARED_WORKFLOWS = token<WorkflowDefinition>('__workflows__');
+const DECLARATIONS = Symbol('workflow:declarations');
 const MAX_NAME = 128;
+// listed rather than NOT IN the terminal ones, so the (Status, WakeAt) index applies
+const UNFINISHED: WorkflowStatus[] = ['running', 'sleeping', 'waiting', 'compensating'];
 
-export function defineWorkflow(target: Constructor<WorkflowDefinition>, name: string, options: WorkflowOptions = {}): void {
-  DECLARATIONS.push({ name, options, target });
+const declarationsOf = (target: object): WorkflowDeclaration[] => (Reflect.getOwnMetadata(DECLARATIONS, target) ?? []) as WorkflowDeclaration[];
+
+/** Declares a workflow class under `name` and `options.version`. A class may be declared more than once. */
+export function Workflow(name: string, options: WorkflowOptions = {}): ClassDecorator {
+  return (target) => {
+    const workflow = target as unknown as Constructor<WorkflowDefinition>;
+    DI.register(workflow).asToken(DECLARED_WORKFLOWS);
+    // the container keeps the first of two copies of one class: that one would run for both
+    if (!(DI.getRegisteredTypes<unknown>(DECLARED_WORKFLOWS.key) ?? []).includes(workflow)) throw new InvalidArgument(`workflow '${name}': another workflow class is named ${getTypeName(workflow)} too; rename one of them, or load its file once`);
+    Reflect.defineMetadata(DECLARATIONS, [...declarationsOf(target), { name, options }], target);
+  };
 }
 
-export function undefineWorkflow(name: string): void {
-  const kept = DECLARATIONS.filter((d) => d.name !== name);
-  DECLARATIONS.splice(0, DECLARATIONS.length, ...kept);
-}
-
-export function Workflow(name: string, options?: WorkflowOptions): ClassDecorator {
-  return (target) => defineWorkflow(target as unknown as Constructor<WorkflowDefinition>, name, options);
-}
-
-function normalize(d: WorkflowDeclaration): RegisteredWorkflow {
+function normalize(target: Constructor<WorkflowDefinition>, d: WorkflowDeclaration): RegisteredWorkflow {
   const problem = identifierProblem(d.name, MAX_NAME);
   if (problem) throw new InvalidArgument(`workflow name ${problem}, got ${JSON.stringify(d.name.slice(0, 40))}`);
   const version = d.options.version ?? 1;
   if (!Number.isInteger(version) || version < 1) {
     throw new InvalidArgument(`workflow '${d.name}': version must be an integer >= 1, got ${version}`);
   }
-  if (d.options.retry) normalizeRetry(d.options.retry, `workflow '${d.name}'`);
-  const timeoutMs = d.options.timeout === undefined ? null : parseDuration(d.options.timeout, `workflow '${d.name}' timeout`);
-  return { name: d.name, version, options: d.options, target: d.target, timeoutMs };
+  if (d.options.retry) normalizeRetry(d.options.retry, WORKFLOW_RETRY_DEFAULTS, `workflow '${d.name}'`);
+  const timeoutMs = d.options.timeout === undefined ? null : Math.ceil(parseDuration(d.options.timeout, `workflow '${d.name}' timeout`));
+  return { name: d.name, version, options: d.options, target, timeoutMs };
 }
 
 @Singleton()
 @Injectable()
 export class WorkflowRegistry extends AsyncService {
-  // Listing the files imports them, which runs their @Workflow decorators.
+  @Autoinject(Container)
+  protected Container: IContainer;
+
   @ListFromFiles(SCAN_GLOB, 'system.dirs.workflows')
-  protected WorkflowFiles: Promise<unknown[]>;
+  protected WorkflowFiles: Promise<ClassInfo<unknown>[]>;
+
+  /** Lazy: listing the registered classes needs no database. */
+  @LazyInject(WorkflowConnection)
+  protected Connection: Promise<WorkflowConnection>;
 
   protected byKey = new Map<string, RegisteredWorkflow>();
 
   public async resolve(): Promise<void> {
-    await this.WorkflowFiles;
+    // From the files too: DI.restore() drops a registration made on import, and a file is imported once.
+    const files = (await this.WorkflowFiles).map((f): unknown => f.type);
+    const declared = this.Container.getRegisteredTypes<unknown>(DECLARED_WORKFLOWS.key) ?? [];
     const byKey = new Map<string, RegisteredWorkflow>();
-    for (const d of DECLARATIONS) {
-      const w = normalize(d);
-      const key = `${w.name}@${w.version}`;
-      const existing = byKey.get(key);
-      if (existing && existing.target !== w.target) {
-        throw new DuplicateWorkflowDefinition(w.name, w.version, existing.target.name, w.target.name);
+    for (const target of new Set([...declared, ...files]) as Set<Constructor<WorkflowDefinition>>) {
+      for (const d of declarationsOf(target)) {
+        const w = normalize(target, d);
+        const key = `${w.name}@${w.version}`;
+        const existing = byKey.get(key);
+        if (existing && existing.target !== target) throw new DuplicateWorkflowDefinition(w.name, w.version, existing.target.name, target.name);
+        byKey.set(key, w);
       }
-      byKey.set(key, w);
     }
     this.byKey = byKey;
     await super.resolve();
@@ -84,6 +98,24 @@ export class WorkflowRegistry extends AsyncService {
 
   public find(name: string, version: number): RegisteredWorkflow | undefined {
     return this.byKey.get(`${name}@${version}`);
+  }
+
+  /** Unfinished instances whose workflow version no registered class provides; the engine never touches them. */
+  public async missing(): Promise<MissingVersion[]> {
+    // count() first: it clears the selected columns
+    const rows = (await (await this.Connection).root
+      .select()
+      .from('__workflow')
+      .count('Id', 'n')
+      .select('Workflow')
+      .select('Version')
+      .whereIn('Status', UNFINISHED)
+      .groupBy('Workflow')
+      .groupBy('Version')) as Array<{ Workflow: string; Version: number | string; n: number | string }>;
+    return rows
+      .map((r) => ({ workflow: r.Workflow, version: Number(r.Version), instances: Number(r.n) }))
+      .filter((m) => !this.find(m.workflow, m.version))
+      .sort((a, b) => a.workflow.localeCompare(b.workflow) || a.version - b.version);
   }
 
   public latest(name: string): RegisteredWorkflow | undefined {

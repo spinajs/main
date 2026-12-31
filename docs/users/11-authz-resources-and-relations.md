@@ -33,6 +33,20 @@ What users teaches the authz engine: the `user` resource (one account, by `Uuid`
 | `admin.users` | `users:*`, `user:read`, `user:update`, `user.metadata:*`; `assignable: false` |
 | `admin` | extends `admin.users`; `user:impersonate` |
 
+`admin` manages accounts, not roles: it does not hold `authz:assignments.manage`, so it cannot create an account (`POST /users` grants its roles) or change anyone's roles, and `GET /users/roles` answers `[]`. This is on purpose: a shipped grant cannot be removed by an app, and this permission also opens the assignment routes of `@spinajs/authz-http-admin`. To let your administrators assign roles, declare the permission and add the grant:
+
+```ts
+// config/authz.ts in your app
+export default {
+  authz: {
+    permissions: { 'authz:assignments.manage': {} },
+    rbac: { roles: { admin: { grants: ['authz:assignments.manage'] } } },
+  },
+};
+```
+
+Such an admin grants only roles whose every permission it holds, `admin` included, so it can appoint other admins. It takes away only roles it could grant, so it cannot revoke, shorten or re-tag a `$global` role above `admin`. One gap: a permission granted with `requiresTag` counts the tags of all rows of the account, so removing a row it may remove can still switch that permission off when the tag sits there; keep the tag on the row of the role that needs it. See [Admin guard](../authz-rbac/09-admin-guard.md).
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |

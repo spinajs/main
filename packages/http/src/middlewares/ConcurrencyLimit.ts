@@ -6,11 +6,11 @@ import type { IFinishContext, IMiddlewareContext, Response } from '../interfaces
 import { RawJsonResponse } from '../response-methods/rawJson.js';
 
 export interface IConcurrencyConfiguration {
-  enabled?: boolean;
+  enabled: boolean;
   /** Requests served at once; a request over it is refused. */
-  max?: number;
+  max: number;
   /** Seconds sent in `Retry-After`. */
-  retryAfter?: number;
+  retryAfter: number;
 }
 
 const OVERLOADED_BODY = Object.freeze({ error: Object.freeze({ code: 'overloaded', message: 'The server is busy, try again later' }) });
@@ -31,7 +31,7 @@ const COUNTED = Symbol('concurrencyCounted');
 @Injectable(ServerMiddleware)
 export class ConcurrencyLimit extends ServerMiddleware {
   @Config('http.concurrency')
-  protected Concurrency: IConcurrencyConfiguration | undefined;
+  protected Concurrency: IConcurrencyConfiguration;
 
   private inFlight = 0;
   private settings?: { readonly max: number; readonly refusal: () => Response };
@@ -47,7 +47,7 @@ export class ConcurrencyLimit extends ServerMiddleware {
   }
 
   public isEnabled(): boolean {
-    return this.Concurrency?.enabled === true;
+    return this.Concurrency.enabled;
   }
 
   public onBefore({ res }: IMiddlewareContext): Response | undefined {
@@ -61,8 +61,8 @@ export class ConcurrencyLimit extends ServerMiddleware {
   }
 
   private read() {
-    const max = this.Concurrency?.max ?? 500;
-    const retryAfter = String(this.Concurrency?.retryAfter ?? 1);
+    const { max } = this.Concurrency;
+    const retryAfter = String(this.Concurrency.retryAfter);
     return { max, refusal: () => new RawJsonResponse(HTTP_STATUS_CODE.SERVICE_UNAVAILABLE, OVERLOADED_BODY, { Headers: [{ Name: 'Retry-After', Value: retryAfter }] }) };
   }
 

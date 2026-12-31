@@ -1,4 +1,4 @@
-import { ajvEqual, numberFormatPredicate } from '../formats/index.js';
+import { jsonEqual, numberFormatPredicate } from '../formats/index.js';
 import { MockError, MockUnsupported } from './errors.js';
 import { FORMAT_SAMPLERS, word } from './formats.js';
 import { endsAnchored, parsePattern, samplePattern } from './pattern.js';
@@ -236,7 +236,7 @@ class Sampler {
   private item(located: Located[], before: unknown[], distinct: boolean, rng: Rng, i: number, depth: number): unknown {
     for (let attempt = 0; attempt < RETRIES; attempt++) {
       const value = this.sample(located, attempt === 0 ? rng.child(i) : rng.child(`${i}#${attempt}`), depth + 1);
-      if (!distinct || !before.some((other) => ajvEqual(other, value))) return value;
+      if (!distinct || !before.some((other) => jsonEqual(other, value))) return value;
     }
     throw new MockError('uniqueItems: the item schema gives too few distinct values');
   }

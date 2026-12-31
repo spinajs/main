@@ -1,6 +1,6 @@
 # AUTHZ006
 
-**`runAs(SYSTEM)` without a literal reason.** Severity: warning, an error from 5.0. Reported by: `spinajs doctor`, from the findings `spinajs build` records.
+**`runAs(SYSTEM)` without a literal reason.** Severity: warning, an error from 5.0. Reported by: `spinajs doctor`. `spinajs build` records the finding in the manifest.
 
 ## What it finds
 

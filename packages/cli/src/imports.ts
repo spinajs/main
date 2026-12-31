@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Configuration } from '@spinajs/configuration-common';
 import { DI } from '@spinajs/di';
+import { errorMessage } from '@spinajs/exceptions';
 
 export const CLI_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/cli.configuration.schema.json',
@@ -27,11 +28,11 @@ registerConfigurationSchemaAtImport(CLI_CONFIGURATION_SCHEMA);
  * at import (ORM drivers, models, migrations).
  */
 export async function importCliModules(configuration: Configuration): Promise<void> {
-  for (const entry of configuration.get<string[]>('system.cli.imports', [])) {
+  for (const entry of configuration.get<string[]>('system.cli.imports')) {
     try {
       await DI.__spinajs_require__(entry.startsWith('file:') ? entry : resolve(entry));
     } catch (err) {
-      throw new Error(`Cannot import ${entry} ( system.cli.imports ): ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+      throw new Error(`Cannot import ${entry} ( system.cli.imports ): ${errorMessage(err)}`, { cause: err });
     }
   }
 }

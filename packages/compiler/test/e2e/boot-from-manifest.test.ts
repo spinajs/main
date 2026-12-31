@@ -420,9 +420,9 @@ describe('app-basic boots from its manifest', function () {
     expect(required.scans.ancestorWalks).to.equal(0);
     expect(required.scans.controllerDirScans).to.equal(0);
     expect(required.scans.migrationDirScans).to.equal(0);
-    // the app's own config dirs are still listed: configuration files are not a manifest section
+    // the app's own config dirs and the phrases of packages are still listed: neither is a manifest section
     const globbed = required.scans.globPatterns.map((p) => relative(installed.root, p).split(sep).join('/'));
-    expect(globbed.filter((p) => !/^(?:(?:src|lib|dist|build)\/)?config\//.test(p))).to.deep.equal([]);
+    expect(globbed.filter((p) => !/^(?:(?:src|lib|dist|build)\/)?config\/|^node_modules\/@spinajs\/[^/]+\/lib\/locales\//.test(p))).to.deep.equal([]);
     expect(required.imports.filter((i) => i.specifier.startsWith('typescript'))).to.deep.equal([]);
     expect(required.imports.filter((i) => i.specifier === 'glob' && /reflection/.test(i.parent))).to.deep.equal([]);
   });

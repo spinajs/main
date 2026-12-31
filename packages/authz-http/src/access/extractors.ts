@@ -1,5 +1,6 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { Class } from '@spinajs/di';
+import { getOwnPath } from '@spinajs/util';
 import type { ResourceType } from '@spinajs/authz';
 import type { Request } from '@spinajs/http';
 import type { ModelBase } from '@spinajs/orm';
@@ -49,14 +50,6 @@ function idOf(value: unknown, where: string): string {
   throw new InvalidArgument(`${where} is required to identify the resource`, where);
 }
 
-function readPath(source: unknown, path: string): unknown {
-  let value = source;
-  for (const key of path.split('.')) {
-    value = value !== null && typeof value === 'object' && Object.hasOwn(value, key) ? (value as Record<string, unknown>)[key] : undefined;
-  }
-  return value;
-}
-
 /**
  * `{ type, id }` from a url parameter. `by` names the field of the resource the value identifies
  * (e.g. `Uuid` for users); refs carry that value as their id, so it is documentation for swagger.
@@ -67,7 +60,7 @@ export function fromParam(param: string, type: ResourceType, opts?: { by?: strin
 
 /** `{ type, id }` from a dotted path of the request body. */
 export function fromBody(path: string, type: ResourceType): ResourceExtractor {
-  return described({ type, from: 'body', name: path }, (req: Request) => ({ type, id: idOf(readPath(req.body, path), `body.${path}`) }));
+  return described({ type, from: 'body', name: path }, (req: Request) => ({ type, id: idOf(getOwnPath(req.body, path), `body.${path}`) }));
 }
 
 /** `{ type, id }` from a query parameter. */

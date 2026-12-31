@@ -178,4 +178,14 @@ describe('@Autoinject check and optional', () => {
       process.removeListener('unhandledRejection', onUnhandled);
     }
   });
+
+  it('injects into a property with a symbol key', () => {
+    const store = Symbol('store');
+    class Holder {
+      @Autoinject(Store)
+      public [store]: Store;
+    }
+
+    expect(DI.resolve(Holder)[store].name()).to.equal('memory');
+  });
 });

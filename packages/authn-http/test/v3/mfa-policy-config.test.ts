@@ -9,7 +9,8 @@ import { SESSION_PENDING_STEPS_KEY } from '@spinajs/authn-session';
 import '../../src/api.js';
 import { MfaSatisfied, mfaPolicyOf } from '../../src/policies/v3/mfa.js';
 import { pendingSteps } from '../../src/v3/routes.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA];
 
@@ -29,14 +30,14 @@ describe('authn.mfa.policy.service through @Config', () => {
 
   it('MfaSatisfied reads the configured name from its container', async () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { policy: { service: 'CustomPolicy' } } } } });
-    expect((readingFrom(new MfaSatisfied(), child) as unknown as { PolicyService: string }).PolicyService).to.eq('CustomPolicy');
+    expect((bindConfigurationContainer(new MfaSatisfied(), child) as unknown as { PolicyService: string }).PolicyService).to.eq('CustomPolicy');
     const { container: other } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    expect((readingFrom(new MfaSatisfied(), other) as unknown as { PolicyService: string }).PolicyService).to.eq('DefaultMfaPolicy');
+    expect((bindConfigurationContainer(new MfaSatisfied(), other) as unknown as { PolicyService: string }).PolicyService).to.eq('DefaultMfaPolicy');
   });
 
   it('mfaPolicyOf finds the registration by the name it is given, with no fallback of its own', async () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    child.register(named).as(MfaPolicy as never);
+    child.register(named).as(MfaPolicy);
     expect(await mfaPolicyOf(child, 'CustomPolicy')).to.eq(policy);
     let error: unknown;
     try {
@@ -50,7 +51,7 @@ describe('authn.mfa.policy.service through @Config', () => {
 
   it('mfaPolicyOf and pendingSteps refuse a name that came past the schema unset or empty', async () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    child.register(named).as(MfaPolicy as never);
+    child.register(named).as(MfaPolicy);
     for (const name of [undefined, '']) {
       for (const ask of [() => mfaPolicyOf(child, name as unknown as string), () => pendingSteps(child, session(undefined), name as unknown as string)]) {
         let error: unknown;
@@ -66,7 +67,7 @@ describe('authn.mfa.policy.service through @Config', () => {
 
   it('pendingSteps asks the named policy unless the session stored its steps', async () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    child.register(named).as(MfaPolicy as never);
+    child.register(named).as(MfaPolicy);
     expect(await pendingSteps(child, session(undefined), 'CustomPolicy')).to.deep.eq(['totp']);
     expect(await pendingSteps(child, session(['recovery']), 'CustomPolicy')).to.deep.eq(['recovery']);
   });
@@ -75,7 +76,7 @@ describe('authn.mfa.policy.service through @Config', () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
     let failure: Error = new MfaStepNotListed(['totp']);
     const refusing = { required: async () => Promise.reject(failure), steps: async () => new Map() };
-    child.register({ RefusingPolicy: () => refusing }.RefusingPolicy).as(MfaPolicy as never);
+    child.register({ RefusingPolicy: () => refusing }.RefusingPolicy).as(MfaPolicy);
     expect(await pendingSteps(child, session(undefined), 'RefusingPolicy')).to.deep.eq([]);
     failure = new MfaEnrolmentMismatch(['totp']);
     expect(await pendingSteps(child, session([]), 'RefusingPolicy')).to.deep.eq([]);

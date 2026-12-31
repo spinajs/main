@@ -3,7 +3,7 @@ import { AuthzService, GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 
-import { EMAIL_HEADER, USER_HEADER, appPort } from './app.js';
+import { CEILING_HEADER, EMAIL_HEADER, USER_HEADER, appPort } from './app.js';
 
 /** The header resolver of the tenancy mode (`tenancy.http.header`, default `x-tenant`). */
 export const TENANT_HEADER = 'x-tenant';
@@ -16,8 +16,8 @@ export interface Res {
 
 export type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
-/** One request to the running app; `as` sends `x-user: <as>`, `email` a verified email for it. */
-export async function send(method: Method, path: string, opts: { readonly as?: string; readonly email?: string; readonly body?: unknown; readonly tenant?: string } = {}): Promise<Res> {
+/** One request to the running app; `as` sends `x-user: <as>`, `email` a verified email for it, `ceiling` (`<type>:<id>`) limits it to one resource. */
+export async function send(method: Method, path: string, opts: { readonly as?: string; readonly email?: string; readonly ceiling?: string; readonly body?: unknown; readonly tenant?: string } = {}): Promise<Res> {
   const origin = `http://127.0.0.1:${appPort()}`;
   const agent = chai.request(origin);
   let call = method === 'GET' ? agent.get(path) : method === 'POST' ? agent.post(path) : method === 'PATCH' ? agent.patch(path) : agent.delete(path);
@@ -26,6 +26,7 @@ export async function send(method: Method, path: string, opts: { readonly as?: s
   if (method !== 'GET') call = call.set('Origin', origin);
   if (opts.as !== undefined) call = call.set(USER_HEADER, opts.as);
   if (opts.email !== undefined) call = call.set(EMAIL_HEADER, opts.email);
+  if (opts.ceiling !== undefined) call = call.set(CEILING_HEADER, opts.ceiling);
   if (opts.tenant !== undefined) call = call.set(TENANT_HEADER, opts.tenant);
   const res = opts.body === undefined ? await call : await call.send(opts.body as object);
   return { status: res.status, body: res.body, headers: res.headers as Record<string, string | undefined> };

@@ -83,8 +83,8 @@ class InlineFilesController extends BaseController {
 }
 
 class InlineFilesConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const config = this.Config as { fs: { providers: unknown[] }; http: Record<string, unknown> };
     config.fs.providers.push({ service: 'fsNative', name: PROVIDER, basePath: root });
     config.http.middlewares = this.middlewares();

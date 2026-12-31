@@ -6,7 +6,7 @@ that concrete modules (`@spinajs/configuration`, the FS/HTTP/AWS sources, ...)
 implement, plus a small string-templating helper, `format()`, used across the
 framework (logging, file paths, messages) to expand `${...}` variables.
 
-This package has no runtime dependency beyond `@spinajs/di`.
+Its runtime dependencies are `@spinajs/di` and `luxon`.
 
 ## Documentation
 
@@ -19,6 +19,7 @@ Full documentation lives in [docs/configuration-common](../../docs/configuration
 - [Configuration sources](../../docs/configuration-common/05-configuration-sources.md)
 - [Config var protocols](../../docs/configuration-common/06-config-var-protocols.md)
 - [Environment names](../../docs/configuration-common/07-environment-names.md)
+- [Configuration branch contracts](../../docs/configuration-common/08-configuration-branches.md)
 
 ## Installation
 
@@ -60,10 +61,8 @@ See [examples/01-format-basics.ts](examples/01-format-basics.ts).
 | function | `${x:arg}` | called with `arg` (or `null`); the return value is inserted |
 | object | `${x:prop}` | reads `obj.prop`; if that property is itself a function it is called |
 
-Inserted values are literal: special replacement patterns like `$&` are never expanded.
-
-The special `message` field is **formatted recursively** before being
-interpolated, so it may contain its own `${...}` placeholders.
+Inserted values are literal: special replacement patterns like `$&` and
+placeholders like `${env:NAME}` in a value are never expanded.
 
 ### Conditional blocks
 
@@ -146,12 +145,12 @@ token is the abstract base class:
 - protocols → `@Injectable(ConfigVarProtocol)`
 
 Registering *under the base type* is what makes the collection lookup work.
-`format()` does not know your class by name — on its first call it resolves
-**every** class registered under `ConfigVariable` at once and caches them:
+`format()` does not know your class by name. It resolves **every** class
+registered under `ConfigVariable` and finds a variable by its `Name`:
 
 ```ts
 // inside format()
-DI.resolve(Array.ofType(ConfigVariable)).forEach((v) => Vars.set(v.Name, v));
+DI.resolve(Array.ofType(ConfigVariable));
 ```
 
 `Array.ofType(ConfigVariable)` is a typed array token meaning "all
@@ -185,13 +184,12 @@ import { format } from '@spinajs/configuration-common';
 format(null, '${appname}'); // now resolves
 ```
 
-> Ordering note: `format()` caches the variable set on its **first** call. Make
-> sure every custom `ConfigVariable` module is loaded before that first call, or
-> it won't be picked up for the lifetime of the process.
+> Ordering note: a custom `ConfigVariable` works from the moment its module is
+> loaded. A `format()` call before that leaves its placeholder empty.
 
 ### Protocols are registered the same way
 
-A `ConfigVarProtocol` (for values like `aws-secret://db/password`) is resolved by
+A `ConfigVarProtocol` (for values like `aws-secrets://db/password`) is resolved by
 the concrete `@spinajs/configuration` module, which looks up all classes
 registered under `ConfigVarProtocol`. Register it identically:
 
@@ -218,7 +216,7 @@ typically consume them by type:
 - **`ConfigurationSource`** — an ordered loader (`Order`, `Load`) for a config
   origin (JSON files, env, database, ...).
 - **`ConfigVarProtocol`** + **`ConfigVar`** — resolve protocol-prefixed values
-  such as `aws-secret://db/password`; `ConfigVar` is a lazy, memoized holder for
+  such as `aws-secrets://db/password`; `ConfigVar` is a lazy, memoized holder for
   values that can only be computed after all modules are resolved.
 
 See [examples/05-config-var-protocol.ts](examples/05-config-var-protocol.ts).
@@ -227,9 +225,3 @@ See [examples/05-config-var-protocol.ts](examples/05-config-var-protocol.ts).
 
 Runnable examples live in [examples/](examples/) — start with its
 [README](examples/README.md).
-
-## API docs
-
-```bash
-npm run build-docs   # typedoc -> docs/
-```

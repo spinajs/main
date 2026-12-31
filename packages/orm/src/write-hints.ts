@@ -1,3 +1,4 @@
+import { isDefined } from '@spinajs/util';
 import type { IModelDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { hasPk } from './primary-keys.js';
@@ -16,10 +17,6 @@ export interface WriteHint {
   readonly after?: Readonly<Record<string, unknown>>;
 }
 
-function isKnownKey(key: unknown): boolean {
-  return key !== null && key !== undefined;
-}
-
 function writtenValues(model: ModelBase, changed: readonly string[]): Record<string, unknown> {
   // A foreign key re-pointed through its relation reaches its column only after the statement; toSql() writes the relation's.
   const foreignKeys = effectiveForeignKeys(model);
@@ -30,7 +27,7 @@ function writtenValues(model: ModelBase, changed: readonly string[]): Record<str
 export function modelWriteHints(model: ModelBase, changed?: readonly string[]): WriteHint[] | undefined {
   const descriptor = model.ModelDescriptor;
   const key: unknown = model.PrimaryKeyValue;
-  if (!descriptor || !hasPk(descriptor) || !isKnownKey(key)) {
+  if (!descriptor || !hasPk(descriptor) || !isDefined(key)) {
     return undefined;
   }
 
@@ -43,5 +40,5 @@ export function modelWriteHints(model: ModelBase, changed?: readonly string[]): 
 
 /** Hints that name rows by key only, for a statement that changes rows nobody loaded. */
 export function keyWriteHints(descriptor: IModelDescriptor, keys: readonly unknown[]): WriteHint[] | undefined {
-  return hasPk(descriptor) && keys.every(isKnownKey) ? keys.map((key) => ({ key })) : undefined;
+  return hasPk(descriptor) && keys.every(isDefined) ? keys.map((key) => ({ key })) : undefined;
 }

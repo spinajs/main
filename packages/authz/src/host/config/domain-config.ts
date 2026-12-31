@@ -1,8 +1,6 @@
 import { deepFreeze, isPlainObject } from '@spinajs/util';
-import { DEFAULT_COMBINE } from '../../engine/routes.js';
 import type { CombineConfig } from '../../engine/routes.js';
 import { ROOT_DOMAIN } from '../../contracts/service.js';
-import { AUTHZ_DEFAULTS } from './defaults.js';
 
 export interface PermissionConfig {
   readonly description?: string;
@@ -50,15 +48,15 @@ function clone<T>(value: T): T {
 
 /**
  * The configuration of the last domain of `lineage` (root first) in the `authz` tree. The schema has checked every
- * level, so this only merges: a key comes from the nearest level that sets it, over AUTHZ_DEFAULTS.
+ * level and filled the root with its defaults, so this only merges: a key comes from the nearest level that sets it.
  */
 export function readDomainConfig(tree: unknown, lineage: readonly string[]): DomainConfig {
   const domain = lineage[lineage.length - 1] ?? ROOT_DOMAIN;
   const levels = [tree, ...lineage.filter((n) => n !== ROOT_DOMAIN).map((n) => configAt(tree, ['domains', n]))];
   const own = levels[levels.length - 1];
 
-  const merged = (path: readonly string[], base: object, keys: readonly string[]): Record<string, unknown> => {
-    const out = clone({ ...base }) as Record<string, unknown>;
+  const merged = (path: readonly string[], keys: readonly string[]): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
     for (const level of levels) {
       for (const key of keys) {
         const v = configAt(level, [...path, key]);
@@ -68,24 +66,22 @@ export function readDomainConfig(tree: unknown, lineage: readonly string[]): Dom
     return out;
   };
 
-  const engine = merged(['engine'], AUTHZ_DEFAULTS.engine, ['explain', 'modelTimeoutMs', 'maxDelegation']) as unknown as DomainConfig['engine'];
-  const cache = merged(['cache'], AUTHZ_DEFAULTS.cache, ['maxEntries', 'ttlSeconds']) as unknown as DomainConfig['cache'];
-  const audit = merged(['audit'], AUTHZ_DEFAULTS.audit, ['denials', 'runAs', 'unscoped', 'service']) as unknown as DomainConfig['audit'];
+  const engine = merged(['engine'], ['explain', 'modelTimeoutMs', 'maxDelegation']) as unknown as DomainConfig['engine'];
+  const cache = merged(['cache'], ['maxEntries', 'ttlSeconds']) as unknown as DomainConfig['cache'];
+  const audit = merged(['audit'], ['denials', 'runAs', 'unscoped', 'service']) as unknown as DomainConfig['audit'];
   // Unlike the other principals keys, a domain sets this one for itself and its children.
-  const companions = merged(['principals'], { companions: AUTHZ_DEFAULTS.principals.companions }, ['companions']).companions as 'allow' | 'refuse';
+  const companions = merged(['principals'], ['companions']).companions as 'allow' | 'refuse';
   const fields: DomainConfig['fields'] = {
-    neverRead: merged(['fields'], { neverRead: AUTHZ_DEFAULTS.fields.neverRead }, ['neverRead']).neverRead as string[],
-    writeMode: merged(['fields', 'write'], AUTHZ_DEFAULTS.fields.write, ['mode']).mode as 'strip' | 'reject',
+    neverRead: merged(['fields'], ['neverRead']).neverRead as string[],
+    writeMode: merged(['fields', 'write'], ['mode']).mode as 'strip' | 'reject',
   };
 
   // combine is taken whole from the nearest level, never merged key by key.
-  const nearest = [...levels].reverse().find((level) => configAt(level, ['combine']) !== undefined);
-  const combine = nearest === undefined ? DEFAULT_COMBINE : (clone(configAt(nearest, ['combine'])) as CombineConfig);
+  const combine = merged([], ['combine']).combine as CombineConfig;
 
   const busService = configAt(tree, ['bus', 'service']) as string | undefined;
-  const decisionLog = { ...AUTHZ_DEFAULTS.decisionLog, ...clone(configAt(tree, ['decisionLog']) ?? {}) };
-  const batch = { ...AUTHZ_DEFAULTS.decisionLog.batch, ...clone(configAt(tree, ['decisionLog', 'batch']) ?? {}) };
-  const anonymous = configAt(tree, ['principals', 'anonymous', 'enabled']) as boolean | undefined;
+  const decisionLog = clone(configAt(tree, ['decisionLog'])) as DomainConfig['decisionLog'];
+  const anonymousEnabled = configAt(tree, ['principals', 'anonymous', 'enabled']) as boolean;
   const parent = levels.length > 1 ? (configAt(own, ['parent']) as string | undefined) : undefined;
   const models = configAt(own, ['models']) as string[] | undefined;
 
@@ -101,8 +97,8 @@ export function readDomainConfig(tree: unknown, lineage: readonly string[]): Dom
     cache,
     audit,
     bus: busService === undefined ? {} : { service: busService },
-    principals: { anonymousEnabled: anonymous ?? AUTHZ_DEFAULTS.principals.anonymous.enabled, companions },
-    decisionLog: { ...decisionLog, batch },
+    principals: { anonymousEnabled, companions },
+    decisionLog,
   };
   return deepFreeze(result);
 }

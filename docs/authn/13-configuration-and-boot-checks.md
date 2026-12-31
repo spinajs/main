@@ -4,10 +4,10 @@ Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AU
 
 ## How it works
 
-1. `AuthnConfigBootstrapper` (a `Bootstrapper` the root entry registers) calls `registerConfigurationSchema(AUTHN_CONFIGURATION_SCHEMA)`. The configuration then validates the merged tree and fills the defaults.
+1. Importing the root entry registers `AUTHN_CONFIGURATION_SCHEMA`. The configuration then validates the merged tree and fills the defaults.
 2. A module that reads `authn.*` but may load where the root entry never does (a directory scan, a CLI command) imports `@spinajs/authn/register-schema`, which registers the schema at import.
-3. Each package that owns a subtree registers its schema the same two ways: in its own bootstrapper, and from its `register-schema` module, which every module that reads the subtree imports. The owners are `authn-session` (`authn.session`), `authn-local` (`authn.local`), `authn-token` (`authn.token`, `authn.jwt`), `authn-keys` (`authn.keys`), `authn-totp` (`authn.mfa.totp`), `authn-http` (`authn.http`) and `authn-oidc` (`authn.oidc`). Each package exports its schema from its root and from a `./schemas` entry that has no side effects. A module of another package that reads `authn.session` imports `@spinajs/authn-session/register-schema`.
-4. `@spinajs/authn` ships a config file with the defaults of `strategies` (empty), `mfa.policy`, `throttle`, `freshAuth`, `linking`, `impersonation` and `audit`. It lists no strategy, no MFA step and no `throttle.service`: a config file loads whether or not its package is imported.
+3. Each package that owns a subtree registers its schema the same way, from its `register-schema` module, which every module that reads the subtree imports. The owners are `authn-session` (`authn.session`), `authn-local` (`authn.local`), `authn-token` (`authn.token`, `authn.jwt`), `authn-keys` (`authn.keys`), `authn-totp` (`authn.mfa.totp`), `authn-http` (`authn.http`) and `authn-oidc` (`authn.oidc`). Each package exports its schema from its root and from a `./schemas` entry that has no side effects. A module of another package that reads `authn.session` imports `@spinajs/authn-session/register-schema`.
+4. `@spinajs/authn` ships no config file: the schema holds the defaults. It names no strategy, no MFA step and no `throttle.service`.
 5. When `DefaultAuthnService` resolves, it:
    1. logs a warning when no app env was set (see [App env](#app-env));
    2. runs `checkAuthnSecrets` and fails the boot on its errors;
@@ -72,7 +72,7 @@ Keys of the other packages. Each is validated by the schema of the package in th
 | `authn.keys.algorithms` | `string[]` | `['EdDSA', 'ES256']` | `EdDSA`, `ES256` | [`authn-keys`](../authn-keys/README.md) |
 | `authn.keys.challenge.*`, `.assertion.*`, `.httpSignature.*` | object | see owner | | `authn-keys` |
 | `authn.http.publicOrigin` | `string \| null` | unset | `scheme://host[:port]` | [`authn-http`](../authn-http/README.md); also read by [`authn-oidc`](../authn-oidc/01-login-flow.md) |
-| `authn.http.trustProxy` | `string[] \| integer \| null` | unset | CIDRs or a hop count; `null` falls back to `http.trustProxy`. With `authn-http` it feeds the registered `RealIp`, so http's `req.storage.realIp` and the `http-socket` client address both follow it | `authn-http`, `authn-oidc` |
+| `authn.http.trustProxy` | `string[] \| integer \| null` | unset | Addresses, CIDRs and the names `loopback`, `linklocal`, `uniquelocal`, or a hop count; `null` falls back to `http.trustProxy`. With `authn-http` it feeds the registered `RealIp`, so http's `req.storage.realIp` and the `http-socket` client address both follow it | `authn-http`, `authn-oidc` |
 | `authn.http.csrf.enabled`, `.allowedOrigins`, `.unauthenticatedRoutes` | `boolean`, `string[]`, `string[]` | `true`, `[]`, not set | origins, absolute paths | `authn-http`; deprecated aliases of `http.csrf.*`, `unauthenticatedRoutes` is ignored |
 | `authn.http.logout.clearSiteData` | `string[]` | `['cache', 'cookies', 'storage']` | `cache`, `cookies`, `storage`, `executionContexts`, `*` | `authn-http` |
 
@@ -88,14 +88,14 @@ A subtree is checked and gets its defaults only while its package is loaded, so 
 
 | Setting | Problem |
 | --- | --- |
-| `http.cookie.secret` | Missing or empty, or the public default `@spinajs/http` ships (`AUTHN_PUBLIC_COOKIE_SECRET`). Not a string is always an error |
+| `http.cookie.secret` | Missing or empty, or the public default `@spinajs/http` ships (`AUTHN_PUBLIC_COOKIE_SECRET`). Its type is checked by the `@spinajs/http` schema |
 | `authn.mfa.encryptionKey.secret` | Missing while a listed MFA step has `storesSecrets: true`, or the steps cannot be resolved to tell |
 
 Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn.providerTokens.encryptionKey`, `authn.local.pepper.secret`, `authn.audit.hashKey.secret`, `http.cookie.secret`) from secret references, never inline.
 
 ## App env
 
-`authnAppEnv(config)` returns the env the configuration resolved from `--env`, `APP_ENV` or `NODE_ENV`. When none of them was set, the configuration falls back to `development`, but `authnEnvFellBack(config)` is `true` and `authnAppEnv` returns `undefined`: **authn treats such a deployment as production**. `isLenientAuthnEnv(env)` is `true` only for development and test. A development env named only in a config file relaxes nothing.
+`authnAppEnv(config)` returns the env the configuration resolved from `--env`, `APP_ENV` or `NODE_ENV`. When none of them was set, the configuration falls back to `development`, but `authnEnvFellBack(config)` is `true` and `authnAppEnv` returns `undefined`: **authn treats such a deployment as production**. Only an env for which `isDevOrTestEnv(env)` of `@spinajs/configuration` is `true` (development and test) relaxes the checks. A development env named only in a config file relaxes nothing.
 
 ## `checkAuthnConfig` findings
 
@@ -111,14 +111,14 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 | `proxy` | warning | Neither `authn.http.trustProxy` nor `http.trustProxy` is set |
 | `proxy` | warning | Both are set and differ (`true` equals `1`, `"a, b"` equals `["b", "a"]`, `loopback` equals its ranges); with `authn-http`, `authn.http.trustProxy` wins for requests and sockets; without it, only `http.trustProxy` counts |
 | `proxy` | warning, error | Reported by `authn-http`'s command: `RealIp` is registered as a class that does not extend `AuthnRealIp`; an error when `authn.http.trustProxy` is set. Requests and sockets both use that class; a warning too when a `RealIp` registered before the `@spinajs/authn-http` entry loaded was replaced by `AuthnRealIp` and never runs |
-| `cors` | warning | `http.cors` is set with an empty or missing `origins` list, or `origins` is not a list |
+| `cors` | warning | `http.cors` is set with an empty or missing `origins` list |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthnConfigBootstrapper` | `Bootstrapper` | `AuthnConfigBootstrapper` | `@spinajs/authn/register-schema` | Import `register-schema` in a module that reads `authn.*` without the root entry |
-| Subtree schemas | `Bootstrapper` | `AuthnSessionConfigBootstrapper`, `AuthnLocalConfigBootstrapper`, `AuthnTokenConfigBootstrapper`, `AuthnKeysConfigBootstrapper`, `AuthnTotpConfigBootstrapper`, `AuthnHttpConfigBootstrapper` | Each package's `register-schema` module | Import the owner's `register-schema` in a module that reads its subtree |
+| Core schema | `__configurationSchema__` value | `AUTHN_CONFIGURATION_SCHEMA` | none | Import `@spinajs/authn/register-schema` in a module that reads `authn.*` without the root entry |
+| Subtree schemas | `__configurationSchema__` values | the schema of each package that owns a subtree | none | Import the owner's `register-schema` in a module that reads its subtree |
 
 ## Important behaviour
 

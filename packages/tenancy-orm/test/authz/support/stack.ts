@@ -16,6 +16,7 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 
 import '../../../src/index.js';
 import tenancyAuthz from '../../../src/config/tenancy-authz.js';
+import tenancyOrm from '../../../src/config/tenancy-orm.js';
 import './models.js';
 
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
@@ -76,7 +77,8 @@ export function bootAuthzStack(fragments: readonly Record<string, unknown>[], co
     const cfg = await testHost.installHost();
     cfg.set('logger', SILENT);
     cfg.set('db', { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }], Aliases: { authz: 'default', tenancy: 'default' }, StrictTableCheck: false });
-    cfg.set('tenancy', { tenants: TENANTS });
+    // TestConfiguration checks no schema: it gets the defaults the tenancy schema would fill and the tenancy-orm config file ships.
+    cfg.set('tenancy', { registry: 'ConfigTenantRegistry', registryCacheMs: 5000, config: { overridable: [] }, ...structuredClone(tenancyOrm.tenancy), tenants: TENANTS });
     for (const [key, value] of Object.entries(config)) cfg.set(key, value);
     const { orm } = await migrateTestDatabase();
     await orm.reloadTableInfo();

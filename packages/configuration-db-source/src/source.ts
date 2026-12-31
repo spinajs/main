@@ -14,6 +14,7 @@ import _ from 'lodash';
 import { DbConfigValueConverter } from './converter.js';
 import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
 import { DbConfig } from './models/DbConfig.js';
+import CONFIGURATION_SCHEMA from './schemas/configuration.db.source.schema.js';
 
 @Singleton()
 @Injectable(ConfigurationSource)
@@ -40,8 +41,8 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     this.Configuration = configuration;
     // schema defaults are applied only after all sources ran, so a partial object must be completed here
     this.Options = {
-      connection: 'default',
-      table: 'configuration',
+      connection: CONFIGURATION_SCHEMA.properties.connection.default,
+      table: CONFIGURATION_SCHEMA.properties.table.default,
       ..._.omitBy(this.Configuration.get<Partial<IConfiguratioDbSourceConfig>>('configuration_db_source', {}), _.isUndefined),
     };
 
@@ -104,17 +105,28 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
     // the source reads raw rows (it deliberately avoids the ORM model), so we
     // convert each value with the same converter the model uses, keyed off the
-    // row's `Type` column.
-    dbOptions.forEach((entry) => {
-      entry.Value = this.Converter.fromDB(entry.Value as unknown as string, entry, { TypeColumn: 'Type' });
+    // row's `Type` column. A row it cannot read is dropped, so it does not stop the boot.
+    dbOptions = dbOptions.filter((entry) => {
+      try {
+        entry.Value = this.Converter.fromDB(entry.Value as unknown as string, entry, { TypeColumn: 'Type' });
+        return true;
+      } catch (err) {
+        InternalLogger.error({ error: err, slug: entry.Slug, scope: entry.Scope ?? SHARED_SCOPE, type: entry.Type }, 'configuration row ${slug} (${scope}) cannot be read as ${type}, skipped', 'configuration-db-source');
+        return false;
+      }
     });
 
     const final: IConfigLike = {} as IConfigLike;
-    // A refused shared row would fail the boot after all sources ran, so it is dropped here; the order decides which of
-    // two rows valid only together is dropped. A branch row is checked with its branch.
-    _.sortBy(dbOptions, (entry) => entry.Id).forEach((entry) => {
+    const rows = _.sortBy(dbOptions, (entry) => entry.Id);
+    const checked = this.Configuration instanceof FrameworkConfiguration ? this.Configuration : undefined;
+    // A copy of each value: a row on a key inside another row's value must not change that value.
+    const shared = rows.filter((entry) => !isBranchRow(entry)).reduce<IConfigLike>((tree, entry) => _.set(tree, entry.Slug, _.cloneDeep(entry.Value)), {});
+    const valid = new Set(Object.keys(shared).filter((root) => !checked?.violationsAdded([root], shared[root]).length));
+    // A refused shared row would fail the boot after all sources ran, so it is dropped here. The rows of one root are checked
+    // together, as two may be valid only together, and one by one when that fails. A branch row is checked with its branch.
+    rows.forEach((entry) => {
       const branch = isBranchRow(entry);
-      const violations = !branch && this.Configuration instanceof FrameworkConfiguration ? this.Configuration.violationsAdded(entry.Slug, entry.Value, final) : [];
+      const violations = branch || valid.has(_.toPath(entry.Slug)[0]) ? [] : (checked?.violationsAdded(entry.Slug, entry.Value, final) ?? []);
       if (violations.length !== 0) {
         InternalLogger.error({ slug: entry.Slug, violation: violations.map((v) => `${v.path} ${v.message}`).join('; ') }, 'configuration row ${slug} refused: ${violation}', 'configuration-db-source');
         return;

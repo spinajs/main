@@ -52,7 +52,7 @@ function pageCheck(origin: string, name: string, path: string, status: number, t
 function siteChecks(options: SmokeOptions): SmokeCheck[] {
   const { origin, deepPage } = options;
   const checks: SmokeCheck[] = [
-    pageCheck(origin, "home", "/", 200, "text/html"),
+    pageCheck(origin, "docs home", "/docs/", 200, "text/html"),
     pageCheck(origin, "deep page", deepPage, 200, "text/html"),
     pageCheck(origin, "llms.txt", "/llms.txt", 200, "text/plain"),
     pageCheck(origin, "raw markdown", options.rawPage, 200, "text/markdown"),
@@ -71,10 +71,10 @@ function siteChecks(options: SmokeOptions): SmokeCheck[] {
     },
   ];
   if (options.fullSite) {
-    checks.push(pageCheck(origin, "sitemap", "/sitemap-index.xml", 200, "application/xml"), {
+    checks.push(pageCheck(origin, "product page", "/", 200, "text/html"), pageCheck(origin, "sitemap", "/sitemap-index.xml", 200, "application/xml"), {
       name: "security headers",
       async run(fetchImpl) {
-        const response = await fetchImpl(new URL("/", origin).href);
+        const response = await fetchImpl(new URL("/docs/", origin).href);
         const missing = SECURITY_HEADERS.filter((header) => !response.headers.has(header));
         if (missing.length > 0) throw new Error(`missing ${missing.join(", ")}`);
         const csp = response.headers.get("content-security-policy") ?? "";

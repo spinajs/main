@@ -4,11 +4,11 @@
  *   docker compose --profile test up -d mssql mssql-init
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Orm, QueryContext } from '@spinajs/orm';
 import * as chai from 'chai';
-import _ from 'lodash';
 import 'mocha';
 import { randomUUID } from 'node:crypto';
 
@@ -26,29 +26,24 @@ const LOG = `ra_log_${SUFFIX}`;
 const TABLES = [PLAIN, TRIGGERED, QUIET, CHATTY] as const;
 
 class RowsAffectedServerConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          Connections: [
-            {
-              Driver: 'orm-driver-mssql',
-              Name: CONNECTION,
-              Host: 'localhost',
-              User: 'sa',
-              Password: 'yourStrong(!)Password',
-              Database: 'test',
-              Options: { TrustServerCertificate: true, Schema: 'dbo' },
-            },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [
+          {
+            Driver: 'orm-driver-mssql',
+            Name: CONNECTION,
+            Host: 'localhost',
+            User: 'sa',
+            Password: 'yourStrong(!)Password',
+            Database: 'test',
+            Options: { TrustServerCertificate: true, Schema: 'dbo' },
+          },
+        ],
       },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+    };
   }
 }
 

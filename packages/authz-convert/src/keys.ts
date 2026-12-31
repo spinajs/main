@@ -1,7 +1,7 @@
-import { isStringArray } from '@spinajs/util';
+import { getOwnPath, isStringArray } from '@spinajs/util';
 import type { Findings } from './findings.js';
 import { RBAC_2X_ARRAYS, RBAC_2X_DEFAULTS } from './legacy.js';
-import { copy, firstNonData, getPath, isPlain, keyPath, setPath } from './values.js';
+import { copy, firstNonData, isPlain, keyPath, setPath } from './values.js';
 import type { Plain } from './values.js';
 
 /** The three 3.0 roots one layer converts into, each holding its root key (`{ authz: … }`). */
@@ -103,11 +103,11 @@ export function convertKeys(layer: Plain, merged: Plain, f: Findings, common?: P
     f.refuse('rbac must be an object');
     return w.out;
   }
-  const m = (path: string): unknown => getPath(merged, ['rbac', ...path.split('.')]) ?? RBAC_2X_DEFAULTS[path];
+  const m = (path: string): unknown => getOwnPath(merged, ['rbac', ...path.split('.')]) ?? RBAC_2X_DEFAULTS[path];
   // 2.x joined these arrays with the package array; the first layer that sets one carries the package part.
   const withPackage = (path: string, values: string[]): string[] => {
     const pkg = RBAC_2X_ARRAYS[path];
-    if (!pkg || (common !== undefined && getPath(common, ['rbac', ...path.split('.')]) !== undefined)) return values;
+    if (!pkg || (common !== undefined && getOwnPath(common, ['rbac', ...path.split('.')]) !== undefined)) return values;
     f.info('package-array', `2.x joined rbac.${path} with the package value ${JSON.stringify(pkg)}; both parts were written.`, `rbac.${path}`);
     return [...new Set([...pkg, ...values])];
   };

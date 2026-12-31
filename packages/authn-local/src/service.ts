@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
@@ -37,6 +37,7 @@ import type { PasswordChangeOutput, PasswordResetOutput } from './hooks.js';
 import { AUTHN_LOCAL_DEFAULTS } from './defaults.js';
 import { DeferredWork } from './deferred.js';
 import { EMAIL_CODE_PURPOSE, EmailCodes } from './email-code/codes.js';
+import { throwaway } from './throwaway.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
 import { PasswordMailer } from './mailer.js';
 import { AuthnMailDispatcher } from './mail/contracts.js';
@@ -92,9 +93,6 @@ export interface LocalPasswordServiceDeps {
 /** D11, D12: exists, not deleted, not banned, and active or invite-pending. */
 const eligible = (s: IdentityStatus) => s.exists && !s.deleted && !s.banned && (s.active || s.invitePending === true);
 
-/** For work that must match a real identity's: a fresh ref no store or cache can know. */
-const throwaway = (): IdentityRef => ({ type: 'user', id: randomUUID() });
-
 /** Its own account key: a verify request must not use up the reset request of the same account. */
 const verifyKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `verify:${id.type}:${id.id}` });
 
@@ -102,7 +100,7 @@ const verifyKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `
 const emailChangeKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `email-change:${id.type}:${id.id}` });
 
 /** Bound to the address, so a link mailed for one pending address never confirms a later one. Fits DbSecretStore's 32 characters. */
-const emailChangePurpose = (address: string): string => `email-change:${createHash('sha256').update(address, 'utf8').digest('hex').slice(0, 16)}`;
+const emailChangePurpose = (address: string): string => `email-change:${sha256(address).slice(0, 16)}`;
 
 /** The SecretStore purpose of the secret a mail of `purpose` to `address` holds. */
 const secretPurpose = (purpose: AuthnMailPurpose, address: string): string => (purpose === 'code' ? EMAIL_CODE_PURPOSE : purpose === 'email-change' ? emailChangePurpose(address) : purpose);
@@ -152,6 +150,10 @@ export class LocalPasswordService extends PasswordService {
   @Config('authn.local.reset.revokeTokens')
   protected RevokeTokens: boolean;
 
+  /** Set once authn-token is installed, whether or not this process imports it. */
+  @Config('authn.token.generation.service')
+  protected InstalledTokenService: unknown;
+
   @Config('authn.local.reset.ttlSeconds')
   protected ResetTtlSeconds: number;
 
@@ -182,8 +184,8 @@ export class LocalPasswordService extends PasswordService {
   @Autoinject(PasswordCredentialStore)
   protected Passwords: PasswordCredentialStore;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions: SessionIssuer;
+  @Autoinject(SessionIssuer, { optional: true })
+  protected Sessions: SessionIssuer | undefined;
 
   @Autoinject(AuthnThrottle)
   protected Throttle: AuthnThrottle;
@@ -300,7 +302,7 @@ export class LocalPasswordService extends PasswordService {
   }
 
   /** D14. Not a voluntary change: every session and, with reset.revokeTokens, every token goes. */
-  public async set(id: IdentityRef, newPassword: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<PasswordSetResult> {
+  public async set(id: IdentityRef, newPassword: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly newIdentity?: boolean }): Promise<PasswordSetResult> {
     const violations = await this.policyComponent().check(newPassword, await this.policyContext(id));
     if (violations.length > 0) {
       return { status: 'rejected', violations };
@@ -308,7 +310,7 @@ export class LocalPasswordService extends PasswordService {
 
     const actor = opts?.actor ? { actor: opts.actor } : {};
     try {
-      return await this.runHooked('authn.password.set', { id, ...actor, ctx }, () => this.setNow(id, newPassword, ctx, opts?.actor), { mutable: [] });
+      return await this.runHooked('authn.password.set', { id, ...actor, ctx }, () => this.setNow(id, newPassword, ctx, opts?.actor, opts?.newIdentity), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.password.set');
       if (!refusal) throw err;
@@ -319,10 +321,13 @@ export class LocalPasswordService extends PasswordService {
     }
   }
 
-  protected async setNow(id: IdentityRef, newPassword: string, ctx: AuthnContext, actor?: PrincipalRef): Promise<PasswordSetResult> {
+  protected async setNow(id: IdentityRef, newPassword: string, ctx: AuthnContext, actor?: PrincipalRef, newIdentity = false): Promise<PasswordSetResult> {
+    if (!newIdentity) await this.assertRevocable();
     await this.storePassword(id, newPassword);
-    await this.sessions().revokeAll(id, { includeImpersonations: true });
-    await this.revokeTokensOf(id, ctx, actor);
+    if (!newIdentity) {
+      await this.sessions().revokeAll(id, { includeImpersonations: true });
+      await this.revokeTokensOf(id, ctx, actor);
+    }
 
     await this.audit(ctx, { type: 'password.change', outcome: 'success', identity: id, ...(actor ? { actor } : {}), data: { cause: 'set' } });
     return { status: 'set' };
@@ -396,6 +401,8 @@ export class LocalPasswordService extends PasswordService {
 
   /** `redeemed` gets the identity whose password the redeem set and the address read before it, for the after hooks. */
   protected async redeemNow(login: string, secret: string, newPassword: string, ctx: AuthnContext, redeemed?: { id?: IdentityRef; address?: string }): Promise<PasswordResetResult> {
+    // Before the lookup and the redeems, so it tells nothing about the login and spends no secret.
+    await this.assertRevocable();
     const identities = await this.identities();
     const secrets = await this.secrets();
     const id = await identities.findByLogin(login);
@@ -650,6 +657,7 @@ export class LocalPasswordService extends PasswordService {
       await sessions.revokeAll(id, { includeImpersonations: true });
       await (await this.passwords()).set(id, EXPIRED_PASSWORD_MARKER);
     } else {
+      await this.assertRevocable();
       await (await this.passwords()).set(id, EXPIRED_PASSWORD_MARKER);
       await sessions.revokeAll(id, { includeImpersonations: true });
       await this.revokeTokensOf(id, ctx, opts.actor);
@@ -812,10 +820,18 @@ export class LocalPasswordService extends PasswordService {
     return (await this.passwords()).set(id, hash, expected);
   }
 
+  /** Called before a password is stored: a process that cannot end the sessions and tokens changes nothing. */
+  protected async assertRevocable(): Promise<void> {
+    this.sessions();
+    if (this.revokesTokens()) await this.tokens();
+  }
+
+  protected revokesTokens(): boolean {
+    return this.Deps ? (this.Deps.revokeTokens ?? AUTHN_LOCAL_DEFAULTS.reset.revokeTokens) : this.RevokeTokens;
+  }
+
   protected async revokeTokensOf(id: IdentityRef, ctx: AuthnContext, actor?: PrincipalRef): Promise<void> {
-    // Only an explicit false switches revocation off: a missing or malformed value must not leave a reset's tokens alive.
-    const enabled = this.Deps ? (this.Deps.revokeTokens ?? AUTHN_LOCAL_DEFAULTS.reset.revokeTokens) : this.RevokeTokens !== false;
-    const tokens = enabled ? await this.tokens() : null;
+    const tokens = this.revokesTokens() ? await this.tokens() : null;
     if (tokens) {
       await tokens.revokeAllFor(id, ctx, actor ? { actor } : undefined);
     }
@@ -912,7 +928,11 @@ export class LocalPasswordService extends PasswordService {
   }
 
   protected sessions(): SessionIssuer {
-    return this.Deps ? this.Deps.sessions : this.Sessions;
+    const sessions = this.Deps ? this.Deps.sessions : this.Sessions;
+    if (!sessions) {
+      throw new InvalidOperation('The sessions of the identity cannot be ended: no SessionIssuer is registered. Import @spinajs/authn-session; for a command, in a module that system.cli.imports lists');
+    }
+    return sessions;
   }
 
   protected throttle(): AuthnThrottle {
@@ -940,7 +960,11 @@ export class LocalPasswordService extends PasswordService {
   }
 
   protected async tokens(): Promise<TokenService | null> {
-    return (this.Deps ? this.Deps.tokens : this.Tokens) ?? null;
+    const tokens = (this.Deps ? this.Deps.tokens : this.Tokens) ?? null;
+    if (!tokens && !this.Deps && this.InstalledTokenService) {
+      throw new InvalidOperation('The tokens of the identity cannot be ended: @spinajs/authn-token is installed but not imported. Import it; for a command, in a module that system.cli.imports lists. To keep tokens, set authn.local.reset.revokeTokens to false');
+    }
+    return tokens;
   }
 
   protected auditor(): AuthnAuditor {

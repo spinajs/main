@@ -30,14 +30,14 @@ describe('loadDocsTree', () => {
     const root = await repoWith({ 'docs/README.md': '# Home\r\n', 'docs/di/01-a.md': '# A\n\nBody.\n' });
     const pages = await loadDocsTree(root);
     expect(pages.map((page) => [page.id, page.title, page.markdown])).toEqual([
-      ['index', 'Home', '# Home\r\n'],
+      ['docs', 'Home', '# Home\r\n'],
       ['di/01-a', 'A', '# A\n\nBody.\n'],
     ]);
     expect(pages[1]?.absolutePath).toBe(join(root, 'docs', 'di/01-a.md'));
   });
 
   it('fails when two files map to the same page id', async () => {
-    const root = await repoWith({ 'docs/README.md': '# Home\n', 'docs/index.md': '# Index\n' });
-    await expect(loadDocsTree(root)).rejects.toThrow('map to the same page id "index"');
+    const root = await repoWith({ 'docs/README.md': '# Home\n', 'docs/docs.md': '# Docs\n' });
+    await expect(loadDocsTree(root)).rejects.toThrow('map to the same page id "docs"');
   });
 });

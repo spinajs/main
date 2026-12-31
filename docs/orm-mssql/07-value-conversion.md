@@ -17,6 +17,7 @@
 | ISO 8601 or SQL-format `string` | parsed (no offset = UTC) and written in UTC with `Z` |
 | a `string` that is not a datetime | throws `InvalidArgument` naming the column |
 | any of the above, for a column whose type is numeric (`int`, `bigint`, `decimal`, ...) | Unix seconds, or milliseconds under `@DateTime({ unit: 'milliseconds' })` |
+| any of the above, for a `DATE` column | the calendar day, `2024-05-01`: a `DateTime` in its own zone, a `Date` in the zone of the process, text in UTC |
 | `null`, `undefined`, `''` | `null` |
 
 `model.dehydrate()` and `toJSON()` call the same converter with dehydrate options: they write `dateTimeFormat` (`'iso'`, `'sql'` or `'unix'`), ISO 8601 in UTC when none is set.
@@ -28,6 +29,18 @@
 1. `mssql` returns `DATE`, `DATETIME`, `DATETIME2` and `DATETIMEOFFSET` columns as JavaScript `Date`.
 2. `fromDB(value)` returns `null` for an empty value, otherwise the instant as a `DateTime` in UTC. A number from a numeric column, or numeric text such as a `bigint` value, is read in the column's unit: seconds, or milliseconds under `@DateTime({ unit: 'milliseconds' })`.
 3. The driver connects with `useUTC: true`, so `DATETIME`/`DATETIME2` values are read as UTC and `DATETIMEOFFSET` values exactly.
+
+### Other column types
+
+`tedious` decides what a column without a converter reads as. `MSSQL_SQL_DIALECT`, the profile the driver declares for the [raw SQL checks](../orm-sql/07-adding-a-sql-dialect.md), states the same types.
+
+| Column | Read as | Write it exactly |
+| --- | --- | --- |
+| `BIGINT` | `string`; a plain `number` property holds text | `@Int64()` on the property ([Converters](../orm/04-converters-and-hydration.md)) |
+| `DECIMAL`, `NUMERIC` | `number`, rounded past 2^53 | store amounts in the smallest unit in a `BIGINT`, or select the column with `SqlExpressions.castText()` |
+| `json()` columns (`NVARCHAR(MAX)`) | `string` | `@Json()` on the property |
+| `BIT` | `boolean` | |
+| `BINARY`, `VARBINARY` | `Buffer` | |
 
 ## Services and extension points
 

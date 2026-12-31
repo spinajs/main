@@ -26,13 +26,12 @@ async function rejects(p: Promise<unknown>): Promise<Error> {
 
 describe('authn-oidc hardening', () => {
   describe('app paths', () => {
-    // The schema refuses these redirects at boot; buildOidcOptions keeps the rule for a config that skipped the schema.
-    it('refuses control characters, spaces and backslashes anywhere in a redirect or returnTo', () => {
+    // The schema refuses the same redirects at boot (test/config-schema.test.ts).
+    it('refuses control characters, spaces and backslashes anywhere in a returnTo', () => {
       for (const path of ['/\t/evil.example', '/\n/evil.example', '/\r\n/evil.example', '/ /evil.example', '/a\\b', '/a\u007f', '/a\u0000']) {
-        expect(() => readOidcOptions({ providers: {}, redirects: { success: path } }, undefined), JSON.stringify(path)).to.throw();
         expect(appPathOrNull(path), JSON.stringify(path)).to.eq(null);
       }
-      expect(readOidcOptions({ providers: {}, redirects: { success: '/app?x=1&y=%20' } }, undefined).redirects.success).to.eq('/app?x=1&y=%20');
+      expect(appPathOrNull('/app?x=1&y=%20')).to.eq('/app?x=1&y=%20');
     });
   });
 

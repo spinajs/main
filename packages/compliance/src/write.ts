@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { InvalidArgument } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 
 import type { EvidenceBundle, EvidenceSection } from './bundle.js';
 import { controlsOf } from './controls.js';
@@ -10,10 +11,8 @@ import { controlsOf } from './controls.js';
 const SECTION_ID = /^[a-z0-9][a-z0-9-]*$/;
 // `index` is the listing's own name; the others are Windows device names, which no file can take.
 const RESERVED = /^(index|con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 const cell = (text: string): string => text.replace(/[|[\]]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function integrityGap(r: Record<string, unknown>): string | undefined {
   if (r.sealed === false) return 'not sealed';
@@ -26,12 +25,12 @@ function integrityGap(r: Record<string, unknown>): string | undefined {
 /** Trails a section could not read (`unreadable`), or, for `integrity`, not sealed, not verified, tampered or not verified to the end. */
 function gapsOf(section: EvidenceSection): string[] {
   const data: unknown = section.data;
-  if (isRecord(data) && Array.isArray(data.unreadable)) return data.unreadable.flatMap((u: unknown) => (isRecord(u) && typeof u.trail === 'string' ? [`${u.trail} unreadable`] : []));
+  if (isPlainObject(data) && Array.isArray(data.unreadable)) return data.unreadable.flatMap((u: unknown) => (isPlainObject(u) && typeof u.trail === 'string' ? [`${u.trail} unreadable`] : []));
   if (Array.isArray(data)) {
     return data.flatMap((r: unknown) => {
-      const gap = isRecord(r) && typeof r.trail === 'string' ? integrityGap(r) : undefined;
-      const where = isRecord(r) && typeof r.connection === 'string' ? ` on ${r.connection}` : '';
-      return isRecord(r) && gap !== undefined ? [`${String(r.trail)}${where} ${gap}`] : [];
+      const gap = isPlainObject(r) && typeof r.trail === 'string' ? integrityGap(r) : undefined;
+      const where = isPlainObject(r) && typeof r.connection === 'string' ? ` on ${r.connection}` : '';
+      return isPlainObject(r) && gap !== undefined ? [`${String(r.trail)}${where} ${gap}`] : [];
     });
   }
   return [];
@@ -43,8 +42,8 @@ function gapsOf(section: EvidenceSection): string[] {
  */
 function carries(section: EvidenceSection): boolean {
   const data: unknown = section.data;
-  if (Array.isArray(data)) return data.some((r: unknown) => isRecord(r) && r.verified === true);
-  if (!isRecord(data)) return true;
+  if (Array.isArray(data)) return data.some((r: unknown) => isPlainObject(r) && r.verified === true);
+  if (!isPlainObject(data)) return true;
   return Object.entries(data).some(([key, v]) => key !== 'unreadable' && ((typeof v === 'number' && v > 0) || (Array.isArray(v) && v.length > 0)));
 }
 
@@ -87,8 +86,9 @@ function checkIds(bundle: EvidenceBundle): void {
 /**
  * Writes `<section>.json` per section, `README.md` (the controls table) and `index.json` (window, hashes, sha256 per file,
  * notes) into `dir`, which must be missing or empty: a file left from an earlier bundle would read as part of this one.
+ * `gaps` has one line per section with gaps, as the README lists them.
  */
-export async function writeEvidence(bundle: EvidenceBundle, dir: string): Promise<{ readonly files: readonly string[] }> {
+export async function writeEvidence(bundle: EvidenceBundle, dir: string): Promise<{ readonly files: readonly string[]; readonly gaps: readonly string[] }> {
   checkIds(bundle);
   await mkdir(dir, { recursive: true });
   if ((await readdir(dir)).length > 0) throw new InvalidArgument(`compliance: ${dir} is not empty; write each bundle into a new directory`);
@@ -104,5 +104,6 @@ export async function writeEvidence(bundle: EvidenceBundle, dir: string): Promis
     notes: bundle.notes,
   };
   await writeFile(join(dir, 'index.json'), json(index), { encoding: 'utf8', flag: 'wx' });
-  return { files: [...contents.map(([file]) => file), 'index.json'] };
+  const gaps = bundle.sections.map((s) => ({ id: s.id, found: gapsOf(s) })).filter((s) => s.found.length > 0);
+  return { files: [...contents.map(([file]) => file), 'index.json'], gaps: gaps.map((s) => `${s.id}: ${s.found.join(', ')}`) };
 }

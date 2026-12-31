@@ -1,9 +1,9 @@
 
 import Express from 'express';
-import _ from 'lodash';
 import { DI, Constructor } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { HTTP_ERROR_MAP } from './tokens.js';
+import { isErrorStatus } from './guards.js';
 import { HTTP_STATUS_CODE, HttpAcceptHeaders, Response as HttpResponse } from './interfaces.js';
 import { deliverReply, endedWithoutAction, loggableUrl, repliedInPlace, routePathOf } from './reply-pipeline.js';
 import { ServerError } from './response-methods/serverError.js';
@@ -36,8 +36,6 @@ export function __resolve_error_response__(errorMap: Map<string, Constructor<Htt
 
     return null;
 }
-
-const isErrorStatus = (status: unknown): status is number => Number.isInteger(status) && (status as number) >= 400 && (status as number) <= 599;
 
 // what scanners and clients polling without credentials produce on every request
 const QUIET_STATUSES: ReadonlySet<number> = new Set<number>([HTTP_STATUS_CODE.UNAUTHORIZED, HTTP_STATUS_CODE.NOT_FOUND]);
@@ -115,8 +113,8 @@ export function errorReplyFactory(): (err: any, req: Express.Request, quiet?: bo
     const isProductionEnv = isProduction(config ?? undefined);
     const errorMap = DI.get(HTTP_ERROR_MAP) ?? null;
     const baseProblemOptions: ProblemOptions = {
-        includeStack: config ? config.get<boolean>('http.errors.includeStack', false) === true : false,
-        includeFields: config ? (config.get<string[]>('http.errors.includeFields', []) ?? []) : [],
+        includeStack: config ? config.get<boolean>('http.errors.includeStack') : false,
+        includeFields: config ? config.get<string[]>('http.errors.includeFields') : [],
         isProduction: isProductionEnv,
     };
 
@@ -207,7 +205,8 @@ export function __handle_error__(container: IContainer = DI.RootContainer, reply
 
         sending.catch((sendError: Error) => {
             // last resort error handling
-            logger.fatal(sendError, `Cannot send error response`);
+            const ticket = randomstring.generate(7);
+            logger.fatal({ error: sendError, ticket }, 'Cannot send error response, ticket: ${ticket}');
             if (res.headersSent) {
                 if (!res.writableEnded) {
                     res.destroy();
@@ -218,8 +217,7 @@ export function __handle_error__(container: IContainer = DI.RootContainer, reply
 
             if (acceptHeaders && fatalTemplate && req.accepts('html') && (acceptHeaders & HttpAcceptHeaders.HTML) === HttpAcceptHeaders.HTML) {
                 // final fallback rendering error fails, we render embedded html error page
-                const ticketNo = randomstring.generate(7);
-                res.send(fatalTemplate.replace('{ticket}', ticketNo));
+                res.send(fatalTemplate.replace('{ticket}', ticket));
             } else {
                 // a reply function logs the error itself (ErrorHandlerMiddleware.reply does)
                 res.type(PROBLEM_CONTENT_TYPE).json((mapped ?? replyFor(err, req, true)).problem);

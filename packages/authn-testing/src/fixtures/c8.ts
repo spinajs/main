@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,9 +66,9 @@ export const C8_SOURCE = {
 
 function readVerified(dir: string, file: keyof typeof C8_SOURCE.files): string {
   const bytes = readFileSync(join(dir, file));
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
-  if (sha256 !== C8_SOURCE.files[file].sha256) {
-    throw new Error(`C8 fixture ${file} in ${dir} has sha256 ${sha256}, expected ${C8_SOURCE.files[file].sha256} (canvas ${C8_SOURCE.commit}); the copy was changed or re-encoded`);
+  const actual = sha256(bytes);
+  if (actual !== C8_SOURCE.files[file].sha256) {
+    throw new Error(`C8 fixture ${file} in ${dir} has sha256 ${actual}, expected ${C8_SOURCE.files[file].sha256} (canvas ${C8_SOURCE.commit}); the copy was changed or re-encoded`);
   }
   return bytes.toString('utf8');
 }

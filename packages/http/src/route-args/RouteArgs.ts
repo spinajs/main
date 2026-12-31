@@ -1,5 +1,5 @@
 import { DI, Autoinject, type TypedArray, isClass, isTypedArray } from '@spinajs/di';
-import { ParameterType, IRouteParameter, IRouteCall, IRoute, Request } from './../interfaces.js';
+import { IRouteParameter, IRouteCall, IRoute, Request } from './../interfaces.js';
 import * as express from 'express';
 import { ArgHydrator } from './ArgHydrator.js';
 import { ArgInputFilter } from '../arg-input-filter.js';
@@ -52,8 +52,6 @@ export interface IRouteArgsResult {
 }
 
 export interface IRouteArgs {
-  SupportedType: ParameterType | string;
-
   Priority?: number;
 
   extract(callData: IRouteCall, callArgs: unknown[], routeParameter: IRouteParameter, req: Request, res: express.Response, route?: IRoute): Promise<IRouteArgsResult>;
@@ -64,8 +62,6 @@ export abstract class RouteArgs implements IRouteArgs {
   protected Validator: DataValidator;
 
   public Priority?: number;
-
-  abstract get SupportedType(): ParameterType | string;
 
   public abstract extract(callData: IRouteCall, callArgs: unknown[], routeParameter: IRouteParameter, req: Request, res: express.Response, route?: IRoute): Promise<IRouteArgsResult>;
 
@@ -184,7 +180,7 @@ export abstract class RouteArgs implements IRouteArgs {
     return derived(checked) as T;
   }
 
-  /** The value as `tryExtractObject` reads it, before it builds the class: what the client sent, JSON parsed. */
+  /** What the client sent, JSON parsed when the argument is a class, a typed array, `Object` or `Array`. */
   protected parseJsonArg(arg: unknown, param: IRouteParameter): unknown {
     const type = param.RuntimeType as { name?: unknown } | null | undefined;
     const parsed = isTypedArray(type) || isClass(type) || type?.name === 'Object' || type?.name === 'Array';
@@ -245,30 +241,27 @@ export abstract class RouteArgs implements IRouteArgs {
   }
 
   protected tryExtractObject(arg: any, param: IRouteParameter) {
+    const value = this.parseJsonArg(arg, param);
     try {
       // TypedArray must be checked BEFORE isClass: a TypedArray instance's
       // constructor is `class TypedArray`, so isClass() reports true for it and
       // would (wrongly) try `new <instance>()`. Handle the typed-array case here.
       if (isTypedArray(param.RuntimeType)) {
         const type = (param.RuntimeType as TypedArray<any>).Type as any;
-        const arrData = _.isString(arg) ? JSON.parse(arg) : arg;
-        if (arrData === null || arrData === undefined) {
+        if (value === null || value === undefined) {
           return [];
         }
-        if (!Array.isArray(arrData)) {
+        if (!Array.isArray(value)) {
           // A typed-array param requires a JSON array; a non-array value is a
           // client error (400), not an uncaught TypeError from .map (500).
           throw new InvalidArgument(`Parameter '${param.Name}' must be a JSON array`, param.Name);
         }
-        return arrData.map((x: any) => new type(x));
-      } else if (isClass(param.RuntimeType)) {
-        return new (param.RuntimeType as any)(_.isString(arg) ? JSON.parse(arg) : arg);
-      } else if (param.RuntimeType.name === 'Object' || param.RuntimeType.name === 'Array') {
-        return _.isString(arg) ? JSON.parse(arg) : arg;
+        return value.map((x: any) => new type(x));
       }
 
-      return arg;
+      return isClass(param.RuntimeType) ? new (param.RuntimeType as any)(value) : value;
     } catch (err) {
+      // The class itself may parse JSON in its constructor.
       if (err instanceof Error && err.constructor.name === 'SyntaxError') {
         // The parser message quotes the input.
         throw new InvalidArgument(`Argument '${param.Name}' is invalid JSON`, param.Name);
@@ -306,17 +299,14 @@ export abstract class RouteArgs implements IRouteArgs {
           throw new InvalidArgument(`Argument '${param.Name}' is not a valid integer`, param.Name);
         }
       case 'Boolean':
-        // A JSON body can deliver a real boolean; return it as-is instead of
-        // calling String.toLowerCase on it (which threw). Query/param values
-        // arrive as strings and are matched case-insensitively.
-        if (typeof arg === 'boolean') return arg;
-        return arg ? arg === 1 || String(arg).toLowerCase() === 'true' : false;
+        if (this.isAbsent(arg)) return false;
+        if (/^(true|1)$/i.test(String(arg))) return true;
+        if (/^(false|0)$/i.test(String(arg))) return false;
+        throw new InvalidArgument(`Argument '${param.Name}' is not a valid boolean`, param.Name);
       case 'Undefined':
         return undefined;
       case 'Null':
         return null;
-      default:
-        return new param.RuntimeType(_.isString(arg) ? JSON.parse(arg) : arg);
     }
   }
 }

@@ -6,12 +6,13 @@ import { classesOf, entryOf } from '@spinajs/authz-orm';
 import { DI, Injectable, Singleton } from '@spinajs/di';
 import { extractModelDescriptor } from '@spinajs/orm';
 import { historyOf } from '@spinajs/orm-history';
+import { idText, isPlainObject } from '@spinajs/util';
 import { replayLimits } from '@spinajs/replay';
 
 import type { KindLayout, StreamRow } from '../layout.js';
 import { AUTHZ_REPLAY_DOMAIN } from '../names.js';
 import { RowContributors } from '../tokens.js';
-import { columnValue, idText, irRelation, isRow, lookupIn, relationColumns } from './columns.js';
+import { columnValue, irRelation, lookupIn, relationColumns } from './columns.js';
 import type { ColumnImage, ColumnValue, RelationColumn, Target } from './columns.js';
 import { ResourceStreams, applicationOrm, resourceClasses } from './streams.js';
 import type { ReadableResource } from './streams.js';
@@ -76,7 +77,7 @@ const notRecorded = (c: Column): ColumnImage => ({ entity: c.resource.table, col
 
 const imageOf = (entity: string, column: string, v: ColumnValue): ColumnImage => ('unreadable' in v ? { entity, column, unreadable: v.unreadable } : { entity, column, target: v.target });
 
-const valueIn = (r: ReadableResource, c: RelationColumn, row: unknown): ColumnValue => (isRow(row) ? columnValue(r.model, c, row) : { unreadable: 'the change holds no row image (a forgotten row)' });
+const valueIn = (r: ReadableResource, c: RelationColumn, row: unknown): ColumnValue => (isPlainObject(row) ? columnValue(r.model, c, row) : { unreadable: 'the change holds no row image (a forgotten row)' });
 
 /** The column before and after a change: an insert had no row, a delete leaves none. */
 function sides(r: ReadableResource, c: RelationColumn, change: ReplayChange): readonly [ColumnValue, ColumnValue] {
@@ -207,11 +208,11 @@ export class ResourceColumnContributor extends RowContributors {
   }
 
   subjectAt(image: unknown): TupleSubjectRef | undefined {
-    if (isRow(image) && typeof image.unreadable === 'string') throw new StoreUnreadable(image.unreadable);
-    const target = isRow(image) ? image.target : undefined;
+    if (isPlainObject(image) && typeof image.unreadable === 'string') throw new StoreUnreadable(image.unreadable);
+    const target = isPlainObject(image) ? image.target : undefined;
     // The row held no target in this column.
     if (target === null) return undefined;
-    if (isRow(target) && typeof target.type === 'string' && typeof target.id === 'string') return { type: target.type, id: target.id };
+    if (isPlainObject(target) && typeof target.type === 'string' && typeof target.id === 'string') return { type: target.type, id: target.id };
     throw new StoreUnreadable('the image is not a relation column of a resource');
   }
 
@@ -238,7 +239,7 @@ export class ResourceColumnContributor extends RowContributors {
     const rows: unknown = await driver.select().from(table).columns([entry.idColumn]).where(c.column.column, value).take(limit);
     if (!Array.isArray(rows)) return [];
     return rows.flatMap((r: unknown) => {
-      const key = isRow(r) ? idText(r[entry.idColumn]) : undefined;
+      const key = isPlainObject(r) ? idText(r[entry.idColumn]) : undefined;
       return key === undefined ? [] : [key];
     });
   }

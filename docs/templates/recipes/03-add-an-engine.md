@@ -80,19 +80,22 @@ async function main() {
 void main();
 ```
 
-5. For a format built from the model, extend `TemplateRenderer` and write both `render()` and `renderToFile()`. Call it by type, since there is no template file to carry the extension.
+5. For a format built from the model, extend `TemplateRenderer` and write `render()`; `renderToFile()` of the base writes its text to a file. Call it by type, since there is no template file to carry the extension.
 
 ```ts sample
-import { writeFile } from 'fs/promises';
 import { DI, Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { ensureParentDir, TemplateRenderer, Templates } from '@spinajs/templates';
+import { TemplateRenderer, Templates } from '@spinajs/templates';
 
 interface IContactCard {
   fullName: string;
   email: string;
   phone?: string;
   company?: string;
+}
+
+function vcardText(value: string) {
+  return value.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
 }
 
 @Injectable(TemplateRenderer)
@@ -110,22 +113,16 @@ export class VCardRenderer extends TemplateRenderer {
       throw new InvalidArgument('vcard model requires fullName and email');
     }
 
-    const lines = ['BEGIN:VCARD', 'VERSION:4.0', `FN:${model.fullName}`, `EMAIL:${model.email}`];
+    const lines = ['BEGIN:VCARD', 'VERSION:4.0', `FN:${vcardText(model.fullName)}`, `EMAIL:${vcardText(model.email)}`];
     if (model.phone) {
-      lines.push(`TEL:${model.phone}`);
+      lines.push(`TEL:${vcardText(model.phone)}`);
     }
     if (model.company) {
-      lines.push(`ORG:${model.company}`);
+      lines.push(`ORG:${vcardText(model.company)}`);
     }
     lines.push('END:VCARD', '');
 
     return lines.join('\r\n');
-  }
-
-  public async renderToFile(template: string, model: IContactCard, filePath: string): Promise<void> {
-    const content = await this.render(template, model);
-    ensureParentDir(filePath);
-    await writeFile(filePath, content, 'utf-8');
   }
 }
 
@@ -143,7 +140,7 @@ void main();
 ## How it works
 
 - `@Injectable(TemplateRenderer)` adds the class to the renderer list. The first `DI.resolve(Templates)` builds every element, runs its async `resolve()` and keeps the list for the life of the `Templates` instance.
-- `CompiledTemplateRenderer.render()` checks the template name, gets the delegate from the [compiled-template cache](../03-compiled-template-cache.md) (calling your `compile()` only on a miss), resolves the language (argument, else the current request's language, else `intl.defaultLocale`), and calls the delegate with your `buildContext()`. Its `renderToFile()` writes that string and creates the folder.
+- `CompiledTemplateRenderer.render()` checks the template name, gets the delegate from the [compiled-template cache](../03-compiled-template-cache.md) (calling your `compile()` only on a miss), resolves the language (argument, else the current request's language, else `intl.defaultLocale`), and calls the delegate with your `buildContext()`.
 - `Templates` wraps your renderer the same way as a shipped one: the `template.render` / `template.compile` perf span with `engine` = your `Type`, and the `redact` option.
 
 Details: [Custom renderers](../06-custom-renderers.md) and [Compiled template renderer](../07-compiled-template-renderer.md).
@@ -160,6 +157,7 @@ Details: [Custom renderers](../06-custom-renderers.md) and [Compiled template re
 
 - **`Type` and `Extension` are global.** A second engine with the same value is never selected while the first is registered. Use specific names.
 - **Do not decorate a renderer with `@NewInstance()`, and do not register it with a factory.** Both are left out of the renderer list, so `Templates` never sees the engine.
+- **Nobody else escapes your output.** Escape model values for the format in the engine, as `vcardText()` does; for HTML and XML use `escapeHtml()` from `@spinajs/util`.
 - **Do not mutate the model in `buildContext()`.** Callers reuse models, eg. for the next mail recipient. Return a new object.
 - **`CompiledTemplateRenderer` ignores `options`.** Its `render()` takes no `onProgress`; override `renderToFile()` if you need to report progress.
 - **A compile error is not cached,** so a broken template is compiled again on every render until it is fixed.

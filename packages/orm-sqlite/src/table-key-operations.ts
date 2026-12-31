@@ -1,4 +1,5 @@
 import { IdentifierQuoter, OrmException, QueryContext, TableKeyOperations } from '@spinajs/orm';
+import { isObjectLike } from '@spinajs/util';
 import type { SqliteOrmDriver } from './index.js';
 import { withoutUnique } from './rebuild.js';
 
@@ -8,12 +9,8 @@ interface IIndexListRow {
   partial: number;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
 function isIndexListRow(row: unknown): row is IIndexListRow {
-  return isRecord(row) && typeof row.name === 'string' && typeof row.origin === 'string' && typeof row.partial === 'number';
+  return isObjectLike(row) && typeof row.name === 'string' && typeof row.origin === 'string' && typeof row.partial === 'number';
 }
 
 /**
@@ -33,10 +30,7 @@ export class SqliteTableKeyOperations extends TableKeyOperations {
       const partial = new Set(listed.filter((i) => i.partial === 1).map((i) => i.name));
       const origin = new Map(listed.map((i) => [i.name, i.origin]));
 
-      const keys = (await this.driver.schema().tableIndexes(table)).filter((i) => i.unique && !i.primary && i.inexact !== true && i.columns.length === columns.length && i.columns.every((c, n) => c === columns[n]) && !partial.has(i.name));
-      if (keys.length === 0) {
-        throw new OrmException(`table ${table} has no unique key over (${columns.join(', ')})`);
-      }
+      const keys = await this.uniqueKeysOver(table, columns, partial);
 
       for (const key of keys.filter((k) => origin.get(k.name) !== 'u')) {
         await this.driver.index().table(table).name(key.name).drop();

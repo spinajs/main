@@ -35,12 +35,12 @@ export default {
 
 2. In the consuming service, subscribe with `QueueService.consume()`. Key everything on `UserUUID`, never on a numeric id.
 3. For your own event, extend `UserEvent` with `@Event()`. Its constructor arguments must be optional: the consumer builds the event with no arguments, then fills it from the payload.
-4. Emit it with `_user_ev(EventClass, ...args)(user)`, the same way the actions emit theirs.
+4. Emit it with `ev(new EventClass(user, ...args))` of `@spinajs/queue`, the same way the actions emit theirs.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Event, QueueService } from '@spinajs/queue';
-import { UserCreated, UserDeleted, UserEvent, _user_ev, getUser } from '@spinajs/users';
+import { Event, QueueService, ev } from '@spinajs/queue';
+import { UserCreated, UserDeleted, UserEvent, getUser } from '@spinajs/users';
 import type { User } from '@spinajs/users';
 
 interface Crm {
@@ -64,7 +64,8 @@ export class UserPlanUpgraded extends UserEvent {
 export async function upgradePlan(uuid: string, plan: string): Promise<User> {
   const user = await getUser(uuid);
   // ... charge and store the plan, then announce it
-  return _user_ev(UserPlanUpgraded, plan)(user);
+  await ev(new UserPlanUpgraded(user, plan));
+  return user;
 }
 
 export async function startCrmSync(crm: Crm): Promise<void> {

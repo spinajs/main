@@ -1,8 +1,6 @@
 # `@spinajs/configuration-fs-protocol`
 
-Adds the `fs-path://` configuration protocol: a config value `fs-path://<provider>/<path>` turns into the absolute path that the named `@spinajs/fs` provider resolves `<path>` to.
-
-It does **not** read, create or check files or folders. It only computes a path string, lazily, on first read after the file providers exist. It does **not** work for providers without local paths (`fs-s3`, `fs-ftp`, `fs-onedrive`).
+Adds the `fs-path://` protocol to [`@spinajs/configuration`](../configuration/README.md). Write `fs-path://<provider>/<path>` in your config, and you read back the absolute path of `<path>` inside that `@spinajs/fs` provider. The root folder stays in one place, the provider entry.
 
 ## Install
 
@@ -14,13 +12,10 @@ npm install @spinajs/configuration-fs-protocol
 
 | Feature | What it does |
 | --- | --- |
-| [`fs-path://` values](01-fs-path-values.md) | Write a provider-relative path in config, read back an absolute path once `fsService` has registered the providers |
-| [Replacing or extending the protocol](02-replacing-or-extending-the-protocol.md) | `ConfigurationFsPathProtocol` in DI: subclass it, swap it out, or add a sibling protocol that reuses its resolver |
-| [Provider path resolution](03-provider-path-resolution.md) | How the named provider turns the path into a string; write a provider whose `resolvePath()` changes every `fs-path://` value |
-
-## Recipes
-
-Task-first guides: [configuration-fs-protocol recipes](recipes/README.md).
+| [`fs-path://` values](01-fs-path-values.md) | Write a folder relative to a provider; readable once `fsService` has started |
+| [Extending the protocol](02-replacing-or-extending-the-protocol.md) | Write a subclass that reports a wrong provider name, or a protocol with its own prefix |
+| [Provider path resolution](03-provider-path-resolution.md) | See which path each provider gives, or write a provider with its own folder layout |
+| [Recipes](recipes/README.md) | Keep folder paths per environment; write a protocol that creates the folder too |
 
 ## Quick start
 
@@ -62,6 +57,10 @@ export class InvoiceArchive extends AsyncService {
   }
 }
 ```
+
+## Not in this package
+
+It does not read, create or check files or folders: it only computes a path string, on the first read after the file providers exist. It does not work for providers without local paths (`fs-s3`, `fs-ftp`, `fs-onedrive`); their values stay `null`.
 
 ## Related packages
 

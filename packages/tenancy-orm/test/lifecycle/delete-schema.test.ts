@@ -102,7 +102,7 @@ describe('deleting a schema-mode tenant', function () {
     // What a process that did not hear the bus still holds: a connection whose path is the tenant schema, then the shared one.
     const extra: unknown = placed.base.Options.Options;
     const shared = extra !== null && typeof extra === 'object' && 'Schema' in extra ? String(extra.Schema) : 'public';
-    placed.orm.addConnection('holder', { ...placed.base.Options, Name: 'holder', DefaultConnection: false, Replicas: undefined, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), Schema: ['t_acme', shared] } });
+    placed.orm.addConnection('holder', { ...placed.base.Options, Name: 'holder', Replicas: undefined, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), Schema: ['t_acme', shared] } });
     const holder = placed.orm.Connections.get('holder');
     if (holder === undefined) throw new Error('no holder connection');
     try {

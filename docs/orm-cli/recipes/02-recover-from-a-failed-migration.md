@@ -91,11 +91,11 @@ flowchart TD
 
 A migration whose `up()` throws keeps its row in the tracking table with `FinishedAt` empty and the error in `Logs`. That row blocks every later `migrate-up` on its connection, and the application's boot check refuses it. `migrate-resolve` runs on `resolveCliMigrator()`, which boots without that check, so it can reach the blocked connection. It takes the connection's run lock, accepts only a failed or interrupted row, and stamps it applied or rolled back.
 
-Details: [Resolving failed migrations](../04-resolving-failed-migrations.md), [Migrations: migration states](../../orm/10-migrations.md#migration-states), [Migrations: recovering from a failed run](../../orm/10-migrations.md#recovering-from-a-failed-run).
+Details: [Resolving failed migrations](../04-resolving-failed-migrations.md), [Migrations: migration states](../../orm/31-running-migrations.md#migration-states), [Migrations: recovering from a failed run](../../orm/31-running-migrations.md#recovering-from-a-failed-run).
 
 ## Variations
 
-- **An interrupted migration (`??`).** The process died before it recorded any outcome. Nothing blocks, and the next `migrate-up` re-runs it from the top. When you know the first attempt completed, record it with `--applied` so it does not run twice.
+- **An interrupted migration (`??`).** The process died before it recorded any outcome, or it lost its session lock (postgres, mysql, mssql) and still works. Make sure that it is gone before you run `migrate-up` or `migrate-resolve`. Nothing blocks, and the next `migrate-up` re-runs it from the top. When you know the first attempt completed, record it with `--applied` so it does not run twice.
 - **Take back the last release.** `migrate-down` reverses the last applied batch, which is one `migrate-up` run, through each migration's `down()`. `--name` reverses one migration, `--all` every applied one, `--connection` limits either to one connection.
 
   ```bash
@@ -112,7 +112,6 @@ Details: [Resolving failed migrations](../04-resolving-failed-migrations.md), [M
 - **Editing a migration that is already applied.** `migrate-status` flags it with `[checksum mismatch - the file changed after it was applied]`, and the change never runs. Fix an applied migration with a new migration.
 - **A failed migration whose class was deleted.** `migrate-resolve` refuses a migration it cannot find; delete its row from the tracking table by hand.
 - **`migrate-down` without `--all`.** It reverses the last batch only. A short `Rolled back 1 migration(s)` is not a full teardown.
-- **`migrate-down --name` warnings.** The migration service may warn that other rows of the batch have no registered class. Those rows are healthy; do not delete them.
 
 ## See also
 

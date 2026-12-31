@@ -1,16 +1,18 @@
 import 'mocha';
+import { inspect } from 'node:util';
 import { expect } from 'chai';
 import { Intl } from '@spinajs/intl';
 import { DI, Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 import type { Configuration } from '@spinajs/configuration';
-import { testManifest, withManifest } from '@spinajs/testing';
+import { configurationViolations, testManifest, withManifest } from '@spinajs/testing';
 
 import { httpApp, TestConfiguration } from './common.js';
 import { BaseController, BasePath, Controllers, ErrorHandlerService, File, FileInfoMiddleware, FileUploadMiddleware, Get, Ok, Post, resolveConfigErrorHandlers, resolveConfiguredTypes, RouteMiddleware } from '../src/index.js';
 import { globalRouteMiddlewareDescriptors } from '../src/global-route-middlewares.js';
 import { uploadMiddlewares } from '../src/route-args/FromForm.js';
+import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import type { IUploadedFile } from '../src/index.js';
 
 abstract class Step {
@@ -107,14 +109,17 @@ describe('resolveConfiguredTypes', () => {
   it('refuses an unknown name with InvalidOption naming the key and the name', () => {
     const err = thrownBy(() => resolve(['StepByBase', 'NoSuchStep']));
     expect(err).to.be.instanceOf(InvalidOption);
-    expect(err.message).to.contain(KEY).and.to.contain('NoSuchStep').and.to.contain('Step');
+    expect(err.message).to.contain(KEY);
+    expect(err.message).to.contain('NoSuchStep');
+    expect(err.message).to.contain('Step');
   });
 
   it('refuses a name or a class that does not extend the base', () => {
     for (const entry of ['NotAStep', NotAStep, { service: NotAStep }]) {
       const err = thrownBy(() => resolve([entry]));
-      expect(err, String(entry)).to.be.instanceOf(InvalidOption);
-      expect(err.message).to.contain(KEY).and.to.contain('NotAStep');
+      expect(err, inspect(entry)).to.be.instanceOf(InvalidOption);
+      expect(err.message).to.contain(KEY);
+      expect(err.message).to.contain('NotAStep');
     }
   });
 
@@ -122,7 +127,8 @@ describe('resolveConfiguredTypes', () => {
     for (const entry of [42, null, ['StepByBase'], { options: [] }, { service: 3 }]) {
       const err = thrownBy(() => resolve([entry]));
       expect(err, JSON.stringify(entry)).to.be.instanceOf(InvalidOption);
-      expect(err.message).to.contain(KEY).and.to.contain(JSON.stringify(entry));
+      expect(err.message).to.contain(KEY);
+      expect(err.message).to.contain(JSON.stringify(entry));
     }
   });
 });
@@ -137,7 +143,8 @@ describe('configured services per key', () => {
       const err = thrownBy(() => globalRouteMiddlewareDescriptors(cfgOf('http.routes.middlewares', [{ service: 'SelfOnlyRouteMiddleware', options: { a: 1 } }, 'NoSuchRouteMiddleware']), DI.RootContainer));
       expect(err).to.be.instanceOf(InvalidOption);
       // entries are checked in config order: the first bad one is named
-      expect(err.message).to.contain('http.routes.middlewares').and.to.contain('options of "SelfOnlyRouteMiddleware"');
+      expect(err.message).to.contain('http.routes.middlewares');
+      expect(err.message).to.contain('options of "SelfOnlyRouteMiddleware"');
     });
   });
 
@@ -151,14 +158,14 @@ describe('configured services per key', () => {
     it('refuses an unknown name with InvalidOption naming the key and the name', async () => {
       const err = await rejectionOf(() => resolveConfigErrorHandlers(cfgOf('http.errors.handlers', [{ service: 'NoSuchHandler' }]), DI.RootContainer));
       expect(err).to.be.instanceOf(InvalidOption);
-      expect(err.message).to.contain('http.errors.handlers').and.to.contain('NoSuchHandler');
+      expect(err.message).to.contain('http.errors.handlers');
+      expect(err.message).to.contain('NoSuchHandler');
     });
 
-    it('keeps the { service } shape: a bare name or a class is refused', async () => {
+    it('keeps the { service } shape: the schema refuses a bare name or a class at boot', async () => {
       for (const entry of ['NamedHandler', NamedHandler, { service: NamedHandler }]) {
-        const err = await rejectionOf(() => resolveConfigErrorHandlers(cfgOf('http.errors.handlers', [entry]), DI.RootContainer));
-        expect(err, String(entry)).to.be.instanceOf(InvalidOption);
-        expect(err.message).to.contain('http.errors.handlers');
+        const violations = await configurationViolations({ schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { errors: { handlers: [entry] } } } });
+        expect(violations.some((path) => path.startsWith('http.errors.handlers.0')), inspect(entry)).to.eq(true);
       }
     });
   });
@@ -174,7 +181,8 @@ describe('configured services per key', () => {
     it('refuses an unknown name with InvalidOption naming the key and the name', () => {
       const err = thrownBy(() => uploadMiddlewares(['FileInfoMiddleware', 'NoSuchUploadMiddleware'], DI.RootContainer));
       expect(err).to.be.instanceOf(InvalidOption);
-      expect(err.message).to.contain('http.upload.middlewares').and.to.contain('NoSuchUploadMiddleware');
+      expect(err.message).to.contain('http.upload.middlewares');
+      expect(err.message).to.contain('NoSuchUploadMiddleware');
     });
 
     @BasePath('configured-upload')
@@ -195,8 +203,8 @@ describe('configured services per key', () => {
 
     const uploadConfig = (middlewares: unknown[]) =>
       class extends TestConfiguration {
-        public async resolve(): Promise<void> {
-          await super.resolve();
+        public async load(): Promise<void> {
+          await super.load();
           const config = this.Config as { http: Record<string, unknown>; system: { dirs: Record<string, unknown> } };
           config.http.upload = { middlewares };
           // only the controller a test registers, not the upload routes of test/controllers
@@ -221,7 +229,8 @@ describe('configured services per key', () => {
         await app.dispose();
       });
       expect(err).to.be.instanceOf(InvalidOption);
-      expect(err.message).to.contain('http.upload.middlewares').and.to.contain('NoSuchUploadMiddleware');
+      expect(err.message).to.contain('http.upload.middlewares');
+      expect(err.message).to.contain('NoSuchUploadMiddleware');
     });
 
     it('is not read by a controller without upload routes', async () => {

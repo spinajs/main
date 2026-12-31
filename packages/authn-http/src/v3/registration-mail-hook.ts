@@ -2,6 +2,7 @@ import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { Autoinject, Container, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, AfterContext } from '@spinajs/hooks';
@@ -37,13 +38,13 @@ export class RegistrationMailHook extends ActionHook<'authn.registration'> {
       await this.send(ctx.output, ctx.input.ctx);
     } catch (err) {
       // The class only: a transport error can carry the address.
-      this.Log.warn({ errorName: err instanceof Error ? err.constructor.name : typeof err }, 'A registration mail could not be requested: ${errorName}');
+      this.Log.warn({ errorName: errorClassOf(err) }, 'A registration mail could not be requested: ${errorName}');
     }
   }
 
   protected async send(outcome: RegistrationOutput, ctx: AuthnContext): Promise<void> {
     const passwords = await this.Container.resolve<PasswordService>(PasswordService);
     if (outcome.status === 'created') await passwords.requestVerification?.(outcome.id, ctx);
-    else if (this.NotifyExisting !== false) await passwords.notifyAccountExists?.(outcome.id, ctx);
+    else if (this.NotifyExisting) await passwords.notifyAccountExists?.(outcome.id, ctx);
   }
 }

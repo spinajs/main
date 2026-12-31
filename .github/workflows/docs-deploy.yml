@@ -1,15 +1,17 @@
 name: docs-deploy
 
-# Builds the documentation platform once and deploys it to Cloudflare Workers: production on a push
-# to v4, one Worker Preview per same-repository pull request. Deploys run only from this workflow.
+# Builds the documentation platform once per run and deploys it to Cloudflare Workers:
+#   push to v4                    staging
+#   same-repository pull request  a Worker Preview of the staging Worker
+#   run by hand on v4             staging, or production with target: production
 #
 # The build job runs PR code without secrets, so fork PRs are built but never deployed. The preview
 # job holds the Cloudflare token (same-repository PRs only); the comment job holds the PR write token
 # and checks out nothing.
 #
-# Needs: environments docs-production (deployment branch v4) and docs-preview, each with the secrets
-# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; repository variables DOCS_SITE_ORIGIN and
-# DOCS_WORKERS_PLAN (free | paid).
+# Needs: the secret CLOUDFLARE_API_TOKEN, the repository variable CLOUDFLARE_ACCOUNT_ID and the environment
+# docs-production (deployment branch v4). Without the variable the deploy jobs are skipped and the
+# checks still run. Optional variable: DOCS_WORKERS_PLAN (free | paid).
 #
 # Node 22.x everywhere: astro needs >= 22.23.4 and eslint-plugin-astro ^22.22.3 || ^24.16.0, so the
 # latest 22 satisfies both while an early 24 (< 24.16) breaks the site lint.
@@ -20,20 +22,35 @@ on:
     paths:
       - "docs/**"
       - "docs-platform/**"
+      - "packages/*/package.json"
+      # The product page reads these two.
+      - "package.json"
+      - "packages/create-spinajs/templates/base/src/controllers/HealthController.ts"
       - ".github/workflows/docs-*.yml"
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths:
       - "docs/**"
       - "docs-platform/**"
+      - "packages/*/package.json"
+      # The product page reads these two.
+      - "package.json"
+      - "packages/create-spinajs/templates/base/src/controllers/HealthController.ts"
       - ".github/workflows/docs-*.yml"
   workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy (look at staging before production)
+        type: choice
+        options: [staging, production]
+        default: staging
 
 permissions:
   contents: read
 
 env:
-  DOCS_SITE_ORIGIN: ${{ vars.DOCS_SITE_ORIGIN || 'https://docs.example.com' }}
+  # The hosts are those of docs-platform/site/wrangler.jsonc.
+  DOCS_SITE_ORIGIN: ${{ inputs.target == 'production' && 'https://spinajs.dev' || 'https://spinajs-docs-staging.coderush.workers.dev' }}
   PREVIEW_NAME: pr-${{ github.event.pull_request.number }}
 
 jobs:
@@ -42,7 +59,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: docs-build-${{ github.ref }}
+      # By event: a push to v4 must not cancel a production build started by hand.
+      group: docs-build-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     defaults:
       run:
@@ -85,23 +103,34 @@ jobs:
       - name: test deploy scripts
         run: npm test --workspace deploy
 
+      - name: test model and site
+        env:
+          DOCS_TEST_PLAYWRIGHT: "1"
+        run: npm test --workspace model --workspace site
+
+      - name: test site build over fixtures
+        env:
+          DOCS_TEST_PLAYWRIGHT: "1"
+        run: npm run test:build --workspace site
+
       - name: build model
         run: npm run build --workspace model --if-present
 
       - name: build site
         env:
-          DOCS_REQUIRE_PUBLIC_ORIGIN: ${{ github.event_name == 'push' && '1' || '' }}
+          DOCS_REQUIRE_PUBLIC_ORIGIN: "1"
         run: |
           if [ -f site/package.json ]; then npm run build --workspace site --if-present; fi
-          if [ ! -f site/dist/index.html ]; then
-            echo "::notice::the site build produced no dist/index.html, deploying the placeholder"
+          if [ ! -f site/dist/docs/index.html ]; then
+            echo "::notice::the site build produced no dist/docs/index.html, deploying the placeholder"
             mkdir -p site/dist
             cp -R deploy/placeholder/. site/dist/
           fi
 
+      # Mode preview keeps search engines out.
       - name: finalize dist
         env:
-          MODE: ${{ github.event_name == 'pull_request' && 'preview' || 'production' }}
+          MODE: ${{ inputs.target == 'production' && 'production' || 'preview' }}
         run: node deploy/bin/finalize-dist.ts --dist site/dist --mode "$MODE" --origin "$DOCS_SITE_ORIGIN"
 
       - name: asset budget
@@ -116,17 +145,19 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  deploy-production:
+  deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/v4'
+    if: vars.CLOUDFLARE_ACCOUNT_ID != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/v4'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      TARGET: ${{ inputs.target || 'staging' }}
     environment:
-      name: docs-production
-      url: ${{ vars.DOCS_SITE_ORIGIN }}
+      name: docs-${{ inputs.target || 'staging' }}
+      url: ${{ inputs.target == 'production' && 'https://spinajs.dev' || 'https://spinajs-docs-staging.coderush.workers.dev' }}
     # Deploys queue and are never cancelled: a cancelled deploy is left half applied.
     concurrency:
-      group: docs-deploy-production
+      group: docs-deploy-${{ inputs.target || 'staging' }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -141,12 +172,6 @@ jobs:
         working-directory: docs-platform
         run: npm ci
 
-      # Canonical links, the sitemap and the MCP index carry this origin; never deploy the placeholder.
-      - name: check the production origin
-        working-directory: docs-platform
-        run: |
-          node --input-type=module -e "import { assertPublicOrigin } from '@docs-platform/model/site-origin'; assertPublicOrigin(process.env.DOCS_SITE_ORIGIN, { allowWorkersDev: true });"
-
       - uses: actions/download-artifact@v4
         with:
           name: site-dist
@@ -156,17 +181,17 @@ jobs:
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: docs-platform/site
           packageManager: npm
-          command: deploy --message "${{ github.sha }}"
+          command: deploy --env ${{ env.TARGET }} --message "${{ github.sha }}"
 
-      - name: smoke production
+      - name: smoke
         working-directory: docs-platform
         run: node deploy/bin/smoke.ts --origin "$DOCS_SITE_ORIGIN" --full-site
 
       - name: rollback hint
-        if: failure()
+        if: failure() && env.TARGET == 'production'
         run: |
           {
             echo "### Production deploy or smoke failed"
@@ -176,7 +201,7 @@ jobs:
 
   preview:
     needs: build
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: vars.CLOUDFLARE_ACCOUNT_ID != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -225,10 +250,10 @@ jobs:
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: docs-platform/site
           packageManager: npm
-          command: preview --name ${{ env.PREVIEW_NAME }} --message "${{ github.event.pull_request.head.sha }}"
+          command: preview --env staging --name ${{ env.PREVIEW_NAME }} --message "${{ github.event.pull_request.head.sha }}"
 
       - name: smoke site preview
         working-directory: docs-platform
@@ -270,7 +295,7 @@ jobs:
             else await github.rest.issues.createComment({ owner, repo, issue_number, body });
 
   preview-cleanup:
-    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    if: vars.CLOUDFLARE_ACCOUNT_ID != '' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: docs-preview
@@ -298,7 +323,7 @@ jobs:
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: docs-platform/site
           packageManager: npm
-          command: preview delete --name ${{ env.PREVIEW_NAME }} --skip-confirmation
+          command: preview delete --env staging --name ${{ env.PREVIEW_NAME }} --skip-confirmation

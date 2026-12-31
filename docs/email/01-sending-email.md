@@ -44,7 +44,7 @@ The service does **not** render templates or build MIME messages. It hands the `
 | `template` | `string \| IEmailTemplate` | transport | A file in the `email.templateFs` filesystem, or `{ file, fs }` for another filesystem. |
 | `templateId` | `string` | transport | Id of a template stored by a mail provider. Not read by the SMTP transport. |
 | `model` | `any` | transport | Data for the template. |
-| `lang` | `string` | transport | Language passed to the template renderer. |
+| `lang` | `string` | transport | Language passed to the template renderer. See [Mail language](10-mail-language.md). |
 | `attachements` | `IEmailAttachement[]` | service, transport | Files to attach. Note the spelling. See [Attachments](05-attachments.md). |
 | `replyTo` | `string` | transport | Reply-To header. |
 | `priority` | `string` | transport | Not read by the SMTP transport. |
@@ -60,7 +60,6 @@ The service does **not** render templates or build MIME messages. It hands the `
 | --- | --- |
 | `emailSend(email)` | Resolves `EmailService` from the root container and calls `send(email)`. |
 | `emailDeferred(email)` | Resolves `EmailService` and calls `sendDeferred(email)`. Returns the `EmailSend` job. |
-| `_emailSend(email)`, `_emailDeferred(email)` | Same as above, kept for compatibility. |
 
 ### The `EmailSent` event
 
@@ -89,30 +88,28 @@ All logs go to the `email` logger. Recipient addresses appear only at trace leve
 
 ## Configuration
 
-The `email` section is validated by the schema `spinajs/email.configuration.schema.json`. The schema registers itself when the package is imported, and again from the `EmailBootstrapper` bootstrapper.
+The `email` section is validated by the schema `spinajs/email.configuration.schema.json`. The schema registers itself when the package is imported.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `email.connections` | `EmailConnectionOptions[]` | not set | unique entries, each with `name` and `service` | One transport per entry. Without it `send()` cannot find any connection. |
+| `email.connections` | `EmailConnectionOptions[]` | `[]` | unique entries, each with `name` and `service` | One transport per entry. Without it `send()` cannot find any connection. |
 | `email.connections[].name` | `string` | required | any | Connection name; `IEmail.connection` selects it. |
 | `email.connections[].service` | `string` | required | class name of a registered `EmailSender` | Transport class, see [Transports](02-transports.md). |
-| `email.connections[].host`, `port`, `user`, `password`, `ssl` | `string`, `number`, `string`, `string`, `boolean` | not set | transport-specific | Server access, read by the transport. |
+| `email.connections[].host`, `port`, `user`, `password`, `ssl` | `string`, `number`, `string`, `string`, `boolean` | not set | transport-specific; `port` an integer 1 to 65535 | Server access, read by the transport. A `password` that begins like `name://`, such as a reference whose [protocol](../configuration/05-config-var-protocols.md) nobody registered, is refused at boot. |
 | `email.connections[].defaults.mailFrom` | `string` | not set | address | Sender used by the SMTP transport when `IEmail.from` is missing. |
 | `email.connections[].templates.defaults` | `object` | not set | any | Template values the SMTP transport merges into `model`. |
 | `email.connections[].redirectTo` | `string[]` | not set | addresses | Test inboxes, see [Recipient redirect](06-recipient-redirect.md). |
-| `email.connections[].resilience.retries`, `delay`, `timeout` | `number` | transport defaults | ms for `delay` and `timeout` | In-process retry of one send, applied by the transport. |
+| `email.connections[].resilience.retries`, `delay`, `timeout` | `number` | `2`, `500`, `30000` | integers; `retries` and `delay` `>= 0`, `timeout` `>= 1`; ms for `delay` and `timeout` | In-process retry of one send, applied by the transport. |
 | `email.connections[].options` | `object` | not set | transport-specific | Extra options; the SMTP transport merges them into the nodemailer transport. |
 | `email.defaultConnection` | `string` | not set | a connection name | Read by [`EmailPasswordMailer`](08-password-mailer.md) and by other packages; not by `send()`. |
-| `email.templateFs` | `string` | `'email-templates'` | a registered fs provider name | Filesystem each `EmailSender` resolves for string templates. Must exist when set. |
-| `email.retry.count` | `number` | `3` | `>= 0` | Queue retry count for deferred mails. |
+| `email.templateFs` | `string` | `'email-templates'` | a registered fs provider name, or `''` | Filesystem each `EmailSender` resolves for string templates. A name must be registered; `''` skips the lookup. |
+| `email.retry.count` | `number` | `3` | integer `>= 0` | Queue retry count for deferred mails. |
 | `email.attachments.check` | `boolean` | `true` | `true`, `false` | Read attachments in the service as the caller, see [Attachments](05-attachments.md). |
 | `email.password.*` | object | see [Password mails](08-password-mailer.md) | | Reset and invite mails. |
-| `email.queue` | `string` | not set | any | Accepted by the schema, but read by no code. Queue selection is `queue.routing`. |
 | `configuration.isProduction` | `boolean` | from the configuration package | | Turns off `redirectTo`. |
 | `fs.defaultProvider` | `string` | not set | fs provider name | Filesystem of attachments without `provider`. |
 
-```ts
-// config/email.ts in your app
+```ts title="config/email.ts"
 export default {
   email: {
     defaultConnection: 'main',
@@ -142,7 +139,6 @@ export default {
 | --- | --- | --- | --- | --- |
 | Email service | `EmailService`, singleton, resolved by type | `DefaultEmailService` | your subclass | [Replacing or extending `EmailService`](03-email-service.md) |
 | Transport | `EmailSender`, new instance per connection | none | `BlackHoleEmailSender`, `EmailSenderSmtp` | [Transports](02-transports.md) |
-| Config schema | `Bootstrapper` `EmailBootstrapper` | registers the schema | none | not meant to be replaced |
 
 ## Important behaviour
 

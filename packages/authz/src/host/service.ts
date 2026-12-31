@@ -2,7 +2,8 @@ import { Container, Inject, Injectable, PerChildInstance, Service } from '@spina
 import type { Class, IContainer } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
-import { deepFreeze, quote as q } from '@spinajs/util';
+import { deepFreeze, quote as q, isObjectLike } from '@spinajs/util';
+import { describeError } from '../describe.js';
 
 import { AccessDenied, AuthzConfigError } from '../contracts/errors.js';
 import { AuthorizationModel, Combinator, NativeFilter } from '../contracts/model.js';
@@ -42,7 +43,6 @@ import { engineLog, thrownError } from './log.js';
 import type { AuthzLog } from './log.js';
 import { currentPrincipal, requestScope, runWithPrincipal } from './storage.js';
 import { AccessChangeRouter } from './push.js';
-import { isObject } from '../engine/internal/util.js';
 // The default ChangeBus, DecisionAudit, DecisionCache and AuthzClock registrations.
 import './bus.js';
 import './audit.js';
@@ -92,8 +92,7 @@ const users = new WeakMap<AuthorizationModel, Set<DefaultAuthzService>>();
 // Every DecisionCache an Authorizer ever used: a rebuilt Authorizer must never adopt one (it may hold the old entries).
 const usedCaches = new WeakSet<object>();
 
-const describeError = (e: unknown): string => (e instanceof Error ? e.message : q(e));
-const modelName = (m: unknown): string | undefined => (isObject(m) && typeof m.name === 'string' ? m.name : undefined);
+const modelName = (m: unknown): string | undefined => (isObjectLike(m) && typeof m.name === 'string' ? m.name : undefined);
 
 @PerChildInstance()
 @Injectable(AuthzService)
@@ -157,7 +156,7 @@ export class DefaultAuthzService extends AuthzService {
   /** @spinajs run-as */
   async runAs<T>(principal: Principal, reason: string, fn: () => Promise<T>): Promise<T> {
     const s = this.state();
-    if (!isObject(principal)) throw new AuthzConfigError(`Authz domain ${q(s.name)}: runAs needs a principal object`);
+    if (!isObjectLike(principal)) throw new AuthzConfigError(`Authz domain ${q(s.name)}: runAs needs a principal object`);
     if (typeof reason !== 'string' || reason.trim() === '') throw new AuthzConfigError(`Authz domain ${q(s.name)}: runAs needs a non-empty reason`);
     if (typeof fn !== 'function') throw new AuthzConfigError(`Authz domain ${q(s.name)}: runAs needs a function to run`);
     if (s.cfg.audit.runAs && s.audit) this.record(s, { kind: 'runAs', principal: { type: principal.type, id: principal.id }, reason });
@@ -326,7 +325,7 @@ export class DefaultAuthzService extends AuthzService {
   }
 
   private withPrincipal(req: CheckInput): CheckInput {
-    if (!isObject(req)) return req;
+    if (!isObjectLike(req)) return req;
     // Only a request without any principal key (own or inherited) runs as current(); an explicit undefined meets the engine gate.
     return 'principal' in (req as object) ? req : { ...req, principal: this.current() };
   }
@@ -335,7 +334,7 @@ export class DefaultAuthzService extends AuthzService {
     const fail = (e: unknown) => this.log.error({ error: thrownError(e), domain: s.name, entryKind: entry.kind }, 'Authz domain ${domain}: audit of ${entryKind} failed');
     try {
       const r: unknown = s.audit!.record(entry);
-      if (isObject(r) && typeof r.then === 'function') (r as unknown as Promise<void>).then(undefined, fail);
+      if (isObjectLike(r) && typeof r.then === 'function') (r as unknown as Promise<void>).then(undefined, fail);
     } catch (e) {
       fail(e);
     }
@@ -385,7 +384,7 @@ export class DefaultAuthzService extends AuthzService {
 
   private async boot(claimed: AuthorizationModel[], fresh: AuthorizationModel[]): Promise<Booted> {
     const container = this.container;
-    if (!isObject(container) || typeof container.resolve !== 'function') throw new AuthzConfigError('AuthzService needs the container it is resolved in');
+    if (!isObjectLike(container) || typeof container.resolve !== 'function') throw new AuthzConfigError('AuthzService needs the container it is resolved in');
 
     const domains: unknown = await container.resolve(AuthzDomains);
     if (!(domains instanceof DefaultAuthzDomains)) throw new AuthzConfigError('AuthzService needs DefaultAuthzDomains as the AuthzDomains singleton');
@@ -447,7 +446,7 @@ export class DefaultAuthzService extends AuthzService {
       if (registered.length > 0) this.log.warn({ domain: name, registered: registered.join(', ') }, 'Authz domain ${domain}: authz.models is not set, so no model is active and every check denies; registered models: ${registered}');
     }
     for (const [i, model] of models.entries()) {
-      if (!isObject(model) || typeof model.init !== 'function') throw new AuthzConfigError(`${where}: models[${i}] (${q(modelName(model))}) is not an AuthorizationModel`);
+      if (!isObjectLike(model) || typeof model.init !== 'function') throw new AuthzConfigError(`${where}: models[${i}] (${q(modelName(model))}) is not an AuthorizationModel`);
     }
     const diManaged = models.filter((m) => m instanceof Service && levels.some((c) => c.isCached(m)));
     for (const model of models) {
@@ -484,7 +483,7 @@ export class DefaultAuthzService extends AuthzService {
     );
     const own = container;
     for (const [i, adapter] of adapters.entries()) {
-      if (adapterOwners[i] !== own || !isObject(adapter) || typeof adapter.permissions !== 'function') continue;
+      if (adapterOwners[i] !== own || !isObjectLike(adapter) || typeof adapter.permissions !== 'function') continue;
       step(`permissions of adapter ${q(adapter.kind)}`, () => register(adapter.permissions!(), `adapter:${adapter.kind}`));
     }
 
@@ -515,7 +514,7 @@ export class DefaultAuthzService extends AuthzService {
       registry,
       combine: cfg.combine,
       // validateBoot adds the built-in algorithms itself.
-      combinators: combinators.map((c) => (isObject(c) ? c.name : c) as string),
+      combinators: combinators.map((c) => (isObjectLike(c) ? c.name : c) as string),
       adapters,
       scopeResolvers,
       relations,
@@ -533,14 +532,14 @@ export class DefaultAuthzService extends AuthzService {
     const admin = (await container.resolveOptional(AuthzAdmin)) as AuthzAdmin | undefined;
     const hooks = configAt(this.Config, ['hooks', 'check']) === true ? await container.resolve<Hooks>(Hooks) : undefined;
     const clock = (await container.resolve(AuthzClock)) as unknown;
-    if (!isObject(clock) || typeof clock.now !== 'function') throw new AuthzConfigError(`${where}: the resolved AuthzClock has no now()`);
+    if (!isObjectLike(clock) || typeof clock.now !== 'function') throw new AuthzConfigError(`${where}: the resolved AuthzClock has no now()`);
     const now = () => (clock as unknown as AuthzClock).now();
 
     let cache: DecisionCache | undefined;
     // maxEntries 0 means no L2 (LruDecisionCache needs at least one entry).
     if (cfg.cache.maxEntries > 0) {
       cache = (await container.resolve(DecisionCache, [{ maxEntries: cfg.cache.maxEntries, clock: now }])) as DecisionCache;
-      if (isObject(cache) && usedCaches.has(cache)) throw new AuthzConfigError(`${where}: the resolved DecisionCache was already used by an Authorizer; register DecisionCache as a factory so each domain gets a fresh one`);
+      if (isObjectLike(cache) && usedCaches.has(cache)) throw new AuthzConfigError(`${where}: the resolved DecisionCache was already used by an Authorizer; register DecisionCache as a factory so each domain gets a fresh one`);
     }
 
     const authorizer = new Authorizer({
@@ -678,7 +677,7 @@ export class DefaultAuthzService extends AuthzService {
     if (!domains || name === undefined) return;
     try {
       let tags: readonly string[];
-      if (!isObject(change)) tags = ['*'];
+      if (!isObjectLike(change)) tags = ['*'];
       else if (!domains.affects(change.domain, name)) return;
       else tags = Array.isArray(change.tags) ? change.tags : ['*'];
       if (this.booted) this.invalidate(tags);

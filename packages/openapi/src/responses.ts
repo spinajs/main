@@ -1,5 +1,6 @@
 import type { ControllerEntry, RouteEntry } from '@spinajs/manifest';
 import type { OpenAPIV3_1 } from 'openapi-types';
+import { isPlainObject } from '@spinajs/util';
 import { applyCacheHeaders } from './cache-headers.js';
 import type { ComponentRegistry } from './components.js';
 import { IDEMPOTENCY_ANSWERS, REPLAYED_HEADER, REPLAYED_HEADER_NAME, RETRY_AFTER_HEADER } from './idempotency.js';
@@ -22,22 +23,20 @@ function problem(status: number, description: string | undefined, registry: Comp
 
 type Schema = Record<string, unknown>;
 
-const isSchema = (v: unknown): v is Schema => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /**
  * The response schema of a field-filtered route (`@Access(…, { fields })`): every property optional and marked with
  * the permission whose field set decides it. A component is copied inline, so routes without filtering keep it as is.
  */
 export function redactable(schema: unknown, permission: string, registry: ComponentRegistry, depth = 0): unknown {
-  if (!isSchema(schema) || depth > 8) return schema;
+  if (!isPlainObject(schema) || depth > 8) return schema;
   if (typeof schema.$ref === 'string') {
     const component = registry.schemas()[schema.$ref.replace('#/components/schemas/', '')];
-    return isSchema(component) ? redactable(component, permission, registry, depth + 1) : schema;
+    return isPlainObject(component) ? redactable(component, permission, registry, depth + 1) : schema;
   }
   const { required: _required, ...rest } = schema;
   const out: Schema = { ...rest };
-  if (isSchema(schema.items)) out.items = redactable(schema.items, permission, registry, depth + 1);
-  if (isSchema(schema.properties)) out.properties = Object.fromEntries(Object.entries(schema.properties).map(([name, p]) => [name, isSchema(p) ? { ...p, 'x-spina-fields': permission } : p]));
+  if (isPlainObject(schema.items)) out.items = redactable(schema.items, permission, registry, depth + 1);
+  if (isPlainObject(schema.properties)) out.properties = Object.fromEntries(Object.entries(schema.properties).map(([name, p]) => [name, isPlainObject(p) ? { ...p, 'x-spina-fields': permission } : p]));
   for (const key of ['anyOf', 'oneOf', 'allOf'] as const) if (Array.isArray(schema[key])) out[key] = (schema[key] as unknown[]).map((m) => redactable(m, permission, registry, depth + 1));
   return out;
 }

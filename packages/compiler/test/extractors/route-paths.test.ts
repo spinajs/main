@@ -4,10 +4,10 @@ import type { IRoute } from '@spinajs/http';
 import { servedPath, type ControllerEntry } from '@spinajs/manifest';
 import { createContext } from '../../src/context.js';
 import { extractControllers } from '../../src/extractors/controllers.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('controller and route paths', () => {
-  const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const unit = fixtureProgram('unit');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
   const controllers = extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('route-paths.ts'))!);
   const byName = (name: string): ControllerEntry => controllers.find((c) => c.className === name)!;

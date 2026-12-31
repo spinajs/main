@@ -2,23 +2,24 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheService } from '@spinajs/cache';
 import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import { Connection, Model, ModelBase, Primary, QueryMiddleware, RawQuery, SqlExpressions, WriteCaptureRequired, writeStatementOf } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { CacheTagLogWriteFailed, CacheWriteObserver, Cacheable, DbTagBus, cacheOrmSettings } from '../src/index.js';
-import { SQLITE_DB, bootCacheApp, mainDriver, seed, statements } from './support/app.js';
+import { CacheWriteObserver } from '../src/capture-bulk.js';
+import { CacheTagLog, CacheTagLogWriteFailed, Cacheable } from '../src/index.js';
+import { SQLITE_DB, bootCacheApp, heard, mainDriver, seed, statements } from './support/app.js';
 import type { CacheAppOptions, StatementSpy } from './support/app.js';
 import { logRows } from './support/log.js';
-import { Customer, Invoice, Note } from './support/models.js';
+import { Customer, Invoice, Note, Stock } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
 const BLIND = ['any:invoice', 'bulk:invoice'];
-const CAPTURE = { bus: 'DbTagBus', orm: { bulkWrites: 'capture' } };
+const CAPTURE = { orm: { bulkWrites: 'capture' } };
 
 @Connection('main')
 @Model('shop_note')
@@ -70,14 +71,12 @@ describe('bulk writes through the write capture', function () {
   let app: TestApp;
   let sql: StatementSpy;
   let seen: string[][];
-  let stop: () => void;
 
   async function boot(options: CacheAppOptions): Promise<void> {
     app = await bootCacheApp(options);
     await seed();
     sql = statements();
-    seen = [];
-    stop = (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+    seen = await heard(app);
   }
 
   // The tail's reads of cache_tag_log name neither table.
@@ -94,16 +93,14 @@ describe('bulk writes through the write capture', function () {
   }
 
   afterEach(async () => {
-    stop();
     sinon.restore();
     await app.dispose();
   });
 
   it('leaves a bulk update to the whole table by default and reads nothing', async () => {
-    await boot({ cache: { bus: 'DbTagBus' } });
+    await boot({});
     await Invoice.update({ Status: 'void' }).where('Status', 'open');
 
-    expect(cacheOrmSettings().bulkWrites).to.eq('table');
     expect(seen).to.deep.eq([BLIND]);
     expect(tableReads()).to.deep.eq([]);
   });
@@ -117,7 +114,6 @@ describe('bulk writes through the write capture', function () {
     const reached: Invoice[] = await list(1);
     await list(2);
 
-    expect(cacheOrmSettings().bulkWrites).to.eq('capture');
     expect(seen).to.have.length(1);
     expect(seen[0]).to.have.members(['row:invoice:1', 'row:invoice:2', 'part:invoice:customer_id=1', 'any:invoice']);
     expect(reached.map((invoice) => invoice.Status)).to.deep.eq(['void', 'void']);
@@ -194,6 +190,24 @@ describe('bulk writes through the write capture', function () {
     expect(sql.selects('shop_note')).to.deep.eq([]);
   });
 
+  it('stays out of a model with a composite key, whose writes the capture would refuse', async () => {
+    await boot({ cache: CAPTURE });
+    await Stock.insert([
+      { shop_id: 1, Sku: 'a', Amount: 1 },
+      { shop_id: 1, Sku: 'b', Amount: 1 },
+    ]);
+    seen.length = 0;
+    await Stock.update({ Amount: 2 }).where('Amount', 1);
+    await Stock.destroy().where('Sku', 'a');
+    const left: Stock[] = await Stock.where('shop_id', 1);
+
+    expect(left.map((stock) => [stock.Sku, stock.Amount])).to.deep.eq([['b', 2]]);
+    expect(seen).to.deep.eq([
+      ['any:stock', 'bulk:stock'],
+      ['any:stock', 'bulk:stock'],
+    ]);
+  });
+
   it('leaves an insert to its known keys and reads nothing', async () => {
     await boot({ cache: CAPTURE });
     await Invoice.insert({ customer_id: 1, Status: 'open', Total: 5 });
@@ -218,7 +232,7 @@ describe('bulk writes through the write capture', function () {
     await boot({ cache: CAPTURE });
     const statement = writeStatementOf(Invoice.update({ Status: 'void' }).where('Status', 'open'));
     if (statement === undefined) throw new Error('a model update is a write statement');
-    const observer = new CacheWriteObserver();
+    const observer = DI.resolve(CacheWriteObserver);
     for (const tables of [['INVOICE'], ['customer']]) {
       await withRequired(tables, () => {
         expect(observer.interest(statement), tables.join()).to.eq(undefined);
@@ -265,12 +279,12 @@ describe('bulk writes through the write capture', function () {
 
   it('bumps the whole table after the commit when its tag-log append failed and the caller committed anyway', async () => {
     await boot({ cache: CAPTURE });
-    sinon.stub(DbTagBus.prototype, 'publishIn').onFirstCall().rejects(new CacheTagLogWriteFailed('append failed')).callThrough();
+    sinon.stub(CacheTagLog.prototype, 'append').onFirstCall().rejects(new CacheTagLogWriteFailed('append failed')).callThrough();
     await mainDriver().transaction(async () => {
       await expect(Invoice.update({ Status: 'void' }).where('customer_id', 1)).to.be.rejectedWith(CacheTagLogWriteFailed);
     });
 
-    expect(seen).to.deep.eq([BLIND]);
+    expect(seen).to.deep.eq([BLIND, ['row:invoice:1', 'part:invoice:customer_id=1', 'row:invoice:2', 'any:invoice']]);
   });
 
   it("appends its tags to cache_tag_log in the write's transaction, and a rollback leaves none", async () => {

@@ -1,0 +1,41 @@
+---
+import Section from '../../components/ui/Section.astro';
+import Point from '../Point.astro';
+
+const points = [
+  { title: 'One container for everything', text: 'Services, controllers, middlewares and commands are resolved by @spinajs/di. Swap an implementation where it is registered, not in the code that uses it.' },
+  { title: 'Validation from your types', text: 'Route arguments and DTOs are checked against schemas built from TypeScript types and JSDoc tags. No second schema file to keep in sync.' },
+  { title: 'A manifest of the whole app', text: 'The compiler writes routes, models, configuration and events into one file. OpenAPI, AsyncAPI and a typed client are generated from it.' },
+  { title: 'One error format', text: 'An error thrown in a route is application/problem+json, so a client handles one shape for bad input, denied access and server errors.' },
+  { title: 'Tested like production', text: 'createTestApp boots the real container with the in-memory fakes you register. Contract tests compare JSON responses with the manifest.' },
+  { title: 'Install only what you use', text: 'Each package installs on its own. A CLI tool needs cli, di and configuration, not the HTTP server.' },
+];
+---
+
+<Section label="Why spinajs" title="Parts that already fit together." soft="Because they share a container.">
+  <ul role="list">
+    {points.map(({ title, text }) => <Point title={title}>{text}</Point>)}
+  </ul>
+</Section>
+
+<style>
+  ul {
+    display: grid;
+    gap: 1.5rem 3rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (min-width: 50rem) {
+    ul {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: 2.5rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    ul {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+</style>

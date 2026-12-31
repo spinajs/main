@@ -77,7 +77,7 @@ error   SQL005   src/billing/invoices.ts:32:40  sql<…> row differs from the qu
 
 ## How it works
 
-The compiler records each tagged template whose `sql` tag resolves to `@spinajs/orm`: its text with one `?` per interpolation, the row declared as `sql<R>`, list interpolations and the `executeSql(…, { connection })` connection. The doctor parses the text with `node-sql-parser` in the connection's dialect and resolves its tables against the models of that connection (against every model when none is on it). Raw rows are typed from each column's family and the driver's profile, then from the model property, and compared with the declared row. Only DML is checked: `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE` and `WITH`. Details and limits: [SQL001-SQL011 details](../doctor.md#sql001-sql011-details).
+The compiler records each tagged template whose `sql` tag resolves to `@spinajs/orm`: its text with one `?` per interpolation, the row declared as `sql<R>`, list interpolations and the `executeSql(…, { connection })` connection. The doctor parses the text with `node-sql-parser` in the connection's dialect and resolves its tables against the models of that connection (against every model when none is on it). Raw rows are typed from each column's family and the driver's profile, then from the model property, and compared with the declared row. Only DML is checked: `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE` and `WITH`. Details and limits: [SQL rules](../10-sql-rules.md).
 
 | Code | Severity | Reported |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ The compiler records each tagged template whose `sql` tag resolves to `@spinajs/
 
 ## See also
 
-- [SQL001-SQL011 details](../doctor.md#sql001-sql011-details)
+- [SQL rules](../10-sql-rules.md)
 - [SQL helpers](../../orm/17-sql-helpers.md)
 - [Models](../../orm/02-models.md)
 - [Find and fix wiring mistakes with spinajs doctor](01-fix-doctor-findings.md)

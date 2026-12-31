@@ -8,7 +8,7 @@ import '@spinajs/authn/bus';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
 import { AuthnThrottle, CredentialChangeBus, KeyRegistry, SecretStore, DEFAULT_IPV6_PREFIX, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
-import { _between, _contains, _is_string, _try_check_arg, isPlainObject } from '@spinajs/util';
+import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
 import { InvalidArgument, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
@@ -16,8 +16,8 @@ import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { challengeId, challengeSecretPurpose, isChallengeNonce, newChallengeRid, parseChallengeId, verifyChallengeSignature } from '../challenge/challenge.js';
 import { checkPublicJwk, isValidKid, thumbprint } from '../jwk/keys.js';
-import { DEFAULT_KEY_CACHE, keysOptionsOf } from '../options/options.js';
-import type { KeyCacheOptions, KeysConfig, KeysOptions } from '../options/options.js';
+import { keysOptionsOf } from '../options/options.js';
+import type { KeysConfig, KeysOptions } from '../options/options.js';
 import '../hooks.js';
 import { CachedKeyStore } from './cache.js';
 import { decodeCeiling, encodeCeiling, encodePrincipalRef, KeyStore } from './store.js';
@@ -27,7 +27,6 @@ const MAX_OWNER_ID = 64;
 const MAX_NAME = 128;
 const TOUCH_INTERVAL_MS = 60_000;
 const MAX_CREATED_BY = 100;
-const MAX_KEY_CACHE_SECONDS = 300;
 const CEILING_KEYS = ['roles', 'permissions', 'resources', 'expiresAt', 'reason'];
 
 const nonEmpty = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -54,15 +53,13 @@ function principalRefOf(v: unknown): PrincipalRef | null {
   return encodePrincipalRef(ref).length <= MAX_CREATED_BY ? ref : null;
 }
 
-const strings = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === 'string');
-
 /** The Ceiling shape (design §5), so a malformed scope never reaches storage. */
 function isCeiling(v: unknown): v is Ceiling {
   if (!isPlainObject(v) || Object.keys(v).some((k) => !CEILING_KEYS.includes(k))) {
     return false;
   }
   const resources = v.resources;
-  return (v.roles === undefined || strings(v.roles)) && (v.permissions === undefined || strings(v.permissions)) && (resources === undefined || (Array.isArray(resources) && resources.every((r) => isPlainObject(r) && typeof r.type === 'string' && (r.id === undefined || typeof r.id === 'string')))) && (v.expiresAt === undefined || (v.expiresAt instanceof Date && !Number.isNaN(v.expiresAt.getTime()))) && (v.reason === undefined || typeof v.reason === 'string');
+  return (v.roles === undefined || isStringArray(v.roles)) && (v.permissions === undefined || isStringArray(v.permissions)) && (resources === undefined || (Array.isArray(resources) && resources.every((r) => isPlainObject(r) && typeof r.type === 'string' && (r.id === undefined || typeof r.id === 'string')))) && (v.expiresAt === undefined || (v.expiresAt instanceof Date && !Number.isNaN(v.expiresAt.getTime()))) && (v.reason === undefined || typeof v.reason === 'string');
 }
 
 /** Usable for verification: neither revoked nor expired at `now`, and created at a readable instant. */
@@ -101,10 +98,10 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected KeysConfig: KeysConfig;
 
   @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
+  protected ThrottleIpv6Prefix: number | undefined;
 
   @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: unknown;
+  protected HttpIpv6Prefix: number | undefined;
 
   @Autoinject(AuthnAudit)
   protected Audit: AuthnAudit;
@@ -141,17 +138,10 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected get store(): KeyStore {
     const inner = this.Deps?.store ?? this.Store;
     if (this.cached?.inner !== inner) {
-      const cache = this.boundedCacheOptions(this.options.cache ?? DEFAULT_KEY_CACHE);
+      const { cache } = this.options;
       this.cached = { inner, store: cache.ttlSeconds > 0 ? new CachedKeyStore(inner, cache, this.bus) : inner };
     }
     return this.cached.store;
-  }
-
-  /** The cache lifetime bounds every revocation another process missed: at most MAX_KEY_CACHE_SECONDS. */
-  private boundedCacheOptions(cache: KeyCacheOptions): KeyCacheOptions {
-    if (!(Number.isInteger(cache.ttlSeconds) && cache.ttlSeconds > MAX_KEY_CACHE_SECONDS)) return cache;
-    this.Log.warn({ configured: cache.ttlSeconds, max: MAX_KEY_CACHE_SECONDS }, 'authn.keys.cache.ttlSeconds ${configured} is above ${max}; ${max} is used');
-    return { ...cache, ttlSeconds: MAX_KEY_CACHE_SECONDS };
   }
 
   protected get bus(): CredentialChangeBus | undefined {

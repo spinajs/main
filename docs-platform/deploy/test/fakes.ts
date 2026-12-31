@@ -11,7 +11,7 @@ export const SECURE_HEADERS = {
 
 export function fakeSite(overrides: Record<string, () => Response> = {}): typeof fetch {
   const routes: Record<string, () => Response> = {
-    "/": () => html(200),
+    "/docs/": () => html(200),
     "/di/01-registering-services/": () => html(200),
     "/di/01-registering-services": () =>
       new Response(null, { status: 307, headers: { Location: "/di/01-registering-services/" } }),

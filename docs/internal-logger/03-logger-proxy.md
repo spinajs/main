@@ -21,8 +21,8 @@ Because forwarding goes through `InternalLogger`, a proxy taken early in boot re
 | `addVariable(name, value)` | Stores a variable added to every later entry |
 | `child(name, variables?)` | Returns a new proxy named `<Name>.<name>` with the parent's variables plus `variables` |
 | `timeStart(name)`, `timeEnd(name)` | Measures milliseconds between the two calls; `timeEnd` returns `0` for an unknown timer. A running timer is not restarted |
+| `Timers` | `Map` of the running timers by name, with their start `Date` |
 | `getLevel`, `setLevel`, `enableAll`, `disableAll`, ... | Inherited from `Log`. They change the stored level but do not filter: the level methods have no guard |
-| `Targets` | Declared, never set |
 
 ## Who uses it
 
@@ -68,7 +68,7 @@ cliLog.info({}, 'Starting');
 ## Important behaviour
 
 - Every `DI.resolve(InternalLoggerProxy, [name])` builds a new proxy with that name; the container does not cache it. `@spinajs/log` caches its proxies in `Log.InternalLoggers` itself.
-- In the level methods the proxy's variables override `level`, `logger` and `message` when they use those keys, as in `@spinajs/log`; fields passed to the call override the proxy's variables.
+- In the level methods the proxy's variables override `level`, `logger` and `message` when they use those keys, as in `@spinajs/log`; fields passed to the call override the proxy's variables, except fields with these three names, which are ignored.
 - Registering an unmodified `InternalLoggerProxy` as the `__log__` sink causes infinite recursion; see [Log sink](04-log-sink.md#patterns-and-antipatterns).
 
 ## Best practices

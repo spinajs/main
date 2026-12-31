@@ -66,12 +66,11 @@ Every kit password is 14 or 15 characters long, inside the 8 to 128 bounds of ru
 | Export | Effect |
 | --- | --- |
 | `burst(n, fn)` | Starts `fn(0..n-1)` in one tick, before any is awaited, then settles all; returns `outcomes`, `fulfilled()`, `rejected()`, `count(pred)` |
-| `backoffDelayMs(params, n)` | Delay after counted attempt `n`: `0` below `free`, else `min(baseDelayMs × 2^(n − free), maxDelayMs)` |
 | `backoffSchedule(params, count)` | Earliest offsets of attempts `1..count` |
 | `retryAfterSeconds(ms)` | `ceil(ms / 1000)` |
 | `walkBackoff(options)` | Makes `attempts` counted attempts on a throttle along the schedule, moving a `FakeClock`; between them it probes early attempts, asserts they are refused, and relies on them not being counted |
 | `generateKeyPair(alg)` | An Ed25519 (`'EdDSA'`) or P-256 key pair as `KitKeyPair`, `kid` the RFC 7638 thumbprint |
-| `thumbprint(jwk)`, `b64url`, `b64urlDecode`, `sha256hex`, `sha256b64` | Encoding and hashing helpers |
+| `thumbprint(jwk)`, `b64urlDecode`, `sha256b64` | Encoding and hashing helpers |
 | `signCompactJws(header, payload, key)` | A compact JWS; `key` may be `'none'` (empty signature) or `{ hmacKey }` (HS256) for negative tests |
 | `compactJws([h, p, s])` | Joins three parts, for malformed tokens |
 | `signHttpRequest(req, key, kid, params)` | An RFC 9421 signed request with `content-digest`, `signature-input` and `signature` (label `sig1`, no `alg` parameter) |

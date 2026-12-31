@@ -11,7 +11,7 @@ import { WriteCaptureLimitExceeded, WriteCaptureRequired } from '../exceptions.j
 import { QueryMethod } from '../enums.js';
 import { QueryMiddleware, ValueConverter } from '../interfaces.js';
 import { forQueries, sameTable, tablePart } from '../query-target.js';
-import { sqlDialectOf } from '../sql-dialect.js';
+import { rowsAffected } from '../sql-helpers.js';
 import { WriteObserver } from './contracts.js';
 import type { CaptureInterest, CapturedRow, RowChange, WriteStatement } from './contracts.js';
 import { lookupValue } from '../column-kind.js';
@@ -66,13 +66,9 @@ function unionColumns(watches: readonly Watch[]): readonly string[] | '*' {
  */
 const writeObserversOf = (statement: WriteStatement): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver).for<WriteStatement>(statement));
 
-const isTableList = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every((name: unknown) => typeof name === 'string');
-
-/** The value of `db.WriteCapture.Required` as table names. Anything but a list of names throws: read as "no list", it would switch the check off. */
-export function requiredTables(value: unknown): readonly string[] {
-  if (value === undefined) return [];
-  if (!isTableList(value)) throw new InvalidOperation('write capture: db.WriteCapture.Required must be a list of table names');
-  return value;
+/** `db.WriteCapture.Required`; none without a resolved Configuration. */
+function requiredTables(): readonly string[] {
+  return DI.get(Configuration)?.get<string[]>('db.WriteCapture.Required') ?? [];
 }
 
 /** The names of `required` that match none of `tables`. */
@@ -81,7 +77,7 @@ export function unmatchedTables(required: readonly string[], tables: readonly st
 }
 
 function refuseUnobserved(statement: WriteStatement): void {
-  const required = requiredTables(DI.get(Configuration)?.get<unknown>('db.WriteCapture.Required'));
+  const required = requiredTables();
   if (required.length === 0) return;
   const table = extractModelDescriptor(statement.model)?.TableName;
   if (table === undefined || !required.some((name) => sameTable(name, table))) return;
@@ -100,7 +96,7 @@ function pastModelPhrase(query: QueryBuilder): string | undefined {
 function refusePastModel(query: QueryBuilder): void {
   const phrase = pastModelPhrase(query);
   if (phrase === undefined) return;
-  const required = requiredTables(DI.get(Configuration)?.get<unknown>('db.WriteCapture.Required'));
+  const required = requiredTables();
   if (required.length === 0) return;
   // Typed as a string, but unset until into(), in() or from() names the table.
   const table: string | undefined = query.Table;
@@ -141,9 +137,13 @@ function planOf(query: QueryBuilder): Plan | undefined {
 }
 
 function maxRows(): number {
-  const n = DI.get(Configuration)?.get<unknown>('db.WriteCapture.MaxRows', 0);
-  return typeof n === 'number' && n > 0 ? n : Infinity;
+  const n = DI.get(Configuration)?.get<number>('db.WriteCapture.MaxRows');
+  // 0: unlimited
+  return n === undefined || n === 0 ? Infinity : n;
 }
+
+/** Rows one captured statement may reach: `size`, or `db.WriteCapture.MaxRows` when that is lower. */
+export const captureBatch = (size: number): number => Math.min(size, maxRows());
 
 function project(row: CapturedRow | undefined, pk: string, columns: readonly string[] | '*'): CapturedRow | undefined {
   if (row === undefined || columns === '*') return row;
@@ -188,13 +188,7 @@ async function uniqueKeys(query: InsertQueryBuilder, plan: Plan): Promise<string
 
 const searchable = (query: InsertQueryBuilder, column: string): boolean => query.getColumnValues(column).every((v) => v === null || v === undefined || columnKeyText(query.Model && extractModelDescriptor(query.Model), column, v) !== undefined);
 
-// ON CONFLICT (target) conflicts on its target only, any other unique key fails the statement; MySQL's ON DUPLICATE KEY
-// UPDATE compiles no target and conflicts on every unique key.
-const ARBITER_GRAMMARS = new Set(['PostgresQL', 'Sqlite']);
-
-const grammarOf = (query: InsertQueryBuilder): string | undefined => sqlDialectOf(query.Driver.constructor as abstract new (...args: never[]) => unknown)?.grammar;
-
-const arbiterOnly = (query: InsertQueryBuilder, target: readonly string[]): boolean => target.length > 0 && !query.Replace && query.Ignore !== true && ARBITER_GRAMMARS.has(grammarOf(query) ?? '');
+const arbiterOnly = (query: InsertQueryBuilder, target: readonly string[]): boolean => target.length > 0 && !query.Replace && query.Ignore !== true && query.Driver.supportedFeatures().upsertConflict === 'target';
 
 /**
  * What an upsert may conflict on: the primary key, every single-column unique index and its own conflict target.
@@ -202,7 +196,7 @@ const arbiterOnly = (query: InsertQueryBuilder, target: readonly string[]): bool
  * value no key text holds (a date, bytes).
  */
 async function conflictColumns(query: InsertQueryBuilder, plan: Plan): Promise<string[] | undefined> {
-  const target = query.Update && grammarOf(query) !== 'MySQL' ? query.DuplicateQueryBuilder.getColumn() : [];
+  const target = query.Update && query.Driver.supportedFeatures().upsertConflict !== 'anyUnique' ? query.DuplicateQueryBuilder.getColumn() : [];
   const unique = arbiterOnly(query, target) ? [] : await uniqueKeys(query, plan);
   if (unique === undefined) return undefined;
   const keys = [[plan.pk], ...unique, ...(target.length > 0 ? [target] : [])];
@@ -305,10 +299,6 @@ async function rowsAfter(query: QueryBuilder, { plan, before, conflict }: Pendin
   return mergeReads([conflicting, keylessRead(keys.keyless), inserted]);
 }
 
-function rowsAffected(result: unknown): unknown {
-  return typeof result === 'object' && result !== null && 'RowsAffected' in result ? result.RowsAffected : undefined;
-}
-
 const allDeleted = (plan: Plan, before: ReadonlyMap<string, CapturedRow>, result: unknown): boolean => plan.statement.kind === 'delete' && rowsAffected(result) === before.size;
 
 /**
@@ -376,11 +366,11 @@ export class WriteCaptureConfinement extends QueryMiddleware {
     if (!confinement || !(query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return;
     confinedKeys.delete(query);
     const conditions = query.Statements.splice(0);
-    if (conditions.length > 0) {
-      query.where(function () {
-        this.Statements.push(...conditions);
-      });
-    }
+    // The key list must not stand in for a missing where: the statement then refuses to compile.
+    if (conditions.length === 0) return;
+    query.where(function () {
+      this.Statements.push(...conditions);
+    });
     query.whereIn(confinement.pk, [...confinement.values]);
   }
 }

@@ -11,10 +11,10 @@ Two rules of `@spinajs/configuration` apply here:
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `emailVerification.enabled` | `boolean` | `false` | | `false` makes `check()` allow everything; `ListVerifier` then loads no lists and does not poll the store |
+| `emailVerification.enabled` | `boolean` | `false` | | `false` makes `check()` allow everything; no lists are loaded then and the store is not polled |
 | `emailVerification.store` | `string` | `'MemoryEmailVerificationStore'` | Class name of a registered `EmailVerificationStore` | [The store](06-choosing-a-store.md) |
 | `emailVerification.verifiers` | `{ service: string }[]` | `[{ service: 'ListVerifier' }, { service: 'DnsVerifier' }]` | At least one item; each `service` is the class name of a registered `DomainVerifier` | Verifiers, in the order they run |
-| `emailVerification.timeoutMs` | `integer` | `3000` | `>= 1` | Time limit of one verifier call, one store read, one store write, and one list load or refresh of `ListVerifier` |
+| `emailVerification.timeoutMs` | `integer` | `3000` | `>= 1` | Time limit of one verifier call, one store read, one store write, and one load or refresh of the [lists](03-verifiers.md#domainlists) |
 | `emailVerification.onError` | `string` | `'allow'` | `'allow'`, `'refuse'` | Result when a verifier throws or times out |
 | `emailVerification.refuseCode` | `string` | `'email_domain_refused'` | `^[a-z0-9][a-z0-9_.-]{0,58}$` | `code` of every refusal |
 | `emailVerification.lru.maxEntries` | `integer` | `10000` | `>= 0`; `0` turns the LRU off | In-process verdict cache size |
@@ -24,7 +24,7 @@ Two rules of `@spinajs/configuration` apply here:
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `emailVerification.lists.refreshSeconds` | `integer` | `30` | `>= 1` | How often `ListVerifier` compares `store.listVersion()` and reloads |
+| `emailVerification.lists.refreshSeconds` | `integer` | `30` | `>= 1` | How often each process compares `store.listVersion()` and reloads |
 | `emailVerification.lists.minKeepRatio` | `number` | `0.5` | `0` to `1` | A sync that returns fewer domains than this share of the stored count is refused |
 | `emailVerification.lists.sources` | `object[]` | one source, `disposable-email-domains` | Names must be unique | The lists to download |
 | `emailVerification.lists.sources[].name` | `string` | required | `^[a-z0-9][a-z0-9_.-]{0,62}$`, not `admin` | Source name; also the `list:<name>` result source |
@@ -58,13 +58,13 @@ The default source is the `disposable_email_blocklist.conf` file of the `disposa
 
 ## HTTP providers
 
-`emailVerification.http.providers` is an array, default `[]`. Provider `name` values must be unique; `HttpDomainVerifier` throws `InvalidOperation` at boot on a duplicate.
+`emailVerification.http.providers` is an array, default `[]`. Provider `name` values must be unique; the schema fails the boot with `InvalidConfiguration` on a duplicate.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `...providers[].name` | `string` | required | `^[a-z0-9][a-z0-9_.-]{0,62}$` | Provider name; the result source is `http:<name>` |
 | `...providers[].url` | `string` | required | `https://` and contains `{domain}` | URL template; `{domain}` becomes the percent-encoded domain. No user name or password in the URL: such a URL is refused, because `fetch` quotes it in its error. Put an API key in `headers` |
-| `...providers[].headers` | `Record<string,string>` | `{}` | Names are HTTP field-name tokens (RFC 9110); values hold no control character (CR, LF, NUL, tab, DEL) | Request headers, for example an API key. Never logged |
+| `...providers[].headers` | `Record<string,string>` | `{}` | Names are HTTP field-name tokens (RFC 9110); values hold no control character (CR, LF, NUL, tab, DEL) and do not begin like `name://`, except `http://` and `https://` | Request headers, for example an API key. Never logged |
 | `...providers[].resultPath` | `string` | required | Dot path into the JSON answer | Where the value to test sits |
 | `...providers[].refuseWhen` | `(boolean \| string \| number)[]` | `[true]` | At least one scalar | Values at `resultPath` that mean refuse |
 | `...providers[].reason` | `string` | `'refused_by_provider'` | `^[a-z0-9_]{1,64}$` | `reason` of the refusal |
@@ -74,9 +74,8 @@ The default source is the `disposable_email_blocklist.conf` file of the `disposa
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `emailVerification.orm.connection` | `string` | `'email-verification-connection'` | A connection name known to the ORM | [ORM store](../email-verification-orm/README.md) connection |
-| `emailVerification.orm.cleanupIntervalMs` | `integer` | `600000` | `>= 1000` | How often the ORM store deletes expired rows |
-| `emailVerification.redis` | `object` | `{}` | ioredis `RedisOptions` | [Redis store](../email-verification-redis/README.md) connection; `keyPrefix` defaults to `ev:` |
+| `emailVerification.orm.cleanupIntervalMs` | `integer` | `600000` | `>= 1000` | How often the [ORM store](../email-verification-orm/README.md) deletes expired rows. Its connection is the [alias `email-verification-connection`](../email-verification-orm/01-orm-store.md#connection) |
+| `emailVerification.redis` | `object` | `{ keyPrefix: 'ev:' }` | ioredis `RedisOptions`, and a `url` that starts with `redis://` or `rediss://` | [Redis store](../email-verification-redis/README.md) connection, passed to the client as it is. A `password` that begins like `name://` is refused |
 | `emailVerification.dynamodb.table` | `string` | `'email-verification'` | At least 3 characters | [DynamoDB store](../email-verification-dynamodb/README.md) table |
 | `emailVerification.dynamodb.config` | `object` | `{}` | AWS SDK `DynamoDBClientConfig` | Client configuration |
 | `emailVerification.dynamodb.createTable` | `boolean` | `true` | | Create the table and enable TTL when missing |

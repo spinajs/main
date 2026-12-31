@@ -16,8 +16,10 @@ describe('authz.principals.companions', function () {
   this.timeout(10000);
 
   describe('config', () => {
-    it('is allow by default and merges per level: a domain may refuse what its parent allows', () => {
-      expect(readDomainConfig(undefined, ['root']).principals.companions).to.equal('allow');
+    it('is allow by default and merges per level: a domain may refuse what its parent allows', async () => {
+      const { child, configuration } = await childWith({});
+      expect(readDomainConfig(configuration.get('authz'), ['root']).principals.companions).to.equal('allow');
+      await child.dispose();
       const authz = { principals: { companions: 'allow' }, domains: { a: { principals: { companions: 'refuse' } }, b: { parent: 'a' } } };
       expect(readDomainConfig(authz, ['root']).principals.companions).to.equal('allow');
       expect(readDomainConfig(authz, ['root', 'a']).principals.companions).to.equal('refuse');

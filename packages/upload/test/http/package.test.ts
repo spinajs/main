@@ -17,7 +17,7 @@ const REFERENCE = /['"]@spinajs\/(http|validation)['"]/;
 const rel = (file: string): string => relative(ROOT, file).replace(/\\/g, '/');
 
 const manifest = JSON.parse(read(join(ROOT, 'package.json'))) as Record<string, Record<string, unknown>>;
-// Internal pins follow the lockstep version, which bump-all.mjs moves on every release.
+// Internal pins follow the lockstep version, which changesets moves on every release.
 const VERSION = manifest.version as unknown as string;
 
 describe('@spinajs/upload/http packaging', () => {

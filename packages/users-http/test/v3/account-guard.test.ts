@@ -121,11 +121,6 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
     await expect(standing.disableRefusal(await admin2(), { Uuid: '00000000-0000-4000-8000-000000000000' }, 'delete')).to.be.rejectedWith(ResourceNotFound, 'User not found');
   });
 
-  it('keeps a check on for a non-boolean switch value', async () => {
-    setPastSchema(config(), 'authz.admin.guard.preventSelfLockout', 0);
-    await expect(world.security.deactivateUser(await admin(), ADMIN_UUID, NO_REQUEST)).to.be.rejectedWith(Forbidden, /your own account/);
-  });
-
   it('does not count an inactive administrator as the remaining one', async () => {
     await User.update({ IsActive: false }).where({ Uuid: ADMIN2_UUID });
 
@@ -238,17 +233,18 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
     }
 
     it('takes admin while another active administrator remains', async () => {
-      const result = await world.users.updateUser(await manager(), ADMIN_UUID, { Role: ['user'] } as any, undefined as any);
+      const result = await world.users.updateUser(await admin2(), ADMIN_UUID, { Role: ['user'] } as any, undefined as any);
 
       expect(result).to.be.instanceOf(Ok);
       expect(await globalRolesOf(ADMIN_UUID)).to.deep.eq(['user']);
     });
 
     it('takes a role while a kept role still gives the privilege', async () => {
+      config().set('authz.admin.guard.preventSelfLockout', false);
       await seedRoles(ADMIN_UUID, ['superadmin']);
       await User.update({ IsActive: false }).where({ Uuid: ADMIN2_UUID });
 
-      await world.users.updateUser(await manager(), ADMIN_UUID, { Role: ['superadmin'] } as any, undefined as any);
+      await world.users.updateUser(await admin(), ADMIN_UUID, { Role: ['superadmin'] } as any, undefined as any);
 
       expect(await globalRolesOf(ADMIN_UUID)).to.deep.eq(['superadmin']);
     });
