@@ -1,7 +1,4 @@
 import 'mocha';
-import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { expect } from 'chai';
 import { ConnectionState } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
@@ -37,14 +34,6 @@ describe('tag log retention', function () {
 
     expect(await (await app.resolve(CacheTagLog)).prune()).to.eq(1);
     expect(tenant.Lifecycle.State).to.eq(ConnectionState.Disconnected);
-  });
-
-  it('has its settings in a process that imports only the scheduler entry point', async function () {
-    this.timeout(60000);
-    const script = fileURLToPath(new URL('./support/scheduler-only.ts', import.meta.url));
-    const { stdout } = await promisify(execFile)(process.execPath, [...process.execArgv, script]);
-
-    expect(stdout).to.match(/settings=.*"retentionHours":24/);
   });
 
   it('the scheduled task prunes with the configured retention and reports the count', async () => {

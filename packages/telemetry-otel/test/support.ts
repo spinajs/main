@@ -10,6 +10,24 @@ export function setField(obj: object, key: string, value: unknown): void {
   Object.defineProperty(obj, key, { value, writable: true, configurable: true });
 }
 
+/**
+ * Sets the standard endpoint variables of the OTLP exporters to `values`, the ones left out to nothing, and returns the
+ * function that restores them.
+ */
+export function setEndpointVariables(values: Record<string, string>): () => void {
+  const names = ['OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT'];
+  const assign = (from: Record<string, string | undefined>): void => {
+    for (const name of names) {
+      const value = from[name];
+      if (value === undefined) Reflect.deleteProperty(process.env, name);
+      else process.env[name] = value;
+    }
+  };
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  assign(values);
+  return () => assign(saved);
+}
+
 export const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
 export interface TracingFixture {

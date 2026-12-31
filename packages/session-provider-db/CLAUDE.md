@@ -19,8 +19,9 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite, no 
 
 - **`NULL` in `Expiration` means "never expires".** Write the column through `persistable()`, which turns every value
   that is not a valid `DateTime` into the epoch.
-- **A select whose rows go to `toSession()` uses `withExpirationSet()`.** The converter reads an unreadable
-  `Expiration` as `null`, like `NULL`; without the flag such a session never expires.
+- **A select whose rows go to `toSession()` starts with `this.rows()`.** It reads from the primary, because a replica that
+  is behind still has an ended session. It also sets a flag: the converter reads an unreadable `Expiration` as `null`,
+  like `NULL`, and without the flag such a session never expires.
 - **A column that a revocation selects by goes into `unreadableRevocationColumn()`.** The revocation cannot match an
   unreadable value, so the session has to count as expired.
 - **The `UPDATE` of `touch()` repeats the checks on `State`, expiry and impersonator**, because the read takes no lock.

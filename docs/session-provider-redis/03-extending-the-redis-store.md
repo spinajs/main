@@ -54,7 +54,7 @@ Overridable members:
 | `createClient()` | protected | Build the connection |
 | `sessionKey()`, `indexKey()`, `externalIndexKey()`, `tenantIndexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
 | `toSession()`, `expirationOf()`, `instant()`, `creationOf()`, `hasReadableCreation()` | protected | Read another stored shape; keep returning `null` for a value without a readable `Subject`, and an expired session for one whose `Impersonator`, `ExternalKey` or `Tenant` cannot be read |
-| `lookup()`, `deleteIndexed()`, `prune()`, `scanSessionKeys()`, `expireAt()`, `exec()`, `expirationEquals()` | protected | Low-level helpers the operations share |
+| `lookup()`, `prune()`, `scanSessionKeys()`, `expireAt()`, `exec()`, `expirationEquals()` | protected | Low-level helpers the operations share |
 | `run()` | protected | Run the body of a method you add that calls `this.Client`: `return this.run(async () => { … })`. It removes ioredis's `command` (session keys, stored values, the `AUTH` password) from the error it rethrows |
 | `Log`, `RedisConfig`, `Client`, `Expiration` | protected fields | The logger, the raw config, the ioredis client, the expiration strategy |
 

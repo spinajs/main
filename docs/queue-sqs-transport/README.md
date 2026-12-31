@@ -30,6 +30,7 @@ Configure one SQS connection, route a job to its queue URL, import the package o
 ```ts sample
 import '@spinajs/queue-sqs-transport';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, QueueJob, QueueService } from '@spinajs/queue';
 
 // config/queue.ts
@@ -59,6 +60,8 @@ export class ResizeImageJob extends QueueJob {
 }
 
 export async function startWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(ResizeImageJob);
 }
