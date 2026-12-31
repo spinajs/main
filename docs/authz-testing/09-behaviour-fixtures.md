@@ -1,6 +1,6 @@
 # Behaviour fixtures
 
-The rules B01-B48 of the authz design (§17), written as data: worlds, steps and expected decisions. `runBehaviour` runs the rules you name against your system through a harness, so every engine, model and adapter is held to the same answers. Each package runs the parts it owns from its own tests.
+The rules B01-B50 of the authz design (§17), written as data: worlds, steps and expected decisions. `runBehaviour` runs the rules you name against your system through a harness, so every engine, model and adapter is held to the same answers. Each package runs the parts it owns from its own tests.
 
 ## How it works
 
@@ -8,7 +8,7 @@ The rules B01-B48 of the authz design (§17), written as data: worlds, steps and
 2. `mergeFixtures` merges the catalogue (`BEHAVIOUR_FIXTURES`, or `opts.fixtures`) by rule id.
 3. It calls `harnessFactory()` once and registers `describe('behaviour fixtures [<facets>]')`, then one `describe` per rule and per part and one `it` per case, titled with the part id: `B03.core deny-overrides: a deny beats a permit`.
 4. `harness.beforeAll` and `harness.afterAll` run once around the cases.
-5. Per case, the runner calls `harness.setup(world, ctx)`, checks that the session has the handles of the part's facets, runs the steps, then calls `session.dispose()`, also when a step failed.
+5. Per case, the runner calls `harness.setup(world, ctx)`, checks that the session has the handles of the facets `engine`, `audit`, `clock`, `bus`, `host`, `admin` and `list` the part needs, runs the steps (a missing lane handle fails the step that uses it), then calls `session.dispose()`, also when a step failed.
 6. A case with a `boot` expectation expects `setup` to reject with that error; with `orAtCall` a setup that succeeds may throw at the step instead.
 
 ```mermaid
@@ -68,7 +68,8 @@ A harness declares the facets it has; a part lists the facets it needs.
 | `bus` | `session.bus` is the `ChangeBus` every domain subscribes to. |
 | `rbac`, `ladders`, `rules`, `links` | `world.rbac` is loaded into the lane's RBAC model named `rbac`, with ladders, rules and share links. |
 | `abac`, `conditions` | `world.abac.policies` are loaded into the model named `abac`; the core `ConditionCompiler` is wired. |
-| `rebac` | `world.rebac.tuples` are loaded into a real ReBAC model (reserved; the kit's `FakeTupleModel` needs only `engine`). |
+| `rebac` | `world.rebac.tuples` are loaded into the `@spinajs/authz-rebac` model named `rebac`, with `world.config.rebac` as its config section; the kit's `FakeTupleModel` needs only `engine`. |
+| `hooks` | `world.hooks` are registered as `ActionHook`s in the domain's container before it boots. |
 | `admin`, `store`, `scopeAttributes` | `session.admin` is the domain's `AuthzAdmin`; data lives in DB-backed stores; scope attributes feed `ctx.attributes`. |
 | `list`, `sql` | `session.list` returns the world rows a type-level residual selects, in memory or on SQL. |
 | `orm`, `http`, `fs`, `queue`, `socket`, `email`, `configuration`, `token`, `authn`, `impersonation`, `canvas` | The lane handle of that adapter or flow ([Behaviour harnesses](10-behaviour-harnesses.md#lane-data-and-handles)). |
@@ -80,7 +81,7 @@ The full text of each rule is in `BEHAVIOUR_RULES`. Parts marked *(no cases)* ar
 | Rule | Covers | Parts |
 | --- | --- | --- |
 | B01 | No routed model permits ⇒ denied, `no_access`. | `core`, `rbac` |
-| B02 | An unregistered permission throws `AuthzConfigError`/`UnknownPermission` at boot or call, never `false`; a permission on a type outside its `types` throws. | `core`, `rbac`, `abac`, `rules`, `http`, `adapter` |
+| B02 | An unregistered permission throws `AuthzConfigError`/`UnknownPermission` at boot or call, never `false`; a permission on a type outside its `types` throws. | `core`, `rbac`, `abac`, `rules`, `http` |
 | B03 | `deny-overrides`, `permit-overrides`, `first-applicable`; evaluation order never changes the answer. | `core`, `abac` |
 | B04 | A model that throws, sets `error` or times out is indeterminate (`model_error`). | `core`, `abac` |
 | B05 | Boot refuses the combinations of design §6.5 with a message naming domain, model, type and permission. | `core`, `rbac`, `ladders`, `rules`, `abac`, `sql`, `orm` *(no cases)* |
@@ -107,7 +108,7 @@ The full text of each rule is in `BEHAVIOUR_RULES`. Parts marked *(no cases)* ar
 | B26 | Impersonation needs a strict superset (`covers`); the `AdminGuard` rules. | `core`, `abac`, `guard`, `http`, `impersonation` |
 | B27 | Store writes bump `authz_version` and publish `AuthzChange`; caches drop. | `bus`, `domains`, `cache`, `store`, `events`, `queue`, `policyEvents` |
 | B28 | authz-fs modes `off`, `enforce`, `audit`. | `fs` |
-| B29 | Domain model lists merge with the parent's; disposing a domain. | `host`, `fs` |
+| B29 | Domain model lists merge with the parent's; disposing a domain. | `host` |
 | B30 | Queue initiators; handlers run as initiator, system or unattended; job status visibility. | `queue`, `status` |
 | B31 | Ladders and `role_too_low`. | `ladders`, `rules` |
 | B32 | `implies` and `bypass`. | `ladders`, `rules` |
@@ -127,6 +128,8 @@ The full text of each rule is in `BEHAVIOUR_RULES`. Parts marked *(no cases)* ar
 | B46 | Scope-attribute switches (`external_sharing`) act at check time. | `rules`, `links`, `store`, `cache`, `canvas` *(no cases)* |
 | B47 | A conditional allow of `@Access` on one object is settled against its loaded row; `conditional: 'action'` opts out; a type-level resource loads nothing. | `http` |
 | B48 | `@Access` checks in the domain the `AuthzDomainResolver` names for the request; an unknown domain is 403 `unknown_domain`. The http harness resolves the domain from the `x-authz-domain` header. | `http` |
+| B49 | ReBAC over relation tuples: direct tuples, subject sets, arrows, union, intersection, exclusion; past `limit.maxDepth` ⇒ `model_error`. | `rebac` |
+| B50 | Action hooks: `authz.admin.command` and `authz.admin.batch` can refuse or narrow a command (`hook:<code>`); the opt-in `authz.check` hook only turns an allow into a deny. | `admin`, `http` |
 
 ## Important behaviour
 

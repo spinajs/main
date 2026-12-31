@@ -4,7 +4,7 @@ The file ACL stores who holds which relation on which path, in the ORM table `fs
 
 ## How it works
 
-1. A row `(fs, path, subject, relation)` gives `subject` the relation on `path` and everything under it. A row on a directory or on the root (`''`) covers its subtree; the nearest rows up the path chain count.
+1. A row `(fs, path, subject, relation)` gives `subject` the relation on `path` and everything under it. A row on a directory or on the root (`''`) covers its subtree; every live row up the path chain counts.
 2. Subjects are subject keys in the format of `@spinajs/authz-rbac`: principals (`user:alice`), every principal of a type (`user:*`) and subject sets (`team:t1#team.member`).
 3. After a successful action, `AuthzFsMiddleware.after` updates the rows as described in [Important behaviour](#important-behaviour).
 4. `OrmFileAclStore` is the default [`FileAclStore`](07-acl-store.md).
@@ -53,9 +53,10 @@ An app may set `db.Aliases['authz-fs-acl']` itself; it must then name the same c
 ## Important behaviour
 
 - **Owner.** The owner is the principal of the `owner` row. With `stampOwner` on, a path an action created gets an `owner` row after a definite allow; the first writer wins and an overwrite or append keeps the rows. `SYSTEM`, `UNATTENDED`, `anonymous` and `link` principals own nothing.
-- **Occupied paths.** A write destination counts as existing when it is a file, a directory, or has entries under it at any depth (`hasEntries`; S3 counts nested keys). A probe error refuses the action. Only a free path has its stale rows, at it and under it, cleared before the IO. This also clears a row granted on a path that did not exist yet.
+- **A broken stream leaves a file without an owner.** When a `writeStream` or an upload breaks, the partial file stays and nobody is stamped. The path is then occupied, so a second write stamps nobody either, and a user with owner grants only can neither read nor delete the file. Stream into a filesystem with mode `off`, then `copy` the file in: the copy stamps the owner. Before a second try, remove the file as `SYSTEM`, or use a new name.
+- **Occupied paths.** A write destination counts as existing when it is a file, a directory, or has entries under it at any depth (`hasEntries`; S3 counts nested keys). A probe that rejects refuses the action; `fsNative` answers `false` for any file system error, so there a path it cannot read counts as free. Only a free path has its stale rows, at it and under it, cleared before the IO. This also clears a row granted on a path that did not exist yet.
 - **`rm`.** `ctx.isDir`, and for anything but a directory `ctx.hasEntries`, are asked before the IO. A directory, or a path with entries under it, loses the rows at its path and under it, because `rm` removes everything under the path. On S3 that is a prefix, with or without a key of its name (`d` beside `d/a.txt`): `rm('d')` deletes both keys and all their rows. Anything else loses only its own rows.
-- **`move` and `rename`.** Onto an occupied destination the source rows are dropped and the destination keeps its rows. Onto a free path the rows move there, across filesystems too: a directory's whole tree, anything else its own rows. A source key whose prefix holds keys leaves its rows in place, whatever the destination. A move from an `off` filesystem carries no rows; into an `off` filesystem the rows move.
+- **`move` and `rename`.** Onto an occupied destination the source rows are dropped and the destination keeps its rows. Onto a free path the rows move there, across filesystems too: a directory's whole tree, anything else its own rows. A source key whose prefix holds keys leaves its rows in place, whatever the destination. A move never writes an owner row: a file moved in from an `off` filesystem has no owner, also with `stampOwner`. Use `copy` and `rm`, or grant the owner row yourself. Into an `off` filesystem the rows move.
 - **`copy`, `upload`, `zip`, `unzip`.** Only the owner row of a created destination is written; rows are not copied.
 - **`IZipResult.unlink()`** removes the archive with `rm` outside the zip action: it is checked as `fs:delete` (an owner grant lets the archive's creator remove it) and drops the archive's rows.
 - A row update that fails after the IO is logged at `error` and rethrown; the IO stays done.

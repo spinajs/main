@@ -1,12 +1,12 @@
 # Field filters
 
-The field filters limit what an `@Access` route reads and writes to the fields its decision allows. Body input loses the fields the caller may not write (or the request is refused with 400 in `reject` mode), and with `fields: 'filter'` the response keeps only the fields the caller may read. `authz.fields.neverRead` (default `['Password']`) is removed from both, for every caller.
+The field filters limit what an `@Access` route reads and writes to the fields its decision allows. Body input loses the fields the caller may not write (or the request is refused with 400 in `reject` mode), and with `fields: 'filter'` or `'filter-rows'` the response keeps only the fields the caller may read. `authz.fields.neverRead` (default `['Password']`) is removed from both, for every caller.
 
 Routes without `@Access` are not filtered: login and password routes carry passwords on purpose.
 
 ## How it works
 
-Field sets, `decisionFields(authz, decision, domain)`:
+Field sets, `decisionFields(authz, domains, decision, domain?)`:
 
 1. Takes `decision.fields.write` and `decision.fields.read`, or `['*']` when the route has no decision (another policy group admitted the request).
 2. Subtracts the domain's `fields.neverRead` from both.
@@ -18,13 +18,14 @@ Input, `AuthzInputFieldFilter.filter(input, parameter)` (an http `ArgInputFilter
 2. Skips the route when it has neither `req.storage.AuthzHttpRoute` nor `req.storage.AuthzDecision` (no `@Access`), or when it has `@UnfilteredInput(reason)`.
 3. **One field.** A primitive value, a parameter declared `String`, `Number`, `BigInt` or `Boolean`, or a list that is empty or holds anything but plain records is one field of the record, checked by the parameter name: `@Body() roles: string[]` needs `roles` to be writable.
 4. **A record.** An object, or a non-empty list of plain records, is filtered against the write globs (`filterObject`), nested paths included.
-5. In `strip` mode the filtered value goes on (a refused single field becomes `undefined`). In `reject` mode any removed path throws `BadRequest` (400) with `{ error: 'fields_not_writable', fields: [...paths], message: 'fields not writable: ...' }`.
+5. In `strip` mode the filtered value goes on (a refused single field becomes `undefined`). In `reject` mode any removed path throws `BadRequest` (400) with `error: 'fields_not_writable'`, `fields: [...paths]` and `detail: 'fields not writable: ...'`.
 
-Output, `AuthzFieldsMiddleware.onAfter()` (a route middleware `@Access(..., { fields: 'filter' })` adds):
+Output, `AuthzFieldsMiddleware.onAfter()` (a route middleware `@Access` adds with `fields: 'filter'` or `'filter-rows'`):
 
 1. Skips an error reply (`ctx.error` set). Otherwise takes the reply's data (`ctx.response.data`), resolves its promises (a list element-wise). http runs `onAfter` inside the action's AsyncLocalStorage context, where the route's decision is.
 2. Filters each object to the read set of the route's decision, or to `['*']` minus `neverRead` when another policy group admitted the request.
-3. Leaves non-object data (a string, a number) as it is.
+3. With `'filter-rows'`, a row that carries its own read set from `.accessible()` or `.withFields()` keeps that set minus `neverRead` instead ([Per-row field sets](recipes/03-list-only-what-the-caller-may-see.md#per-row-field-sets)).
+4. Leaves non-object data (a string, a number) as it is.
 
 The same read filter is available on demand: a client that sends `x-data-transform: authz-fields` gets the JSON body filtered by `AuthzFieldTransformer` on any `@Access` route ([Data transformers](../http/12-data-transformers.md)).
 
@@ -32,7 +33,7 @@ The same read filter is available on demand: a client that sends `x-data-transfo
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Access(permission, { fields: 'filter' })` | class or method | `fields: 'filter' \| 'none'` | Adds `AuthzFieldsMiddleware` once to the route or controller: the response keeps `decision.fields.read` minus `neverRead`. |
+| `@Access(permission, { fields: 'filter' })` | class or method | `fields: 'filter' \| 'filter-rows' \| 'none'` | Adds `AuthzFieldsMiddleware` once to the route or controller: the response keeps `decision.fields.read` minus `neverRead`. |
 | `@UnfilteredInput(reason)` | class or method | `reason`: non-empty string (throws at load otherwise) | The body input of the route (or every route of the class) is not filtered. Shows as `x-authz-unfiltered-input` in OpenAPI. |
 
 ## Configuration
@@ -59,20 +60,21 @@ The `authz.fields.neverRead` lists of all config files and sources are joined (s
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `AuthzInputFieldFilter` | `ArgInputFilter` list, `@Injectable(ArgInputFilter)` | `AuthzInputFieldFilter` | | Remove with `DI.unregister(AuthzInputFieldFilter)`; see [Argument input filters](../http/07-argument-input-filters.md). |
-| `AuthzFieldsMiddleware` | route middleware added by `@Access(..., { fields: 'filter' })`; `@NewInstance` | `AuthzFieldsMiddleware` | | Not meant to be replaced. |
+| `AuthzFieldsMiddleware` | route middleware added by `@Access` with `fields: 'filter'` or `'filter-rows'`; `@NewInstance` | `AuthzFieldsMiddleware` | | Not meant to be replaced. |
 | `AuthzFieldTransformer` | `DataTransformer` list, `@Injectable(DataTransformer)`, `Type` `'authz-fields'` | `AuthzFieldTransformer` | | See [Data transformers](../http/12-data-transformers.md). |
-| `decisionFields(authz, decision, domain?)` | exported function | | | Call it in your own filters to get `{ read, write, writeMode }` for a decision. |
+| `decisionFields(authz, domains, decision, domain?)` | exported function | | | Call it in your own filters to get `{ read, write, writeMode, neverRead }` for a decision. `authz` is the `authz` config section, `domains` the resolved `AuthzDomains`; any other than the host's `DefaultAuthzDomains` throws `AuthzConfigError`. |
 
 ## Important behaviour
 
 - **Strip is silent.** In `strip` mode a refused field disappears; a required argument that becomes `undefined` then fails validation with 400.
 - **A named object argument is matched as a record**, not as `<name>.*`: `@Body() settings: object` with `{ Name }` passes when `Name` is writable. This keeps `neverRead` effective for record DTOs next to other body args. Give such an argument its own route, or check it in the action.
 - **A list holding anything but records is one field.** A client cannot turn `['admin']` into a record list by adding `{}`.
-- **A field name is a path from the top of the record.** `TotpSecret` is the record's own field, `*.TotpSecret` the same field of a record nested in it, such as `User.TotpSecret` in `{ User: row }`, and `*.*.TotpSecret` one level deeper. List a field for every level your records have.
+- **A field name is a path from the top of the record.** `TotpSecret` is the record's own field, `*.TotpSecret` the same field of a record nested in it, such as `User.TotpSecret` in `{ User: row }`, and `*.*.TotpSecret` one level deeper. List a field for every level your records have. An array adds no level: `*.TotpSecret` also covers the rows of a page `{ items, total }`.
 - **`neverRead` holds even when another policy group admitted the request.** With no decision the sets are `['*']` minus `neverRead`.
-- **The deciding rule's `fields` counts.** A route `@Access` without `fields: 'filter'` turns the class's response filter off for that route.
+- **`fields: 'filter'` and `'filter-rows'` need a plain object or a plain list.** They take a page `{ items, total }` for the record, so a caller with a limited field list gets `{}`. For a page leave `fields` out, and filter `items` in the action with `decisionFields()` of `@spinajs/authz-http` and `redact()` of `@spinajs/authz`.
+- **The deciding rule's `fields` counts.** A route `@Access` without `fields` turns the class's response filter off for that route.
 - **Query, URL, header and cookie arguments are never filtered**: they are not writes.
-- **Output filtering needs `fields: 'filter'`** or the client's `x-data-transform: authz-fields`; without either the response is sent as the action built it.
+- **Output filtering needs `fields: 'filter'` or `'filter-rows'`**, or the client's `x-data-transform: authz-fields`; without either the response is sent as the action built it.
 - **A filtered reply belongs to its caller.** `AuthzFieldsMiddleware` and `AuthzFieldTransformer` declare `static readonly PerPrincipalReply = true`, so a response cache never gives the reply to another caller ([A reply shaped per principal](../http/14-route-middlewares.md#a-reply-shaped-per-principal)). A subclass inherits it; do not unset it.
 
 ## Best practices

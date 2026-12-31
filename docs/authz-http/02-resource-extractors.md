@@ -7,10 +7,10 @@ A resource extractor tells `@Access` which object the request works on: `{ type:
 1. `@Access(permission, { resource })` stores the extractor in the rule. The shipped builders also attach an `ExtractorInfo` (`type`, `from`, `name`, `by`, `model`) to the function.
 2. At boot, `AccessContributor` reads the declared type (`extractorType()`) and has the domain check that the permission applies to that type. A custom extractor without `typedExtractor`, and `fromModel`, declare no type; their permission is checked without one.
 3. Per request, `AccessPolicy` calls `resource(req)` after the principal checks and awaits it.
-4. A `null` or `undefined` result throws `InvalidArgument` (400, `fieldName: 'resource'`). The shipped builders throw `InvalidArgument` (400) themselves when the value is missing.
+4. A `null` or `undefined` result throws `InvalidArgument` (400). The shipped builders throw `InvalidArgument` (400) themselves when the value is missing.
 5. A `fromModel` result is an unloaded model instance. `AccessPolicy.refOf()` asks the domain's `ResourceAdapter`s for the first one whose `accepts(instance)` is true and checks the ref its `refOf(instance)` gives. No adapter: `AuthzConfigError` (500).
 6. Any other result goes to `authz.check()` as the resource.
-7. On a conditional allow for a ref with an id, unless the rule says `conditional: 'action'`, `AccessPolicy.load()` asks the first adapter of the domain that has `load()` and serves the ref's type for the row, then checks again with `subject: row`. No such adapter, or no row: the decision becomes a deny with reason `unknown_resource` (403); that 403 carries no `decisionId`, since the engine logged the conditional allow, not this deny. A type-level ref loads nothing and keeps its residual. The row is loaded once per request, whatever the number of permissions.
+7. On a conditional allow for a ref with an id, unless the rule says `conditional: 'action'`, `AccessPolicy.load()` asks the first adapter of the domain that has `load()` and serves the ref's type for the row, then checks again with `subject: row`. No such adapter, or no row: the decision becomes a deny with reason `unknown_resource` (403); that 403 carries no `decisionId`, since the engine logged the conditional allow, not this deny. A type-level ref loads nothing and keeps its residual. The row is loaded once per `@Access` rule, whatever the number of its permissions.
 
 ## Extractors
 
@@ -74,6 +74,7 @@ export class WorkspaceSettingsController extends BaseController {
 ## Important behaviour
 
 - Extractors run after the 401 checks and before any model, so an anonymous request on a guarded route never reaches your function.
+- The id is the text of the request: `fromParam('id', 'doc')` on `/docs/07` checks `07`. When you deny single objects, check the loaded record.
 - The engine never sees a `fromModel` instance: its default field values would read as a row. Only the adapter's ref is checked.
 - `fromBody` reads own properties only: `'__proto__.id'` or an inherited key gives no value and a 400.
 - An extractor runs once per `AccessPolicy`, so a class `@Access` and a route `@Access` with extractors each call their own.
@@ -131,7 +132,7 @@ export class InvoiceApprovalController extends BaseController {
 
 ## Related
 
-- [Protecting routes](01-protecting-routes.md): where `resource` and `subject` are set.
+- [Protecting routes](01-protecting-routes.md): where `resource` and `conditional` are set.
 - [Access metadata and OpenAPI](10-access-metadata-and-openapi.md): how `x-authz-resource` shows an extractor.
 - [`@spinajs/authz-orm`](../authz-orm/README.md): `@AccessResource` and the ORM resource adapter.
 - [`@spinajs/authz`](../authz/01-check-flow.md#concepts): resources, `GLOBAL` and conditional decisions.

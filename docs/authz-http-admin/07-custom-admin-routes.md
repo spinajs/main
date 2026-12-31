@@ -55,18 +55,16 @@ The DTOs check the types and caps (see [Input validation](01-admin-routes.md#inp
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthzAdminController` | `BaseController`, loaded from the package's controllers dir | `AuthzAdminController` | your own controller | Write a controller with the helpers above, at your own base path. |
+| `AuthzAdminController` | `BaseController`, loaded from the package's controllers dir | `AuthzAdminController` | your own controller | Write a controller with the helpers above, at your own base path. To change the shipped one, subclass it and call `DI.register(Mine).as(AuthzAdminController)`: only the subclass is mounted. |
 
 `AuthzAdminController` has the protected members `AdminDomain` (`authz.http.admin.domain`), `Domains` (`AuthzDomains`), `guarded(fn, domain?)`, `single(domain, actor, options, build)` and `list(domain, actor, build)`. `guarded` runs `fn` on the domain's `AuthzAdmin` and answers an `AuthzAdminFailure` with `refused`; `single` runs the commands `build()` returns as one batch with `readWriteOptions(options)`; `list` answers `admin.list(actor, build())` with `200`.
-
-<!-- TODO(docs-hook): verify whether a subclass of AuthzAdminController can replace the shipped one at /authz without both being registered (http loads the package's controllers dir) -->
 
 ## Important behaviour
 
 - **Keep the actor the request principal.** `AuthzAdmin` checks the actor's permission and runs the guard for it; passing `SYSTEM` or another principal skips what the caller may do.
 - **Validate before the route runs.** Take inputs through DTOs and `@Param(schema)`, with `adminInputAnswer` on the controller. Without that `@OnError`, an `AuthzAdminFailure` from `@AdminQuery()` is not answered as `{ error }`.
 - **Refuse with `AuthzAdminFailure`** in your own input checks, so the same `{ error: { code, message, field? } }` body and status come out.
-- **Set `Cache-Control: no-store`** (`@Middleware(NoStore)`) on a route whose answer can hold a link token: it goes out with every reply of the route, the refusal of an argument, a failed command and a reply written to `res` too. Only the 401 of the authentication check, which comes before the route, does not carry it.
+- **Set `Cache-Control: no-store`** (`@Middleware(NoStore)`) on a route whose answer can hold a link token: it goes out with every reply of the route, the refusal of an argument, a failed command and a reply written to `res` too. An answer sent before the route (the `401` of the authentication check, the `429` of a rate limit, a body that is not valid JSON) does not carry it.
 
 ## Patterns and antipatterns
 

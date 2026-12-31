@@ -20,7 +20,7 @@ A harness turns a fixture's world into a running system, once per case, and hand
 
 ## `hostHarness`
 
-`hostHarness(options)` gives each case a fresh test domain made by `AuthzDomains.create(<domain>, 'root')` and booted by the real `DefaultAuthzService`. It has the facets `engine`, `boot`, `audit`, `clock`, `cache`, `host` and `bus`, plus the ones in `options.facets`.
+`hostHarness(options)` gives each case a fresh test domain made by `AuthzDomains.create(<domain>, 'root')` and booted by the real `DefaultAuthzService`. It has the facets `engine`, `boot`, `audit`, `clock`, `cache`, `host`, `bus` and `hooks`, plus the ones in `options.facets`.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -44,6 +44,7 @@ A harness turns a fixture's world into a running system, once per case, and hand
 | `domains` | — | `AuthzDomains.create(name, parent)` per entry, with its kit models (listed in its `models`), `combine` and `disable` |
 | `rbac`, `abac`, `rebac` | — | your lane's real model named `rbac` / `abac` / `rebac`, loaded in `register` |
 | `scopeAttributes` | — | the kit's `ScopeAttributeStore` and schemas, unless `kitScopeAttributes: false` |
+| `hooks` | — | `DefaultHooks` as `Hooks`, one `ActionHook` per entry, and the `hooks` config section |
 | `config.engine`, `config.fields`, `config.cache`, `config.audit` | the engine's options | `authz.domains.<test>.*`; without the `cache` facet and without `config.cache`, `cache.maxEntries: 0` |
 | `config.principals` | the engine's options | `authz.principals` (root only) |
 | `config.<other>` (model sections, `admin`, `http`, `fs`, `token`, …) | — | `authz.<other>` |

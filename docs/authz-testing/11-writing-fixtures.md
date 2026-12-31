@@ -21,6 +21,7 @@ A fixture case is data: a `World` (permissions, combining, kit models, rows, pri
 | `principals` | Principals by key, used by `as`, `actor`, `holder`, `target`. |
 | `domains` | Child domains: `parent` (default `root`), `combine`, `models`, `disable`. |
 | `rbac`, `abac`, `rebac`, `scopeAttributes` | Data for the lane's real models and stores: roles, ladders, assignments, rules, links; policies; tuples; attribute schemas and values. |
+| `hooks` | Action hooks of the domain (facet `hooks`): `{ action, refuse?, error?, when? }`. `refuse` is the code it refuses with, `error: true` throws instead, and `when` lists the fields of the command (else of the action's input) that must be equal for the hook to act. |
 | `config` | Overrides of `authz.*`: `engine`, `fields`, `cache`, `audit`, `principals`, and model sections by name. |
 | `lane` | Lane data (`http`, `orm`, `fs`, `queue`, `configuration`, `socket`), declared by the lane types. |
 

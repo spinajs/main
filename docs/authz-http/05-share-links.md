@@ -9,9 +9,10 @@ authz-http does not store links. The RBAC model keeps them and hands out a resol
 1. `PrincipalMiddleware` runs the other sources first and leaves their answer (or nothing) in `req.storage.Principal` ([Principal resolution](03-principal-resolution.md)).
 2. `LinkPrincipalSource.authenticate(req)` (order 110) reads the token from the first configured place that holds a non-empty string: the query parameter `authz.http.links.query`, then the header `authz.http.links.header`, then the cookie `authz.http.links.cookie` (signed cookies first).
 3. No token: it returns `null` and the earlier answer stands.
-4. No `LinkResolver` registered: it logs one warning (`a request carries a share link token, but no LinkResolver is registered`) and returns `deadLinkPrincipal(companion)`.
-5. Otherwise it resolves `LinkResolver` from DI and returns `resolver.principal(token, companion)`, where `companion` is the earlier answer.
-6. The link principal replaces the earlier answer as `req.storage.Principal`.
+4. A token longer than 512 characters: it returns `deadLinkPrincipal(companion)` without asking the resolver.
+5. No `LinkResolver` registered: it logs one warning (`a request carries a share link token, but no LinkResolver is registered`) and returns `deadLinkPrincipal(companion)`.
+6. Otherwise it resolves `LinkResolver` from DI and returns `resolver.principal(token, companion)`, where `companion` is the earlier answer.
+7. The link principal replaces the earlier answer as `req.storage.Principal`.
 
 `deadLinkPrincipal(companion?)` is `{ type: 'link', id: 'unresolved', authenticated: true, source: 'link', companions?: [companion ref], ceiling: { resources: [], reason: 'link_invalid' } }`: its ceiling covers nothing, so every check denies with `link_invalid`.
 
@@ -100,7 +101,7 @@ DI.register(() => new DocumentLinkResolver(async (token) => links.get(token))).a
 - **Companions refused.** With `authz.principals.companions: 'refuse'` at the root the link source asks the resolver without the session principal: the link principal carries no companion and gives the link's own access, a signed-in user's included. A domain that refuses companions while the root allows them denies a link principal that carries one (`companions_refused`). The link source reads the root's setting only: with `'refuse'` at the root and `'allow'` in a domain, the link principal carries no companion in that domain either, so it gets the link's own access there too. A `LinkResolver` of your own receives `undefined` as the companion under `'refuse'`; one that decides by the companion (a link valid for named users only) then refuses the link.
 - **A token always yields a principal.** A bad token, or a missing resolver, gives a principal that is denied everything, never a fallback to the user's own rights.
 - **The missing-resolver warning is logged once** per source instance, so requests with tokens cannot flood the log.
-- **No link section, no links.** When `authz.http.links` never went through the schema (not an object), no token is read.
+- **Links are on by default.** An app that configures no `authz.http.links` still reads `?link=` and `X-Authz-Link`. Set `query`, `header` and `cookie` to `null` to read no token.
 - **Query tokens end up in logs and `Referer` headers.** The default reads `?link=`; turn it off with `query: null` when links travel in headers.
 
 ## Best practices

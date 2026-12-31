@@ -20,7 +20,7 @@ The package config adds its controllers directory to `system.dirs.controllers`, 
 
 | Feature | What it does |
 | --- | --- |
-| [Admin routes](01-admin-routes.md) | The 18 `/authz` routes: protection, the domain they run on, encodings, answers, status codes and the permission each one needs. |
+| [Admin routes](01-admin-routes.md) | The 19 `/authz` routes: protection, the domain they run on, encodings, answers, status codes and the permission each one needs. |
 | [Command batches](02-command-batches.md) | `POST /authz/commands`: any `AuthzCommand` list in one transaction, with `reason`, `idempotencyKey` and `dryRun`. |
 | [Role assignments](03-role-assignments.md) | Grant, change, revoke and list role assignments over HTTP. |
 | [Share links](04-share-links.md) | Create, change, revoke and list share links; the token is shown once. |

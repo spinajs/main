@@ -44,7 +44,7 @@ Request and answer:
 ```
 
 1. `HasPrincipal`: any principal, anonymous included; 401 without one.
-2. `checks` is validated as a route argument against `ACCESS_CHECKS_SCHEMA` (`authz.http.accessChecks`): a required list of at most 100 entries (`MAX_ACCESS_CHECKS`); anything else is the standard validation 400 for the whole request (`ValidationError`, body `{ message, parameter, details }`, see [Validation errors](../validation/07-validation-errors.md)). The entries are not validated at this point, so a non-object entry is answered `false` like any malformed one. The route reads the caller with `@CurrentPrincipal()` and the domain with `@AccessDomain()`, not `@Req()`.
+2. `checks` is validated as a route argument against `ACCESS_CHECKS_SCHEMA` (`authz.http.accessChecks`): a required list of at most 100 entries (`MAX_ACCESS_CHECKS`); anything else is the standard validation 400 for the whole request (`ValidationFailed`, a problem document with the refused rules in `errors`, see [Validation errors](../validation/07-validation-errors.md)). The entries are not validated at this point, so a non-object entry is answered `false` like any malformed one. The route reads the caller with `@CurrentPrincipal()` and the domain with `@AccessDomain()`, not `@Req()`.
 3. `readClientCheck()` reads each entry. A malformed entry gets its own `false` and never fails the batch:
    - the entry must match `CLIENT_CHECK_SCHEMA` (`authz.http.clientCheck`): `object.type` (up to 64 characters), `object.id` (up to 160) and `permission` (up to 256) are non-empty strings, `context.field` is up to 128 characters. Unknown keys are ignored;
    - a `permission` with `:` is used as is; otherwise it becomes `<object.type>:<permission>`;
@@ -74,7 +74,7 @@ The value, `accessEpoch(principal)`, is the first 16 hex characters of a SHA-256
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.http.access.domain` | `string` | `'root'` | a domain name | The domain `GET /user/access`, `POST /user/access/checks` and the explain route answer for; the fallback of the `AuthzDomainResolver`. |
+| `authz.http.access.domain` | `string` | `'root'` | a domain name | The domain `GET /user/access`, `POST /user/access/checks` and the explain and decisions routes answer for; the fallback of the `AuthzDomainResolver`. |
 | `system.dirs.controllers` | `string[]` | the package's `lib/controllers` folder (added by the package config) | | Where http finds `AccessController`. |
 | `http.cors.exposedHeaders` | `string[] \| string \| null` | not set | header names | Add `X-Access-Epoch` so cross-origin browser clients can read it ([CORS](../http/16-cors.md)). |
 
@@ -91,7 +91,7 @@ export default {
 | --- | --- | --- | --- | --- |
 | `AccessController` | `BaseController`, discovered from `system.dirs.controllers` | `AccessController` | | Subclass it with your own `@BasePath` to add routes; see [overriding a package controller](../http/02-controllers-and-routing.md). |
 | `AccessEpochMiddleware` | `ServerMiddleware` list, `@Injectable(ServerMiddleware)`, `Order` 11 (`ACCESS_EPOCH_MIDDLEWARE_ORDER`) | `AccessEpochMiddleware` | | `DI.register(Mine).as(AccessEpochMiddleware)` before `HttpServer` resolves. |
-| `answerClientChecks(service, principal, entries, { authz, log })` | exported function | | | Reuse the wire format on another transport. |
+| `answerClientChecks(service, principal, entries, { authz, domains, log })` | exported function | | | Reuse the wire format on another transport. |
 | `readClientCheck(raw, principal)` | exported function | | | One entry as a `ClientCheck`, or the reason it is answered `false`. |
 | `AccessChecks()` | parameter decorator: the body's `checks` validated against `ACCESS_CHECKS_SCHEMA` (required) | | | Reuse it on your own route that takes the same body; the argument type is `AccessChecksBody` (`readonly unknown[]`). |
 | `ACCESS_CHECKS_SCHEMA`, `CLIENT_CHECK_SCHEMA`, `MAX_ACCESS_CHECKS` | exported schemas (`authz.http.accessChecks`, `authz.http.clientCheck`) and the list cap `100` | | | Read-only. |

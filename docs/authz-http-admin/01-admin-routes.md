@@ -38,7 +38,7 @@ sequenceDiagram
   A->>H: validate, permission, guard, apply (one transaction)
   H-->>A: results
   A-->>R: AuthzCommandResult[]
-  R-->>C: 200 / 400 / 403 / 404 / 409 { results }
+  R-->>C: 200 / 400 / 403 / 404 / 409 / 500 { results }
 ```
 
 ## Configuration
@@ -47,7 +47,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `authz.http.admin.domain` | `string` | `'root'` | a non-empty domain name | The authz domain whose `AuthzAdmin` the routes use; the fallback of the `AuthzDomainResolver`. |
 | `authz.http.admin.basePath` | `string` | `'authz'` | a non-empty path without the route prefix | Where `commands`, `assignments`, `holders`, `links`, `rules`, `policies` and `scopes/:type/:id/attributes` mount. They move together. |
-| `system.dirs.controllers` | `string[]` | the package's `lib/controllers` or `lib/controllers` | | Set by the package config; it is how http finds `AuthzAdminController`. |
+| `system.dirs.controllers` | `string[]` | the package's `lib/controllers` | | Set by the package config; it is how http finds `AuthzAdminController`. |
 
 ```ts
 // config of a multi-tenant app: the admin routes manage the "tenant" domain
@@ -62,7 +62,7 @@ export default {
 };
 ```
 
-The schema `AUTHZ_HTTP_CONFIGURATION_SCHEMA` of `@spinajs/authz-http` validates the key: an empty string is refused at boot.
+The schema `AUTHZ_HTTP_CONFIGURATION_SCHEMA` of `@spinajs/authz-http` validates `domain` and `basePath`: an empty string is refused at boot. The limits under `authz.http.admin.rateLimit` are on [Rate limits](08-rate-limits.md).
 
 Everything else that shapes an answer is `AuthzAdmin` config: `authz.admin.permissions`, `authz.admin.maxBatch` (default `100`) and `authz.admin.guard.*`. See [AuthzAdmin](../authz/10-authz-admin.md).
 
@@ -96,12 +96,21 @@ The permission is the default one; `AuthzAdmin` checks it at the resource in the
 
 The paths sit under the app's route prefix (`http.controllers.route.prefix`) when one is set. With `authz.http.admin.basePath: 'internal/authz'` every `/authz` above reads `/internal/authz` (`/api/internal/authz` under the prefix `api`). Pass the same value as the second argument of `describeAuthzAdminDocument(doc, basePath)` so the [OpenAPI document](06-openapi-documentation.md) keeps its bodies and query parameters.
 
-To change the permission or the guard of a route instead of its path, subclass `AuthzAdminController`, give it its own `@BasePath`, and register it with `DI.register(Mine).as(AuthzAdminController)`; see [Moving a controller to another path](../http/02-controllers-and-routing.md#moving-a-controller-to-another-path).
+To change the permission or the guard of a route instead of its path, subclass `AuthzAdminController`, give it its own `@BasePath`, and register it with `DI.register(Mine).as(AuthzAdminController)`; see [Moving a controller to another path](../http/02-controllers-and-routing.md#moving-a-controller-to-another-path). Only your subclass is mounted then.
+
+To serve no admin route at all, register a subclass whose [`@MountWhen`](../http/03-controller-discovery.md#mounting-on-a-condition-mountwhen) condition is `false`:
+
+```ts
+@MountWhen(() => false)
+class NoAdminRoutes extends AuthzAdminController {}
+
+DI.register(NoAdminRoutes).as(AuthzAdminController);
+```
 
 ### Permissions
 
 - The core registers none of the `authz:*` permission names. Declare the ones you grant in `authz.permissions`, then give them to admin roles.
-- `authz.admin.permissions` maps a write by command kind (`assignment.grant`) or family (`assignment.*`), and a list by `list.<kind>` (`list.assignments`, `list.links`, `list.rules`, `list.policies`, `list.attributes`) or `list.*`. A value is a permission, or an object keyed by scope type with `*` as the fallback.
+- `authz.admin.permissions` maps a write by command kind (`assignment.grant`) or family (`assignment.*`), and a list by `list.<kind>` (`list.assignments`, `list.holders`, `list.links`, `list.rules`, `list.policies`, `list.attributes`) or `list.*`. A value is a permission, or an object keyed by scope type with `*` as the fallback.
 
 ```ts
 authz: {
@@ -122,7 +131,7 @@ authz: {
 | `subject` query | 1 to 358 characters: `<type>:<id>` (a principal) or `set:<role>@<type>:<id>` (the holders of a role at a scope). |
 | `permission`, `expandSets` query | `/authz/holders` only: `permission` is required, a permission name of up to 256 characters matching the name pattern; `expandSets` is `true` or `false`. `scope` is required there too. |
 | `includeExpired`, `expandSets`, `dryRun` query | `true` or `false`. |
-| `limit`, `offset` query | non-negative integers, `limit` at most `500`; `AuthzAdmin` defaults the one you leave out and may refuse a value, such as `limit=0`. |
+| `limit`, `offset` query | non-negative integers, `limit` at most `500` (`100` on `/authz/holders`). Without them a page is the first 50 rows. `limit=0` answers `400 invalid_query` on `page.limit`. |
 | `after` query | the `next` of the previous page, taken as is, 1 to 512 characters. It replaces `offset`: both together, or an empty `after`, answer `400 invalid_query` on `after`. `/authz/policies` takes no `after`. |
 | `reason`, `idempotencyKey` query | text, on the single-command write routes: `reason` up to 512 characters, `idempotencyKey` 1 to 128. `POST /authz/commands` takes them in the body. |
 | expiry dates in a body | ISO 8601 date-time with `Z` or an offset, such as `2027-01-01T00:00:00Z`. Seconds are required (JSON schema `date-time`), the fraction is optional. `null` clears the expiry. |
@@ -142,6 +151,7 @@ Each input is checked against its schema before the route runs. A refusal answer
 
 - **Caps.** Ids (rows, scope and principal ids) 1 to 160 characters, types 1 to 64, roles 1 to 128, `reason` 512, `idempotencyKey` 1 to 128, `limit` 500, `after` 1 to 512, the `scope` query 1 to 225, the `subject` query 1 to 358, the holders `permission` 256, a batch command's `kind` 1 to 128. `tags` and `commands` have no length cap here; `authz.admin.maxBatch` limits the batch.
 - **No coercion.** `replaceLadder: "true"` or `dryRun: 1` in a body is refused; a query string value is read as the type its schema names (`true`/`false`, digits).
+- **A body that is not valid JSON** never reaches the route: http answers `400` with its own problem body, without an `error.code`.
 - **Unknown keys are refused**, also `kind` in the body of a single-command route.
 - **Expiry dates** must be `date-time` strings (seconds included) or `null`; another string is refused here instead of reaching `AuthzAdmin`.
 - **Scope attributes** are an open object; `AuthzAdmin` still checks their keys, depth, size and the scope type's attribute schema (`invalid_attributes`).
@@ -158,11 +168,12 @@ Each input is checked against its schema before the route runs. A refusal answer
 | Status | Codes |
 | --- | --- |
 | `200` | every command succeeded, or the list was read |
-| `400` | `invalid_request`, `invalid_query`, `invalid_batch`, `invalid_command` and every other validation code (`unknown_role`, `not_assignable`, `wrong_scope_type`, `unknown_ladder`, `unknown_permission`, `rule_not_compilable`, `invalid_attributes`, `not_list_filterable`, `set_cycle`, `set_too_deep`, ...), and a policy write guard's refusal (`AZV001`, `AZV003`, `AZV090`) |
+| `400` | `invalid_request`, `invalid_query`, `invalid_batch`, `invalid_command` and every other validation code (`unknown_role`, `not_assignable`, `wrong_scope_type`, `unknown_ladder`, `unknown_permission`, `rule_not_compilable`, `invalid_attributes`, `not_list_filterable`, `set_cycle`, `set_too_deep`, `invalid_page`, ...), and a policy write guard's refusal (`AZV001`, `AZV003`, `AZV090`) |
 | `401` | no principal, or an anonymous one (`IsAuthenticated`) |
-| `403` | `forbidden`, `escalation`, `last_holder`, `self_lockout`, `protected_role`, and `hook:<code>`: an [action hook](../authz/15-action-hooks.md) refused the command |
+| `403` | `forbidden`, `escalation`, `last_holder`, `self_lockout`, `protected_role`, `unknown_domain`, and `hook:<code>`: an [action hook](../authz/15-action-hooks.md) refused the command |
 | `404` | `not_found`: a row the command names does not exist, or no handler or reader serves the kind |
 | `409` | `conflict`: the row changed or exists already, or the policy changed while a policy write guard judged the batch; send it again |
+| `429` | over the [rate limit](08-rate-limits.md) of the route |
 | `500` | `hook_error`: an action hook crashed or timed out |
 
 An unknown error code maps to `400`.
@@ -189,8 +200,6 @@ GET /authz/assignments?scope=project:p1&limit=100&after=MjAyNi0xMC0wMVQxMjowMDow
 | `AuthzAdminController` | `BaseController`, loaded by http from the controllers dir in `system.dirs.controllers` | `AuthzAdminController` | none | Build your own routes with the exported helpers: [Custom admin routes](07-custom-admin-routes.md). |
 | `AuthzAdmin` | resolved per call: `AuthzDomains.service(domain).admin()` for the domain `@AdminDomain()` names | `DefaultAuthzAdmin` (`@spinajs/authz`) | none | See [AuthzAdmin](../authz/10-authz-admin.md). |
 | `AdminGuard` | named by `authz.admin.guard.service` | none in this package | `DefaultAdminGuard` (`@spinajs/authz-rbac`) | Register your guard and name it in `authz.admin.guard.service`. |
-
-<!-- TODO(docs-hook): verify how an app that installs the package turns the /authz routes off (removing the controllers dir from system.dirs.controllers) -->
 
 ## Important behaviour
 

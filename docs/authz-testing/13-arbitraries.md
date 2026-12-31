@@ -18,7 +18,7 @@ fast-check generators for authorization data: principals, ceilings, permissions,
 | `arb.resourceRef(opts)` | Resource refs, type-level ones too unless `typeLevel: false` | `types`, `ids`, `typeLevel` |
 | `arb.ceiling(opts)` | Ceilings: roles, permission globs, resources, expiry, reason | `roles`, `permissions`, `maxLength`, `now` |
 | `arb.permissionName(opts)`, `arb.permissionGlob(opts)` | Valid names and globs | `pool` |
-| `arb.filter(opts)` | Residuals | `depth` (3), `width` (3), `fields`, `values`, `relations`, `scopes`, `nativeOps`, `ops`, `comparators`, `refs`, `malformed` |
+| `arb.filter(opts)` | Residuals | `depth` (3), `width` (3), `fields`, `values`, `relations`, `scopes`, `nativeOps`, `ops`, `comparators`, `refs`, `invalid` |
 | `arb.row(opts)` | `FakeRow`s over the same fields and values a filter draws from; fields may be missing or null | `fields`, `values`, `ids` |
 | `arb.vote(opts)`, `arb.denyReason(opts)` | Votes (an `error` about one time in ten) and deny reasons | filter options, `now` |
 | `arb.roleGraph(opts)`, `arb.ladder(opts)` | RBAC roles with `extends` (acyclic by default; `dangling: true` also names roles that do not exist), and a ladder with its roles, weakest first | `roles`, `maxExtends`, `acyclic`, `dangling`, grant options |
@@ -48,7 +48,7 @@ Each world holds users `alice`, `bob` and `carol`; ORM models `Org`, `Project` a
 - Field pools may not hold array-index segments such as `tags.0`: they resolve in memory but cannot be written in SQL, so the generators throw.
 - Scope tree ids are `<type><n>` and never meet the default id pool: pass `scopes: tree.nodes` to filters, rules and assignments that must touch a generated tree.
 - `tupleGraph` leaves cycles to hand-written tests; its `depthBound` never exceeds `maxDepth`, so no `FakeTupleModel` vote is indeterminate.
-- `arb.filter({ malformed: true })` sometimes draws bad literal lists, junk scalars and malformed refs, for the fail-closed paths of `bindRefs` and `evaluateFilter`.
+- `arb.filter({ invalid: true })` sometimes draws bad literal lists, junk scalars and malformed refs, for the fail-closed paths of `bindRefs` and `evaluateFilter`.
 
 ## Examples
 

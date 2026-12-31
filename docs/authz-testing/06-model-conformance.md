@@ -32,7 +32,7 @@
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `seeds` | `fc.Arbitrary<S>` | one world, seed `undefined` | any arbitrary | Random worlds. Required when the factory reads `seed`. |
-| `numRuns` | number | `25` (at most `10` for checks that sample no requests) | ≥ 1 | Runs per property. |
+| `numRuns` | number | env `AUTHZ_CONFORMANCE_RUNS`, else `25` (at most `10` for checks that sample no requests) | ≥ 1 | Runs per property. |
 | `samples` | number | `12` | ≥ 1 | Requests sampled per run. |
 | `seed` | number | random | | fast-check seed, to replay a failure. |
 | `indeterminate` | string | `'forbid'` | `'forbid'`, `'allow'` | `'allow'` accepts `error` votes and throws as failing closed. |
