@@ -12,6 +12,7 @@ loop: one of these exists.
 | --- | --- | --- |
 | Tell others that something happened; any number of subscribers | `QueueEvent` with `@Event()`, handled in the `consume()` callback | `queue/recipes/02-broadcast-an-event.md` |
 | One worker does the work; status, progress and result are tracked | `QueueJob` with `@Job()` and `execute()` | `queue/recipes/01-run-a-background-job.md` |
+| The user who started a job sees its progress | `@spinajs/queue-http-progress`: installing it mounts `GET /jobs/v1/:jobId/status` | `queue-http-progress/recipes/01-show-job-progress-in-the-browser.md` |
 | Message and database change commit together | Same `emit()` inside the transaction, with `queue.outbox.enabled` | `queue/recipes/05-emit-with-your-transaction.md` |
 | Run once, later | `ScheduleDelay` on the message; check the limits of the transport | `queue/01-events-and-jobs.md` |
 | Retry after a failure | `maxRetries` and `backoff` of the route; `RedeliverLater` when the handler knows the delay | `queue/recipes/03-retry-and-dead-letter.md` |
@@ -22,6 +23,15 @@ loop: one of these exists.
 | Several steps, long waits, signals, undo | `@spinajs/workflow` | `workflow/README.md` |
 | Only a lease, a backoff or a journal in your own table | `@spinajs/durable` | `durable/README.md` |
 | Test without a broker | `MemoryQueueClient` in deferred mode, with `FakeClock` | `queue/recipes/08-test-without-a-broker.md` |
+
+The app picks the broker, and a delay, a schedule or an order does not work the same on each. Say in the docs of your
+package what its messages need:
+
+| Transport | Broker | Limits of the message |
+| --- | --- | --- |
+| `queue-amqp-transport` | RabbitMQ | No `ScheduleDelay`, `SchedulePeriod`, `ScheduleRepeat` or `ScheduleCron`: delivered at once, with a warning |
+| `queue-sqs-transport` | Amazon SQS | `ScheduleDelay` on standard queues only, no other schedule. A `.fifo` queue needs `groupBy` on the route. No topics: a queue URL gives each event to one consumer, so route it to one queue per subscriber |
+| `queue-stomp-transport` | ActiveMQ, others over STOMP | Schedules need `schedulerSupport="true"` on ActiveMQ Classic, otherwise delivered at once |
 
 ## Rules
 
@@ -38,5 +48,8 @@ loop: one of these exists.
 - Without the outbox, `emit()` inside a transaction publishes before the commit, also when it rolls back.
 - The default connection is `black-hole`: it drops every message without an error. A package leaves routing to the app.
 - Consuming jobs needs an ORM connection or alias named `queue` for `queue_jobs`; emitting does not.
+- The status route answers 404 until a worker has picked the job up, so the client retries. It shows a job to the user who
+  emitted it: emit inside the signed-in request, with `@spinajs/authz-queue` and `@spinajs/authz-queue/jobs` imported.
+- What `execute()` returns, and the message of an error it throws, are shown there: no secrets in either.
 - A workflow's `run()` starts from the top after every wait: side effects go in `ctx.step`, parallel branches in
   `ctx.all`. Read `workflow/01-steps-and-replay.md` before you write one.
