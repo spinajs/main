@@ -19,7 +19,7 @@
 
    For a `pending` session it writes `Data` only (`SET #data = :data`): the stored `Expiration`, the TTL attribute, stays as stored, so a pending session is never extended and never loses its expiry (A09), and `touch` returns `false`. To set an expiration on purpose, `save` the session; to end a session early, delete it (`SessionIssuer.revoke`).
 5. **`delete(sessionId)`** sends one `DeleteItemCommand` with `ReturnValues: 'ALL_OLD'`. It returns `true` only when this call removed the item.
-6. **`deleteBySubject(subject, opts)`** and **`listBySubject(subject, opts)`** scan the table (see [Subject lookup](03-subject-lookup.md)). `deleteBySubject` returns how many live sessions it ended; `listBySubject` returns live sessions only. **`deleteByExternalKey(externalKey)`** and **`deleteByTenant(tenant)`** scan and delete the same way, on `ExternalKey` and `Tenant`. Both reject with `InvalidArgument` when the value is not text.
+6. **`deleteBySubject(subject, opts)`** and **`listBySubject(subject, opts)`** scan the table (see [Subject lookup](03-subject-lookup.md)). `deleteBySubject` returns how many live sessions it ended; `listBySubject` returns live sessions only. **`deleteByExternalKey(externalKey)`** and **`deleteByTenant(tenant)`** scan and delete the same way, on `ExternalKey` and `Tenant`. `deleteByTenant` rejects with `InvalidArgument` when the value is not text.
 7. **`truncate()`** scans every `SessionId` and deletes the items one by one. It keeps the table.
 8. **`dispose()`** destroys the `DynamoDBClient`.
 
