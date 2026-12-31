@@ -35,8 +35,6 @@ export interface CacheAppOptions {
   readonly db?: Record<string, unknown>;
   readonly cache?: Record<string, unknown>;
   readonly register?: (container: IContainer) => unknown;
-  /** 'child': an application in a container with its own singletons, its Orm and its cache among them. */
-  readonly scope?: 'child';
 }
 
 export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestApp> {
@@ -50,7 +48,6 @@ export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestA
       cache: { ttlJitter: 0, ...own, orm: { tagLog: { pollMs: 3_600_000 }, ...(typeof orm === 'object' && orm !== null ? orm : {}) } },
     },
     register: options.register,
-    scope: options.scope,
   });
   // An application boot only checks migrations; this applies them and resolves the Orm, which takes the result cache at the end of its boot.
   try {
