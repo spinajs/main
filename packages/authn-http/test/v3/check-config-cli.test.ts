@@ -22,6 +22,8 @@ class InProcessCheckConfig extends AuthnCheckConfig {
 
 const STRONG = 'a'.repeat(64);
 const PUBLIC_SECRET = '1234adreewD';
+// No process of this file loads the package of this store.
+const SHARED_STORE = { service: 'DbSessionStore' };
 
 type Values = Record<string, unknown>;
 
@@ -30,6 +32,7 @@ function sound(over: { http?: Values } = {}): Values {
     http: { cookie: { secret: STRONG }, trustProxy: 1, cors: { origins: ['https://app.example.com'] }, ...over.http },
     authn: {
       strategies: [{ name: 'local', service: 'N8aCliKitPassword' }],
+      session: SHARED_STORE,
       mfa: { steps: [], encryptionKey: { secret: STRONG } },
     },
   };
@@ -180,7 +183,7 @@ function cliProcess(strategies: unknown, authnExtra: Values = {}, confirmedStep?
   // The CLI loads authn-orm, so DbAuthnThrottle is the throttle and needs its hash key in production, and
   // DbMfaEnrolments asks the app's database for enrolled steps.
   const db = { DefaultConnection: 'cli', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'cli', Migration: { Table: 'orm_migrations' } }] };
-  const values = { ...sound(), db, authn: { strategies, mfa: { steps: [], encryptionKey: { secret: STRONG } }, audit: { hashKey: { secret: STRONG } }, ...authnExtra } };
+  const values = { ...sound(), db, authn: { strategies, session: SHARED_STORE, mfa: { steps: [], encryptionKey: { secret: STRONG } }, audit: { hashKey: { secret: STRONG } }, ...authnExtra } };
   const env: NodeJS.ProcessEnv = { ...process.env, N8A_CHECK_CONFIG_VALUES: JSON.stringify(values), ...(confirmedStep ? { N8A_CHECK_CONFIG_CONFIRMED_STEP: confirmedStep } : {}) };
   delete env.NODE_OPTIONS;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', CLI_PROCESS], { cwd: PKG_ROOT, encoding: 'utf8', env });
@@ -204,6 +207,19 @@ describe('authn:check-config in a process that loads only what the CLI loads', f
     expect(r.findings).to.have.length(1);
     expect(r.findings[0]).to.match(/^error mfa: users are enrolled in 1 MFA step\(s\) authn\.mfa\.steps does not list \("totp"\)/);
     expect(r.findings[0]).to.not.contain('carol');
+    expect(r.exitCode).to.eq(1);
+  });
+
+  it('finds the strategy of an installed authn-webauthn', () => {
+    const r = cliProcess([{ name: 'passkey', service: 'PasskeyStrategy' }]);
+    expect(r.findings).to.deep.eq(['authn:check-config: no findings']);
+    expect(r.exitCode).to.eq(0);
+  });
+
+  it('reports the default session store, which the boot refuses in production', () => {
+    const r = cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }], { session: {} });
+    expect(r.findings).to.have.length(1);
+    expect(r.findings[0]).to.match(/^error session: MemorySessionStore keeps sessions in process memory/);
     expect(r.exitCode).to.eq(1);
   });
 
