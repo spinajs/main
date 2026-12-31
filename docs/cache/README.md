@@ -124,6 +124,9 @@ class TenantScope extends CacheScope {
 DI.register(TenantScope).as(CacheScope);
 ```
 
+Register a scope as a class, in the root container. A scope registered as a factory, or a `@NewInstance()` class, is
+not asked, so its segments are in no key.
+
 ## Failures
 
 A failing store is a miss: the error is logged on the logger `cache` and the value is computed and returned. A store

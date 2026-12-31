@@ -129,7 +129,7 @@ describe('response cache key', () => {
     expectDistinct([{}, { route: { scope: 'tenant' } }, { route: { scope: 'shared' } }]);
   });
 
-  it('keeps tenants apart through the scope parts of the key and through a CacheScope of the store key', async () => {
+  it('keeps tenants apart through the scope parts of the key and through a CacheScope of the store key', () => {
     expectDistinct([{ storage: { Principal: ALICE, tenant: 'acme' } }, { storage: { Principal: ALICE, tenant: 'globex' } }, { storage: { Principal: ALICE, tenant: '' } }, {}]);
     expectDistinct(['acme', 'globex'].map((tenant) => ({ route: { scope: 'shared' }, storage: { tenant } })));
     let tenant: string | null = 'acme';
@@ -141,11 +141,11 @@ describe('response cache key', () => {
     const container = new Container();
     container.register(TestTenantScope).as(CacheScope);
     const key = keyOf({ route: { scope: 'shared' } }) ?? '';
-    const acme = cacheKey('replies', key, (await scopeSegments(container)) ?? []);
+    const acme = cacheKey('replies', key, scopeSegments(container) ?? []);
     tenant = 'globex';
-    expect(cacheKey('replies', key, (await scopeSegments(container)) ?? [])).to.not.eq(acme);
+    expect(cacheKey('replies', key, scopeSegments(container) ?? [])).to.not.eq(acme);
     tenant = null;
-    expect(await scopeSegments(container)).to.eq(null);
+    expect(scopeSegments(container)).to.eq(null);
   });
 
   it('adds the language and the parts an application registers, sorted', () => {
