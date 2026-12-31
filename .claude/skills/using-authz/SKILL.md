@@ -45,7 +45,8 @@ and a role grant with `relation: 'owner'`.
 - `SYSTEM` skips the admin guard. Give `AuthzAdmin` the user who asked, or an escalation goes through.
 - An `idempotencyKey` names one click of the user and one call, not the values: the same change can be right twice.
 - Write `@AccessResource` rows through the model. Raw SQL leaves the ancestor table wrong until
-  `authz:ancestors-rebuild <type>`, and keeps the grants held at a deleted row. Give such rows string, integer or `@Uuid()` keys.
+  `authz:ancestors-rebuild <type>`, and keeps the grants held at a deleted row. Give such rows text or integer keys:
+  a role or a deny held at a parent does not reach a row with a `@Uuid()` key.
 - Filter a list with `.accessible()`, never in code after the read: page and total would be wrong. A `list: true`
   permission takes only grants and policies that a query can express. The `authz.check` hook does not see lists,
   `checkMany()` or `checkAll()`.
