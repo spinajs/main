@@ -46,7 +46,8 @@ describe('what a failing Redis leaves in the log', () => {
     await fake.close();
   });
 
-  const unknown = (name: string, args: string[]) => error(`ERR unknown command '${name}', with args beginning with: ${args.map((arg) => `'${arg}' `).join('')}`);
+  // Redis puts a space for each line break of an argument.
+  const unknown = (name: string, args: string[]) => error(`ERR unknown command '${name}', with args beginning with: ${args.map((arg) => `'${arg.replace(/[\r\n]/g, ' ')}' `).join('')}`);
 
   it('an outage is one warning, also over many attempts to reconnect', async () => {
     await boot({ store: 'RedisCacheStore' });
