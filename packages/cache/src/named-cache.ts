@@ -80,7 +80,6 @@ export class NamedCache extends Cache {
     const storeKey = this.key(key, options);
     if (storeKey === null) return;
     const reading = await this.versionsOf(options.tags ?? [], options);
-    // After the versions, so a computation that began while they were read does not store over this value either.
     this.flights.forget(storeKey);
     if (reading !== undefined) await this.save(storeKey, bytes, reading, life, options);
   }

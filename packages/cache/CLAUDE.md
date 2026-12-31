@@ -23,9 +23,9 @@ From `packages/cache`, one file or one test; none needs a live service:
 - **Bumps go around the breaker, and a refused bump blocks the store until it was sent.** A skipped bump leaves entries
   valid for every process on that store. `GuardedStore` opens the store and holds this rule, also for a bump that came
   while the store could not be opened: call a store that can fail through it, never directly.
-- **`bump` and `delete` of `TieredCacheStore` clear the upper tier before and after the lower one**, and a read copies up
-  only while `epoch` did not move and the upper tier still holds what it held, with the entry's own `storedAt`. Otherwise
-  the upper tier keeps what was removed.
+- **`bump` of `TieredCacheStore` clears the upper tier before and after the lower one, `delete` after it**, and a read
+  copies up only while `epoch` did not move and the upper tier still holds what it held, with the entry's own `storedAt`.
+  Otherwise the upper tier keeps what was removed.
 - **A computation is joined by key and versions, and only the newest one of a key stores** (`SingleFlight`). By key alone, a
   caller that comes after an invalidation gets the value from before it. `set` and `delete` make a running one forgotten.
 - **A store failure is a miss; misuse throws.** Check options and run `encodeValue()` before
