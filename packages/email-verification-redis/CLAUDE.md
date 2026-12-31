@@ -16,7 +16,7 @@ From `packages/email-verification-redis`, one file or one test:
 
 - **Every public method sends its commands through `Connection.run()`.** ioredis puts the arguments of a failed command
   on the error: domains, list URLs with a token, the `AUTH` password. Add a new method to `OPS` in
-  `ioredis-errors.test.ts`.
+  `ioredis-errors.test.ts`, or to `LIST_WRITES` when it uses a transaction.
 - **Send transactions through `Connection.transaction()`.** `tx.exec()` resolves even when a command in it failed.
 - **The swap in `replaceSource()` runs `PERSIST`.** `RENAME` carries the TTL of the temporary set over, so without it
   the live list disappears after an hour.

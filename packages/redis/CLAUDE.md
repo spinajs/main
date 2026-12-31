@@ -20,20 +20,12 @@ From `packages/redis`, one file or one test:
 - **`watch()` cleans the error on every attempt, before it decides whether to log.** `ioredis` rejects the waiting
   commands with that same object, so the attempts that write no line carry the password too.
 - **Every client goes through `watch()`.** It logs the outage and puts the client on the list that `dispose()` closes.
-- **`close()` sends `QUIT` only on a client that is `ready`.** On any other, `QUIT` waits until Redis is back.
-- **`close()` calls `connect()` before `disconnect()` while the client is `reconnecting`.** Between two attempts
-  `disconnect()` only stops the timer, and waiting and later commands would never settle.
-- **`close()` does not call `disconnect()` on a client that has ended.** It starts a timer that keeps the process alive
-  for two seconds.
-- **`redact()` stays linear.** Without `(?<!\S)` in its last pattern a long word full of `:` takes minutes.
-- **`strip()` changes the error in place and never throws.** Class and message must survive for the caller, and a frozen
-  error is passed on as it is. In `stack` it replaces the message only, or paths such as `node_modules/@spinajs`
-  would be redacted too.
+- **`strip()` changes the error in place.** The caller branches on its class and message.
+- Read the comments in `close()` and in `errors.ts` before you change them.
 
 ## Where a change reaches further
 
 - The tests of the three packages load this one from `lib/`: build it before you run them.
-- `createClient(url, options)` and `clientOptions()` are overridden in those packages, in applications and in docs
-  recipes. The commands of an application run inside `run()` and `transaction()`.
-- `Redis connection error` is the log line that `docs/cache-redis` tells operators to look for.
+- `createClient(url, options)`, `clientOptions()` and `reportOutage(error, outage)` are overridden in those packages, in
+  applications and in docs recipes. The commands of an application run inside `run()` and `transaction()`.
 - `@spinajs/redis/testing` is published: a change of `FakeRedis`, `Rule` or a reply helper breaks tests of applications.
