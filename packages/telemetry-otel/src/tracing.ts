@@ -8,6 +8,7 @@ import { markSpanErrorType } from '@spinajs/tracing';
 import { ensureTracing, readTracingOptions, tracingState } from '@spinajs/tracing';
 import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
+import { exportEndpoint } from './export-endpoint.js';
 import { OTEL_CONFIGURATION_SCHEMA } from './schemas/otel.configuration.js';
 
 const REMOVED_KEYS = ['otel.serviceName', 'otel.resourceAttributes'];
@@ -36,7 +37,7 @@ export class OtelTracing extends AsyncService {
   protected enabled!: boolean;
 
   @Config('otel.endpoint')
-  protected endpoint!: string;
+  protected endpoint?: string;
 
   @Autoinject(Configuration)
   protected cfg!: Configuration;
@@ -78,7 +79,11 @@ export class OtelTracing extends AsyncService {
     }
     this.processor = processor;
     this.detach = state.hub.add(processor);
-    this.log.info({ endpoint: loggableEndpoint(this.endpoint) }, 'otel export started (endpoint=${endpoint})');
+    this.log.info({ endpoint: loggableEndpoint(this.exportEndpoint) }, 'otel export started (endpoint=${endpoint})');
+  }
+
+  private get exportEndpoint(): string {
+    return exportEndpoint(this.endpoint, 'TRACES');
   }
 
   // The exporter validates otel.endpoint (and the OTEL_EXPORTER_OTLP_* variables) when it is built; a bad value
@@ -88,7 +93,7 @@ export class OtelTracing extends AsyncService {
       return new BatchSpanProcessor(new OTLPTraceExporter({ url: this.endpoint }));
     } catch (err) {
       // Not the error object: its message can repeat the endpoint as configured.
-      this.log.error({ endpoint: loggableEndpoint(this.endpoint), reason: loggableReason(err, this.endpoint) }, 'otel export not started: no OTLP exporter for ${endpoint} (${reason})');
+      this.log.error({ endpoint: loggableEndpoint(this.exportEndpoint), reason: loggableReason(err, this.exportEndpoint) }, 'otel export not started: no OTLP exporter for ${endpoint} (${reason})');
       return undefined;
     }
   }
@@ -154,7 +159,7 @@ export class OtelTracing extends AsyncService {
     } catch (err) {
       // A collector that is down or slow fails the last flush; the spans are lost either way, and the app's
       // shutdown must go on.
-      this.log.warn({ reason: loggableReason(err, this.endpoint) }, 'otel export: the spans still buffered at shutdown were not exported (${reason})');
+      this.log.warn({ reason: loggableReason(err, this.exportEndpoint) }, 'otel export: the spans still buffered at shutdown were not exported (${reason})');
     }
     await super.dispose();
   }

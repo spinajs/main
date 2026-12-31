@@ -29,17 +29,23 @@ export function errorClassOf(err: unknown): string {
   }, 'Error');
 }
 
-/**
- * The message of an Error, a string as is, a primitive through `String()`. Any other object gives its
- * `Object.prototype.toString` tag (`[object Object]`), so its contents never reach a log.
- */
-export function errorMessage(err: unknown): string {
-  return safely(() => {
+const ownMessage = (err: unknown): string =>
+  safely(() => {
     if (isError(err)) return typeof err.message === 'string' ? err.message : '';
     if (typeof err === 'string') return err;
     if (err === null || (typeof err !== 'object' && typeof err !== 'function')) return String(err);
     return Object.prototype.toString.call(err) as string;
   }, 'unprintable error');
+
+/**
+ * The message of an Error, a string as is, a primitive through `String()`. Any other object gives its
+ * `Object.prototype.toString` tag (`[object Object]`), so its contents never reach a log. An `AggregateError` without
+ * a message gives those of its errors: that is how Node reports a refused connection to a name with several addresses.
+ */
+export function errorMessage(err: unknown): string {
+  const message = ownMessage(err);
+  if (message !== '') return message;
+  return safely(() => (err instanceof AggregateError ? err.errors.map(ownMessage).filter((m) => m !== '').join('; ') : message), message);
 }
 
 /** {@link errorMessage}, prefixed by {@link errorClassOf} for an Error unless `withClass` is `false`. */

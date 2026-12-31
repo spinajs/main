@@ -12,6 +12,8 @@ npm install @spinajs/email-verification
 
 Add a store package when the verdict cache and the lists must be shared between processes: [`-orm`](../email-verification-orm/README.md), [`-redis`](../email-verification-redis/README.md) or [`-dynamodb`](../email-verification-dynamodb/README.md). The built-in `MemoryEmailVerificationStore` keeps everything in one process.
 
+The reason of a refusal is only in the log. Install and import `@spinajs/log`, or another log package, to keep it; without one the check works and logs nothing.
+
 ## Features
 
 | Feature | What it does |

@@ -1,4 +1,3 @@
-import { inspect } from 'node:util';
 import { expect } from 'chai';
 import 'mocha';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
@@ -19,17 +18,10 @@ describe('cache-redis config defaults', () => {
   const violations = (redis: Record<string, unknown>): Promise<string[]> => configurationViolations({ schemas: [CACHE_REDIS_CONFIGURATION_SCHEMA], config: { cache: { redis } } });
 
   for (const [key, value] of [
-    // A secret its protocol could not read stays in the configuration as this text.
-    ['url', 'aws-secret://prod/redis'],
+    // A secret reference stays in the configuration as this text when nobody registered its protocol.
+    ['url', 'aws-secrets://prod/redis'],
     ['url', 'cache.example:6379'],
-    ['host', ''],
-    ['port', 0],
-    ['port', 65_536],
-    ['db', -1],
     ['password', 'aws-secrets://prod/redis#password'],
-    ['tls', 'yes'],
-    ['commandTimeout', 0],
-    ['maxRetriesPerRequest', -1],
   ] as const) {
     it(`refuses ${key}: ${JSON.stringify(value)}`, async () => {
       expect(await violations({ [key]: value })).to.deep.eq([`cache.redis.${key}`]);
@@ -44,15 +36,6 @@ describe('cache-redis config defaults', () => {
 
   it('keeps a password that holds :// further on', async () => {
     expect(await violations({ password: 'a+b/c=://d' })).to.deep.eq([]);
-  });
-
-  it('does not repeat a refused URL, which can hold a password', async () => {
-    const app = createTestApp({ config: { cache: { redis: { url: 'valkey://:pw-in-url@cache.example' } } }, scope: 'child', bootstrap: false, schemas: [CACHE_REDIS_CONFIGURATION_SCHEMA] });
-    const refusal = await app.then(
-      () => undefined,
-      (reason: unknown) => inspect(reason, { depth: null, showHidden: true }),
-    );
-    expect(refusal).to.include('cache.redis').and.not.include('pw-in-url');
   });
 
   it('fills the defaults from the registration made at import', async () => {

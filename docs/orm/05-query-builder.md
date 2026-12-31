@@ -88,7 +88,7 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | `distinct()` | `SELECT DISTINCT`. Throws `InvalidOperation` when the column list is empty or starts with `*`. A belongs-to populate or a join callback added after it keeps it. On a recursive query (`withRecursive()`) MySQL and SQL Server refuse it with `NotSupported` before anything is sent, because both forbid `DISTINCT` in the recursive member; remove duplicate rows in code. |
 | `min` / `max` / `sum` / `avg(column, as?)` | Adds an aggregate column. On an aliased query the column is qualified with the alias (``SUM(`u`.`age`)``). |
 | `count(column = '*', as = 'count')` | Replaces the column list with `COUNT(column) AS as`. A belongs-to populate stays as its LEFT JOIN, so its callback conditions narrow the count as they narrow the rows; other populated relations (one-to-many, many-to-many) load in selects of their own and are dropped, so their callback conditions do not narrow it. Use `whereExist()` to count owners that have a matching child. |
-| `selectCount(column?, as?)` | Runs `count()` + `takeFirst()` + `asRaw()` and resolves with the count as a `number` on every driver, or `0`. |
+| `selectCount(column?, as?)` | Runs `count()` + `takeFirst()` + `asRaw()` and resolves with the count as a `number` on every driver, or `0`. It ignores the order, `take()` and `skip()` of the query: a paged query answers with the total of all pages. With `groupBy()` it answers with the count of one group, and no order chooses which; use `count()` there, which keeps the order. `distinct()` does not change the number: duplicates are counted. It changes the builder, so ask a clone when the page itself still has to run: `query.clone().selectCount()`. |
 | `asRaw<T>()` | Executes and resolves with the driver rows, skipping the middlewares' result hooks and hydration. |
 | `getColumns()` | The column statements. |
 
@@ -158,19 +158,29 @@ Where `NULL` sorts, and the order of text, depend on the database: see [Differen
 
 | First argument | Meaning |
 | --- | --- |
-| Relation name (`'Customer'`) | Joins the relation's target model. For a to-one relation the ON clause is `source.<ForeignKey> = target.<PrimaryKey>`; otherwise `source.<PrimaryKey> = target.<ForeignKey>`. Needs a model-bound builder; throws `InvalidOperation` without a model or relations, `InvalidArgument` for an unknown name. |
+| Relation name (`'Customer'`) | Joins the relation's target model. For a to-one relation the ON clause is `source.<ForeignKey> = target.<PrimaryKey>`, for a has-many `source.<PrimaryKey> = target.<ForeignKey>`. A many-to-many relation joins the junction table first and the target to it, see below. The name is matched without regard to letter case, as in `populate()`. Needs a model-bound builder; throws `InvalidOperation` without a model or relations, `InvalidArgument` for an unknown name. |
 | Model class | Same, finding the relation whose target is that class. |
 | `IJoinStatementOptions` | Explicit join, see the table below. |
 | `RawQuery` | Emits `<METHOD> <raw sql>`. |
 
-With a relation name or model class, the second argument is a where callback whose conditions are appended to the `ON` clause. The third is a callback on a select builder for the joined model, whose columns and sorts are merged into the outer query; it runs only when the second argument is given. A sort set in a join's query callback orders by the joined table's column (`ORDER BY $Client$.Name`, under a populate's join `$Order.Client$.Name`, on SQLite `$Order_Client$.Name`); a sort by one of the callback's select aliases orders by that output column.
+With a relation name or model class, the second argument is a where callback whose conditions are appended to the `ON` clause. The third is a callback on a select builder for the joined model, whose columns and sorts are merged into the outer query; pass `undefined` as the second argument when there are no conditions. A sort set in a join's query callback orders by the joined table's column (`ORDER BY $Client$.Name`, under a populate's join `$Order.Client$.Name`, on SQLite `$Order_Client$.Name`); a sort by one of the callback's select aliases orders by that output column.
+
+A many-to-many relation becomes two joins of the same method, the junction table under an alias made of the relation's name (`$Tags_link$`, in a populate callback with the populate's alias before it), then the target:
+
+```sql
+-- Order.query().leftJoin('Tags')
+LEFT JOIN order_tag AS $Tags_link$ ON $order$.Id = $Tags_link$.order_id
+LEFT JOIN tag AS $Tag$ ON $Tags_link$.tag_id = $Tag$.Id
+```
+
+There is one row per link. The conditions of the where callback go to the `ON` of the target, so a left join returns a row without a target for each link whose target does not match; to test whether an order has a matching tag, use `whereExist()`. A soft-deleted or archived link is not joined, as in `populate()`; to join those too, write the two joins with `IJoinStatementOptions`. The soft-delete and archive filters of the target are not added, for no kind of relation: add the condition in the where callback.
 
 A query with a model, a join and no selected column compiles `SELECT <alias>.*`: the rows carry the model's own columns only, so a hydrated model keeps its own key and values, and `asRaw()` returns the model table's columns. To read a joined table's columns, select each under a name the model does not have, in the join's third callback, and add `select('*')` to keep the model's own columns beside them:
 
 ```ts
 const rows = await Order.query()
   .select('*')
-  .innerJoin('Client', function () {}, function () {
+  .innerJoin('Client', undefined, function () {
     this.select('Name', 'ClientName');
   })
   .asRaw(); // the order's columns and ClientName
@@ -186,9 +196,10 @@ A row holds one value per name, so a joined column read under a column name of t
 | `joinTableForeignKey` | `string` | Column of the joined table in the `ON` clause. |
 | `sourceTablePrimaryKey` | `string` | Column of the source table in the `ON` clause. |
 | `joinTableDriver` | `OrmDriver` | Driver of the joined table; required with `joinTable`. |
-| `sourceModel` / `sourceTableAlias` / `sourceTableDatabase` / `joinTableDatabase` | | Source side overrides. |
+| `sourceTableAlias` | `string` | Alias of the table the join starts from, for a table joined before. Defaults to the query's own alias. |
+| `sourceModel` / `sourceTableDatabase` / `joinTableDatabase` | | Source side overrides. |
 | `callback` | where callback or `Lazy` | Conditions appended to `ON` with `AND`. Applied only with `joinModel`. |
-| `queryCallback` | select callback | Runs on the joined model's select builder. Applied only with `joinModel` and `callback`. |
+| `queryCallback` | select callback | Runs on the joined model's select builder. Applied only with `joinModel`. |
 | `query` | `RawQuery` | Raw join. |
 | `method` / `builder` / `onStatements` / `nestedJoins` | | Set by the builder and by relations. |
 
@@ -270,7 +281,7 @@ The hooks, the registration for some queries, conditions on joined tables and th
 
 - Pass user-supplied sort input through `order({ column, order })`: `sortOrderOf()` rejects bad directions and `toDB()` rejects unknown columns with `InvalidArgument`, not a driver error.
 - Append a primary key fallback when paging: `order([requested, { column: 'Id', order: SortOrder.DESC }])` or `orderByPk()`.
-- Use `selectCount()` for counts; it skips hydration and returns `0` for no rows.
+- Use `selectCount()` for counts; it skips hydration and returns `0` for no rows. For the total of a list page, call it on a `clone()` of the page's query.
 - Use `toDB()` in unit tests to assert on SQL and bindings without a database.
 
 ## Patterns and antipatterns

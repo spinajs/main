@@ -181,6 +181,20 @@ describe('users-http v3: admin user routes on @Access', function () {
       expect((await stored(t.Uuid)).DeletedAt).to.not.be.ok;
     });
 
+    it('names the taken fields in the 409 of a create', async () => {
+      const client = await app.signIn(admin.Uuid);
+      const t = await target();
+      const duplicate = (field: string) => ({ instancePath: `/${field}`, keyword: 'duplicate', params: { field }, message: `${field} already in use` });
+
+      const email = await client.post('/users', { Login: 'free-login', Email: t.Email, Role: 'member' });
+      expect(email.status, email.text).to.eq(409);
+      expect(email.body, email.text).to.have.deep.property('parameter', [duplicate('Email')]);
+
+      const both = await client.post('/users', { Login: t.Login, Email: t.Email, Role: 'member' });
+      expect(both.status, both.text).to.eq(409);
+      expect(both.body, both.text).to.have.deep.property('parameter', [duplicate('Login'), duplicate('Email')]);
+    });
+
     it('deactivates, activates, bans and unbans a user', async () => {
       const client = await app.signIn(admin.Uuid);
       const t = await target();

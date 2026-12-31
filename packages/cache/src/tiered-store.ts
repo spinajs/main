@@ -5,22 +5,12 @@ import { CacheStore } from './contracts.js';
 import type { CacheEntry, CacheSettings, CacheStoreRead, CacheStoreReadOptions, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { GuardedStore } from './guarded-store.js';
+import type { GuardSettings } from './guarded-store.js';
 import { MemoryCacheStore } from './memory-store.js';
-import { RefusedBumps } from './refused-bumps.js';
 
 // No store answers a version that is empty or contains '|', so the first '|' ends the upper part.
 const SEP = '|';
 const UNREAD = '';
-
-function split(version: string): [string, string] {
-  const at = version.indexOf(SEP);
-  return at < 0 ? [version, UNREAD] : [version.slice(0, at), version.slice(at + 1)];
-}
-
-const alive = (entry: CacheEntry, now: number): boolean => now - entry.storedAt < entry.ttlMs + entry.swrMs;
-
-// By age and not "the lower tier wins": it may have refused the write of the newer entry.
-const winsOver = (near: CacheStoreRead, far: CacheStoreRead | undefined): boolean => far === undefined || (far.valid && near.entry.storedAt >= far.entry.storedAt);
 
 /** A MemoryCacheStore in front of a shared store. Versions are '<upper>|<lower>'; an unread lower part keeps the entry in the upper tier alone. */
 @NewInstance()
@@ -41,10 +31,10 @@ export class TieredCacheStore extends CacheStore {
     this.useTiers(upper, lower, settings);
   }
 
-  public useTiers(upper: MemoryCacheStore, lower: CacheStore, { name = '', breakerFailures = 5, breakerResetMs = 10_000, maxTtlMs = 3_600_000 }: Partial<CacheSettings> = {}): this {
+  public useTiers(upper: MemoryCacheStore, lower: CacheStore, settings: GuardSettings): this {
     this.upper = upper;
-    this.lower = new GuardedStore(lower, { name, breakerFailures, breakerResetMs }, new RefusedBumps(maxTtlMs), `cache ${name}, lower tier`);
-    this.labels = { cache: name, tier: 'lower' };
+    this.lower = new GuardedStore(() => Promise.resolve(lower), settings, `cache ${settings.name}, lower tier`);
+    this.labels = { cache: settings.name, tier: 'lower' };
     return this;
   }
 
@@ -56,29 +46,23 @@ export class TieredCacheStore extends CacheStore {
     const epoch = this.upper.epoch;
     const far = await this.lower.call('get', this.labels, (lower) => lower.get(key, options));
     const kept = this.held(key);
-    if (kept !== undefined && alive(kept.entry, Date.now()) && winsOver(kept, far)) return kept;
+    if (far === undefined) return kept;
     // A bump, a delete or a set() that arrived during the read may postdate the lower tier's answer; the copy would hide it.
     // The copy keeps storedAt and the lifetime of the entry, so it ends when the entry does.
-    if (far?.valid === true && this.upper.epoch === epoch && kept?.entry === held?.entry) this.upper.write(key, { ...far.entry, versions: this.upper.versionsNow(far.entry.tags) });
+    if (far.valid && this.upper.epoch === epoch && kept?.entry === held?.entry) this.upper.write(key, { ...far.entry, versions: this.upper.versionsNow(far.entry.tags) });
     return far;
   }
 
-  private held(key: string): CacheStoreRead | undefined {
-    const near = this.upper.read(key);
-    return near?.valid === true ? near : undefined;
-  }
-
   public async set(key: string, entry: CacheEntry): Promise<void> {
-    const parts = entry.versions.map(split);
+    const parts = entry.versions.map((version) => this.split(version));
     this.upper.write(key, { ...entry, versions: parts.map(([near]) => near) });
     if (parts.some(([, far]) => far === UNREAD)) return;
     await this.lower.call('set', this.labels, (lower) => lower.set(key, { ...entry, versions: parts.map(([, far]) => far) }));
   }
 
   public async delete(key: string): Promise<void> {
-    await this.upper.delete(key);
     await this.lower.call('delete', this.labels, (lower) => lower.delete(key));
-    // A read during the lower delete may have copied the entry up again.
+    // Last, because a read during the lower delete may copy the entry up again.
     await this.upper.delete(key);
   }
 
@@ -99,5 +83,16 @@ export class TieredCacheStore extends CacheStore {
   /** The upper tier only: the lower tier is shared, and every process bumps it directly. */
   public async clearLocal(): Promise<void> {
     this.upper.clearNow();
+  }
+
+  /** A valid entry of the upper tier that is younger than ttl + swr. */
+  private held(key: string): CacheStoreRead | undefined {
+    const near = this.upper.read(key);
+    return near?.valid === true && Date.now() - near.entry.storedAt < near.entry.ttlMs + near.entry.swrMs ? near : undefined;
+  }
+
+  private split(version: string): [string, string] {
+    const at = version.indexOf(SEP);
+    return at < 0 ? [version, UNREAD] : [version.slice(0, at), version.slice(at + 1)];
   }
 }

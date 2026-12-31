@@ -119,7 +119,8 @@ builder, `query.Context`, an async-local scope, configuration the instance reads
 
 `beforeQueryExecution` sees the statement, not the tables it joins. `onJoin` is called for each of them while the SQL
 is built: a to-one populate at any depth, a join you write (`leftJoin(Model)`), a join inside a populate callback and
-the target of a many-to-many relation.
+the target of a many-to-many relation. A join by the name of a many-to-many relation is two joined tables: the junction
+table, with its model and no `relation`, and the target.
 
 | `join` member | Meaning |
 | --- | --- |
@@ -176,7 +177,7 @@ A driver that does not extend `SqlDriver` wraps the compile of every statement i
 query.Context.relationSync; // { readonly relation: string; readonly owner: Constructor<ModelBase> } | undefined
 ```
 
-`query.Context.relationSync` names the relation list that built a statement: `relation` is the relation's property name on the owner, `owner` the owner's model class. It is set on the statements a [relation list's](06-relations.md) `sync()` or `update()` builds itself: the many-to-many select of existing links, the one-to-many check that a new member's key is not a row of another owner, the one-to-many orphan delete or soft-delete stamp and the many-to-many orphan delete of junction rows. It is `undefined` on every other builder, the member and junction inserts of `sync()` included (members are inserted through `ModelBase.insert`, links through a plain insert on the junction model). A `clone()` of such a statement carries it, like the rest of the builder's context. It is there in the `sync()` callback (`this.Context.relationSync`) and from `beforeQueryExecution` on, not in `afterQueryCreation`, which runs inside the builder's constructor.
+`query.Context.relationSync` names the relation list that built a statement: `relation` is the relation's property name on the owner, `owner` the owner's model class. It is set on the statements a [relation list's](06-relations.md) `sync()` or `update()` builds itself: the many-to-many select of existing links, the many-to-many check whether the key of a new member is stored, the one-to-many check that a new member's key is not a row of another owner, the one-to-many orphan delete or soft-delete stamp and the many-to-many orphan delete of junction rows. It is `undefined` on every other builder, the member and junction inserts of `sync()` included (members are inserted through `ModelBase.insert`, links through a plain insert on the junction model). A `clone()` of such a statement carries it, like the rest of the builder's context. It is there in the `sync()` callback (`this.Context.relationSync`) and from `beforeQueryExecution` on, not in `afterQueryCreation`, which runs inside the builder's constructor.
 
 `query.Context.unconfined` names the code that built a statement on rows no scope can confine, for the refusal: an audit trail's table holds the events of every tenant. `@spinajs/audit-orm` sets it on the reads of a trail asked with `allScopes: true`. A package that confines statements to a scope refuses such a statement inside a narrower one: `@spinajs/tenancy-orm` throws `NotSupported` inside a tenant ([What is refused](../tenancy-orm/02-tenant-models.md#what-is-refused)). Set it on a statement of your own that reads or changes the rows of every tenant.
 
@@ -258,7 +259,8 @@ top-level.
 - `onJoin` is not called for a raw join (`innerJoin(RawQuery)`), which is SQL text, nor for the join of a recursive query to itself. A throw from `onJoin` fails the query.
 - A raw join's table gets no condition from any middleware. A middleware that must confine every join can see a raw join in `beforeQueryExecution` as a `JoinStatement` whose `Joined.table` is `undefined`.
 - A condition in `ON` does not remove rows of the joined side of a `RIGHT` or `FULL OUTER` join. A middleware that must confine those reads `join.method` and throws.
-- The ORM makes two `RIGHT` joins itself, both with `join.relation` set to a many-to-many relation: the target of a relation declared with `JoinMode: 'RightJoin'`, and the target of `whereExist(relation, callback)` on a many-to-many relation. In both the `WHERE` of the junction select drops the target rows the `ON` did not match, so a condition in `ON` confines them.
+- The ORM makes one `RIGHT` join itself, with `join.relation` set to a many-to-many relation: the target of `whereExist(relation, callback)`. The `WHERE` of the junction select drops the target rows the `ON` did not match, so a condition in `ON` confines them.
+- The target of a many-to-many `populate()` is an `INNER` join, so a condition in `ON` removes the member from the list; the owner stays.
 - On a recursive query (`withRecursive()`) a join reaches only the recursive member of the CTE, so `join.query` is that member's select, not the builder you hold.
 - A select written into a schema statement (a view body, the filter of a table clone with data, an event action) is built with `join.executing` `false`, and no query middleware sees it. A view body and an event action are stored and run later; the filter of a table clone runs once, inside the `INSERT ... SELECT` that copies the rows, unconfined like the rest of that schema statement.
 
