@@ -90,7 +90,7 @@ Build filters with the exported helpers: `TRUE`, `FALSE`, `and(...)`, `or(...)`,
 | --- | --- | --- | --- | --- |
 | `AuthorizationModel` | `AuthorizationModel`, the registrations a `models` list names | none in the core | `RbacModel` ([authz-rbac](../authz-rbac/README.md)), `AbacModel` ([authz-abac](../authz-abac/README.md)) | Register your class; see above. A model in a child domain with the name of an ancestor's model replaces it there. |
 | `Combinator` | `Combinator`, every registration of the container chain | the three built-ins | your own | See [Custom combining algorithm](#custom-combining-algorithm). |
-| `NativeFilter` | `NativeFilter`, every registration, or `ctx.registerNativeFilter()` in `init` | none | your own | A filter op `native:<name>` the core cannot express; `matches(args, subject, ref, ctx)` decides it on a row. Adapters that render lists must list the op in `compiles`. Set `principalInArgs: true` only when `args` name the principal the filter was built for: an `intersect` delegate's residual keeps such an op and drops every other `native:*` and `relation` op. |
+| `NativeFilter` | `NativeFilter`, every registration, or `ctx.registerNativeFilter()` in `init` | none | your own | A filter op `native:<name>` the core cannot express; `matches(args, subject, ref, ctx)` decides it on a row. Adapters that render lists must list the op in `compiles`. Set `principalInArgs: true` only when `args` name the principal the filter was built for: an `intersect` delegate's residual keeps such an op and drops every other `native:*` and `relation` op. Such a filter keys every `ctx.cache` memo by what its `args` name. |
 
 ### `AuthorizationModel`: custom implementation
 

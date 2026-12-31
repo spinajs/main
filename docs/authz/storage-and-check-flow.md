@@ -50,7 +50,7 @@ A grant is a permission string, or:
   on: [{ type: 'project', id: '{principal.attributes.projectId}' }],
   fields: { read: [...], write: [...], hide: [...] },
   requiresTag: 'beta',
-  grantedAt: 'project',
+  grantedAt: ['project'],
 }
 ```
 
@@ -144,8 +144,9 @@ Migration paths are relative to `authz-orm/src/migrations/`; the other files to 
 | `authz_resource_lock` | `AuthzResourceLock_2026_11_30_00_00_00.ts` | On connection `authz`: PK `(resource_type, resource_id)`, no other column. Rows only authz-orm locks, created on demand: writes of one subtree lock them (PostgreSQL, MySQL) instead of application rows, so they wait for each other. Pruned by `authz:ancestors-rebuild` |
 | `authz_scope_attribute` | `AuthzScopeAttribute_2026_10_02_00_00_00.ts`, `AuthzScopeAttributeKey_2026_11_25_00_00_00.ts` | On connection `authz`: PK `id` (`scopeAttributeId`, the SHA-256 of `[scope_type, scope_id, path]`), unique `(scope_type, scope_id, path)` (binary collation on MySQL), `value_json`, `value_text`, `value_num` decimal(20,6), `updated_by`, `updated_at`. Read and written through `ScopeAttributeRecord` (`scope-attributes/records.ts`); `value_json` is a `@Json` column, but reads take the rows raw and parse it per row, so a value that is not JSON fails with an `AuthzConfigError` naming its path |
 | `authz_scope_attribute_version` | same file | Single row: `id`, `version`. Read and written through `ScopeAttributeVersionRecord` |
-| `authz_audit` | `audit/AuthzAudit_2026_10_01_00_00_00.ts` | On connection `authz-audit`: `id`, `at`, `kind`, `principal`, `subject`, `permission`, `resource`, `reason`, `trace`; index on `at` |
-| `authz_decision_log` | `audit/AuthzDecisionLog_2026_11_04_00_00_00.ts` | On connection `authz-audit`: one row per logged decision ([Database audit](../authz-orm/08-database-audit.md)) |
+| `authz_audit` | `audit/AuthzAudit_2026_10_01_00_00_00.ts`, `audit/AuthzAuditSubject_2026_12_03_00_00_00.ts` (`subject`) | On connection `authz-audit`: `id`, `at`, `kind`, `principal`, `subject`, `permission`, `resource`, `reason`, `trace`; index on `at` |
+| `authz_decision_log` | `audit/AuthzDecisionLog_2026_11_04_00_00_00.ts`, `audit/AuthzDecisionLogFacts_2026_11_06_00_00_00.ts`, `audit/AuthzDecisionLogTenant_2026_11_26_00_00_00.ts` | On connection `authz-audit`: one row per logged decision ([Database audit](../authz-orm/08-database-audit.md)) |
+| `authz_change_log`, `authz_change_log_horizon`, `authz_change_log_lost`, `authz_policy_version` | `AuthzChangeLog_2026_11_04_00_00_00.ts`, `AuthzChangeLogHorizon_2026_11_06_00_00_00.ts` | On connection `authz`: the changes and policy versions that decision replay reads ([The `authz` connection and records](../authz-orm/03-authz-connection-and-records.md#schema)) |
 
 ### authz-fs
 
@@ -273,7 +274,7 @@ exported from each package's `src/index.ts`. `src/api.ts` holds only the contrac
 ### 4. Engine pipeline
 
 [`pipeline()`](../../packages/authz/src/engine/pipeline/index.ts), called by `Authorizer`; its steps are in
-`engine/pipeline/steps.ts`:
+`engine/pipeline/`:
 
 1. Resolve the permission definition and the resource ref (from an object via the adapter's
    `refOf`).

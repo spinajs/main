@@ -54,7 +54,7 @@ The audit records events for an operator. The decision log is separate: it store
 | `authz.decisionLog.batch.size` | `integer` | `100` | `>= 1` | Records that start a write at once. |
 | `authz.decisionLog.batch.flushMs` | `integer` | `1000` | `>= 0` | Longest wait of a record before a write. |
 
-A write that fails is logged at `error` and its records are dropped; the check is not affected. `summary()`, `covers()`, `inspect()` and nested checks are not logged.
+A write that fails is logged at `error` and its records are dropped; the check is not affected. `summary()`, `covers()`, `inspect()`, nested checks and list plans (`.accessible()`) are not logged.
 
 ## Services and extension points
 
@@ -64,7 +64,7 @@ A write that fails is logged at `error` and its records are dropped; the check i
 | `DecisionLog` | `DecisionLog`, chosen by name or last registration | none | `DbDecisionLog` in [`@spinajs/authz-orm`](../authz-orm/08-database-audit.md); `OtelDecisionLog` in `@spinajs/telemetry-otel` | Implement `write(records)`; name the class in `authz.decisionLog.service`. |
 | `DecisionTap` | `DecisionTap`, every registration of the container chain | none; the host adds the decision log's own | your own | Called with every top-level decision and what it read, on the check's path: keep it fast. |
 | `PolicyHashSource` | `PolicyHashSource`, optional | none: records say `'unknown'` | `IRPolicyHashSource` in `@spinajs/authz-orm` | Names the policy a record was decided under. |
-| `DecisionTraceContext` | `DecisionTraceContext`, optional | none | `OtelDecisionTraceContext` in `@spinajs/telemetry-otel` | Puts a trace and span id in the records. |
+| `DecisionTraceContext` | `DecisionTraceContext`, optional | the request's trace id, or the active span | `OtelDecisionTraceContext` in `@spinajs/telemetry-otel` | Replaces the source of the trace and span id in the records. |
 | `DecisionLogReader` | `DecisionLogReader`, optional | none | `DbDecisionLogReader` in `@spinajs/authz-orm` | Reads the records back by time. |
 
 ### `DecisionAudit`: custom implementation
