@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { DateTime, Settings } from 'luxon';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import type { ISession, SessionProvider } from '../../src/contracts.js';
+import type { ISession, SessionProvider } from '../contracts.js';
 
 /**
  * Expiration strategy config passed to the provider factory. Mirrors the shape
@@ -21,16 +21,25 @@ export interface IConformanceExpiration {
  */
 export type SessionProviderFactory = (expiration: IConformanceExpiration) => Promise<SessionProvider>;
 
+/** What only the author of a store can do to its storage. Without it the cases that need it do not run. */
+export interface SessionProviderConformanceOptions {
+  /**
+   * For a store whose `touch` reads and writes in two steps: runs `between[n]` in round n of the next `touch`, after its
+   * read and before its write. The functions call `provider` themselves; what they send to the storage is no round.
+   */
+  interleave?: (provider: SessionProvider, between: (() => Promise<unknown>)[]) => unknown;
+}
+
 const SLIDING: IConformanceExpiration = { service: 'SlidingExpiration', ttl: 60 };
 const ABSOLUTE: IConformanceExpiration = { service: 'AbsoluteExpiration', ttl: 60 };
 const CAPPED: IConformanceExpiration = { service: 'SlidingCappedExpiration', ttl: 60, maxLifetime: 120 };
 
-export const userRef = (id: string): IdentityRef => ({ type: 'user', id });
+const userRef = (id: string): IdentityRef => ({ type: 'user', id });
 
 /** A storage key shaped like the issuer's: sha256 hex. */
 const storageKey = () => randomBytes(32).toString('hex');
 
-export function makeSession(over: Partial<ISession> = {}): ISession {
+function makeSession(over: Partial<ISession> = {}): ISession {
   return {
     SessionId: storageKey(),
     Subject: userRef('u-1'),
@@ -43,22 +52,43 @@ export function makeSession(over: Partial<ISession> = {}): ISession {
 }
 
 function closeTo(actual: DateTime | undefined, expected: DateTime, toleranceMs = 3000) {
-  expect(actual, 'expiration should be defined').to.not.be.undefined;
+  expect(actual, 'expiration should be defined').to.not.equal(undefined);
   const diff = Math.abs(actual!.toMillis() - expected.toMillis());
   expect(diff, `expected ${actual!.toISO()} within ${toleranceMs}ms of ${expected.toISO()}`).to.be.lessThan(toleranceMs);
+}
+
+/** Runs `run` with the clock `minutes` ahead. */
+async function later<T>(minutes: number, run: () => Promise<T>): Promise<T> {
+  const now = Settings.now;
+  const at = Date.now() + minutes * 60_000;
+  Settings.now = () => at;
+  try {
+    return await run();
+  } finally {
+    Settings.now = now;
+  }
 }
 
 const ids = (list: ISession[]) => list.map((s) => s.SessionId).sort();
 
 /**
- * Provider-agnostic conformance suite asserting the full `SessionProvider`
- * contract. Run against any store by supplying a factory.
+ * The `SessionProvider` contract as a mocha suite; call it inside or outside a `describe`.
  *
  * @param makeProvider - builds a provider bound to a given expiration strategy
  */
-export function runSessionProviderConformance(makeProvider: SessionProviderFactory): void {
-  describe('SessionProvider conformance', function () {
+export function runSessionProviderConformance(makeProvider: SessionProviderFactory, options: SessionProviderConformanceOptions = {}): void {
+  describe('SessionProvider conformance', suite);
+
+  function suite(this: Mocha.Suite): void {
     this.timeout(15000);
+
+    async function saved(over: Partial<ISession> = {}, expiration = SLIDING): Promise<{ provider: SessionProvider; read: () => Promise<ISession>; id: string }> {
+      const provider = await makeProvider(expiration);
+      await provider.truncate();
+      const session = makeSession({ Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map<string, unknown>([['theme', 'Dark']]), ...over });
+      await provider.save(session);
+      return { provider, id: session.SessionId, read: async () => (await provider.restore(session.SessionId))! };
+    }
 
     describe('save / restore round-trip', () => {
       it('round-trips SessionId, Subject, Impersonator, State and Data value types (string, number, boolean, DateTime)', async () => {
@@ -75,7 +105,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         await provider.save(session);
         const restored = await provider.restore(session.SessionId);
 
-        expect(restored, 'session should restore').to.not.be.null;
+        expect(restored, 'session should restore').to.not.equal(null);
         expect(restored!.SessionId).to.equal(session.SessionId);
         expect({ ...restored!.Subject }).to.deep.equal(userRef('u-42'));
         expect({ ...restored!.Impersonator }).to.deep.equal(userRef('u-7'));
@@ -83,7 +113,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         expect(restored!.Data.get('count')).to.equal(7);
         expect(restored!.Data.get('flag')).to.equal(true);
         expect(restored!.Data.get('label')).to.equal('x');
-        expect(DateTime.isDateTime(restored!.Data.get('when')), '`when` should round-trip as a DateTime').to.be.true;
+        expect(DateTime.isDateTime(restored!.Data.get('when')), '`when` should round-trip as a DateTime').to.equal(true);
         expect((restored!.Data.get('when') as DateTime).toMillis()).to.equal(when.toMillis());
       });
 
@@ -104,7 +134,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         await provider.truncate();
 
         const restored = await provider.restore('does-not-exist');
-        expect(restored).to.be.null;
+        expect(restored).to.equal(null);
       });
 
       it('restore returns null for an expired session', async () => {
@@ -115,10 +145,10 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         await provider.save(session);
 
         const restored = await provider.restore(session.SessionId);
-        expect(restored).to.be.null;
+        expect(restored).to.equal(null);
       });
 
-      it('save persists Expiration verbatim — does not recompute an already-set expiry (B3)', async () => {
+      it('save persists Expiration verbatim — does not recompute an already-set expiry', async () => {
         const provider = await makeProvider(SLIDING);
         await provider.truncate();
 
@@ -130,11 +160,11 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         await provider.save(session);
         const restored = await provider.restore(session.SessionId);
 
-        expect(restored).to.not.be.null;
+        expect(restored).to.not.equal(null);
         expect(restored!.Expiration!.toMillis()).to.equal(fixed.toMillis());
       });
 
-      it('save refuses a pending session without its own expiration (A09)', async () => {
+      it('save refuses a pending session without its own expiration', async () => {
         const provider = await makeProvider(SLIDING);
         await provider.truncate();
 
@@ -144,7 +174,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         } catch {
           failed = true;
         }
-        expect(failed, 'a pending session must not get the active TTL').to.be.true;
+        expect(failed, 'a pending session must not get the active TTL').to.equal(true);
       });
     });
 
@@ -157,7 +187,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         await provider.save(session);
         expect(await provider.delete(session.SessionId)).to.eq(true);
 
-        expect(await provider.restore(session.SessionId)).to.be.null;
+        expect(await provider.restore(session.SessionId)).to.equal(null);
         expect(await provider.delete(session.SessionId), 'a second delete removes nothing').to.eq(false);
       });
 
@@ -187,10 +217,10 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
 
         expect(await provider.deleteBySubject(userRef('u-1'))).to.equal(2);
 
-        expect(await provider.restore(a1.SessionId)).to.be.null;
-        expect(await provider.restore(a2.SessionId)).to.be.null;
-        expect(await provider.restore(b1.SessionId), 'other subjects untouched').to.not.be.null;
-        expect(await provider.restore(svc.SessionId), 'the subject type is part of the match').to.not.be.null;
+        expect(await provider.restore(a1.SessionId)).to.equal(null);
+        expect(await provider.restore(a2.SessionId)).to.equal(null);
+        expect(await provider.restore(b1.SessionId), 'other subjects untouched').to.not.equal(null);
+        expect(await provider.restore(svc.SessionId), 'the subject type is part of the match').to.not.equal(null);
       });
 
       it('deleteBySubject keeps the session named by except', async () => {
@@ -203,8 +233,8 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         await provider.save(drop);
 
         expect(await provider.deleteBySubject(userRef('u-1'), { except: keep.SessionId })).to.equal(1);
-        expect(await provider.restore(keep.SessionId)).to.not.be.null;
-        expect(await provider.restore(drop.SessionId)).to.be.null;
+        expect(await provider.restore(keep.SessionId)).to.not.equal(null);
+        expect(await provider.restore(drop.SessionId)).to.equal(null);
       });
 
       it('SR-06 deleteBySubject with includeImpersonations ends sessions the subject impersonates from', async () => {
@@ -219,11 +249,11 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         await provider.save(victimOwn);
 
         expect(await provider.deleteBySubject(userRef('admin')), 'a plain delete keeps the impersonation').to.equal(1);
-        expect(await provider.restore(impersonation.SessionId)).to.not.be.null;
+        expect(await provider.restore(impersonation.SessionId)).to.not.equal(null);
 
         expect(await provider.deleteBySubject(userRef('admin'), { includeImpersonations: true })).to.equal(1);
-        expect(await provider.restore(impersonation.SessionId), 'revoking the impersonator ends the impersonation').to.be.null;
-        expect(await provider.restore(victimOwn.SessionId), "the target's own session stays").to.not.be.null;
+        expect(await provider.restore(impersonation.SessionId), 'revoking the impersonator ends the impersonation').to.equal(null);
+        expect(await provider.restore(victimOwn.SessionId), "the target's own session stays").to.not.equal(null);
       });
 
       it("listBySubject returns only that subject's live sessions and excludes expired ones", async () => {
@@ -256,7 +286,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         expect(ids(await provider.listBySubject(userRef('victim'))), 'the target sees the impersonation as its own').to.deep.equal([impersonation.SessionId]);
       });
 
-      it('deleteBySubject with except and includeImpersonations ends the rest, impersonations included (A30)', async () => {
+      it('deleteBySubject with except and includeImpersonations ends the rest, impersonations included', async () => {
         const provider = await makeProvider(SLIDING);
         await provider.truncate();
 
@@ -268,9 +298,9 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         await provider.save(impersonation);
 
         expect(await provider.deleteBySubject(userRef('admin'), { except: current.SessionId, includeImpersonations: true })).to.equal(2);
-        expect(await provider.restore(current.SessionId)).to.not.be.null;
-        expect(await provider.restore(other.SessionId)).to.be.null;
-        expect(await provider.restore(impersonation.SessionId)).to.be.null;
+        expect(await provider.restore(current.SessionId)).to.not.equal(null);
+        expect(await provider.restore(other.SessionId)).to.equal(null);
+        expect(await provider.restore(impersonation.SessionId)).to.equal(null);
       });
 
       it('listBySubject with includeImpersonations leaves out an expired impersonation', async () => {
@@ -294,8 +324,8 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
 
         await provider.truncate();
 
-        expect(await provider.listBySubject(userRef('u-1'))).to.be.empty;
-        expect(await provider.listBySubject(userRef('u-2'))).to.be.empty;
+        expect(await provider.listBySubject(userRef('u-1'))).to.have.length(0);
+        expect(await provider.listBySubject(userRef('u-2'))).to.have.length(0);
       });
 
       it('deleteByTenant removes the sessions bound to the tenant, and no session of another tenant or of none', async () => {
@@ -307,16 +337,15 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         const other = makeSession({ Tenant: 'globex' });
         const siblings = [makeSession({ Tenant: 'acme2' }), makeSession({ Tenant: 'acme_' })];
         const none = makeSession();
-        const expired = makeSession({ Tenant: 'acme', Expiration: DateTime.now().minus({ minutes: 1 }) });
-        for (const s of [a1, a2, other, ...siblings, none, expired]) await provider.save(s);
+        for (const s of [a1, a2, other, ...siblings, none]) await provider.save(s);
 
-        expect(await provider.deleteByTenant('acme'), 'live rows only are counted').to.equal(2);
+        expect(await provider.deleteByTenant('acme')).to.equal(2);
 
-        expect(await provider.restore(a1.SessionId)).to.be.null;
-        expect(await provider.restore(a2.SessionId)).to.be.null;
-        expect(await provider.restore(other.SessionId)).to.not.be.null;
-        for (const s of siblings) expect(await provider.restore(s.SessionId), s.Tenant).to.not.be.null;
-        expect(await provider.restore(none.SessionId)).to.not.be.null;
+        expect(await provider.restore(a1.SessionId)).to.equal(null);
+        expect(await provider.restore(a2.SessionId)).to.equal(null);
+        expect(await provider.restore(other.SessionId)).to.not.equal(null);
+        for (const s of siblings) expect(await provider.restore(s.SessionId), s.Tenant).to.not.equal(null);
+        expect(await provider.restore(none.SessionId)).to.not.equal(null);
         expect(await provider.deleteByTenant('acme')).to.equal(0);
       });
 
@@ -333,8 +362,30 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
           );
           expect(refused, String(value)).to.be.instanceOf(InvalidArgument);
         }
-        expect(await provider.restore(none.SessionId)).to.not.be.null;
+        expect(await provider.restore(none.SessionId)).to.not.equal(null);
       });
+
+      const REVOCATIONS: [string, Partial<ISession>, (provider: SessionProvider) => Promise<number>][] = [
+        ['deleteBySubject', { Subject: userRef('u-ended') }, (provider) => provider.deleteBySubject(userRef('u-ended'))],
+        ['deleteByExternalKey', { ExternalKey: 'ek-ended' }, (provider) => provider.deleteByExternalKey('ek-ended')],
+        ['deleteByTenant', { Tenant: 'ended' }, (provider) => provider.deleteByTenant('ended')],
+      ];
+      for (const [method, match, revoke] of REVOCATIONS) {
+        it(`${method} deletes the expired sessions too, counts the live ones only, and leaves the others`, async () => {
+          const provider = await makeProvider(SLIDING);
+          await provider.truncate();
+          const live = makeSession(match);
+          const expired = makeSession({ ...match, Expiration: DateTime.now().minus({ minutes: 1 }) });
+          const other = makeSession();
+          for (const s of [live, expired, other]) await provider.save(s);
+
+          expect(await revoke(provider)).to.equal(1);
+
+          expect(await provider.restore(live.SessionId)).to.equal(null);
+          expect(await provider.delete(expired.SessionId), 'the expired row is gone').to.equal(false);
+          expect(await provider.restore(other.SessionId)).to.not.equal(null);
+        });
+      }
 
       it('round-trips the tenant of a session', async () => {
         const provider = await makeProvider(SLIDING);
@@ -356,10 +407,11 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
 
         const changed = await provider.touch(session);
 
-        expect(changed, 'sliding touch should report a change').to.be.true;
+        expect(changed, 'sliding touch should report a change').to.equal(true);
         const restored = await provider.restore(session.SessionId);
         closeTo(restored!.Expiration, DateTime.now().plus({ minutes: 60 }));
         expect(restored!.Expiration!.toMillis()).to.be.greaterThan(old.toMillis());
+        expect(session.Expiration!.toMillis(), 'the view carries the written instant').to.equal(restored!.Expiration!.toMillis());
       });
 
       it('absolute: no-ops, does not write, returns false', async () => {
@@ -372,7 +424,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
 
         const changed = await provider.touch(session);
 
-        expect(changed, 'absolute touch should report no change').to.be.false;
+        expect(changed, 'absolute touch should report no change').to.equal(false);
         const restored = await provider.restore(session.SessionId);
         expect(restored!.Expiration!.toMillis()).to.equal(fixed.toMillis());
       });
@@ -388,15 +440,9 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         await provider.touch({ ...restored, Data: new Map(restored.Data), Expiration: undefined });
 
         const after = await provider.restore(session.SessionId);
-        expect(after, 'the session is alive before its end').to.not.be.null;
+        expect(after, 'the session is alive before its end').to.not.equal(null);
         closeTo(after!.Expiration, restored.Creation.plus({ minutes: 60 }));
-        const at = Date.now() + 61 * 60_000;
-        Settings.now = () => at;
-        try {
-          expect(await provider.restore(session.SessionId), 'the session is gone after Creation + ttl').to.be.null;
-        } finally {
-          Settings.now = () => Date.now();
-        }
+        expect(await later(61, () => provider.restore(session.SessionId)), 'the session is gone after Creation + ttl').to.equal(null);
       });
 
       it('capped: clamps the renewed expiration to Creation + maxLifetime', async () => {
@@ -411,7 +457,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
 
         const changed = await provider.touch(session);
 
-        expect(changed).to.be.true;
+        expect(changed).to.equal(true);
         const restored = await provider.restore(session.SessionId);
         closeTo(restored!.Expiration, creation.plus({ minutes: 120 }));
       });
@@ -424,7 +470,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         const session = makeSession({ State: 'pending', Expiration: fixed });
         await provider.save(session);
 
-        expect(await provider.touch(session)).to.be.false;
+        expect(await provider.touch(session)).to.equal(false);
         const restored = await provider.restore(session.SessionId);
         expect(restored!.Expiration!.toMillis()).to.equal(fixed.toMillis());
       });
@@ -439,7 +485,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         const restored = await provider.restore(session.SessionId);
         restored!.Data.set('Ip', '203.0.113.7');
 
-        expect(await provider.touch(restored!)).to.be.false;
+        expect(await provider.touch(restored!)).to.equal(false);
         const after = (await provider.restore(session.SessionId))!;
         expect(after.Data.get('Ip')).to.equal('203.0.113.7');
         expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
@@ -465,8 +511,10 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         const session = makeSession({ Expiration: past });
         await provider.save(session);
 
-        expect(await provider.touch(makeSession({ SessionId: session.SessionId, Expiration: past }))).to.be.false;
-        expect(await provider.restore(session.SessionId)).to.be.null;
+        for (const only of [undefined, 'seen']) {
+          expect(await provider.touch(makeSession({ SessionId: session.SessionId, Expiration: past, Data: new Map([['seen', 1]]) }), only)).to.equal(false);
+        }
+        expect(await provider.restore(session.SessionId)).to.equal(null);
       });
 
       it('SR-session revocation: touch never revives a deleted session', async () => {
@@ -478,8 +526,8 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         const restored = await provider.restore(session.SessionId);
         await provider.delete(session.SessionId);
 
-        expect(await provider.touch(restored!)).to.be.false;
-        expect(await provider.restore(session.SessionId), 'a logout or ban between read and touch stays in force').to.be.null;
+        expect(await provider.touch(restored!)).to.equal(false);
+        expect(await provider.restore(session.SessionId), 'a logout or ban between read and touch stays in force').to.equal(null);
       });
 
       it('touch of a view whose Creation is not a valid instant never leaves the session live past its strategy end, under every strategy', async () => {
@@ -493,15 +541,10 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
           await provider.touch(makeSession({ SessionId: session.SessionId, Subject: subject, Creation: DateTime.invalid('test'), Expiration: session.Expiration }));
 
           // Every strategy of this kit ends a session within 60 minutes; "never" or a later end would still be live here.
-          const now = Settings.now;
-          const at = Date.now() + 61 * 60_000;
-          Settings.now = () => at;
-          try {
-            expect(await provider.restore(session.SessionId), `${expiration.service}: restore`).to.be.null;
-            expect(await provider.listBySubject(subject), `${expiration.service}: listBySubject`).to.be.empty;
-          } finally {
-            Settings.now = now;
-          }
+          await later(61, async () => {
+            expect(await provider.restore(session.SessionId), `${expiration.service}: restore`).to.equal(null);
+            expect(await provider.listBySubject(subject), `${expiration.service}: listBySubject`).to.have.length(0);
+          });
         }
       });
 
@@ -514,95 +557,215 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         const restored = await provider.restore(session.SessionId);
         restored!.Data.set('ActiveRole', 'editor');
 
-        expect(await provider.touch(restored!)).to.be.false;
+        expect(await provider.touch(restored!)).to.equal(false);
         expect((await provider.restore(session.SessionId))!.Data.get('ActiveRole')).to.equal('editor');
       });
     });
-  });
-}
 
-/** `touch(view, only)`: the view supplies one entry of `Data`, the stored row all others. */
-export function runSingleEntryTouchConformance(makeProvider: SessionProviderFactory): void {
-  describe('SessionProvider conformance: touch of one entry', () => {
-    async function saved(over: Partial<ISession> = {}): Promise<{ provider: SessionProvider; read: () => Promise<ISession>; id: string }> {
-      const provider = await makeProvider(SLIDING);
-      await provider.truncate();
-      const session = makeSession({ Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map<string, unknown>([['theme', 'Dark']]), ...over });
-      await provider.save(session);
-      return { provider, id: session.SessionId, read: async () => (await provider.restore(session.SessionId))! };
+    describe('touch — the view supplies only Data', () => {
+      for (const [State, expiration] of [['active', ABSOLUTE], ['pending', SLIDING]] as const) {
+        it(`${State}, ${expiration.service}: a view with a later Creation and Expiration does not move the end of the session`, async () => {
+          const { provider, read } = await saved({ State }, expiration);
+          const row = await read();
+          const passed = row.Expiration!.plus({ hours: 2 });
+          const view: ISession = { ...row, Creation: row.Creation.plus({ hours: 2 }), Expiration: passed, Data: new Map([['ip', '203.0.113.7']]) };
+
+          expect(await provider.touch(view)).to.equal(false);
+
+          const after = await read();
+          expect(after.Expiration!.toMillis()).to.equal(row.Expiration!.toMillis());
+          expect([...after.Data]).to.deep.equal([['ip', '203.0.113.7']]);
+          expect(await later(6, read)).to.equal(null);
+          const written = State === 'active' ? row.Expiration! : passed;
+          expect(view.Expiration!.toMillis(), 'an active view gets the stored end, a pending one stays as passed').to.equal(written.toMillis());
+        });
+      }
+
+      it('capped: a view with a later Creation does not move the cap', async () => {
+        const { provider, read } = await saved({ Expiration: undefined }, CAPPED);
+        const row = await read();
+
+        for (const minutes of [50, 100]) {
+          expect(await later(minutes, () => provider.touch({ ...row, Creation: row.Creation.plus({ hours: 2 }) }))).to.equal(true);
+        }
+
+        expect((await read()).Expiration!.toMillis()).to.equal(row.Creation.plus({ minutes: 120 }).toMillis());
+      });
+    });
+
+    describe('touch(view, only) — the stored row supplies every other entry', () => {
+      it('keeps a value another request stored since the caller read the session, and still renews', async () => {
+        const { provider, read } = await saved();
+        const stale = await read();
+        const other = await read();
+        // A change of case only: a comparison that folds case takes it for no change.
+        other.Data.set('theme', 'dark').set('cart', 7);
+        await provider.touch(other);
+        stale.Data.set('seen', 1);
+
+        await provider.touch(stale, 'seen');
+
+        const after = await read();
+        expect([...after.Data].sort()).to.deep.equal([
+          ['cart', 7],
+          ['seen', 1],
+          ['theme', 'dark'],
+        ]);
+        closeTo(after.Expiration, DateTime.now().plus({ minutes: 60 }));
+      });
+
+      it('renews a session whose Data is long, nested and not ASCII', async () => {
+        const profile = { b: 1.1, a: { z: [1, { deep: 'żółć 🙂' }], y: null }, padded: 'ends with spaces   ' };
+        const { provider, read } = await saved({ Data: new Map<string, unknown>([['profile', profile], ['long', 'ż🙂'.repeat(5000)]]) });
+        const view = await read();
+        view.Data.set('seen', 1);
+
+        expect(await provider.touch(view, 'seen'), 'the expiration changed').to.equal(true);
+
+        const after = await read();
+        expect(after.Data.get('seen')).to.equal(1);
+        expect(after.Data.get('profile')).to.deep.equal(profile);
+        expect(after.Data.get('long')).to.equal('ż🙂'.repeat(5000));
+      });
+
+      it('writes only the entry it names, also into a pending session, whose expiration stays', async () => {
+        const fixed = DateTime.now().plus({ minutes: 5 });
+        const { provider, read } = await saved({ State: 'pending', Expiration: fixed });
+        const view = await read();
+        view.Data.set('theme', 'changed').set('ip', '203.0.113.7');
+
+        expect(await provider.touch(view, 'ip')).to.equal(false);
+
+        const after = await read();
+        expect(after.Data.get('theme')).to.equal('Dark');
+        expect(after.Data.get('ip')).to.equal('203.0.113.7');
+        expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
+      });
+
+      it('SR-session revocation: never revives a deleted session and never writes one stored in another State', async () => {
+        const { provider, read, id } = await saved({ State: 'pending' });
+        const view = await read();
+        view.Data.set('seen', 1);
+        for (const only of [undefined, 'seen']) {
+          expect(await provider.touch({ ...view, State: 'active' }, only), 'an active view of a pending row').to.equal(false);
+          const after = await read();
+          expect([after.State, after.Data.has('seen'), after.Expiration!.toMillis()]).to.deep.equal(['pending', false, view.Expiration!.toMillis()]);
+        }
+
+        await provider.delete(id);
+        expect(await provider.touch(view, 'seen'), 'a deleted row').to.equal(false);
+        expect(await provider.restore(id)).to.equal(null);
+      });
+
+      it('parallel writes of different entries all stay; of parallel writes of one entry one stays', async () => {
+        const { provider, read } = await saved();
+        const views = await Promise.all(Array.from({ length: 8 }, () => read()));
+        await Promise.all(views.map((view, i) => provider.touch({ ...view, Data: new Map(view.Data).set(`k${i}`, i) }, `k${i}`)));
+        const after = await read();
+        expect(views.map((_view, i) => after.Data.get(`k${i}`))).to.deep.equal(views.map((_view, i) => i));
+
+        const renewals = Array.from({ length: 30 }, (_value, i) => provider.touch({ ...after, Data: new Map(after.Data).set('same', i) }, 'same'));
+        await Promise.all([...renewals, provider.touch({ ...after, Data: new Map(after.Data).set('theme', 'light') }, 'theme')]);
+        const last = await read();
+        expect(last.Data.get('same')).to.be.within(0, 29);
+        expect(last.Data.get('theme')).to.equal('light');
+        expect(last.Data.get('k7')).to.equal(7);
+      });
+    });
+
+    const { interleave } = options;
+
+    if (interleave) {
+      describe('touch while another request writes the same session', () => {
+        /** A view that brings `seen` and `theme`, and the steps of another request. */
+        const raced = async () => {
+          const { provider, read } = await saved();
+          const view = await read();
+          view.Data.set('seen', 1).set('theme', 'light');
+          const store = async (key: string, value: unknown) => {
+            const row = await read();
+            row.Data.set(key, value);
+            await provider.save(row);
+          };
+          let rounds = 0;
+          const race = (...steps: (() => Promise<unknown>)[]) =>
+            interleave(
+              provider,
+              steps.map((step) => () => {
+                rounds++;
+                return step();
+              }),
+            );
+          return { provider, read, view, store, race, rounds: () => rounds };
+        };
+
+        it('an entry stored between the read and the write stays, and the session is still renewed', async () => {
+          const { provider, read, view, store, race, rounds } = await raced();
+          await race(() => store('cart', 7));
+
+          expect(await provider.touch(view, 'seen')).to.equal(true);
+
+          expect(rounds()).to.equal(1);
+          const after = await read();
+          expect([...after.Data].sort()).to.deep.equal([
+            ['cart', 7],
+            ['seen', 1],
+            ['theme', 'Dark'],
+          ]);
+          closeTo(after.Expiration, DateTime.now().plus({ minutes: 60 }));
+        });
+
+        it('a later write of the same entry stays, also when only its case changed', async () => {
+          const { provider, read, view, store, race, rounds } = await raced();
+          await race(() => store('theme', 'dark'));
+
+          expect(await provider.touch(view, 'theme')).to.equal(false);
+
+          expect(rounds()).to.equal(1);
+          expect((await read()).Data.get('theme')).to.equal('dark');
+        });
+
+        it('a renewal that loses to another one leaves the session signed in: the view takes the stored end', async () => {
+          const { provider, read, view, race, rounds } = await raced();
+          const winner = await read();
+          winner.Data.set('seen', 2);
+          winner.Expiration = DateTime.now().plus({ minutes: 60 });
+          await race(() => provider.save(winner));
+
+          expect(await provider.touch(view, 'seen')).to.equal(false);
+
+          expect(rounds()).to.equal(1);
+          await later(6, async () => {
+            expect(provider.isExpired(view), 'the view, which ended after 5 minutes').to.equal(false);
+            expect(await read()).to.not.equal(null);
+          });
+        });
+
+        const ENDINGS: [string, State: ISession['State'] | undefined, (provider: SessionProvider, row: ISession) => Promise<unknown>][] = [
+          ['deleted', undefined, (provider, row) => provider.delete(row.SessionId)],
+          ['revoked with its subject', undefined, (provider, row) => provider.deleteBySubject(row.Subject)],
+          ['moved to another State', 'pending', (provider, row) => provider.save({ ...row, State: 'pending' })],
+        ];
+        for (const [name, State, end] of ENDINGS) {
+          it(`SR-session revocation: a session ${name} between the read and the write is not written, also after a lost round`, async () => {
+            for (const only of [undefined, 'seen']) {
+              const { provider, read, view, store, race, rounds } = await raced();
+              const row = await read();
+              const steps = [() => end(provider, row)];
+              if (only) steps.unshift(() => store('cart', 7));
+              await race(...steps);
+
+              expect(await provider.touch(view, only), `touch ${only}`).to.equal(false);
+
+              expect(rounds()).to.equal(steps.length);
+              const after = (await provider.restore(row.SessionId)) ?? undefined;
+              const kept = State && row.Expiration!.toMillis();
+              expect([after?.State, after?.Data.has('seen') ?? false, after?.Expiration?.toMillis()]).to.deep.equal([State, false, kept]);
+              expect(view.Expiration!.toMillis(), 'the view stays as passed').to.equal(row.Expiration!.toMillis());
+            }
+          });
+        }
+      });
     }
-
-    it('keeps a value another request stored since the caller read the session, and still renews', async () => {
-      const { provider, read } = await saved();
-      const stale = await read();
-      const other = await read();
-      // A change of case only: a comparison that folds case takes it for no change.
-      other.Data.set('theme', 'dark').set('cart', 7);
-      await provider.touch(other);
-      stale.Data.set('seen', 1);
-
-      await provider.touch(stale, 'seen');
-
-      const after = await read();
-      expect([...after.Data].sort()).to.deep.equal([
-        ['cart', 7],
-        ['seen', 1],
-        ['theme', 'dark'],
-      ]);
-      closeTo(after.Expiration, DateTime.now().plus({ minutes: 60 }));
-    });
-
-    it('renews a session whose Data is long, nested and not ASCII', async () => {
-      const profile = { b: 1.1, a: { z: [1, { deep: 'żółć 🙂' }], y: null }, padded: 'ends with spaces   ' };
-      const { provider, read } = await saved({ Data: new Map<string, unknown>([['profile', profile], ['long', 'ż🙂'.repeat(5000)]]) });
-      const view = await read();
-      view.Data.set('seen', 1);
-
-      expect(await provider.touch(view, 'seen'), 'the expiration changed').to.be.true;
-
-      const after = await read();
-      expect(after.Data.get('seen')).to.equal(1);
-      expect(after.Data.get('profile')).to.deep.equal(profile);
-      expect(after.Data.get('long')).to.equal('ż🙂'.repeat(5000));
-    });
-
-    it('writes only the entry it names, also into a pending session, whose expiration stays', async () => {
-      const fixed = DateTime.now().plus({ minutes: 5 });
-      const { provider, read } = await saved({ State: 'pending', Expiration: fixed });
-      const view = await read();
-      view.Data.set('theme', 'changed').set('ip', '203.0.113.7');
-
-      expect(await provider.touch(view, 'ip')).to.be.false;
-
-      const after = await read();
-      expect(after.Data.get('theme')).to.equal('Dark');
-      expect(after.Data.get('ip')).to.equal('203.0.113.7');
-      expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
-    });
-
-    it('SR-session revocation: never revives a deleted session and never writes one stored in another State', async () => {
-      const { provider, read, id } = await saved({ State: 'pending' });
-      const view = await read();
-      view.Data.set('seen', 1);
-      expect(await provider.touch({ ...view, State: 'active' }, 'seen'), 'an active view of a pending row').to.be.false;
-      expect((await read()).Data.has('seen')).to.be.false;
-
-      await provider.delete(id);
-      expect(await provider.touch(view, 'seen'), 'a deleted row').to.be.false;
-      expect(await provider.restore(id)).to.be.null;
-    });
-
-    it('parallel writes of different entries all stay; of parallel writes of one entry one stays', async () => {
-      const { provider, read } = await saved();
-      const views = await Promise.all(Array.from({ length: 8 }, () => read()));
-      await Promise.all(views.map((view, i) => provider.touch({ ...view, Data: new Map(view.Data).set(`k${i}`, i) }, `k${i}`)));
-      const after = await read();
-      expect(views.map((_view, i) => after.Data.get(`k${i}`))).to.deep.equal(views.map((_view, i) => i));
-
-      await Promise.all(Array.from({ length: 20 }, (_value, i) => provider.touch({ ...after, Data: new Map(after.Data).set('same', i) }, 'same')));
-      const last = await read();
-      expect(last.Data.get('same')).to.be.within(0, 19);
-      expect(last.Data.get('k7')).to.equal(7);
-    });
-  });
+  }
 }

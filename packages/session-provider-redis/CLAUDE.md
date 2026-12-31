@@ -41,5 +41,5 @@ From `packages/session-provider-redis`, one file or one test:
   `docs/session-provider-redis/01-redis-session-store.md`). Rows that running installations hold must stay readable, or
   every user is signed out.
 - **A rule of `SessionProvider`** also holds for `MemorySessionStore`, `session-provider-db` and
-  `session-provider-dynamodb`; its test goes into `packages/authn-session/test/conformance`.
+  `session-provider-dynamodb`; its test goes into `packages/authn-session/src/testing`.
 - **Connecting, closing, the log line of an outage and the cleaning of errors** are in `packages/redis`.

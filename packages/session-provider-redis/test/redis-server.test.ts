@@ -1,14 +1,17 @@
 import { randomUUID } from 'crypto';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
-import { makeSession, runSessionProviderConformance } from '../../authn-session/test/conformance/session-provider-conformance.js';
-import type { IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import type { ISession } from '@spinajs/authn-session';
+import { runSessionProviderConformance } from '@spinajs/authn-session/testing';
+import type { IConformanceExpiration } from '@spinajs/authn-session/testing';
 import { RedisSessionConnection, RedisSessionStore } from '../src/index.js';
 import { bootApp, disposeStore } from './support.js';
 
 const URL = process.env.SESSION_REDIS_URL ?? '';
 const keyPrefix = `session-test:${randomUUID()}:`;
 const SLIDING: IConformanceExpiration = { service: 'SlidingExpiration', ttl: 60 };
+
+const newSession = (over: Partial<ISession>): ISession => ({ SessionId: randomUUID(), Subject: { type: 'user', id: 'u-1' }, State: 'active', Creation: DateTime.now(), Data: new Map(), ...over });
 
 describe('RedisSessionStore against a Redis server (SESSION_REDIS_URL)', function () {
   this.timeout(30_000);
@@ -35,12 +38,11 @@ describe('RedisSessionStore against a Redis server (SESSION_REDIS_URL)', functio
     await disposeStore();
   });
 
-  // The suite types the provider against authn-session's sources, the store against its build.
-  runSessionProviderConformance(boot as unknown as SessionProviderFactory);
+  runSessionProviderConformance(boot);
 
   it('a touch that read the row before a logout deleted it does not bring the session back', async () => {
     const sessions = await boot(SLIDING);
-    const session = makeSession({ Expiration: DateTime.now().plus({ minutes: 10 }) });
+    const session = newSession({ Expiration: DateTime.now().plus({ minutes: 10 }) });
     await sessions.save(session);
 
     const { client } = connection;
@@ -56,7 +58,7 @@ describe('RedisSessionStore against a Redis server (SESSION_REDIS_URL)', functio
 
   it('a touch moves the time at which the server drops the row', async () => {
     const sessions = await boot(SLIDING);
-    const session = makeSession({ Expiration: DateTime.now().plus({ minutes: 10 }) });
+    const session = newSession({ Expiration: DateTime.now().plus({ minutes: 10 }) });
     const key = `session:${session.SessionId}`;
     await sessions.save(session);
     expect(await connection.client.pttl(key)).to.be.within(9 * 60_000, 10 * 60_000);

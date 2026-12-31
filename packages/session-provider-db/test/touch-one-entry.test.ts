@@ -4,12 +4,11 @@ import { DateTime } from 'luxon';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { QueryContext } from '@spinajs/orm';
-import type { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultSessionIssuer, UserSession, encodeSessionData, storageKeyOf } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
-import { bootStore, disposeStore, sessionConnection } from './support.js';
+import { bootStore, disposeStore, interleave } from './support.js';
 
 const alice = { type: 'user', id: 'alice' };
 
@@ -42,30 +41,6 @@ describe('db session provider touch of one entry', function () {
   };
   const storeData = (data: Record<string, unknown>) => write({ Data: encodeSessionData(new Map(Object.entries(data))) });
   const stored = async (id = 'k') => Object.fromEntries((await store.restore(id))!.Data);
-
-  type Step = [after: QueryContext, change: () => Promise<unknown>];
-
-  /** Runs each change once, in order, right after the next statement of its kind; `reads` counts the selects of the code under test. */
-  async function interleave(...steps: Step[]): Promise<{ reads: number; left: Step[] }> {
-    const db = (await sessionConnection()) as SqliteOrmDriver;
-    const execute = db.executeOnDb.bind(db);
-    const state = { reads: 0, left: steps };
-    let changing = false;
-    sinon.stub(db, 'executeOnDb').callsFake(async (stmt, params, context) => {
-      const result: unknown = await execute(stmt, params, context);
-      if (changing) {
-        return result;
-      }
-      state.reads += context === QueryContext.Select ? 1 : 0;
-      if (state.left[0]?.[0] === context) {
-        changing = true;
-        await state.left.shift()![1]();
-        changing = false;
-      }
-      return result;
-    });
-    return state;
-  }
 
   const { Select } = QueryContext;
 

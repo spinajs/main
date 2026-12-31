@@ -11,8 +11,8 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite or P
 
 - Boot with `bootStore()` from `test/support.ts`. It migrates the database and keeps the sweep timer from ticking.
 - Check log lines with `logged()` from the same file: the level and the whole entry, so a session id in a field fails too.
-- The contract suite comes from the source of `packages/authn-session/test/conformance`, the base class from its `lib/`:
-  after a contract change rebuild `authn-session`. The Redis and DynamoDB stores run the same suite.
+- The contract suite is `@spinajs/authn-session/testing`, and tests load it from `lib/`: rebuild `authn-session` after a
+  change there. A rule of the contract is tested in that suite, which the Redis and DynamoDB stores run too, not here.
 - `kit-conformance.test.ts` runs the session issuer suite of `@spinajs/authn-testing` over this store: rotation, second
   factor, revocation.
 - `pglite.test.ts` runs both suites on PGlite, whose driver returns `Data` as a parsed object. Nothing runs on MySQL or on a

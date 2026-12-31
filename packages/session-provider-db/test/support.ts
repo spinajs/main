@@ -1,10 +1,12 @@
 import { inspect } from 'node:util';
+import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import type { LogLevel, MemoryTarget } from '@spinajs/log';
-import { Orm } from '@spinajs/orm';
+import { Orm, QueryContext } from '@spinajs/orm';
 import type { IDriverOptions, OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/orm-sqlite';
+import type { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { DbSessionStore } from '../src/index.js';
@@ -76,4 +78,28 @@ export async function logged<T>(run: () => Promise<T>): Promise<[T, { level: Log
   const memory = DI.resolve<MemoryTarget>('MemoryTarget');
   memory.clear();
   return [await run(), memory.getRecords().map((entry) => ({ level: entry.Level, text: inspect(entry, { depth: null }) }))];
+}
+
+export type Step = [after: QueryContext, change: () => Promise<unknown>];
+
+/** Runs each change once, in order, right after the next statement of its kind; `reads` counts the selects of the code under test. */
+export async function interleave(...steps: Step[]): Promise<{ reads: number; left: Step[] }> {
+  const db = (await sessionConnection()) as SqliteOrmDriver;
+  const execute = db.executeOnDb.bind(db);
+  const state = { reads: 0, left: steps };
+  let changing = false;
+  sinon.stub(db, 'executeOnDb').callsFake(async (stmt, params, context) => {
+    const result: unknown = await execute(stmt, params, context);
+    if (changing) {
+      return result;
+    }
+    state.reads += context === QueryContext.Select ? 1 : 0;
+    if (state.left[0]?.[0] === context) {
+      changing = true;
+      await state.left.shift()![1]();
+      changing = false;
+    }
+    return result;
+  });
+  return state;
 }

@@ -9,7 +9,8 @@ import { DI, Injectable } from '@spinajs/di';
 import { LogLevel } from '@spinajs/log';
 import type { ILogEntry, MemoryTarget } from '@spinajs/log';
 import { DateTime, Settings } from 'luxon';
-import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance } from '@spinajs/authn-session/testing';
+import type { IConformanceExpiration } from '@spinajs/authn-session/testing';
 import type { Item } from '@spinajs/dynamodb/testing';
 import type { DynamoDbSessionProvider } from '../src/index.js';
 import { bootStore, disposeStore, fake, storedKeys } from './support.js';
@@ -24,9 +25,6 @@ const ABSOLUTE: IConformanceExpiration = { service: 'AbsoluteExpiration', ttl: 6
 async function makeProvider(expiration: IConformanceExpiration) {
   return bootStore({ expiration });
 }
-
-// The suite types the provider against authn-session's sources, the store against its build.
-const conformanceFactory = makeProvider as unknown as SessionProviderFactory;
 
 const session = (over: Partial<ISession>) => new Session({ Subject: user('u-1'), State: 'active', Expiration: DateTime.now().plus({ minutes: 10 }), Data: new Map<string, unknown>(), ...over });
 
@@ -111,8 +109,17 @@ describe('dynamodb session provider', function () {
     await disposeStore();
   });
 
-  runSessionProviderConformance(conformanceFactory);
-  runSingleEntryTouchConformance(conformanceFactory);
+  runSessionProviderConformance(makeProvider, {
+    interleave: (_store, between) => {
+      const steps = [...between];
+      fake.around = async (name, _input, run) => {
+        if (name === 'UpdateItemCommand') {
+          await steps.shift()?.();
+        }
+        return run();
+      };
+    },
+  });
 
   describe('DynamoDbSessionProvider regressions', () => {
     it("deleteBySubject removes only the target subject's sessions, matched on the Subject attribute (B4)", async () => {

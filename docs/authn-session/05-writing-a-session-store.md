@@ -54,7 +54,7 @@ authn: {
 
 A store over a key-value service. `KvClient` stands for your platform's client; register a concrete one with `DI.register(MyKvClient).as(KvClient)`.
 
-```ts sample
+```ts sample title="src/session/kv-session-store.ts"
 import { Autoinject, Injectable } from '@spinajs/di';
 import { _check_arg, _is_string, safeParse } from '@spinajs/util';
 import { principalKey } from '@spinajs/authn/contracts';
@@ -238,7 +238,7 @@ The example scans every key in `listBySubject`, `deleteBySubject` and `deleteByE
 
 - Run both conformance suites against your store:
   - `runSessionIssuerConformance()` of [`@spinajs/authn-testing`](../authn-testing/README.md) drives `DefaultSessionIssuer` over your store (the shipped stores run it).
-  - `runSessionProviderConformance(makeProvider)` checks the store contract directly. `makeProvider` gets an expiration config (`service`, `ttl`, `maxLifetime?`) and returns a ready store. It lives in `packages/authn-session/test/conformance/session-provider-conformance.ts` and is not published; the shipped stores import it by relative path inside the monorepo.
+  - `runSessionProviderConformance()` of `@spinajs/authn-session/testing` checks the store contract directly, see [Test the store](#test-the-store).
 - Keep `Data` opaque: never read or rewrite entries starting with `authn:`.
 - Keep the expiration logic in the strategy. A store that computes its own deadlines breaks the guarantee that every store expires a session at the same instant.
 
@@ -269,6 +269,68 @@ DI.register(PlatformKvClient).as(KvClient);
 ```
 
 Loading `kv-session-store.js` runs `@Injectable(SessionProvider)`, which registers `KvSessionStore`. With `authn.session.service: 'KvSessionStore'` the issuer picks it up when it is first resolved.
+
+### Test the store
+
+`runSessionProviderConformance(makeProvider, options?)` declares the tests every shipped store passes. It uses the globals of mocha (`describe`, `it`) and `chai`; both are optional peer dependencies, so add them to your dev dependencies, together with `@spinajs/testing`, which the example below uses.
+
+- `makeProvider(expiration)` returns a ready store for an expiration config (`service`, `ttl`, `maxLifetime?`). Each case calls it, then `truncate()`.
+- One rule needs your help, because the contract gives no way to reach the storage. Without the option its cases do not run:
+  - `interleave(store, between)`: for a store whose `touch` reads and writes in two steps. In round n of the next `touch`, run `between[n]` after the read and before the write. The suite then checks that a value stored meanwhile stays, and that a session deleted, revoked or moved to another `State` is not written.
+
+```ts sample title="test/kv-session-store.test.ts"
+import { after, describe } from 'mocha';
+import { runSessionProviderConformance } from '@spinajs/authn-session/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { KvClient, KvSessionStore } from '../src/session/kv-session-store.js';
+
+const rows = new Map<string, string>();
+let steps: (() => Promise<unknown>)[] = [];
+
+class MapKvClient extends KvClient {
+  public async get(key: string): Promise<string | null> {
+    return rows.get(key) ?? null;
+  }
+
+  public async set(key: string, value: string): Promise<void> {
+    rows.set(key, value);
+  }
+
+  public async replace(key: string, current: string, next: string): Promise<boolean> {
+    await steps.shift()?.();
+    return rows.get(key) === current && Boolean(rows.set(key, next));
+  }
+
+  public async del(key: string): Promise<boolean> {
+    return rows.delete(key);
+  }
+
+  public async keys(prefix: string): Promise<string[]> {
+    return [...rows.keys()].filter((key) => key.startsWith(prefix));
+  }
+}
+
+describe('KvSessionStore', () => {
+  after(disposeTestApps);
+
+  runSessionProviderConformance(
+    async (expiration) => {
+      await disposeTestApps();
+      steps = [];
+      const app = await createTestApp({
+        config: { authn: { session: { service: 'KvSessionStore', expiration } } },
+        register: (container) => container.register(MapKvClient).as(KvClient),
+      });
+      return app.resolve(KvSessionStore);
+    },
+    {
+      interleave: (_store, between) => {
+        steps = [...between];
+      },
+    },
+  );
+});
+```
 
 ## Related
 

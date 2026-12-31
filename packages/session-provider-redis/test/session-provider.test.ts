@@ -8,7 +8,8 @@ import { DateTime, Settings } from 'luxon';
 import { DI, Injectable } from '@spinajs/di';
 import { RedisSessionStore } from '../src/index.js';
 import type { Redis } from 'ioredis';
-import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance } from '@spinajs/authn-session/testing';
+import type { IConformanceExpiration } from '@spinajs/authn-session/testing';
 import { bootStore, disposeStore, leaks, rawClient, recorded } from './support.js';
 
 chai.use(chaiAsPromised);
@@ -23,9 +24,6 @@ const MINUTE = 60 * 1000;
 async function makeProvider(expiration: IConformanceExpiration) {
   return bootStore({ expiration });
 }
-
-// The suite types the provider against authn-session's sources, the store against its build.
-const conformanceFactory = makeProvider as unknown as SessionProviderFactory;
 
 const session = (over: Partial<ISession>) => new Session({ Subject: user('u-1'), State: 'active', Expiration: DateTime.now().plus({ minutes: 10 }), Data: new Map<string, unknown>(), ...over });
 
@@ -64,8 +62,9 @@ describe('redis session provider', function () {
     await disposeStore();
   });
 
-  runSessionProviderConformance(conformanceFactory);
-  runSingleEntryTouchConformance(conformanceFactory);
+  runSessionProviderConformance(makeProvider, {
+    interleave: (store, between) => raceTouch(store as RedisSessionStore, ...between),
+  });
 
   describe('RedisSessionStore regressions', () => {
     it("deleteBySubject removes only the target subject's sessions across multiple subjects", async () => {

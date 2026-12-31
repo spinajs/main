@@ -43,4 +43,5 @@ From `packages/session-provider-dynamodb`, one file or one test:
 - **The protected methods** are overridden by the subclasses the docs show; a changed signature breaks applications.
 - **`FakeDynamo`** lives in `packages/dynamodb/src/testing/` and also serves the tests of `email-verification-dynamodb`:
   build that package and run both suites after changing it.
-- **The conformance suite** is `packages/authn-session/test/conformance/`, shared with the memory, db and redis stores.
+- **The conformance suite** is `packages/authn-session/src/testing/`, shared with the memory, db and redis stores. Tests load
+  it from `lib/`: rebuild `authn-session` after changing it. A rule of the contract is tested there, not here.

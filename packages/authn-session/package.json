@@ -15,6 +15,10 @@
     "./register-schema": {
       "types": "./lib/register-schema.d.ts",
       "import": "./lib/register-schema.js"
+    },
+    "./testing": {
+      "types": "./lib/testing/index.d.ts",
+      "import": "./lib/testing/index.js"
     }
   },
   "typesVersions": {
@@ -24,6 +28,9 @@
       ],
       "register-schema": [
         "lib/register-schema.d.ts"
+      ],
+      "testing": [
+        "lib/testing/index.d.ts"
       ]
     }
   },
@@ -74,7 +81,21 @@
   },
   "devDependencies": {
     "@spinajs/authn-testing": "3.0.23",
-    "@spinajs/testing": "3.0.23"
+    "@spinajs/testing": "3.0.23",
+    "chai": "^4.3.7",
+    "mocha": "^10.2.0"
+  },
+  "peerDependencies": {
+    "chai": "^4.3.7",
+    "mocha": "^10.2.0"
+  },
+  "peerDependenciesMeta": {
+    "chai": {
+      "optional": true
+    },
+    "mocha": {
+      "optional": true
+    }
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

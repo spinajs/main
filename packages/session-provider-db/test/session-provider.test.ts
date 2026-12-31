@@ -10,9 +10,11 @@ import { DateTime, Settings } from 'luxon';
 import sinon from 'sinon';
 import { QueryContext } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance } from '@spinajs/authn-session/testing';
+import type { IConformanceExpiration } from '@spinajs/authn-session/testing';
 import type { DbSessionStore } from '../src/index.js';
-import { bootStore, disposeStore, logged, sessionConnection } from './support.js';
+import { bootStore, disposeStore, interleave, logged, sessionConnection } from './support.js';
+import type { Step } from './support.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -34,8 +36,11 @@ async function makeProvider(expiration: IConformanceExpiration) {
   return bootStore({ expiration });
 }
 
-// The suite types the provider against authn-session's sources, the store against its build.
-const conformanceFactory = makeProvider as unknown as SessionProviderFactory;
+async function sqlite(): Promise<SqliteOrmDriver> {
+  const conn = await sessionConnection();
+  if (!(conn instanceof SqliteOrmDriver)) throw new Error('the session connection is not SQLite');
+  return conn;
+}
 
 describe('db session provider', function () {
   this.timeout(15000);
@@ -44,8 +49,9 @@ describe('db session provider', function () {
     await disposeStore();
   });
 
-  runSessionProviderConformance(conformanceFactory);
-  runSingleEntryTouchConformance(conformanceFactory);
+  runSessionProviderConformance(makeProvider, {
+    interleave: (_store, between) => interleave(...between.map((step): Step => [QueryContext.Select, step])),
+  });
 
   describe('DbSessionStore regressions', () => {
     it('reads the correctly-spelled authn.session.db.cleanupInterval config key (B2)', async () => {
@@ -295,12 +301,6 @@ describe('db session provider', function () {
     expect(renewed.Data.get('theme')).to.equal('dark');
     expect(renewed.Expiration!.toMillis()).to.be.greaterThan(Date.now());
   });
-
-  async function sqlite(): Promise<SqliteOrmDriver> {
-    const conn = await sessionConnection();
-    if (!(conn instanceof SqliteOrmDriver)) throw new Error('the session connection is not SQLite');
-    return conn;
-  }
 
   describe('an Expiration no datetime converter reads', () => {
     // The SQLite column is TEXT and keeps what an operator writes; the converter reads each of these as null.
@@ -601,12 +601,6 @@ describe('db session provider', function () {
     const SLIDING: IConformanceExpiration = { service: 'SlidingExpiration', ttl: 60 };
 
     afterEach(() => sinon.restore());
-
-    async function sqlite(): Promise<SqliteOrmDriver> {
-      const conn = await sessionConnection();
-      if (!(conn instanceof SqliteOrmDriver)) throw new Error('the session connection is not SQLite');
-      return conn;
-    }
 
     async function storedRow(sessionId: string): Promise<{ Expiration: number; Data: string; State: string } | undefined> {
       const rows = (await (await sessionConnection()).select().from('user_sessions').where('SessionId', sessionId)) as Array<{ Expiration: unknown; Data: string; State: string }>;
