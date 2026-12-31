@@ -154,7 +154,7 @@ The read order a real store needs, with `catchUp()` and `headOf`, is in [History
 
 - **Shared state between tests.** The reader, rows and recordings above are module variables: reset them in `beforeEach`.
 - **A recording in the future.** A recording whose instant is more than `replay.clockSkewMs` ahead of the test's clock is `unreplayable` (`input: 'record'`). Use fixed past dates.
-- **Two state sources.** The process must have exactly one `StateSource`. A test process that imports `@spinajs/replay-orm` has `HistoryStateSource` registered already, and a fake registered next to it makes every replay fail with `InvalidOperation`. Keep in-memory replay tests in a suite that does not load that package.
+- **Two state sources.** The `StateSource` registered last is used. A test process that imports `@spinajs/replay-orm` at the top of a file has `HistoryStateSource` registered already, and the fake registered in `register` takes its place. When the package is first imported inside a test, after the fake was registered, `HistoryStateSource` is the last one and is used.
 
 ## See also
 

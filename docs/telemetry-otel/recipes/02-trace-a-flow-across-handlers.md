@@ -95,7 +95,7 @@ export default {
 ## How it works
 
 1. `open()` starts a span on `OtelTracing.tracer('spinajs')`, in the trace of the request that opens the flow, and keeps it in memory under the key, with its open time. A span already open under the same key is ended first, as `replaced` with status `ERROR`.
-2. `childSpan()` looks the key up when it starts. With an open span it starts the child in a context built from that span, so the child sits under the long span; without one it is a standalone span. Errors of `fn` set `error.type` and status `ERROR` to the error's class and are re-thrown.
+2. `childSpan()` looks the key up when it starts. With an open span it starts the child in a context built from that span, so the child sits under the long span; without one it is a standalone span. The child is active while `fn` runs, so the queries of `chunkStore.write()` sit under it. Errors of `fn` set `error.type` and status `ERROR` to the error's class and are re-thrown.
 3. `close()` sets the attributes and the status, ends the span and forgets the key. The batch processor of `OtelTracing` exports it with the next batch.
 4. A sweep timer runs every `otel.longSpan.sweepIntervalMs` while spans are open and ends every span older than `otel.longSpan.maxAgeMs` as orphaned. It is `unref()`'d and never keeps the process alive.
 5. Every registry call catches its own errors and logs them at `warn` on the `otel` logger: tracing never breaks the upload.
@@ -147,7 +147,7 @@ export async function abortedUploadIsAnError(): Promise<boolean> {
 - **A key shared by two flows.** A key per user or per device makes the second `open()` end the first span as `replaced`. Use the flow's own id.
 - **Several processes.** The registry is in memory. When the "complete" request can land on another replica, that replica cannot close the span; the opening replica's sweep closes it as orphaned. Route a flow to one process, or trace each request on its own and connect them with an attribute.
 - **A missing terminal path.** Every exit that does not call `close()` shows up as an orphan after `maxAgeMs`, with status `ERROR`. Close in `catch` blocks and cancellation handlers too.
-- **Child spans leave the request trace.** `childSpan()` with an open key parents into the long span and ignores the active context, so the chunk span is not a child of the HTTP request span that ran it. And `childSpan()` does not make its span active: spans started inside `fn` are children of the request span, not of the chunk span.
+- **Child spans leave the request trace.** `childSpan()` with an open key parents into the long span and ignores the active context, so the chunk span is not a child of the HTTP request span that ran it. Queries inside `fn` are children of the chunk span too.
 - **Ids in span names.** Name spans `upload.session`, not `upload u1`, and keep ids in attributes, so the backend can group them.
 
 ## See also
