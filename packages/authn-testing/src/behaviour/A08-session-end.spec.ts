@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
 import { isCleared } from '../helpers/cookies.js';
 import { ALICE, BOB, CAROL, factsAal1, in4xx, routes, seedUser, send, sessionCookieOf, sessionJar } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
@@ -8,6 +9,11 @@ const MIN = 60_000;
 const EXPIRATION = { authn: { session: { expiration: { ttl: 30, maxLifetime: 480 } } } };
 const ACTIONS = ['ban', 'deactivate'] as const;
 const KIT_OIDC = 'oidc:kit';
+
+const MOVES = [
+  { name: 'rotates', issue: undefined, move: (s: SessionIssuer, h: SessionHandle) => s.rotate(h) },
+  { name: 'is elevated', issue: { pending: { steps: ['totp'] } }, move: (s: SessionIssuer, h: SessionHandle) => s.elevate(h, { mfa: ['totp'] }) },
+] as const;
 
 export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout and revocation', [
   defineCase({
@@ -87,6 +93,29 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
       assert.ok(await h.sessions.restore(s1.id), 'the excepted session lives');
     },
   }),
+  table(MOVES, ({ name, issue, move }) =>
+    defineCase({
+      name: `A08 revokeAll ends a session that ${name} at the same moment`,
+      facet: 'A08/store',
+      needs: ['sessions'],
+      timeoutMs: 60_000,
+      async run(h, k) {
+        // One session per user: a store that finds one looks again, which would hide that it missed another.
+        const users = Array.from({ length: 40 }, (_, i) => ({ type: 'user', id: `race-${i}` }));
+        const handles = await Promise.all(users.map((user) => h.sessions.issue(user, factsAal1(k), issue)));
+        const left = await Promise.all(
+          users.map(async (user, i) => {
+            // The move may fail: then the revocation ended the session first.
+            const moved = move(h.sessions, handles[i]).catch(() => null);
+            await h.sessions.revokeAll(user);
+            const next = await moved;
+            return next && h.sessions.restore(next.id);
+          }),
+        );
+        assert.strictEqual(left.filter((s) => s !== null).length, 0, 'sessions live after revokeAll');
+      },
+    }),
+  ),
   defineCase({
     name: "A08 revokeHandle ends only the owner's session",
     facet: 'A08/store',
