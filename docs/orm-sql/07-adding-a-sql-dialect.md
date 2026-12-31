@@ -94,7 +94,7 @@ Register when the engine supports the feature; leave out otherwise, so the featu
 | `TableCloneQueryCompiler` | `UnsupportedTableCloneCompiler`, registered by `SqlDriver` | Register `SqlTableCloneQueryCompiler` when the engine has MySQL's `CREATE TABLE ... LIKE`, else your own. |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler`, registered by `SqlDriver` | Replace them when the engine has a scheduler; `SqlEventQueryCompiler` and `SqlDropEventQueryCompiler` write MySQL syntax. |
 
-Override shared registrations the engine cannot run: `InsertQueryCompiler` (`RETURNING`, `OUTPUT`, `INSERT IGNORE`), `TableAliasCompiler` (schema prefix), `CreateDatabaseCompiler` / `DropDatabaseCompiler`, `InSetStatement`, `JoinStatement`, `DatetimeValueConverter`, `TextWrapper` (when `TEXT` is no `CAST` target), `DateWrapper` and `DateTimeWrapper` (when the engine has no `DATE()` or `DATETIME()` function).
+Override shared registrations the engine cannot run: `InsertQueryCompiler` (`RETURNING`, `OUTPUT`, `INSERT IGNORE`), `TableAliasCompiler` (schema prefix), `CreateDatabaseCompiler` / `DropDatabaseCompiler`, `InSetStatement`, `JoinStatement`, `DatetimeValueConverter`, `TextWrapper` (when `TEXT` is no `CAST` target), `NumberWrapper` (when a `CAST` of text that is no number fails the statement), `DateWrapper` and `DateTimeWrapper` (when the engine has no `DATE()` or `DATETIME()` function).
 
 Override for speed or correctness when the engine allows it: `InStatement`, to bind a long `whereIn()` list as one parameter (`listExpression()`, `listBinding()`, `listThreshold`; see [Statements](03-statements.md#services-and-extension-points)), and `StartsWithStatement`, when the engine's `LIKE` has more wildcards than `%` and `_` (`pattern()`).
 
@@ -137,6 +137,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `InStatement` | `SqliteInStatement` (`json_each(?)`) | (SqlDriver, expanded `IN`) | `MsSqlInStatement` (`OPENJSON(?)`, over 200 values) | `PostgresInStatement` (`= ANY(?)`) |
 | `StartsWithStatement` | `SqliteStartsWithStatement` (`GLOB`, case-sensitive) | (SqlDriver) | `MsSqlStartsWithStatement` | (SqlDriver) |
 | `TextWrapper` | (SqlDriver, `TEXT`) | `MySqlTextWrapper` (`CHAR`) | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | (SqlDriver, `TEXT`) |
+| `NumberWrapper` | (SqlDriver, `CAST(... AS DECIMAL(38,10))`) | `MySqlNumberWrapper` (`CAST(... AS DECIMAL(65,30))`) | `MsSqlNumberWrapper` (`TRY_CAST(... AS DECIMAL(38,10))`) | `PostgresNumberWrapper` (a `CASE` that casts numeric text only) |
 | `JoinStatement` | `SqlLiteJoinStatement` | (SqlDriver) | `MsSqlJoinStatement` | `PostgresJoinStatement` |
 | `WhereStatement` | (SqlDriver) | (SqlDriver) | `MsSqlWhereStatement` | (SqlDriver) |
 | `DateTimeWrapper` | (SqlDriver, `DATETIME()`) | `MySqlDateTimeWrapper` (`CAST(... AS DATETIME(6))`) | `MsSqlDateTimeWrapper` (`CAST(... AS DATETIMEOFFSET)`) | `PostgresDateTimeWrapper` (`CAST(... AS TIMESTAMP)`) |
