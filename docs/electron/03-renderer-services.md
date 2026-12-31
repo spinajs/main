@@ -1,6 +1,6 @@
 # Renderer service proxies
 
-The renderer entry registers stand-ins for main-process services under the same DI tokens: `Configuration`, `Intl`, `Templates` and `EmailService`. Renderer code and SpinaJS packages that inject these tokens get a proxy that forwards each call over IPC to the real service in main. Logging and the ORM have their own pages: [Renderer logging](04-renderer-logging.md), [Renderer ORM bridge](05-renderer-orm.md).
+The renderer entry registers stand-ins for main-process services under the same DI tokens: `Configuration`, `Intl`, `Templates` and `EmailService`. Renderer code and SpinaJS packages that inject these tokens get a proxy that forwards each call over IPC to the real service in main. Logging has its own page: [Renderer logging](04-renderer-logging.md). There is no proxy for the ORM: write [your own proxy](#your-own-proxy) for a main-process service that runs the queries.
 
 ## How it works
 
@@ -221,5 +221,4 @@ await window.ipc.__spinaJsIpcBridge.call('setTheme', 'SettingsService', [], 'dar
 
 - [Main process IPC bridge](01-main-process-bridge.md): how the calls run in main.
 - [Renderer logging](04-renderer-logging.md): the `Log` proxy.
-- [Renderer ORM bridge](05-renderer-orm.md): the `Orm` proxy.
 - [`@spinajs/configuration`](../configuration/README.md), [`@spinajs/intl`](../intl/README.md), [`@spinajs/templates`](../templates/README.md), [`@spinajs/email`](../email/README.md): the services the proxies call.

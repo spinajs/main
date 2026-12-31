@@ -4,7 +4,7 @@ import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { AuthorizationModel, AuthzService, SYSTEM, authz } from '@spinajs/authz';
 import { ListStaticModel, testHost } from '@spinajs/authz-testing';
-import { DbConfig, resetSystemPrincipal } from '@spinajs/configuration-db-source';
+import { DbConfig } from '@spinajs/configuration-db-source';
 import { DataValidator } from '@spinajs/validation';
 import { expect } from 'chai';
 import 'mocha';
@@ -74,7 +74,6 @@ function describeRefusals(title: string, config: Record<string, unknown>) {
       DI.uncache(DataValidator);
       DI.unregister(AuthorizationModel, model);
       unregisterSource();
-      resetSystemPrincipal();
     });
 
     beforeEach(async () => {

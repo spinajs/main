@@ -2,7 +2,7 @@ import { InvalidArgument, UnexpectedServerError, describeError } from '@spinajs/
 import { Config, OptionsSchema } from '@spinajs/configuration';
 import { Container, IContainer, LazyInject } from '@spinajs/di';
 import { ConnectionLoop, IQueueConnectionOptions, IQueueCredentialsProvider, QueueClient } from '@spinajs/queue';
-import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint, loggableReason, redactSecrets, settleWithin } from '@spinajs/util';
+import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
 import Stomp from '@stomp/stompjs';
 
 import { CONNECTION_OPTIONS_SCHEMA, type IStompConnectionOptions, type IStompTransportOptions } from './options.js';
@@ -387,8 +387,6 @@ export abstract class StompConnection extends QueueClient {
   protected async closeConnection(): Promise<void> {
     this.Disposing = true;
     this.onDisposing();
-    // read before the deactivate: stompjs lets go of it there, and its forceDisconnect() then does nothing
-    const socket = this.Client?.webSocket;
 
     // resolve() maps it to "disposed before it connected"
     this.Loop.end(new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`));
@@ -399,13 +397,7 @@ export abstract class StompConnection extends QueueClient {
       return;
     }
 
-    // stompjs waits without a limit for the receipt of its DISCONNECT and for the socket to close
-    const { status } = await settleWithin(this.deactivateClient(), this.ReceiptTimeout);
-    if (status === 'timeout') {
-      this.Log.warn({ connection: this.Options.name, receiptTimeout: this.ReceiptTimeout }, 'The broker of ${connection} did not confirm the disconnect in ${receiptTimeout} ms, closing the socket');
-      if (socket?.terminate) socket.terminate();
-      else socket?.close();
-    }
+    await this.deactivateClient();
 
     this.Log.success('STOMP client deactivated');
   }
