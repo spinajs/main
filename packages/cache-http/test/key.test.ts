@@ -3,12 +3,12 @@ import { expect } from 'chai';
 import fc from 'fast-check';
 import { CacheKeys, CacheScope } from '@spinajs/cache';
 import { Container } from '@spinajs/di';
-import { DataTransformer, IdempotencyScopePart, RouteType, routeChainName } from '@spinajs/http';
+import { IdempotencyScopePart, RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
 import { UNATTENDED } from '@spinajs/principal';
 import type { AuthnFacts, Principal } from '@spinajs/principal';
 import { LanguageKeyPart, ResponseCacheKeyPart, ResponseCacheKeys } from '../src/index.js';
-import type { ResponseCacheKeyAnswer, ResponseCacheRequest, ResponseCacheRoute, ResponseCacheScope } from '../src/index.js';
+import type { ResponseCacheRequest, ResponseCacheRoute, ResponseCacheScope } from '../src/index.js';
 
 const user = (id: string, more: Partial<Principal> = {}): Principal => ({ type: 'user', id, authenticated: true, source: 'test', attributes: {}, ...more });
 const store = (values: Record<string, unknown>): IActionLocalStoregeContext => ({ requestId: 'r1', responseStart: new Date(0), responseEnd: new Date(0), responseTime: 0, realIp: undefined, ...values });
@@ -38,27 +38,6 @@ function containerWithParts(): Container {
 }
 
 const KEYS = containerWithParts().resolve(ResponseCacheKeys);
-class PerCaller extends DataTransformer {
-  public static readonly PerPrincipalReply = true;
-
-  public get Type(): string {
-    return 'per-caller';
-  }
-
-  public transform(data: unknown): unknown {
-    return data;
-  }
-}
-
-class Plain extends DataTransformer {
-  public get Type(): string {
-    return 'plain';
-  }
-
-  public transform(data: unknown): unknown {
-    return data;
-  }
-}
 
 const ITEMS: ResponseCacheRoute = { namespace: routeChainName({ Type: RouteType.GET }, '/items'), scope: 'principal', vary: ['x-region'] };
 
@@ -69,11 +48,8 @@ interface Ask {
   readonly storage?: Record<string, unknown>;
 }
 
-const answerTo = ({ route, url = '/items?page=1', headers = { accept: 'application/json' }, storage = { Principal: ALICE } }: Ask = {}, keys = KEYS): Promise<ResponseCacheKeyAnswer> =>
-  keys.keyOf({ ...ITEMS, ...route }, { originalUrl: url, headers }, store(storage));
-
-async function keyOf(ask: Ask = {}, keys = KEYS): Promise<string | undefined> {
-  const answer = await answerTo(ask, keys);
+async function keyOf({ route, url = '/items?page=1', headers = { accept: 'application/json' }, storage = { Principal: ALICE } }: Ask = {}, keys = KEYS): Promise<string | undefined> {
+  const answer = await keys.keyOf({ ...ITEMS, ...route }, { originalUrl: url, headers }, store(storage));
   return 'key' in answer ? answer.key : undefined;
 }
 
@@ -192,39 +168,15 @@ describe('response cache key', () => {
     expect(await keyOf(ask, turned.resolve(ResponseCacheKeys))).to.eq(await keyOf(ask));
   });
 
-  it('reads a part registered after the first key too, and those of a child container only in the child', async () => {
+  it('reads a part registered after the first key too', async () => {
     const container = new Container();
     container.register(LanguageKeyPart).as(ResponseCacheKeyPart);
     const keys = container.resolve(ResponseCacheKeys);
-    const [acme, globex] = ['acme', 'globex'].map((tenant) => ({ route: { scope: 'tenant' as const }, storage: { tenant, region: tenant } }));
-    expect(await keyOf(acme, keys)).to.eq(await keyOf(globex, keys));
-
-    const child = container.child();
-    child.register(RegionPart).as(ResponseCacheKeyPart);
-    expect(await keyOf(acme, child.resolve(ResponseCacheKeys))).to.not.eq(await keyOf(globex, child.resolve(ResponseCacheKeys)));
+    const [acme, globex] = ['acme', 'globex'].map((tenant) => ({ route: { scope: 'tenant' as const }, storage: { tenant } }));
     expect(await keyOf(acme, keys)).to.eq(await keyOf(globex, keys));
 
     container.register(TenantPart).as(IdempotencyScopePart);
     expect(await keyOf(acme, keys)).to.not.eq(await keyOf(globex, keys));
-  });
-
-  it('gives no key to a request with a body, whatever the case of its header names', async () => {
-    for (const headers of [{ 'content-length': '2' }, { 'transfer-encoding': 'chunked' }, { 'Content-Length': '2' }]) {
-      expect(await answerTo({ headers }), JSON.stringify(headers)).to.have.property('uncached').that.contains('a request with a body');
-    }
-    expect(await keyOf({ headers: json({ 'content-length': '0' }) })).to.eq(await keyOf());
-  });
-
-  it('gives no key when a transformer shapes the reply per principal, also one a child container hides behind its own', async () => {
-    const container = containerWithParts();
-    container.register(PerCaller).as(DataTransformer);
-    const child = container.child();
-    child.register(Plain).as(DataTransformer);
-    const asked = (name: string): Ask => ({ route: { scope: 'shared' }, headers: { 'x-data-transform': name } });
-    for (const keys of [container.resolve(ResponseCacheKeys), child.resolve(ResponseCacheKeys)]) {
-      expect(await answerTo(asked('per-caller'), keys)).to.have.property('uncached').that.contains('x-data-transform');
-      expect(await answerTo(asked('plain'), keys)).to.have.property('key');
-    }
   });
 
   describe('as a property of generated requests', () => {

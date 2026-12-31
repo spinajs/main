@@ -57,8 +57,7 @@ export class ResponseCacheKeys {
   @LazyInject(Array.chainOf(ResponseCacheKeyPart))
   protected KeyParts!: Promise<ResponseCacheKeyPart[]>;
 
-  // http looks a transformer up in the root container, where the chain ends. Missing here is only one that a class of the
-  // same name in a child container replaces.
+  // http reads transformers from the root container, where the chain ends
   @LazyInject(Array.chainOf(DataTransformer))
   protected Transformers!: Promise<DataTransformer[]>;
 
@@ -92,7 +91,7 @@ export class ResponseCacheKeys {
       header('x-data-transform'),
       route.vary.map((name) => [name.toLowerCase(), header(name)]),
       idempotencyScopeParts(await this.ScopeParts, storage),
-      this.partsOf(await this.KeyParts, storage),
+      idempotencyScopeParts(await this.KeyParts, storage),
     ]);
     return { key };
   }
@@ -130,14 +129,6 @@ export class ResponseCacheKeys {
   // sign-in bound to a tenant other rows than one bound to another
   private signIn(authn: AuthnFacts | undefined): unknown[] | null {
     return authn ? [authn.method, authn.strategy, authn.assurance, [...authn.mfa].sort(), authn.tenant ?? null] : null;
-  }
-
-  /** Sorted: the key must not depend on the order the parts were registered in. */
-  private partsOf(parts: readonly ResponseCacheKeyPart[], storage: IActionLocalStoregeContext): string[] {
-    return parts
-      .map((part) => part.partOf(storage))
-      .filter((part): part is string => part !== undefined)
-      .sort();
   }
 
   private async transformedPerPrincipal(asked: unknown): Promise<boolean> {

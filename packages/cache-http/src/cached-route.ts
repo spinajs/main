@@ -144,7 +144,8 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
 
   /**
    * onAround runs outside the action's AsyncLocalStorage context, and a CacheScope provider (the tenant) reads that
-   * context. Bounded by cache.http.timeout: a lookup is several store calls, and each may take the store's own limit.
+   * context. Bounded by cache.http.timeout: a store that does not answer (a Redis client queueing while it reconnects)
+   * must not hold the request.
    */
   protected async inStore<T>(storage: IActionLocalStoregeContext, what: string, op: () => Promise<T>): Promise<T | undefined> {
     try {

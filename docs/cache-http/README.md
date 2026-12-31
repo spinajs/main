@@ -53,9 +53,7 @@ nothing.
 The tenant reaches the key through `@spinajs/tenancy-http`, through the `CacheScope` of `@spinajs/tenancy-cache`, or
 through any other `IdempotencyScopePart` or `CacheScope`. A `'tenant'` route fails its registration when there is
 none; the check cannot tell a tenant part from another one (a region part passes it too), and a request without a
-tenant gets no tenant part: such requests share their replies. Register a `CacheScope` in the container that owns the
-`CacheService`, normally the root: one registered only in a plain child container is not asked by the parent's
-`CacheService`, so it adds nothing to the key.
+tenant gets no tenant part: such requests share their replies.
 
 **A reply that depends on anything else must say so**, or another request gets it: a request header the action reads
 belongs in `vary`; a value a middleware puts into `req.storage` needs a key part:
