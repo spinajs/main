@@ -8,13 +8,14 @@ For editing this package. Behaviour and item layout:
 ## Test
 
 From `packages/email-verification-dynamodb`, one file or one test:
-`npx mocha test/dynamodb-store.test.ts --grep "<name>" --bail`. No AWS access is needed. `FakeDynamo` comes from
-`@spinajs/dynamodb/testing`: a change to it also affects `session-provider-dynamodb`. Use `fake.around` to fail a
-command before or after it ran, or to put a second writer in between.
+`npx mocha test/dynamodb-store.test.ts --grep "<name>" --bail`. No AWS access is needed. `FakeDynamo` comes
+from `packages/dynamodb/src/testing/`: a change to it needs a build of `dynamodb`, and also affects the tests of
+`session-provider-dynamodb`. Use `fake.around` to fail a command before or after it ran, or to put a second writer in
+between.
 
 ## Invariants
 
-- **Add to the index before writing the version** (`settleSwap`). A node that sees the new version first misses a new
+- **Add to the index before writing the version** (`settle()`). A node that sees the new version first misses a new
   source until the next write.
 - **After an error on the manifest put, read the manifest before deciding.** The put may have landed. Unless DynamoDB
   refused the condition, keep the new chunks: deleting them can damage a live list.
@@ -26,4 +27,4 @@ command before or after it ran, or to put a second writer in between.
 
 ## Old patterns
 
-Names pasted into the text of `Log.warn()` break the rules of `using-log`. Do not copy them.
+Names pasted into the text of `Log.warn()` break the rules of `using-log`. Do not copy or extend this.

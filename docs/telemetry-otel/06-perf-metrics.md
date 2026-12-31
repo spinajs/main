@@ -74,6 +74,7 @@ unencoded `/`, `?` or `#`, is not recognised as userinfo, and its start is not m
 
 `@spinajs/tracing` owns the tracer provider and has no meter provider, so the sink keeps a private `MeterProvider`
 and never registers a global one. Disposing the container disposes the sink: it exports what is left, waits for that
-at most 5 s, stops the timer and shuts the provider down. Nothing it started keeps the process alive afterwards, except
-a last request to a collector that does not answer, which ends at the same 5 s. A second dispose does nothing, and a
-metric that arrives after it starts nothing.
+at most 5 s, stops the timer and shuts the provider down. When that takes longer, it logs `otel metrics export: the
+metrics of the last interval were not exported (<reason>)` at `warn`, with `<reason>` redacted as above. Nothing it
+started keeps the process alive afterwards, except a last request to a collector that does not answer, which ends at the
+same 5 s. A second dispose does nothing, and a metric that arrives after it starts nothing.

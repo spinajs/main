@@ -1,7 +1,7 @@
 import { DI } from '@spinajs/di';
 import { SYSTEM, authz } from '@spinajs/authz';
 import { hostHarness, runBehaviour } from '@spinajs/authz-testing';
-import { DbConfig, resetSystemPrincipal } from '@spinajs/configuration-db-source';
+import { DbConfig } from '@spinajs/configuration-db-source';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -68,7 +68,6 @@ runBehaviour(
             DI.uncache(OrmMigrationGuard);
             DI.uncache('orm-driver-sqlite');
             DI.unregister(SqliteOrmDriver);
-            resetSystemPrincipal();
           },
         };
       },
