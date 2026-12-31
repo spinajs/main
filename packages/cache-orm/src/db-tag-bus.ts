@@ -5,6 +5,7 @@ import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
 import { ListenerSet } from '@spinajs/util';
+import { MESSAGE_STAMP } from './db-message-transport.js';
 import { TransactionalTagBus } from './transactional-tag-bus.js';
 import { CacheTagLog } from './tag-log.js';
 import type { TagLogRow } from './tag-log.js';
@@ -80,9 +81,9 @@ export class DbTagBus extends TransactionalTagBus {
     this.subscribers.emit(bumps);
   }
 
-  /** Rows of this instance are not delivered again: they were, at their commit. */
+  /** Rows of this instance are not delivered again: they were, at their commit. Rows of DbMessageTransport are not bumps. */
   private deliverForeign(rows: readonly TagLogRow[]): number {
-    const foreign = rows.filter((row) => row.origin !== this.origin).map((row) => ({ tag: row.tag, version: row.stamp }));
+    const foreign = rows.filter((row) => row.origin !== this.origin && row.stamp !== MESSAGE_STAMP).map((row) => ({ tag: row.tag, version: row.stamp }));
     this.deliver(foreign);
     return foreign.length;
   }

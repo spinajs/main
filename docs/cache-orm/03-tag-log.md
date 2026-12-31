@@ -96,15 +96,8 @@ when the numbering starts again at 1, they deliver nothing until it passes that 
 ## Messages of the message bus
 
 `DbMessageTransport` carries the messages of [`@spinajs/message-bus`](../message-bus/README.md) through the same table,
-so an application with a database needs no Redis for them. Register it once, before the bus is used:
-
-```ts sample title="src/message-transport.ts"
-import { DbMessageTransport } from '@spinajs/cache-orm';
-import { DI } from '@spinajs/di';
-import { MessageTransport } from '@spinajs/message-bus';
-
-DI.register(DbMessageTransport).as(MessageTransport);
-```
+so an application with a database needs no Redis for them. The bus uses it once this package is imported. With a second
+transport package installed, name one in [`messageBus.transport`](../message-bus/02-transports.md#configuration).
 
 - Other processes hear a message at their next poll. `pollMs`, `lagWindowMs`, `batch` and the retention apply to it.
 - A message is written on `cache.orm.tagLog.connection`. Inside a transaction there it commits or rolls back with that
@@ -116,9 +109,7 @@ DI.register(DbMessageTransport).as(MessageTransport);
 - The transport never reports a gap. A message whose transaction stays open longer than `lagWindowMs` is missed, as
   under [Late commits](#late-commits).
 
-`DbTagBus` does not need the transport. With both on one table each hears the rows of the other. Listeners of the message
-bus also get the tags of every ORM write, one poll later, in the process that wrote too: ignore tags you do not know. The
-caches also get the tags of every message.
+`DbTagBus` and the transport share the table, and each reads its own rows only: the `stamp` of a message is empty.
 
 ## Settings
 
