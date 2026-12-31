@@ -10,7 +10,7 @@ import { CacheScope, CacheService } from '@spinajs/cache';
 import type { Cache, CacheLookup, CacheOptions } from '@spinajs/cache';
 import { BaseController, CacheControl, DataTransformer, IdempotencyScopePart, ParameterType, Response, RouteMiddleware, RouteType, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteOutcome, IRouteParameter } from '@spinajs/http';
-import { withTimeout } from '@spinajs/util';
+import { asPlainObject, isNonEmptyString, withTimeout } from '@spinajs/util';
 import { ResponseCacheKeyPart, principalIn, responseCacheKey, responseCacheNamespace } from './key.js';
 import { resolveResponseCacheOptions } from './options.js';
 import type { ResolvedResponseCacheOptions } from './options.js';
@@ -45,8 +45,8 @@ const FROM_HEADER: string = ParameterType.FromHeader;
  */
 function headersOf({ Type, Options }: IRouteParameter): readonly string[] | undefined {
   if (Type !== FROM_HEADER) return HEADER_ARGUMENTS.get(Type);
-  const options: unknown = Options;
-  return typeof options === 'object' && options !== null && 'key' in options && typeof options.key === 'string' && options.key !== '' ? [options.key.toLowerCase()] : [];
+  const key = asPlainObject(Options)?.key;
+  return isNonEmptyString(key) ? [key.toLowerCase()] : [];
 }
 
 const nameOf = ({ Name, Index }: IRouteParameter): string => (Name === '' ? `#${Index + 1}` : Name);
@@ -125,8 +125,9 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   }
 
   public async onRegister(route: IRoute, path: string, controller: IController): Promise<void> {
+    const at = `${String(route.Type).toUpperCase()} ${path}`;
     if (!this.resolvedByDecorator()) {
-      throw new InvalidArgument(`${String(route.Type).toUpperCase()} ${path}: ResponseCacheMiddleware is mounted by @ResponseCache(), not by @Middleware(); options it cannot prove valid are refused, never read as shared`);
+      throw new InvalidArgument(`${at}: ResponseCacheMiddleware is mounted by @ResponseCache(), not by @Middleware(); options it cannot prove valid are refused, never read as shared`);
     }
     if (route.Type !== RouteType.GET && route.Type !== RouteType.HEAD) {
       throw new InvalidArgument(`@ResponseCache caches GET and HEAD routes, not a ${String(route.Type).toUpperCase()} route`);
@@ -142,9 +143,9 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     }
     // without a tenant part the tenant key is the shared one
     if (this.options.scope === 'tenant' && this.ScopeParts.length === 0 && !this.Container.hasRegistered(CacheScope)) {
-      throw new InvalidArgument(`${String(route.Type).toUpperCase()} ${path}: @ResponseCache scope 'tenant' needs a tenant in the key: install @spinajs/tenancy-http, or register an IdempotencyScopePart or a CacheScope`);
+      throw new InvalidArgument(`${at}: @ResponseCache scope 'tenant' needs a tenant in the key: install @spinajs/tenancy-http, or register an IdempotencyScopePart or a CacheScope`);
     }
-    this.refuseUnkeyedArguments(route, `${String(route.Type).toUpperCase()} ${path}`, controller);
+    this.refuseUnkeyedArguments(route, at, controller);
     // checked here: cache() refuses an unknown name only at the first request
     this.Caches.settings(this.options.cache);
     this.routeMethod = String(route.Type).toUpperCase();

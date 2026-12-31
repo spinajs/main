@@ -1,5 +1,5 @@
 import type { Cache } from '@spinajs/cache';
-import { RESPONSE_CACHE_DEFAULT_TIMEOUT_MS } from './schema.js';
+import { settleWithin } from '@spinajs/util';
 
 declare module '@spinajs/http' {
   interface IActionLocalStoregeContext {
@@ -44,7 +44,7 @@ export class ResponseReads {
     public readonly key: string,
     public readonly explicitTags: readonly string[],
     /** How long record() waits for the store (cache.http.timeout); past it nothing is kept for the response. */
-    private readonly timeoutMs: number = RESPONSE_CACHE_DEFAULT_TIMEOUT_MS,
+    private readonly timeoutMs: number,
   ) {
     this.named = Promise.all(this.watch(explicitTags));
   }
@@ -131,15 +131,7 @@ export class ResponseReads {
   }
 
   private async bounded(reading: Promise<unknown>): Promise<void> {
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<'late'>((resolve) => {
-      timer = setTimeout(() => resolve('late'), this.timeoutMs);
-    });
-    try {
-      if ((await Promise.race([reading.then(() => 'read' as const), late])) === 'late') this.fail();
-    } finally {
-      clearTimeout(timer);
-    }
+    if ((await settleWithin(reading, this.timeoutMs)).status !== 'fulfilled') this.fail();
   }
 
   private async firstOf(tags: readonly string[]): Promise<string[] | undefined> {

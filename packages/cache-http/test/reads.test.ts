@@ -29,7 +29,7 @@ class HangingVersionsStore extends MemoryCacheStore {
 
 const read = (over: Partial<CollectedRead> = {}): CollectedRead => ({ tags: ['any:t'], untracked: [], opaque: false, principalScoped: false, uncommitted: false, ...over });
 
-const readsOf = (explicitTags: readonly string[] = []): ResponseReads => new ResponseReads(cache(), 'response', explicitTags);
+const readsOf = (explicitTags: readonly string[] = []): ResponseReads => new ResponseReads(cache(), 'response', explicitTags, 250);
 
 describe('ResponseReads', () => {
   let app: TestApp;
@@ -98,7 +98,7 @@ describe('ResponseReads', () => {
   });
 
   it('keeps nothing when the first reading of a tag failed: a missing version is a miss', async () => {
-    const reads = new ResponseReads(cache('flaky'), 'response', []);
+    const reads = new ResponseReads(cache('flaky'), 'response', [], 250);
     FlakyVersionsStore.failing = true;
     try {
       await reads.record(read());

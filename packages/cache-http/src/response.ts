@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { FIELD_NAME_PATTERN, ReplayedResponse, _setHeaders } from '@spinajs/http';
 import type { CapturedJsonReply, IRouteOutcome, ResponseFunction } from '@spinajs/http';
+import { isPlainObject } from '@spinajs/util';
 import type { ResponseCacheScope } from './options.js';
 
 // A cookie or an authentication answer belongs to the caller it was sent to; the rest describe one connection, one
@@ -49,7 +50,7 @@ function replayedHeaders(headers: Readonly<Record<string, string>>): Record<stri
 }
 
 function headersOf(value: unknown): Record<string, string> | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  if (!isPlainObject(value)) return undefined;
   const headers: Record<string, string> = {};
   for (const [name, text] of Object.entries(value)) {
     if (typeof text !== 'string' || !FIELD_NAME_PATTERN.test(name) || INVALID_VALUE.test(text)) return undefined;
@@ -75,9 +76,9 @@ function isJsonBody(body: unknown): body is string | null {
  * can carry, without the headers no other request may get. undefined for any other value, also one read from a store.
  */
 export function replayableReply(value: unknown): CapturedJsonReply | undefined {
-  if (typeof value !== 'object' || value === null || !('status' in value) || value.status !== 200) return undefined;
-  const headers = 'headers' in value ? headersOf(value.headers) : undefined;
-  const body = 'body' in value ? value.body : undefined;
+  if (!isPlainObject(value) || value.status !== 200) return undefined;
+  const headers = headersOf(value.headers);
+  const body = value.body;
   return headers !== undefined && isJsonBody(body) ? { status: 200, headers, body } : undefined;
 }
 
