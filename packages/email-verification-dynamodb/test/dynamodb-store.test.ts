@@ -1,9 +1,11 @@
+import { inspect } from 'util';
 import { expect } from 'chai';
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import { storeContract } from '@spinajs/email-verification/testing';
 import type { ListEntry } from '@spinajs/email-verification';
-import { bootStore, captureWarnings, disposeStore, fake } from './support.js';
+import { LogLevel } from '@spinajs/log';
+import { bootStore, disposeStore, fake, logEntries } from './support.js';
 
 const keys = (entries: ListEntry[]) => entries.map((e) => `${e.kind}|${e.source}|${e.domain}`).sort();
 const chunkKeys = () => [...fake.items.keys()].filter((k) => k.startsWith('C#'));
@@ -219,14 +221,10 @@ describe('DynamoDbEmailVerificationStore writes', () => {
       if (command === 'DeleteItemCommand' && first.includes(pkOf(input)!)) throw failure('crashed');
       return run();
     };
-    const warnings = captureWarnings(store);
-    try {
-      await store.replaceSource('src', 'block', ['b.com']);
-      expect(warnings.messages.join('\n')).to.include('Could not drop generation');
-    } finally {
-      warnings.restore();
-      fake.around = undefined;
-    }
+    await store.replaceSource('src', 'block', ['b.com']);
+    fake.around = undefined;
+    const warnings = logEntries().filter((e) => e.Level === LogLevel.Warn);
+    expect(warnings.map((e) => e.Variables.message).join('\n')).to.include('Could not drop generation');
     expect(chunkKeys()).to.have.length(2);
     await store.replaceSource('src', 'block', ['c.com']);
     expect(chunkKeys()).to.have.length(1);
@@ -285,14 +283,10 @@ describe('DynamoDbEmailVerificationStore writes', () => {
     await store.replaceSource('a', 'block', ['a.com']);
     await store.replaceSource('b', 'block', ['b.com']);
     fake.items.delete(chunkKeys().find((k) => k.startsWith('C#block#a#'))!);
-    const warnings = captureWarnings(store);
-    try {
-      expect(keys(await store.loadLists())).to.deep.eq(['block|b|b.com']);
-      expect(warnings.messages).to.have.length(1);
-      expect(warnings.messages[0]).to.include('block#a').and.not.include('a.com');
-    } finally {
-      warnings.restore();
-    }
+    expect(keys(await store.loadLists())).to.deep.eq(['block|b|b.com']);
+    expect(logEntries()).to.have.length(1);
+    expect(logEntries()[0].Level).to.equal(LogLevel.Warn);
+    expect(inspect(logEntries()[0], { depth: null })).to.include('block#a').and.not.include('a.com');
   });
 
   it('warns that a damaged source is skipped, without leaking its domains', async () => {
@@ -300,14 +294,11 @@ describe('DynamoDbEmailVerificationStore writes', () => {
     await store.replaceSource('a', 'block', ['secret-a.com']);
     await store.replaceSource('b', 'block', ['b.com']);
     fake.items.delete(chunkKeys().find((k) => k.startsWith('C#block#a#'))!);
-    const warnings = captureWarnings(store);
-    try {
-      expect(keys(await store.loadLists())).to.deep.eq(['block|b|b.com']);
-      expect(warnings.messages).to.have.length(1);
-      expect(warnings.messages[0]).to.match(/email domain list S#block#a is damaged .*; skipped$/).and.not.include('secret-a.com');
-    } finally {
-      warnings.restore();
-    }
+    expect(keys(await store.loadLists())).to.deep.eq(['block|b|b.com']);
+    expect(logEntries()).to.have.length(1);
+    expect(logEntries()[0].Level).to.equal(LogLevel.Warn);
+    expect(logEntries()[0].Variables.message).to.match(/email domain list S#block#a is damaged .*; skipped$/);
+    expect(inspect(logEntries()[0], { depth: null })).to.not.include('secret-a.com');
   });
 
   it('reports a damaged admin source instead of a write race', async () => {
