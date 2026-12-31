@@ -25,6 +25,8 @@ From `packages/configuration`, one file or one test:
   `unwrapLazy`.
 - **A refused change changes nothing.** Ajv coerces and fills defaults in place, so a value is checked on a copy first
   (`checkChange`, `refusalOf`) and validated in place only when it passed. `load()` puts the previous tree back.
+- **`Origins` follows `Config`.** Code that writes into the tree records the same write in `ConfigOrigins` (`mergeLayer`,
+  `set`, `merge`), or `originOf()` answers the layer before it. Defaults are not recorded.
 - **Packages stay below the app in every format.** File sources return the `packages` and `app` layers from
   `LoadLayers()`; the boot never calls their `Load()`. A new step for file sources goes into `loadFileLayers()`.
 - **Discovery has two paths with one result.** Without a manifest `BaseFileSource` lists the package dirs; with one,

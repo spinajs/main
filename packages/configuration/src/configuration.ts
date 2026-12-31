@@ -16,6 +16,7 @@ import {
   ConfigPath,
   ConfigPaths,
   Configuration,
+  ConfigOrigin,
   ConfigurationOptions,
   IConfigurable,
   IConfigurationSchema,
@@ -44,6 +45,7 @@ import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { defaultLazyVars, isUnresolved } from './lazy-defaults.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
+import { ConfigOrigins } from './origins.js';
 import { branchedValue, flattenBranch, layInto, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
 import { createValidator } from './validator.js';
@@ -188,6 +190,9 @@ export class FrameworkConfiguration extends Configuration {
    */
   protected Config: Record<string, unknown> = {};
 
+  /** Belongs to `Config`: what replaces or restores one does the same with the other. */
+  private Origins = new ConfigOrigins(unwrapLazy);
+
   protected CustomConfigPaths: string[];
 
   protected Sources: ConfigurationSource[];
@@ -274,6 +279,10 @@ export class FrameworkConfiguration extends Configuration {
       if (branched !== undefined) return (branched.value === undefined || (branched.unready === true && defaultValue !== undefined) ? defaultValue : branched.value) as T;
     }
     return this.merged(path, defaultValue);
+  }
+
+  public override originOf(path: string[] | string): ConfigOrigin | undefined {
+    return this.Origins.of(this.Config, this.segmentsOf(path));
   }
 
   public override isBranched(path: string[] | string): boolean {
@@ -557,6 +566,7 @@ export class FrameworkConfiguration extends Configuration {
     const schemas = this.schemasAt(path);
     this.checkChange(schemas, path, (root) => _.set(root, path, copyForCheck(value)));
     this.Config = _.set(this.Config, path, value);
+    this.Origins.set(this.segmentsOf(path), value, 'runtime');
     this.applySchemas(schemas);
   }
 
@@ -572,6 +582,7 @@ export class FrameworkConfiguration extends Configuration {
     this.checkChange(schemas, path, (root) => mergeInto(_.get(root, path), copyForCheck(value)));
     if (this.RefusedModules.size !== 0) this.throwIfRefused(path);
     mergeInto(this.merged(path), value);
+    this.Origins.merge(this.segmentsOf(path), value, 'runtime');
     this.applySchemas(schemas);
   }
 
@@ -723,7 +734,7 @@ export class FrameworkConfiguration extends Configuration {
 
     this.Sources.push(source);
 
-    mergeConfig(this.Config, sCfg, 'replace');
+    this.mergeLayer(sCfg, source.constructor.name);
     this.applySchemas(schemas);
     if (branches.size !== 0) this.addBranches(branches);
     this.forgetChecked();
@@ -733,7 +744,11 @@ export class FrameworkConfiguration extends Configuration {
    * Reloads configuration data
    */
   public async load() {
-    const previous = this.Config;
+    const previous = { config: this.Config, origins: this.Origins };
+    const restore = () => {
+      this.Config = previous.config;
+      this.Origins = previous.origins;
+    };
     let branches: Map<string, unknown>;
     this.Loading = true;
     try {
@@ -741,7 +756,7 @@ export class FrameworkConfiguration extends Configuration {
       // resolve() checks the first load itself.
       if (this.ValidationSchemas !== undefined) this.checkAll();
     } catch (e) {
-      this.Config = previous;
+      restore();
       throw e;
     } finally {
       this.Loading = false;
@@ -754,7 +769,7 @@ export class FrameworkConfiguration extends Configuration {
     } catch (e) {
       // A resolver or provider that cannot attach refuses the reload as a refused tree does: the previous tree stays,
       // and attachBranches() assigns nothing before everything that can throw has run.
-      this.Config = previous;
+      restore();
       this.PendingBranches = undefined;
       throw e;
     }
@@ -762,6 +777,7 @@ export class FrameworkConfiguration extends Configuration {
 
   private async loadTree(): Promise<Map<string, unknown>> {
     this.Config = {};
+    this.Origins = new ConfigOrigins(unwrapLazy);
 
     // add env variables to config
     const env = this.Container.get<NodeJS.ProcessEnv>('process.env');
@@ -788,8 +804,7 @@ export class FrameworkConfiguration extends Configuration {
 
     await this.mergeSources(defaults);
 
-    mergeConfig(this.Config, this.onLoad(), 'replace');
-
+    this.mergeLayer(this.onLoad(), 'runtime');
 
     // Every source, onLoad and DI value may set system.manifest; what was decided before the package configs loaded wins.
     const manifestSettings = this.Container.get(MANIFEST_SETTINGS, false);
@@ -840,7 +855,7 @@ export class FrameworkConfiguration extends Configuration {
 
       const rCfg = await source.Load(this);
       if (rCfg) {
-        mergeConfig(this.Config, rCfg, 'replace');
+        this.mergeLayer(rCfg, source.constructor.name);
       }
     }
 
@@ -851,7 +866,13 @@ export class FrameworkConfiguration extends Configuration {
   private mergeFileLayers(files: ConfigLayers[], packages: IConfigLike) {
     files.forEach((f) => mergeConfig(packages, f.packages, 'concat'));
     mergeConfig(this.Config, packages, 'replace');
-    files.forEach((f) => mergeConfig(this.Config, f.app, 'replace'));
+    files.forEach((f) => this.mergeLayer(f.app, 'file'));
+  }
+
+  private mergeLayer(values: unknown, origin: ConfigOrigin) {
+    mergeConfig(this.Config, values, 'replace');
+    // A copy of the root: a merge takes the keys of any root object, a class instance included.
+    this.Origins.merge([], Object.assign({}, values), origin);
   }
 
   protected async loadProtocolVars() {

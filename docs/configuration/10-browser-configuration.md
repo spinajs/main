@@ -60,6 +60,7 @@ void main();
 
 - No schema validation runs, so schema defaults are not applied. `registerConfigurationSchema` is not exported from the browser entry.
 - No protocol strings are resolved, but a source may return `ConfigVar` values; they are read lazily as in Node. One that is not ready reads as the default the `get()` call gives, else as `null`.
+- `originOf()` answers `undefined` for every path: the browser configuration keeps no [origins](01-configuration-service.md#where-a-value-comes-from).
 - No `process.env` section, no `configuration.isProduction` flags and no `--app` / `--env` handling.
 - `__configuration__` values are merged at the root, so a new top-level key is kept. They are defaults: override config at runtime with `set()` or `merge()`, not with another value.
 - `mergeSource(sourceClass)` merges the source's result into the current tree and keeps the source for later `load()` calls.
