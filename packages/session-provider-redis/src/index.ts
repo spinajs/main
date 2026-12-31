@@ -97,9 +97,7 @@ export class RedisSessionStore extends SessionProvider {
 
   public save(session: ISession): Promise<void> {
     return this.run(async () => {
-      if (session.Expiration === undefined) {
-        this.applyInitialExpiration(session);
-      }
+      this.applyInitialExpiration(session);
 
       const key = this.sessionKey(session.SessionId);
       const previousRaw = await this.Client.get(key);

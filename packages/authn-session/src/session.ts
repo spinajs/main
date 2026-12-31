@@ -76,10 +76,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public async save(session: ISession): Promise<void> {
-    // Only a brand-new session gets its initial expiration; a scheduled one is kept verbatim (B3).
-    if (session.Expiration === undefined) {
-      this.applyInitialExpiration(session);
-    }
+    this.applyInitialExpiration(session);
 
     this.Sessions.set(session.SessionId, copyOf(session));
 
@@ -123,16 +120,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
-    let count = 0;
-    for (const [key, session] of [...this.Sessions.entries()]) {
-      if (key !== opts?.except && belongsTo(session, subject, opts?.includeImpersonations)) {
-        this.Sessions.delete(key);
-        if (!this.isExpired(session)) {
-          count++;
-        }
-      }
-    }
-    return count;
+    return this.end((s) => s.SessionId !== opts?.except && belongsTo(s, subject, opts?.includeImpersonations));
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
@@ -140,30 +128,19 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    let count = 0;
-    for (const [key, session] of [...this.Sessions.entries()]) {
-      if (session.ExternalKey === externalKey) {
-        this.Sessions.delete(key);
-        if (!this.isExpired(session)) {
-          count++;
-        }
-      }
-    }
-    return count;
+    return this.end((s) => s.ExternalKey === externalKey);
   }
 
   public override async deleteByTenant(tenant: string): Promise<number> {
     _check_arg(_is_string())(tenant, 'tenant');
-    let count = 0;
-    for (const [key, session] of [...this.Sessions.entries()]) {
-      if (session.Tenant === tenant) {
-        this.Sessions.delete(key);
-        if (!this.isExpired(session)) {
-          count++;
-        }
-      }
-    }
-    return count;
+    return this.end((s) => s.Tenant === tenant);
+  }
+
+  /** Deletes the rows that `selected` takes, expired ones included, and counts the live ones. */
+  private end(selected: (session: ISession) => boolean): number {
+    const ended = [...this.Sessions.values()].filter(selected);
+    ended.forEach((s) => this.Sessions.delete(s.SessionId));
+    return ended.filter((s) => !this.isExpired(s)).length;
   }
 
   public async truncate(): Promise<void> {

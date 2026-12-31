@@ -65,7 +65,7 @@ class MemoryStore extends SessionProvider {
     return s && !this.isExpired(s) ? s : null;
   }
   async save(session: ISession): Promise<void> {
-    if (session.Expiration === undefined) this.applyInitialExpiration(session);
+    this.applyInitialExpiration(session);
     this.rows.set(session.SessionId, session);
   }
   /** Runs after each read, so a test can write between the read and the write of touch. */

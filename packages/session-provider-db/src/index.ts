@@ -124,9 +124,7 @@ export class DbSessionStore extends SessionProvider {
   }
 
   public async save(session: ISession): Promise<void> {
-    if (session.Expiration === undefined) {
-      this.applyInitialExpiration(session);
-    }
+    this.applyInitialExpiration(session);
 
     await DbSession.insert(
       {

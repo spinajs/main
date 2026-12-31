@@ -15,7 +15,7 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | Method | Rule |
 | --- | --- |
 | `restore(sessionId)` | Missing or expired: `null`. Also `null` for a row that cannot be read, never an error: it would fail every request that sends the session. `StoredSessionReader` does this |
-| `save(session)` | Upsert. Call `applyInitialExpiration()` only when `session.Expiration === undefined`; otherwise persist `Expiration` verbatim |
+| `save(session)` | Upsert. Call `applyInitialExpiration()`, which sets `Expiration` only when it is `undefined`, and persist `Expiration` verbatim |
 | `touch(session, only?)` | Update-only: when the stored row is gone, expired or in another `State` than `session`, write nothing and answer `false`. Otherwise renew the stored row: take only `Data` from `session`, call `applyRenewedExpiration()` on the stored row, write its `Expiration` and `Data`, and answer whether the expiration changed. A pending row keeps its `Expiration`. With `only`, take that one entry of `Data` and keep the stored value of every other one. Write only when the row still is what you read; `renewStored()` of the base does the rest, see [below](#important-behaviour) |
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
 | `deleteBySubject(subject, opts)` | Match with `belongsTo(session, subject, opts?.includeImpersonations)`: `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted. End also a session that gets a new id during the call: a store that reads page by page or key by key repeats until two passes in a row find nothing |
@@ -100,9 +100,7 @@ export class KvSessionStore extends SessionProvider {
   }
 
   public async save(session: ISession): Promise<void> {
-    if (session.Expiration === undefined) {
-      this.applyInitialExpiration(session);
-    }
+    this.applyInitialExpiration(session);
     await this.Kv.set(PREFIX + session.SessionId, this.serialize(session));
   }
 
