@@ -25,7 +25,7 @@
   --docs-danger-bg: #fdecec;
   --docs-inverse-bg: #0e0e0e;
   --docs-inverse-text: #ffffff;
-  --docs-overlay: rgb(0 0 0 / 60%);
+  --docs-overlay: rgb(0 0 0 / 32%);
 
   /* Code is dark in both themes, so the dark block does not repeat these. */
   --docs-code-bg: #171717;
@@ -63,6 +63,7 @@
     --docs-danger-bg: #2a1414;
     --docs-inverse-bg: #ffffff;
     --docs-inverse-text: #0e0e0e;
+    --docs-overlay: rgb(0 0 0 / 60%);
   }
 }
 
