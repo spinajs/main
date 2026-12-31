@@ -386,6 +386,7 @@
   "generatedKeyColumn",
   "groupIndexColumns",
   "hasPk",
+  "hydratedValue",
   "identityKey",
   "indexName",
   "insertModel",

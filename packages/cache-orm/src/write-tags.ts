@@ -2,7 +2,7 @@ import { anyTag, partTag, rowTag } from '@spinajs/cache';
 import { DeleteQueryBuilder, InStatement, InsertQueryBuilder, QueryBuilder, QueryContext, SelectQueryBuilder, ServerResponseMapper, SqlOperator, TruncateTableQueryBuilder, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
 import type { IQueryStatement, WriteHint } from '@spinajs/orm';
 import { unique } from '@spinajs/util';
-import { rowTagKey, tagValue } from './tag-value.js';
+import { modelValue, rowTagKey, tagValue } from './tag-value.js';
 import { CacheableModels } from './cacheable-models.js';
 import type { CacheableEntry } from './cacheable-models.js';
 import { blindTags } from './tags.js';
@@ -106,7 +106,7 @@ function insertKeyTexts(entry: CacheableEntry, query: InsertQueryBuilder, result
   let ids: unknown[] = [];
   if (given.length === rows) ids = given;
   else if (given.length === 0) ids = reportedKeys(query, result, column);
-  const texts = ids.map(tagValue);
+  const texts = ids.map((id) => tagValue(modelValue(entry.descriptor, column, id)));
   return texts.length === rows && texts.every(isText) ? texts : undefined;
 }
 
@@ -120,7 +120,7 @@ function insertTags(entry: CacheableEntry, query: InsertQueryBuilder, result: un
     const values = query.getColumnValues(column);
     if (values.length === 0) return blindTags(entry);
     for (const value of values) {
-      if (!pushPart(tags, entry, column, value)) return blindTags(entry);
+      if (!pushPart(tags, entry, column, modelValue(entry.descriptor, column, value))) return blindTags(entry);
     }
   }
   return unique([...tags, anyTag(entry.table)]);

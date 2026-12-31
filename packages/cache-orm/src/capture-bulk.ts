@@ -11,7 +11,7 @@ import { cacheOrmSettings } from './config.js';
 import { cacheFailed } from './log.js';
 import type { OrmCacheOp } from './log.js';
 import { publishWriteTags } from './publish.js';
-import { rowTagKey } from './tag-value.js';
+import { modelValue, rowTagKey } from './tag-value.js';
 import { blindTags } from './tags.js';
 import { knownRowTags, partitionTags, writtenEntry } from './write-tags.js';
 
@@ -35,6 +35,10 @@ function countFits(write: CapturedRows, affected: number): boolean {
   return write.rows.filter(moved).length <= affected && affected <= write.rows.length;
 }
 
+/** A captured row holds what the database stores; partitions are named by the model's values. */
+const modelRow = (entry: CacheableEntry, row: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(row).map(([column, stored]) => [column, modelValue(entry.descriptor, column, stored)]));
+
 /**
  * The tags of an update or delete from the rows the write capture read (`bulkWrites: 'capture'`): every row read, so a row
  * read and left alone costs a miss; undefined when it changed no row. The whole table when a changed row may be missing.
@@ -47,10 +51,11 @@ export function capturedTags(entry: CacheableEntry, write: CapturedRows, affecte
   for (const row of write.rows) {
     // An update row with no after moved its key, and the new key was never read.
     if (row.before === undefined || (write.kind === 'update' && row.after === undefined)) return blindTags(entry);
-    const key: unknown = Reflect.get(row.before, pk);
+    const before = modelRow(entry, row.before);
+    const key: unknown = Reflect.get(before, pk);
     const id = rowTagKey(entry.descriptor, key);
     if (id === undefined) return blindTags(entry);
-    const parts = partitionTags(entry, row.after === undefined ? { key, before: row.before } : { key, before: row.before, after: row.after });
+    const parts = partitionTags(entry, row.after === undefined ? { key, before } : { key, before, after: modelRow(entry, row.after) });
     if (parts === undefined) return blindTags(entry);
     tags.push(rowTag(entry.table, id), ...parts);
   }
