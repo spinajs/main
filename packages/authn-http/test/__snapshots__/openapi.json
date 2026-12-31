@@ -2629,7 +2629,7 @@
           "Authentication"
         ],
         "summary": "Delete an own passkey",
-        "description": "404 `passkey_not_found` for any id that is not a passkey of the caller, whoever holds it; 403 `action_refused` with\n`code` when an `authn.passkey.revoke` hook refuses.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "404 `passkey_not_found` for any id that is not a passkey of the caller, whoever holds it; 403 `action_refused` with\n`code` when an `authn.passkey.revoke` hook refuses. Under authn.freshAuth.requireMfa an enrolled caller without a\nrecent second factor gets 403 `fresh_mfa_required`: deleting the last key would end that requirement.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "parameters": [
           {
             "name": "id",
@@ -2649,7 +2649,7 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "403": {
-            "description": "action_refused (with `code`) when an `authn.passkey.revoke` hook refuses",
+            "description": "fresh_mfa_required, or action_refused (with `code`) when an `authn.passkey.revoke` hook refuses",
             "content": {
               "application/json": {
                 "schema": {

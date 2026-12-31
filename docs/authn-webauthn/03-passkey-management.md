@@ -9,9 +9,11 @@
 | `POST /user/passkeys/options` | a full session, fresh auth (`reauthPassword` when stale) | `{ challengeId, options }` for `navigator.credentials.create()` |
 | `POST /user/passkeys` | a full session, fresh auth; `{ challengeId, response, name? }` | `{ id, name, transports, createdAt, lastUsedAt }`; 403 `action_refused` when a hook refuses |
 | `GET /user/passkeys` | a full session | the caller's passkeys, oldest first |
-| `DELETE /user/passkeys/:id` | a full session | `null`; 404 `passkey_not_found` for any id that is not the caller's; 403 `action_refused` when a hook refuses |
+| `DELETE /user/passkeys/:id` | a full session, with a recent second factor under `authn.freshAuth.requireMfa` | `null`; 404 `passkey_not_found` for any id that is not the caller's; 403 `action_refused` when a hook refuses |
 
 The routes are off (the 404 of a path no route serves (see [Route groups](../authn-http/07-route-groups.md#how-it-works))) while no `PasskeyService` is registered or `authn.strategies` lists no strategy for `webauthn` credentials. A token or key caller gets 403 `session_required`, an impersonation 403 `impersonating`, a stale session without the password 403 `fresh_auth_required`.
+
+Under [`authn.freshAuth.requireMfa`](../authn/09-fresh-authentication.md#fresh-authentication-that-also-asks-for-the-second-factor) the two registration routes and the delete route answer an enrolled caller without a recent second factor 403 `fresh_mfa_required`. Deleting the last key would otherwise switch that check off. A user who lost their only key and has no recovery code cannot delete it alone: remove it for them from your own support code, with `PasskeyService.remove(id, credentialId, ctx)`.
 
 ## Registration
 

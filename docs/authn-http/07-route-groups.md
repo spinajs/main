@@ -46,7 +46,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `POST` | `/user/passkeys/options` | `AuthnPasskeyController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal, fresh |
 | `POST` | `/user/passkeys` | `AuthnPasskeyController` | same | session principal, fresh |
 | `GET` | `/user/passkeys` | `AuthnPasskeyController` | same | session principal |
-| `DELETE` | `/user/passkeys/:id` | `AuthnPasskeyController` | same | session principal |
+| `DELETE` | `/user/passkeys/:id` | `AuthnPasskeyController` | same | session principal; under `authn.freshAuth.requireMfa` with a recent second factor |
 | `GET` | `/user/sessions` | `AuthnSessionsController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` (controller) | session principal |
 | `DELETE` | `/user/sessions/:handle` | `AuthnSessionsController` | same | session principal |
 | `DELETE` | `/user/sessions` | `AuthnSessionsController` | same | session principal |

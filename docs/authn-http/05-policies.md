@@ -32,7 +32,7 @@ They decide **who** may call, not **what** the caller may do. Permissions belong
 1. No authenticated principal: 401 `unauthenticated`.
 2. A principal that is not a session principal, or no active session: 403 `session_required`.
 3. An impersonation: 403 `impersonating`. Impersonation is never fresh.
-4. With `authn.freshAuth.requireMfa` on, an identity enrolled in an MFA step whose last step is older than `maxAgeSeconds`: 403 `fresh_mfa_required`. No password is verified.
+4. With `authn.freshAuth.requireMfa` on, an identity enrolled in an MFA step whose last [second factor](#a-recent-second-factor) is older than `maxAgeSeconds`: 403 `fresh_mfa_required`. No password is verified.
 5. `principal.authn.authenticatedAt` within `maxAgeSeconds`: passes; `assertFreshAuth` returns `null`.
 6. No password (missing or empty): 403 `fresh_auth_required`.
 7. The password re-authenticates the session's identity with purpose `'reauth'`, counted in the `reauth` throttle. The login is the email from `IdentityStore.display(identity)`. A password over 1024 characters, an identity without an email, a wrong password or a throttled attempt: 401 with the [login failure body](17-answers-and-response-extensions.md#the-shared-401-body), without `Retry-After`.
@@ -51,7 +51,7 @@ The error code tells the client which dialog to show:
 | `fresh_auth_required` | the password | retry with `reauthPassword`, or call `POST /auth/reauth` and retry |
 | `fresh_mfa_required` | the second factor | send it to [`POST /auth/mfa/step-up`](08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retry |
 
-A session that is stale in both ways hears `fresh_mfa_required` first and `fresh_auth_required` on the retry. Every route of this package and of `@spinajs/users-http` that lists `fresh_auth_required` answers `fresh_mfa_required` too when the key is on, except `POST /user/mfa/disable`, which takes a code itself.
+A session that is stale in both ways hears `fresh_mfa_required` first and `fresh_auth_required` on the retry. Every route of this package and of `@spinajs/users-http` that lists `fresh_auth_required` answers `fresh_mfa_required` too when the key is on, except `POST /user/mfa/disable`, which takes a code itself. So does `DELETE /user/passkeys/:id`, which asks for no recent login.
 
 ### A recent second factor
 
@@ -64,7 +64,7 @@ A session that is stale in both ways hears `fresh_mfa_required` first and `fresh
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`, and of the last second factor for `FreshMfa`. |
-| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuth` and `assertFreshAuth` also ask an identity enrolled in an MFA step for a recent one: 403 `fresh_mfa_required`. |
+| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuth` and `assertFreshAuth` also ask an identity enrolled in an MFA step for a recent second factor: 403 `fresh_mfa_required`. |
 | `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks. An unregistered name fails the request with `InvalidOption`. |
 
 The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md).

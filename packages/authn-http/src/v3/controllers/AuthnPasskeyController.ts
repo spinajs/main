@@ -12,7 +12,7 @@ import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
 import { keyManager } from '../../keys/fields.js';
 import { notFound } from '../../policies/v3/errors.js';
 import { serviceRegistered } from '../../policies/v3/groups.js';
-import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
+import { assertRequiredMfa, freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { ownSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
@@ -202,8 +202,9 @@ export class AuthnPasskeyController extends BaseController {
   /**
    * Delete an own passkey
    * 404 `passkey_not_found` for any id that is not a passkey of the caller, whoever holds it; 403 `action_refused` with
-   * `code` when an `authn.passkey.revoke` hook refuses.
-   * @response 403 {AuthnError} action_refused (with `code`) when an `authn.passkey.revoke` hook refuses
+   * `code` when an `authn.passkey.revoke` hook refuses. Under authn.freshAuth.requireMfa an enrolled caller without a
+   * recent second factor gets 403 `fresh_mfa_required`: deleting the last key would end that requirement.
+   * @response 403 {AuthnError} fresh_mfa_required, or action_refused (with `code`) when an `authn.passkey.revoke` hook refuses
    * @response 404 {AuthnError} passkey_not_found
    * @security cookieAuth
    */
@@ -212,6 +213,7 @@ export class AuthnPasskeyController extends BaseController {
   @OnInvalidInput(passkeyNotFound)
   public async remove(@Param(PASSKEY_ID_PARAM) id: string, @ClientContext() client: AuthnClientContext) {
     const session = keyManager(client);
+    await assertRequiredMfa(this.Container, session);
     let removed: boolean;
     try {
       removed = await (await this.passkeys()).remove(session.identity, id, contextOf(client, 'request', session.handle));

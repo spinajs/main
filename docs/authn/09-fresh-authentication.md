@@ -35,10 +35,11 @@ To pass, the user answers a step again through `AuthnService.stepUp` (`POST /aut
 
 ### Fresh authentication that also asks for the second factor
 
-`FreshAuthCheck` guards the framework's own sensitive routes: the active role switch, an impersonation, account linking, API tokens, keys, passkeys, credential and user administration. `FreshMfa` cannot be put on them. Set `authn.freshAuth.requireMfa` to `true` and they need both: a recent login or the password, and an MFA step verified within the same age.
+`FreshAuthCheck` guards the framework's own sensitive routes: the active role switch, an impersonation, account linking, API tokens, keys, passkeys, credential and user administration. `FreshMfa` cannot be put on them. Set `authn.freshAuth.requireMfa` to `true` and they need both: a recent login or the password, and a second factor verified within the same age.
 
 - An identity enrolled in no step keeps the login-age rule: it has nothing to answer with. To close that gap, [force the enrolment](recipes/03-require-a-second-factor.md).
 - `FreshAuthCheck.needsMfa(identity, facts, now, maxAgeSeconds?)` says whether the second factor is what is missing. Code that shows a dialog calls it before `check`, because `check` answers only `true` or `false`. The routes of `@spinajs/authn-http` answer 403 `fresh_mfa_required` for it and 403 `fresh_auth_required` for the password.
+- An enrolment confirmed in the session is not a recent second factor: right after confirming TOTP the user is asked for the next code.
 - `TotpService` of `@spinajs/authn-totp` checks the login age itself and does not read the key. The enrolment routes of `@spinajs/authn-http` check it before they call the service; code of your own that calls the service asks `needsMfa` first.
 
 ## Configuration
@@ -46,7 +47,7 @@ To pass, the user answers a step again through `AuthnService.stepUp` (`POST /aut
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | ≥ 1 | A session authenticated this many seconds ago or less counts as fresh |
-| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuthCheck` also needs an MFA step verified within `maxAgeSeconds`, for an identity enrolled in one |
+| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuthCheck` also needs a second factor verified within `maxAgeSeconds`, for an identity enrolled in an MFA step |
 
 ```ts
 authn: { freshAuth: { maxAgeSeconds: 300, requireMfa: true } }

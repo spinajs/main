@@ -81,7 +81,7 @@ function ownSessionOf(client: AuthnClientContext): { authn: AuthnFacts; session:
 
 const freshMfaRequired = () => refused('fresh_mfa_required', 'this route needs the second factor again');
 
-/** The authn.freshAuth.requireMfa part of fresh auth alone, for a route whose service checks the login age itself. */
+/** The authn.freshAuth.requireMfa part of fresh auth alone, for a route whose service checks the login age itself or that has no login age. */
 export async function assertRequiredMfa(container: IContainer, session: Session): Promise<void> {
   if (await (await container.resolve(FreshAuthCheck)).needsMfa(session.identity, session.facts, new Date())) throw freshMfaRequired();
 }

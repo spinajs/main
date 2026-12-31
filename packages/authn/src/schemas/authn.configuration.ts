@@ -139,7 +139,7 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
       default: {},
       properties: {
         maxAgeSeconds: { type: 'integer', minimum: 1, default: 300, description: 'A session authenticated this many seconds ago or less counts as fresh (A13).' },
-        requireMfa: { type: 'boolean', default: false, description: 'Fresh authentication also needs an MFA step verified within the same age, for an identity enrolled in a step of authn.mfa.steps.' },
+        requireMfa: { type: 'boolean', default: false, description: 'Fresh authentication also needs a second factor verified within the same age, for an identity enrolled in a step of authn.mfa.steps.' },
       },
     },
     // The impersonation service reads maxLifetime; authn-session owns the rest of authn.session.

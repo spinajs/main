@@ -14,7 +14,7 @@ import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
 /**
  * Fresh authentication for sensitive actions (A13): the active session authenticated within
  * `authn.freshAuth.maxAgeSeconds`, or an inline re-authentication of its identity, which counts for this request only.
- * With `authn.freshAuth.requireMfa` an identity enrolled in an MFA step needs a recent step as well.
+ * With `authn.freshAuth.requireMfa` an identity enrolled in an MFA step needs a recent second factor as well.
  * One per container. Not named FreshAuth: DI keys classes by name, and authn-http's route policy has that name.
  */
 @PerChildInstance()
@@ -39,8 +39,8 @@ export class FreshAuthCheck extends AsyncService {
   }
 
   /**
-   * True under `authn.freshAuth.requireMfa` when `id` is enrolled in a step and `facts` hold none verified within
-   * `maxAgeSeconds`. An identity enrolled in nothing could never pass, so it is not asked.
+   * True under `authn.freshAuth.requireMfa` when `id` is enrolled in a step and `facts` hold no second factor
+   * verified within `maxAgeSeconds`. An identity enrolled in nothing could never pass, so it is not asked.
    */
   public async needsMfa(id: IdentityRef, facts: AuthnFacts, now: Date, maxAgeSeconds: number = this.MaxAgeSeconds): Promise<boolean> {
     if (!this.RequireMfa || isMfaFresh(facts, now, maxAgeSeconds)) return false;

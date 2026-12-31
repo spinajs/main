@@ -154,6 +154,20 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       expect((await stepUp(alice.c, signed(await stepUpChallenge(alice.c), alice.key))).status).to.eq(200);
     });
 
+    it('deleting a passkey needs a recent second factor under authn.freshAuth.requireMfa', async () => {
+      const { c, key } = await signedIn('passkey-delete@example.test');
+      const remove = () => c.send({ method: 'DELETE', path: `/user/passkeys/${key.credentialId}` });
+      config().set('authn.freshAuth.requireMfa', true);
+      try {
+        const refused = await remove();
+        expect([refused.status, (refused.body as { error?: string }).error]).to.deep.eq([403, 'fresh_mfa_required']);
+        expect((await stepUp(c, signed(await stepUpChallenge(c), key))).status).to.eq(200);
+        expect((await remove()).status).to.eq(200);
+      } finally {
+        config().set('authn.freshAuth.requireMfa', false);
+      }
+    });
+
     it('without a purpose an active session signs in again, which renews authenticatedAt', async () => {
       const { c, key } = await signedIn('passkey-again@example.test');
       const before = await authnOf(c);
