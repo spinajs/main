@@ -1,6 +1,6 @@
 import sinon from 'sinon';
-import { CacheService, CacheStore, DEFAULT_CACHE, NamedCache, stampBumps } from '@spinajs/cache';
-import type { Cache, CacheEntry, CacheOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
+import { CacheService, CacheStore, DEFAULT_CACHE, NamedCache } from '@spinajs/cache';
+import type { Cache, CacheEntry, CacheOptions, CacheStoreRead, CacheStoreReadOptions } from '@spinajs/cache';
 import type { BusEnvelope } from '@spinajs/message-bus';
 import { FAULT_TTL_MS, FaultyPubSub, OutageStore } from './world.js';
 
@@ -28,23 +28,23 @@ export abstract class ForwardingStore extends CacheStore {
     return this.tier.versions(tags);
   }
 
-  public bump(bumps: readonly TagBump[]): Promise<void> {
-    return this.tier.bump(bumps);
+  public bump(tags: readonly string[]): Promise<void> {
+    return this.tier.bump(tags);
   }
 }
 
 /** M1b in the lower tier: a client that says a bump is done before the shared tier has it; it is sent once this client's next read has answered. */
 export class EarlyAckClient extends ForwardingStore {
-  private readonly unsent: Array<readonly TagBump[]> = [];
+  private readonly unsent: Array<readonly string[]> = [];
 
-  public override bump(bumps: readonly TagBump[]): Promise<void> {
-    this.unsent.push(bumps);
+  public override bump(tags: readonly string[]): Promise<void> {
+    this.unsent.push(tags);
     return Promise.resolve();
   }
 
   public override async get(key: string, options?: CacheStoreReadOptions): Promise<CacheStoreRead | undefined> {
     const found = await this.tier.get(key, options);
-    for (const bumps of this.unsent.splice(0)) await this.tier.bump(bumps);
+    for (const tags of this.unsent.splice(0)) await this.tier.bump(tags);
     return found;
   }
 }
@@ -59,8 +59,8 @@ export class CountingStore extends OutageStore {
     return tags.map((tag) => this.countingTokens.get(tag) ?? this.issue(tag));
   }
 
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
-    for (const { tag } of bumps) this.issue(tag);
+  public override async bump(tags: readonly string[]): Promise<void> {
+    for (const tag of tags) this.issue(tag);
   }
 
   private issue(tag: string): string {
@@ -80,8 +80,8 @@ export class SkipUnopenedCache extends NamedCache {
     return super.wrap(key, options, compute);
   }
 
-  public override async applyBumps(bumps: readonly TagBump[]): Promise<void> {
-    if (this.used) await super.applyBumps(bumps);
+  public override async applyBumps(tags: readonly string[]): Promise<void> {
+    if (this.used) await super.applyBumps(tags);
   }
 }
 
@@ -112,11 +112,11 @@ export class ZeroOnLossStore extends OutageStore {
     return tags.map((tag) => this.version(tag));
   }
 
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
-    if (this.down) return super.bump(bumps);
-    for (const { tag } of bumps) this.naiveVersions.set(tag, (this.naiveVersions.get(tag) ?? 0) + 1);
+  public override async bump(tags: readonly string[]): Promise<void> {
+    if (this.down) return super.bump(tags);
+    for (const tag of tags) this.naiveVersions.set(tag, (this.naiveVersions.get(tag) ?? 0) + 1);
     // Clears the refusals a bump repairs; the naive maps above stay the versions this store answers.
-    await super.bump(bumps);
+    await super.bump(tags);
   }
 
   public override async loseVersions(_tags: readonly string[]): Promise<void> {
@@ -132,7 +132,7 @@ export class ZeroOnLossStore extends OutageStore {
 export class TokenPerReadStore extends OutageStore {
   public override async versions(tags: readonly string[]): Promise<readonly string[]> {
     await Promise.resolve();
-    this.bumpNow(stampBumps(tags));
+    this.bumpNow(tags);
     return this.versionsNow(tags);
   }
 }
@@ -153,19 +153,19 @@ export function applyToAskedCachesOnly(): void {
     return cacheOf.wrappedMethod.call(this, name);
   });
   const apply = sinon.stub(CacheService.prototype, 'apply');
-  apply.callsFake(async function (this: CacheService, bumps: readonly TagBump[]): Promise<void> {
+  apply.callsFake(async function (this: CacheService, tags: readonly string[]): Promise<void> {
     for (const name of asked) {
       const named = cacheOf.wrappedMethod.call(this, name);
-      if (named instanceof NamedCache) await named.applyBumps(bumps);
+      if (named instanceof NamedCache) await named.applyBumps(tags);
     }
   });
 }
 
 /** M10b: a client of the shared tier that reports a refused bump as taken, so nobody keeps it (plan A K22 defeated). */
 export class SwallowsFailedBumps extends ForwardingStore {
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+  public override async bump(tags: readonly string[]): Promise<void> {
     try {
-      await this.tier.bump(bumps);
+      await this.tier.bump(tags);
     } catch {
       // the defect: the refusal is not passed on
     }

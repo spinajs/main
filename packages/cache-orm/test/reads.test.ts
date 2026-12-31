@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheKeys, CacheScope, CacheStore, MemoryCacheStore, NamedCache, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
+import { CacheScope, CacheStore, MemoryCacheStore, NamedCache, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
 import type { CacheSettings } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -293,7 +293,7 @@ describe('.cache(): reads', function () {
   it('keys on the connection', () => {
     const compiled = { expression: 'select 1', bindings: [1] };
 
-    expect(statementKey(new CacheKeys(), 'other', compiled, undefined)).to.not.eq(statementKey(new CacheKeys(), 'main', compiled, undefined));
+    expect(statementKey('other', compiled, undefined)).to.not.eq(statementKey('main', compiled, undefined));
   });
 
   it('keys a cached select on its connection and on the session settings in scope', async () => {
@@ -322,7 +322,7 @@ describe('.cache(): reads', function () {
       tenantSettings = undefined;
     }
 
-    expect(keys[0]).to.eq(statementKey(new CacheKeys(), 'main', compiled, undefined));
-    expect(keys[1]).to.eq(statementKey(new CacheKeys(), 'main', compiled, { 'app.tenant': 't1' }));
+    expect(keys[0]).to.eq(statementKey('main', compiled, undefined));
+    expect(keys[1]).to.eq(statementKey('main', compiled, { 'app.tenant': 't1' }));
   });
 });

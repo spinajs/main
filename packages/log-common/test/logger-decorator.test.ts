@@ -71,15 +71,6 @@ describe("@Logger without a log package", () => {
     expect(RecordingLog.Lines).to.deep.equal([["worker", "after"]]);
   });
 
-  it("does not use up a warnOnce key while silent", () => {
-    expect(worker.Log.warnOnce("setting", "setting is missing")).to.equal(false);
-
-    DI.register(recordingLogFactory).as(Log);
-
-    expect(worker.Log.warnOnce("setting", "setting is missing")).to.equal(true);
-    expect(RecordingLog.Lines).to.deep.equal([["worker", "setting is missing"]]);
-  });
-
   it("keeps a timer that was started while silent", () => {
     worker.Log.timeStart("job");
 

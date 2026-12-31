@@ -6,7 +6,7 @@ Two controllers serve the telemetry HTTP API: `MetricsController` at `/metrics` 
 
 1. The package config adds its `controllers` directory to `system.dirs.controllers`; `@spinajs/http` discovers and mounts both controllers.
 2. Each controller module imports `PublicPolicy`, `TelemetryAccessPolicy` and the configuration schema, so every slot name resolves without the package barrel.
-3. `controllers/Telemetry.ts` imports the DTO module. Its `@Schema()` decorators register `StatsResponse`, `TimelineResponse`, `RoutesResponse`, `PerfResponse`, `HealthResponse` and `ReadyResponse` by class name.
+3. `controllers/Telemetry.ts` imports the DTO module. Its `@Schema()` decorators register `StatsResponse`, `TimelineResponse`, `RoutesResponse`, `PerfResponse`, `HealthResponse` and `ReadyResponse` by class name. In an app with a manifest the 200 replies are described from the return types of the actions instead, and the 503 of `/telemetry/ready` appears as a problem answer, although its body is the report.
 4. Every route carries `@TelemetryAccess('<endpoint>')`; see [Endpoint access](10-endpoint-access.md).
 5. `GET /metrics` returns a `PrometheusResponse`. It bypasses the JSON and pug pipeline: it awaits `Metrics.render()` and writes the text with `Metrics.contentType()`.
 
@@ -37,9 +37,8 @@ Two controllers serve the telemetry HTTP API: `MetricsController` at `/metrics` 
 | --- | --- | --- | --- | --- |
 | Controllers | discovered from `system.dirs.controllers`; `BaseController` | `MetricsController`, `TelemetryController` | your controllers | Add routes in your own controller; reuse `@TelemetryAccess()` and the responses below |
 | Prometheus response | none; `new PrometheusResponse(metrics)` | `PrometheusResponse` | any `Response` | Return it from your own action to expose the registry at another path |
-| 503 response | none; `new ServiceUnavailable(body)` | `ServiceUnavailable` | any `Response` | Return it from any action that must answer 503 with a body |
 | Response DTOs | `@Schema()` registrations in the `'__schemas__'` map, by class name | `StatsResponse`, `TimelineResponse`, `RoutesResponse`, `PerfResponse`, `HealthResponse`, `ReadyResponse` | your DTOs | Reference them in `@returns {Name}` JSDoc of your actions |
-| Bare handlers | functions, no DI | `metricsHandler(metrics)`, `statsHandler(store)` | your handler | Mount them on any router that passes `(req, res)` with `setHeader()` and `end()` |
+| Bare handlers | functions, no DI | `metricsHandler(metrics)`, `statsHandler(store)` | your handler | Mount them on any router that passes `(req, res)` with `setHeader()` and `end()` (the types `MinimalRequest` and `IMinimalResponse`) |
 
 ### `PrometheusResponse`: expose the registry on an internal path
 
@@ -69,11 +68,12 @@ export class InternalMetricsController extends BaseController {
 }
 ```
 
-### `ServiceUnavailable`: answer 503 during maintenance
+### Answer 503 during maintenance
+
+`ServiceUnavailable` of `@spinajs/http` answers 503 with the body you give it; `/telemetry/ready` uses it for a failing report.
 
 ```ts sample
-import { BaseController, BasePath, Get, Ok } from '@spinajs/http';
-import { ServiceUnavailable } from '@spinajs/telemetry';
+import { BaseController, BasePath, Get, Ok, ServiceUnavailable } from '@spinajs/http';
 
 let maintenanceUntil: number | undefined;
 
@@ -93,7 +93,6 @@ export class MaintenanceController extends BaseController {
 
 - The handlers `metricsHandler()` and `statsHandler()` are unguarded. The access check lives on the controllers; an app that mounts the handlers owns its own auth.
 - `statsHandler()` writes `{ all, timeline }` like `/telemetry/stats` and refreshes the lifetime rates the same way.
-- `new Ok(body, { StatusCode: 503 })` answers 200: `Response.execute()` overwrites the status with the class's own code. Use `ServiceUnavailable`.
 - The DTO classes are never instantiated. They exist so `@Schema()` registers each schema under the class name.
 - A slot that cannot be honoured makes the whole controller fail to register, probes included. The app does not start with an open route.
 - A turned-off endpoint needs no slot and stays in the OpenAPI document; only its answer changes. The switch is read when http registers the routes, so a change needs a restart.
@@ -107,7 +106,7 @@ export class MaintenanceController extends BaseController {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the status option is overwritten; this answers 200
+// Don't: a 503 that reads as a success
 return new Ok(report, { StatusCode: 503 });
 
 // Do
@@ -124,7 +123,7 @@ import { DI } from '@spinajs/di';
 import { Metrics, TelemetryStore, metricsHandler, statsHandler } from '@spinajs/telemetry';
 
 export async function mountTelemetry(app: express.Express, token: string): Promise<void> {
-  const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
+  const metrics = DI.resolve(Metrics);
   const store = await DI.resolve(TelemetryStore);
 
   // The handlers are unguarded: check the token yourself.

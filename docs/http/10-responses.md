@@ -48,6 +48,7 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | `UnsupportedMediaType` | 415 | `unsupported-media-type.pug` | `UnsupportedMediaTypeException` | Thrown by `@RequestStream()` when a parser took the body, and for a body parser's 415 refusal, such as an unsupported charset. |
 | `TooManyRequests` | 429 | `too-many-requests.pug` | | Options (`ITooManyRequestsOptions`) also take `retryAfterSeconds`, sent as `Retry-After` (rounded up, see `retryAfterHeader` in [Header and cookie helpers](22-header-and-cookie-helpers.md)) when it is a finite number. |
 | `ServerError` | 500 | `serverError.pug` | `MethodNotImplemented`, `IOFail`, `UnexpectedServerError`, and every unmapped error | |
+| `ServiceUnavailable` | 503 | `service-unavailable.pug` | | Extends `Ok`: an action declared `Promise<Ok<T>>` may return it with the same body, such as a readiness report. |
 | `CodedHttpExceptionResponse` | the exception's `status` | none | `CodedHttpException` (defined in `@spinajs/exceptions`, re-exported by `@spinajs/http`) | Always a JSON [problem document](11-error-handling.md#problem-bodies) with `code` and, when set, `details`. Never a stack. See [Coded errors](11-error-handling.md#coded-errors). |
 | `Json` | 200 or `options.StatusCode` | none | | Always JSON. |
 | `RawJsonResponse` | the given status | none | | `new RawJsonResponse(status, data, options?)`. The JSON body exactly as given: no negotiation, no data transformer, no cookies. The CSRF, same-origin and rate limit guards refuse with it. |
@@ -56,7 +57,7 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | `FileResponse` | 200, 206, 304, 412 or 416 | none | | Sends a file from a provider (default `local`) as an attachment or inline. See [File responses](#file-responses). |
 | `BufferResponse` | 200 or `options.StatusCode` | none | | `new BufferResponse(bytes, mimeType, options?)`. Sends a `Buffer` or `Uint8Array`, such as a rendered PNG, always with the given `Content-Type`. The bytes are not copied, so do not change them afterwards. Anything else, or an empty mime type, throws `InvalidArgument`. |
 | `SseResponse` | 200 | none | | `new SseResponse(handler, options?)`. See [Server-sent events](30-server-sent-events.md). |
-| `ZipResponse` | 200 | none | | Zips a file from a provider and sends the archive; the archive is deleted afterwards. |
+| `ZipResponse` | 200 | none | | Zips a file from a provider and sends the archive; the archive is deleted afterwards. It is written to the `fs-temp` provider when that is on local disk, otherwise the file's own provider decides where it goes. |
 | `JsonFileResponse` | 200 or `options.StatusCode` | none | | `Json` sent as an attachment named `filename`: `new JsonFileResponse(data, filename, options?)`. Sent whole, without byte ranges. |
 | `Redirect` | 302 or the given status | none | | `new Redirect(url, status?, responseOptions?)`. |
 | `NotModified` | 304 | none | | No body; sends only its `Headers`. For a middleware that answers a conditional request itself; see [ETag and 304](#etag-and-304). |
@@ -68,7 +69,7 @@ The classes with a data argument take `(data, options?: IResponseOptions)`. The 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `StatusCode` | `HTTP_STATUS_CODE` | Overrides the class status. The enum has every standard 2xx, 3xx, 4xx and 5xx code except 418 (unused) and 510 (obsoleted), and the deprecated or unused 305 and 306, eg. `UNPROCESSABLE_CONTENT` 422 or `GONE` 410, so a number literal such as `422` also type-checks. |
-| `Headers` | `IResponseHeader[]`: `{ Name, Value }` | Response headers. An array as `Value` sends one header line per item. |
+| `Headers` | `IResponseHeader[]`: `{ Name, Value }` | Response headers. An array as `Value` sends one header line per item. A header replaces one of the same name that a middleware set on `res`, except `Vary`: its fields are joined to those already there, such as the `Origin` of [CORS](16-cors.md), each once and in one line. |
 | `Coockies` | `{ Name, Value, Options }[]`, `Options` is the `CookieOptions` of Express | Cookies; note the spelling. `Options.signed: true` signs with `http.cookie.secret`. |
 
 `IFileResponseOptions` (`FileResponse`, `ZipResponse`):
@@ -85,9 +86,9 @@ The classes with a data argument take `(data, options?: IResponseOptions)`. The 
 
 ## File responses
 
-`FileResponse` checks the file on its provider, then sends it with Express' `res.sendFile` (the `send` module). For a remote provider it downloads a temporary copy and deletes it after sending; a local file is sent in place.
+`FileResponse` checks the file on its provider, then sends it with Express' `res.sendFile` (the `send` module). For a remote provider it downloads a temporary copy and deletes it after sending; a local file is sent in place and kept, also through a wrapping provider such as `fsReadOnly`, `fsTemp` or `fsTenant`.
 
-1. `getFs(provider)`: a missing provider throws `IOFail` (500).
+1. `getFs(provider)`: a provider name that is not configured throws `ResolveException` (500).
 2. `provider.exists(path)`: `false` throws `ResourceNotFound` (404).
 3. `provider.download(path)`: the local path of the file.
 4. A `Range: bytes=-N` with `N` at least the file size becomes `bytes=0-`, the whole file (RFC 9110 §14.1.2), and `Range: bytes=-` is dropped. `send` would answer both with 416. Only these exact spellings are rewritten, sent once and at most 64 characters long, with `N` of 1 to 15 digits (leading zeros count as digits). Any other `Range` (spaces or tabs inside, `BYTES=`, a list, more digits, a repeated header) reaches `send` as the client sent it, and range-parser alone judges it.
@@ -267,7 +268,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `Response` (abstract) | No token: created with `new` by actions and by the error handler | the classes above | `OrmNotFound` (`@spinajs/orm-http`), `PrometheusResponse` and `ServiceUnavailable` (`@spinajs/telemetry`), `OidcResponse` (`@spinajs/authn-oidc`) | Extend `Response` (or `BadRequestResponse` for an error), set `_errorCode` and `_template`, or override `execute()` for full control. |
+| `Response` (abstract) | No token: created with `new` by actions and by the error handler | the classes above | `OrmNotFound` (`@spinajs/orm-http`), `PrometheusResponse` (`@spinajs/telemetry`), `OidcResponse` (`@spinajs/authn-oidc`) | Extend `Response` (or `BadRequestResponse` for an error), set `_errorCode` and `_template`, or override `execute()` for full control. |
 | Error response for an exception | `'__http_error_map__'` | see the table | | `@HandleException`; see [Error handling](11-error-handling.md). |
 | `Templates` | `@spinajs/templates`, resolved by `HttpServer` | pug from `@spinajs/templates-pug` | | See [`@spinajs/templates`](../templates/README.md). |
 

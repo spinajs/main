@@ -158,7 +158,8 @@ export class SwaggerService extends AsyncService {
     }
 
     const builder = await DI.resolve(OpenApiBuilder, [config]);
-    const controllers = await this.ControllersService.Controllers;
+    // an async service reads as a promise until it is resolved
+    const controllers = await (await this.ControllersService).Controllers;
 
     // Every controller is attempted before anything is thrown, so one run reports EVERY
     // offender. Aborting on the first one hides the rest: the builder already stops at a

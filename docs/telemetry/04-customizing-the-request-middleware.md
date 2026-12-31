@@ -15,7 +15,7 @@ Both steps must happen after both modules are imported (decorators register at i
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Request middleware | `ServerMiddleware` list; new instance per resolve; `Order = 2` | `TelemetryMiddleware` | your subclass | Subclass, decorate with `@Injectable(ServerMiddleware)`, then `DI.unregister(TelemetryMiddleware)` before `HttpServer` resolves |
+| Request middleware | `ServerMiddleware` list; singleton; `Order = 2` | `TelemetryMiddleware` | your subclass | Subclass, decorate with `@Injectable(ServerMiddleware)`, then `DI.unregister(TelemetryMiddleware)` before `HttpServer` resolves |
 
 ### Overridable members
 
@@ -28,7 +28,7 @@ Both steps must happen after both modules are imported (decorators register at i
 | `Prefix` (field) | `DEFAULT_PREFIX` (`'http'`) | a value other than `'http'` wins over `telemetry.prefix` |
 | `Order` (field) | `2` | move the middleware in the stack |
 
-Protected state a subclass can use: `Store` (`TelemetryStore`), `metrics` (`Metrics`), `requestsTotal`, `requestDuration`, `inFlight`, `Buckets`, `ConfiguredPrefix`, `Log`.
+Protected state a subclass can use: `Store` (`TelemetryStore`), `metrics` (`Metrics`), `requestsTotal`, `requestDuration`, `inFlight`, `Buckets`, `ConfiguredPrefix`, `Enabled`, `Log`.
 
 ### `TelemetryMiddleware`: one series for every API version of a route
 

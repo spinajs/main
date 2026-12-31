@@ -117,7 +117,7 @@ export class OrmHistoryChangeReader implements ChangeReader {
 }
 ```
 
-<!-- TODO(docs-hook): verify that `historyOf(Model).since()` reads the trail on the primary, as `latestBefore` and `latest` do on a table trail -->
+On a table trail, `since`, `latest` and `latestBefore` all read the primary of the connection, as a `ChangeReader` must.
 
 `seq` counts per connection in a trail table, so one reader serves the models of one connection.
 

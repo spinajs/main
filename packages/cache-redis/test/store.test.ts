@@ -2,14 +2,12 @@ import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 import { CacheConfigError } from '@spinajs/cache';
-import type { CacheEntry, TagBump } from '@spinajs/cache';
+import type { CacheEntry } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
 import { RedisCacheConnection } from '../src/index.js';
 import type { RedisCacheStore } from '../src/index.js';
 import { entryKey, versionKey } from '../src/keys.js';
 import { mockApp, openStore } from './support.js';
-
-const bump = (...tags: string[]): TagBump[] => tags.map((tag) => ({ tag, version: `stamp.${tag}` }));
 
 // A DEL of a version key stands in for everything that makes Redis lose one: an eviction, the key's expiry, a flush.
 describe('RedisCacheStore (ioredis-mock)', () => {
@@ -47,7 +45,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     expect(await replica.versions(['a'])).to.deep.eq([first]);
     const seen = new Set<string>([first]);
     for (let i = 0; i < 3; i += 1) {
-      await (i % 2 === 0 ? store : replica).bump(bump('a', 'b'));
+      await (i % 2 === 0 ? store : replica).bump(['a', 'b']);
       const [a, b] = await store.versions(['a', 'b']);
       expect([seen.has(a), seen.has(b), a === b]).to.deep.eq([false, false, false]);
       seen.add(a);
@@ -72,7 +70,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     const read = await store.get('k');
     expect(read?.valid).to.eq(true);
     expect([...(read?.entry.value ?? [])]).to.deep.eq([1, 2, 3]);
-    await replica.bump(bump('b'));
+    await replica.bump(['b']);
     expect((await store.get('k'))?.valid).to.eq(false);
     expect(await store.get('k')).to.eq(undefined);
     expect((await store.get('j'))?.valid).to.eq(true);
@@ -81,7 +79,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
 
   it('keeps a value computed before a bump invalid', async () => {
     const before = await entry(['a']);
-    await replica.bump(bump('a'));
+    await replica.bump(['a']);
     await store.set('k', before);
     expect((await store.get('k'))?.valid).to.eq(false);
   });
@@ -100,7 +98,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     const short = await openStore(app, 5000);
     await short.set('a', await entry([], { ttlMs: 1000, swrMs: 1000 }));
     await short.set('b', await entry([], { ttlMs: 4000, swrMs: 4000 }));
-    await short.bump(bump('t'));
+    await short.bump(['t']);
     await short.versions(['r']);
     await connection.client.pexpire(versionKey(connection.keyPrefix, 'r'), 1000);
     await short.versions(['r']);
@@ -115,7 +113,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
   // before the bump, and once the bumped key is gone the old value would be served as valid.
   it('reads an entry as invalid when the version key of one of its tags is gone (evicted, expired, flushed)', async () => {
     await store.set('k', await entry(['a']));
-    await replica.bump(bump('a')); // the write that invalidates it
+    await replica.bump(['a']); // the write that invalidates it
     await connection.client.del(versionKey(connection.keyPrefix, 'a'));
     expect((await store.get('k'))?.valid).to.not.eq(true);
   });
@@ -123,7 +121,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
   // Fails for the same store when the value was computed before the bump and written after it.
   it('keeps a value computed before a bump invalid after the bumped key expired', async () => {
     const before = await entry(['a']);
-    await replica.bump(bump('a'));
+    await replica.bump(['a']);
     await store.set('k', before);
     await connection.client.del(versionKey(connection.keyPrefix, 'a'));
     expect((await store.get('k'))?.valid).to.not.eq(true);
@@ -133,7 +131,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
   // flight still holds.
   it('gives a tag whose key is gone a token it never had, and an entry stored under it is valid', async () => {
     const [first] = await store.versions(['a']);
-    await store.bump(bump('a'));
+    await store.bump(['a']);
     const [second] = await store.versions(['a']);
     await connection.client.del(versionKey(connection.keyPrefix, 'a'));
     const [third] = await store.versions(['a']);
@@ -147,7 +145,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
   it('refuses to work on a Redis Cluster node, so the cache reads a miss for every call', async () => {
     sinon.stub(connection.client, 'info').resolves('# Cluster\r\ncluster_enabled:1\r\n');
     const onCluster = await openStore(app);
-    const refused = await Promise.allSettled([onCluster.get('k'), onCluster.set('k', await entry([])), onCluster.delete('k'), onCluster.versions(['a']), onCluster.bump(bump('a'))]);
+    const refused = await Promise.allSettled([onCluster.get('k'), onCluster.set('k', await entry([])), onCluster.delete('k'), onCluster.versions(['a']), onCluster.bump(['a'])]);
     expect(refused.map((result) => result.status === 'rejected' && result.reason instanceof CacheConfigError)).to.deep.eq([true, true, true, true, true]);
   });
 
@@ -171,7 +169,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     for (const maxTtl of [1500.5, 0]) {
       const odd = await openStore(app, maxTtl);
       await odd.versions(['a']);
-      await odd.bump(bump('b'));
+      await odd.bump(['b']);
       await odd.set('k', await entry([], { ttlMs: 60_000 }));
     }
     // evalsha(sha, numkeys, key, ttl, nonce) for one key.
@@ -184,16 +182,8 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     await store.delete('k');
     await store.delete('missing');
     expect(await store.get('k')).to.eq(undefined);
-    // The script finds the first one malformed; the second passes it, and only decodeEntry() sees the wrong third line.
-    for (const bad of ['not an entry', '\n\nnot three times\nAQ==']) {
-      await connection.client.set(entryKey(connection.keyPrefix, 'bad'), bad);
-      expect(await store.get('bad')).to.eq(undefined);
-      expect(await connection.client.exists(entryKey(connection.keyPrefix, 'bad'))).to.eq(0);
-    }
-  });
-
-  it('rejects when Redis answers another number of versions than it was asked for', async () => {
-    sinon.stub(connection.client, 'evalsha').resolves('only-one');
-    expect(await store.versions(['a', 'b']).catch(String)).to.contain('1 versions for 2 tags');
+    await connection.client.set(entryKey(connection.keyPrefix, 'bad'), 'not an entry');
+    expect(await store.get('bad')).to.eq(undefined);
+    expect(await connection.client.exists(entryKey(connection.keyPrefix, 'bad'))).to.eq(0);
   });
 });

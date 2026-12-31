@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { errorMessage } from '@spinajs/exceptions';
 import { safeDecodeURIComponent } from './string.js';
 
 // Some collectors take the API key as a path segment; a long or encoded segment is masked rather than guessed at.
@@ -48,7 +49,7 @@ export function loggableEndpoint(endpoint: string): string {
  * the endpoint as configured, so every echo of it, whole or cut short, and every secret part of it is redacted.
  */
 export function loggableReason(error: unknown, endpoint: string): string {
-  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  const message = error instanceof Error ? `${error.name}: ${errorMessage(error)}` : String(error);
   if (endpoint === '') return message;
   const url = parsed(endpoint);
   const safe = loggableEndpoint(endpoint);

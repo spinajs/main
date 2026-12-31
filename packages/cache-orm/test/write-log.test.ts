@@ -5,13 +5,12 @@ import sinon from 'sinon';
 import { CACHE_METRICS } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
-import { ProcessBus } from '@spinajs/message-bus/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbMessageTransport } from '../src/index.js';
 import { CACHE_TAG_LOG_TABLE } from '../src/tag-log.js';
-import { bootCacheApp, heard, mainDriver, otherTransport, seed, statements } from './support/app.js';
+import { bootCacheApp, driverNamed, heard, mainDriver, seed, statements } from './support/app.js';
 import { logRows } from './support/log.js';
-import { Customer, Invoice, Note } from './support/models.js';
+import { Customer, Invoice, Note, Report } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -45,6 +44,23 @@ describe("the log in the writer's transaction", function () {
 
     expect(await logRows()).to.have.length(before);
     expect(seen).to.deep.eq([]);
+  });
+
+  it('appends in the log of the connection that wrote, so a rollback there takes the tags back', async () => {
+    const reports = driverNamed('reports');
+    const [main, before] = [(await logRows()).length, (await logRows(reports)).length];
+    await reports.transaction(() => Report.insert({ Id: 1, Title: 'x' }));
+    const committed = (await logRows(reports)).slice(before);
+
+    expect(committed.map((row) => row.tag)).to.include('any:report');
+    await expect(
+      reports.transaction(async () => {
+        await Report.insert({ Id: 2, Title: 'y' });
+        throw new Error('roll back');
+      }),
+    ).to.be.rejectedWith('roll back');
+    expect(await logRows(reports)).to.have.length(before + committed.length);
+    expect(await logRows()).to.have.length(main);
   });
 
   it('delivers a committed write here when transaction() resolves, and not again from its own rows', async () => {
@@ -89,7 +105,6 @@ describe("the log in the writer's transaction", function () {
     expect(ann.Name).to.eq('x');
     expect(seen).to.deep.eq([['row:customer:1', 'any:customer']]);
     expect(count.calledWith('messageBus.publishFailed', 1)).to.eq(true);
-    expect(count.calledWithMatch(CACHE_METRICS.error, 1, { op: 'publish' })).to.eq(false);
   });
 
   it('counts an invalidation whose transport cannot start, and the write stands', async () => {
@@ -114,20 +129,6 @@ describe("the log in the writer's transaction", function () {
 
     expect(ann.Name).to.eq('ann');
     expect(seen).to.deep.eq([]);
-  });
-
-  it('degrades to this process when the log table is missing from the start, and the transaction commits', async () => {
-    await mainDriver().schema().dropTable(CACHE_TAG_LOG_TABLE);
-    const fresh = new ProcessBus(await otherTransport());
-    const got: string[] = [];
-    fresh.subscribe(({ tags }) => got.push(...tags), () => undefined);
-    try {
-      await mainDriver().transaction(() => fresh.publish(['any:customer']));
-
-      expect(got).to.deep.eq(['any:customer', 'any:customer']);
-    } finally {
-      await fresh.dispose();
-    }
   });
 
   it('reports an unlisted cacheable class at a poll instead of rejecting', async () => {

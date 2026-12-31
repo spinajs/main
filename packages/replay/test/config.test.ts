@@ -1,10 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
 
 import { REPLAY_CONFIGURATION_SCHEMA } from '../src/config.js';
-import { REPLAY_DEFAULTS, replayLimits, replayWindow } from '../src/index.js';
+import { REPLAY_MAX_CHANGES_LIMIT, replayLimits, replayWindow } from '../src/index.js';
 
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
 const bad = (replay: Record<string, unknown>): Promise<string[]> => configurationViolations({ config: { logger: SILENT, replay } });
@@ -13,15 +14,19 @@ const SAFE = Number.MAX_SAFE_INTEGER;
 describe('replay configuration', function () {
   this.timeout(60000);
 
-  it('answers the defaults while no configuration is resolved', () => {
-    expect(replayLimits()).to.deep.equal({ maxChanges: 50_000, maxKeys: 5_000, maxDepth: 8, maxCalls: 10_000, timeoutMs: 15_000, concurrency: 2, clockSkewMs: 1_000, commitLagMs: 5_000 });
-    expect(replayLimits('authz')).to.deep.equal(REPLAY_DEFAULTS);
+  it('refuses to answer limits while no configuration is resolved', () => {
+    expect(() => replayLimits('authz')).to.throw(InvalidOperation, 'the configuration, which is not resolved');
+  });
+
+  it('takes at most as many changes as a caller may ask for', () => {
+    const { maxChanges, domains } = REPLAY_CONFIGURATION_SCHEMA.properties;
+    expect([maxChanges.maximum, domains.additionalProperties.properties.maxChanges.maximum]).to.deep.equal([REPLAY_MAX_CHANGES_LIMIT, REPLAY_MAX_CHANGES_LIMIT]);
   });
 
   it('takes its defaults from the schema', async () => {
     const app = await createTestApp({ config: { logger: SILENT }, schemas: [REPLAY_CONFIGURATION_SCHEMA], scope: 'child', bootstrap: false });
     try {
-      expect(app.config.get('replay')).to.deep.equal(REPLAY_DEFAULTS);
+      expect(app.config.get('replay')).to.deep.equal({ maxChanges: 50_000, maxKeys: 5_000, maxDepth: 8, maxCalls: 10_000, timeoutMs: 15_000, concurrency: 2, clockSkewMs: 1_000, commitLagMs: 5_000 });
     } finally {
       await app.dispose();
     }

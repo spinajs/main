@@ -52,12 +52,14 @@
     "@aws-sdk/client-dynamodb": "^3.658.0",
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
+    "@spinajs/dynamodb": "3.0.23",
     "@spinajs/email-verification": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
-    "@spinajs/log": "3.0.23",
-    "@spinajs/util": "3.0.23"
+    "@spinajs/log-common": "3.0.23"
   },
   "devDependencies": {
+    "@spinajs/log": "3.0.23",
+    "@spinajs/testing": "3.0.23",
     "@types/node": "^22.14.1"
   },
   "types": "./lib/index.d.ts",
