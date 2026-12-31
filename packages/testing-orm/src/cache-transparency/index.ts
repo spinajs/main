@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { CacheScope, CacheStore, MemoryCacheStore, scopeSegments } from '@spinajs/cache';
+import { CacheKeys, CacheScope, CacheStore, DEFAULT_CACHE, MemoryCacheStore } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
@@ -101,7 +101,7 @@ function replay(seed: number | undefined): { seed: number; path?: string } {
 /** The registered scope must be the one the cache reads, or the suite would compare a cache with itself. */
 async function transparencyScope(container: IContainer): Promise<TransparencyScope> {
   const scope = (await container.resolve(Array.chainOf(CacheScope))).find((candidate): candidate is TransparencyScope => candidate instanceof TransparencyScope);
-  if (scope === undefined || (await scope.bypassing(() => scopeSegments(container))) !== null) {
+  if (scope === undefined || (await scope.bypassing(() => container.resolve(CacheKeys).storeKey(DEFAULT_CACHE, 'probe'))) !== null) {
     throw new InvalidOperation('cacheTransparency: the cache does not read the TransparencyScope the suite registered');
   }
   return scope;
