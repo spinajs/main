@@ -1,6 +1,6 @@
 # CSV format options
 
-The `templates.csv` config section sets the CSV format for every render: delimiter, line ending, header row, BOM, default value, row transforms and cell formatters. `Csv` passes the section to json2csv as parser options; only `escapeFormulas` is its own.
+The `templates.csv` config section sets the CSV format for every render: delimiter, line ending, header row, BOM, default value, row transforms and cell formatters. `Csv` passes the section to json2csv as parser options; only `escapeFormulas` is its own. The streamed [tabular export](04-tabular-export.md) reads the same section, with the differences listed there.
 
 ## How it works
 
