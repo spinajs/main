@@ -390,6 +390,9 @@ export abstract class TextWrapper extends WrapStatement {}
 @NewInstance()
 export abstract class NumberWrapper extends WrapStatement {}
 
+@NewInstance()
+export abstract class LowerWrapper extends WrapStatement {}
+
 /** A column of an enclosing query, for a statement of a correlated sub-query; see {@link outer}. */
 export class OuterColumn {
   constructor(

@@ -1,4 +1,4 @@
-import { Wrap, DateTimeWrapper, DateWrapper, NumberWrapper, TextWrapper } from './statements.js';
+import { Wrap, DateTimeWrapper, DateWrapper, LowerWrapper, NumberWrapper, TextWrapper } from './statements.js';
 
 export const Wrapper = {
   Date: (val: any) => {
@@ -14,5 +14,9 @@ export const Wrapper = {
   /** A text column read as a decimal number, to compare numbers stored as text, eg. metadata values. */
   Number: (column: string) => {
     return new Wrap(column, NumberWrapper);
+  },
+  /** The column lower-cased, to match a lower-cased text with case ignored: `where(Wrapper.Lower(c), 'like', LikeLiteral.contains(text.toLowerCase()))`. */
+  Lower: (column: string) => {
+    return new Wrap(column, LowerWrapper);
   },
 };

@@ -134,6 +134,7 @@
   "LimitQueryCompiler",
   "LiteralQuoter",
   "LogSlowQuerySink",
+  "LowerWrapper",
   "MAX_PENDING_SLOW_QUERY_CAPTURES",
   "MIGRATIONS",
   "MIGRATION_DESCRIPTION_SYMBOL",
