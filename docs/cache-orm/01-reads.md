@@ -70,8 +70,9 @@ delete bumps the rows the ORM write capture reads: [Bulk writes through the writ
 `.cache({ ttl, swr?, tags?, cache?, consistency? })` on a select caches its rows. It also applies to the statement's
 populate selects, each cached under its own key and tags. `ttl` and `swr` are milliseconds or durations such as
 `'5m'`; `cache` names a cache of `cache.caches` (default: the model's `cache`, else `default`). An
-option that is not valid throws `InvalidArgument` at the call. A hit answers fresh rows, which the ORM hydrates into
-new model instances; changing them does not change the entry.
+option that is not valid throws `InvalidArgument` at the call. `consistency` overrides, for this read, the setting
+of a [tiered store](../cache/01-bus-and-tiers.md#tiered-store): `'strict'` reads past its memory tier. A hit answers
+fresh rows, which the ORM hydrates into new model instances; changing them does not change the entry.
 
 ```ts
 const open = await Invoice.where('customer_id', 5).orderBy('Id').cache({ ttl: '5m' });
@@ -199,7 +200,8 @@ read the database never sees and may be newer or older than the transaction's sn
 what may come from the cache.
 
 A statement that may not be cached throws inside a transaction as it does outside. The ORM skips the cache there by
-itself; the count and the refusals come from a query middleware that looks at every statement with `.cache()`.
+itself; the count and the refusals come from a query middleware that looks at every statement with `.cache()`, with
+these exceptions:
 
 - a populate select that only inherited `.cache()` and a lookup by key of a model with a `ttl` are not counted;
 - a principal scope that a statement takes over from a scoped sub-query is set after the query middlewares ran, so
@@ -236,5 +238,6 @@ cached; `cache.error` is counted with `layer: 'orm'`. A configuration error of t
 example a `cache` option naming a cache that `cache.caches` does not configure) and the refusals above are thrown.
 
 The ORM finds this package's result cache in its container once, at boot. A class registered as `QueryResultCache`
-after the Orm booted hides it, and then every select runs uncached: each statement with `.cache()` counts, when it
-runs, `cache.error` with `op: 'port'`, and one warning names the class. Register one result cache, before the boot.
+after the Orm booted hides it, and then every select runs uncached: each statement with `.cache()` and each select on a
+model with a `ttl` counts, when it runs, `cache.error` with `op: 'port'`, and one warning names the class. Register one
+result cache, before the boot.

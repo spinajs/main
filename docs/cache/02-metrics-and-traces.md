@@ -9,10 +9,11 @@ Every cache counts through `Perf`, so the numbers reach every registered `PerfSi
 | `cache.stale` | counter | `cache`, `layer` | a stale value was served while a refresh runs |
 | `cache.miss` | counter | `cache`, `layer` | nothing usable was found |
 | `cache.store` | counter | `cache`, `layer` | an entry was written |
-| `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`, `refused`) | caching was off for the call, the store is skipped after failures, or it refused bumps that are not sent yet; [`@spinajs/cache-http`](../cache-http/01-tags-and-validators.md#tags-from-the-orm) and [`@spinajs/cache-orm`](../cache-orm/01-reads.md#what-is-refused) add reasons of their own |
+| `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`, `refused`) | caching was off for the call, the store is skipped after failures, or it refused bumps that are not sent yet; [`@spinajs/cache-http`](../cache-http/01-tags-and-validators.md#tags-from-the-orm) and [`@spinajs/cache-orm`](#the-query-cache-of-the-orm) add reasons of their own |
 | `cache.invalidate` | counter, by tags | `cache`, `layer` | `invalidate(tags)` |
 | `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`); `@spinajs/cache-orm` adds [its own](#the-query-cache-of-the-orm) |
 | `messageBus.publishFailed` | counter | none | the transport refused a message, for example of `invalidate(tags)`. `@spinajs/message-bus` counts it |
+| `cache.orm.tagLog.gapExpired` | counter, by gaps | `connection` | the tail of `@spinajs/cache-orm` gave up a sequence that [did not commit in time](../cache-orm/03-tag-log.md#late-commits) |
 | `cache.compute` | span (ms) | `cache`, `layer` | the computation of `wrap` |
 
 `layer` is `app` unless the caller passes `layer: 'orm'` or `'http'`; any other value is counted as `app`. A cache name
@@ -33,8 +34,12 @@ store whatever its breaker says.
 
 | `op` | What failed | Effect |
 | --- | --- | --- |
-| `capture` | reading the rows of a bulk write | the write drops every entry of its table |
+| `capture` | deciding whether a bulk write can be captured | the write drops every entry of its table |
 | `poll` | reading the tag log | the next poll reads it again |
 | `publish` | working out the tags of a write | the write drops every entry of its table |
 | `publish` | finding the transport for the tags of a write, or sending them | the entries it should drop stay until they end |
-| `port` | another package replaced the result cache of the ORM, found once at the start | every statement runs without a cache |
+| `port` | another package replaced the result cache of the ORM; counted for each select that wants the cache | every statement runs without a cache |
+
+Its `cache.skip` has four values of `reason` too: `transaction` for a statement with its own `.cache()`
+[inside a transaction](../cache-orm/01-reads.md#transactions), and `opaque`, `untracked` and `principal` for a select
+[that may not be cached](../cache-orm/01-reads.md#what-is-refused).

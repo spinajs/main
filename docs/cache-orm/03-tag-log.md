@@ -43,6 +43,13 @@ connection, for every connection a `ConnectionRouter` sends cacheable models to,
 export class CacheTagLogReports_2026_11_17_00_00_01 extends CacheTagLog_2026_11_17_00_00_00 {}
 ```
 
+| Column | Type | Meaning |
+|---|---|---|
+| `seq` | bigint, auto-increment, primary key | the order the tail reads in |
+| `tag` | text | one tag of the message |
+| `origin` | string, 32 characters | the process that wrote the row, so that it skips its own |
+| `created_at` | bigint | when it was written, in milliseconds since 1970 by the clock of the writer; indexed for the clean-up |
+
 Without the table from the start (the migration was not run), writes still succeed and still invalidate this process's
 caches; other processes keep their entries until the TTL, and a warning names the connection (the tail does not warn
 about a connection no cacheable model declares). When the table exists and
@@ -72,7 +79,9 @@ first row like any other: they are sequences in flight when the process started.
 
 `CacheTagLog.prune()` deletes rows older than `cache.orm.tagLog.retentionHours` (default 24) on every connection the
 tail reads. With `@spinajs/scheduler`, import `@spinajs/cache-orm/scheduler` to run it hourly on the leader
-(`cache.orm.tagLog.retention`). Without the scheduler, inject the service and call it from a job of your own:
+(`cache.orm.tagLog.retention`). An entry of that name in
+[`scheduler.schedules`](../scheduler/recipes/01-run-a-recurring-job.md) changes when it runs. Without the
+scheduler, inject the service and call it from a job of your own:
 
 ```ts
 import { Autoinject, Injectable } from '@spinajs/di';
@@ -116,13 +125,13 @@ transport package installed, name one in [`messageBus.transport`](../message-bus
 
 ## Settings
 
-| `cache.orm.tagLog.` | Default | Meaning |
-|---|---|---|
-| `pollMs` | 1000 | how often every process reads the log of every connection declared in the configuration |
-| `lagWindowMs` | 30000 | how long a skipped sequence is read again; a new tail starts after the rows created this long before it |
-| `batch` | 1000 | rows read per select, up to 10 selects per poll |
-| `retentionHours` | 24 | rows older than this are deleted by `CacheTagLog.prune()` |
-| `connection` | `default` | the connection that logs an invalidation made outside a write |
+| Key | Type | Default | Allowed values | Meaning |
+|---|---|---|---|---|
+| `cache.orm.tagLog.pollMs` | integer | 1000 | 10 or more | how often every process reads the log of every connection declared in the configuration |
+| `cache.orm.tagLog.lagWindowMs` | integer | 30000 | 0 or more | how long a skipped sequence is read again; a new tail starts after the rows created this long before it |
+| `cache.orm.tagLog.batch` | integer | 1000 | 1 or more | rows read per select, up to 10 selects per poll |
+| `cache.orm.tagLog.retentionHours` | integer | 24 | 1 or more | rows older than this are deleted by `CacheTagLog.prune()` |
+| `cache.orm.tagLog.connection` | string | `default` | the name of a connection | the connection that logs an invalidation made outside a write |
 
 ## Cost
 
