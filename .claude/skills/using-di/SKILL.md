@@ -20,6 +20,7 @@ For editing `packages/di` itself, read `packages/di/CLAUDE.md` instead.
 | A config key picks the implementation | `@AutoinjectNamedService` | `docs/configuration/08-config-selected-services.md` |
 | New object per use, or one per set of arguments | `@NewInstance`, `@PerInstanceCheck` | `recipes/03-pick-a-lifetime.md` |
 | Open and release a resource, run code at startup | `AsyncService`, `dispose()`, `Bootstrapper` | `recipes/04-initialize-and-shut-down.md` |
+| A value kept in memory that another process can change | `cache()`, or `MessageBus` to tell the others yourself | `docs/cache/README.md`, `docs/message-bus/README.md` |
 | Own services or instances per scope | Child container, `@PerChildInstance` | `recipes/05-scope-per-tenant.md` |
 | A property needs a computed value | Own injection decorator | `recipes/08-custom-injection-decorator.md` |
 | Fakes in a test | `DI.child({ isolateSingletons: true })` | `recipes/07-replace-dependencies-in-tests.md` |
