@@ -60,6 +60,7 @@ role grants through `users:*`.
 | `POST`   | `/users`                                      | `users:create` | Create an account ( inactive, no password, invite sent )  |
 | `PATCH`  | `/users/:uuid`                                | `users:update` | Partial update of login / email / role; any other property, `Metadata` included, is refused |
 | `DELETE` | `/users/:uuid`                                | `users:delete` + credential admin guard + fresh auth | Soft delete + session revocation |
+| `POST`   | `/users/:uuid/invite`                         | `users:update` + credential admin guard + fresh auth | Answer an invitation link, for an account that waits for its invite |
 | `PATCH`  | `/users/:uuid/restore`                        | `users:delete` | Clear `DeletedAt`                                         |
 | `GET`    | `/users/profile/:login`                       | `users:read`   | Profile through the configured `UserProfileProvider`      |
 | `POST`   | `/users/security/activate/:uuid`              | `users:update` | Activate the account                                      |
@@ -143,6 +144,8 @@ registered, and carry `Cache-Control: no-store`.
 invite through authn's `PasswordService`. The owner sets a password by redeeming it, which activates
 the account. When a step after the role grants fails, the account exists anyway: the answer is still
 `200` with the account and `Incomplete: { resendInvite }`, telling whether to send the invite again.
+`POST /users/:uuid/invite` makes a new invitation and answers it as a link to pass on; with `{ "mail": true }`
+the owner is mailed the same link.
 
 ## Role changes and the account guard
 

@@ -17,7 +17,7 @@ import { userModel } from './model-token.js';
 import { UserMetadataBase } from './models/UserMetadata.js';
 import { DEFAULT_ROLES_KEY, assignGlobalRoles, globalRoleHolders, userRef } from './role-assignments.js';
 import { PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, PrincipalRef } from '@spinajs/authn/contracts';
+import type { AuthnContext, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
 import { EMAIL_CODE_PURPOSE } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
 import { SYSTEM, currentPrincipal } from '@spinajs/authz';
@@ -513,6 +513,17 @@ export interface ICreateUserData {
 /** What {@link create} answers. It never carries a password. */
 export interface ICreateUserResult {
   User: User;
+
+  /** Only when asked for ({@link ICreateUserOptions.inviteLink}). Whoever holds the link can set the password: show it once, never log or store it. */
+  Invite?: InviteLink;
+}
+
+export interface ICreateUserOptions {
+  /**
+   * Answer the invitation as a link (`PasswordService.inviteLink`) instead of having it mailed, for an application without
+   * mail. Refused together with a password, and with an `InvalidOption` when the PasswordService hands out no links.
+   */
+  inviteLink?: boolean;
 }
 
 /**
@@ -659,6 +670,17 @@ async function passwordService(): Promise<PasswordService> {
   return (await DI.resolve(PasswordService)) as PasswordService;
 }
 
+/** What {@link create} makes the link with; refuses where it could make none, before anything is written. */
+function inviteLinkOf(passwords: PasswordService, password: string | undefined): NonNullable<PasswordService['inviteLink']> {
+  if (password !== undefined) {
+    throw new InvalidArgument('An account created with a password gets no invite link', 'inviteLink');
+  }
+  if (!passwords.inviteLink) {
+    throw new InvalidOption('users: an invite link needs a PasswordService with inviteLink (register @spinajs/authn-local)');
+  }
+  return passwords.inviteLink.bind(passwords);
+}
+
 const checkEmail = (value: unknown): string => _check_arg(_trim(), _non_empty(), _is_email(), _max_length(64))(value, 'email') as string;
 const checkLogin = (value: unknown): string => _check_arg(_trim(), _non_empty(), _max_length(32))(value, 'login') as string;
 
@@ -768,14 +790,16 @@ async function hookedCreate(changed: Partial<{ data: UsersCreateData; roles: str
  * see `output.User`; a failing one is logged.
  *
  * A supplied password gets the plain 'created' mail (`UserLifecycleMailHook`); without one, `PasswordService.invite`
- * sends the invite (authn-local's mailer), and users sends nothing. users never generates, hashes or returns a password.
+ * sends the invite (authn-local's mailer), and users sends nothing; with `opts.inviteLink` the result holds the invite as a
+ * link instead, which no hook, event or error gets. users never generates, hashes or returns a password.
  *
  * @param data - the account; see {@link ICreateUserData}
  * @param roles - role names granted to `user:<Uuid>` at GLOBAL; omitted or empty: `authz.rbac.defaultRoles`
  * @param actor - who creates it, for the AuthzAdmin and authn audit; default SYSTEM. As SYSTEM the grants
  *   skip AuthzAdmin's guard (escalation), so a caller acting for someone passes that principal.
+ * @param opts - see {@link ICreateUserOptions}
  */
-export async function create(data: ICreateUserData, roles?: string[], actor: Principal = SYSTEM): Promise<ICreateUserResult> {
+export async function create(data: ICreateUserData, roles?: string[], actor: Principal = SYSTEM, opts: ICreateUserOptions = {}): Promise<ICreateUserResult> {
   const email = checkEmail(data?.Email);
   const login = checkLogin(data?.Login);
   assertLoginNotReserved(login);
@@ -788,6 +812,7 @@ export async function create(data: ICreateUserData, roles?: string[], actor: Pri
   if (password !== undefined && (await passwords.check(password, { login, email })).length > 0) {
     throw new InvalidArgument('Password does not meet requirements', 'password', 'E_PASSWORD_DOES_NOT_MEET_REQUIREMENTS');
   }
+  const inviteLink = opts.inviteLink ? inviteLinkOf(passwords, password) : undefined;
 
   // Ahead of the users.create hooks in particular: a request that is about to be refused must not first run
   // a hook that writes to another system ( e.g. a user mirror ).
@@ -805,12 +830,12 @@ export async function create(data: ICreateUserData, roles?: string[], actor: Pri
   return runUserAction(
     'users.create',
     () => ({ data: hookData(), roles: [...roleNames], user: view(), actor: actorView(actor) }),
-    async (changed) => insertCreated(uuid, Object.keys(changed).length > 0 ? await hookedCreate(changed, plan, view(), uuid, actor, password, passwords) : plan, now, password, passwords, actor),
+    async (changed) => insertCreated(uuid, Object.keys(changed).length > 0 ? await hookedCreate(changed, plan, view(), uuid, actor, password, passwords) : plan, now, password, passwords, actor, inviteLink),
     { mutable: ['user', 'data', 'roles'], output: (r) => ({ User: userView(r.User), Invited: password === undefined }) },
   );
 }
 
-async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>, password: string | undefined, passwords: PasswordService, actor: Principal): Promise<ICreateUserResult> {
+async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>, password: string | undefined, passwords: PasswordService, actor: Principal, inviteLink?: PasswordService['inviteLink']): Promise<ICreateUserResult> {
   const UserModel = userModel();
   const u = draftOf(UserModel, uuid, plan, now);
   await insertModel(u);
@@ -841,6 +866,7 @@ async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>
   // The account exists and keeps its roles from here on, so a failure is not a reason to remove it; the caller
   // learns which account it is and whether to send the invite again.
   let invited = false;
+  let link: InviteLink | undefined;
   try {
     // Unhooked: the metadata is create()'s input, checked with it; a users.metadata.set hook must not refuse an account already inserted.
     if (plan.metadata !== undefined) {
@@ -853,17 +879,18 @@ async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>
     await ev(new UserCreated(u, plan.roleNames));
 
     if (password === undefined) {
-      await passwords.invite(ref, ctx, { actor: by });
+      if (inviteLink) link = await inviteLink(ref, ctx, { actor: by });
+      else await passwords.invite(ref, ctx, { actor: by });
       invited = true;
     }
   } catch (err) {
     const error = (err as Error)?.name ?? typeof err;
     const resendInvite = password === undefined && !invited;
-    const invite = resendInvite ? '; its invite was not sent, send it again with PasswordService.invite' : '';
+    const invite = resendInvite ? `; its invite was not sent, send it again with PasswordService.${inviteLink ? 'inviteLink' : 'invite'}` : '';
     throw new UserCreatedIncomplete(`Account ${uuid} was created, but a later step failed (${error})${invite}`, { user: uuid, resendInvite, error });
   }
 
-  return { User: u };
+  return { User: u, ...(link ? { Invite: link } : {}) };
 }
 
 /**

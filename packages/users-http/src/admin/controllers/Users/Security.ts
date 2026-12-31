@@ -17,7 +17,7 @@ import { asActionRefusal } from '../../../services/action-refusal.js';
 import { userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
 import { freshAuthRefusal } from '../../../services/fresh-auth.js';
-import { NO_STORE, SESSION_CALLER } from '../../../services/session-callers.js';
+import { NO_STORE, SESSION_CALLER, auditClient } from '../../../services/session-callers.js';
 import { everyUserRow, userRowFor } from '../../../services/users-access.js';
 
 @Schema({
@@ -256,8 +256,6 @@ export class Security extends BaseController {
     }
 
     // SessionIssuer audits nothing.
-    const ip = req.storage.ClientIp;
-    const userAgent = req.headers['user-agent'];
     await ((await DI.resolve(AuthnAudit)) as AuthnAudit).publish({
       type: 'session.revoke',
       outcome: 'success',
@@ -266,8 +264,7 @@ export class Security extends BaseController {
       identity: subject,
       actor: { type: by.type, id: by.id },
       session: handle,
-      ...(typeof ip === 'string' && ip !== '' ? { ip } : {}),
-      ...(typeof userAgent === 'string' && userAgent !== '' ? { userAgent } : {}),
+      ...auditClient(req),
     });
 
     return new Ok(null, { Headers: [NO_STORE] });

@@ -10,7 +10,7 @@ Every action that takes `identifier` accepts a numeric id, a UUID, an email, a l
 
 1. Validates `data.Email` (trimmed, an email, at most 64 characters) and `data.Login` (trimmed, at most 32 characters, not a [reserved login](01-user-model.md#reserved-keys-logins-and-markers)). Failures throw `InvalidArgument`.
 2. Picks the roles: `roleList(roles)`; when that is empty, `authz.rbac.defaultRoles` (see [Default roles](12-default-roles.md)).
-3. Resolves `PasswordService` (authn-local's `LocalPasswordService` by default). None registered throws `InvalidOption`.
+3. Resolves `PasswordService` (authn-local's `LocalPasswordService` by default). None registered throws `InvalidOption`. With `{ inviteLink: true }` as the fourth argument, a `PasswordService` without `inviteLink()` throws it too, and `data.Password` beside it throws `InvalidArgument`.
 4. With `data.Password`, runs `PasswordService.check()`. A failed policy throws `InvalidArgument('Password does not meet requirements', 'password', 'E_PASSWORD_DOES_NOT_MEET_REQUIREMENTS')`.
 5. `assertNoProtectedMetadata(data.Metadata)` and `assertUserUnique(login, email)`.
 6. Generates the UUID and dry-runs the role grants through `AuthzAdmin` (validated and guarded, then rolled back). A role `AuthzAdmin` refuses (`unknown_role`, `not_assignable`, `wrong_scope_type`) throws `InvalidArgument` on field `roles`; any other refusal throws the `AuthzAdminFailure`.
@@ -20,10 +20,10 @@ Every action that takes `identifier` accepts a numeric id, a UUID, an email, a l
 10. Grants the roles at GLOBAL through `AuthzAdmin`, as `actor`.
 11. If step 9 or 10 fails, the row and its metadata are hard-deleted and the error is rethrown. The deletes go through `UserMetadataBase` and the class the row was inserted with, so query middlewares and write observers of those models see them. A failed delete is logged as an error. A delete that removes no row (a middleware narrowed it) is logged as a warning naming the account's `Id` and `Uuid`. Either way the original error is rethrown.
 12. Writes `data.Metadata` (as a hook left it) without the `users.metadata.set` hooks: the keys were checked with the create input. Emits `UserCreated` (with the granted roles).
-13. Without a password: `PasswordService.invite()` sends the invite through authn-local's `PasswordMailer`.
+13. Without a password: `PasswordService.invite()` sends the invite through authn-local's `PasswordMailer`. With `{ inviteLink: true }`, `PasswordService.inviteLink()` makes a link instead and nothing is mailed.
 14. If step 12 or 13 fails, the account stays. It throws `UserCreatedIncomplete` with `data: { user: <Uuid>, resendInvite, error: <error class> }`.
 15. The `after` hooks run: with a password, `UserLifecycleMailHook` sends the `created` mail. A failing `after` hook is logged.
-16. Resolves `{ User }`. It never returns a password.
+16. Resolves `{ User }`, and `Invite` with the link when it was asked for. It never returns a password.
 
 ### The other actions
 
@@ -74,7 +74,8 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | Type | Shape |
 | --- | --- |
 | `ICreateUserData` | `Email`, `Login`, `Password?` (plain text; omit to invite), `Id?` (explicit id, for migrations), `Metadata?` |
-| `ICreateUserResult` | `{ User: User }` |
+| `ICreateUserOptions` | `inviteLink?`: answer the invitation as a link instead of having it mailed, for an application without mail |
+| `ICreateUserResult` | `{ User: User, Invite?: InviteLink }`; `InviteLink` is `{ url, expiresAt, mailed }` of [`inviteLink()`](../authn-local/06-reset-and-invite.md) |
 
 ## Exceptions
 
@@ -141,6 +142,8 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 
 - `create()` makes the account **inactive** (`IsActive = false`), with or without a password. Activate it with `activate()`, a `users.create` [hook](04-action-hooks.md#activate-accounts-from-a-trusted-domain), or the invite redeem (which activates invite-pending accounts, see [the password state](07-identity-and-password-stores.md#the-password-state)).
 - `create()` sends no users mail for an invited account; authn-local's `PasswordMailer` sends the invite at once, never through the queue.
+- `Invite.url` is a credential: whoever holds it sets the password of the account. `create()` puts it in its result only; the `users.create` hooks, the events and `UserCreatedIncomplete` never hold it. Show it once, and do not log or store it.
+- `{ inviteLink: true }` needs [`authn.local.reset.url`](../authn-local/06-reset-and-invite.md#configuration). Without it the account is created and `create()` throws `UserCreatedIncomplete` with `resendInvite: true`. The link works for `authn.local.invite.ttlSeconds`, 900 seconds by default; raise it when links are passed on by hand.
 - `create()` as `SYSTEM` skips `AuthzAdmin`'s guard. A caller acting for a user must pass that user's principal as `actor`, or it can grant roles above its own.
 - A revocation failure in `ban`, `deactivate` or `deleteUser` throws **after** the state change is stored. Call `revokeUserSessions` and `revokeUserTokens` again to finish.
 - `activate()` on an already active account only drops `user:invite:pending`: no event, no mail.
@@ -157,7 +160,7 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 ## Best practices
 
 - Pass `actor` to `create()` and `expirePassword()` from HTTP and CLI callers that act for someone.
-- Handle `UserCreatedIncomplete` by reading `data.resendInvite`: when `true`, call `PasswordService.invite()` for `data.user`.
+- Handle `UserCreatedIncomplete` by reading `data.resendInvite`: when `true`, call `PasswordService.invite()`, or `inviteLink()` without mail, for `data.user`.
 - Use `setUserMeta()` for application metadata; it refuses keys that would hand out an account.
 - Schedule `notifyPasswordWillExpire()` ahead of authn-local's expiration job; it changes nothing by itself.
 
@@ -200,6 +203,22 @@ export async function inviteEmployee(email: string, login: string, invitedBy: Pr
     }
     throw err;
   }
+}
+```
+
+### Invite a new employee without mail
+
+```ts sample
+import { create } from '@spinajs/users';
+import type { Principal } from '@spinajs/authz';
+
+/** The link for the administrator to pass on. It cannot be read again. */
+export async function inviteByLink(email: string, login: string, invitedBy: Principal): Promise<{ uuid: string; link: string; expiresAt: Date }> {
+  const { User: user, Invite: invite } = await create({ Email: email, Login: login }, ['user'], invitedBy, { inviteLink: true });
+  if (!invite) {
+    throw new Error('no invitation link');
+  }
+  return { uuid: user.Uuid, link: invite.url, expiresAt: invite.expiresAt };
 }
 ```
 

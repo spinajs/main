@@ -15,6 +15,7 @@ const SNAPSHOT = resolve(process.cwd(), 'test', '__snapshots__', 'openapi-bodies
 const BODIES: Record<string, { required?: string[]; has: string }> = {
   Users_addUser: { required: ['Login', 'Email', 'Role'], has: 'Metadata' },
   Users_updateUser: { has: 'reauthPassword' },
+  Users_inviteUser: { has: 'mail' },
   Security_banUser: { has: 'duration' },
   UserMetadataController_addMetadata: { required: ['Key', 'Type'], has: 'Value' },
   UserMetadataController_updateMetadata: { required: ['Key', 'Type'], has: 'Value' },

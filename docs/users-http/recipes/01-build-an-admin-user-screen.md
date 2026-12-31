@@ -98,9 +98,9 @@ export async function searchUsers(api: Api, search: UserSearch): Promise<{ rows:
 ```
 
 3. Fill the role picker from `GET /users/roles`. It lists only the roles the signed-in administrator may grant, so the picker never offers a role the create or update route would refuse.
-4. Invite with `POST /users` (`Login`, `Email`, `Role`). The account is created inactive and the owner gets a mail to set a password. Handle `409` and `Incomplete.resendInvite` as in [Create an account and handle an incomplete invite](../06-user-administration.md#create-an-account-and-handle-an-incomplete-invite).
+4. Invite with `POST /users` (`Login`, `Email`, `Role`). The account is created inactive and the owner gets a mail to set a password. Handle `409` and `Incomplete.resendInvite` as in [Create an account and handle an incomplete invite](../06-user-administration.md#create-an-account-and-handle-an-incomplete-invite). "Resend invite" is `POST /users/:uuid/invite`, which answers a [link](../06-user-administration.md#invitation-link-post-usersuuidinvite) to pass on, and mails it with `{ "mail": true }`.
 5. Edit roles with `PATCH /users/:uuid`. `Role` **replaces** the account's GLOBAL roles, so send the full list.
-6. Wire the account actions. Delete, deactivate and ban need fresh authentication: a login within `authn.freshAuth.maxAgeSeconds` (default 300 s), or the administrator's password in `reauthPassword`. Ask for it only when the route answers `403 fresh_auth_required`. Activate, unban and restore give access back and need no password.
+6. Wire the account actions. Delete, deactivate, ban and the invitation link need fresh authentication: a login within `authn.freshAuth.maxAgeSeconds` (default 300 s), or the administrator's password in `reauthPassword`. Ask for it only when the route answers `403 fresh_auth_required`. Activate, unban and restore give access back and need no password.
 
 ```ts sample
 type Api = (path: string, init?: RequestInit) => Promise<Response>;
@@ -191,9 +191,9 @@ export class UserAdminActions {
 - **Sending one role removes the others.** `{ Role: 'reports' }` leaves the account with `reports` only. Send the current list plus the new role.
 - **An administrator cannot demote someone above them.** `PATCH /users/:uuid` refuses to take away a role the administrator could not grant. The assignment routes of `@spinajs/authz-http-admin` refuse the same; see [Admin guard](../../authz-rbac/09-admin-guard.md).
 - **A conditional grant cannot list.** `{ permission: 'users:read', relation: 'self' }` answers `403` on `GET /users`, whatever the filter.
-- **Nobody manages their own account here.** The credential admin rule refuses the caller's own account on delete, deactivate, ban and the session routes. A person ends their own sessions through authn-http's `/user/sessions`.
+- **Nobody manages their own account here.** The credential admin rule refuses the caller's own account on delete, deactivate, ban, the invitation link and the session routes. A person ends their own sessions through authn-http's `/user/sessions`.
 - **Restore is not activate.** A restored account that was deactivated stays inactive; call activate as well.
-- **Retrying an incomplete invite answers `409`.** The account exists; offer "resend invite" instead.
+- **Retrying an incomplete invite answers `409`.** The account exists; offer "resend invite" (`POST /users/:uuid/invite`) instead.
 
 ## See also
 

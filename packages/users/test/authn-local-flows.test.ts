@@ -9,9 +9,12 @@ import type { PasswordMail } from '@spinajs/authn-local';
 
 import { Hooks } from '@spinajs/hooks';
 import { QueueAuthnEventListener, UserActivated, UserIdentityStore, UserPasswordAgeSource, UserPasswordChanged, UserPasswordStore } from '../src/index.js';
+import { create } from '../src/actions.js';
 import { UserPasswordExpired } from '../src/events/UserPasswordExpired.js';
 import { bootUsersDb, registerUsersTestHost, seedUser, storedUser } from './support/users-db.js';
 import { User } from '../src/models/User.js';
+import { TestPasswordService } from './support/password-service.js';
+import { SYSTEM } from '@spinajs/authz';
 
 const OLD = 'Old-Password-1';
 const NEW = 'New-Password-2';
@@ -55,7 +58,7 @@ describe('authn-local password flows over the users stores', function () {
     const mailer = new RecordingMailer();
     const listeners = [await DI.resolve(QueueAuthnEventListener), events];
     const sessions = new MemorySessionIssuer();
-    const service = new LocalPasswordService({ identities, passwords, sessions, throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE), tokens: null, secrets: new MemorySecretStore(), mailer, listeners, hasher, policy: new LocalPasswordPolicy({}), hooks: await DI.resolve<Hooks>(Hooks) });
+    const service = new LocalPasswordService({ identities, passwords, sessions, throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE), tokens: null, secrets: new MemorySecretStore(), mailer, listeners, hasher, policy: new LocalPasswordPolicy({}), resetUrl: 'https://app.test/reset', hooks: await DI.resolve<Hooks>(Hooks) });
     const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
     await strategy.resolve();
 
@@ -130,6 +133,19 @@ describe('authn-local password flows over the users stores', function () {
     expect(u.PasswordSetAt.toMillis()).to.eq(later(0.001).getTime());
     expect(emit.args.map((a) => a[0]).filter((e) => e instanceof UserActivated)).to.have.lengthOf(1);
     expect((await x.login('flow-invite', NEW)).ok).to.eq(true);
+  });
+
+  it('the link create() answers sets the first password and activates the account, without a mail', async () => {
+    const x = await setup();
+    sinon.stub(TestPasswordService.prototype, 'inviteLink').callsFake((id, c, opts) => x.service.inviteLink(id, c, opts));
+
+    const { User: created, Invite } = await create({ Email: 'flow-link@spinajs.pl', Login: 'flow-link' }, [], SYSTEM, { inviteLink: true });
+    const query = new URL(Invite!.url).searchParams;
+    expect(await x.service.redeemReset(query.get('email')!, query.get('token')!, NEW, ctx(new Date()))).to.deep.eq({ status: 'reset', purpose: 'invite' });
+
+    expect(Boolean((await storedUser(created.Uuid)).IsActive)).to.eq(true);
+    expect((await x.login('flow-link', NEW)).ok).to.eq(true);
+    expect(x.mailer.mails).to.have.lengthOf(0);
   });
 
   it('a reset moves PasswordSetAt', async () => {
