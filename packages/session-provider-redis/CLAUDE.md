@@ -38,4 +38,3 @@ From `packages/session-provider-redis`, one file or one test:
   every user is signed out.
 - **A rule of `SessionProvider`** also holds for `MemorySessionStore`, `session-provider-db` and
   `session-provider-dynamodb`; its test goes into `packages/authn-session/test/conformance`.
-- **`withoutCommand` and `test/fake-redis.ts`** have copies in `packages/email-verification-redis`.

@@ -59,6 +59,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { SessionProvider, UserSession, belongsTo, decodeSessionData, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
+import { _check_arg, _is_string } from '@spinajs/util';
 
 /** The client of your key-value service. */
 export abstract class KvClient {
