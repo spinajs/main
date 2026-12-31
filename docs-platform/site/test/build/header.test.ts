@@ -84,11 +84,13 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
     await page.close();
   });
 
-  it('names the tab above the page that opens it, without a link to that page', async () => {
+  it('leads from Getting started to the docs home, in the breadcrumb and in the phone menu', async () => {
     const page = await open('/getting-started/', { viewport: PHONE });
     const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
     expect(await breadcrumb.getByRole('listitem').allTextContents()).toEqual(['Docs', 'Getting started']);
-    expect(await breadcrumb.getByRole('link').count()).toBe(0);
+    expect(await breadcrumb.getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('/docs/');
+    await page.click('.menu-button');
+    expect(await page.locator('#starlight__sidebar a[aria-current="true"]').getAttribute('href')).toBe('/docs/');
     await page.close();
   });
 

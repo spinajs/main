@@ -2,6 +2,7 @@ import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rehypeHeadingIds, unified, type RemarkPlugins } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
+import { HOME_ID } from '@docs-platform/model/content-rules';
 import { parseIndexGroups } from '@docs-platform/model/index-groups';
 import { defineConfig } from 'astro/config';
 import starlightLlmsTxt from 'starlight-llms-txt';
@@ -32,7 +33,7 @@ const settings = readSiteSettings(process.env, siteDir);
 // Starlight's own Markdown transforms (heading anchors, asides) run only for docsLoader content and these folders.
 const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join('/')}/`;
 const pages = await loadDocsTree(settings.repoRoot);
-const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
+const indexGroups = parseIndexGroups(pages.find((page) => page.id === HOME_ID)?.markdown ?? '');
 const sources = new Map(pages.map((page) => [page.url, page.sourcePath]));
 const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree, remarkFeatureCards, remarkPackageSections, remarkSystemMap, remarkDiagnosticCodes];
 if (settings.mermaid === 'svg') remarkPlugins.push([remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]);
@@ -70,6 +71,7 @@ export default defineConfig({
           rawContent: true,
           customSets: packageSets(pages, indexGroups),
           exclude: LLMS_SMALL_EXCLUDE,
+          promote: [HOME_ID],
         }),
       ],
     }),

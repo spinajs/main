@@ -32,9 +32,12 @@ describe('site build over a fixture repository', () => {
 
   it('writes one page per tracked Markdown file at its C3 URL', async () => {
     const files = await listDist(fixture);
-    for (const page of ['index.html', 'whats-new-4.0/index.html', 'upgrading/4.0/index.html', 'alpha/index.html', 'alpha/01-first/index.html', 'alpha/02-conventions/index.html', 'beta/index.html']) {
+    for (const page of ['docs/index.html', 'whats-new-4.0/index.html', 'upgrading/4.0/index.html', 'alpha/index.html', 'alpha/01-first/index.html', 'alpha/02-conventions/index.html', 'beta/index.html']) {
       expect(files).toContain(page);
     }
+    // The product page takes this address.
+    expect(files).not.toContain('index.html');
+    expect(await readDist(fixture, '_redirects')).toMatch(/^\/ \/docs\/ 302\r?$/m);
   });
 
   it('publishes nothing from untracked or private folders', async () => {
@@ -140,8 +143,8 @@ describe('site build over a fixture repository', () => {
     for (const file of ['alpha/README.md', '_llms-txt/alpha.txt']) expect(await readDist(fixture, file)).toContain('| Feature | What it does |');
   });
 
-  it('builds the home page from the index: start pages, start cards, areas with a count, other page tables, and the MCP config', async () => {
-    const html = await readDist(fixture, 'index.html');
+  it('builds the docs home from the index: start pages, start cards, areas with a count, other page tables, and the MCP config', async () => {
+    const html = await readDist(fixture, 'docs/index.html');
     const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
     const text = main.replace(/<(script|style)[\s\S]*?<\/\1>|<[^>]*>/g, ' ').replace(/\s+/g, ' ');
     expect(text).toMatch(/Documentation Fixture documentation The docs of alpha \. Search the docs Ctrl K Upgrading Start here 01 Read first Run alpha once\. Breaking changes For agents Packages Browse by area\. 3 packages in 2 areas Core 1 packages alpha Data &amp; storage 2 packages gamma · delta Guides Guides Conventions alpha in production For AI agents Docs for agents/);
@@ -151,13 +154,17 @@ describe('site build over a fixture repository', () => {
     expect(main).not.toContain('@spinajs/alpha');
   });
 
-  it('gives the home page a title and description of its own, keeps it out of the search and its Markdown as it is', async () => {
-    const html = await readDist(fixture, 'index.html');
+  it('gives the docs home an address, a title and a description of its own, keeps it out of the search and its Markdown as it is', async () => {
+    const html = await readDist(fixture, 'docs/index.html');
     expect(html).toContain('<title>Fixture documentation</title>');
+    expect(html).toContain('<link rel="canonical" href="https://docs.test/docs/"');
+    expect(await readDist(fixture, 'sitemap-0.xml')).toContain('<loc>https://docs.test/docs/</loc>');
     expect(html).toMatch(/<meta name="description" content="The docs of alpha\."/);
     expect(html).toMatch(/<meta property="og:description" content="The docs of alpha\."/);
     expect(html).not.toContain('data-pagefind-body');
-    expect((await readDist(fixture, 'llms-full.txt')).match(/The docs of/g)).toHaveLength(1);
+    const full = await readDist(fixture, 'llms-full.txt');
+    expect(full.match(/The docs of/g)).toHaveLength(1);
+    expect(full.match(/^# .*$/m)?.[0]).toBe('# Fixture documentation');
   });
 
   it('puts the facts of a package after Install, or above the first section, and keeps all text in its place', async () => {
@@ -242,7 +249,7 @@ describe('site build over a fixture repository', () => {
     const crumbs = /<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
     expect(crumbs).toMatch(/<li[^>]*><a href="\/packages\/"[^>]*>Packages<\/a><\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
     expect(html).toMatch(/<div class="dp-lead">\s*<p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
-    for (const page of ['index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
+    for (const page of ['docs/index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
   });
 
   it("prints the What's new page as a landing page with every heading id, the topics as a list and only computed numbers", async () => {
@@ -289,9 +296,10 @@ describe('site build over a fixture repository', () => {
   it('shows the tabs that have a landing page and marks the one of the page', async () => {
     const tabs = async (page: string): Promise<string[]> =>
       [...(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(await readDist(fixture, page))?.[1] ?? '').matchAll(/<a [^>]*>/g)].map(([tag]) => tag.replace(/ data-astro-[^\s>]*/g, ''));
-    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/packages/">', '<a href="/whats-new-4.0/" aria-current="true">']);
+    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/docs/">', '<a href="/packages/">', '<a href="/whats-new-4.0/" aria-current="true">']);
+    expect(await tabs('docs/index.html')).toEqual(['<a href="/docs/" aria-current="true">', '<a href="/packages/">', '<a href="/whats-new-4.0/">']);
     // The landing page itself has no docs entry.
-    for (const page of ['alpha/index.html', 'packages/index.html']) expect(await tabs(page)).toEqual(['<a href="/packages/" aria-current="true">', '<a href="/whats-new-4.0/">']);
+    for (const page of ['alpha/index.html', 'packages/index.html']) expect(await tabs(page)).toEqual(['<a href="/docs/">', '<a href="/packages/" aria-current="true">', '<a href="/whats-new-4.0/">']);
   });
 
   it('lists the packages of docs/README.md by area, with kind, text and status, and keeps the page out of the search', async () => {

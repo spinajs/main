@@ -17,7 +17,7 @@ const pagesById = new Map(pages.map((page) => [page.id, page]));
 const groups = parseIndexGroups('## Start here\n\n[a](getting-started.md)\n\n## Recipes\n\n[b](recipes/README.md)\n\n## HTTP\n\n[c](http/README.md) [d](audit-http/01-audit.md)\n');
 
 it.each([
-  ['index', []],
+  ['docs', []],
   ['getting-started', [{ label: 'Start here' }]],
   ['http', [{ label: 'HTTP' }]],
   ['http/recipes', [{ label: 'HTTP' }, { label: '@spinajs/http', url: '/http/' }]],
@@ -37,7 +37,7 @@ it('puts the tab first and names its landing page once', () => {
   const area = { label: 'Start here' };
   const examples = { label: 'Examples', url: '/examples/' };
   expect(underTab(examples, [area, examples])).toEqual([examples]);
-  expect(underTab({ label: 'Docs', url: '/getting-started/' }, [area])).toEqual([{ label: 'Docs', url: '/getting-started/' }, area]);
+  expect(underTab({ label: 'Docs', url: '/docs/' }, [area])).toEqual([{ label: 'Docs', url: '/docs/' }, area]);
   expect(underTab({ label: 'Packages' }, [area])).toEqual([{ label: 'Packages' }, area]);
   const codes = { label: 'Codes', url: '/compiler/diagnostics/' };
   expect(underTab({ label: 'Tooling' }, [area, { label: '@spinajs/compiler', url: '/compiler/' }, codes], '/compiler/')).toEqual([{ label: 'Tooling' }, codes]);

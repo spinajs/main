@@ -36,8 +36,8 @@ A paragraph below a heading that is bold and nothing else is a headline of the s
 
 | Where | The site shows |
 | --- | --- |
-| Below the H1 or an H2 of the home page (`## Start here` only), Tooling, Examples and What's new | The headline large, its first sentence in the strong tone and the rest in a soft one. The heading becomes the small label above it |
-| Below the H1 of `docs/ai-agents.md` | The headline of the band for AI agents on the home page, and the second sentence of the title |
+| Below the H1 or an H2 of the docs home (`## Start here` only), Tooling, Examples and What's new | The headline large, its first sentence in the strong tone and the rest in a soft one. The heading becomes the small label above it |
+| Below the H1 of `docs/ai-agents.md` | The headline of the band for AI agents on the docs home, and the second sentence of the title |
 | Below the H1 of a guide | The second sentence of the title, in the soft tone: "Getting started. From an empty folder to a tested API." |
 
 - One or two sentences, at most about 60 characters. The lead follows it and does not repeat it.
@@ -164,9 +164,9 @@ The page of a code starts with one paragraph of this form. The site shows the bo
 
 ## Docs index
 
-`docs/README.md` is also the home page of the docs site. The site finds each part by its heading or by the first header of its table. `check:docs` does **not** notice a renamed one: the part disappears from the page or moves.
+`docs/README.md` is also the docs home, the page `/docs/` of the site. The site finds each part by its heading or by the first header of its table. `check:docs` does **not** notice a renamed one: the part disappears from the page or moves.
 
-| Part | Keep | On the home page |
+| Part | Keep | On the docs home |
 | --- | --- | --- |
 | [Headline](#headline) | Right below the H1 | The headline |
 | First paragraph after it | Before the first `##` | The lead, and the description for search engines |

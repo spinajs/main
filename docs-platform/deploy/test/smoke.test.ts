@@ -17,7 +17,7 @@ describe("runSmoke", () => {
     const results = await runSmoke({ ...base, fetchImpl: fakeSite() });
     expect(failed(results)).toEqual([]);
     expect(results.map((r) => r.name)).toEqual([
-      "home",
+      "docs home",
       "deep page",
       "llms.txt",
       "raw markdown",
@@ -89,7 +89,7 @@ describe("runSmoke", () => {
   });
 
   it("checks security headers and the sitemap on the full site", async () => {
-    const site = fakeSite({ "/": () => new Response("<!doctype html>", { headers: SECURE_HEADERS }) });
+    const site = fakeSite({ "/docs/": () => new Response("<!doctype html>", { headers: SECURE_HEADERS }) });
     const results = await runSmoke({ ...base, fullSite: true, fetchImpl: site });
     expect(failed(results)).toEqual([]);
     expect(results.map((r) => r.name)).toContain("security headers");
