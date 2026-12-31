@@ -30,9 +30,6 @@ From `packages/cache`, one file or one test; none needs a live service:
   caller that comes after an invalidation gets the value from before it. `set` and `delete` make a running one forgotten.
 - **A store failure is a miss; misuse throws.** Check options and run `encodeValue()` before
   `GuardedStore.call()`, or a wrong value or setting disappears as a miss.
-- **A log line that fails never becomes a cache error.** `@Logger` can throw, for example when its configuration names an
-  unknown target, and the first line is often written during an outage. Guard a line whose throw
-  would reach the caller or another subscriber, as `NamedCache.report()` does.
 - **A bump's stamp is unique in the process, and no `TagBus` changes it**:
   `authn-cache`, `authz-cache` and `tenancy-cache` recognise their own bumps by it.
 - **No key, tag, tenant or unlisted cache name becomes a metric label**: each would be a new time series.
