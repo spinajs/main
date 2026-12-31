@@ -34,6 +34,19 @@ export class ListenerSet<T> {
     }
   }
 
+  /** As {@link emit}, and resolves once every listener settled. A failed listener does not reject it. */
+  async emitAndWait(value: T): Promise<void> {
+    await Promise.all(
+      [...this.listeners].map(async (fn) => {
+        try {
+          await fn(value);
+        } catch (err) {
+          this.onError(err, value);
+        }
+      }),
+    );
+  }
+
   clear(): void {
     this.listeners.clear();
   }

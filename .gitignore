@@ -188,6 +188,7 @@ graphify-out/
 !/docs/log-otlp/
 !/docs/log-source-graphana-loki/
 !/docs/manifest/
+!/docs/message-bus/
 !/docs/openapi/
 !/docs/orm/
 !/docs/orm-cli/

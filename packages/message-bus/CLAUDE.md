@@ -1,0 +1,28 @@
+# @spinajs/message-bus
+
+For editing this package. Behaviour and API: [docs/message-bus/README.md](../../docs/message-bus/README.md). A mistake here
+leaves a revoked right or an old value in another process, without any error.
+
+## Test
+
+From `packages/message-bus`, one file or one test; none needs a live service:
+`npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
+
+Each line of `src/bus.ts` that guards an order or an end has a test that fails without it. Keep it that way: a new
+mechanism comes with such a test, and one that no test needs is deleted.
+
+## Invariants
+
+- **The message is sent before the listeners of this process are awaited.** A cache that hangs would
+  otherwise keep the message from the other processes.
+- **Inside a transaction the listeners hear a message twice.** At once, because the change may be committed on another
+  connection and the transaction in scope may roll back; after the commit, because a value read in between is old.
+- **A listener gets its own first gap.** It may join long after the bus listens, with values from before.
+- **The bus resolves synchronously.** An async injection would turn every service that injects it into a promise, so the
+  transport is resolved on first use.
+- **After `dispose()` nothing starts:** no transport, no timer, no subscription; what answers late is left again.
+
+## Where a change reaches further
+
+- **`BusEnvelope`** is what other processes read, also those that run an older version during a deployment. Add fields
+  only as optional; never change the meaning of `origin` or `tags`.
