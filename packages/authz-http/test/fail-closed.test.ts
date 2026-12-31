@@ -3,11 +3,11 @@ import { expect } from 'chai';
 import { bindConfiguration, bootConfiguration, testHost } from '@spinajs/authz-testing';
 import type { IContainer } from '@spinajs/di';
 import type { Principal } from '@spinajs/authz';
+import { setPastSchema } from '@spinajs/testing';
 
 import { AccessPolicy, ServicePrincipalSource } from '../src/index.js';
 import { ExplainControllerSource } from '../src/explain/source.js';
 import { servicePrincipals } from '../src/http-config.js';
-import { setPastSchema } from './support/set-past-schema.js';
 
 describe('authz-http floors for values the schema never saw', () => {
   let child: IContainer | undefined;

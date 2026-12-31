@@ -8,11 +8,11 @@ import type { LinkDef } from '../../src/contracts.js';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { OrmDriver, QueryContext } from '@spinajs/orm';
+import { setPastSchema } from '@spinajs/testing';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 import { AdminLinkStore, AuthzRbac_2026_10_01_00_00_00, DbAssignmentStore, DbLinkStore, LINK_LIST_MAX_LIMIT, LINK_SECRET_KEY, LINK_TOKEN_MAX_LENGTH, LinkStore, linkTokenHash, readVersion, AssignmentRecord, fromDateTime, LinkRecord } from '../../src/index.js';
 import { bootDb, DB_KINDS, rawQuery, TestDb } from '../support/db.js';
-import { setPastSchema } from '../support/set-past-schema.js';
 import { statementsOf } from '../support/statements.js';
 
 chai.use(chaiAsPromised);
