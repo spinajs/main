@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
-import { DecisionLogTap, TRUE } from '@spinajs/authz';
+import { DecisionLogTap, DecisionReplay, TRUE } from '@spinajs/authz';
 import type { DecisionRecord, PolicyHashSource, Principal, ReplayReport, ResourceRef } from '@spinajs/authz';
 import { canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { PolicyIR } from '@spinajs/authz-ir';
@@ -15,7 +15,7 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { HistoryCoverage, historyOf } from '@spinajs/orm-history';
 import { useTestApp } from '@spinajs/testing';
 
-import { AuthzDecisionReplay, ScopeAttributeRowContributor } from '../../src/index.js';
+import { ScopeAttributeRowContributor } from '../../src/index.js';
 import { TEST_CONFIG, driverOf } from '../support/db.js';
 
 const U1: Principal = { type: 'user', id: 'u1', authenticated: true, source: 'test', attributes: {} };
@@ -83,7 +83,7 @@ async function decide(ir: PolicyIR, scope: ResourceRef): Promise<string> {
 }
 
 async function replay(id: string): Promise<ReplayReport> {
-  const report = await new AuthzDecisionReplay().replay(id);
+  const report = await DI.resolve(DecisionReplay).replay(id);
   if (report === undefined) throw new Error(`no record ${id}`);
   return report;
 }
@@ -183,7 +183,7 @@ describe('AuthzDecisionReplay: captured scope attributes from the authz-state tr
     await write(driver(), ORG, { level: 2 });
     const id = await decide(ir, ORG);
     await driver().schema().dropTable(SCOPE_ATTRIBUTE_TABLE);
-    expect(await new AuthzDecisionReplay().replay(id).then(() => 'answered', () => 'rejected')).to.equal('rejected');
+    expect(await DI.resolve(DecisionReplay).replay(id).then(() => 'answered', () => 'rejected')).to.equal('rejected');
   });
 
   it('a table no boot covered replays without reading the store, which may have no table', async () => {
