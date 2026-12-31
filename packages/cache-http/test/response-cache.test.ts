@@ -8,6 +8,7 @@ import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRoute, Request } from '@spinajs/http';
 import { ResponseCache, ResponseCacheKeyPart, responseCacheKey, responseCacheNamespace } from '../src/index.js';
+import { settle } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 const PUBLIC = 'the test reply is the same for every caller';
@@ -139,6 +140,23 @@ class Items extends BaseController {
   @Policy(DenyOnHeader)
   public list() {
     return new Ok({ run: run('list') });
+  }
+
+  // its CacheControl keeps the 304 before the action off, so Express answers it from the action's reply
+  @Get('polled')
+  @ResponseCache({ ttl: '1s' })
+  @Middleware(CacheControl, 60)
+  public polled() {
+    run('polled');
+    return new Ok({ id: 1 }, { Headers: [{ Name: 'Content-Type', Value: 'application/vnd.api+json' }] });
+  }
+
+  @Get('job')
+  @ResponseCache({ ttl: '1m' })
+  @Middleware(CacheControl, 60)
+  public job() {
+    run('job');
+    return new Ok({ state: 'running' }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
   }
 
   @Get('shared')
@@ -326,6 +344,31 @@ describe('@ResponseCache', function () {
     await get('/items/list', { 'x-user': 'fay' });
     await cache('default', server.app!.container).invalidate(['any:item']);
     expect((await get('/items/list', { 'x-user': 'fay' })).body).to.deep.eq({ run: 2 });
+  });
+
+  it('stores the reply again when a client that polls with its ETag got a 304 after the action', async () => {
+    const as = { 'x-user': 'gil' };
+    const first = await get('/items/polled', as);
+    await settle(1100);
+    const poll = { ...as, 'if-none-match': String(first.headers.etag) };
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      statuses.push((await get('/items/polled', poll)).status);
+      await settle(50);
+    }
+    expect([statuses, runs.get('polled')]).to.deep.eq([[304, 304, 304], 2]);
+
+    const stored = await get('/items/polled', as);
+    expect([stored.status, stored.body, stored.headers['content-type'], runs.get('polled')]).to.deep.eq([200, { id: 1 }, first.headers['content-type'], 2]);
+    expect(stored.headers['content-type']).to.contain('application/vnd.api+json');
+  });
+
+  it('stores nothing of a 202 Express answered 304: the next request gets the 202 of the action', async () => {
+    const as = { 'x-user': 'gen' };
+    const first = await get('/items/job', as);
+    const poll = await get('/items/job', { ...as, 'if-none-match': String(first.headers.etag) });
+    await settle(50);
+    expect([first.status, poll.status, (await get('/items/job', as)).status, runs.get('job')]).to.deep.eq([202, 304, 202, 3]);
   });
 
   it('answers HEAD from a stored GET reply, without a body', async () => {

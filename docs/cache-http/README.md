@@ -152,6 +152,8 @@ into the route's own `Vary`, so they count there too: with `@spinajs/intl-http`,
 every reply, such a route is not stored on a wider scope. A `Vary` that only middlewares set (intl-http, CORS with
 `Vary: Origin`) does not stop the storing; the language intl-http detects (from `?lang`, the `lang` cookie or `X-Lang`)
 is in the key. Streams, files, text, XML and HTML replies are never stored, nor the reply of a HEAD request on a GET route.
+When the action ran and Express answers 304, because the client already holds the reply, the 200 behind that 304 is
+stored; a 201 or 202 behind one is not.
 
 The reply is stored after it was sent. It keeps its `Content-Type`, `Location`, `ETag` and, of the headers the route
 set, only those that describe the body (`Content-Language`, `Content-Disposition`, `Last-Modified`, `Link`,

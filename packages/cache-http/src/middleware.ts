@@ -8,7 +8,7 @@ import { Logger } from '@spinajs/log';
 import type { Log } from '@spinajs/log';
 import { CacheScope, CacheService } from '@spinajs/cache';
 import type { Cache, CacheLookup, CacheOptions } from '@spinajs/cache';
-import { BaseController, CacheControl, DataTransformer, IdempotencyScopePart, ParameterType, RouteMiddleware, RouteType, sendReply } from '@spinajs/http';
+import { BaseController, CacheControl, DataTransformer, IdempotencyScopePart, ParameterType, Response, RouteMiddleware, RouteType, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteOutcome, IRouteParameter } from '@spinajs/http';
 import { withTimeout } from '@spinajs/util';
 import { ResponseCacheKeyPart, principalIn, responseCacheKey, responseCacheNamespace } from './key.js';
@@ -276,7 +276,15 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
 
   /** What replyToStore keeps, for a request of the route's own method only (CH2-D16). */
   protected storableReply(outcome: IRouteOutcome, res: HttpResponse): CapturedJsonReply | undefined {
-    return res.req.method === this.routeMethod ? replyToStore(outcome, res, this.options.scope) : undefined;
+    if (res.req.method !== this.routeMethod) return undefined;
+    const { reply, error } = outcome;
+    if (reply?.status !== 304) return replyToStore(outcome, res, this.options.scope);
+    // Express made the 304 of the action's 2xx reply and dropped its Content-Type
+    const sent: unknown = res.locals.response;
+    if (!(sent instanceof Response)) return undefined;
+    const type = sent.headers.find(({ Name }) => Name.toLowerCase() === 'content-type')?.Value;
+    const headers = { ...reply.headers, 'content-type': String(type ?? 'application/json; charset=utf-8') };
+    return replyToStore({ reply: { ...reply, status: sent.statusCode, headers }, error }, res, this.options.scope);
   }
 
   /**
