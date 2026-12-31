@@ -7,7 +7,7 @@ import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 
-import { AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AuthzQueueHook, StampedInitiatorPrincipalFactory } from '../src/index.js';
+import { AUTHZ_CHANGE_ROUTE_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AuthzQueueHook, StampedInitiatorPrincipalFactory } from '../src/index.js';
 import { AuthzQueueTrackingHook } from '../src/job/index.js';
 import { setPastSchema } from './support/set-past-schema.js';
 
@@ -19,7 +19,7 @@ describe('authz-queue configuration through @Config', () => {
   });
 
   async function boot(authz: Record<string, unknown>): Promise<IContainer> {
-    const booted = await bootConfiguration({ authz }, [AUTHZ_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA]);
+    const booted = await bootConfiguration({ authz }, [AUTHZ_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA]);
     children.push(booted.child);
     return booted.child;
   }
@@ -33,9 +33,8 @@ describe('authz-queue configuration through @Config', () => {
     expect(read(new AuthzQueueTrackingHook(), await boot({}), 'Domain')).to.equal('root');
   });
 
-  it('refuses an empty domain or topic at boot', async () => {
+  it('refuses an empty domain at boot', async () => {
     expect(await violationPaths(boot({ queue: { domain: '' } }))).to.include('authz.queue.domain');
-    expect(await violationPaths(boot({ bus: { topic: '' } }))).to.include('authz.bus.topic');
   });
 
   class ModeProbe extends AuthzQueueHook {
@@ -133,7 +132,15 @@ describe('authz-queue configuration through @Config', () => {
     });
   });
 
-  it('registers both schemas at import', () => {
-    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include.members([AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA]);
+  it('refuses the removed route queue.routing.AuthzChangeEvent at boot and keeps the other routes', async () => {
+    const routed = (routing: Record<string, unknown>) => bootConfiguration({ queue: { routing } }, [AUTHZ_CHANGE_ROUTE_CONFIGURATION_SCHEMA]);
+    expect(await violationPaths(routed({ AuthzChangeEvent: { channel: 'authz.changes' } }))).to.deep.equal(['queue.routing.AuthzChangeEvent']);
+    const { child, configuration } = await routed({ InvoiceSend: { channel: 'invoices' } });
+    children.push(child);
+    expect(configuration.get('queue.routing.InvoiceSend')).to.deep.equal({ channel: 'invoices' });
+  });
+
+  it('registers the schemas at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include.members([AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_CHANGE_ROUTE_CONFIGURATION_SCHEMA]);
   });
 });

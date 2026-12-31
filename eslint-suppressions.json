@@ -1447,20 +1447,6 @@
       "count": 3
     }
   },
-  "packages/authz-queue/src/bus/change-bus.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "promise/always-return": {
-      "count": 1
-    },
-    "promise/catch-or-return": {
-      "count": 1
-    }
-  },
   "packages/authz-queue/src/hook/initiator.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -1470,14 +1456,6 @@
     }
   },
   "packages/authz-queue/test/api.test.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
-  "packages/authz-queue/test/bus.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
@@ -1496,11 +1474,6 @@
   "packages/authz-queue/test/job-scope.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 5
-    }
-  },
-  "packages/authz-queue/test/support/nodes.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "packages/authz-queue/test/support/queue-harness.ts": {

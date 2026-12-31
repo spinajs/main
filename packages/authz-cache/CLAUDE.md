@@ -31,5 +31,4 @@ service:
   (`src/lists/cache-read.ts`).
 - **The tags are a wire format** between versions during a deployment, and applications tag values with
   `authzDecisionTag()` (`docs/authz-cache/recipes/02-cache-per-user-results.md`).
-- **`invalidationTags` and `changeTagsField` of `@spinajs/authz`** decide what is sent; `authz-queue` applies the same
-  caps.
+- **`invalidationTags` and `changeTagsField` of `@spinajs/authz`** decide what is sent.

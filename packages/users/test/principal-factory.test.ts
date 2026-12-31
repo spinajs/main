@@ -10,7 +10,7 @@ import { Connection, MIGRATIONS, Model, MODELS } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService, Job, QueueJob, QueueMessageHook } from '@spinajs/queue';
-import { ChangeBus, GLOBAL, SYSTEM, UNATTENDED, currentPrincipal, runWithPrincipal } from '@spinajs/authz';
+import { GLOBAL, SYSTEM, UNATTENDED, currentPrincipal, runWithPrincipal } from '@spinajs/authz';
 import type { Decision, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import { PrincipalFactory } from '@spinajs/authn/contracts';
 import type { AuthnFacts } from '@spinajs/authn/contracts';
@@ -254,13 +254,11 @@ describe('UserPrincipalFactory', function () {
     let usersQueue: UsersQueue;
     let undo: () => void;
 
-    // authz-queue registers its hooks and bus on import; nothing outside this block may see them.
+    // authz-queue registers its hooks on import; nothing outside this block may see them.
     before(async () => {
-      const added = trackRegistrations([QueueMessageHook, ChangeBus, 'InitiatorPrincipalFactory']);
+      const added = trackRegistrations([QueueMessageHook, 'InitiatorPrincipalFactory']);
       usersQueue = await import('../src/queue/index.js');
       authzQueue = await import('@spinajs/authz-queue');
-      // The root domain of these tests has no queue to carry authz changes over.
-      added.drop(ChangeBus);
       undo = () => added.dropAll();
     });
 

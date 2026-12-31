@@ -17,14 +17,14 @@ export const AUTHZ_QUEUE_CONFIGURATION_SCHEMA = {
   },
 };
 
-// authz.bus belongs to the core schema, which leaves it open; the topic is the queue bus's own key.
-export const AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA = {
-  $id: 'spinajs/authz-queue-bus.configuration.schema.json',
-  $configurationModule: 'authz.bus',
-  description: 'Queue change bus configuration (authz.bus.topic)',
+// A left-over route means several processes, which would no longer hear each other: refused, not ignored.
+export const AUTHZ_CHANGE_ROUTE_CONFIGURATION_SCHEMA = {
+  $id: 'spinajs/authz-queue-change-route.configuration.schema.json',
+  $configurationModule: 'queue.routing',
+  description: 'The removed route of the authorization changes (queue.routing.AuthzChangeEvent)',
   type: 'object',
-  properties: { topic: name },
+  properties: { AuthzChangeEvent: { not: {}, description: 'Removed in 4.0: import @spinajs/authz-cache with a transport and set authz.bus.service' } },
 };
 
 registerConfigurationSchemaAtImport(AUTHZ_QUEUE_CONFIGURATION_SCHEMA);
-registerConfigurationSchemaAtImport(AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA);
+registerConfigurationSchemaAtImport(AUTHZ_CHANGE_ROUTE_CONFIGURATION_SCHEMA);
