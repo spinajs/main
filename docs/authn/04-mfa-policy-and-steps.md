@@ -20,7 +20,7 @@ A password login can end in a pending session that needs a second factor. The `M
    - A source that throws fails the login too.
    The login is refused with the wrong-password answer, with or without `force`, so a user with a stored second factor never logs in with the password alone.
 4. No step configured: `[]`.
-5. `authn.mfa.policy.force`, or a role from `authn.mfa.policy.forceForRoles`, requires the first configured step. The pending session can then only enrol. The roles come from `PrincipalFactory` and `RoleSource.rolesOf`; when they cannot be read, the step is required.
+5. `authn.mfa.policy.force`, or a role from `authn.mfa.policy.forceForRoles`, requires the first configured step. The pending session can then only enrol. The roles come from `PrincipalFactory` and `RoleSource.rolesOf`; when they cannot be read, the step is required and a warning on the `authn-mfa` log names the error class.
 
 `isMfaStepNotListed(e)`, `isMfaEnrolmentMismatch(e)` and `mfaEnrolmentRefusal(e)` recognise both errors by name, so an error of another copy of the module counts too. Both carry `e.steps`. The audit reasons are `mfa_step_not_listed` and `mfa_enrolment_mismatch`.
 
