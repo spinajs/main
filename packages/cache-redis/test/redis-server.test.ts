@@ -9,6 +9,7 @@ import { MessageBus } from '@spinajs/message-bus';
 import type { Redis } from 'ioredis';
 import { RedisCacheConnection, RedisCacheStore } from '../src/index.js';
 import { versionKey } from '../src/keys.js';
+import { BUMP_TAGS, runScript } from '../src/scripts.js';
 import { openStore, until } from './support.js';
 
 // Only a Redis provided for this suite: it runs SCRIPT FLUSH, which is server-wide.
@@ -119,6 +120,16 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     await connection.client.del(versionKey(keyPrefix, 't'));
     const [third] = await store.versions(['t']);
     expect([second === first, third === first, third === second]).to.deep.eq([false, false, false]);
+  });
+
+  // After a reconnect ioredis sends an unanswered command again, with the same arguments.
+  it('writes another token when Redis runs the same bump twice', async () => {
+    const key = versionKey(keyPrefix, 'twice');
+    const args = [String(MINUTE), randomUUID()];
+    await runScript(connection.client, BUMP_TAGS, [key], args);
+    const first = await connection.client.get(key);
+    await runScript(connection.client, BUMP_TAGS, [key], args);
+    expect(await connection.client.get(key)).to.be.a('string').and.not.eq(first);
   });
 
   // Fails for a store that reads a missing version key as a fixed version.

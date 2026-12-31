@@ -3,6 +3,8 @@ import 'mocha';
 import sinon from 'sinon';
 import { cache } from '@spinajs/cache';
 import { AsyncService, Injectable, Singleton } from '@spinajs/di';
+import { FakeRedis } from '@spinajs/redis/testing';
+import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { RedisCacheConnection } from '../src/index.js';
 import { versionKey } from '../src/keys.js';
@@ -36,6 +38,14 @@ describe('RedisCacheStore in a cache', () => {
     expect(runs).to.eq(1);
   });
 
+  // Processes of two versions share these keys during a deployment.
+  it('stores an entry and the versions of its tags under fixed key names', async () => {
+    app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
+    await cache('shared').set('user:1', 7, { ttl: '1m', tags: ['any:user', 'a,b'] });
+    const { client } = await app.resolve(RedisCacheConnection);
+    expect((await client.keys('*')).sort()).to.deep.eq(['cache:e:shared//user:1', 'cache:v:a%2Cb', 'cache:v:any%3Auser']);
+  });
+
   it("strict: a tiered cache over Redis sees another process's bump at once", async () => {
     app = await mockApp({ caches: { shared: { store: 'TieredCacheStore', lower: 'RedisCacheStore', consistency: 'strict' } } });
     await cache('shared').set('k', 7, { ttl: '1m', tags: ['any:t'] });
@@ -51,6 +61,21 @@ describe('RedisCacheStore in a cache', () => {
     sinon.stub(connection.client, 'evalsha').rejects(new Error('connection lost'));
     expect(await cache('shared').wrap('k', { ttl: '1m' }, async () => 'fresh')).to.eq('fresh');
     expect(await cache('shared').get('k')).to.eq(undefined);
+  });
+
+  it('wrap computes the value soon when Redis takes the connection and never answers', async () => {
+    const fake = new FakeRedis();
+    await fake.open();
+    try {
+      fake.rule = (name) => (name === 'evalsha' ? '' : undefined);
+      app = await createTestApp({ config: { cache: { redis: { host: '127.0.0.1', port: fake.port, commandTimeout: 200 }, caches: { shared: { store: 'RedisCacheStore' } } } } });
+      const start = performance.now();
+      expect(await cache('shared').wrap('k', { ttl: '1m', tags: ['any:t'] }, async () => 'fresh')).to.eq('fresh');
+      // It waits for two commands: about 400 ms here, and 1000 ms with the default commandTimeout of 500.
+      expect(performance.now() - start).to.be.lessThan(900);
+    } finally {
+      await fake.close();
+    }
   });
 
   // Fails when an invalidation reaches only the caches this process has read or written.
