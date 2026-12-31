@@ -29,8 +29,8 @@ When no connection or alias has the name, `Orm` logs `Cannot find connection ses
 | `@Connection('session-provider-connection')` | `DbSession` | connection name | Binds the model to that connection or alias. |
 | `@Model('user_sessions')` | `DbSession` | table name | Maps the model to the table. |
 | `@Primary()` | `DbSession.SessionId` | | Primary key; `destroy()` deletes by it. |
-| `@DateTime()` | `DbSession.CreatedAt` | | Converts the column to a luxon `DateTime`. The ORM does not fill it: the store writes `ISession.Creation`. |
-| `@DateTime({ nullable: true })` | `DbSession.Expiration` | | As above, for a column that can be `NULL`. |
+| `@CreatedAt()` | `DbSession.CreatedAt` | | Creation timestamp column. An upsert of a stored row keeps its value. |
+| `@DateTime({ nullable: true })` | `DbSession.Expiration` | | Converts the column to a luxon `DateTime`; it can be `NULL`. |
 | `@Column({ family: 'json' })` | `DbSession.Data` | SQL type | States the type of the column for the manifest and `migrate-diff`. It converts nothing. |
 | `@Migration('session-provider-connection')` | the four migrations | connection name | Registers the migration for that connection. |
 

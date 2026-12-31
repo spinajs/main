@@ -99,18 +99,6 @@ describe('db session provider', function () {
       expect(diff).to.be.lessThan(5000);
     });
 
-    it('save of a stored id writes the Creation it is given', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-      const first = DateTime.now().minus({ hours: 2 }).startOf('second');
-      const session = (Creation: DateTime) => new Session({ SessionId: 'creation', Subject: user('u-5'), State: 'active', Creation, Data: new Map() });
-
-      await store.save(session(first));
-      await store.save(session(first.plus({ hours: 1 })));
-
-      expect((await store.restore('creation'))!.Creation.toMillis()).to.equal(first.plus({ hours: 1 }).toMillis());
-    });
-
     // Regression: the cleanup timer's DELETE once threw before reaching the
     // database, so expired sessions piled up forever.
     it('cleanupExpired removes expired sessions and keeps live ones', async () => {
