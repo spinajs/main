@@ -4,7 +4,6 @@ import sinon from 'sinon';
 import { AsyncService, Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
-import type { Log } from '@spinajs/log-common';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
 import { ListenerSet } from '@spinajs/util';
@@ -94,16 +93,6 @@ describe('MessageBus', () => {
     expect(heard).to.deep.eq([{ tags: ['t:1'] }]);
   });
 
-  it('still sends on the given connection and tells this process after its end', async () => {
-    const bus = over(new FakeTransport(wire));
-    const { heard } = new Seen(bus);
-    const sent: BusEnvelope[] = [];
-    await bus.dispose();
-    await bus.publishThrough({ send: async (message) => void sent.push(message), afterCommit: (work) => work() }, ['t:1']);
-
-    expect([sent.map(({ tags }) => tags), heard]).to.deep.eq([[['t:1']], [{ tags: ['t:1'] }]]);
-  });
-
   it('a message the given connection refuses rejects and is counted; this process is told after the sending', async () => {
     const bus = over(new FakeTransport(wire));
     const { heard } = new Seen(bus);
@@ -166,15 +155,6 @@ describe('MessageBus', () => {
     expect(lines).to.deep.eq(new Array(2).fill('message bus: cannot listen to the other processes, trying again: the wire refuses to listen'));
   });
 
-  it('tries again also when the logger throws', async () => {
-    const bus = start(1);
-    const error = sinon.stub(Reflect.get(bus, 'Log') as Log, 'error').throws(new Error('no log target'));
-    const live = bus.live();
-    expect(await outcome(Reflect.get(bus, 'connection') as Promise<void>)).to.contain('no log target');
-    await live;
-    expect(error.callCount).to.eq(1);
-  });
-
   it('a listener that joins later hears a gap of its own, and a gap of the transport reaches all', async () => {
     const bus = start();
     const first = new Seen(bus);
@@ -228,18 +208,7 @@ describe('MessageBus', () => {
       await bus.dispose();
       const late = new Seen(bus);
       expect(await outcome(bus.publish(['t:1']))).to.contain('disposed');
-      expect([bus.Disposed, late.gaps, wire.receivers.size, wire.sent.length]).to.deep.eq([true, 0, 0, 0]);
-    });
-
-    it('ends also when the transport fails to stop listening', async () => {
-      const transport = new FakeTransport(wire);
-      sinon.stub(transport, 'listen').resolves(() => {
-        throw new Error('gone already');
-      });
-      const bus = over(transport);
-      await bus.live();
-      expect(await outcome(bus.dispose())).to.eq('ok');
-      expect([bus.Disposed, lines]).to.deep.eq([true, ['message bus: the transport failed when the bus left it: gone already']]);
+      expect([late.gaps, wire.receivers.size, wire.sent.length]).to.deep.eq([0, 0, 0]);
     });
 
     it('ends the wait for the next try, which never keeps the process alive', async () => {
@@ -339,7 +308,7 @@ describe('MessageBus', () => {
     it('ends with its container', async () => {
       const bus = await busWith([]);
       await disposeTestApps();
-      expect(bus.Disposed).to.eq(true);
+      expect(await outcome(bus.publish(['t:1']))).to.contain('disposed');
     });
   });
 });

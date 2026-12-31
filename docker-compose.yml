@@ -145,6 +145,7 @@ services:
   redis:
     profiles: ['test']
     # The @spinajs/cache-redis server suite: CACHE_REDIS_URL=redis://127.0.0.1:16379/15 npm test -w @spinajs/cache-redis
+    # The @spinajs/session-provider-redis server suite: SESSION_REDIS_URL=redis://127.0.0.1:16379/14, see its CLAUDE.md
     image: redis:7.4-alpine
     container_name: spinajs-cache-test-redis
     ports:

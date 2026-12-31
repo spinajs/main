@@ -9,8 +9,7 @@ import { testHost } from '@spinajs/authz-testing';
 
 import { CONFIGURATION_DB_CHANGED_EVENT, ConfiguratioDbSource, DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter, SHARED_SCOPE } from '../src/index.js';
 import type { IConfiguratioDbSourceConfig } from '../src/index.js';
-import { asSystem } from '../src/system.js';
-import { bootDb } from './support/db.js';
+import { asSystem, bootDb } from './support/db.js';
 import type { DbHandle } from './support/db.js';
 import { scopeMigrationCases } from './support/scope-migration.js';
 

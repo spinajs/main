@@ -36,5 +36,5 @@ store whatever its breaker says.
 | `capture` | reading the rows of a bulk write | the write drops every entry of its table |
 | `poll` | reading the tag log | the next poll reads it again |
 | `publish` | working out the tags of a write | the write drops every entry of its table |
-| `publish` | finding the transport for the tags of a write | the entries it should drop stay until they end |
+| `publish` | finding the transport for the tags of a write, or sending them | the entries it should drop stay until they end |
 | `port` | another package replaced the result cache of the ORM, found once at the start | every statement runs without a cache |

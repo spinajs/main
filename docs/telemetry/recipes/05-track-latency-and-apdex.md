@@ -117,7 +117,7 @@ export function apdexOf(samples: { status: number; ms: number }[], thresholdMs =
 
 ## Pitfalls
 
-- **Forgetting `DI.unregister(TelemetryMiddleware)`** runs both middlewares: every request counts twice in the JSON views, and the two fight over the same metric names. Unregister before `HttpServer` is resolved.
+- **Forgetting `DI.unregister(TelemetryMiddleware)`** runs both middlewares: both write to the same series and the same store, so every request counts twice. Unregister before `HttpServer` is resolved.
 - **Subclassing only to change the prefix or the buckets** has the same problem. Use `telemetry.prefix` and `telemetry.buckets`.
 - **The default threshold is 25 ms**, which marks most real API calls as tolerated or frustrated. Set `apdexThresholdMs`.
 - **`truncated: true` in `/telemetry/routes`** means new routes are no longer tracked. Raise `maxEntries` or group routes in `routeLabel()`.

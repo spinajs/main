@@ -141,6 +141,15 @@ describe('EmailVerification', () => {
     expect(calls).to.deep.eq([]);
   });
 
+  it('keeps no verdict in the LRU when lru.maxEntries is 0', async () => {
+    const s = await service({ verifiers: [{ service: 'FirstStub' }], lru: { maxEntries: 0 } });
+    const verdicts = await store();
+    await verdicts.setVerdict('first', 'x.com', { result: 'refuse', reason: 'stored', checkedAt: Date.now() }, 60);
+    await s.check('a@x.com');
+    await verdicts.setVerdict('first', 'x.com', { result: 'refuse', reason: 'stored again', checkedAt: Date.now() }, 60);
+    expect(await s.check('a@x.com')).to.include({ reason: 'stored again' });
+  });
+
   it('writes a verdict to the store', async () => {
     answers.first = { result: 'refuse', reason: 'listed' };
     await (await service()).check('a@x.com');

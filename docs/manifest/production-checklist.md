@@ -24,7 +24,7 @@ Ten checks before the first deploy. Each item links the page that explains why i
 
 ## Observability
 
-- [ ] **Traces reach your collector.** Set `otel.enabled: true` and `otel.endpoint` to your collector's OTLP/HTTP traces URL (the default points at a hosted service). Credentials go in `OTEL_EXPORTER_OTLP_TRACES_HEADERS`. [Why](../telemetry-otel/01-tracing-service.md)
+- [ ] **Traces reach your collector.** Set `otel.enabled: true` and `otel.endpoint` to your collector's OTLP/HTTP traces URL, or `OTEL_EXPORTER_OTLP_ENDPOINT` to its base URL (the default is `http://localhost:4318`). Credentials go in `OTEL_EXPORTER_OTLP_TRACES_HEADERS`. [Why](../telemetry-otel/01-tracing-service.md)
 - [ ] **Request ids reach the logs.** Every answer carries `x-request-id` and `traceparent`, and `@spinajs/log` adds the request's ids to each log line. Let the proxy pass an inbound `traceparent` through, so one trace covers both. [Why](../http/19-request-storage-and-tracing.md)
 
 ## The checks as CI steps

@@ -21,7 +21,6 @@ function setup(options: { maxEntries?: number; maxBytes?: number; maxTtlMs?: num
   return { clock, store, entry };
 }
 
-
 describe('MemoryCacheStore', () => {
   it('reads an entry as valid while none of its tags was bumped', async () => {
     const { store, entry } = setup();

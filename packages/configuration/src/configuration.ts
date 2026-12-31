@@ -694,9 +694,9 @@ export class FrameworkConfiguration extends Configuration {
      * in proper order
      */
     this.loadSources();
-    await this.load();
 
     try {
+      await this.load();
       this.validate();
       this.configure();
       this.attachBranches();
@@ -868,6 +868,8 @@ export class FrameworkConfiguration extends Configuration {
       protocolMap.set(p.Protocol, p);
     });
 
+    const failed: ConfigurationViolation[] = [];
+
     const resolveString = async (obj: { [key: string]: unknown }, key: string, val: string, currentPath: string[]) => {
       if (COMMON_WEB_PROTOCOLS.has(val.substring(0, val.indexOf('://') + 3).toLowerCase())) {
         return;
@@ -890,7 +892,9 @@ export class FrameworkConfiguration extends Configuration {
       try {
         obj[key] = await protocol.getVar(match[2], this.Config);
       } catch (err) {
-        InternalLogger.error({ error: err, key: fullPath, protocol: protocol.Protocol, value: val }, 'Error loading configuration var for key ${key} using protocol ${protocol}, value: ${value}', 'Configuration');
+        const reference = `${protocol.Protocol}${match[2].split('?')[0]}`;
+        InternalLogger.error({ error: err, key: fullPath, protocol: protocol.Protocol, value: reference }, 'Error loading configuration var for key ${key} using protocol ${protocol}, value: ${value}', 'Configuration');
+        failed.push({ path: fullPath, schema: protocol.Protocol, message: `cannot be loaded by protocol ${protocol.Protocol}` });
       }
     };
 
@@ -901,7 +905,7 @@ export class FrameworkConfiguration extends Configuration {
 
       if (Array.isArray(obj)) {
         await Promise.all(
-          obj.map((c, index) => (typeof c === 'string' ? resolveString(obj, String(index), c, currentPath) : iterate(c, [...currentPath, `[${index}]`]))),
+          obj.map((c, index) => (typeof c === 'string' ? resolveString(obj, String(index), c, currentPath) : iterate(c, [...currentPath, String(index)]))),
         );
         return;
       }
@@ -913,6 +917,10 @@ export class FrameworkConfiguration extends Configuration {
     };
 
     await iterate(this.Config);
+
+    if (failed.length !== 0) {
+      throw new InvalidConfiguration(`Invalid configuration: ${failed.map((v) => `${v.path} ${v.message}`).join('; ')}`, undefined, failed);
+    }
   }
 
   protected onLoad(): unknown {

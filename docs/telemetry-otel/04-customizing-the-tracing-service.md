@@ -6,7 +6,7 @@ Subclass `OtelTracing` and register the subclass under the `OtelTracing` key to 
 
 1. Importing `@spinajs/telemetry-otel` registers `OtelTracing` under the key `OtelTracing` (`@Injectable()` calls `DI.register(OtelTracing).asSelf()`).
 2. `@Injectable(OtelTracing)` on your subclass adds it to the same key, and under its own name. A single `resolve()` takes the **last** registration, so your class wins when its module is imported after the package.
-3. The first `DI.resolve(OtelTracing)`, or the first resolve of `LongSpanRegistry` through its `@Autoinject(OtelTracing)`, builds your class once (`@Singleton()`) and runs its `resolve()`.
+3. The first resolve builds your class: by `OtelTracingBootstrapper` when `otel.enabled` is `true`, by `DI.resolve(OtelTracing)`, or by `LongSpanRegistry` through its `@Autoinject(OtelTracing)`. It is built once (`@Singleton()`) and runs its `resolve()`.
 4. Every later resolve returns the cached instance. A registration made after that first resolve affects nothing already built.
 
 ## What a subclass can use
@@ -16,11 +16,11 @@ Subclass `OtelTracing` and register the subclass under the `OtelTracing` key to 
 | `start(processorOverride?)` | public | Change the processor or exporter |
 | `active` | public getter | Report your own state |
 | `tracer(name)` | public | Hand out other tracers, eg. always the OTel global |
-| `withSpan(name, attrs, fn)` | public | Change span creation, eg. make the span active |
 | `flush()`, `dispose()` | public | Flush or release what your subclass adds; call `super.dispose()` |
-| `resolve()` | public, from `AsyncService` | Run setup when DI builds the service, eg. `start()` |
+| `resolve()` | public, from `AsyncService` | Run setup when DI builds the service; `super.resolve()` calls `start()` |
 | `enabled`, `endpoint` | protected `@Config` getters | Read the `otel.*` values |
 | `cfg` | protected `@Autoinject(Configuration)` | Read any other key, eg. `tracing.*` |
+| `tracing` | protected `@Autoinject(Tracing)` | Take the tracing state (`ensure()`) or the resource of the spans (`Resource`) |
 | `log` | protected `@Logger('otel')` | Log under the `otel` logger |
 | `processor`, `detach` | **private** | Not reachable: the provider belongs to `@spinajs/tracing`; add another processor to its hub with `tracingState().hub?.add(processor)` |
 
@@ -33,7 +33,7 @@ Subclass `OtelTracing` and register the subclass under the `OtelTracing` key to 
 ### Register the replacement in time
 
 - **After** `@spinajs/telemetry-otel` is imported: importing the class you extend already guarantees that.
-- **Before** anything resolves `OtelTracing` or `LongSpanRegistry`. Keep the subclass in a module your entry point imports before bootstrap.
+- **Before** anything resolves `OtelTracing` or `LongSpanRegistry`. With `otel.enabled: true` that happens as soon as the configuration is resolved, so keep the subclass in a module your entry point imports before it runs the bootstrappers.
 - Repeat `@Singleton()` on the subclass: a subclass with its own injection decorators (`@Config`, `@Autoinject`) gets its own descriptor; read [Lifetimes](../di/04-lifetimes.md).
 - `Configuration` must be resolved before your `resolve()` or `start()` reads a `@Config` property.
 
@@ -75,31 +75,6 @@ public start(processorOverride?: SpanProcessor): void {
 ```
 
 ## Examples
-
-### Start tracing when DI resolves the service
-
-```ts sample
-import { DI, Injectable, Singleton } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { LongSpanRegistry, OtelTracing } from '@spinajs/telemetry-otel';
-
-@Singleton()
-@Injectable(OtelTracing)
-export class AutoStartOtelTracing extends OtelTracing {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.start();
-  }
-}
-
-export async function boot(): Promise<void> {
-  await DI.resolve(Configuration);
-
-  // Resolving the registry builds AutoStartOtelTracing through @Autoinject, which starts tracing.
-  const registry = await DI.resolve(LongSpanRegistry);
-  registry.open('import-2026-10-17', 'catalog.import');
-}
-```
 
 ### Send traces with an auth header from config
 

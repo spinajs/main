@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 import { errorClassOf, errorMessage, InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { NonRetryableError } from '@spinajs/durable';
-import { isPlainObject } from '@spinajs/util';
+import { MAX_TIMER_MS, isPlainObject } from '@spinajs/util';
 import { QueueHeaders, readQueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
 import { QueueMessageType, isJob } from './interfaces.js';
@@ -79,11 +79,8 @@ function forcedCountHeader(message: IQueueMessage, forcedCount: number | undefin
   return { [QueueHeaders.ForcedCount]: String(forcedCount ?? 0) };
 }
 
-// setTimeout fires at once past 2^31 - 1 ms (about 24.8 days), so a transport timer cannot wait longer
-const MAX_DELAY_MS = 2 ** 31 - 1;
-
 /** A whole number of milliseconds a timer can wait: NaN and negatives are 0, anything too long is the timer's limit. */
-const toDelay = (ms: number): number => (Number.isNaN(ms) ? 0 : Math.min(Math.max(0, Math.round(ms)), MAX_DELAY_MS));
+const toDelay = (ms: number): number => (Number.isNaN(ms) ? 0 : Math.min(Math.max(0, Math.round(ms)), MAX_TIMER_MS));
 
 export function backoffDelay(backoff: DeliveryBackoff, attempt: number): number {
   // 0 * 2^1024 is NaN, not 0
