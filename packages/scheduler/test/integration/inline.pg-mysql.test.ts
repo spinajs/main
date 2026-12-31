@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
+import { PROCESS_REPLICA_ID } from '@spinajs/durable';
 import {
-  defaultReplicaId,
   defineSchedule,
   RunModel,
   ScheduledTask,
@@ -47,7 +47,7 @@ for (const target of REAL_DB_TARGETS) {
       const held = await queuedRun('it-inline-all', now, {
         Status: 'running',
         Forced: true,
-        LeaseOwner: defaultReplicaId(),
+        LeaseOwner: PROCESS_REPLICA_ID,
         LeaseUntil: now + 3_600_000,
       });
 

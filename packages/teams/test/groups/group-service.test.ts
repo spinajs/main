@@ -2,12 +2,12 @@ import * as chai from 'chai';
 import 'mocha';
 import { randomUUID } from 'node:crypto';
 
-import { AccessDenied } from '@spinajs/authz';
+import { AccessDenied, currentPrincipal, runWithPrincipal } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 
-import { GroupService, TeamService } from '../../src/index.js';
+import { DefaultGroupService, Group, GroupService, TeamService } from '../../src/index.js';
 import type { TeamView } from '../../src/index.js';
 import { groupRef, teamRef } from '../../src/refs.js';
 import { failure, person, refOf, teamCreator } from '../support/people.js';
@@ -126,6 +126,21 @@ describe('GroupService', function () {
     expect(await stack.authz.can(u, 'team:read', teamRef(team.id))).to.equal(false);
     expect(await stack.rows('authz_assignment', { scope_type: 'group', scope_id: c.id })).to.deep.equal([]);
     expect(await groups.listGroups(person('stranger'), team.id)).to.deep.equal({ items: [], total: 0 });
+  });
+
+  it('an override of beforeDelete runs as the principal of the request', async () => {
+    const { owner, team } = await ownedTeam();
+    const g = await groups.createGroup(owner, team.id, { slug: slug('g'), name: 'G' });
+    let seen: Principal | undefined;
+    class Recording extends DefaultGroupService {
+      protected override async beforeDelete(group: Group): Promise<void> {
+        seen = currentPrincipal();
+        await super.beforeDelete(group);
+      }
+    }
+    await runWithPrincipal(owner, () => new Recording().deleteGroup(owner, g.id));
+    expect(seen?.id).to.equal(owner.id);
+    expect(await failure(groups.getGroup(owner, g.id))).to.be.instanceOf(ResourceNotFound);
   });
 
   it('an archived team’s groups are frozen', async () => {

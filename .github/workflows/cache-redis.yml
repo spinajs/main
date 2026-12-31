@@ -9,12 +9,16 @@ on:
     paths:
       - 'packages/cache/**'
       - 'packages/cache-redis/**'
+      - 'packages/message-bus/**'
+      - 'packages/redis/**'
       - 'packages/testing/**'
       - '.github/workflows/cache-redis.yml'
   pull_request:
     paths:
       - 'packages/cache/**'
       - 'packages/cache-redis/**'
+      - 'packages/message-bus/**'
+      - 'packages/redis/**'
       - 'packages/testing/**'
       - '.github/workflows/cache-redis.yml'
   workflow_dispatch:

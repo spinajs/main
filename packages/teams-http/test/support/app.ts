@@ -13,6 +13,8 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { FILE_PROVIDER_INSTANCES, fsService } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
+import { ActionHook } from '@spinajs/hooks';
+import type { BeforeContext } from '@spinajs/hooks';
 import { BaseController, Controllers, HttpServer, RouteMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, IRouteOutcome, Request } from '@spinajs/http';
 import { AuthorizationModel, ScopeAttributeStore, WritableScopeAttributeStore } from '@spinajs/authz';
@@ -27,8 +29,6 @@ import type { ContractTestingHandle } from '@spinajs/testing';
 import { InvitationMailer, VerifiedEmailSource } from '@spinajs/teams';
 import type { InvitationMail } from '@spinajs/teams';
 
-// Not exported by authz-testing; a relative import, as authz-http-admin's tests reach authz-rbac's.
-import { registerWorldHooks } from '../../../authz-testing/src/host/hooks.js';
 import { TEAMS_HTTP_CONTROLLERS } from '../../src/controller-list.js';
 
 chai.use(chaiHttp);
@@ -68,6 +68,18 @@ export class RouteProbe extends RouteMiddleware {
     RouteProbe.outcome = undefined;
     if (RouteProbe.refuseWith) throw RouteProbe.refuseWith;
     RouteProbe.outcome = await proceed();
+  }
+}
+
+/** Refuses a grant of `test.frozen` and crashes on one of `test.crashing`. */
+class RoleGrantHook extends ActionHook<'authz.admin.command'> {
+  public readonly actions = ['authz.admin.command'] as const;
+
+  public before(ctx: BeforeContext<'authz.admin.command'>): void {
+    const { command } = ctx.input;
+    if (command.kind !== 'assignment.grant') return;
+    if (command.role === 'test.frozen') ctx.refuse('frozen');
+    if (command.role === 'test.crashing') throw new Error('test: the hook crashed');
   }
 }
 
@@ -137,6 +149,7 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
       });
       this.set(['authz', 'rbac', 'roles', 'test.tenant-reader'], { scopeTypes: ['$global'], grants: ['tenant:read'] });
       this.set(['authz', 'rbac', 'roles', 'test.tenant-auditor'], { scopeTypes: ['tenant'], grants: ['tenant:read'] });
+      this.set(['authz', 'rbac', 'roles', 'test.tenant-adder'], { scopeTypes: ['tenant'], grants: ['tenant:members.add'] });
       // First among the global route middlewares: the scope must exist before any other beforePolicy middleware.
       this.set(['http', 'routes', 'middlewares'], ['TenantMiddleware', ...(this.get<unknown[]>(['http', 'routes', 'middlewares']) ?? [])]);
     }
@@ -162,7 +175,7 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
             'test.platform': { grants: ['team:create'], scopeTypes: ['$global'] },
             'test.reader': { grants: ['team:read', 'team:update', 'team:archive'] },
             'test.barred': { deny: true, grants: ['team:read'] },
-            // A grant of the first is refused by an action hook, a grant of the second meets a hook that throws.
+            // For RoleGrantHook.
             'test.frozen': { grants: ['team:read'], scopeTypes: ['team'] },
             'test.crashing': { grants: ['team:read'], scopeTypes: ['team'] },
           },
@@ -214,6 +227,7 @@ export async function startTeamsApp(options: { readonly tenancy?: boolean } = {}
   DI.register(RecordingInvitationMailer).as(InvitationMailer);
   DI.register(AttributesEmailSource).as(VerifiedEmailSource);
   DI.register(RouteProbe).as(RouteMiddleware);
+  DI.register(RoleGrantHook).as(ActionHook);
 
   for (const b of (await DI.resolve(Array.ofType(Bootstrapper))) as Bootstrapper[]) {
     await b.bootstrap();
@@ -224,15 +238,6 @@ export async function startTeamsApp(options: { readonly tenancy?: boolean } = {}
   contract.enable(config);
   // Before anything resolves the root AuthzService, whose boot reads the models and stores registered here.
   const root = DI.RootContainer;
-  const command = { action: 'authz.admin.command' };
-  registerWorldHooks(
-    root,
-    [
-      { ...command, refuse: 'frozen', when: { role: 'test.frozen' } },
-      { ...command, error: true, when: { role: 'test.crashing' } },
-    ],
-    (path, value) => config.set([...path], value),
-  );
   const attributes = new DbScopeAttributeStore();
   root.register(testHost.instance(attributes)).as(ScopeAttributeStore);
   root.register(testHost.instance(attributes)).as(WritableScopeAttributeStore);

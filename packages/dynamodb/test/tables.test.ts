@@ -127,6 +127,16 @@ describe('DynamoDbTables', function () {
     expect(messages()).to.deep.equal([]);
   });
 
+  it('leaves a TTL that is still being enabled alone', async () => {
+    fake.tableExists = true;
+    fake.around = (command, _input, run) => (command === 'DescribeTimeToLiveCommand' ? Promise.resolve({ TimeToLiveDescription: { TimeToLiveStatus: 'ENABLING', AttributeName: 'ExpiresAt' } }) : run());
+
+    await ensure();
+
+    expect(commands()).to.deep.equal(['DescribeTableCommand', 'DescribeTimeToLiveCommand']);
+    expect(messages()).to.deep.equal([]);
+  });
+
   it('warns about a TTL on another attribute and keeps it', async () => {
     fake.tableExists = true;
     fake.ttlAttribute = 'Other';

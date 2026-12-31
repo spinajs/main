@@ -1,14 +1,13 @@
-import { Connection, Json, Model, ModelBase, Primary } from '@spinajs/orm';
+import { Connection, Int64, Json, Model, ModelBase, Primary } from '@spinajs/orm';
 import type { EventState } from '../contract.js';
 import { WORKFLOW_CONNECTION } from '../workflow-config.js';
-import { Int8 } from './converters.js';
 
 @Connection(WORKFLOW_CONNECTION)
 @Model('__workflow_event')
 export class WorkflowEventModel extends ModelBase {
-  /** BIGINT: Postgres hands it back as a string, so read it through `Number()`. */
   @Primary()
-  public Id: number | string;
+  @Int64('number')
+  public Id: number;
 
   public InstanceId: string;
 
@@ -25,6 +24,6 @@ export class WorkflowEventModel extends ModelBase {
 
   public ConsumedByKey: string | null;
 
-  @Int8()
+  @Int64('number')
   public ReceivedAt: number;
 }

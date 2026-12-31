@@ -101,7 +101,7 @@ To find the compensations after a restart, the engine replays `run` with only re
 { "workflow": { "compensateOnCancel": true } }
 ```
 
-- **Slow compensations.** A compensation running longer than `workflow.compensationTimeout` (default 3 × `workflow.leaseTtl`) has `comp.signal` aborted and is retried. Pass the signal to your HTTP client so the attempt really stops.
+- **Slow compensations.** A compensation running longer than `workflow.compensationTimeout` (default 3 minutes) has `comp.signal` aborted and is retried. Pass the signal to your HTTP client so the attempt really stops.
 - **Undo with follow-up work.** A compensation cannot make durable calls. When undoing needs several journaled steps, emit a queue job or start another workflow instance from it, with an id derived from `comp.instanceId` so a repeat starts nothing new.
 
 ## Pitfalls

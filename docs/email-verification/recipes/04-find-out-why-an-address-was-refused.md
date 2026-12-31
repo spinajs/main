@@ -11,6 +11,7 @@ A customer writes to support: "your sign-up says my address is not accepted". Th
 ## What you need
 
 - Packages: `@spinajs/email-verification` with a shared store, so that the CLI and the app see the same lists (see [Choosing a store](../06-choosing-a-store.md))
+- For step 1: `@spinajs/log`, imported once in the app; without a log package a refusal leaves no log line
 - The check set up: [Refuse throwaway and dead email domains](01-refuse-throwaway-addresses.md)
 
 ## Steps
