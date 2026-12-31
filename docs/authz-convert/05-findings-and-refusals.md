@@ -87,7 +87,7 @@ A refusal ends the run with exit code `1` and no file. `ConversionError.problems
 | `cors-empty` | `http.cors.origins` is an empty list: 2.x answered every origin, 3.0 none. |
 | `cookie-secret` | `http.cookie.secret` is unset, the public 2.x default, or written in a config file instead of a secret reference. |
 | `cookie-rename`, `cookie-secure` | The session cookie gets the `__Host-` name; `secure: false` no longer relaxes it. |
-| `password-expiry-default`, `lockout-default`, `default-role-default`, `guest-role-missing` | See [Package defaults](#package-defaults). |
+| `password-expiry-default`, `lockout-default`, `default-role-default`, `guest-role-missing`, `admin-impersonates` | See [Package defaults](#package-defaults). |
 
 ### Notes (`info`)
 
@@ -95,7 +95,7 @@ A refusal ends the run with exit code `1` and no file. `ConversionError.problems
 | --- | --- |
 | `guest-role`, `removed`, `package-array`, `mfa-off` | A key converted with a documented change. |
 | `grants-nothing`, `own-under-any`, `delete-fields` | A grant 2.x did not give, or a part with no 3.0 effect. |
-| `package-grant`, `package-extends` | An app grant or `$extend` on a key the 2.x packages also set. `package-extends` is a warning for `system`, which no 3.0 package defines. |
+| `package-grant`, `package-extends` | An app grant on a key the 2.x packages also set, or an app `$extend` that leaves out the role the 2.x package extended there. `package-extends` is a warning for `system`, which no 3.0 package defines. |
 | `guard-privileged-permission` | An admin guard was written without `privilegedPermission`; it counts `@spinajs/authz-rbac`'s default `users:update`. |
 | `assignable` | Roles written `assignable: false` (with `--db`), or the candidates (without it). |
 | `extends-outside` | Roles extended but defined in no config file; a 3.0 package fragment must define them. |
@@ -116,6 +116,7 @@ The converter reads only the app's own files. Where the app left a key out and r
 | `rbac.defaultRole` | `default-role-default` (warning) | 2.x gave new users `guest`; nothing is written, so new users get no role. |
 | `rbac.enableGuestAccount` | `guest-default` (note) | 3.0 turns the anonymous principal on; set `authz.principals.anonymous.enabled: false` to match 2.x. |
 | `rbac.enableGuestAccount: true` without a `guest` role | `guest-role-missing` (warning) | 3.0 refuses the unknown role at boot unless a package fragment defines it. |
+| `user:impersonate` on `admin` | `admin-impersonates` (warning) | The `admin` role of `@spinajs/users` holds `user:impersonate`; set `authz.rbac.roles.admin.revoke: ['user:impersonate']` to keep the 2.x rights. |
 
 These checks run only when the view holds `rbac` keys.
 
