@@ -1,17 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { DI, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
-import { Event, IQueueJob, IQueueMessage, Job, PermanentJobFailure, QueueEvent, QueueJob, QueueMessageType, queueRedelivery, readQueueHeaders } from '@spinajs/queue';
+import { Event, IQueueConnectionOptions, IQueueJob, IQueueMessage, Job, PermanentJobFailure, QueueEvent, QueueJob, QueueMessageType, queueRedelivery, readQueueHeaders } from '@spinajs/queue';
 import { conformanceRouting, deadLetterBody, describeQueueTransportConformance, type TransportHarness } from '@spinajs/queue/testing';
 import { DateTime } from 'luxon';
 import * as chai from 'chai';
 import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
-import { StompQueueClient } from '../src/connection.js';
+import { StompQueueClient, type StompQueueSubscription } from '../src/connection.js';
 import { describeWebSocketError } from '../src/websocket.js';
-import '../src/connection-factory.js';
 import { connectionOptions } from './support/connection.js';
 
 chai.use(chaiAsPromised);
@@ -46,7 +45,13 @@ class FakeStompClient {
   // when false, broker never confirms publishes ( to test receipt timeout )
   public autoReceipt = true;
 
-  constructor(public config: any) {}
+  public reconnectDelay: number | undefined;
+
+  constructor(public config: any) {
+    // as stompjs copies its config
+    const { reconnectDelay }: { reconnectDelay?: number } = config;
+    this.reconnectDelay = reconnectDelay;
+  }
 
   public activate() {
     this.active = true;
@@ -119,11 +124,7 @@ class TestableStompClient extends StompQueueClient {
   }
 
   public get subs() {
-    return this.Subscriptions;
-  }
-
-  public get pending() {
-    return this.PendingEmits;
+    return this.Subscriptions.all();
   }
 }
 
@@ -161,9 +162,12 @@ function options(extra: Record<string, unknown> = {}) {
   });
 }
 
+const built: TestableStompClient[] = [];
+
 /** Build a client and drive it to the connected state. */
-async function connected(extra: Record<string, unknown> = {}) {
-  const c = new TestableStompClient(options(extra));
+async function connected(extra: Record<string, unknown> = {}, Client = TestableStompClient) {
+  const c = new Client(options(extra));
+  built.push(c);
   const p = c.resolve();
   c.fake.simulateConnect();
   await p;
@@ -240,6 +244,9 @@ describe('stomp queue transport - unit', function () {
     DI.register(ConnectionConf).as(Configuration);
     await DI.resolve(Configuration);
   });
+
+  // a client that was dropped redials until it is disposed
+  afterEach(() => Promise.all(built.splice(0).map((c) => c.dispose())));
 
   after(() => {
     DI.unregister(ConnectionConf);
@@ -339,7 +346,35 @@ describe('stomp queue transport - unit', function () {
       expect(c.fake.deactivated).to.be.true;
     });
 
-    it('honours a configured clientId in the shipped factory', async () => {
+    it('asks the credential provider registered in the container that built the client', async () => {
+      class ChildProvider {
+        public getCredentials() {
+          return Promise.resolve({ login: 'child-user', passcode: 'child-pass' });
+        }
+      }
+      const clients: TestableStompClient[] = [];
+      @PerInstanceCheck()
+      class Built extends TestableStompClient {
+        constructor(entry: IQueueConnectionOptions) {
+          super(entry);
+          clients.push(this);
+        }
+      }
+      const child = DI.child();
+      child.register(ChildProvider).as('ChildCredProvider');
+
+      const resolving = child.resolve(Built, [options({ credentialProvider: 'ChildCredProvider' })]);
+      await tick();
+      const [client] = clients;
+      await client.fake.beforeConnect();
+      client.fake.simulateConnect();
+      await resolving;
+
+      expect(client.fake.connectHeaders).to.include({ login: 'child-user', passcode: 'child-pass' });
+      await child.dispose();
+    });
+
+    it('honours a configured clientId when the container builds the client', async () => {
       const stub = sinon.stub(StompQueueClient.prototype, 'resolve').resolves();
       try {
         const c = await DI.resolve(StompQueueClient, [options({ clientId: 'replica-1' })]);
@@ -365,6 +400,12 @@ describe('stomp queue transport - unit', function () {
       const inner: any = new Error('getaddrinfo ENOTFOUND mq.internal');
       inner.code = 'ENOTFOUND';
       expect(describeWebSocketError({ type: 'error', error: inner })).to.eq('getaddrinfo ENOTFOUND mq.internal ( ENOTFOUND )');
+    });
+
+    it('gives the reason for each address when a name with several addresses refuses', () => {
+      const refused = new AggregateError([new Error('connect ECONNREFUSED ::1:61614'), new Error('connect ECONNREFUSED 127.0.0.1:61614')]);
+      const error = Object.assign(refused, { code: 'ECONNREFUSED' });
+      expect(describeWebSocketError({ type: 'error', message: '', error })).to.eq('connect ECONNREFUSED ::1:61614; connect ECONNREFUSED 127.0.0.1:61614 ( ECONNREFUSED )');
     });
 
     it('falls back to the event message, then type, then a placeholder', () => {
@@ -429,7 +470,7 @@ describe('stomp queue transport - unit', function () {
 
       // subscribe BEFORE the connection is up
       await c.subscribe('/queue/early', sinon.stub().resolves());
-      expect(c.subs.has('/queue/early')).to.be.true;
+      expect(c.subs.some((s) => s.key === '/queue/early')).to.be.true;
       expect(c.fake?.subscriptions ?? []).to.have.length(0);
 
       const p = c.resolve();
@@ -491,7 +532,31 @@ describe('stomp queue transport - unit', function () {
       c.unsubscribe('/queue/a');
 
       await expect(c.subscribe(OrderShipped, sinon.stub().resolves())).to.be.rejectedWith(InvalidArgument, /already has a handler/);
-      expect([...c.subs.keys()]).to.deep.equal(['/queue/b']);
+      expect(c.subs.map((s) => s.key)).to.deep.equal(['/queue/b']);
+    });
+
+    it('keeps no handler when an overridden hook throws for a later channel', async () => {
+      class OnlyQueueA extends TestableStompClient {
+        protected override applySubscription(desc: StompQueueSubscription) {
+          if (desc.channel !== '/queue/a') throw new Error('not allowed');
+          super.applySubscription(desc);
+        }
+      }
+      const c = await connected({}, OnlyQueueA);
+      sinon.stub(c, 'getChannelForMessage').returns(['/queue/a', '/queue/b']);
+
+      await expect(c.subscribe(OrderShipped, sinon.stub().resolves())).to.be.rejectedWith('not allowed');
+
+      expect(c.subs).to.deep.equal([]);
+      expect(subscriptionOn(c, '/queue/a').unsubscribe.calledOnce).to.eq(true);
+    });
+
+    it('refuses a subscribe after dispose()', async () => {
+      const c = await connected();
+      await c.dispose();
+
+      await expect(c.subscribe('/queue/late', sinon.stub().resolves())).to.be.rejectedWith(UnexpectedServerError, /is disposed/);
+      expect(c.subs).to.deep.equal([]);
     });
 
     it('delivers to every message class routed to the same channel and keeps the subscription until the last one leaves', async () => {
@@ -641,33 +706,38 @@ describe('stomp queue transport - unit', function () {
       expect(h.receipt).to.be.a('string');
     });
 
-    it('buffers messages emitted while disconnected and flushes them on connect', async () => {
-      const c = new TestableStompClient(options());
+    it('sends what was emitted while the broker was away once it is back', async () => {
+      const c = await connected();
+      c.fake.simulateDrop();
+      const emits = Array.from({ length: 20 }, () => c.emit(qMessage()));
+      await tick();
+      expect(c.fake.published).to.have.length(0);
 
-      const emitP = c.emit(qMessage());
-      expect(c.pending).to.have.length(1);
-      expect(c.fake?.published ?? []).to.have.length(0);
-
-      const p = c.resolve();
       c.fake.simulateConnect();
-      await p;
-      await emitP;
+      await Promise.all(emits);
 
-      expect(c.pending).to.have.length(0);
-      expect(c.fake.published).to.have.length(1);
+      expect(c.fake.published).to.have.length(20);
     });
 
-    it('rejects only the buffered emit whose message has no JSON form and sends the others', async () => {
-      const c = new TestableStompClient(options());
+    it('rejects an emit whose message has no JSON form at once, also while the broker is away', async () => {
+      const c = await connected();
+      c.fake.simulateDrop();
 
-      const refused = expect(c.emit(qMessage({ Name: 'NoJson', Total: 10n } as Partial<IQueueMessage>))).to.be.rejectedWith(TypeError, /BigInt/);
-      const sent = c.emit(qMessage());
+      await expect(c.emit(qMessage({ Name: 'NoJson', Total: 10n } as Partial<IQueueMessage>))).to.be.rejectedWith(TypeError, /BigInt/);
+    });
 
-      const p = c.resolve();
-      c.fake.simulateConnect();
-      await Promise.all([p, refused, sent]);
+    it('rejects an emit when the broker stays away for longer than every attempt waits', async () => {
+      const c = await connected({ options: { emitReconnectTimeout: 20, emitRetries: 1, emitRetryDelay: 1 } });
+      c.fake.simulateDrop();
 
-      expect(c.fake.published.map((f) => (JSON.parse(f.body) as IQueueMessage).Name)).to.deep.eq(['TestEvent']);
+      await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /Timeout waiting for queue connection/);
+    });
+
+    it('rejects an emit when the connection is down and reconnect is off', async () => {
+      const c = await connected({ reconnectDelay: 0, options: { emitRetries: 1, emitRetryDelay: 1 } });
+      c.fake.simulateDrop();
+
+      await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /is down and does not reconnect/);
     });
 
     it('rejects when the broker never confirms the publish ( receipt timeout )', async () => {
@@ -678,7 +748,7 @@ describe('stomp queue transport - unit', function () {
     });
 
     it('re-sends an emit whose receipt was lost to a connection drop once reconnected', async () => {
-      const c = await connected({ retryDelay: 10, options: { receiptTimeout: 30, emitRetries: 2 } });
+      const c = await connected({ options: { receiptTimeout: 30, emitRetries: 2, emitRetryDelay: 10 } });
       c.fake.autoReceipt = false;
 
       const outcome = c.emit(qMessage()).then(
@@ -694,8 +764,18 @@ describe('stomp queue transport - unit', function () {
       expect(await outcome).to.eq('sent');
     });
 
+    it('waits options.emitRetryDelay before a publish retry, not the retryDelay of jobs', async () => {
+      const c = await connected({ retryDelay: 60000, options: { receiptTimeout: 5, emitRetries: 1, emitRetryDelay: 1 } });
+      c.fake.autoReceipt = false;
+
+      const err: unknown = await c.emit(qMessage()).catch((e: unknown) => e);
+
+      expect(err).to.be.instanceOf(UnexpectedServerError);
+      expect(c.fake.published).to.have.length(2);
+    });
+
     it('rejects an emit waiting for a reconnect when the client is disposed', async () => {
-      const c = await connected({ retryDelay: 10, options: { receiptTimeout: 30, emitRetries: 1 } });
+      const c = await connected({ options: { receiptTimeout: 30, emitRetries: 1, emitRetryDelay: 10 } });
       c.fake.autoReceipt = false;
 
       const outcome = c.emit(qMessage()).then(
@@ -1084,7 +1164,7 @@ describe('stomp queue transport - unit', function () {
       c.unsubscribe('/queue/x');
 
       expect(sub.unsubscribe.calledOnce).to.be.true;
-      expect(c.subs.has('/queue/x')).to.be.false;
+      expect(c.subs.some((s) => s.key === '/queue/x')).to.be.false;
     });
 
     it('does not replay an unsubscribed channel after reconnect', async () => {
@@ -1107,7 +1187,7 @@ describe('stomp queue transport - unit', function () {
       expect(c.fake.unsubscribed).to.have.length(1);
       expect(c.fake.unsubscribed[0].id).to.eq('sub-1@/topic/durable');
       expect(c.fake.unsubscribed[0].headers['activemq.subscriptionName']).to.eq('sub-1');
-      expect(c.subs.size).to.eq(0);
+      expect(c.subs.length).to.eq(0);
     });
 
     it('forgets a durable subscription unsubscribed while disconnected and does not replay it', async () => {
@@ -1191,12 +1271,24 @@ describe('stomp queue transport - unit', function () {
       expect(c.fake.deactivated).to.be.true;
     });
 
-    it('rejects emits that are still buffered at dispose time', async () => {
-      const c = new TestableStompClient(options());
-      const emitP = c.emit(qMessage()); // buffered - never connected
+    it('rejects a waiting emit at once, without the retries that are left', async () => {
+      const c = await connected({ retryDelay: 5000 });
+      c.fake.simulateDrop();
+      const outcome = expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /is disposed/);
+      await tick();
+
+      const started = Date.now();
+      await c.dispose();
+      await outcome;
+
+      expect(Date.now() - started).to.be.lessThan(1000);
+    });
+
+    it('refuses an emit after dispose()', async () => {
+      const c = await connected();
       await c.dispose();
 
-      await expect(emitP).to.be.rejectedWith(UnexpectedServerError);
+      await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /is disposed/);
     });
 
     it('rejects whenReady() calls still waiting at dispose time', async () => {
@@ -1209,13 +1301,17 @@ describe('stomp queue transport - unit', function () {
   });
 
   describe('client-id', () => {
-    afterEach(() => {
-      delete process.env.QUEUE_INSTANCE_ID;
+    const settings = () => DI.get(Configuration)!;
+
+    beforeEach(() => {
+      settings().set('app.name', 'orders');
+      settings().set('process.env.APP_ENV', 'production');
+      settings().set('process.env.QUEUE_INSTANCE_ID', undefined);
     });
 
-    it('uses the connection name when nothing else is set', async () => {
+    it('uses app name, environment and connection name when nothing else is set, for a subclass too', async () => {
       const c = await connected({ name: 'jobs-a' });
-      expect(c.ClientId).to.eq('jobs-a');
+      expect(c.ClientId).to.eq('orders-production-jobs-a');
     });
 
     it('appends options.clientIdSuffix and sends it in the CONNECT headers', async () => {
@@ -1225,15 +1321,23 @@ describe('stomp queue transport - unit', function () {
     });
 
     it('falls back to QUEUE_INSTANCE_ID for the suffix', async () => {
-      process.env.QUEUE_INSTANCE_ID = 'worker-1';
+      settings().set('process.env.QUEUE_INSTANCE_ID', 'worker-1');
       const c = await connected({ name: 'jobs-c' });
-      expect(c.ClientId).to.eq('jobs-c-worker-1');
+      expect(c.ClientId).to.eq('orders-production-jobs-c-worker-1');
     });
 
     it('ignores an empty QUEUE_INSTANCE_ID', async () => {
-      process.env.QUEUE_INSTANCE_ID = '';
+      settings().set('process.env.QUEUE_INSTANCE_ID', '');
       const c = await connected({ name: 'jobs-d' });
-      expect(c.ClientId).to.eq('jobs-d');
+      expect(c.ClientId).to.eq('orders-production-jobs-d');
+    });
+
+    it('is still known to a socket event after the configuration is gone', async () => {
+      const c = await connected({ name: 'jobs-f' });
+      DI.clearCache();
+
+      expect(() => c.fake.onDisconnect()).to.not.throw();
+      expect(c.ClientId).to.eq('orders-production-jobs-f');
     });
 
     it('explains a duplicate client-id refusal', async () => {
@@ -1336,7 +1440,7 @@ describe('stomp queue transport - unit', function () {
       c.unsubscribe('/topic/shared');
 
       expect(subs.map((s) => s.unsubscribe.calledOnce)).to.deep.equal([true, true]);
-      expect(c.subs.size).to.equal(0);
+      expect(c.subs.length).to.equal(0);
     });
 
     it('unsubscribes a message class from its own subscription id only', async () => {
@@ -1366,7 +1470,7 @@ describe('stomp queue transport - unit', function () {
       c.unsubscribe('/topic/durable', true);
 
       expect(c.fake.unsubscribed).to.deep.equal([{ id: 'sub-1@/topic/durable', headers: { 'activemq.subscriptionName': 'sub-1' } }]);
-      expect([...c.subs.values()].map((d) => d.channel)).to.deep.equal(['/topic/other']);
+      expect(c.subs.map((d) => d.channel)).to.deep.equal(['/topic/other']);
     });
 
     it('leaves no subscription behind after dispose', async () => {
@@ -1377,7 +1481,7 @@ describe('stomp queue transport - unit', function () {
 
       await c.dispose();
 
-      expect(c.subs.size).to.equal(0);
+      expect(c.subs.length).to.equal(0);
     });
   });
 
@@ -1604,7 +1708,7 @@ describe('stomp queue transport - unit', function () {
 
       expect(sub.unsubscribe.calledOnce).to.equal(true);
       expect(c.fake.unsubscribed).to.have.length(0);
-      expect(c.subs.size).to.equal(0);
+      expect(c.subs.length).to.equal(0);
     });
   });
 

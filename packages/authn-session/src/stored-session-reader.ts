@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 import { Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import { asString, isDefined } from '@spinajs/util';
 import type { ISession } from './contracts.js';
 import { refFromKey } from './match.js';
 import { decodeSessionData } from './session-codec.js';
@@ -39,14 +39,6 @@ export interface StoredSession {
 
 const PASSED = DateTime.fromMillis(0, { zone: 'utc' });
 
-// Each answers undefined for a value it cannot read.
-const textOf = (value: unknown) => (typeof value === 'string' ? value : undefined);
-
-function ownerOf(value: unknown): IdentityRef | undefined {
-  const ref = refFromKey(value);
-  return ref?.id ? ref : undefined;
-}
-
 /** A number is no instant: luxon reads 2099 as a year. */
 function instantOf(value: unknown): DateTime | undefined {
   const at = typeof value === 'string' ? DateTime.fromISO(value) : value;
@@ -62,8 +54,6 @@ function dataOf(value: unknown): Map<string, unknown> | undefined {
   }
 }
 
-const isNone = (value: unknown) => value === undefined || value === null;
-
 /** Builds the session of a stored row, with one rule for damaged rows in every persistent store. */
 @Injectable()
 export class StoredSessionReader {
@@ -75,7 +65,7 @@ export class StoredSessionReader {
    * `Expiration` has passed: it signs nobody in, and a revocation still finds it by its owner.
    */
   public read(row: StoredSession): ISession | null {
-    const subject = ownerOf(row.Subject);
+    const subject = refFromKey(row.Subject);
     if (!subject) {
       return null;
     }
@@ -91,13 +81,13 @@ export class StoredSessionReader {
     const session = new UserSession({
       SessionId: row.SessionId,
       Subject: subject,
-      Impersonator: field('Impersonator', ownerOf(row.Impersonator), isNone(row.Impersonator)),
+      Impersonator: field('Impersonator', refFromKey(row.Impersonator), !isDefined(row.Impersonator)),
       State: field('State', row.State === 'active' || row.State === 'pending' ? row.State : undefined) ?? 'pending',
       Creation: field('Creation', instantOf(row.Creation)) ?? PASSED,
       Expiration: field('Expiration', instantOf(row.Expiration), row.Expiration === undefined),
       Data: field('Data', dataOf(row.Data)) ?? new Map<string, unknown>(),
-      ExternalKey: field('ExternalKey', textOf(row.ExternalKey), isNone(row.ExternalKey)),
-      Tenant: field('Tenant', textOf(row.Tenant), isNone(row.Tenant)),
+      ExternalKey: field('ExternalKey', asString(row.ExternalKey), !isDefined(row.ExternalKey)),
+      Tenant: field('Tenant', asString(row.Tenant), !isDefined(row.Tenant)),
     });
 
     if (unreadable.length > 0) {

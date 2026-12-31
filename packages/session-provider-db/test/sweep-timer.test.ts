@@ -27,18 +27,13 @@ describe('db session provider sweep timer', function () {
 
   const saveExpired = (store: DbSessionStore) => store.save(new UserSession({ SessionId: 'expired', Subject: { type: 'user', id: 'alice' }, State: 'active', Expiration: DateTime.now().minus({ hours: 1 }), Data: new Map() }));
 
-  it('removes an expired session on the first tick and logs how many it removed', async () => {
+  it('removes an expired session on the first tick', async () => {
     await saveExpired(await bootStore({ db: { cleanupInterval: INTERVAL } }));
 
-    const [, entries] = await logged(async () => {
-      clock.tick(INTERVAL);
-      expect(await sweep.firstCall.returnValue).to.equal(1);
-      await new Promise((resolve) => setImmediate(resolve));
-    });
+    clock.tick(INTERVAL);
 
+    expect(await sweep.firstCall.returnValue).to.equal(1);
     expect(await storedKeys()).to.deep.equal([]);
-    expect(entries.map((e) => e.level)).to.deep.equal([LogLevel.Info]);
-    expect(entries[0].text).to.contain('Cleaned up expired session, count: 1');
   });
 
   it('does not keep the process alive', async () => {

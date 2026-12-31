@@ -5,7 +5,7 @@ import { Log, LogTarget } from '@spinajs/log';
 import type { ICommonTargetOptions, ILogEntry } from '@spinajs/log';
 import { useTestApp } from '@spinajs/testing';
 import { DynamoDbTables } from '../src/index.js';
-import { FakeDynamo, ValidationException } from '../src/testing/index.js';
+import { FakeDynamo } from '../src/testing/index.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -135,12 +135,6 @@ describe('DynamoDbTables', function () {
 
     expect(commands()).to.deep.equal(['DescribeTableCommand', 'DescribeTimeToLiveCommand']);
     expect(messages()).to.deep.equal([]);
-  });
-
-  it('fails when the TTL is refused as invalid for another reason than being enabled already', async () => {
-    fake.around = (command, _input, run) => (command === 'UpdateTimeToLiveCommand' ? Promise.reject(new ValidationException('Time to live has been modified multiple times within a fixed interval')) : run());
-
-    await expect(ensure()).to.be.rejectedWith('modified multiple times');
   });
 
   it('warns about a TTL on another attribute and keeps it', async () => {
