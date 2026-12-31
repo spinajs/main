@@ -46,6 +46,7 @@ loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
 - A new `@AccessResource` option: the allowed keys and the `key` JSON in `normalize()`, `buildEntry()`, and
   `registrationKey()` in `packages/compiler/src/extractors/access-resources.ts`, which copies that key.
+- `src/api.ts` is frozen: ask first, then `npm run build` and `node scripts/api-snapshot.mjs --update` from the root.
 - A column of the decision log: a new migration, the model, `rowOf()`, `recordOf()` and `authz-replay`.
 - `plan/index.ts`: authz-rbac and authz-rebac implement it. A term without `applyRls` cannot be in a policy.
 - `ParentEntry`, `registerParentSource()`, `entryOf()`, `classesOf()` and `forgetsInDeleteTransaction()`: `tenancy-orm`

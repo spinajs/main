@@ -45,6 +45,7 @@ From `packages/authz-rebac`, one file or one test:
 
 - **The walk or a caveat rule**: `packages/authz-ir/src/eval/check.ts` is the same walk for the verifier, and
   `ir-agreement.test.ts` compares the two.
+- **`src/contracts.ts` is frozen**: ask first, then `npm run build` and `node scripts/api-snapshot.mjs --update` from the root.
 - **A member of `TupleStore`**: applications subclass it, so give it a default. `reverseMany`, `reverseTuples` and
   `caveatsOn` do that.
 - **Columns or key formats of `authz_rebac_tuple`**: `rebac.tuples`, the generated RLS policies in the database, and

@@ -75,5 +75,6 @@ Checked and left on purpose. Do not report or "repair" these:
 - `currentPrincipal()`, `authzStorage()`, `runWithPrincipal()`, `authz()` stay functions: a model method or a query hook
   has nothing injected, and a service that kept the storage would answer `UNATTENDED` without an error.
 - `Authorizer` stays one class: a split adds lines and gives no second user.
-- The ids of generations and principals are unique in the process, not per engine: caches are shared between domains.
+- The ids of generations and principals are unique in the process, not per engine: a request scope that began under one
+  engine must not match a rebuilt one.
 - The buffer of `DecisionLogTap`: `BatchQueue` would drop records that arrive after the shutdown.

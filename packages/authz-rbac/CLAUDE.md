@@ -51,7 +51,9 @@ From `packages/authz-rbac`, one file or one test: `npx mocha --no-config --exten
 - **Exports that look internal are used outside.** `users`: `assignmentHoldersQuery`, `compileRoles`, `RoleGraph`.
   `users-http`: `guardSwitches`, `loadTokenRoleRules`. `teams` and packages in other repositories: `loadRoleIndex`,
   `honoured`, `rowsUpward`, `subjectKeyOf`; keep their signatures.
-- **`DefaultAdminGuard` and `RbacAdminReader`**: applications subclass them. A changed protected method breaks them.
+- **`DefaultAdminGuard` and `RbacAdminReader`**: applications subclass them. A changed public method,
+  `kinds` or the protected `log` breaks them.
+- **`src/contracts.ts` is frozen**: ask first, then `npm run build` and `node scripts/api-snapshot.mjs --update` from the root.
 
 ## Old patterns
 

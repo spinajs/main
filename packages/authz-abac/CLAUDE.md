@@ -46,6 +46,7 @@ From `packages/authz-abac`, one file or one test:
   own.
 - **Relation, caveat and opaque names in `ir.ts`** are read by `authz-replay` (`src/abac/splicer.ts`) and end up in
   the hash of the policy IR.
+- **`src/contracts.ts` is frozen**: ask first, then `npm run build` and `node scripts/api-snapshot.mjs --update` from the root.
 - **Constructors and options**: applications build `AbacModel`, `ConfigPolicyStore` and `AbacContributor` with `new`,
   so these must work without DI. The configuration of `teams` ships two deny policies.
 
