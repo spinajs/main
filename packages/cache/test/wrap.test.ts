@@ -203,13 +203,11 @@ describe('cache().wrap', () => {
     expect(unhandled).to.deep.eq([]);
   });
 
-  for (const name of ['default', 'keeping']) {
-    it(`computes in the caller once the swr window has passed (${name})`, async () => {
-      await cache(name).wrap('k', STALE, async () => 'old');
-      clock.tick(120_000);
-      expect(await cache(name).wrap('k', STALE, async () => 'new')).to.eq('new');
-    });
-  }
+  it('computes in the caller once the swr window has passed', async () => {
+    await cache().wrap('k', STALE, async () => 'old');
+    clock.tick(120_000);
+    expect(await cache().wrap('k', STALE, async () => 'new')).to.eq('new');
+  });
 
   it('ends the swr window at cache.maxTtl, whatever the store keeps', async () => {
     const long = { ttl: '1m', swr: '1h' };

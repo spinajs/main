@@ -6,7 +6,8 @@ import { Log } from '@spinajs/log-common';
 import { InProcessTransport, MessageTransport } from '@spinajs/message-bus';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheService, CacheStore, MemoryCacheStore } from '../src/index.js';
+import { GuardedStore } from '../src/guarded-store.js';
+import { CacheConfigError, CacheService, CacheStore, MemoryCacheStore } from '../src/index.js';
 import type { CacheStoreRead } from '../src/index.js';
 
 /** Every call fails, so every call has something to log. */
@@ -116,6 +117,17 @@ for (const [moment, failingLog] of Object.entries(FAILING_LOGS)) {
       await service.invalidate(['t']);
 
       expect(refused.length).to.be.at.least(4);
+    });
+
+    // A process that never imports the package of a store would else write this line on every invalidation.
+    it('says once that a store cannot be built here, however many bumps come', async () => {
+      const settings = { name: 'missing', maxTtlMs: 60_000, breakerFailures: 2, breakerResetMs: 1000 };
+      const guarded = new GuardedStore(() => Promise.reject(new CacheConfigError('no such store')), settings, 'cache missing');
+      refused = [];
+
+      for (let i = 0; i < 2; i += 1) await guarded.bump(['t'], { cache: 'missing' });
+
+      expect(refused).to.deep.eq(['cache']);
     });
 
     it('does not fail clearLocal()', async () => {

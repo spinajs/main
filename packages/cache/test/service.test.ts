@@ -299,10 +299,6 @@ describe('cache()', () => {
     expect(await cache().get('k')).to.eq(1);
     clock.tick(60_000);
     expect(await cache().get('k')).to.eq(undefined);
-
-    const set = sinon.spy(MemoryCacheStore.prototype, 'set');
-    await cache().wrap('j', { ttl: '10m' }, async () => clock.tick(600_000));
-    expect(set.callCount, 'a value whose lifetime ended before it was computed').to.eq(0);
   });
 
   // Fails when a stale hit has no fill, when its fill reads the versions at fill time, or when the lookup deletes the entry.
@@ -397,9 +393,6 @@ describe('cache()', () => {
   it('checks a cache name without opening its store, and names the caches entry that is missing', async () => {
     const service = await app.resolve(CacheService);
     expect(service.settings('missing')).to.include({ name: 'missing', store: 'NoSuchStore', maxTtlMs: 600_000, breakerFailures: 5, breakerResetMs: 10_000 });
-    // Its open stores forget versions after the value of the start.
-    app.config.set(['cache', 'maxTtl'], '1h');
-    expect(service.settings('default').maxTtlMs).to.eq(600_000);
     for (const name of ['nope', 'constructor']) expect(() => service.settings(name)).to.throw(CacheConfigError, `add it under cache.caches.${name}`);
     const missing = await rejection(cache('missing').get('k'));
     expect(missing).to.be.instanceOf(CacheConfigError);

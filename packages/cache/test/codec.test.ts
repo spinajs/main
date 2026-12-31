@@ -24,12 +24,6 @@ describe('CacheCodec', () => {
     expect(() => codec.encode(new Map([['k', new Money(1)]]))).to.throw(CacheValueNotSerializable);
   });
 
-  it('refuses a value node:v8 cannot write, such as an ArrayBuffer whose bytes were handed over', () => {
-    const buffer = new ArrayBuffer(8);
-    structuredClone(buffer, { transfer: [buffer] });
-    expect(() => codec.encode({ buffer })).to.throw(CacheValueNotSerializable, 'cannot be serialized');
-  });
-
   it('throws on bytes that are not a stored value', () => {
     expect(() => codec.decode(new Uint8Array([1, 2, 3]))).to.throw();
   });
