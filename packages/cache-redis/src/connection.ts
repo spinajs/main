@@ -46,4 +46,9 @@ export class RedisCacheConnection extends RedisConnection {
     this.keyPrefix = keyPrefix;
     return options;
   }
+
+  /** A warning: an outage costs a cache misses, no failed calls. */
+  protected override reportOutage(error: unknown, outage = 'cache-redis: the connection failed; cache calls read misses until it is back'): void {
+    this.Log.warn({ error }, outage);
+  }
 }

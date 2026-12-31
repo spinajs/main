@@ -63,8 +63,8 @@ tier of a `TieredCacheStore`.
 
 A Redis that is down or does not answer within `commandTimeout` is a miss: the value is computed and returned, and the
 failure is counted (`cache.error`) and logged. After `cache.breaker.failures` failures in a row the store is not called
-for `cache.breaker.resetAfter`, then one call tries it again. The connection logs an outage once, as the
-error `Redis connection error`, until Redis was ready again. No logged error holds a key, a value or the password.
+for `cache.breaker.resetAfter`, then one call tries it again. The connection logs an outage as one
+warning until Redis was ready again. No logged error holds the arguments of a failed command.
 
 A bump Redis did not confirm (it was down, or slower than `commandTimeout`) is kept and sent again before Redis is read
 or written by that process; until then that process reads misses. A bump that timed out at the client but ran in Redis

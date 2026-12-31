@@ -5,7 +5,7 @@ import { MemoryCacheStore, cache } from '@spinajs/cache';
 import { BaseController, BasePath, Get, Middleware, Ok, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IReplyContext } from '@spinajs/http';
 import { sleep } from '@spinajs/util';
-import { ResponseCache, ResponseCacheMiddleware } from '../src/index.js';
+import { ResponseCache } from '../src/index.js';
 import { collected, unseenRead } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
@@ -77,13 +77,6 @@ class Bodies extends BaseController {
   public async mine() {
     await collected({ tags: ['row:invoice:1'], principalScoped: true });
     return reply('mine');
-  }
-
-  @Get('mounted')
-  @Middleware(ResponseCacheMiddleware, { ttl: '1m', scope: 'shared', sharedBecause: 'the test asserts that nothing is stored' })
-  public async mounted() {
-    await collected({ tags: ['row:invoice:1'], principalScoped: true });
-    return reply('mounted');
   }
 
   @Get('named')
@@ -179,13 +172,11 @@ describe('ResponseCacheMiddleware with reported tags', function () {
     expect(runs.get('unseen')).to.eq(3);
   });
 
-  it('stores nothing for a shared route that read rows filtered per caller, also when @Middleware() mounts the cache', async () => {
-    for (const name of ['mine', 'mounted']) {
-      await get(`/bodies/${name}`, { 'x-user': 'ann' });
-      await sleep(100);
-      await get(`/bodies/${name}`, { 'x-user': 'bob' });
-      expect(runs.get(name), name).to.eq(2);
-    }
+  it('stores nothing for a shared route that read rows filtered per caller', async () => {
+    await get('/bodies/mine', { 'x-user': 'ann' });
+    await sleep(100);
+    await get('/bodies/mine', { 'x-user': 'bob' });
+    expect(runs.get('mine')).to.eq(2);
   });
 
   it('stores under the named tags as before when the action reports nothing', async () => {

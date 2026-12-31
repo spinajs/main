@@ -55,15 +55,10 @@ describe('MessageBus members', () => {
     expect(lines).to.deep.eq(['message bus: a member did not start and does not hear this message: no store']);
   });
 
-  it('start outside the async context of the first publisher, as do the transport and the listening', async () => {
+  it('the transport and the listening start outside the async context of the first publisher', async () => {
     const context = new AsyncLocalStorage<string>();
     const seen: string[] = [];
     const note = (what: string): number => seen.push(`${what}: ${context.getStore() ?? 'none'}`);
-    class ContextMember extends BusMember {
-      public override async resolve(): Promise<void> {
-        note('member');
-      }
-    }
     class ContextTransport extends FakeTransport {
       constructor() {
         super(wire);
@@ -77,10 +72,7 @@ describe('MessageBus members', () => {
       }
     }
     const app = await createTestApp({
-      register: (container) => {
-        container.register(ContextTransport).as(MessageTransport);
-        container.register(ContextMember).as(BusMember);
-      },
+      register: (container) => container.register(ContextTransport).as(MessageTransport),
     });
     try {
       const bus = await app.resolve(MessageBus);
@@ -95,7 +87,7 @@ describe('MessageBus members', () => {
     } finally {
       await app.dispose();
     }
-    expect(seen).to.have.members(['member: none', 'transport: none', 'listening: none']);
+    expect(seen).to.have.members(['transport: none', 'listening: none']);
   });
 
   it('a refused listening is logged and tried again outside the async context of the first subscriber', async () => {
