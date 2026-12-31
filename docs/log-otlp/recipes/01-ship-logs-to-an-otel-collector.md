@@ -127,7 +127,7 @@ The full field mapping is on [OTLP log record mapping](../02-otlp-log-record-map
 
 ## Variations
 
-- **Send the spans to the same Collector.** Import `@spinajs/telemetry-otel`, set `otel.enabled: true` and `otel.endpoint: 'http://localhost:4318/v1/traces'`, and resolve `OtelTracing` after the configuration. Note the difference: `otel.endpoint` is the full traces URL, the log target's `endpoint` is the base URL. See [`@spinajs/telemetry-otel`](../../telemetry-otel/README.md).
+- **Send the spans to the same Collector.** Import `@spinajs/telemetry-otel`, set `otel.enabled: true` and `otel.endpoint: 'http://localhost:4318/v1/traces'`; in an application that runs the bootstrappers, the export starts once the configuration is resolved. Note the difference: `otel.endpoint` is the full traces URL, the log target's `endpoint` is the base URL. See [`@spinajs/telemetry-otel`](../../telemetry-otel/README.md).
 - **Continue a trace in a queue job.** Run the job under `extractTraceContext()` and `withSpan()` of `@spinajs/tracing`, and its log lines carry the caller's `traceId`. See [Add a request id and trace id to every log line](../../log/recipes/04-add-request-context.md).
 - **A second collector for audit logs.** Declare two `OtlpLogTarget` definitions with unique names and route `audit*` loggers to one of them. See the example on [OTLP log target](../01-otlp-log-target.md#send-audit-logs-to-a-second-collector).
 - **Check the payload without a Collector.** `toOtlp()` builds the exact JSON body from entries in a unit test. See [OTLP log record mapping](../02-otlp-log-record-mapping.md#check-what-a-log-entry-looks-like-on-the-wire).

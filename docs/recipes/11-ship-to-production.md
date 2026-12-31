@@ -155,7 +155,7 @@ sequenceDiagram
 
 ## Variations
 
-- **Secrets from a secret store.** A config value such as `'aws-secrets://prod/db/credentials#password'` is resolved at load time by a `ConfigVarProtocol`; see [Keep secrets out of config files](../configuration/recipes/03-keep-secrets-out-of-files.md) and [`@spinajs/configuration-aws-secretmanager-protocol`](../configuration-aws-secretmanager-protocol/README.md).
+- **Secrets from a secret store.** A config value such as `'aws-secrets://prod/db/credentials#password'` is resolved at load time by a `ConfigVarProtocol`, and a value that cannot be loaded stops the boot; see [Keep secrets out of config files](../configuration/recipes/03-keep-secrets-out-of-files.md) and [`@spinajs/configuration-aws-secretmanager-protocol`](../configuration-aws-secretmanager-protocol/README.md).
 - **Settings changed at run time.** Database-stored values with an HTTP API: [Change settings at runtime safely](../configuration/recipes/06-change-settings-at-runtime.md).
 - **One file, no `node_modules`.** The bundle recipe builds `app.mjs` with esbuild and boots it in `require` mode; see [One-file bundle](../manifest/deploying.md#one-file-bundle).
 - **The manifest diff as a PR comment.** See [Manifest diff and CI](../manifest/diff-and-ci.md).
