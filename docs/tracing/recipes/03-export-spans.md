@@ -16,7 +16,7 @@ Spans leave the process through span processors attached to the hub of `@spinajs
 ## Steps
 
 1. Write a bootstrapper. The hub exists only once the configuration resolved, so attach when `Configuration` resolves, or at once if it already did.
-2. Take the hub from `tracingState()`. Call `ensureTracing(readTracingOptions(configuration))` first when tracing has not started yet: your bootstrapper may run before `TracingBootstrapper`. It is idempotent.
+2. Take the hub from `ensure()` of the `Tracing` service. It starts tracing when that has not happened yet: your bootstrapper may run before `TracingBootstrapper`.
 3. Add each processor with `hub.add(processor, options?)`. Pass `{ enricher: true }` for a processor that only sets attributes.
 4. Keep the function `add()` returns. Calling it detaches the processor, flushes it and shuts it down.
 
@@ -26,7 +26,7 @@ import { ConsoleSpanExporter, ReadableSpan, SimpleSpanProcessor, Span, SpanProce
 import { Configuration } from '@spinajs/configuration';
 import { Autoinject, Bootstrapper, Container, DI, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { ensureTracing, readTracingOptions, tracingState } from '@spinajs/tracing';
+import { Tracing } from '@spinajs/tracing';
 
 /** Sets the deployment slot on every span when it starts. */
 class DeploymentSlotProcessor implements SpanProcessor {
@@ -49,33 +49,31 @@ class DeploymentSlotProcessor implements SpanProcessor {
 
 const detachers: (() => Promise<void>)[] = [];
 
-function attach(configuration: Configuration): void {
-  const state = tracingState().owner === 'none' ? ensureTracing(readTracingOptions(configuration)) : tracingState();
-  if (!state.hub) {
-    // owner 'external': add processors to that SDK instead; 'none': tracing.enabled is false
-    return;
-  }
-
-  detachers.push(state.hub.add(new DeploymentSlotProcessor(process.env.DEPLOYMENT_SLOT ?? 'blue'), { enricher: true }));
-  if (process.env.NODE_ENV === 'development') {
-    detachers.push(state.hub.add(new SimpleSpanProcessor(new ConsoleSpanExporter())));
-  }
-}
-
 @Injectable(Bootstrapper)
 export class SpanExportBootstrapper extends Bootstrapper {
   @Autoinject(Container)
   protected Container!: IContainer;
 
   public bootstrap(): void {
-    const configuration = this.Container.isResolved(Configuration) ? this.Container.get(Configuration) : null;
-    if (configuration) {
-      attach(configuration);
+    // false: the configuration of this container, not of a parent
+    if (this.Container.isResolved(Configuration, false)) {
+      this.attach();
       return;
     }
-    this.Container.once('di.resolved.Configuration', (_container: unknown, resolved: unknown) => {
-      attach(resolved as Configuration);
-    });
+    this.Container.once('di.resolved.Configuration', () => this.attach());
+  }
+
+  private attach(): void {
+    const { hub } = this.Container.resolve(Tracing).ensure();
+    if (!hub) {
+      // owner 'external': add processors to that SDK instead; 'none': tracing.enabled is false
+      return;
+    }
+
+    detachers.push(hub.add(new DeploymentSlotProcessor(process.env.DEPLOYMENT_SLOT ?? 'blue'), { enricher: true }));
+    if (process.env.NODE_ENV === 'development') {
+      detachers.push(hub.add(new SimpleSpanProcessor(new ConsoleSpanExporter())));
+    }
   }
 }
 

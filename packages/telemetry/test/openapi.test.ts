@@ -175,9 +175,10 @@ describe('telemetry openapi document', function () {
     const ready = op('/telemetry/ready').responses['503'];
 
     // 503 is not in the builder's reusable-component set, so it is emitted
-    // inline — the description IS the whole documentation of that response.
+    // inline, with the description and the body type of the JSDoc tag.
     expect(ready, '/telemetry/ready must document a 503').to.not.be.undefined;
     expect(ready.description, 'the 503 must say why it happens').to.be.a('string').and.to.not.be.empty;
+    expect(ready, 'the 503 body is the report').to.have.nested.property('content.application/json.schema.$ref', '#/components/schemas/ReadyResponse');
 
     for (const path of GUARDED_PATHS) {
       const forbidden = op(path).responses['403'];

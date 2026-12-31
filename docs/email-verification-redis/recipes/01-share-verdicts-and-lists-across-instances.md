@@ -85,9 +85,9 @@ redis-cli pttl shop:ev:verdict:dns:example.com
 
 - `RedisEmailVerificationConnection` opens one ioredis client with the options in `emailVerification.redis`, where the schema has filled `keyPrefix`. When the app stops it sends `QUIT`, and disconnects after 1 second if that does not finish.
 - A cacheable verifier's answer is cached for `verifier.ttlFor(verdict)` seconds: `dns.ttl.positive` / `dns.ttl.negative`, `rdap.ttl.*`, or a provider's `ttlSeconds`. `setVerdict()` writes it with `PX`, so Redis deletes it; no cleanup job runs. Each process also keeps it in its LRU for at most `lru.ttlSeconds`.
-- Each list source is a set, `list:<kind>:<source>`. Every list write runs in a `MULTI` transaction that also increments `internal:listVersion`. `ListVerifier` in every process compares that version every `lists.refreshSeconds` (30 by default) and reloads when it changed.
+- Each list source is a set, `list:<kind>:<source>`. Every list write runs in a `MULTI` transaction that also increments `internal:listVersion`. `DomainLists` in every process compares that version every `lists.refreshSeconds` (30 by default) and reloads when it changed.
 - `replaceSource()` loads the new domains into a temporary set in batches of 1000, then renames it over the live set in one transaction, so a reader sees the old list or the new one.
-- Each store call is capped at `emailVerification.timeoutMs`. A failed or slow store is logged and checks go on: a verdict read counts as a miss and the verifier runs live, and `ListVerifier` keeps the lists it loaded last.
+- Each store call is capped at `emailVerification.timeoutMs`. A failed or slow store is logged and checks go on: a verdict read counts as a miss and the verifier runs live, and `DomainLists` keeps the lists it loaded last.
 
 The full key table and the error redaction rules are in [Redis store](../01-redis-store.md).
 

@@ -31,11 +31,9 @@ const config = {
   emailVerification: {
     enabled: true,
     store: 'OrmEmailVerificationStore',
-    orm: {
-      connection: 'main',
-      cleanupIntervalMs: 300000,
-    },
+    orm: { cleanupIntervalMs: 300000 },
   },
+  db: { Aliases: { 'email-verification-connection': 'main' } },
 };
 
 export default config;
@@ -44,10 +42,10 @@ export default config;
 | Key | What it does here |
 | --- | --- |
 | `store` | Picks the store by class name. The default is `MemoryEmailVerificationStore`. |
-| `orm.connection` | The `db.Connections` entry for the queries and for the migration. The default is `email-verification-connection`. |
 | `orm.cleanupIntervalMs` | How often each node deletes expired rows. The default is `600000` (10 minutes), the minimum `1000`. |
+| `db.Aliases` | Points `email-verification-connection`, the name that the queries and the migration use, at a `db.Connections` entry. |
 
-3. Apply the migration. `EmailVerification_2026_10_21_00_00_00` creates its tables on the connection that `emailVerification.orm.connection` names when the migrations run, here `main`. Until it is applied, `Orm` refuses to boot with `PendingMigrationsException`, in the app and in the CLI commands alike.
+3. Apply the migration. `EmailVerification_2026_10_21_00_00_00` creates its tables on the connection that the alias names, here `main`. Until it is applied, `Orm` refuses to boot with `PendingMigrationsException`, in the app and in the CLI commands alike.
 
 ```sh
 npx spinajs migrate-up
@@ -94,7 +92,7 @@ export async function registrationRefusal(email: string): Promise<string | null>
 
 ## How it works
 
-- Every store call takes its driver from `Orm.Connections` by the configured name. An unknown name throws `InvalidOperation` that lists the connections the ORM has.
+- Every store call uses the connection `email-verification-connection` of the `Orm`. When there is no such connection or alias, the call throws `InvalidOperation`.
 - A read ignores an expired verdict at once. The sweep only reclaims the space.
 - A list write never edits rows in place. It inserts the new set of domains under a fresh generation id, moves the source row to it with a compare-and-set, changes `listVersion`, then deletes the old generation. A reader that sees a source move while it reads starts again, so it never returns half of an old list and half of a new one. No transaction is used.
 - Other processes compare `listVersion` and reload the lists when it changed.
@@ -132,14 +130,14 @@ export class WorkerEmailVerificationStore extends OrmEmailVerificationStore {
 }
 ```
 
-- **A database of its own.** Add a second entry to `db.Connections` in the same config file as the first, and name it in `emailVerification.orm.connection`. The migration and every query follow the setting.
+- **A database of its own.** Add a second entry to `db.Connections` in the same config file as the first, and name it in the alias, or give it the name `email-verification-connection`. The migration and every query follow.
 - **Tests.** Point the connection at an in-memory SQLite database and apply the migration per test run; see [Test against an in-memory database](../../orm-sqlite/recipes/02-test-with-an-in-memory-database.md).
 
 ## Pitfalls
 
-- **Set `orm.connection` in a config file, not in a `FrameworkConfiguration` subclass.** `migrate-up` and the other CLI commands do not run your app's entry module. Without the key the migration targets `email-verification-connection`, not the connection your app's store queries.
+- **Set the alias in a config file, not in a `FrameworkConfiguration` subclass.** `migrate-up` and the other CLI commands do not run your app's entry module. Without the alias they skip the migration, with a warning, and the app then refuses to boot because it is pending.
 - **Do not add the connection by merging a `db.Connections` array from another config file.** Arrays in config files replace each other, and `_.merge` in a configuration class merges them index by index, which overwrites the app's first connection. Define the store's connection next to the others.
-- **A wrong connection does not stop the app.** A store error never blocks a check: it is logged, verdicts are not cached, and the list verifier answers `unknown` until a list load succeeds, so nothing is blocked by a list. After a deploy, run `email-verification:list` once and look for the `emailVerification.orm.connection names ...` error in the logs.
+- **A wrong connection does not stop the app.** A store error never blocks a check: it is logged, verdicts are not cached, and the list verifier answers `unknown` until a list load succeeds, so nothing is blocked by a list. The exception is an `Orm` that cannot resolve, because the migration is pending or the database cannot be reached: then `EmailVerification` does not resolve either. After a deploy, run `email-verification:list` once and look for the error `no ORM connection or alias named email-verification-connection` in the logs.
 - **Keep the clocks in sync.** Expiry and the one-hour grace of the sweep compare `Date.now()` values written by different nodes. Run NTP on every node.
 - **Rolling the migration back drops all four tables**, the hand-made `admin` entries included. Export them first with `email-verification:list --source admin`.
 

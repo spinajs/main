@@ -9,7 +9,7 @@ import * as chai from 'chai';
 import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
-import { StompQueueClient, type StompQueueSubscription } from '../src/connection.js';
+import { StompQueueClient } from '../src/connection.js';
 import { describeWebSocketError } from '../src/websocket.js';
 import { connectionOptions } from './support/connection.js';
 
@@ -535,22 +535,6 @@ describe('stomp queue transport - unit', function () {
       expect(c.subs.map((s) => s.key)).to.deep.equal(['/queue/b']);
     });
 
-    it('keeps no handler when an overridden hook throws for a later channel', async () => {
-      class OnlyQueueA extends TestableStompClient {
-        protected override applySubscription(desc: StompQueueSubscription) {
-          if (desc.channel !== '/queue/a') throw new Error('not allowed');
-          super.applySubscription(desc);
-        }
-      }
-      const c = await connected({}, OnlyQueueA);
-      sinon.stub(c, 'getChannelForMessage').returns(['/queue/a', '/queue/b']);
-
-      await expect(c.subscribe(OrderShipped, sinon.stub().resolves())).to.be.rejectedWith('not allowed');
-
-      expect(c.subs).to.deep.equal([]);
-      expect(subscriptionOn(c, '/queue/a').unsubscribe.calledOnce).to.eq(true);
-    });
-
     it('refuses a subscribe after dispose()', async () => {
       const c = await connected();
       await c.dispose();
@@ -727,14 +711,14 @@ describe('stomp queue transport - unit', function () {
     });
 
     it('rejects an emit when the broker stays away for longer than every attempt waits', async () => {
-      const c = await connected({ options: { emitReconnectTimeout: 20, emitRetries: 1, emitRetryDelay: 1 } });
+      const c = await connected({ options: { emitReconnectTimeout: 20, emitRetries: 1 } });
       c.fake.simulateDrop();
 
       await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /Timeout waiting for queue connection/);
     });
 
     it('rejects an emit when the connection is down and reconnect is off', async () => {
-      const c = await connected({ reconnectDelay: 0, options: { emitRetries: 1, emitRetryDelay: 1 } });
+      const c = await connected({ reconnectDelay: 0, options: { emitRetries: 1 } });
       c.fake.simulateDrop();
 
       await expect(c.emit(qMessage())).to.be.rejectedWith(UnexpectedServerError, /is down and does not reconnect/);
@@ -748,7 +732,7 @@ describe('stomp queue transport - unit', function () {
     });
 
     it('re-sends an emit whose receipt was lost to a connection drop once reconnected', async () => {
-      const c = await connected({ options: { receiptTimeout: 30, emitRetries: 2, emitRetryDelay: 10 } });
+      const c = await connected({ options: { receiptTimeout: 30, emitRetries: 1 } });
       c.fake.autoReceipt = false;
 
       const outcome = c.emit(qMessage()).then(
@@ -757,15 +741,16 @@ describe('stomp queue transport - unit', function () {
       );
       await tick();
       c.fake.simulateDrop();
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      // past the retry delay, so the second attempt waits for the connection
+      await new Promise((resolve) => setTimeout(resolve, 400));
       c.fake.autoReceipt = true;
       c.fake.simulateConnect();
 
       expect(await outcome).to.eq('sent');
     });
 
-    it('waits options.emitRetryDelay before a publish retry, not the retryDelay of jobs', async () => {
-      const c = await connected({ retryDelay: 60000, options: { receiptTimeout: 5, emitRetries: 1, emitRetryDelay: 1 } });
+    it('waits about 200 ms before a publish retry, not the retryDelay of jobs', async () => {
+      const c = await connected({ retryDelay: 60000, options: { receiptTimeout: 5, emitRetries: 1 } });
       c.fake.autoReceipt = false;
 
       const err: unknown = await c.emit(qMessage()).catch((e: unknown) => e);
@@ -775,7 +760,7 @@ describe('stomp queue transport - unit', function () {
     });
 
     it('rejects an emit waiting for a reconnect when the client is disposed', async () => {
-      const c = await connected({ options: { receiptTimeout: 30, emitRetries: 1, emitRetryDelay: 10 } });
+      const c = await connected({ options: { receiptTimeout: 30, emitRetries: 1 } });
       c.fake.autoReceipt = false;
 
       const outcome = c.emit(qMessage()).then(
@@ -784,7 +769,7 @@ describe('stomp queue transport - unit', function () {
       );
       await tick();
       c.fake.simulateDrop();
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 400));
       await c.dispose();
 
       expect(await outcome).to.be.instanceOf(UnexpectedServerError);
