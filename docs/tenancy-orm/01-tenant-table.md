@@ -158,7 +158,7 @@ back, after it dropped the tenant from the cache.
 `transition` announces the tenant with `tenantChanged(id)`, which drops it from the cache of every process the
 `TenantChangeBus` reaches; with the default bus that is the replica that made the change, and other replicas see it when
 their entry expires; with [`@spinajs/tenancy-cache`](../tenancy-cache/README.md#tenant-changes-on-every-process) it is
-every replica the cache tag bus reaches. A row changed past the service is seen after the same delay, or at once after `tenantChanged(id)`.
+every replica the message bus reaches. A row changed past the service is seen after the same delay, or at once after `tenantChanged(id)`.
 Inside a transaction of the tenancy connection the announcement waits for the commit, and a rollback drops it. A
 failure to announce, or to read the settings again after a write, is logged, not thrown: the write is already committed.
 

@@ -1,5 +1,7 @@
 # Getting started
 
+**From an empty folder to a tested API.**
+
 Five commands take you from nothing to a running SpinaJS API. After that you repeat one loop for every change: build, doctor, test.
 
 ## Requirements

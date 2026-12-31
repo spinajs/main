@@ -1,6 +1,6 @@
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import { BrokenCircuitException, CircuitBreaker, onceAsync } from '@spinajs/util';
-import type { CacheSettings, CacheStore, TagBump } from './contracts.js';
+import type { CacheSettings, CacheStore } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { CACHE_METRICS } from './metrics.js';
 import type { CacheErrorOp, CacheSkipReason } from './metrics.js';
@@ -56,25 +56,25 @@ export class GuardedStore {
   }
 
   /** Not through the breaker: a skipped bump would leave entries valid that are not. One the store could not take is kept, and call() sends it first. Never throws. */
-  public async bump(bumps: readonly TagBump[], labels: Record<string, string>): Promise<void> {
+  public async bump(tags: readonly string[], labels: Record<string, string>): Promise<void> {
     let store: CacheStore;
     try {
       store = await this.opened();
     } catch (error) {
       if (error instanceof CacheConfigError) return this.unopenable(error);
-      this.refused.keep(bumps);
+      this.refused.keep(tags);
       return this.failed('bump', labels, error);
     }
     if (this.refused.pending) {
-      this.refused.keep(bumps);
+      this.refused.keep(tags);
       await this.replay(store).catch((error: unknown) => this.failed('bump', labels, error));
       return;
     }
     // Kept only once refused: reads while this bump is on its way still use the store.
     try {
-      await store.bump(bumps);
+      await store.bump(tags);
     } catch (error) {
-      this.refused.keep(bumps);
+      this.refused.keep(tags);
       this.failed('bump', labels, error);
     }
   }
@@ -113,7 +113,7 @@ export class GuardedStore {
   }
 
   private replay(store: CacheStore): Promise<boolean> {
-    return this.refused.replay((bumps) => store.bump(bumps));
+    return this.refused.replay((tags) => store.bump(tags));
   }
 
   private skipped(reason: CacheSkipReason, labels: Record<string, string>): undefined {

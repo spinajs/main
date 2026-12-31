@@ -1,4 +1,5 @@
-import { GENERAL_PACKAGE, routeOf, type DocFileInfo } from '@docs-platform/model/content-rules';
+import { GENERAL_PACKAGE, HOME_ID, routeOf, type DocFileInfo } from '@docs-platform/model/content-rules';
+import type { DocMeta } from '../content/doc-meta.ts';
 
 export type TabId = 'docs' | 'packages' | 'examples' | 'tooling' | 'whats-new';
 
@@ -10,11 +11,13 @@ export interface Tab {
 
 export const TAB_LABELS: Readonly<Record<TabId, string>> = { docs: 'Docs', packages: 'Packages', examples: 'Examples', tooling: 'Tooling', 'whats-new': "What's new" };
 
-/** The scopes of the search window. A page is in the scope of its tab; the other tabs are found under "All". */
-export const SEARCH_SCOPES = ['docs', 'packages', 'examples'] as const satisfies readonly TabId[];
-
-/** The label of a search hit, by the tab of its page. The overview page of a package has its own, "Pkg". */
-export const HIT_LABELS: Readonly<Record<TabId, string>> = { docs: 'Doc', packages: 'Doc', examples: 'Ex', tooling: 'Tool', 'whats-new': 'New' };
+/** The scopes of the search window, also its groups. `hit` is the label of a page in the list. */
+export const SEARCH_SCOPES = {
+  docs: { label: 'Docs', hit: 'Doc' },
+  packages: { label: 'Packages', hit: 'Pkg' },
+  examples: { label: 'Examples', hit: 'Ex' },
+  diagnostics: { label: 'Diagnostics', hit: 'Diag' },
+} as const;
 
 /** The folders of `docs/` that are no package. */
 const FOLDER_TABS: ReadonlyMap<string, TabId> = new Map([
@@ -37,10 +40,17 @@ export function tabOf(page: Pick<DocFileInfo, 'sourcePath' | 'package'>, guides:
   return FOLDER_TABS.get(page.package) ?? 'packages';
 }
 
+/** "Packages" holds only the overview page of each package; its other pages are in "Docs". */
+export function scopeOf(page: Pick<DocMeta, 'sourcePath' | 'pageTemplate'>, tab: TabId): keyof typeof SEARCH_SCOPES {
+  if (page.pageTemplate === 'package') return 'packages';
+  if (page.sourcePath.startsWith(TOOLING_FOLDER)) return 'diagnostics';
+  return tab === 'examples' ? 'examples' : 'docs';
+}
+
 /** The tabs whose landing page is in `pageIds`, in reading order. `whatsNew` is the path of the What's new page to open. */
 export function visibleTabs(pageIds: ReadonlySet<string>, whatsNew: string | undefined): Tab[] {
   const landings: [TabId, string | undefined][] = [
-    ['docs', 'getting-started'],
+    ['docs', HOME_ID],
     ['packages', 'packages'],
     ['examples', 'examples'],
     ['tooling', 'tooling'],

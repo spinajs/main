@@ -32,7 +32,7 @@ From `packages/session-provider-redis`, one file or one test:
   No revocation finds a session that left its set.
 - **A script gets every key through `KEYS`.** `ioredis` puts `keyPrefix` on those only.
 - **A public method that calls Redis runs its body in `run()`** and gets a row in `CELLS` of
-  `test/ioredis-errors.test.ts`: `ioredis` errors carry session keys, stored values and the password.
+  `test/ioredis-errors.test.ts`: `ioredis` errors carry session keys and stored values.
 - **Log lines and errors name the subject, never the session id**, the storage key of a bearer credential.
 
 ## Where a change reaches further

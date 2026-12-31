@@ -1,5 +1,7 @@
 # What is new in 4.0
 
+**SpinaJS 4.0. A build step that reads your types.**
+
 SpinaJS 4.0 has a build step. `spinajs build` reads your TypeScript once and writes what the framework would otherwise discover at boot into `app.manifest.json`.
 
 Nothing here is mandatory: with `system.manifest.mode` at `off` (the default) an app boots without a manifest.

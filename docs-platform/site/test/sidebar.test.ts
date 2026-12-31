@@ -1,6 +1,6 @@
 import { describeDocFile } from '@docs-platform/model/content-rules';
 import { describe, expect, it } from 'vitest';
-import { buildSidebars, toStarlight, type Sidebar } from '../src/navigation/sidebar.ts';
+import { backLink, buildSidebars, toStarlight, type Sidebar } from '../src/navigation/sidebar.ts';
 
 const table = (...rows: string[]): string => `| Feature | What it does |\n| --- | --- |\n${rows.map((row) => `| ${row} | Text |\n`).join('')}\n`;
 
@@ -26,8 +26,11 @@ const SOURCES: Record<string, string> = {
   'migrating/from-express.md': '# From Express',
   'compiler/README.md': `# \`@spinajs/compiler\`\n\n## Features\n\n${table('[Doctor](doctor.md)', '[Codes](diagnostics/README.md)')}`,
   'compiler/doctor.md': '# Doctor',
-  'compiler/diagnostics/README.md': '# Codes',
+  'compiler/diagnostics/README.md': '# Codes\n\n## DI · Injection\n\n| Code |\n| --- |\n| [DI002](DI002.md) |\n| [DI001](DI001.md) |\n\n## CLI · Command\n\n| Code |\n| --- |\n| [DOCTOR](DOCTOR.md) |\n\n## Related\n\n- [Doctor](../doctor.md)\n',
   'compiler/diagnostics/DI001.md': '# DI001',
+  'compiler/diagnostics/DI002.md': '# DI002',
+  'compiler/diagnostics/DOCTOR.md': '# DOCTOR',
+  'compiler/diagnostics/NEW001.md': '# NEW001',
   'manifest/README.md': `# \`@spinajs/manifest\`\n\n## Features\n\n${table('[Format](01-format.md)', '[Deploying](deploying.md)')}`,
   'manifest/01-format.md': '# Format',
   'manifest/checklist.md': '# Checklist',
@@ -75,8 +78,9 @@ describe('buildSidebars', () => {
     [
       'tooling',
       [
-        [undefined, ['Tooling', 'Doctor']],
-        ['Codes', ['Codes', 'DI001']],
+        ['Diagnostics', ['Codes', 'Doctor']],
+        ['By prefix', []],
+        ['More', ['NEW001']],
       ],
     ],
     ['whats-new', [[undefined, ['News']]]],
@@ -110,6 +114,14 @@ describe('buildSidebars', () => {
   });
 });
 
+it('leads from a code to its index, from there to the tab, and from a package to all packages', () => {
+  const back = (key: string, page: string): string | undefined => backLink(sidebarOf(key), page)?.url;
+  expect(back('tooling', 'compiler/diagnostics/DI001.md')).toBe('/compiler/diagnostics/');
+  for (const page of ['compiler/diagnostics/README.md', 'compiler/doctor.md']) expect(back('tooling', page)).toBe('/tooling/');
+  expect(back('packages/plain', 'plain/README.md')).toBe('/packages/');
+  expect(back('docs', 'ai-agents.md')).toBeUndefined();
+});
+
 describe('toStarlight', () => {
   it('marks the page and names it "Overview" in the list, but by its title in previous and next', () => {
     const { sidebar, pagination } = toStarlight(sidebarOf('packages/grouped'), 'grouped/02-b.md');
@@ -134,10 +146,14 @@ describe('toStarlight', () => {
     expect(next('docs', 'manifest/deploying.md')).toBe('Checklist');
   });
 
-  it('folds a group of more than 30 pages', () => {
-    const pages = Array.from({ length: 31 }, (_, index) => describeDocFile(`big/${String(index)}.md`, '# Page'));
-    const folded = (count: number): unknown => toStarlight({ groups: [{ label: 'Big', pages: pages.slice(0, count) }], order: [] }, '').sidebar;
-    expect(folded(30)).toMatchObject([{ collapsed: false }]);
-    expect(folded(31)).toMatchObject([{ collapsed: true }]);
+  it('links the codes by prefix, and lists the ones of the prefix a reader is in', () => {
+    const cli = { type: 'link', label: 'CLI · Command', href: '/compiler/diagnostics/#cli--command', badge: { text: '1' } };
+    const prefixes = (page: string): unknown => toStarlight(sidebarOf('tooling'), page).sidebar[1];
+    expect(prefixes('compiler/diagnostics/README.md')).toMatchObject({ entries: [{ type: 'link', label: 'DI · Injection', badge: { text: '2' } }, cli] });
+    expect(prefixes('compiler/diagnostics/DI002.md')).toMatchObject({ entries: [{ type: 'group', label: 'DI · Injection', badge: { text: '2' }, entries: [{ label: 'DI002', isCurrent: true }, { label: 'DI001' }] }, cli] });
+  });
+
+  it('leads through the codes in the order of their index', () => {
+    expect(sidebarOf('tooling').order.map(({ title }) => title)).toEqual(['Tooling', 'Codes', 'Doctor', 'DI002', 'DI001', 'DOCTOR', 'NEW001']);
   });
 });

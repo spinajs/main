@@ -2,7 +2,6 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheService } from '@spinajs/cache';
 import { ConnectionRouter } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
@@ -10,7 +9,7 @@ import type { Class } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { CachedModelInvalidator } from '../src/index.js';
-import { TAG_BUSES, bootCacheApp, mainDriver, seed, sqlite, statements } from './support/app.js';
+import { TRANSPORTS, bootCacheApp, heard, mainDriver, seed, sqlite, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
@@ -19,29 +18,26 @@ const expect = chai.expect;
 
 const invalidator = (): CachedModelInvalidator => DI.resolve(CachedModelInvalidator);
 
-for (const bus of TAG_BUSES) {
-  describe(`invalidating what the ORM cannot see on ${bus}`, function () {
+for (const transport of TRANSPORTS) {
+  describe(`invalidating what the ORM cannot see on ${transport}`, function () {
     this.timeout(30_000);
-    invalidatingUnseen(bus);
+    invalidatingUnseen(transport);
   });
 }
 
-function invalidatingUnseen(bus: string): void {
+function invalidatingUnseen(transport: string): void {
   let app: TestApp;
   let sql: StatementSpy;
   let seen: string[][];
-  let stop: () => void;
 
   beforeEach(async () => {
-    app = await bootCacheApp({ cache: { bus } });
+    app = await bootCacheApp({ transport });
     await seed();
     sql = statements();
-    seen = [];
-    stop = (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+    seen = await heard(app);
   });
 
   afterEach(async () => {
-    stop();
     sinon.restore();
     await app.dispose();
   });
@@ -93,30 +89,27 @@ class CustomerElsewhere extends ConnectionRouter {
   }
 }
 
-for (const bus of TAG_BUSES) {
-  describe(`invalidating a model on a routed connection on ${bus}`, function () {
+for (const transport of TRANSPORTS) {
+  describe(`invalidating a model on a routed connection on ${transport}`, function () {
     this.timeout(30_000);
-    invalidatingRouted(bus);
+    invalidatingRouted(transport);
   });
 }
 
-function invalidatingRouted(bus: string): void {
+function invalidatingRouted(transport: string): void {
   let app: TestApp;
   let seen: string[][];
-  let stop: () => void;
 
   beforeEach(async () => {
     app = await bootCacheApp({
-      cache: { bus },
+      transport,
       db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('second')] },
       register: (container) => container.register(CustomerElsewhere).as(ConnectionRouter),
     });
-    seen = [];
-    stop = (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+    seen = await heard(app);
   });
 
   afterEach(async () => {
-    stop();
     await app.dispose();
   });
 

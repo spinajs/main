@@ -4,6 +4,7 @@ import TableOfContents from '@astrojs/starlight/components/TableOfContents.astro
 import { routeOf } from '@docs-platform/model/content-rules';
 import { getCollection } from 'astro:content';
 import { readDocMeta } from '../content/doc-meta.ts';
+import { splitHeadline, twoTone } from '../content/headline.ts';
 import { splitLead } from '../content/lead.ts';
 import { splitSections } from '../content/sections.ts';
 import { release, whatsNew } from '../navigation/shell.ts';
@@ -19,7 +20,8 @@ interface Props {
 const { html, sourcePath } = Astro.props;
 const { entry, headings } = Astro.locals.starlightRoute;
 const { intro, sections } = splitSections(html);
-const { lead, rest } = splitLead(intro);
+const { headline = entry.data.title, rest: text } = splitHeadline(intro);
+const { lead, rest } = splitLead(text);
 const bands = sections.map((section) => {
   const [title, ...topics] = headings.filter(({ depth, slug }) => (depth === 2 || depth === 3) && section.includes(`<h${depth} id="${slug}"`));
   return { title, topics, section };
@@ -33,7 +35,7 @@ const packages = sourcePath === release?.whatsNew ? (await getCollection('docs')
 const node = packages[0]?.node?.replace(/^>=(\d+)[.\d]*$/, '$1+');
 ---
 
-<Hero label={`What's new · v${page?.version}${page?.released ? '' : ' (next)'}`} title={entry.data.title} art="release">
+<Hero label={`What's new · v${page?.version}${page?.released ? '' : ' (next)'}`} {...twoTone(headline)} art="release">
   <Fragment slot="lead" set:html={lead.trim().replace(/^<p>|<\/p>$/g, '')} />
   {
     packages.length > 0 && (
@@ -66,9 +68,10 @@ const node = packages[0]?.node?.replace(/^>=(\d+)[.\d]*$/, '$1+');
 {
   bands.map(({ title, topics, section }, index) => {
     if (topics.length === 0) {
+      const { headline: bandHeadline, rest: body } = splitHeadline(section.slice(section.indexOf('</div>') + '</div>'.length));
       return (
-        <Section id={title?.slug} title={title?.text ?? ''} surface={index % 2 === 1}>
-          <div class="band" set:html={section.slice(section.indexOf('</div>') + '</div>'.length)} />
+        <Section id={title?.slug} label={bandHeadline && title?.text} {...twoTone(bandHeadline ?? title?.text ?? '')} surface={index % 2 === 1}>
+          <div class="band" set:html={body} />
         </Section>
       );
     }
