@@ -17,7 +17,7 @@ export type Dialect = 'sqlite' | 'postgres' | 'pglite' | 'mysql';
 export type ConnectionName = Dialect | 'other' | 'mysql-b';
 
 export const POSTGRES = { Host: 'localhost', Port: Number(process.env.ORM_TEST_POSTGRES_PORT ?? 15432), User: 'postgres', Password: 'postgres' };
-export const MYSQL = { Host: '127.0.0.1', Port: 13306, User: 'root', Password: 'root' };
+export const MYSQL = { Host: '127.0.0.1', Port: Number(process.env.ORM_TEST_MYSQL_PORT ?? 13306), User: 'root', Password: 'root' };
 
 /** Runs `sql` on the MySQL test server without a database, to make or drop the one a TestDb uses. */
 async function mysqlAdmin(sql: string): Promise<void> {
