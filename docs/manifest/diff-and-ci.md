@@ -288,7 +288,7 @@ A changed row is a widening in three cases:
 - `origin` goes from `untrusted` to `trusted`.
 - `access` changes, unless whoever passes now passed before. That holds for two edits, as it does for a route (see [Authz](#authz)): `public` becomes a list of permissions, or a permission is taken off the list while the resource and the domain stay the same. An `access` that is not stated tells nothing, so a change from it or to it is a widening.
 
-`access` reads `not stated`, `of its route` (a route tool that states none), `public` (the reason is not compared), or the permissions joined by `OR`, followed by `on <type>` for the resource and `in <domain>`. When two packages use one tool name, the diff keeps the last entry, so a new duplicate shows as a changed row; the doctor rule `AIT002` reports the duplicate itself. A schema that appears or disappears (`input schema added`, `output schema removed`) is not breaking. `description` and `title` are not compared.
+`access` reads `not stated`, `taken from its route` (a route tool that states none), `public` (the reason is not compared), or the permissions joined by `OR`, followed by `on <type>` for the resource and `in <domain>`. When two packages use one tool name, the diff keeps the last entry, so a new duplicate shows as a changed row; the doctor rule `AIT002` reports the duplicate itself. A schema that appears or disappears (`input schema added`, `output schema removed`) is not breaking. `description` and `title` are not compared.
 
 ## Inherited routes and compiler upgrades
 

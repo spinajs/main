@@ -119,7 +119,7 @@ describe('manifest aiTools section', () => {
 
   it('says that a route tool without its own access has the access of its route', () => {
     expect(rows(manifestWith(), withTools(tool('billing.invoice.get', { target: routeTarget, effect: 'read' })))).to.deep.equal([
-      { section: 'aiTools', kind: 'added', id: 'billing.invoice.get', breaking: false, detail: 'new tool (runs route GET /invoices/:id, effect read, access of its route, origin untrusted)' },
+      { section: 'aiTools', kind: 'added', id: 'billing.invoice.get', breaking: false, detail: 'new tool (runs route GET /invoices/:id, effect read, access taken from its route, origin untrusted)' },
     ]);
   });
 

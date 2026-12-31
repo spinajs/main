@@ -19,7 +19,7 @@ const scopeText = ({ resource, domain }: { resource?: AiToolResource; domain?: s
 
 /** `public` without its reason: a reworded reason does not change the guard. */
 function accessText({ access, target }: AiToolEntry): string {
-  if (access === undefined) return target.kind === 'route' ? 'of its route' : 'not stated';
+  if (access === undefined) return target.kind === 'route' ? 'taken from its route' : 'not stated';
   if ('public' in access) return 'public';
   return `${[...access.permissions].sort(compareStrings).join(' OR ')}${scopeText(access)}`;
 }
