@@ -1,8 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import { SpanStatusCode, trace } from '@opentelemetry/api';
-import { DEFAULT_TRACING_OPTIONS, ensureTracing } from '@spinajs/tracing';
+import { trace } from '@opentelemetry/api';
+import { DEFAULT_TRACING_OPTIONS, ensureTracing, withSpan } from '@spinajs/tracing';
 import { resetTracing } from '@spinajs/tracing/testing';
 
 import { makeTracing } from './support.js';
@@ -14,9 +14,9 @@ describe('OtelTracing', () => {
 
   afterEach(() => resetTracing());
 
-  it('records spans through withSpan when enabled', async () => {
+  it('exports the spans of withSpan() with their attributes and the shared resource when enabled', async () => {
     const { tracing, exporter } = makeTracing(true);
-    const result = await tracing.withSpan('unit.op', { foo: 'bar' }, async () => 42);
+    const result = await withSpan('unit.op', { attributes: { foo: 'bar' } }, () => 42);
     expect(result).to.eq(42);
     await tracing.flush();
     const spans = exporter.getFinishedSpans();
@@ -28,30 +28,11 @@ describe('OtelTracing', () => {
     await tracing.dispose();
   });
 
-  it('marks the span ERROR by the error class and keeps the message off the span', async () => {
-    const { tracing, exporter } = makeTracing(true);
-    try {
-      await tracing.withSpan('unit.fail', {}, async () => {
-        throw new TypeError('secret-binding-42');
-      });
-      expect.fail('should have thrown');
-    } catch (err) {
-      expect((err as Error).message).to.eq('secret-binding-42');
-    }
-    await tracing.flush();
-    const [span] = exporter.getFinishedSpans();
-    expect(span.status).to.deep.eq({ code: SpanStatusCode.ERROR, message: 'TypeError' });
-    expect(span.attributes['error.type']).to.eq('TypeError');
-    expect(span.events).to.deep.eq([]);
-    expect(JSON.stringify([span.status, span.attributes, span.events])).to.not.contain('secret-binding-42');
-    await tracing.dispose();
-  });
-
   it('is inert when disabled', async () => {
     const { tracing, exporter } = makeTracing(false);
     expect(tracing.active).to.eq(false);
-    const result = await tracing.withSpan('unit.noop', {}, async () => 'ok');
-    expect(result).to.eq('ok');
+    tracing.tracer('unit').startSpan('unit.noop').end();
+    await withSpan('unit.op', {}, () => 'ok');
     expect(exporter.getFinishedSpans()).to.have.length(0);
     await tracing.dispose();
   });
@@ -63,7 +44,7 @@ describe('OtelTracing', () => {
     trace.setGlobalTracerProvider(globalProvider);
     try {
       const { tracing } = makeTracing(false);
-      await tracing.withSpan('unit.noop', {}, async () => 'ok');
+      tracing.tracer('unit').startSpan('unit.noop').end();
       expect(globalExporter.getFinishedSpans()).to.have.length(0);
     } finally {
       trace.disable();

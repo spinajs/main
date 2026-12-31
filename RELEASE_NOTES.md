@@ -1039,8 +1039,7 @@
    `@spinajs/orm/testing`, called before anything else resolves the `Orm`. A harness that boots an application `Orm` and
    creates its tables by hand sets `db.MigrationCheck: 'off'`.
 7. Desktop / Electron main processes that must migrate themselves call `await (await resolveMigrationTool()).migrate()`
-   explicitly before resolving anything else. The Electron renderer's `Orm` boots without the check; the main process is
-   checked.
+   explicitly before resolving anything else.
 8. A custom `Migration.Service` written before 3.1 ignores `status()`'s `readOnly` option, which the boot check passes, and may
    create or upgrade its own storage at every application boot. Make its `status()` honour `readOnly`.
 9. Replace `DI.resolve(OrmMigrator, [{ MigrateOnStartup: false }])` (and a bare `DI.resolve(OrmMigrator)`) with

@@ -74,8 +74,8 @@ barrel, and give `service:telemetry` the `telemetry:read` permission (with
 Installing the package turns its routes on. `@spinajs/configuration` merges the config of every installed
 `@spinajs/*` package, so the controllers, the `telemetry:read` permission and the `telemetry` role come with the
 package being in `node_modules`, whether the app imports it or not. The perf bridge, the default process metrics
-and the scrape token are wired by the package's bootstrappers, which run only when the package was imported before
-them: `import '@spinajs/telemetry'` before the app runs its bootstrappers. The package declares no ORM models.
+and the scrape token work only when the package was imported in time: `import '@spinajs/telemetry'` before the app
+runs its bootstrappers. The package declares no ORM models.
 
 ```ts
 // configuration
@@ -147,17 +147,17 @@ telemetry: {
 
 #### The scrape token
 
-A non-empty `telemetry.auth.token` becomes the service principal `service:telemetry`
-through `authz.http.services`. The header is `x-metrics-token`, or exactly
+A request that carries `telemetry.auth.token` gets the service principal
+`service:telemetry`. The header is `x-metrics-token`, or exactly
 `Authorization: Bearer <token>`. A wrong token gives no principal, so the request
 gets 401.
 
-- An explicit entry named `telemetry` in `authz.http.services` wins. The bridge then
-  ignores `telemetry.auth.token` and logs one line.
-- The bridge reads the token once, at bootstrap. A change, or a configuration reload,
-  needs a restart.
-- The bridge runs only when the app loads the package barrel (`import '@spinajs/telemetry'`).
-  Without it the token grants nothing.
+- The token is read on each request, so a changed or reloaded token works without a
+  restart.
+- Entries named `telemetry` in `authz.http.services` add more tokens for the same
+  principal, for example the old one during a rotation.
+- The app must load the package barrel (`import '@spinajs/telemetry'`). Without it the
+  token grants nothing.
 - `service:telemetry` is not authenticated. A route of the app that asks for a signed-in
   principal (`IsAuthenticated`, or `@Access` without `@AllowAnonymous`) answers 401 to the
   token. Its permissions are checked by the telemetry slots and by an `@Access` route with
@@ -232,7 +232,7 @@ that do not use the SpinaJS controller stack:
 import { DI } from '@spinajs/di';
 import { Metrics, TelemetryStore, metricsHandler, statsHandler } from '@spinajs/telemetry';
 
-router.get('/metrics', metricsHandler(await DI.resolve(Metrics)));
+router.get('/metrics', metricsHandler(DI.resolve(Metrics)));
 router.get('/telemetry/stats', statsHandler(await DI.resolve(TelemetryStore)));
 ```
 
@@ -289,7 +289,7 @@ import { DI } from '@spinajs/di';
 import { Metrics } from '@spinajs/telemetry';
 import type { Counter, Histogram } from 'prom-client';
 
-const metrics = await DI.resolve(Metrics);
+const metrics = DI.resolve(Metrics);
 
 const map = metrics.defineMetrics('orders', [
   { name: 'created_total', help: 'Orders created', type: 'counter', labelNames: ['channel'] },
@@ -380,16 +380,9 @@ without affecting the metrics.
 
 ### Registration timing
 
-`TelemetryBootstrapper` builds both sinks and calls `Perf.refreshSinks()` at
-startup, so the bridge is live for every app that has this package installed —
+`TelemetryBootstrapper` builds the `PerfSink` list and calls `Perf.refreshSinks()`
+at startup, so the bridge is live for every app that has this package installed,
 with or without `@spinajs/http`. Nothing to wire.
-
-It builds them through `Array.ofType(PerfSink)` rather than
-`DI.resolve(PromMetricSink)`, and that detail is load-bearing: the container
-caches a directly-resolved instance under its own type name only, and a later
-`Array.ofType(PerfSink)` returns that cached instance **without** adding it to
-the `PerfSink` list — leaving `Perf` blind to the sink it just handed back. If
-you add a sink of your own, resolve it the same way.
 
 ### Write your own sink
 
@@ -471,13 +464,13 @@ the `perf_*` histograms use `PERF_DURATION_BUCKETS_MS` (same, plus a leading `1`
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `telemetry.auth.token` | `''` | Scrape token; becomes the principal `service:telemetry` (`x-metrics-token` or `Authorization: Bearer`). Read once at bootstrap |
+| `telemetry.auth.token` | `''` | Scrape token; becomes the principal `service:telemetry` (`x-metrics-token` or `Authorization: Bearer`). Read on each request |
 | `telemetry.auth.policies.<endpoint>` | see below | `'AccessPolicy'`, or the name of a registered `BasePolicy` |
 | `telemetry.auth.permissions.<endpoint>` | `'telemetry:read'` | Permission (or list, any one admits) an `'AccessPolicy'` slot checks |
 | `telemetry.auth.domain` | `'root'` | Authz domain the `'AccessPolicy'` slots check in |
 | `telemetry.auth.skipInDevelopment` | `false` | Skip the `'AccessPolicy'` checks; needs an explicit development env too |
 | `telemetry.collectDefaultMetrics` | `true` | Register `process_*` / `nodejs_*` metrics at bootstrap |
-| `telemetry.http.enabled` | `true` | Time requests in the request middleware; `false` leaves out the http metrics and the request statistics |
+| `telemetry.http.enabled` | `true` | Time requests in the request middleware; `false` leaves out the http metrics and the request statistics. Read once, when the middleware is mounted |
 | `telemetry.endpoints.<endpoint>.enabled` | `true` | `false` answers 404 on that endpoint to every caller, before any credential check |
 | `telemetry.prefix` | `'http'` | Metric name prefix for the http metrics |
 | `telemetry.buckets` | `[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]` | Duration histogram buckets ( ms ) |
