@@ -10,7 +10,7 @@ Keep the cached verdicts and domain lists of `@spinajs/email-verification` in on
 
 ## What you need
 
-- Packages: `@spinajs/email-verification`, `@spinajs/email-verification-dynamodb`
+- Packages: `@spinajs/email-verification`, `@spinajs/email-verification-dynamodb`, `@spinajs/log`
 - Docker, to run DynamoDB Local (or any other DynamoDB-compatible endpoint).
 - The verifier setup of [`@spinajs/email-verification`](../../email-verification/README.md); this recipe only changes where it stores its data.
 
@@ -19,7 +19,7 @@ Keep the cached verdicts and domain lists of `@spinajs/email-verification` in on
 1. Install the packages.
 
 ```sh
-npm install @spinajs/email-verification @spinajs/email-verification-dynamodb
+npm install @spinajs/email-verification @spinajs/email-verification-dynamodb @spinajs/log
 ```
 
 2. Start DynamoDB Local. `-sharedDb` makes it keep one database for every access key and region, so the app and the AWS CLI see the same table.
@@ -28,11 +28,12 @@ npm install @spinajs/email-verification @spinajs/email-verification-dynamodb
 docker run --rm -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory -sharedDb
 ```
 
-3. Select the store in a config module. Import the store package there, not in your app's entry module: the `spinajs` CLI loads config files but not your entry module, so this is the only place both processes register the store.
+3. Select the store in a config module. Import the store package there, not in your app's entry module: the `spinajs` CLI loads config files but not your entry module, so this is the only place both processes register the store. Import `@spinajs/log` there too: without a log package neither process writes log lines, for example when the store skips a damaged list.
 
 ```js
 // config/email-verification.js
 import '@spinajs/email-verification-dynamodb';
+import '@spinajs/log';
 
 export default {
   emailVerification: {
@@ -98,7 +99,7 @@ The AWS CLI also needs some credentials, for example `AWS_ACCESS_KEY_ID=local` a
 ## How it works
 
 - Importing the package registers `DynamoDbEmailVerificationStore` under the `EmailVerificationStore` token. `emailVerification.store` picks it by class name.
-- On `resolve()` the store builds the client from `emailVerification.dynamodb.config`. With `createTable: true` (the default) it describes the table and creates it when missing: string hash key `pk`, on-demand billing. It then waits up to 120 s for the table and enables TTL on the `ExpiresAt` attribute.
+- On `resolve()` the store builds the client from `emailVerification.dynamodb.config`. With `createTable: true` (the default) it looks the table up and creates it when missing: string hash key `pk`, on-demand billing. It waits up to 120 s while the table is being created, and enables TTL on the `ExpiresAt` attribute.
 - Everything lives in that one table, told apart by the `pk` prefix: `V#` verdicts, `S#` list manifests and the source index, `C#` chunks of domains, `L#version` the list version, `M#` sync state. The store uses `GetItem`, `PutItem` and `DeleteItem` only.
 - A cached verdict carries `ExpiresAt` in epoch seconds, and DynamoDB TTL deletes it later. A read ignores a verdict whose `ExpiresAt` has passed, so expiry does not depend on when TTL runs.
 - A domain list larger than the 400 KB item limit is split into chunk items of up to about 300 KB. An edit writes a new generation of chunks and swaps it in with a conditional write, so a reader sees the old list or the new one, never a mix.

@@ -8,13 +8,13 @@
 
 1. Importing `@spinajs/session-provider-db` runs `@Injectable(SessionProvider)` on `DbSessionStore`. It is registered under the `SessionProvider` token and as itself.
 2. `DefaultSessionIssuer` (from `@spinajs/authn-session`) declares `@AutoinjectService('authn.session', SessionProvider) Store`. When the issuer is built, the DI container reads `authn.session.service` and picks the registered `SessionProvider` whose class name equals that value.
-3. The container builds `DbSessionStore` once (singleton). The store injects the `Orm`, so building it also starts the `Orm`: with [pending migrations](02-session-table-and-migrations.md#connection) the start of the application fails, not the first request. An application that migrates itself calls `resolveMigrationTool()` and `migrate()` before it resolves the session store, the session issuer or anything that uses them; after the store the call [is refused](../orm/31-running-migrations.md). Then `DbSessionStore.resolve()` starts a timer that calls `cleanupExpired()` every `authn.session.db.cleanupInterval` milliseconds. The timer is `unref()`-ed, so it never keeps the process alive.
+3. The container builds `DbSessionStore` once (singleton). The store injects the `Orm`, so building it also starts the `Orm`: with [pending migrations](02-session-table-and-migrations.md#connection) the start of the application fails, not the first request. See [Running migrations](../orm/31-running-migrations.md). Then `DbSessionStore.resolve()` starts a timer that calls `cleanupExpired()` every `authn.session.db.cleanupInterval` milliseconds. The timer is `unref()`-ed, so it never keeps the process alive.
 4. `DbSessionStore.dispose()` stops the timer. The container disposes the store before the `Orm`, so no sweep starts on a closed connection.
 
 ### Save, `save(session)`
 
 1. When `session.Expiration` is `undefined`, `SessionProvider.applyInitialExpiration()` asks the configured `SessionExpirationProvider` for the initial expiration. A `pending` session without an expiration throws `InvalidOperation`: the issuer must set it from `authn.session.pendingTtlSeconds`.
-2. The store builds a row with every column set: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. `CreatedAt` is `session.Creation`, also when the row already exists.
+2. The store builds a row with every column set: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. A row that already exists keeps its `CreatedAt`.
 3. `DbSession.insert(row, InsertBehaviour.InsertOrUpdate)` writes it as one upsert, without reading the stored row first. On a stored `SessionId`, a session without an impersonator, external key or tenant clears the stored one.
 
 ### Restore, `restore(sessionId)`
@@ -42,7 +42,7 @@
 
 `listBySubject(subject, opts)` uses the same `matching()` and returns the live sessions.
 
-`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns: they count the live rows they delete, then delete the rest.
+`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns: they count the live rows they delete, then delete the rest. `deleteByTenant` throws `InvalidArgument` for a value that is not text.
 
 ### Expired-session sweep, `cleanupExpired()`
 
@@ -128,7 +128,7 @@ this.Config = _.merge(this.Config, {
 | `resolve()` / `dispose()` | public | Start and stop the sweep timer. |
 | `toSession(row, lenient?)` | protected | Row to `ISession`. Override to read extra columns. |
 | `matching(subject, includeImpersonations?)` | protected | Rows of a subject, expired included. |
-| `CleanupInterval`, `CleanupBatch`, `CleanupTimer`, `Log`, `Orm` | protected | Sweep period, sweep batch size, timer handle, `db-session-store` logger, the injected `Orm`. |
+| `CleanupInterval`, `CleanupBatch`, `CleanupTimer`, `Log` | protected | Sweep period, sweep batch size, timer handle, `db-session-store` logger. |
 
 ## Important behaviour
 
@@ -215,12 +215,10 @@ public async resolve() {
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
 import { DbSessionStore } from '@spinajs/session-provider-db';
 
 export async function purgeExpiredSessions(): Promise<string> {
-  // resolves the Orm, which fails on pending migrations: run `npx spinajs migrate-up` first
-  await DI.resolve(Orm);
+  // fails on pending migrations: run `npx spinajs migrate-up` first
   const store = await DI.resolve(DbSessionStore);
   const removed = await store.cleanupExpired();
   return `Removed ${removed} expired sessions`;
@@ -231,11 +229,9 @@ export async function purgeExpiredSessions(): Promise<string> {
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
 import { DbSessionStore } from '@spinajs/session-provider-db';
 
 export async function impersonatedBy(operatorUuid: string): Promise<string[]> {
-  await DI.resolve(Orm);
   const store = await DI.resolve(DbSessionStore);
   const operator = { type: 'user', id: operatorUuid };
 

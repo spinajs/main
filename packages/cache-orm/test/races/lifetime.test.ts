@@ -73,7 +73,7 @@ describe('an entry ends cache.maxTtl after its versions were read, on every way 
 
   before(async () => {
     app = await bootCacheApp();
-    maxTtlMs = (await app.resolve(CacheService)).config.maxTtlMs;
+    maxTtlMs = (await app.resolve(CacheService)).maxTtlMs;
   });
 
   after(async () => {

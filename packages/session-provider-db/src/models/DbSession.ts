@@ -1,4 +1,4 @@
-import { ModelBase, Primary, Column, Connection, Model, DateTime as DT } from '@spinajs/orm';
+import { ModelBase, Primary, Column, Connection, Model, CreatedAt, DateTime as DT } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 @Connection('session-provider-connection')
 @Model('user_sessions')
@@ -6,8 +6,7 @@ export class DbSession extends ModelBase {
   @Primary()
   public SessionId: string;
 
-  /** ISession.Creation: `@CreatedAt()` would keep the stored value when a session is saved again. */
-  @DT()
+  @CreatedAt()
   public CreatedAt: DateTime;
 
   /** `null`: the session never expires. */

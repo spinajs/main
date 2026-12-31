@@ -6,7 +6,7 @@
 
 `SessionIssuer` (`DefaultSessionIssuer` in `@spinajs/authn-session`) is the only caller in a normal app. It hashes the raw id, picks the state and the pending expiration, and calls the store:
 
-1. **Boot.** `DefaultSessionIssuer.Store` is injected by `@AutoinjectService('authn.session', SessionProvider)`. It picks the `SessionProvider` class whose name equals `authn.session.service`. DI awaits `DynamoDbSessionProvider.resolve()`, which builds the client, creates the table when it is missing and turns on its TTL when it is off (see [Client and table provisioning](02-client-and-table-provisioning.md)).
+1. **Boot.** `DefaultSessionIssuer.Store` is injected by `@AutoinjectService('authn.session', SessionProvider)`. It picks the `SessionProvider` class whose name equals `authn.session.service`. DI awaits `DynamoDbSessionProvider.resolve()`, which builds the client and, unless `createTable` is `false`, creates a missing table and turns on its TTL (see [Client and table provisioning](02-client-and-table-provisioning.md)).
 2. **`save(session)`** sends one `PutItemCommand` (an upsert). A session with no `Expiration` first gets one from `applyInitialExpiration()`, which asks the configured `SessionExpirationProvider`. A `pending` session without `Expiration` throws `InvalidOperation('A pending session must carry its own expiration ...')`.
 3. **`restore(sessionId)`** sends a strongly consistent `GetItemCommand`. It returns `null` when the item is missing, has no readable `Subject`, or is expired (`Expiration <= now`). An item with no `Data`, or `Data` that does not decode, also gives `null` and logs a warning naming the subject, never the session id.
 4. **`touch(session)`** renews the STORED item, never the caller's view. The caller's session supplies only `Data` (and the `SessionId`, `State`, `Impersonator` and `ExternalKey` the item is matched on); its `Expiration` and `Creation` are never read.
@@ -19,7 +19,7 @@
 
    For a `pending` session it writes `Data` only (`SET #data = :data`): the stored `Expiration`, the TTL attribute, stays as stored, so a pending session is never extended and never loses its expiry (A09), and `touch` returns `false`. To set an expiration on purpose, `save` the session; to end a session early, delete it (`SessionIssuer.revoke`).
 5. **`delete(sessionId)`** sends one `DeleteItemCommand` with `ReturnValues: 'ALL_OLD'`. It returns `true` only when this call removed the item.
-6. **`deleteBySubject(subject, opts)`** and **`listBySubject(subject, opts)`** scan the table (see [Subject lookup](03-subject-lookup.md)). `deleteBySubject` returns how many live sessions it ended; `listBySubject` returns live sessions only. **`deleteByExternalKey(externalKey)`** and **`deleteByTenant(tenant)`** scan and delete the same way, on `ExternalKey` and `Tenant`.
+6. **`deleteBySubject(subject, opts)`** and **`listBySubject(subject, opts)`** scan the table (see [Subject lookup](03-subject-lookup.md)). `deleteBySubject` returns how many live sessions it ended; `listBySubject` returns live sessions only. **`deleteByExternalKey(externalKey)`** and **`deleteByTenant(tenant)`** scan and delete the same way, on `ExternalKey` and `Tenant`. `deleteByTenant` rejects with `InvalidArgument` when the value is not text.
 7. **`truncate()`** scans every `SessionId` and deletes the items one by one. It keeps the table.
 8. **`dispose()`** destroys the `DynamoDBClient`.
 
@@ -49,15 +49,13 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `authn.session.service` | `string` | `'MemorySessionStore'` | a registered `SessionProvider` class name | Set to `'DynamoDbSessionProvider'` (or your subclass name) to use this store. |
 | `authn.session.aws.table` | `string` | none | a non-empty DynamoDB table name | Table that holds the sessions. Required: `resolve()` throws when it is missing, and the schema refuses an empty one at boot. |
-| `authn.session.aws.config` | `DynamoDBClientConfig` | none | any `@aws-sdk/client-dynamodb` client config | Passed to `new DynamoDBClient()`: `region`, `endpoint`, `credentials`, `maxAttempts` and so on. Merged with the `configPath` file; the file wins on a clash. |
-| `authn.session.aws.configPath` | `string` | none | path to a JSON file | File read with `readFileSync` and `JSON.parse` on boot; its object is the client config. A top-level `accessKeyId` and `secretAccessKey` (and `sessionToken`) become `credentials` when no `credentials` is set. |
-| `authn.session.aws.readCapacityUnits` | `integer` | `10` | positive integer | Provisioned read capacity, used only when the store creates the table. |
-| `authn.session.aws.writeCapacityUnits` | `integer` | `10` | positive integer | Provisioned write capacity, used only when the store creates the table. |
+| `authn.session.aws.config` | `DynamoDBClientConfig` | `{}` | any `@aws-sdk/client-dynamodb` client config | Passed to `new DynamoDBClient()`: `region`, `endpoint`, `credentials`, `maxAttempts` and so on. |
+| `authn.session.aws.createTable` | `boolean` | `true` | | Create the table and turn on its TTL at boot. Set it to `false` when infrastructure code does that. |
 | `authn.session.expiration.service` | `string` | `'SlidingCappedExpiration'` | `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration` | Strategy the store asks for initial and renewed expirations. See [`@spinajs/authn`](../authn-session/README.md). |
 | `authn.session.expiration.ttl` | `number` | `30` | minutes, `>= 1` | Idle or absolute lifetime, per strategy. |
 | `authn.session.expiration.maxLifetime` | `number` | `480` | minutes, `>= 1` | Cap for `SlidingCappedExpiration`. |
 
-With neither `config` nor `configPath`, the client gets `{}`: region and credentials come from the AWS SDK default chain (environment variables, shared config files, the instance or task role).
+What `config` leaves out, such as the region and the credentials, comes from the AWS SDK default chain (environment variables, shared config files, the instance or task role).
 
 ```ts
 authn: {
@@ -67,9 +65,6 @@ authn: {
     aws: {
       table: 'app_sessions',
       config: { region: 'eu-central-1' },
-      // configPath: '/etc/app/dynamo-client.json',
-      readCapacityUnits: 10,
-      writeCapacityUnits: 10,
     },
   },
 }
@@ -103,12 +98,12 @@ An unreadable `ImpersonatorId` or `ExternalKey` is fail-closed because the revoc
 | --- | --- | --- | --- | --- |
 | `SessionProvider` | `@Injectable(SessionProvider)` on `DynamoDbSessionProvider`, also registered as itself; singleton; registered when the module is imported. Resolved by name from `authn.session.service` via `@AutoinjectService`. | `MemorySessionStore` (`authn-session` default config) | `DynamoDbSessionProvider` (this package), `DbSessionStore`, `RedisSessionStore` | Subclass, decorate `@Injectable(SessionProvider)`, set `authn.session.service` to the subclass name. |
 | `DynamoDBClient` | Not in DI. Built by the protected `createClient(cfg)` in `resolve()`. | `new DynamoDBClient(cfg)` | none | Override `createClient` ([page](02-client-and-table-provisioning.md)). |
-| Table provisioning | Protected `checkSessionTable()`, `createSessionTable()`, `isTimeToLiveEnabled()`, `updateTimeToLive()`, called by `resolve()`. | Provisioned table keyed by `SessionId`, TTL on `Expiration` | none | Override these methods ([page](02-client-and-table-provisioning.md)). |
+| Table creation | `DynamoDbTables` of [`@spinajs/dynamodb`](../dynamodb/README.md), injected; called by `resolve()`. | On-demand table keyed by `SessionId`, TTL on `Expiration` | none | Set `createTable: false` and create the table yourself ([page](02-client-and-table-provisioning.md)). |
 | Subject lookup | Protected `matching()` and `scan()`, called by `listBySubject` and `deleteBySubject`; `deleteMatching()`, called by `deleteByExternalKey` and `deleteByTenant`. | Strongly consistent paged `Scan` with a filter | none | Override `matching` or `deleteMatching` ([page](03-subject-lookup.md)). |
 | Item decoding | Protected `toSession(item, lenient)`, `expirationOf(item, subject)` and `instant(value)`. | The item layout above | none | Override to read extra attributes; call `super.toSession()` first. |
 | `SessionExpirationProvider` | `@AutoinjectService('authn.session.expiration', ...)` on the `SessionProvider` base; consumed, not owned. | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | Set `authn.session.expiration.service`; see [`@spinajs/authn`](../authn-session/README.md). |
 
-The protected members a subclass can read: `Table`, `AwsConfig`, `ConfigPath`, `ReadCapacityUnits`, `WriteCapacityUnits`, `DynamoDb` (the client, set in `resolve()`), `Log` (logger `dynamo-session-store`) and, from the base, `Expiration`.
+The protected members a subclass can read: `Table`, `AwsConfig`, `CreateTable`, `Tables`, `DynamoDb` (the client, set in `resolve()`), `Log` (logger `dynamo-session-store`) and, from the base, `Expiration`.
 
 ### Selecting the store
 
@@ -158,9 +153,8 @@ export class AuditedDynamoSessionStore extends DynamoDbSessionProvider {
 ## Best practices
 
 - Name the table per environment (`app_sessions_staging`, `app_sessions_prod`), because `truncate()` empties the whole table.
-- Give the app role `dynamodb:GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Scan`, `DescribeTable` and `DescribeTimeToLive` on the table. Add `CreateTable` and `UpdateTimeToLive` only if the store should create the table or turn its TTL on.
+- Give the app role `dynamodb:GetItem`, `PutItem`, `UpdateItem`, `DeleteItem` and `Scan` on the table. Only when the store creates the table (`createTable: true`, the default), add `DescribeTable`, `DescribeTimeToLive`, `CreateTable` and `UpdateTimeToLive`.
 - Revoke through `SessionIssuer.revokeAll()`, not `DynamoDbSessionProvider.deleteBySubject()`: the issuer turns the `except` handle into the storage key the store compares.
-- Put a v3 client config in `configPath` files: `{ "region": "...", "credentials": { "accessKeyId": "...", "secretAccessKey": "..." } }`. A file with top-level `accessKeyId` and `secretAccessKey` also works: the keys become `credentials`.
 - Prefer `authn.session.aws.config` with no `credentials` on AWS, so the instance or task role signs the requests.
 
 ## Patterns and antipatterns
@@ -171,14 +165,6 @@ await store.delete(rawIdFromCookie);
 
 // Do
 await issuer.revoke(handle);
-```
-
-```ts
-// Don't: the same key in both; the configPath file wins without a warning.
-aws: { table: 'app_sessions', configPath: './dynamo.json' /* { "region": "us-east-1" } */, config: { region: 'eu-central-1' } }
-
-// Do: one source per key
-aws: { table: 'app_sessions', config: { region: 'eu-central-1' } }
 ```
 
 ## Examples

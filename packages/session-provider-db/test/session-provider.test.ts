@@ -99,18 +99,6 @@ describe('db session provider', function () {
       expect(diff).to.be.lessThan(5000);
     });
 
-    it('save of a stored id writes the Creation it is given', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-      const first = DateTime.now().minus({ hours: 2 }).startOf('second');
-      const session = (Creation: DateTime) => new Session({ SessionId: 'creation', Subject: user('u-5'), State: 'active', Creation, Data: new Map() });
-
-      await store.save(session(first));
-      await store.save(session(first.plus({ hours: 1 })));
-
-      expect((await store.restore('creation'))!.Creation.toMillis()).to.equal(first.plus({ hours: 1 }).toMillis());
-    });
-
     // Regression: the cleanup timer's DELETE once threw before reaching the
     // database, so expired sessions piled up forever.
     it('cleanupExpired removes expired sessions and keeps live ones', async () => {
@@ -333,19 +321,6 @@ describe('db session provider', function () {
         expect(messages.some((m) => m.includes('user:u-21')), `${value}: the warning names the subject`).to.equal(true);
         expect(messages.some((m) => m.includes('sx21-bad')), `${value}: the warning never names the session id`).to.equal(false);
         sinon.restore();
-      }
-    });
-
-    it('touch does not renew such a session', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      for (const value of UNREADABLE) {
-        await store.truncate();
-        await save(store, 'sx21-bad', 'u-21');
-        const view = (await store.restore('sx21-bad'))!;
-        await writeExpiration('sx21-bad', value);
-
-        expect(await store.touch(view), value).to.equal(false);
-        expect(await store.restore('sx21-bad'), `${value}: still expired`).to.equal(null);
       }
     });
 

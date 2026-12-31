@@ -46,4 +46,5 @@ The `spinajs` CLI does not load your app's entry module, so it never uses this c
 
 - [`@spinajs/email-verification`](../email-verification/README.md): the service, verifiers and the store contract.
 - [`@spinajs/email-verification-orm`](../email-verification-orm/README.md), [`@spinajs/email-verification-redis`](../email-verification-redis/README.md): the other shared stores.
-- [`@spinajs/session-provider-dynamodb`](../session-provider-dynamodb/README.md): the same table provisioning approach for sessions.
+- [`@spinajs/dynamodb`](../dynamodb/README.md): creates the table.
+- [`@spinajs/session-provider-dynamodb`](../session-provider-dynamodb/README.md): sessions in DynamoDB.

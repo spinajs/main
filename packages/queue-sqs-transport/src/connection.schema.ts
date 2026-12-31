@@ -1,5 +1,5 @@
-// setTimeout fires at once for a longer delay
-export const MAX_TIMER_MS = 2 ** 31 - 1;
+import { QUEUE_CONNECTION_KEYS } from '@spinajs/queue';
+import { MAX_TIMER_MS } from '@spinajs/util';
 
 /** The options a `queue.connections` entry gives {@link SqsQueueClient}. A key with no default leaves the choice to AWS or the route. */
 export const SQS_CONNECTION_OPTIONS_SCHEMA = {
@@ -9,11 +9,7 @@ export const SQS_CONNECTION_OPTIONS_SCHEMA = {
   required: ['name'],
   properties: {
     service: { type: 'string' },
-    name: { type: 'string', minLength: 1 },
-    defaultQueueChannel: { type: 'string' },
-    defaultTopicChannel: { type: 'string' },
-    defaultQueueDeadLetterChannel: { type: 'string' },
-    retryDelay: { type: 'integer', minimum: 0, default: 0 },
+    ...QUEUE_CONNECTION_KEYS,
     // A key of a subclass is legal here and has no schema unless the subclass adds one, so no additionalProperties: false.
     options: {
       type: 'object',

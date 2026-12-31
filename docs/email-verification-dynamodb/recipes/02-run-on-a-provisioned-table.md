@@ -85,7 +85,7 @@ Details: [Table provisioning](../01-dynamodb-store.md#table-provisioning) and [I
 
 ## Variations
 
-- **Let the store create the table once.** Keep `createTable: true` and add `dynamodb:DescribeTable`, `dynamodb:CreateTable`, `dynamodb:DescribeTimeToLive` and `dynamodb:UpdateTimeToLive` to the policy. Concurrent first boots are safe: an instance that loses the `CreateTable` race waits for the table.
+- **Let the store create the table once.** Keep `createTable: true` and add `dynamodb:DescribeTable`, `dynamodb:CreateTable`, `dynamodb:DescribeTimeToLive` and `dynamodb:UpdateTimeToLive` to the policy. Several instances may boot at the same time.
 - **SDK retries.** Plain client options need no code: `config: { region: 'eu-central-1', maxAttempts: 5 }`.
 - **Middleware on the client.** Subclass the store and override `createClient(cfg)`, for example to log slow calls:
 
@@ -128,7 +128,7 @@ Import the module that declares the subclass from `config/email-verification.js`
 - **TTL on another attribute.** The store ignores expired verdicts on read, but DynamoDB never deletes them, so the table keeps growing. With `createTable: true` the store logs `expires items by <attribute>, not ExpiresAt` and leaves the table as it is. TTL must be on `ExpiresAt`.
 - **A key other than `pk`.** Every call names `pk` as the key, so a table with another hash key, or with a sort key, fails each read and write with a validation error.
 - **Access keys in a config file.** On AWS, leave `credentials` out and let the role sign. A key in `config/email-verification.prod.js` ends up in version control and in every image built from it.
-- **Items deleted by hand.** Deleting a chunk item (`C#...`) damages its list: the app skips that source and `block` or `unlist` on it throws. Run `email-verification:sync` for a synced source, or delete the manifest item the error names; see [Damaged-source error](../01-dynamodb-store.md#damaged-source-error).
+- **Items deleted by hand.** Deleting a chunk item (`C#...`) damages its list: the app skips that source and `block` or `unlist` on it throws. The repair differs for a synced source and for `admin`; follow [Damaged-source error](../01-dynamodb-store.md#damaged-source-error).
 
 ## See also
 

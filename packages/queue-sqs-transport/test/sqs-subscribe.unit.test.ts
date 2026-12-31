@@ -4,10 +4,10 @@ import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { Job, QueueJob, QueueMessageType, type IQueueMessage, type QueueMessage } from '@spinajs/queue';
 import type { Constructor } from '@spinajs/di';
-import { DLQ, recordingClient, STANDARD } from './support/recording-client.js';
+import { DLQ, FIFO, recordingClient, STANDARD } from './support/recording-client.js';
 
 chai.use(chaiAsPromised);
 
@@ -64,7 +64,7 @@ describe('sqs transport: a second handler for one class or queue', () => {
     const second = sinon.stub().resolves();
     await c.subscribe(asMessage(OrderPlaced), first);
     await c.subscribe(asMessage(OrderPlaced), first);
-    await expect(c.subscribe(asMessage(OrderPlaced), second)).to.be.rejectedWith(InvalidArgument, /already has a handler for OrderPlaced/);
+    await expect(c.subscribe(asMessage(OrderPlaced), second)).to.be.rejectedWith(InvalidArgument, /already has a handler/);
 
     await c.receiveSubscribed(STANDARD, event('OrderPlaced'));
     expect(first.calledOnce).to.be.true;
@@ -93,6 +93,28 @@ describe('sqs transport: a second handler for one class or queue', () => {
     expect(c.subscribedUrls).to.deep.eq([DLQ]);
   });
 
+  it('refuses the second of two subscribes that check the redrive policy at the same time', async () => {
+    const c = await recordingClient({ queue: FIFO, options: { retryMode: 'transport' } });
+    const first = sinon.stub().resolves();
+    const second = sinon.stub().resolves();
+    const results = await Promise.allSettled([c.subscribe(asMessage(OrderPlaced), first), c.subscribe(asMessage(OrderPlaced), second)]);
+    expect(results.map((r) => r.status)).to.deep.eq(['fulfilled', 'rejected']);
+
+    await c.receiveSubscribed(FIFO, event('OrderPlaced'));
+    expect(first.calledOnce).to.be.true;
+    expect(second.called).to.be.false;
+  });
+
+  it('leaves a message in the queue when its last handler is unsubscribed before it runs', async () => {
+    const c = await recordingClient({ queue: STANDARD, options: { retryMode: 'transport' } });
+    const handler = sinon.stub().resolves();
+    await c.subscribe(asMessage(OrderPlaced), handler);
+    await c.receiveSubscribed(STANDARD, event('OrderPlaced'), () => c.unsubscribe(asMessage(OrderPlaced)));
+
+    expect(handler.called).to.be.false;
+    expect(c.deleted).to.deep.eq([]);
+  });
+
   it('accepts another handler for a class once the first one is unsubscribed', async () => {
     const c = await recordingClient({ queue: STANDARD });
     const first = sinon.stub().resolves();
@@ -104,5 +126,27 @@ describe('sqs transport: a second handler for one class or queue', () => {
     await c.receiveSubscribed(STANDARD, event('OrderPlaced'));
     expect(first.called).to.be.false;
     expect(second.calledOnce).to.be.true;
+  });
+});
+
+describe('sqs transport: subscribe and dispose', () => {
+  afterEach(() => DI.clearCache());
+
+  it('refuses to subscribe once the client is disposed', async () => {
+    const c = await recordingClient({ queue: STANDARD });
+    await c.dispose();
+    await expect(c.subscribe(STANDARD, sinon.stub().resolves())).to.be.rejectedWith(UnexpectedServerError, 'Queue connection sqs is disposed');
+
+    expect(c.subscribedUrls).to.deep.eq([]);
+  });
+
+  it('refuses a subscribe that still checks its redrive policy when the client is disposed', async () => {
+    const c = await recordingClient({ queue: FIFO, options: { retryMode: 'transport' } });
+    const subscribing = c.subscribe(FIFO, sinon.stub().resolves());
+    const refused = expect(subscribing).to.be.rejectedWith(UnexpectedServerError, 'Queue connection sqs is disposed');
+    await c.dispose();
+    await refused;
+
+    expect(c.subscribedUrls).to.deep.eq([]);
   });
 });

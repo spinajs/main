@@ -9,6 +9,7 @@ import { DateTime, Settings } from 'luxon';
 import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { RedisSessionStore } from '../src/index.js';
+import type { Redis } from 'ioredis';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import { bootStore, disposeStore, rawClient } from './support.js';
 
@@ -87,6 +88,55 @@ describe('redis session provider', function () {
       expect(await store.restore('r-u2-imp'), 'the impersonation u1 started survives a plain delete').to.not.be.null;
     });
 
+    it('deleteByTenant ends the live session among 150,000 ids whose rows are gone', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(session({ SessionId: 'r-large', Tenant: 'acme' }));
+
+      // More ids than JavaScript can spread into one call; ioredis-mock spreads its arguments, so it cannot store them.
+      const gone = Array.from({ length: 150_000 }, (_, i) => `gone-${i}`);
+      const client = (store as unknown as { Client: { smembers: (key: string) => Promise<string[]> } }).Client;
+      const smembers = client.smembers.bind(client);
+      client.smembers = async (key) => [...gone, ...(await smembers(key))];
+
+      expect(await store.deleteByTenant('acme')).to.equal(1);
+      expect(await store.restore('r-large')).to.equal(null);
+    });
+
+    it('a revocation ends a large set in several transactions; after one fails, the next call ends the rest', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(session({ SessionId: 'r-many', Subject: user('u-many') }));
+      const row = (await rawClient().get('session:r-many'))!;
+      const rest = Array.from({ length: 2499 }, (_, i) => `r-many-${i}`);
+      await rawClient().mset(...rest.flatMap((id) => [`session:${id}`, row]));
+      await rawClient().sadd('session:subject:user:u-many', ...rest);
+
+      const client = (store as unknown as { Client: Redis }).Client;
+      const multi = client.multi.bind(client);
+      const deleted: number[] = [];
+      client.multi = (() => {
+        const transaction = multi();
+        const del = transaction.del.bind(transaction) as (key: string) => unknown;
+        const exec = transaction.exec.bind(transaction);
+        const at = deleted.push(0) - 1;
+        transaction.del = ((key: string) => {
+          deleted[at]++;
+          return del(key);
+        }) as typeof transaction.del;
+        transaction.exec = (() => (at === 1 ? Promise.reject(new Error('READONLY')) : exec())) as typeof transaction.exec;
+        return transaction;
+      }) as typeof client.multi;
+
+      await expect(store.deleteBySubject(user('u-many'))).to.be.rejectedWith('READONLY');
+      expect(await members('session:subject:user:u-many'), 'rows and memberships of the first transaction are gone').to.have.lengthOf(1500);
+      expect(await store.deleteBySubject(user('u-many'))).to.equal(1500);
+
+      expect(deleted).to.deep.equal([1000, 1000, 1000, 500]);
+      expect(await members('session:subject:user:u-many')).to.deep.equal([]);
+      expect(await rawClient().keys('session:r-many*')).to.deep.equal([]);
+    });
+
     it('listBySubject returns live sessions and prunes expired ids from the subject set', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
@@ -101,6 +151,38 @@ describe('redis session provider', function () {
 
       expect(ids(await store.listBySubject(user('9')))).to.deep.equal(['r-live']);
       expect(await members('session:subject:user:9')).to.deep.equal(['r-live']);
+    });
+
+    it('save removes ids whose rows Redis has dropped from the sets it writes to, and keeps the live ones', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const login = (id: string) => store.save(session({ SessionId: id, Subject: user('u-dead'), Tenant: 'acme' }));
+
+      await login('d-live');
+      for (let i = 0; i < 5; i++) {
+        await login(`d-dead-${i}`);
+        await rawClient().del(`session:d-dead-${i}`);
+      }
+      await login('d-new');
+      expect(await members('session:subject:user:u-dead')).to.deep.equal(['d-live', 'd-new']);
+      expect(await members('session:tenant:acme')).to.deep.equal(['d-live', 'd-new']);
+
+      await rawClient().del('session:d-new');
+      await login('d-new');
+      expect(await members('session:tenant:acme'), 'an id saved again keeps its memberships').to.deep.equal(['d-live', 'd-new']);
+      expect(await store.deleteByTenant('acme')).to.equal(2);
+    });
+
+    it('a set that is already full of ids of expired sessions shrinks with every save', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await rawClient().sadd('session:tenant:acme', ...Array.from({ length: 300 }, (_, i) => `gone-${i}`));
+
+      for (let i = 0; i < 60; i++) {
+        await store.save(session({ SessionId: `s-${i}`, Tenant: 'acme' }));
+      }
+
+      expect((await members('session:tenant:acme')).length).to.be.lessThan(150);
     });
 
     it('save persists an already-set Expiration verbatim', async () => {
