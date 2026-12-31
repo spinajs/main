@@ -227,7 +227,7 @@ To add to a package's value array instead of replacing it, call `merge()`, for e
 
 ## Where a value comes from
 
-`originOf(path)` names the last layer that set the value at `path`, for example so that a settings page can lock what a config file sets:
+`originOf(path)` names the last layer that set the value at `path`, for example so that a settings page can show what a config file sets:
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -235,7 +235,7 @@ import { Configuration } from '@spinajs/configuration';
 
 export async function settingRow(path: string) {
   const configuration = await DI.resolve(Configuration);
-  return { path, value: configuration.get<unknown>(path), locked: configuration.originOf(path) === 'file' };
+  return { path, value: configuration.get<unknown>(path), fromFile: configuration.originOf(path) === 'file' };
 }
 ```
 
@@ -248,8 +248,10 @@ export async function settingRow(path: string) {
 | `undefined` | nothing: `path` has no value |
 
 - The last layer wins also when it set the value that was there already.
-- An object answers the last layer that gave an object at `path`. A `set()` or `merge()` below it changes the answer of the key it wrote only.
-- An array is one value. When several layers fill it ([Arrays](#arrays)), the answer is the last one that added to it, and a path into the array answers the same.
+- An object answers the last layer that gave an object at `path`. A `set()` or `merge()` below it changes the answer of the key it wrote only, so an object that no layer gave as a whole answers `'default'`.
+- An array is one value. When several layers fill it ([Arrays](#arrays)), the answer is the last one that added to it, and a path into the array answers the same. A `set()` of one element does not change it.
+- A path below any other value that is no object, such as a string or `null`, answers for that value.
+- What a [protocol](05-config-var-protocols.md) answers for a reference has the origin of the reference, and so has each key of an object it answers.
 - It loads no lazy value: a [`ConfigVar`](05-config-var-protocols.md) answers the layer that holds it, and so does any path below it.
 - It looks at the shared value only, not at the values of [configuration branches](11-configuration-branches.md).
 - A refused `set()` or `load()` leaves the answers as they were. A `load()` that passes builds them anew.
