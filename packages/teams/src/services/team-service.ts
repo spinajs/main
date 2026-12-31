@@ -12,7 +12,7 @@ import { GROUP_TYPE, TEAM_ADMIN_ROLE, TEAM_MEMBER_ROLE, TEAM_OWNER_ROLE, TEAM_PU
 import type { CreateTeamInput, MemberEntry, Page, Paged, PrincipalTeams, PurgeReport, Teammates, TeamSubject, TeamView, UpdateTeamInput } from '../api.js';
 import { asSystem, assertAllowed, domainContainer, execute, executeJoin, membershipHook, rootScope, teamsDomain } from '../host.js';
 import { deleteInvitations } from '../invitations/rows.js';
-import { anyTeam, liveGroup, liveTeam, teamLineage } from '../lookup.js';
+import { anyTeam, liveGroup, liveTeam, teamLineage, whenMissing } from '../lookup.js';
 import { principalTeammates, principalTeams } from '../membership.js';
 import { Group } from '../models/Group.js';
 import { Team } from '../models/Team.js';
@@ -246,9 +246,7 @@ export class DefaultTeamService extends TeamService {
     const team = await anyTeam(id, 'id');
     if (!team.deleted_at) return toTeamView(team);
     if (team.parent_id) {
-      await liveTeam(team.parent_id, 'parentId').catch(() => {
-        throw new InvalidArgument('id: the parent team is deleted; restore it first', 'id');
-      });
+      await liveTeam(team.parent_id, 'parentId').catch(whenMissing(() => new InvalidArgument('id: the parent team is deleted; restore it first', 'id')));
     }
     await assertAllowed(actor, 'team:delete', teamRef(team.id));
     const deletedAt = team.deleted_at;

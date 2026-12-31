@@ -28,6 +28,9 @@ at the tenant it reads, and since a grant at the global scope holds at every ten
 without being its member. Neither does a grant that holds only on a condition (a relation such as `owner`, an ABAC
 condition on the tenant): at the global scope only an unconditional grant passes. The host names of a tenant are the platform's to hand out: `PUT /tenants/:tenant/domains` needs `tenant:settings.manage` at the global scope.
 
+`GET /tenants` answers the tenants in the order of their ids, 50 of them unless `limit` says otherwise. `limit` is a
+whole number from 1 to 100; any other value answers 400. For the next page, send the last id you got as `after`.
+
 `GET /tenants/:tenant` returns `settings` only to a caller who holds `tenant:settings.manage` at that tenant or
 `tenant:read` at the global scope; any other caller gets the record without them. The routes expect tenancy-orm's
 tenant registry: `GET /tenants/:tenant` reads `tenantRegistry()` and `GET /tenants` reads the tenant table, so with
@@ -55,6 +58,7 @@ duplicate id: `{ "title": "Tenant State Conflict", "status": 409, "detail": "<th
 `spinajs tenant:delete --leave-bridge` (see [Tenant commands](../tenancy-orm/09-admin-cli.md)).
 
 The member routes act as the caller: the authz admin checks that the caller may change the members of that tenant.
-A change it refuses answers 403 (for example a tenant admin removing a tenant owner), 404 or 409 by its code, as on
-the routes of `@spinajs/authz-http-admin`.
+A change it refuses answers `{ "error": { "code", "message", "field"? } }` with the
+[status of its code](../authz-http/01-protecting-routes.md#refused-admin-commands): 403 for a refusal (for example a
+tenant admin removing a tenant owner, or an action hook that refuses), 404, 409, or 500 when a hook crashed.
 With `@spinajs/tenancy-orm/teams` imported, removing a member also takes it out of the tenant's teams and groups.

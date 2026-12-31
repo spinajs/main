@@ -115,6 +115,27 @@ A 403 for `invoice:approve` on invoice 42:
 
 The `Decision` object itself is never in the body: `AccessDenied.decision` is not enumerable.
 
+### Refused admin commands
+
+A route that changes roles through [`AuthzAdmin`](../authz/10-authz-admin.md) may get an `AuthzAdminFailure`, which http answers `500`. `refused(failure)` answers it with `{ error: { code, message, field? } }` and the status of its code. Put it on the action:
+
+```ts
+@Post(':project/members')
+@Access('project:members.manage', { resource: fromParam('project', 'project') })
+@OnError(AuthzAdminFailure, refused, { stages: ['action'] })
+public async addMember(@CurrentPrincipal() caller: Principal, @Param() project: string, @Body() body: AddMemberBody) { /* ... */ }
+```
+
+| Status | Codes |
+| --- | --- |
+| 403 | `forbidden`, `escalation`, `last_holder`, `self_lockout`, `protected_role`, `hook:<code>` (an [action hook](../authz/15-action-hooks.md) refused) |
+| 404 | `not_found` |
+| 409 | `conflict` |
+| 500 | `hook_error`: an action hook crashed or timed out |
+| 400 | every other code, such as `unknown_role` |
+
+`adminErrorStatus(code)` gives only the status, and `respond(status, body)` builds the response of one of these statuses or 200, for a route with codes of its own.
+
 ## Configuration
 
 `@Access` reads no `authz.http.*` key. It depends on these core keys ([`authz.*` config](../authz/04-host-boot-and-configuration.md#configuration)):

@@ -140,10 +140,12 @@ export class RedisSessionStore extends SessionProvider {
       };
 
       const sets = this.indexSetsOf(session).map((s) => s.key);
-      const dead = await this.sampleDead(sets, session.SessionId);
+      const dead = await this.sampleDead(sets);
       await this.Connection.transaction((multi) => {
         multi.set(key, JSON.stringify(stored));
         this.expireAt(multi, key, session.Expiration);
+        // Before the SADDs: an id whose row expired may be the one saved again.
+        this.prune(multi, dead);
         for (const set of sets) {
           multi.sadd(set, session.SessionId);
         }
@@ -152,7 +154,6 @@ export class RedisSessionStore extends SessionProvider {
             multi.srem(old.key, session.SessionId);
           }
         }
-        this.prune(multi, dead);
       });
     });
   }
@@ -167,8 +168,8 @@ export class RedisSessionStore extends SessionProvider {
         only,
         async () => {
           const raw = await this.Client.get(key);
-          const row = raw ? this.renewable(session.SessionId, raw) : null;
-          return raw && row ? { raw, session: row } : null;
+          const row = raw ? this.toSession(session.SessionId, raw) : null;
+          return raw && row && this.hasReadableCreation(JSON.parse(raw) as IStoredSession) ? { raw, session: row } : null;
         },
         async ({ raw }, next) => {
           const value = JSON.stringify({ ...(JSON.parse(raw) as IStoredSession), Expiration: next.Expiration?.toISO(), Data: encodeSessionData(next.Data) });
@@ -214,8 +215,7 @@ export class RedisSessionStore extends SessionProvider {
   }
 
   /** As deleteBySubject, over the external set. */
-  public async deleteByExternalKey(externalKey: string): Promise<number> {
-    _check_arg(_is_string())(externalKey, 'externalKey');
+  public deleteByExternalKey(externalKey: string): Promise<number> {
     return this.run(() => this.revoke([{ key: this.externalIndexKey(externalKey), role: 'external' }]));
   }
 
@@ -283,7 +283,7 @@ export class RedisSessionStore extends SessionProvider {
    * Ends every session of the sets, repeated until no new member shows up, so a row saved during the call (a rotation
    * racing a ban) also ends. Answers how many were live when read.
    */
-  private async revoke(sets: IIndexSet[], except?: string): Promise<number> {
+  protected async revoke(sets: IIndexSet[], except?: string): Promise<number> {
     const seen = new Set<string>();
     let count = 0;
 
@@ -352,10 +352,10 @@ export class RedisSessionStore extends SessionProvider {
   }
 
   /** Set and SessionId of sampled members whose row is gone: Redis drops an expired row, never its memberships. */
-  private async sampleDead(sets: string[], except: string): Promise<[string, string][]> {
+  private async sampleDead(sets: string[]): Promise<[string, string][]> {
     const samples = await Promise.all(sets.map((set) => this.Client.srandmember(set, SAMPLE)));
     // ioredis-mock, which applications use in their tests, answers null for a missing set.
-    const sampled = samples.flatMap((ids, i) => (ids ?? []).filter((id) => id !== except).map((id): [string, string] => [sets[i], id]));
+    const sampled = samples.flatMap((ids, i) => (ids ?? []).map((id): [string, string] => [sets[i], id]));
     if (sampled.length === 0) {
       return [];
     }
@@ -425,17 +425,6 @@ export class RedisSessionStore extends SessionProvider {
       ExternalKey: typeof stored.ExternalKey === 'string' ? stored.ExternalKey : undefined,
       Tenant: typeof stored.Tenant === 'string' ? stored.Tenant : undefined,
     });
-  }
-
-  /** The session touch may write over; null, with a warning, for a value that does not decode: its Data would be lost. */
-  private renewable(sessionId: string, raw: string): ISession | null {
-    try {
-      const session = this.toSession(sessionId, raw);
-      return session && this.hasReadableCreation(JSON.parse(raw) as IStoredSession) ? session : null;
-    } catch (err) {
-      this.Log.warn(err as Error, 'A session the store cannot read is not renewed');
-      return null;
-    }
   }
 
   /**
