@@ -60,22 +60,6 @@ The package has no key of its own.
 | a key | the key, its owner, `all` |
 | an identity | the identity, `all` |
 
-```ts sample title="src/credential-tags.ts"
-import { credentialBusTags } from '@spinajs/authn-cache';
-import type { CredentialChange, KeyRecord, TokenValidation } from '@spinajs/authn/contracts';
-
-const tagsOf = (changes: readonly CredentialChange[]): string[] => [...new Set(changes.flatMap((change) => credentialBusTags(change)))];
-
-/** `identity` is the agent for an agent token, and the owner for every other. */
-export function tokenTags({ token, identity }: Extract<TokenValidation, { ok: true }>): string[] {
-  return tagsOf([{ kind: 'token', id: token.id }, { kind: 'identity', identity: token.owner }, { kind: 'identity', identity }, { kind: 'all' }]);
-}
-
-export function keyTags(key: KeyRecord): string[] {
-  return tagsOf([{ kind: 'key', id: key.kid }, { kind: 'identity', identity: key.owner }, { kind: 'all' }]);
-}
-```
-
 A value that depends on an identity only:
 
 ```ts
@@ -95,7 +79,7 @@ await cache().wrap(`profile:${id}`, { ttl: '5m', tags }, load);
 - **A [gap](../message-bus/01-publish-and-listen.md#gaps) empties both credential caches of the process.** The transport reports one when it may have lost messages, for example after it reconnected to Redis. It costs one store read per credential in use, sends nothing, and never makes the process accept a revoked credential.
 - **`publish({ kind: 'all' })` reaches every process.** Each empties its credential caches: one store read per credential in use. `revokeTenant` of `@spinajs/authn-token` publishes it.
 - **You may revoke inside your own transaction.** `revoke` and the other calls of `DbTokenService` and `DefaultKeyRegistry` publish, and evict in this process again, after the commit of a transaction on the connection of their tables. A rollback publishes nothing.
-- **Code that calls `CredentialChangeBus.publish` itself publishes after the commit.** It may publish inside the transaction only when that runs on the connection of [`DbMessageTransport`](../cache-orm/03-tag-log.md#messages-of-the-message-bus): the message then leaves with the commit, and this process evicts again at that moment. Redis, and a transaction on another connection, have no such second delivery. Inside the transaction, a message that cannot be written can also cost your own write: on PostgreSQL the commit throws, on SQLite it succeeds and only the log and `messageBus.publishFailed` tell ([why](../message-bus/02-transports.md#important-behaviour)). The simplest is to always publish after the commit.
+- **Code that calls `CredentialChangeBus.publish` itself publishes after the commit.** Inside a transaction, [a message that cannot be written can cost your own write](../message-bus/02-transports.md#important-behaviour).
 - **A revocation during the shutdown reaches the other processes as long as the connection of the transport is open.** The message bus itself [ends after the servers of the application](../message-bus/01-publish-and-listen.md#the-end-of-the-application). With Redis, resolve `RedisCacheConnection` before the server ([Shutdown](../cache-redis/README.md#shutdown)); otherwise the connection closes first, and the revocation is logged and not sent. A publish after that reaches the listeners of this process only, and is logged.
 
 ## What a missed change costs

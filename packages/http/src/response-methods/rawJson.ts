@@ -2,6 +2,7 @@ import * as express from 'express';
 import { isPromise } from '@spinajs/util';
 
 import { HTTP_STATUS_CODE, IResponseOptions, Response } from '../interfaces.js';
+import { _setHeaders } from '../responses.js';
 
 /**
  * A JSON body sent as it is, with the given status: no content negotiation, no data transformers, no cookies. The
@@ -19,9 +20,7 @@ export class RawJsonResponse<T = any> extends Response<T> {
   public execute(_req: express.Request, res: express.Response): Promise<void> {
     const send = (body: unknown) => {
       res.status(this.statusCode);
-      for (const header of this.headers) {
-        res.setHeader(header.Name, header.Value);
-      }
+      _setHeaders(res, { Headers: [...this.headers] });
       res.json(body);
     };
 

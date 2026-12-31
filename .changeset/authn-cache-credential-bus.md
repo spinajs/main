@@ -10,20 +10,4 @@ New package `@spinajs/authn-cache`: `MessageBusCredentialChangeBus`, an authn `C
 - A publish that fails is logged and counted as `messageBus.publishFailed`. It never fails the revocation.
 - A listener of the bus may be called more than once for one change.
 
-The caches of `@spinajs/cache` hear the same messages. `credentialBusTags` gives the tags for a cached value: use those of everything the value depends on, and of `all`. For a token these are the token, its owner and, for an agent token, the agent; for a key the key and its owner.
-
-```ts
-import { credentialBusTags } from '@spinajs/authn-cache';
-import type { CredentialChange, KeyRecord, TokenValidation } from '@spinajs/authn/contracts';
-
-const tagsOf = (changes: readonly CredentialChange[]): string[] => [...new Set(changes.flatMap((change) => credentialBusTags(change)))];
-
-/** `identity` is the agent for an agent token, and the owner for every other. */
-export function tokenTags({ token, identity }: Extract<TokenValidation, { ok: true }>): string[] {
-  return tagsOf([{ kind: 'token', id: token.id }, { kind: 'identity', identity: token.owner }, { kind: 'identity', identity }, { kind: 'all' }]);
-}
-
-export function keyTags(key: KeyRecord): string[] {
-  return tagsOf([{ kind: 'key', id: key.kid }, { kind: 'identity', identity: key.owner }, { kind: 'all' }]);
-}
-```
+The caches of `@spinajs/cache` hear the same messages. `credentialBusTags` gives the tags for a cached value; `docs/authn-cache/README.md` lists the ones it needs.

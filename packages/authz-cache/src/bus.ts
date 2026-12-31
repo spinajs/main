@@ -1,4 +1,4 @@
-import { ChangeBus, InProcessChangeBus, changeTagsField, isValidField } from '@spinajs/authz';
+import { ChangeBus, InProcessChangeBus } from '@spinajs/authz';
 import type { AuthzChange } from '@spinajs/authz';
 import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
@@ -47,9 +47,8 @@ export class MessageBusChangeBus extends InProcessChangeBus {
   private receive(busTags: readonly string[]): void {
     const read = busTags.map(readAuthzChangeTag).filter((tag) => tag !== undefined);
     for (const [domain, group] of Map.groupBy(read, (tag) => tag.domain)) {
-      const tags = group.map(({ tag }) => tag);
-      const valid = isValidField(changeTagsField, tags) ? tags : ['*'];
-      void super.publish(Object.freeze({ ...(domain === undefined ? {} : { domain }), tags: Object.freeze(valid), at: new Date() }));
+      const tags = Object.freeze(group.map(({ tag }) => tag));
+      void super.publish(Object.freeze({ ...(domain === undefined ? {} : { domain }), tags, at: new Date() }));
     }
   }
 }

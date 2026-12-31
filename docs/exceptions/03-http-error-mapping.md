@@ -182,7 +182,7 @@ return new Ok(await invoices.edit(id, data));
 
 ```ts sample
 import { Exception } from '@spinajs/exceptions';
-import { BadRequestResponse, HandleException } from '@spinajs/http';
+import { HandleException, ServiceUnavailable } from '@spinajs/http';
 
 export class SearchIndexUnavailable extends Exception {
   constructor() {
@@ -190,11 +190,7 @@ export class SearchIndexUnavailable extends Exception {
   }
 }
 
-@HandleException(SearchIndexUnavailable)
-export class ServiceUnavailableResponse extends BadRequestResponse {
-  protected _errorCode = 503;
-  protected _template = 'serverError.pug';
-}
+HandleException(SearchIndexUnavailable)(ServiceUnavailable);
 
 export async function search(query: string, indexUp: () => Promise<boolean>): Promise<string[]> {
   if (!(await indexUp())) {

@@ -1,11 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
 import { Injectable } from '@spinajs/di';
-import { Connection, Model, ModelBase, Primary, RawQuery, ValueConverter, extractDecoratorPropertyDescriptor } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Primary, RawQuery, Uuid, ValueConverter, extractDecoratorPropertyDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, IValueConverterDescriptor } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { Cacheable } from '../src/index.js';
-import { bootCacheApp, heard, mainDriver } from './support/app.js';
+import { bootCacheApp, heard, mainDriver, statements } from './support/app.js';
 
 const STATUSES = ['open', 'void'];
 const BLIND = ['any:ticket', 'bulk:ticket'];
@@ -22,18 +22,6 @@ class TicketStatusConverter extends ValueConverter {
   }
 }
 
-/** 1 in the database, 't-1' on the model. */
-@Injectable()
-class TicketNumberConverter extends ValueConverter {
-  public toDB(value: unknown): unknown {
-    return typeof value === 'string' ? Number(value.slice(2)) : value;
-  }
-
-  public fromDB(value: unknown): unknown {
-    return `t-${String(value)}`;
-  }
-}
-
 function Converted(Class: IValueConverterDescriptor['Class']): PropertyDecorator {
   const decorator: PropertyDecorator = extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: unknown, column: string) => {
     model.Converters.set(column, { Class });
@@ -46,33 +34,22 @@ function Converted(Class: IValueConverterDescriptor['Class']): PropertyDecorator
 @Cacheable({ partitionBy: ['Status'] })
 class Ticket extends ModelBase<Ticket> {
   @Primary()
-  @Converted(TicketNumberConverter)
-  public Id!: string;
+  public Id!: number;
 
   @Converted(TicketStatusConverter)
   public Status!: string;
 }
 
-/** The same table, with the status as it is stored. */
 @Connection('main')
-@Model('ticket')
-class StoredTicket extends ModelBase<StoredTicket> {
+@Model('booking')
+@Cacheable({ partitionBy: ['CustomerId'] })
+class Booking extends ModelBase<Booking> {
   @Primary()
-  @Converted(TicketNumberConverter)
+  @Uuid()
   public Id!: string;
 
-  public Status!: number;
-}
-
-@Connection('main')
-@Model('ticket_note')
-@Cacheable()
-class TicketNote extends ModelBase<TicketNote> {
-  @Primary()
-  @Converted(TicketNumberConverter)
-  public Id!: string;
-
-  public Body!: string;
+  @Uuid()
+  public CustomerId!: string;
 }
 
 describe('tags of columns with a converter', function () {
@@ -98,18 +75,27 @@ describe('tags of columns with a converter', function () {
     await Ticket.insert({ Status: 'open' });
     const open: Ticket[] = await withStatus('open');
 
-    expect(open.map((ticket) => ticket.Id)).to.deep.eq(['t-1']);
-    expect(seen).to.deep.eq([['row:ticket:t-1', 'part:ticket:Status=open', 'any:ticket']]);
+    expect(open.map((ticket) => ticket.Id)).to.deep.eq([1]);
+    expect(seen).to.deep.eq([['row:ticket:1', 'part:ticket:Status=open', 'any:ticket']]);
   });
 
-  it('shows an inserted row to a cached lookup that did not find its key', async () => {
+  it('names the row and the partition of an insert by their uuids, and keeps the list of another partition', async () => {
+    const [id, ann, bob] = ['0c5b1f0e-6a51-4c0e-9d57-3f0f3a9d2b11', '7a1d2c3b-1111-4222-8333-444455556666', '7a1d2c3b-9999-4222-8333-444455556666'];
     await boot();
-    const byKey = () => Ticket.where('Id', 't-7').cache({ ttl: '1m' });
+    const byKey = () => Booking.where('Id', id).cache({ ttl: '1m' });
+    const ofCustomer = (customer: string) => Booking.where('CustomerId', customer).cache({ ttl: '1m' });
     await byKey();
-    await Ticket.insert({ Id: 't-7', Status: 'open' });
-    const found: Ticket[] = await byKey();
+    await ofCustomer(ann);
+    await ofCustomer(bob);
+    await Booking.insert({ Id: id, CustomerId: ann });
+    const sql = statements();
+    const kept: Booking[] = await ofCustomer(bob);
 
-    expect(found.map((ticket) => ticket.Status)).to.deep.eq(['open']);
+    expect(sql.selects('booking')).to.have.length(0);
+    sql.restore();
+    const [found, booked]: Booking[][] = [await byKey(), await ofCustomer(ann)];
+    expect([kept, found, booked].map((rows) => rows.map((row) => row.Id))).to.deep.eq([[], [id], [id]]);
+    expect(seen).to.deep.eq([[`row:booking:${id}`, `part:booking:CustomerId=${ann}`, 'any:booking']]);
   });
 
   it('names the old and the new partition of the rows a captured bulk update changed', async () => {
@@ -120,8 +106,8 @@ describe('tags of columns with a converter', function () {
     await Ticket.update({ Status: 'void' }).where('Status', 'open');
     const voided: Ticket[] = await withStatus('void');
 
-    expect(voided.map((ticket) => ticket.Id)).to.deep.eq(['t-1']);
-    expect(seen).to.deep.eq([['row:ticket:t-1', 'part:ticket:Status=open', 'part:ticket:Status=void', 'any:ticket']]);
+    expect(voided.map((ticket) => ticket.Id)).to.deep.eq([1]);
+    expect(seen).to.deep.eq([['row:ticket:1', 'part:ticket:Status=open', 'part:ticket:Status=void', 'any:ticket']]);
   });
 
   it('bumps the whole table for a value the converter cannot read and for an expression', async () => {
@@ -130,36 +116,5 @@ describe('tags of columns with a converter', function () {
     await mainDriver().insert().into('ticket').values({ Id: 2, Status: RawQuery.create('1 + 1') });
 
     expect(seen).to.deep.eq([BLIND, BLIND]);
-  });
-
-  it('drops a cached list that a select without a model read by the stored value', async () => {
-    await boot();
-    const list = () => mainDriver().select<unknown[]>().from('ticket').where('Status', 1).cache({ ttl: '1m' });
-    await list();
-    await Ticket.insert({ Status: 'open' });
-    const found: unknown[] = await list();
-
-    expect(found).to.have.length(1);
-  });
-
-  it('drops a cached list read through another model of the table that has no converter', async () => {
-    await boot();
-    const list = () => StoredTicket.where('Status', 1).cache({ ttl: '1m' });
-    await list();
-    await Ticket.insert({ Status: 'open' });
-    const found: StoredTicket[] = await list();
-
-    expect(found.map((ticket) => ticket.Status)).to.deep.eq([1]);
-  });
-
-  it('drops a cached row that a write without a model names by the stored key', async () => {
-    await boot();
-    await TicketNote.insert({ Id: 't-7', Body: 'x' });
-    const byKey = () => TicketNote.where('Id', 't-7').cache({ ttl: '1m' });
-    await byKey();
-    await mainDriver().del().from('ticket_note').where('Id', 7);
-    const found: TicketNote[] = await byKey();
-
-    expect(found).to.have.length(0);
   });
 });

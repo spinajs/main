@@ -42,8 +42,6 @@ These exports are the seams other packages build on:
 
 | Export | What it is for |
 |---|---|
-| `RecentBumps` | the replica guard's record of what the bus delivered to this process: `within(tags, windowMs)` |
-| `WriteTagPublisher` | sends tags over the message bus like a write on a connection does: `publish(driver, tags)`, inside a transaction after its commit |
 | `DbMessageTransport` | carries the messages of `@spinajs/message-bus`, the tags of writes among them, through the tag log, see [the tag log](03-tag-log.md#messages-of-the-message-bus); `poll()` reads every tag log once and delivers what other processes appended |
 | `SelectCachePlanner` | `plan(query)`: the cache name, options and tags of a select (`StatementPlan`), or the refusal; `describe(query)`: what it reads |
 | `OrmQueryResultCache` | the result cache the Orm consults; a subclass changes how a select is looked up |

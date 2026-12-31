@@ -5,7 +5,7 @@
  */
 function redact(text: string): string {
   return text
-    .replace(/(with args beginning with: ).*/s, '$1<redacted>')
+    .replace(/(with args beginning with: ).*/, '$1<redacted>')
     .replace(/(password=)[^&\s]*/gi, '$1<redacted>')
     .replace(/(:\/\/).*@/g, '$1<redacted>@')
     .replace(/(?<!\S)[^\s:]*:\S*@/g, '<redacted>@');
@@ -18,11 +18,10 @@ function strip(error: Error): void {
   const { message } = error;
   for (const key of Object.getOwnPropertyNames(error)) {
     const text: unknown = Reflect.get(error, key);
-    // Reflect.set: a frozen error stays as thrown instead of turning into a TypeError that quotes it.
     if (typeof text === 'string' && key !== 'stack') Reflect.set(error, key, redact(text));
   }
   // Only the message in it: paths such as node_modules/@spinajs would be redacted too.
-  if (typeof error.stack === 'string') Reflect.set(error, 'stack', error.stack.split(message).join(error.message));
+  if (typeof error.stack === 'string') error.stack = error.stack.split(message).join(error.message);
 }
 
 /**

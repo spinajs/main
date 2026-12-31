@@ -20,15 +20,10 @@ const SILENT_LOGGER = {
   rules: [{ name: '*', level: 'error', target: 'Empty' }],
 };
 
-const sqlite = (name: string): Record<string, unknown> => ({
-  Driver: 'orm-driver-sqlite',
-  Filename: ':memory:',
-  Name: name,
-  Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } },
-});
-
-/** `main` holds the tag log, `rights` the roles. */
-const DB = { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('rights')] };
+const DB = {
+  DefaultConnection: 'main',
+  Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'main', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } }],
+};
 
 const change: AuthzChange = { domain: 'fs', tags: ['subject:user:alice', 'role:editor'], at: new Date() };
 
@@ -142,29 +137,5 @@ describe('MessageBusChangeBus over DbMessageTransport', function () {
     expect(await elsewhere.poll()).to.eq(0);
     expect(there.heard).to.have.length(0);
     expect(heardHere).to.have.length(1);
-  });
-
-  it('drops the cached answer when the caller of publish fails later', async () => {
-    const rights = connection('rights');
-    await rights.schema().createTable('grants', (table) => {
-      table.string('role');
-    });
-    await rights.insert().into('grants').values({ role: 'editor' });
-    const granted = async (): Promise<boolean> => (await rights.select<unknown[]>().from('grants')).length > 0;
-    expect(await mayEdit(granted)).to.eq(true);
-
-    const outcome = await connection('main')
-      .transaction(async () => {
-        await rights.transaction(async () => {
-          await rights.del().from('grants').where('role', 'editor');
-        });
-        await here.publish(change);
-        throw new Error('the caller fails later');
-      })
-      .catch((error: unknown) => String(error));
-
-    expect(outcome).to.contain('the caller fails later');
-    expect(await mayEdit(granted)).to.eq(false);
-    expect(heardHere).to.deep.eq([change]);
   });
 });

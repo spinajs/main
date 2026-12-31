@@ -4,9 +4,10 @@ import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { AuthorizationModel, AuthzService, SYSTEM, authz } from '@spinajs/authz';
 import { ListStaticModel, testHost } from '@spinajs/authz-testing';
-import { DbConfig, resetSystemPrincipal } from '@spinajs/configuration-db-source';
+import { DbConfig } from '@spinajs/configuration-db-source';
 import { expect } from 'chai';
 import 'mocha';
+import { DateTime, Settings } from 'luxon';
 
 import { TestConfiguration, req, seed, testConfig } from './common.js';
 import { startApp, stopApp } from './support/app.js';
@@ -62,7 +63,6 @@ describe('PATCH /configuration/:slug refuses a value of another JSON type than t
     await stopApp();
     DI.unregister(AuthorizationModel, adminModel);
     unregisterSource();
-    resetSystemPrincipal();
   });
 
   beforeEach(async () => {
@@ -74,6 +74,7 @@ describe('PATCH /configuration/:slug refuses a value of another JSON type than t
       await DbConfig.insert([
         { Slug: 'tune.count', Group: 'tune', Type: 'number', Value: '10', Default: '10', Exposed: 1, Watch: 1 },
         { Slug: 'tune.rate', Group: 'tune', Type: 'float', Value: '0.5', Default: '0.5', Exposed: 1, Watch: 1 },
+        { Slug: 'tune.at', Group: 'tune', Type: 'time', Value: '08:00:00.000', Default: '08:00:00.000', Exposed: 1, Watch: 1 },
         { Slug: 'app.paging', Group: 'app', Type: 'json', Value: '{}', Default: '{}', Exposed: 1, Watch: 1 },
         { Slug: 'app.export', Group: 'app', Type: 'json', Value: '{}', Default: '{}', Exposed: 1, Watch: 1 },
       ]);
@@ -157,6 +158,23 @@ describe('PATCH /configuration/:slug refuses a value of another JSON type than t
 
     expect((await stored('app.debug')).Value).to.equal(true);
   });
+
+  for (const zone of ['Asia/Tokyo', 'America/New_York']) {
+    it(`stores a time with an offset as written on a server in ${zone}`, async () => {
+      const serverZone = Settings.defaultZone;
+      Settings.defaultZone = zone;
+      try {
+        const res = await req().patch('configuration/tune.at').set(JSON_HEADERS).send({ Value: '10:00:00Z' });
+        expect(res).to.have.status(200);
+        expect((res.body as { Value: string }).Value).to.equal('10:00:00.000');
+
+        const read = (await stored('tune.at')).Value as DateTime;
+        expect([read.hour, read.zoneName]).to.deep.equal([10, zone]);
+      } finally {
+        Settings.defaultZone = serverZone;
+      }
+    });
+  }
 
   it('answers 400 to a number on a string entry', async () => {
     const res = await req().patch('configuration/mail.from').set(JSON_HEADERS).send({ Value: 5 });
