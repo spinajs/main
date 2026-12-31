@@ -13,7 +13,7 @@
    2. A body that is not a JSON object (`{not json`, `null`, `5`, `[]`) goes to `handleUnparseable()`: in `'redrive'` mode it logs `Unparseable SQS message` and leaves the message; in `'transport'` mode it dead-letters it.
    3. `attemptOf()`: the received copy's `x-retry-count`, or on a FIFO queue in `'transport'` mode `ApproximateReceiveCount - 1`, which is then written to `Headers['x-retry-count']`.
    4. On a standard queue, an `x-spinajs-not-before` still in the future: the message is [sent again and deleted](#delayed-messages), and the callback does not run.
-   5. `await desc.run(message)`, which runs every callback subscribed on the URL in turn. When the last one was unsubscribed after the receive, the message is left and comes back after its visibility timeout.
+   5. `await desc.run(message)`, which runs every callback subscribed on the URL in turn.
    6. A callback throws: `handleFailure()`. A `crash: true` error is logged and the message left as it is. Otherwise `'redrive'` mode logs `Handler failed for <Name>` and leaves the message (nack), and `'transport'` mode runs `decideDelivery()` and `executeDecision()`.
    7. All callbacks succeed: `deleteMessage(url, receiptHandle)`, a `DeleteMessageCommand` (ack). A failed delete is logged as `ack/delete failed ... it will redeliver`.
 6. **Loop.** Back to step 4 until `desc.running` is `false`.
@@ -217,7 +217,6 @@ export default {
 - **Subscribing to a FIFO queue needs no `groupBy`.** Only sending to one does. A message received from a FIFO queue is handled like any other.
 - **`subscriptionId` and `durable` are ignored.** SQS has no durable subscriptions; the queue itself is durable.
 - **`unsubscribe()` does not wait, `dispose()` does.** Both abort the receive. A handler that is already running finishes; `dispose()` waits for it and its delete, retry copy or dead letter, at most `queue.connections[].shutdownTimeout` ms (10000 by default, `0` does not wait), and then destroys the `SQSClient`. After the limit it logs a warning with the number of messages in progress; a message whose handler has not ended when the process exits is delivered again after its visibility timeout. A handler that ends before that still deletes its message. During the wait a handler can emit on its own connection; another connection without a running handler is closed by then. A worker that runs jobs resolves the `Orm` before the `QueueService`, because `DI.dispose()` goes in reverse order and would close the database first. The limit adds up with `http.shutdownTimeout`: keep the sum below the time after which your platform kills the process.
-- **No subscription after `dispose()`.** `subscribe()` then rejects with `UnexpectedServerError('Queue connection <name> is disposed')`, also when it was still checking a redrive policy as `dispose()` started.
 - **`unsubscribe(MessageClass)` removes only that class's callback.** The loop of a URL stops when no callback is left. `unsubscribe('<queue URL>')` stops the loop and drops every callback on it.
 
 ## Best practices
