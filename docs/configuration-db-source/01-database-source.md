@@ -5,18 +5,18 @@
 ## How it works
 
 1. `FrameworkConfiguration` resolves every `ConfigurationSource` with `Array.ofType(ConfigurationSource)` and sorts them by `Order`. `ConfiguratioDbSource.Order` is `999`, so it runs after the file sources (`Order` `1`).
-2. `ConfiguratioDbSource.Load(configuration)` reads `configuration_db_source` and fills each missing key from `{ connection: 'default', table: 'configuration' }`. When the table or the connection (`default` read as `db.DefaultConnection`) differs from `DbConfig`'s and an option declared so far has `expose` set, it throws, which fails the `Configuration` resolve. An option declared later, by a class imported from `system.dirs`, is refused by the bootstrapper when it registers, so the import that declares it throws: `configuration_db_source reads table app_settings on connection config-db, but the exposed options ( app.flag ) are written to and watched in table configuration on connection app, where the DbConfig model is: drop configuration_db_source.table and .connection, or expose nothing`.
+2. `ConfiguratioDbSource.Load(configuration)` reads `configuration_db_source` and fills each missing key from the schema defaults `{ connection: 'default', table: 'configuration' }`: the boot check that would fill them runs only after every source loaded. When the table or the connection (`default` read as `db.DefaultConnection`) differs from `DbConfig`'s and an option declared so far has `expose` set, it throws, which fails the `Configuration` resolve. An option declared later, by a class imported from `system.dirs`, is refused by the bootstrapper when it registers, so the import that declares it throws: `configuration_db_source reads table app_settings on connection config-db, but the exposed options ( app.flag ) are written to and watched in table configuration on connection app, where the DbConfig model is: drop configuration_db_source.table and .connection, or expose nothing`.
 3. `Connect()` reads `db.Connections` from what earlier sources loaded. It throws when the key is missing.
 4. `Connect()` turns the name `default` into the value of `db.DefaultConnection`, then finds the entry whose `Name` matches. It throws when none matches.
 5. When `Orm` is already resolved (`DI.has(Orm)`), `Connect()` takes `Orm.Connections.get(name)` and pings it. A failed ping only logs a warning.
 6. Otherwise `Connect()` checks the driver is registered (`DI.check(Driver)`), resolves it with the connection options and calls `connect()`. On failure it calls `disconnect()` and throws. `Load()` closes this connection again once it has read the rows.
 7. `CheckTable()` looks for the table in the connection's `Database`, where `DbConfig` reads and writes: `schema().tableInfo(table, Database)` when `Database` is set (on SQLite, an attached database of that name), `schema().tableExists(table)` when it is not. A missing table logs a warning: run the migration first. On SQLite with `Database` naming an attached database, attach it on every handle or use `Pool.Max: 1`: read handles do not see an attachment made on the writer, so with a file database and the default pool the source finds no table and loads nothing.
 8. `Load()` selects every row of the table, qualified with the connection's `Database` when it is set, and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage. It also drops, with a warning, a row whose `Scope` is not valid or whose `Slug` starts with `$branches`.
-9. `DbConfigValueConverter.fromDB()` converts each `Value` according to the row's `Type` column. See [Entry types](04-entry-types-and-converter.md).
-10. `Load()` checks each shared row, in `Id` order, against the configuration schemas of its module, and skips a row they refuse. See [Important behaviour](#important-behaviour).
+9. `DbConfigValueConverter.fromDB()` converts each `Value` according to the row's `Type` column. See [Entry types](04-entry-types-and-converter.md). A row whose text cannot be converted, such as a `json` row that is not valid JSON, is logged and skipped.
+10. `Load()` checks the shared rows of each section together against the configuration schemas. When they refuse the section, it checks its rows one at a time, in `Id` order, and skips a row they refuse. See [Important behaviour](#important-behaviour).
 11. `Load()` returns an object built with `_.set(result, row.Slug, row.Value)` for each shared row it kept, and `_.set(result, ['$branches', row.Scope, ...path of row.Slug], row.Value)` for a row of a branch. `FrameworkConfiguration` merges it into the config.
 
-Every failure in steps 3 to 8 is logged on the `configuration-db-source` channel and the source returns `{}`. `Load()` throws only in step 2, in step 9 when the `Value` of a `json` or `manyOf` row is not valid JSON (`JSON.parse()` fails), and in step 10 when a configuration schema of a row's module fails to compile, for example one with a `default` at its root in strict mode. Each fails the `Configuration` resolve; such a schema would fail it later anyway.
+Every failure in steps 3 to 8 is logged on the `configuration-db-source` channel and the source returns `{}`. `Load()` throws only in step 2 and in step 10 when a configuration schema of a row's module fails to compile, for example one with a `default` at its root in strict mode. Each fails the `Configuration` resolve; such a schema would fail it later anyway.
 
 ```mermaid
 sequenceDiagram
@@ -32,9 +32,11 @@ sequenceDiagram
   S->>DB: schema().tableInfo(table, Database), or tableExists(table) without Database
   S->>DB: SELECT * FROM [Database.]table
   DB-->>S: rows
-  S->>S: keep Exposed rows, fromDB(Value, Type)
-  S->>C: violationsAdded(Slug, Value, rows kept so far)
-  C-->>S: violations; a refused row is skipped and logged
+  S->>S: keep Exposed rows, fromDB(Value, Type), skip and log an unreadable one
+  S->>C: violationsAdded(section, its shared rows)
+  C-->>S: none: every row of the section is kept
+  S->>C: otherwise per row: violationsAdded(Slug, Value, rows kept so far)
+  C-->>S: violations, a refused row is skipped and logged
   S-->>C: { [Slug]: Value }
 ```
 
@@ -117,13 +119,15 @@ Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` th
 
 ## Important behaviour
 
-- **First boot loads nothing.** The ORM needs the configuration, so the first `Configuration` load runs before `Orm` resolves. The migration runs when `Orm` resolves, so on an empty database the table is missing and the source logs a warning. Call `Configuration.load()` again after `Orm` resolves to pick the rows up.
+- **Without the table nothing loads.** The ORM needs the configuration, so the first `Configuration` load runs before `Orm` resolves, and neither of them creates the table. Until `npx spinajs migrate-up` has run, the source logs a warning and gives no values.
 - **The source may open its own connection.** When `Orm` is not resolved yet, `Connect()` creates a driver connection of its own, which `Load()` closes after reading. With SQLite `Filename: ':memory:'` that connection is a different, empty database.
 - **`onLoad()` is too late.** `FrameworkConfiguration` merges `onLoad()` after all sources ran. Put `db.Connections` in a config file or a `StaticConfigurationSource` with a lower `Order`.
 - **Partial options are completed.** Schema defaults are applied only after all sources ran, so `Load()` fills them in itself: `{ table: 'app_settings' }` reads from the `default` connection.
 - **Database wins.** The source loads last, and a later source overrides earlier ones for the same key.
 - **A refused row is skipped, not fatal.** A row whose value the registered configuration schemas refuse does not reach the configuration, so the boot goes on with the value from the config files, or the schema default. The source logs `configuration row <Slug> refused: <violation>`, for example `configuration row heatpump.limit refused: heatpump.limit must be <= 25`, on the `configuration-db-source` channel. Correct the row in the database and restart, or call `Configuration.load()`.
-- **Rows are checked one at a time.** Each shared row is checked, in `Id` order, against the configuration the earlier sources loaded plus the rows already kept. A row is refused only for a violation it adds: a module that is incomplete until `onLoad()` fills it does not get its rows refused. Two rows that are valid only together can lose the first one: with `min: 10, max: 20` in a file and a schema that wants `max >= min`, the rows `min = 30` and then `max = 40` load as `min: 10, max: 40`, because `min = 30` is checked while `max` is still `20`. A row no schema covers is merged unchecked.
+- **The rows of one section are checked together first.** The shared rows under one root key are checked as a whole against the configuration the earlier sources loaded. With `min: 10, max: 20` in a file and a schema that wants `max >= min`, the rows `min = 30` and `max = 40` both load, in any order. Only when the whole adds a violation are the rows of that root checked one at a time, in `Id` order, each over the rows already kept. A wrong row is then dropped alone, but two rows that are valid only together can lose one or both: with a third row that is wrong, `min = 30` is refused because `max` is still `20`. Put such values in one `json` row when they must not be split. A row is refused only for a violation it adds: a module that is incomplete until `onLoad()` fills it does not get its rows refused. A row no schema covers is merged unchecked.
+- **An unreadable row is skipped too.** When the text of a row cannot be read as its `Type`, the source logs `configuration row <Slug> (<Scope>) cannot be read as <Type>, skipped` with the error, and the other rows load. A shared row leaves the value of the config files or the schema default, a row of a branch leaves the shared value. When code exposes that option, each start also logs `Failed to persist exposed config options to db` until the row is corrected.
+- **A reference is loaded after the rows.** A `string` row with a `Value` such as `aws-secrets://prod/mail` is text to this source. `Configuration` loads it, like the references in config files, once every source ran, and [refuses the whole load](../configuration/05-config-var-protocols.md), so the boot, when that fails. Skipping covers what the source reads, not what a reference points to. The schemas check a row with the text of the reference, so a key whose schema refuses references cannot take one from a row; put it in a config file. Keep `Watch` off for a row that holds a reference: the [poll](03-watching-options.md#important-behaviour) does not load it.
 - **`Group` is not a path segment.** A row with `Slug: 'mailer.from'` and `Group: 'mailer'` is read at `mailer.from`, never at `mailer.mailer.from`.
 - **Hidden rows stay hidden.** A row with `Exposed` = `0` is never loaded, even when its `Slug` matches a `@Config` option.
 - **Reload rereads.** `Configuration.load()` runs every source again, this one included.
@@ -131,7 +135,7 @@ Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` th
 ## Best practices
 
 - Keep the configuration table on the `default` connection unless you only need read-only loading. `expose` and `watch` always write through `DbConfig` on `default`, and an exposed option makes the boot refuse another table or connection.
-- Run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) before the app starts: the bundled migration creates the table, and the `Orm` refuses to resolve while it is pending.
+- Run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) before the app starts: the bundled migration creates the table, and the `Orm` refuses to resolve while it is pending.
 - Read exposed values through `@Config` or `Configuration.get()`, not through `DbConfig` queries: the configuration already holds the converted value.
 
 ## Patterns and antipatterns
@@ -230,4 +234,4 @@ After the next `Configuration.load()`, `Configuration.get('support.email')` retu
 - [Exposing options](02-exposing-options.md): how rows get created from `@Config` declarations.
 - [Entry types and the value converter](04-entry-types-and-converter.md): how `Value` text becomes a typed value.
 - [`@spinajs/configuration`](../configuration/README.md): source ordering and `StaticConfigurationSource`.
-- [ORM migrations](../orm/10-migrations.md): how `@Migration` classes run and how `migrate-up` applies them.
+- [Running ORM migrations](../orm/31-running-migrations.md): how `@Migration` classes run and how `migrate-up` applies them.

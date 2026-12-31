@@ -1,9 +1,8 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { AuthzConfigError } from '@spinajs/authz';
 import { bootConfiguration, violationPaths } from '@spinajs/authz-testing';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 
 import { AUTHZ_FS_ACL_CONFIGURATION_SCHEMA, FS_ACL_DEFAULT_RELATIONS, fsAclConfig } from '../src/index.js';
@@ -49,17 +48,22 @@ describe('authz-fs config: fsAclConfig', () => {
 
   const BAD: [string, Record<string, unknown>, string][] = [
     ['an empty connection', { connection: '' }, 'authz.fsAcl.connection'],
-    ['a connection that is not a string', { connection: 3 }, 'authz.fsAcl.connection'],
     ['relations that are not a list', { relations: 'owner' }, 'authz.fsAcl.relations'],
     ['an empty relation', { relations: [''] }, 'authz.fsAcl.relations'],
     ['a relation over 64 characters', { relations: ['x'.repeat(65)] }, 'authz.fsAcl.relations'],
-    ['a relation that is not a string', { relations: [1] }, 'authz.fsAcl.relations'],
   ];
   for (const [what, section, key] of BAD) {
-    it(`fails closed on ${what} that no schema checked, naming ${key}`, async () => {
+    it(`refuses a runtime set of ${what}, naming ${key}, and keeps the defaults`, async () => {
       child = await configuredChild(undefined);
-      configurationOf(child).set(['authz', 'fsAcl'], section);
-      expect(() => fsAclConfig(child!)).to.throw(AuthzConfigError).with.property('message').that.includes(key);
+      let error: unknown;
+      try {
+        configurationOf(child).set(['authz', 'fsAcl'], section);
+      } catch (e) {
+        error = e;
+      }
+      expect(error).to.be.instanceOf(InvalidConfiguration);
+      expect((error as InvalidConfiguration).violations.map((v) => v.path).join(' ')).to.include(key);
+      expect(fsAclConfig(child)).to.deep.equal({ connection: 'default', relations: ['owner', 'editor', 'viewer'] });
     });
   }
 });
@@ -93,7 +97,6 @@ describe('authz-fs config: the authz.fsAcl schema', () => {
     ['relations that are not a list', { relations: 'owner' }, 'authz.fsAcl.relations'],
     ['an empty relation', { relations: [''] }, 'authz.fsAcl.relations.0'],
     ['a relation over 64 characters', { relations: ['x'.repeat(65)] }, 'authz.fsAcl.relations.0'],
-    ['a repeated relation', { relations: ['viewer', 'viewer'] }, 'authz.fsAcl.relations'],
     ['an unknown key', { relation: ['viewer'] }, 'authz.fsAcl.relation'],
   ];
   for (const [what, section, path] of BAD) {
@@ -101,6 +104,10 @@ describe('authz-fs config: the authz.fsAcl schema', () => {
       expect(await violationPaths(boot({ fsAcl: section }))).to.include(path);
     });
   }
+
+  it('takes a repeated relation: fsAclConfig serves it once', async () => {
+    expect((await boot({ fsAcl: { relations: ['viewer', 'viewer'] } })).get('authz.fsAcl.relations')).to.deep.equal(['viewer', 'viewer']);
+  });
 });
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;

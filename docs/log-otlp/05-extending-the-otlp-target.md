@@ -25,7 +25,7 @@ So a subclass has two ways in:
 | `AxiosInstance` | Protected field | `axios.create({ baseURL: endpoint, headers, timeout })` | any `AxiosInstance` | Add interceptors or assign a new instance after `super.resolve()` |
 | `RetryPipeline` | Protected field | 5 retries, exponential 1 s to 5 s, jitter, `Retry-After` capped at 5 s | any `ResiliencePipeline<void>` | Assign a new pipeline after `super.resolve()` |
 | `send(batch)` | Protected method, the queue's `onFlush` | Export, then requeue or drop | none | Override and call `super.send()`; an override must resolve, never reject |
-| `__checkInstance__(options)` | Public method, used by `@PerInstanceCheck()` | Same instance when `name` and `endpoint` match | none | Override to share instances by another key, for example `endpoint` alone |
+| `__checkInstance__(options)` | Public method, used by `@PerInstanceCheck()` | Same instance when `name` matches | none | Override to share instances by another key, for example `endpoint` alone |
 
 Protected members you can use from a subclass:
 
@@ -39,7 +39,7 @@ Protected members you can use from a subclass:
 
 Keep these rules in a subclass:
 
-- Re-apply `@PerInstanceCheck()`. A property decorator such as `@Autoinject()` gives the subclass its own DI descriptor, whose default lifetime is singleton; without the class decorator every target name would share one instance.
+- A subclass inherits the `@PerInstanceCheck()` lifetime. The examples repeat the decorator only to make the lifetime visible; another lifetime decorator on the subclass replaces it.
 - Call `super.resolve()` before touching `AxiosInstance`, `RetryPipeline` or `Queue`: they do not exist before it.
 - Keep `write()` synchronous and non-throwing. The logger does not await it.
 
@@ -90,13 +90,14 @@ Override `resolve()` and replace `RetryPipeline`. This version, registered under
 
 ```ts sample
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
-import { OtlpLogTarget, isRetryableOtlpError, retryAfterMs } from '@spinajs/log-otlp';
-import { BackoffType, ResiliencePipelineBuilder, TimeSpan } from '@spinajs/util';
+import { OtlpLogTarget } from '@spinajs/log-otlp';
+import { BackoffType, ResiliencePipelineBuilder, TimeSpan, isRetryableHttpStatus, retryAfterMs } from '@spinajs/util';
 
 const MAX_RETRY_AFTER_MS = 30_000;
 
-function statusOf(error: unknown): number | undefined {
-  return (error as { response?: { status?: number } } | undefined)?.response?.status;
+// `undefined` for a failure without an HTTP response
+function responseOf(error: unknown) {
+  return (error as { response?: { status: number; headers: Record<string, unknown> } }).response;
 }
 
 @PerInstanceCheck()
@@ -112,9 +113,9 @@ export class PatientOtlpLogTarget extends OtlpLogTarget {
         MaxDelay: TimeSpan.fromSeconds(30),
         BackoffType: BackoffType.Exponential,
         UseJitter: true,
-        ShouldHandle: (outcome) => outcome.Error !== undefined && (isRetryableOtlpError(outcome.Error) || statusOf(outcome.Error) === 500),
+        ShouldHandle: ({ Error: error }) => error !== undefined && isRetryableHttpStatus(responseOf(error)?.status, [429, 500, 502, 503, 504]),
         DelayGenerator: ({ Outcome }) => {
-          const ms = retryAfterMs(Outcome.Error);
+          const ms = retryAfterMs(responseOf(Outcome.Error)?.headers['retry-after']);
           return ms !== undefined ? TimeSpan.fromMilliseconds(Math.min(ms, MAX_RETRY_AFTER_MS)) : undefined;
         },
       })
@@ -123,7 +124,7 @@ export class PatientOtlpLogTarget extends OtlpLogTarget {
 }
 ```
 
-`send()` still uses `isRetryableOtlpError()` to choose between requeue and drop once the pipeline gives up. In this example a `500` is retried 10 times, then dropped.
+`send()` still uses `isRetryableHttpStatus()` with its default statuses to choose between requeue and drop once the pipeline gives up. In this example a `500` is retried 10 times, then dropped.
 
 ### Send a short-lived bearer token on every export
 
@@ -241,7 +242,7 @@ export class SharedOtlpLogTarget extends OtlpLogTarget {
 
 - Prefer a new DI name over replacing `"OtlpLogTarget"`: config then shows which class each target uses, and the original stays available for other targets.
 - Copy `entry.Variables` before changing it, as in the redaction example. The same entry object can be dispatched to other targets.
-- Reuse `isRetryableOtlpError()` and `retryAfterMs()` in a custom pipeline instead of re-implementing status checks.
+- Reuse `isRetryableHttpStatus()` and `retryAfterMs()` of `@spinajs/util` in a custom pipeline instead of re-implementing status checks.
 
 ## Patterns and antipatterns
 
@@ -256,24 +257,6 @@ public resolve(): void {
 public resolve(): void {
   super.resolve();
   this.RetryPipeline = myPipeline;
-}
-```
-
-```ts
-// Don't: without @PerInstanceCheck() the @Autoinject property gives the class a singleton
-// descriptor, so every target name resolves to the first instance.
-@Injectable('OAuthOtlpLogTarget')
-export class OAuthOtlpLogTarget extends OtlpLogTarget {
-  @Autoinject()
-  protected Tokens: CollectorTokenProvider;
-}
-
-// Do
-@PerInstanceCheck()
-@Injectable('OAuthOtlpLogTarget')
-export class OAuthOtlpLogTarget extends OtlpLogTarget {
-  @Autoinject()
-  protected Tokens: CollectorTokenProvider;
 }
 ```
 

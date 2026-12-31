@@ -75,7 +75,7 @@ describe('DefaultAdminGuard on the RbacModel: permissions that imply privilegedP
   it('a holder through implies is a sure holder, so another holder may go', async () => {
     await open([assignment('a-root', root, 'admin', GLOBAL), assignment('s-dave', dave, 'super', GLOBAL)]);
     expect(await holds(dave)).to.equal(true);
-    expect(code(await admin.execute(ops, [revoke('a-root')]))).to.equal('ok');
+    expect(code(await admin.execute(dave, [revoke('a-root')]))).to.equal('ok');
     expect(await holds(dave)).to.equal(true);
   });
 

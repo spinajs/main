@@ -5,12 +5,13 @@ The `Intl` service turns a phrase into its translation for the current or a give
 ## How it works
 
 1. `await DI.resolve(Intl)` builds the registered implementation, `SpineJsInternationalizationFromJson` by default. `Intl` extends `AsyncService`, so the resolve is async.
-2. `SpineJsInternationalizationFromJson.resolve()` sets `CurrentLocale` from `intl.defaultLocale` (`'en'` when the key is missing).
+2. `SpineJsInternationalizationFromJson.resolve()` sets `CurrentLocale` from `intl.defaultLocale` (the schema default `'en'` when the key is missing).
 3. It resolves `Array.ofType(TranslationSource)`, awaits `load()` on each and merges the results into `Locales`. See [Translation sources](03-translation-sources.md).
 4. `__(text, ...args)` picks the phrase table:
    - a string `text` uses `Locales[CurrentLocale]`;
    - an `IPhraseWithOptions` (`{ phrase, locale }`) uses `Locales[locale]`, or `Locales[CurrentLocale]` when that locale is not loaded.
-5. It returns `util.format(table[phrase] ?? phrase, ...args)`. A missing table or a missing phrase gives the formatted original phrase; nothing throws.
+5. When that table lacks the phrase, it looks in `Locales[intl.defaultLocale]`.
+6. It returns `util.format(translation ?? phrase, ...args)`. A phrase neither table has gives the formatted original phrase; nothing throws.
 
 ```mermaid
 sequenceDiagram
@@ -68,23 +69,11 @@ declare global {
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `intl.defaultLocale` | `string` | `'en'` (package config file and code fallback) | Any key present in `Locales` | Initial `CurrentLocale`; the locale `guessLanguage()` and `defaultLanguage()` return when nothing else is set |
-| `intl.locales` | `string[]` | `['en']` | Locale codes | Shipped in the package config, read by **no** code in this package |
+| `intl.defaultLocale` | `string` | `'en'` | Any key present in `Locales` | Initial `CurrentLocale`; the locale `guessLanguage()` and `defaultLanguage()` return when nothing else is set |
+| `intl.locales` | `string[]` | `['en']` | Locale codes | Read by **no** code in this package |
 | `intl.queryParameter` | `string` | `'lang'` | Any name | Read by `@spinajs/intl-http`: query parameter, cookie and `x-<name>` header that carry the request language |
 
-The package config file ships these defaults:
-
-```ts
-const config = {
-  intl: {
-    defaultLocale: 'en',
-    locales: ['en'],
-    queryParameter: 'lang',
-  },
-};
-```
-
-`INTL_CONFIGURATION_SCHEMA` checks the section at boot: `locales` must be a list of non-empty strings, and `defaultLocale` and `queryParameter` non-empty strings (`null` is refused). Other keys pass.
+`INTL_CONFIGURATION_SCHEMA` checks the section at boot: `locales` must be a list of non-empty strings, and `defaultLocale` and `queryParameter` non-empty strings (`null` is refused). A missing key gets the default of the table above. Other keys pass.
 
 ## Services and extension points
 
@@ -95,7 +84,8 @@ const config = {
 
 ## Important behaviour
 
-- **No per-phrase fallback.** When `CurrentLocale` has a table but not the phrase, `__()` returns the original phrase, **not** the `intl.defaultLocale` translation. The locale fallback applies only when the whole table of an `IPhraseWithOptions.locale` is missing.
+- **A missing phrase falls back to `intl.defaultLocale`.** When the table of the locale lacks the phrase, `__()` and `__n()` use the default language's translation, then the phrase itself. With English text as keys and another default language, keep the phrases in `en.json` too: a phrase it lacks shows in the default language, not as the English key.
+- **`Locales` is not the list of your languages.** Packages load tables too, `@spinajs/http` for `en` and `pl`. List the languages your application supports in `intl.locales` (default `['en']`) and check a requested language against that.
 - **`CurrentLocale` is process-wide.** It lives on the singleton, so setting it changes every concurrent request. `__()` does **not** read the request language; pass the locale (see [Request language](04-request-language.md)).
 - **Globals throw before resolve.** `__()` and the other globals call `DI.get(Intl)!`, which is `undefined` until `Intl` has been resolved: the call throws a `TypeError`.
 - **Extra arguments are appended.** `util.format` appends arguments that have no placeholder: `__('hello', 'Anna')` gives `'hello Anna'`.
@@ -106,7 +96,7 @@ const config = {
 
 ## Best practices
 
-- Write phrases in the source language as keys (`'hello %s'`) and let a missing translation fall back to the key itself.
+- Write phrases in the source language as keys (`'hello %s'`) and make that language `intl.defaultLocale`: a missing translation then shows the source text.
 - Resolve `Intl` during boot (`await DI.resolve(Intl)`) before any code calls the global `__`.
 - Inject `Intl` with `@Autoinject()` in services instead of the globals; the dependency then shows in the class and tests can swap it.
 - Import `Intl` under an alias when the same module needs the native one: `import { Intl as Translator } from '@spinajs/intl'`.
@@ -158,16 +148,16 @@ main();
 ### List a phrase in every language for a language picker
 
 ```ts sample
+import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Intl } from '@spinajs/intl';
 
 async function languageLabels() {
   const intl = await DI.resolve(Intl);
-  const locales = Object.keys(intl.Locales);
-  const labels = intl.__l('language.name');
+  const supported = DI.get(Configuration)!.get<string[]>('intl.locales');
+  const labels: Record<string, string | undefined> = Object.assign({}, ...intl.__h('language.name'));
 
-  // __l() follows Locales key order, so zip the two arrays.
-  return locales.map((locale, index) => ({ locale, label: labels[index] ?? locale }));
+  return supported.map((locale) => ({ locale, label: labels[locale] ?? locale }));
 }
 
 languageLabels().then((labels) => console.log(labels));

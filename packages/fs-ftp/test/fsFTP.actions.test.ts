@@ -14,7 +14,7 @@ const quiet = new Proxy({}, { get: (_t, key) => (key === 'then' ? undefined : ()
 const PUBLIC_FILE_METHODS = [
   'download', 'upload', 'hash', 'metadata', 'read', 'readStream', 'write', 'writeStream', 'append',
   'exists', 'stat', 'dirExists', 'isDir', 'list', 'mkdir', 'rm', 'copy', 'move', 'rename',
-  'zip', 'unzip', 'signedUrl', 'getSignedUrl',
+  'zip', 'unzip', 'signedUrl',
 ];
 
 const HOOKS = [
@@ -117,6 +117,15 @@ function provider(entries: Record<string, Entry> = {}) {
   return { p, ftp, temp, internals: p as unknown as FtpInternals };
 }
 
+/** The bytes basic-ftp would put on the wire: it pipes the source into the data socket. */
+async function sent(source: unknown): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of source as AsyncIterable<Buffer | string>) {
+    chunks.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
 describe('fsFTP – provider hooks', () => {
   afterEach(() => {
     sinon.restore();
@@ -171,13 +180,31 @@ describe('fsFTP – provider hooks', () => {
 
     await p.write('/sub/a.bin', new Uint8Array([1, 2]));
 
-    const chunks: Buffer[] = [];
-    for await (const chunk of ftp.sources[0] as AsyncIterable<Buffer>) {
-      chunks.push(chunk);
-    }
-    expect(Buffer.concat(chunks)).to.deep.equal(Buffer.from([1, 2]));
+    expect(await sent(ftp.sources[0])).to.deep.equal(Buffer.from([1, 2]));
     expect(ftp.calls).to.include('uploadFrom /sub/a.bin');
   });
+
+  for (const action of ['write', 'append'] as const) {
+    it(`${action} stores a string in the given encoding, UTF-8 without one`, async () => {
+      const { p, ftp } = provider();
+
+      await p[action]('a.txt', 'zé', 'latin1');
+      await p[action]('a.txt', 'AAEC', 'base64');
+      await p[action]('a.txt', 'zé');
+
+      expect(await Promise.all(ftp.sources.map(sent))).to.deep.equal([Buffer.from([0x7a, 0xe9]), Buffer.from([0, 1, 2]), Buffer.from('zé')]);
+    });
+
+    it(`${action} sends bytes unchanged when an encoding is given`, async () => {
+      const { p, ftp } = provider();
+      const bytes = [0xff, 0xd8, 0xff, 0xe0];
+
+      await p[action]('a.jpg', Buffer.from(bytes), 'utf8');
+      await p[action]('a.jpg', new Uint8Array(bytes), 'utf8');
+
+      expect(await Promise.all(ftp.sources.map(sent))).to.deep.equal([Buffer.from(bytes), Buffer.from(bytes)]);
+    });
+  }
 
   it('tells a directory from a file', async () => {
     const { p } = provider({ '/sub': { isDirectory: true }, '/sub/a.txt': { isDirectory: false } });

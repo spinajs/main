@@ -180,7 +180,7 @@ describe('postgres schema operations of the driver (integration)', function () {
     const BUSY = { status: 'busy', hint: 'a session idle in a transaction shows in pg_stat_activity' };
 
     const holderOf = (): PostgresOrmDriver => {
-      suite.orm.addConnection('tl02b3_holder', { ...suite.driver.Options, Name: 'tl02b3_holder', DefaultConnection: false, Replicas: undefined });
+      suite.orm.addConnection('tl02b3_holder', { ...suite.driver.Options, Name: 'tl02b3_holder', Replicas: undefined });
       const holder = suite.orm.Connections.get('tl02b3_holder');
       if (!(holder instanceof PostgresOrmDriver)) throw new Error('no holder connection');
       return holder;

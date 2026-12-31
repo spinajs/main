@@ -11,5 +11,10 @@ export class UserSessionExternalKey_2026_10_21_00_01_00 extends OrmMigration {
     await connection.index().table('user_sessions').name('user_sessions_external_key_idx').columns(['ExternalKey']);
   }
 
-  public async down(_connection: OrmDriver): Promise<void> {}
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.index().table('user_sessions').name('user_sessions_external_key_idx').drop();
+    await connection.schema().alterTable('user_sessions', (table) => {
+      table.dropColumn('ExternalKey');
+    });
+  }
 }

@@ -15,16 +15,12 @@ controller mounts at `workflow/instances`.
 
 Every answer but the payload route's leaves out what the workflow itself carries: the input, the result, and of an
 error everything except its name, its message and the step it came from. Signal payloads are never returned. The
-permissions apply to every workflow; there is no permission per workflow. They are checked at `$global`, so a role
-holds them only when it is assigned at the global scope; a role held in one org, or a token limited to one, gets 403.
-`workflow:signal` is the exception: it is checked on its type, so an approver whose role is held in one org can answer
-a wait, and the wait's own permission decides ([permissioned waits](../workflow/02-timers-and-signals.md#permissioned-waits)).
-A wait without a permission therefore takes a signal from such an approver too, and from a caller whose
-`workflow:signal` holds only on a condition, such as a relation grant (`owner`) at `$global`.
+permissions apply to every workflow; there is no permission per workflow.
+They are checked at `$global`, so a role holds them only when it is assigned at the global scope; a role held in one org, or a token limited to one, gets 403. `workflow:signal` is the exception: it is checked on its type, so an approver whose role is held in one org can answer a wait, and the wait's own permission decides ([permissioned waits](../workflow/02-timers-and-signals.md#permissioned-waits)). A wait without a permission therefore takes a signal from such an approver too, and from a caller whose `workflow:signal` holds only on a condition, such as a relation grant (`owner`) at `$global`.
 
-With `@spinajs/tenancy/workflow` the instances of another tenant than the request's stay out of reach. A role held at
-`tenant:<id>` does not pass these checks, also not for that tenant's own instances; a role assigned at the global scope
-passes them in every tenant the operator can enter.
+With `@spinajs/tenancy/workflow`, in a request inside a tenant, every route is checked at `tenant:<id>`, the signal route included. A role assigned at `tenant:acme` (`npx spinajs authz:assign user:<id> <role> -s tenant:acme`) operates acme's instances in requests inside acme and gets 403 inside every other tenant, also in one the caller may enter; a role assigned at the global scope passes in every tenant the caller can enter. An instance of another tenant, or of none, answers 404 inside a tenant, for writes and signals too. An approver whose role is held below the tenant (a team) also needs `workflow:signal` at the tenant; the wait's own permission still decides who may approve. Across all tenants (`@AllTenants(reason)`) every route is checked at `$global`, the signal route included.
+
+A `@NoTenant()` subclass of `WorkflowInstancesController`, mounted for platform operators, still checks `workflow:signal` on its type and so takes signals from anyone who holds it in any scope, a tenant included: override `signal` there with `@Access(WORKFLOW_SIGNAL, { resource: () => GLOBAL })` and call `super.signal(id, name, body)`, or keep a permission on every wait of a platform workflow.
 
 A signal is stamped with the caller (`principalKey`). A permissioned wait checks that principal when the signal is
 sent, if it is already pending, and again when it consumes the signal

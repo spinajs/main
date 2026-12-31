@@ -2,9 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { UNATTENDED, principalKey } from '@spinajs/principal';
+import { isPlainObject } from '@spinajs/util';
 
 import { AUDIT_WIDTHS } from './contracts.js';
-import { isRecord } from './guards.js';
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
@@ -34,7 +34,7 @@ export abstract class AuditContext {
 
 type Ref = Record<string, unknown> & { readonly type: string; readonly id: string | number };
 
-const isRef = (v: unknown): v is Ref => isRecord(v) && typeof v.type === 'string' && (typeof v.id === 'string' || typeof v.id === 'number');
+const isRef = (v: unknown): v is Ref => isPlainObject(v) && typeof v.type === 'string' && (typeof v.id === 'string' || typeof v.id === 'number');
 const keyOf = (ref: Ref): string => principalKey({ type: ref.type, id: String(ref.id) }).slice(0, AUDIT_WIDTHS.actor);
 
 // Resolved on every call, never cached: see packages/log/src/context.ts.
@@ -61,7 +61,7 @@ export class AmbientAuditContext extends AuditContext {
   onBehalfOf(): string | undefined {
     const principal = effectivePrincipal();
     const impersonation: unknown = principal?.authn;
-    const impersonator: unknown = isRecord(impersonation) ? impersonation.impersonator : undefined;
+    const impersonator: unknown = isPlainObject(impersonation) ? impersonation.impersonator : undefined;
     if (isRef(impersonator)) return keyOf(impersonator);
     const delegator: unknown = principal?.onBehalfOf;
     if (isRef(delegator)) return keyOf(delegator);
@@ -84,17 +84,17 @@ export class AmbientAuditContext extends AuditContext {
   /** The tenant scope `@spinajs/tenancy` keeps in the store: the tenant id, '*' across all tenants, nothing without a scope. */
   override tenant(): string | undefined {
     const scope: unknown = store()?.Tenant;
-    if (!isRecord(scope)) return undefined;
+    if (!isPlainObject(scope)) return undefined;
     if (scope.kind === 'all') return typeof scope.reason === 'string' && scope.reason !== '' ? '*' : undefined;
     const tenant: unknown = scope.kind === 'tenant' ? scope.tenant : undefined;
-    const id: unknown = isRecord(tenant) ? tenant.id : undefined;
+    const id: unknown = isPlainObject(tenant) ? tenant.id : undefined;
     return typeof id === 'string' && TENANT_ID.test(id) ? id : undefined;
   }
 
   /** The allowing decision of the entry point's `@Access` (authz-http, http-socket); none under runAs, which drops it. */
   override decisionId(): string | undefined {
     const decision: unknown = store()?.AuthzDecision;
-    const id: unknown = isRecord(decision) ? decision.id : undefined;
+    const id: unknown = isPlainObject(decision) ? decision.id : undefined;
     return typeof id === 'string' && DECISION_ID.test(id) ? id : undefined;
   }
 

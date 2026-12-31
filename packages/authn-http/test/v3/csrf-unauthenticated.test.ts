@@ -15,7 +15,12 @@ const FORMERLY_LISTED = ['/auth/login', '/auth/password/reset-request', '/auth/p
 const FORMERLY_MISSED = ['/auth/register', '/auth/verify', '/auth/passkeys/login', '/auth/passkeys/challenge', '/auth/keys/challenge', '/auth/tokens/revoke'];
 const REFUSED = { error: { code: 'E_CSRF_ORIGIN', message: 'Cross-origin request refused' } };
 
+// The fake container applies no schema defaults, so the http.csrf ones are listed.
 const BASE = {
+  'http.csrf.enabled': true,
+  'http.csrf.allowedOrigins': [],
+  'http.csrf.exempt': [],
+  'http.csrf.ambientCookies': [],
   'authn.http.csrf.enabled': true,
   'authn.http.csrf.allowedOrigins': [PARTNER],
   'authn.session.cookie': { name: 'ssid' },
@@ -41,7 +46,7 @@ function run(guard: CsrfOriginGuard, path: string, headers: Record<string, strin
   const res = { statusCode: 200, body: undefined as unknown, status: (c: number) => ((res.statusCode = c), res), json: (b: unknown) => ((res.body = b), res) };
   const next = sinon.spy();
   const req = { method, path, url: path, headers: { host: 'app.example.test', ...headers }, socket: { remoteAddress: '127.0.0.1' }, storage: {} } as any;
-  mounted(guard)!(req, res as any, next);
+  mounted(guard)!(req, res, next);
   return { passed: next.calledOnce, status: res.statusCode, body: res.body };
 }
 
@@ -57,7 +62,7 @@ const passes = (o: Outcome): void => {
 
 describe('CsrfOriginGuard without the session cookie (A22, L1, X1 default-deny)', () => {
   it('ships no route list: every unsafe request a browser sends is checked', () => {
-    expect((authnHttpConfig.authn.http as Record<string, unknown>).csrf).to.eq(undefined);
+    expect(authnHttpConfig).to.not.have.nested.property('authn.http.csrf');
   });
 
   describe('any route', () => {

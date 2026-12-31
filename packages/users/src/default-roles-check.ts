@@ -18,7 +18,7 @@ import { DEFAULT_ROLES_KEY } from './role-assignments.js';
  */
 @Injectable(AuthzContributor)
 export class DefaultRolesBootCheck extends AuthzContributor {
-  @Config(DEFAULT_ROLES_KEY, { defaultValue: [] })
+  @Config(DEFAULT_ROLES_KEY)
   protected DefaultRoles: readonly string[];
 
   public async contribute(domain: string): Promise<AuthzContribution> {

@@ -7,14 +7,23 @@
 1. **Get a logger.** `DI.resolve(Log, [name])` or a `@Logger(name)` property calls the factory registered under `Log`. `@spinajs/log` registers one that returns the cached logger from `Log.Loggers` for that name, or creates a `FrameworkLogger`.
 2. **Log a message.** `log.info(...)` (or any level method) checks `isEnabled(level)`, which compares the level with `getLevel()`. Below it, the call returns at once.
 3. **Build the entry.** The implementation turns the arguments into an `ILogEntry` with `createLogMessageObject()`; see [Log entries](03-log-entries.md).
-4. **Dispatch.** `log.write(entry)` hands the entry to the logger's targets and resolves with one `PromiseSettledResult` per target. In `FrameworkLogger`, a target whose `write()` rejects shows up as a `rejected` result; a target that throws synchronously makes the log call itself throw.
+4. **Dispatch.** `log.write(entry)` hands the entry to the logger's targets and resolves with one `PromiseSettledResult` per target. In `FrameworkLogger`, a target whose `write()` rejects or throws shows up as a `rejected` result; the log call returns and the other targets get the entry.
 5. **Drain.** `log.flush()` calls `forceFlush()` on every target of the logger. `Log.flushAll()` does this for every logger in `Log.Loggers`. `Log.clearLoggers()` flushes, disposes and forgets them.
 
 ## Decorators
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Logger(name, variables?)` | Class property | `name`: logger name. `variables`: passed to the `Log` factory as the second option | Defines a lazy getter on the prototype. The first read resolves the logger: an already resolved `Log` with that `Name`, else `DI.resolve(Log, [name, variables])`. All instances of the class share the logger. The first read after `Log.clearLoggers()` resolves it again; `DI.dispose()` alone keeps it, as it keeps `Log.Loggers`. |
+| `@Logger(name, variables?)` | Class property | `name`: logger name. `variables`: passed to the `Log` factory as the second option | Defines a lazy getter on the prototype. The first read resolves the logger: an already resolved `Log` with that `Name`, else `DI.resolve(Log, [name, variables])`. All instances of the class share the logger. While no `Log` is registered in the root container, a read gives a silent logger and the next read looks again. The first read after `Log.clearLoggers()` resolves it again; `DI.dispose()` alone keeps it, as it keeps `Log.Loggers`. |
+
+## Tokens
+
+Both tokens are typed as `Log`, so `DI.resolve()` needs no type argument.
+
+| Token | Name | Registered service | Use it to |
+| --- | --- | --- | --- |
+| `LOG` | `'__log__'` | The same logger factory as `Log` | Get a logger with `DI.resolve(LOG, [name])` in a package that must not import `@spinajs/log`, as `@spinajs/internal-logger` does. Application code uses `Log` or `@Logger()`. |
+| `LOG_IMPLEMENTATION` | `'__logImplementation__'` | The class the factory builds for a new name, `FrameworkLogger` | Replace the logger class and keep the factory's cache: `DI.register(MyLogger).asToken(LOG_IMPLEMENTATION)`. See [Replacing the logger](../log/17-replacing-the-logger.md). |
 
 ## API
 
@@ -38,6 +47,7 @@
 | `child(name, variables?)` | `DI.resolve(Log, ['<Name>.<name>', { ...this.Variables, ...variables }, this])`. |
 | `addVariable(name, value)` | Sets `Variables[name]`; implementations merge `Variables` into every entry. |
 | `timeStart(name)` / `timeEnd(name): number` | Start a named timer; `timeEnd` returns elapsed ms and removes it. A second `timeStart` with a running name is ignored; `timeEnd` of an unknown name returns `0`. |
+| `Timers: Map<string, Date>` | The running timers by name, with their start time. Read it to see which timers were never ended; start and stop them with the two methods above. |
 | `getLevel()`, `setLevel()`, `setDefaultLevel()`, `resetLevel()`, `enableAll()`, `disableAll()` | Runtime level control; see [Log levels](02-log-levels.md#runtime-level-control). |
 | `flush(): Promise<void>` | `forceFlush()` on each target in `Targets`; never rejects. A logger with no targets resolves at once. |
 | `addTarget(def, opts?)` | Attach a target at runtime. The base returns `undefined`; `FrameworkLogger` overrides it. |
@@ -58,21 +68,21 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Logger | `Log` (class token), registered as a factory, so no DI caching; the factory caches by name in `Log.Loggers` | `@spinajs/log`: `logFactoryFunction` returns `Log.Loggers.get(name)`, an `InternalLoggerProxy` while `Configuration` is not registered, else `FrameworkLogger` (`@NewInstance()`, also under `'__logImplementation__'`) | `InternalLoggerProxy` (`@spinajs/internal-logger`), `ElectronRendererLogger` (`@spinajs/electron`, forwards calls over IPC) | Replace: `DI.register(myFactory).as(Log)` after `@spinajs/log` is imported; the last registration wins. Extend: subclass `FrameworkLogger` and register it as `'__logImplementation__'`, so the shipped factory keeps its caching and bootstrap fallback. |
+| Logger | `Log` (class token), registered as a factory, so no DI caching; the factory caches by name in `Log.Loggers` | `@spinajs/log`: `logFactoryFunction` returns `Log.Loggers.get(name)`, an `InternalLoggerProxy` while `Configuration` is not resolved, else the class under `LOG_IMPLEMENTATION` (`FrameworkLogger`, `@NewInstance()`) | `InternalLoggerProxy` (`@spinajs/internal-logger`), `ElectronRendererLogger` (`@spinajs/electron`, forwards calls over IPC) | Replace: `DI.register(myFactory).as(Log)` after `@spinajs/log` is imported; the last registration wins. Extend: subclass `FrameworkLogger` and register it with `.asToken(LOG_IMPLEMENTATION)`, so the shipped factory keeps its caching and bootstrap fallback. |
 
 ### Log: custom implementation
 
 Implement `Log` when log calls must go somewhere other than the `@spinajs/log` pipeline: a test recorder, an IPC bridge, a host's own logger.
 
 - Implement the eight level methods and `write()`. One implementation signature per level method covers all four call forms.
-- Use `createLogMessageObject()` so entries look like `FrameworkLogger`'s; use `renderTemplate()` for the fields form.
+- Build entries with `createLogEntry()`: it takes the arguments of a level method in every call form, and the entries look like `FrameworkLogger`'s.
 - Call `isEnabled(level)` first, so `setLevel()` and `disableAll()` work.
 - Add each logger to `Log.Loggers`, so `Log.flushAll()` and `Log.clearLoggers()` reach it.
 - Register a factory, not the class: callers pass `[name, variables, parent]` as resolve options, and the factory decides between a cached and a new logger.
 
 ```ts sample
 import { DI, IContainer } from '@spinajs/di';
-import { createLogMessageObject, ILogEntry, Log, LogLevel, renderTemplate } from '@spinajs/log-common';
+import { createLogEntry, ILogEntry, Log, LogLevel } from '@spinajs/log-common';
 
 // Records entries in memory, for asserting on log output in unit tests.
 class RecordingLog extends Log {
@@ -117,18 +127,7 @@ class RecordingLog extends Log {
   private emit(level: LogLevel, err: Error | string | object, message: string | any[] | undefined, args: any[]): void {
     if (!this.isEnabled(level)) return;
 
-    let entry: ILogEntry;
-    if (err instanceof Error) {
-      entry = createLogMessageObject(err, message as string, level, this.Name, this.Variables, ...args);
-    } else if (typeof err === 'string') {
-      const formatArgs = message === undefined ? args : [message, ...args];
-      entry = createLogMessageObject(err, '', level, this.Name, this.Variables, ...formatArgs);
-    } else {
-      const fields = err as Record<string, unknown>;
-      const text = typeof message === 'string' ? renderTemplate(message, fields) : '';
-      entry = createLogMessageObject('', text, level, this.Name, { ...this.Variables, ...fields });
-    }
-    void this.write(entry);
+    void this.write(createLogEntry(err, message, level, this.Name, this.Variables, args));
   }
 }
 
@@ -146,11 +145,11 @@ DI.register(recordingLogFactory).as(Log);
 
 const log = DI.resolve(Log, ['billing']);
 log.addVariable('service', 'invoices');
-log.info('Invoice %s paid', 'INV-7');
+log.info('Invoice %d paid', 7);
 log.child('stripe').warn({ invoiceId: 'INV-7' }, 'Webhook retried for ${invoiceId}');
 
 console.log(RecordingLog.Entries.map((e) => `${e.Variables.logger} ${e.Variables.level} ${e.Variables.message}`));
-// [ 'billing INFO Invoice INV-7 paid', 'billing.stripe WARN Webhook retried for INV-7' ]
+// [ 'billing INFO Invoice 7 paid', 'billing.stripe WARN Webhook retried for INV-7' ]
 ```
 
 ## Once-only and rate-limited lines
@@ -178,11 +177,12 @@ Lines whose volume depends on input (one per refused request, per failed message
 ## Important behaviour
 
 - `Log` is registered as a **factory**. DI never caches the result; reuse comes from `Log.Loggers`. Two `DI.resolve(Log, ['x'])` calls return the same object only when the factory caches by name.
-- `child()` and `@Logger(name, variables)` pass `variables` as the second resolve option. The `@spinajs/log` factory reads only the name, so with `FrameworkLogger` those variables are dropped and a cached logger of that name is returned as it is. Use `addVariable()` on the returned logger instead.
+- `child()` and `@Logger(name, variables)` pass `variables` as the second resolve option. The `@spinajs/log` factory uses them when it creates the logger; a cached logger of that name is returned as it is, without them. Use `addVariable()` on the returned logger in that case.
 - `child()` does not inherit level overrides, targets or rules from the parent. The child is a separate logger named `<parent>.<name>`; `@spinajs/log` rules match that full name.
 - `@Logger()` defines a non-configurable getter on the prototype. Assigning to the property throws a `TypeError` in a class (strict mode). Declare it as `protected Log!: Log;` with no initializer, and keep `useDefineForClassFields: false`, or the class field hides the getter.
-- Without a registered `Log`, a `@Logger()` read returns a bare `Log` instance whose level methods are undefined, so the first write throws a `TypeError`. There is no console fallback: register `@spinajs/log` (or your own `Log`) before code that logs runs.
-- `@Logger()` resolves on first read, not at class definition. A logger read before the configuration module is registered is an `InternalLoggerProxy` when `@spinajs/log` is in use.
+- Without a `Log` registered in the root container, a `@Logger()` property is a silent logger: every level method does nothing and `getLevel()` answers `SILENT_LEVEL`. There is no console fallback, and nothing is written later; a `warnOnce()` key used while silent counts as written. Once `@spinajs/log` (or your own `Log`) is registered there, the next read of the property gives the real logger. Read the property at each call; a silent logger kept in a variable stays silent.
+- `DI.resolve(Log, [name])` has no such fallback: without a registered `Log` it returns a bare instance whose level methods are undefined, so the first write throws a `TypeError`.
+- `@Logger()` resolves on first read, not at class definition. A logger read before `Configuration` is resolved is an `InternalLoggerProxy` when `@spinajs/log` is in use.
 - `timeStart()` and `timeEnd()` measure wall-clock time with `Date`; they do not log anything.
 - `Log.flushAll()` reaches only loggers in `Log.Loggers`. A custom `Log` that does not add itself is never flushed on shutdown.
 
@@ -209,12 +209,11 @@ class InvoiceService {
 ```
 
 ```ts
-// Don't: with @spinajs/log the variables never reach the child logger.
-const log = parent.child('stripe', { provider: 'stripe' });
+// Don't: a logger of this name may exist already; it is returned without the variables.
+const log = parent.child('stripe', { attempt: 2 });
 
-// Do
-const log = parent.child('stripe');
-log.addVariable('provider', 'stripe');
+// Do: pass a value that changes with the call, not with the logger.
+parent.child('stripe').info({ attempt: 2 }, 'retrying the webhook');
 ```
 
 ## Examples

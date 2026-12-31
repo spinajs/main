@@ -1,25 +1,24 @@
 # Setup and configuration
 
-Loading `@spinajs/telemetry` registers its services, and two bootstrappers wire the metric registry, the perf sinks and the scrape token at startup. This page lists what each step registers and every `telemetry.*` configuration key.
+Loading `@spinajs/telemetry` registers its services, and a bootstrapper wires the metric registry and the perf bridge at startup. This page lists what each step registers and every `telemetry.*` configuration key.
 
 ## How it works
 
 1. `import '@spinajs/telemetry'` runs the decorators of every module the barrel reaches:
-   - `TelemetryBootstrapper` and `TelemetryServiceTokenBootstrapper` join the `Bootstrapper` list.
+   - `TelemetryBootstrapper` joins the `Bootstrapper` list.
+   - `TelemetryTokenSource` joins the `PrincipalSource` list; see [Scrape token](12-scrape-token.md).
    - `TelemetryMiddleware` joins the `ServerMiddleware` list.
    - `PromMetricSink` and `InMemoryPerfSink` join the `PerfSink` list.
    - `PublicPolicy` joins the `BasePolicy` list.
    - `TelemetryAccessContributor` joins the `AuthzContributor` list.
    - `schema.ts` calls `registerConfigurationSchemaAtImport(TELEMETRY_CONFIGURATION_SCHEMA)`.
-2. `@spinajs/configuration` merges the package config file (`lib/config/telemetry.js`). It adds `system.dirs.controllers`, the `telemetry.*` defaults, the permission `telemetry:read`, and the RBAC role `telemetry`.
+2. `@spinajs/configuration` merges the package config file (`lib/config/telemetry.js`). It adds `system.dirs.controllers`, the permission `telemetry:read`, and the RBAC role `telemetry`.
 3. The app runs every `Bootstrapper`. `TelemetryBootstrapper.bootstrap()`:
-   1. registers `TELEMETRY_CONFIGURATION_SCHEMA` again with `registerConfigurationSchema()`;
-   2. resolves `Configuration` and the `Metrics` singleton;
-   3. calls `metrics.collectDefault()` unless `telemetry.collectDefaultMetrics` is `false`;
-   4. resolves `DI.resolve(Array.ofType(PerfSink))` and publishes each sink under its own class name with `DI.register(sink).asValue(sink.constructor.name, true)`;
-   5. calls `Perf.refreshSinks()`, so the next measurement reaches the new sinks.
-4. `TelemetryServiceTokenBootstrapper.bootstrap()` resolves `Configuration` and calls `bridgeTelemetryToken(cfg, log)`; see [Scrape token](12-scrape-token.md).
-5. `@spinajs/http` scans the controller directories and mounts `MetricsController` and `TelemetryController`. Each controller module imports the policies and the schema itself, so the routes register even when the barrel was never imported.
+   1. resolves `Configuration` in the container that built the bootstrapper;
+   2. resolves `Metrics` there and calls `collectDefault()`, unless `telemetry.collectDefaultMetrics` is `false`;
+   3. resolves the `PerfSink` list, so a sink that cannot be built fails the boot;
+   4. calls `Perf.refreshSinks()`, so the next measurement reaches the new sinks.
+4. `@spinajs/http` scans the controller directories and mounts `MetricsController` and `TelemetryController`. Each controller module imports the policies and the schema itself, so the routes register even when the barrel was never imported.
 
 ```mermaid
 sequenceDiagram
@@ -28,10 +27,9 @@ sequenceDiagram
   participant DI
   participant Perf
   App->>TB: bootstrap()
-  TB->>DI: resolve(Configuration), resolve(Metrics)
-  TB->>DI: Metrics.collectDefault() (when enabled)
+  TB->>DI: resolve(Configuration)
+  TB->>DI: resolve(Metrics), collectDefault() (when enabled)
   TB->>DI: resolve(Array.ofType(PerfSink))
-  TB->>DI: register(sink).asValue(sink.constructor.name, true)
   TB->>Perf: refreshSinks()
 ```
 
@@ -39,7 +37,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `telemetry.auth.token` | `string` | `''` | any string | Scrape token; a non-empty value becomes the principal `service:telemetry`. Read once, at bootstrap |
+| `telemetry.auth.token` | `string` | `''` | any string that does not begin like `name://` | Scrape token; a request that carries it gets the principal `service:telemetry`. Read on each request |
 | `telemetry.auth.policies.<endpoint>` | `string` | see below | `'AccessPolicy'` or the class name of a registered `BasePolicy` | How each endpoint is guarded |
 | `telemetry.auth.permissions.<endpoint>` | `string \| string[]` | `'telemetry:read'` for the data endpoints | permission names (`PERMISSION_PATTERN`), a list needs at least one | Permission an `'AccessPolicy'` slot checks; any one of a list admits |
 | `telemetry.auth.domain` | `string` | `'root'` | a non-empty authz domain name | Domain the `'AccessPolicy'` slots check in |
@@ -47,7 +45,7 @@ sequenceDiagram
 | `telemetry.collectDefaultMetrics` | `boolean` | `true` | `true`, `false` | Register prom-client `process_*` / `nodejs_*` metrics at bootstrap |
 | `telemetry.http.enabled` | `boolean` | `true` | `true`, `false` | Time requests in the request middleware; `false` leaves out every `<prefix>_*` request series and the request statistics |
 | `telemetry.endpoints.<endpoint>.enabled` | `boolean` | `true` | `true`, `false` | `false` answers 404 on that endpoint to every caller |
-| `telemetry.prefix` | `string` | `'http'` | a Prometheus name prefix | Prefix of the request metrics |
+| `telemetry.prefix` | `string` | `'http'` | a Prometheus name prefix: `^[a-zA-Z_:][a-zA-Z0-9_:]*$` | Prefix of the request metrics |
 | `telemetry.buckets` | `number[]` | `[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]` | ascending ms values | Buckets of `<prefix>_request_duration_ms` |
 | `telemetry.apdexThresholdMs` | `number` | `25` | ms | Apdex satisfied threshold; tolerated is up to 4x |
 | `telemetry.timeline.length` | `number` | `60` | positive integer | Buckets kept in the timeline ring |
@@ -86,40 +84,41 @@ export default {
 
 ### Configuration schema
 
-`TELEMETRY_CONFIGURATION_SCHEMA` (`$id: 'spinajs/telemetry.configuration.schema.json'`, module `telemetry`) validates the `telemetry.auth` block only:
+`TELEMETRY_CONFIGURATION_SCHEMA` (`$id: 'spinajs/telemetry.configuration.schema.json'`, module `telemetry`) validates every `telemetry.*` key of the table above and fills a missing one with the default the table names. A bad value fails the boot with `InvalidConfiguration`. Rules beyond the types:
 
 | Property | Rule |
 | --- | --- |
-| `auth.token` | string |
-| `auth.skipInDevelopment` | boolean, default `false` |
-| `auth.domain` | non-empty string, default `'root'` |
+| `auth.domain` | non-empty string |
 | `auth.policies` | object of non-empty strings |
 | `auth.permissions` | object of a permission string, or a non-empty array of them; each matches `PERMISSION_PATTERN` from `@spinajs/authz` |
-
-Every other `telemetry.*` key is a `@Config()` property with a code default and no schema.
+| `prefix` | `^[a-zA-Z_:][a-zA-Z0-9_:]*$` |
+| `timeline.length`, `routes.maxEntries`, `perf.maxNames` | integer, at least `1` |
+| `endpoints.<name>` | an endpoint the package does not ship keeps its `enabled` flag, with no default |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Telemetry bootstrapper | `Bootstrapper` list (`Array.ofType(Bootstrapper)`), registered by `@Injectable(Bootstrapper)` at import | `TelemetryBootstrapper` | none | Remove with `DI.unregister(TelemetryBootstrapper)` before the app resolves the list; register your own `@Injectable(Bootstrapper)` subclass to run extra steps after `super.bootstrap()` |
-| Token bridge bootstrapper | `Bootstrapper` list | `TelemetryServiceTokenBootstrapper` | an explicit `telemetry` entry in `authz.http.services` | See [Scrape token](12-scrape-token.md) |
-| Configuration schema | `registerConfigurationSchemaAtImport()` at import, `registerConfigurationSchema()` at bootstrap | `TELEMETRY_CONFIGURATION_SCHEMA` | none | Register a schema of your own for your keys; do not reuse its `$id` |
+| Scrape token source | `PrincipalSource` list | `TelemetryTokenSource` | entries named `telemetry` in `authz.http.services` | See [Scrape token](12-scrape-token.md) |
+| Configuration schema | `registerConfigurationSchemaAtImport()` at import | `TELEMETRY_CONFIGURATION_SCHEMA` | none | Register a schema of your own for your keys; do not reuse its `$id` |
 
 ### Bootstrapper: publish build information at startup
 
 Add a bootstrapper of your own instead of replacing `TelemetryBootstrapper`. It needs only the `Metrics` singleton, which builds on first resolve, so it does not depend on the order of the list.
 
 ```ts sample
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
+import { Autoinject, Bootstrapper, Injectable } from '@spinajs/di';
 import { Metrics } from '@spinajs/telemetry';
 import type { Gauge } from '@spinajs/telemetry';
 
 @Injectable(Bootstrapper)
 export class BuildInfoBootstrapper extends Bootstrapper {
+  @Autoinject(Metrics)
+  protected metrics!: Metrics;
+
   public bootstrap(): void {
-    const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
-    const { info } = metrics.defineMetrics('app', [{ name: 'info', help: 'Build information, always 1', type: 'gauge', labelNames: ['version', 'commit'] }]);
+    const { info } = this.metrics.defineMetrics('app', [{ name: 'info', help: 'Build information, always 1', type: 'gauge', labelNames: ['version', 'commit'] }]);
 
     (info as Gauge<string>).set({ version: process.env.APP_VERSION ?? 'dev', commit: process.env.GIT_SHA ?? 'unknown' }, 1);
   }
@@ -130,12 +129,12 @@ export class BuildInfoBootstrapper extends Bootstrapper {
 
 ## Important behaviour
 
-- `telemetry.auth.token` is read once, by `TelemetryServiceTokenBootstrapper`. A change or a configuration reload needs a restart.
-- `telemetry.http.enabled` is read on every request, in `TelemetryMiddleware.onBefore`. `telemetry.endpoints.<endpoint>.enabled` is read when http registers the routes, so a change of it needs a restart.
+- `telemetry.auth.token` is read on each request, so a changed or reloaded token works without a restart.
+- `telemetry.http.enabled` is read once, when `HttpServer` mounts the middleware, `telemetry.routes.enabled` when the statistics store is built, and `telemetry.endpoints.<endpoint>.enabled` when http registers the routes. `Configuration.set()` at run time switches none of them; a change needs a restart.
 - `telemetry.endpoints.routes.enabled` and `telemetry.routes.enabled` are different switches: the first answers 404 on `/telemetry/routes`, the second stops recording the per-route breakdown that endpoint serves.
-- The controllers are found by the directory scan, not by the barrel. Without `import '@spinajs/telemetry'`, the endpoints still mount, but no bootstrapper is registered: no default process metrics, no `perf_*` series (`PromMetricSink` is never imported) and no token bridge.
+- The controllers are found by the directory scan, not by the barrel. Without `import '@spinajs/telemetry'`, the endpoints still mount, but the scan registers the rest too late: the application has already run its bootstrappers, and `HttpServer` has already mounted its middlewares. There are no default process metrics, no `<prefix>_*` request series and the scrape token grants nothing.
 - An app's `telemetry.buckets` replaces the shipped list. `authz.rbac.serviceRoles.*` concatenates (see [Arrays](../configuration/01-configuration-service.md#arrays)): an app cannot remove `authz.rbac.serviceRoles['service:telemetry']` by setting a shorter array; it only appends.
-- `TelemetryBootstrapper` publishes each perf sink with `override: true`. A sink resolved directly before it ran is replaced in the cache, so `@Autoinject(InMemoryPerfSink)` gets the instance `Perf` writes to.
+- The shipped perf sinks are singletons: `@Autoinject(InMemoryPerfSink)` gets the instance `Perf` writes to, whether it is resolved before or after the bootstrappers ran.
 
 ## Best practices
 
@@ -146,11 +145,11 @@ export class BuildInfoBootstrapper extends Bootstrapper {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: resolve a perf sink directly before the bootstrappers ran
-const sink = DI.resolve(PromMetricSink); // cached under its own name only; Perf never sees it
+// Don't: build a sink yourself; Perf does not know this instance
+const sink = new InMemoryPerfSink();
 
-// Do: resolve the list, as TelemetryBootstrapper does
-const sinks = DI.resolve(Array.ofType(PerfSink));
+// Do: resolve the shared one
+const sink = DI.resolve(InMemoryPerfSink);
 ```
 
 ## Examples
@@ -182,7 +181,7 @@ export default {
 
 ## Related
 
-- [Scrape token](12-scrape-token.md): what `TelemetryServiceTokenBootstrapper` does.
+- [Scrape token](12-scrape-token.md): how `telemetry.auth.token` becomes a principal.
 - [Perf bridge](06-perf-bridge.md): the sinks `TelemetryBootstrapper` builds.
 - [`@spinajs/configuration` config files](../configuration/03-config-files.md): how package config files are found and merged.
 - [`@spinajs/di` service lifecycle](../di/10-service-lifecycle.md): how bootstrappers run.

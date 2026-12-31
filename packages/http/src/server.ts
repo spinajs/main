@@ -5,14 +5,17 @@ import { fsNative, getFs, IFsLocalOptions } from '@spinajs/fs';
 import { Templates } from '@spinajs/templates';
 import '@spinajs/templates-pug';
 
+import { once } from 'events';
 import { Server as Http, createServer as HttpCreateServer } from 'http';
 import { Server as Https, createServer as HttpsCreateServer } from 'https';
 import Express, { ErrorRequestHandler, RequestHandler } from 'express';
 import fs from 'fs';
+import type { Socket } from 'net';
 
 import { ServerMiddleware, IHttpServerConfiguration, LifecycleState, Request } from './interfaces.js';
-import type { HttpEtag, IActionLocalStoregeContext, Response } from './interfaces.js';
+import type { HttpEtag, IActionLocalStoregeContext } from './interfaces.js';
 import { createBodyLimitMiddleware } from './body-limits.js';
+import { isResponse } from './guards.js';
 import { missingDefaultMiddlewares } from './default-middlewares.js';
 import { __handle_error__ } from './error.js';
 import { deliverReply, lookUpRoutesIn } from './reply-pipeline.js';
@@ -57,17 +60,10 @@ export class HttpServer extends AsyncService {
   @Config('https')
   protected HttpsEnabled!: boolean;
 
-  @Config('process.env.APP_ENV', {
-    defaultValue: 'development',
-  })
-  protected AppEnv!: string;
-
-  @Config('http.shutdownTimeout', {
-    defaultValue: 10000,
-  })
+  @Config('http.shutdownTimeout')
   protected ShutdownTimeout!: number;
 
-  @Config('http.etag', { defaultValue: 'express' })
+  @Config('http.etag')
   protected Etag!: HttpEtag;
 
   /**
@@ -84,7 +80,7 @@ export class HttpServer extends AsyncService {
   /**
    * Track active connections for cleanup
    */
-  protected _connections = new Set<any>();
+  protected _connections = new Set<Socket>();
 
   /**
    * Lifecycle state. All three public entry points ( start / stop / dispose )
@@ -123,13 +119,9 @@ export class HttpServer extends AsyncService {
   @Logger('http')
   protected Log!: Log;
 
-  constructor() {
-    super();
-  }
-
   // An app's list replaces the shipped one, which drops the security headers without an error.
   private warnLostDefaults() {
-    const missing = missingDefaultMiddlewares(this.HttpConfig.middlewares ?? []);
+    const missing = missingDefaultMiddlewares(this.HttpConfig.middlewares);
     if (missing.length === 0) return;
 
     this.Log.warn(
@@ -173,21 +165,21 @@ export class HttpServer extends AsyncService {
     // first, so a failure of an http.middlewares handler is answered with the request storage in place
     const routes = this.Routes;
     this.use((req: Express.Request, res: Express.Response, next: Express.NextFunction) => {
-      (req as Request).storage = {} as IActionLocalStoregeContext;
+      (req as Request).storage = { responseStart: new Date() } as IActionLocalStoregeContext;
       lookUpRoutesIn(res, routes);
       next();
     });
 
     // A handler of the app's own might read the body: the limits must come before it. Otherwise BodyLimits mounts them.
     if (limitsBeforeMiddlewares(this.HttpConfig.middlewares)) {
-      const bodyLimits = createBodyLimitMiddleware(this.HttpConfig.bodyLimits ?? [], { parsers: this.HttpConfig.bodyParsers });
+      const bodyLimits = createBodyLimitMiddleware(this.HttpConfig.bodyLimits, { parsers: this.HttpConfig.bodyParsers });
       if (bodyLimits) {
-        this.Log.info({ rules: this.HttpConfig.bodyLimits!.length }, 'Using per-path body limits ( ${rules} rules ) before http.middlewares');
+        this.Log.info({ rules: this.HttpConfig.bodyLimits.length }, 'Using per-path body limits ( ${rules} rules ) before http.middlewares');
         this.use(bodyLimits);
       }
     }
 
-    this.HttpConfig.middlewares?.forEach((m) => {
+    this.HttpConfig.middlewares.forEach((m) => {
       this.Log.info({ middleware: m.name || 'anonymous' }, 'Using http.middlewares handler ${middleware}');
       this.use(m);
     });
@@ -254,49 +246,27 @@ export class HttpServer extends AsyncService {
 
       this.Log.info(`HTTPS enabled !`);
 
-      this._httpsServer = HttpsCreateServer(
-        {
-          key: key,
-          cert: cert,
-        },
-        this.Express,
-      );
-      
-      // Track connections for cleanup
-      this._httpsServer.on('connection', (socket) => {
-        this._connections.add(socket);
-        socket.on('close', () => {
-          this._connections.delete(socket);
-        });
-      });
-
-      // Persistent, log-only 'error' handler attached once per server ( same place
-      // as 'connection', so it never accumulates ). start()'s per-start .once is
-      // removed on listen success, so without this a server-level 'error' emitted
-      // AFTER listening would be unhandled and crash the process.
-      this._httpsServer.on('error', (err: any) => {
-        this.Log.error({ error: err }, 'Server error');
-      });
+      this._httpsServer = HttpsCreateServer({ key, cert }, this.Express);
     } else {
       this.Log.info(`HTTP enabled !`);
       this._httpServer = HttpCreateServer(this.Express);
-      
-      // Track connections for cleanup
-      this._httpServer.on('connection', (socket) => {
-        this._connections.add(socket);
-        socket.on('close', () => {
-          this._connections.delete(socket);
-        });
-      });
-
-      // Persistent, log-only 'error' handler attached once per server ( same place
-      // as 'connection', so it never accumulates ). start()'s per-start .once is
-      // removed on listen success, so without this a server-level 'error' emitted
-      // AFTER listening would be unhandled and crash the process.
-      this._httpServer.on('error', (err: any) => {
-        this.Log.error({ error: err }, 'Server error');
-      });
     }
+
+    // Track connections for cleanup
+    this.Server.on('connection', (socket: Socket) => {
+      this._connections.add(socket);
+      socket.on('close', () => {
+        this._connections.delete(socket);
+      });
+    });
+
+    // Persistent, log-only 'error' handler attached once per server ( same place
+    // as 'connection', so it never accumulates ). start()'s per-start .once is
+    // removed on listen success, so without this a server-level 'error' emitted
+    // AFTER listening would be unhandled and crash the process.
+    this.Server.on('error', (err: Error) => {
+      this.Log.error({ error: err }, 'Server error');
+    });
   }
 
   /**
@@ -324,28 +294,23 @@ export class HttpServer extends AsyncService {
     const path = this._listenPath();
     const where = path !== undefined ? '${port}' : host ? '${host}:${port}' : 'port ${port} on all interfaces';
 
-    await new Promise<void>((res, rej) => {
-      // .once, removed on success, so repeated start()/restart never accumulates
-      // 'error' listeners on the reused server object.
-      const onError = (err: any) => {
-        if (err.code === 'EADDRINUSE') {
-          this.Log.error({ port, host }, `----- ${where} is busy -----`);
-        }
-        rej(err);
-      };
-      this.Server.once('error', onError);
+    try {
+      this.Server.listen(path !== undefined ? { path } : { port, host });
+      // once() takes its listeners off on success and on error: the server object is reused by the next start().
+      await once(this.Server, 'listening');
+    } catch (err: any) {
+      if (err.code === 'EADDRINUSE') {
+        this.Log.error({ port, host }, `----- ${where} is busy -----`);
+      }
+      throw err;
+    }
 
-      this.Server.listen(path !== undefined ? { path } : { port, host }, () => {
-        this.Server.removeListener('error', onError);
-        this._state = LifecycleState.Listening;
-        this._emit('http.server.listening');
-        if (this.Routes.unmounted) {
-          this.Log.warn('Controllers registered routes but no controllers router was mounted in the RouteIndex: server middlewares get no ctx.route before routing, @Cors routes keep the global CORS policy and @CsrfExempt() exempts nothing.');
-        }
-        this.Log.info({ port, host }, `Server started at ${where}`);
-        res();
-      });
-    });
+    this._state = LifecycleState.Listening;
+    this._emit('http.server.listening');
+    if (this.Routes.unmounted) {
+      this.Log.warn('Controllers registered routes but no controllers router was mounted in the RouteIndex: server middlewares get no ctx.route before routing, @Cors routes keep the global CORS policy and @CsrfExempt() exempts nothing.');
+    }
+    this.Log.info({ port, host }, `Server started at ${where}`);
   }
 
   /**
@@ -361,7 +326,7 @@ export class HttpServer extends AsyncService {
    * Emit a lifecycle event on the DI bus, isolating the state machine from a
    * throwing subscriber. Container.emit is synchronous, so without this guard a
    * listener that throws would pre-empt the caller - eg. a throwing
-   * `http.server.listening` listener runs before res() and would hang start(),
+   * `http.server.listening` listener would reject start() of a server that listens,
    * and a throwing `http.server.closing` listener would escape stop().
    */
   protected _emit(event: string): void {
@@ -407,7 +372,6 @@ export class HttpServer extends AsyncService {
       // never-cleared 5s timer here.
       const watchdog = setTimeout(() => {
         this.Log.warn('Server shutdown grace period expired, forcing connections closed');
-        this.Server.closeAllConnections?.();
         this._forceCloseConnections();
       }, this.ShutdownTimeout);
       watchdog.unref();
@@ -429,7 +393,7 @@ export class HttpServer extends AsyncService {
 
       // Free IDLE keep-alive sockets right away so the port releases promptly,
       // while any in-flight request keeps the grace window above.
-      this.Server.closeIdleConnections?.();
+      this.Server.closeIdleConnections();
     });
 
     // Emit AFTER _closePromise is assigned. Container.emit is fully synchronous,
@@ -456,17 +420,15 @@ export class HttpServer extends AsyncService {
   }
 
   /**
-   * Registers global middleware to express app
+   * Registers global middleware to express app. ServerMiddleware handlers take the http `Request`; its `storage` is
+   * added by the first handler HttpServer mounts.
    *
    * @param middleware - middleware function
    */
-  /** ServerMiddleware handlers take the http `Request`; its `storage` is added by the first handler HttpServer mounts. */
   public use(middleware: RequestHandler | ErrorRequestHandler | ((req: Request, res: Express.Response, next: Express.NextFunction) => void)): void {
     this.Express.use(middleware as RequestHandler | ErrorRequestHandler);
   }
 }
-
-const isResponse = (value: unknown): value is Response => typeof (value as Response | null | undefined)?.execute === 'function';
 
 /** An instance of a class that replaces a registered one ( `@Injectable(RealIp)` ) takes that one's place. */
 function registrationIndex(registered: unknown[], m: ServerMiddleware): number {

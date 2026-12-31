@@ -8,7 +8,7 @@ Renderers that compile templates (handlebars, pug and your own `CompiledTemplate
 
 1. `CacheMode` picks the mode: `templates.cache.mode` when set; otherwise `always` when `configuration.isDevelopment` is `true`, else `cache`.
 2. `always`: `compile()` runs and nothing is stored.
-3. The key is `normalizeTemplate(template)`; the entry is read from the renderer's `Cache` map.
+3. The key is `normalizeTemplate(template)`; the entry (`ITemplateCacheEntry`: `compiled` and `token`) is read from the renderer's `Cache` map.
 4. `cache`: an existing entry is returned. A miss runs `compile()` and stores `{ compiled, token: null }`.
 5. `revalidate`: `changeToken(template)` reads the source's change token ([Template sources](02-template-sources.md#how-it-works)).
    - Entry exists and the token equals the stored one: the entry is returned.
@@ -21,7 +21,7 @@ Renderers that compile templates (handlebars, pug and your own `CompiledTemplate
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `templates.cache.mode` | `TemplateCacheMode` | not set | `'cache'`, `'revalidate'`, `'always'` | How compiled templates are reused. Explicit value wins over dev mode |
-| `configuration.isDevelopment` | `boolean` | from `APP_ENV` / `NODE_ENV`; read as `false` when missing | `true`, `false` | With no `templates.cache.mode`, `true` means `always` and `false` means `cache` |
+| `configuration.isDevelopment` | `boolean` | from `APP_ENV` / `NODE_ENV` | `true`, `false` | With no `templates.cache.mode`, `true` means `always` and `false` means `cache` |
 
 | Mode | Compiles | Picks up source edits | Cost per render |
 | --- | --- | --- | --- |
@@ -33,8 +33,8 @@ The package config leaves `mode` unset on purpose: a shipped value would disable
 
 `TEMPLATES_CONFIGURATION_SCHEMA` checks the section at boot: a `mode` outside the three values fails with `InvalidConfiguration`. It sets no default for the same reason, and leaves the section open for the renderer packages (`templates.pug`, `templates.pdf`).
 
-```ts
-// config/templates.ts in your application: edit templates on a running server
+```ts title="config/templates.ts"
+// Edit templates on a running server
 export default {
   templates: {
     cache: {
@@ -93,8 +93,9 @@ void main();
 ## Important behaviour
 
 - Each renderer instance has its own `Cache`. Entries are never evicted; memory grows with the number of distinct template keys.
-- Concurrent first renders of one template share a single `compile()` call. Entries are never evicted.
-- `revalidate` prefers a stale entry over a failed render when `stat()` fails, and logs `Cannot stat template ...`.
+- Concurrent first renders of one template share a single `compile()` call.
+- `revalidate` prefers a stale entry over a failed render when `stat()` fails, and logs `Cannot stat template ...`. A deleted template is therefore still rendered until restart.
+- The token covers the named file only. An edit of a pug `include` or an MJML `mj-include` partial does not change it.
 - A miss in `revalidate` whose `stat()` failed stores the token `null`; the next successful `stat()` recompiles.
 - Renderers that do not call `withCache()` do not cache: csv, xlsx, mjml (its handlebars step is cached by the handlebars renderer) and the puppeteer renderers (their pug step is cached by the pug renderer).
 - `configuration.isDevelopment` and `templates.cache.mode` are read on every render, so changing them with `Configuration.set()` takes effect on the next render.

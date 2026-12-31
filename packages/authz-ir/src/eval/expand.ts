@@ -13,24 +13,23 @@ export type UsersetTree =
   | { kind: 'priority'; entries: Array<{ when: UsersetTree; then: 'permit' | 'deny' }> }
   | { kind: 'opaque'; name: string };
 
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
 /** @throws TypeError when `object.type` has no relation or permission `relation` */
 export async function expandUserset(ir: PolicyIR, tuples: TupleSource, object: ObjectRef, relation: RelationName): Promise<UsersetTree> {
-  const type = own(ir.types, object.type) ? ir.types[object.type] : undefined;
-  if (type !== undefined && own(type.permissions, relation)) return expandRewrite(ir, tuples, object, relation, type.permissions[relation]);
-  if (type !== undefined && own(type.relations, relation)) return expandRewrite(ir, tuples, object, relation, { this: true });
+  const type = Object.hasOwn(ir.types, object.type) ? ir.types[object.type] : undefined;
+  if (type !== undefined && Object.hasOwn(type.permissions, relation)) return expandRewrite(ir, tuples, object, relation, type.permissions[relation]);
+  if (type !== undefined && Object.hasOwn(type.relations, relation)) return expandRewrite(ir, tuples, object, relation, { this: true });
   throw new TypeError(`${object.type} has no relation ${relation}`);
 }
 
 async function expandRewrite(ir: PolicyIR, tuples: TupleSource, object: ObjectRef, self: RelationName, r: Rewrite): Promise<UsersetTree> {
   const relations = ir.types[object.type].relations;
   const each = (items: Rewrite[]): Promise<UsersetTree[]> => Promise.all(items.map((c) => expandRewrite(ir, tuples, object, self, c)));
-  if ('this' in r) return { kind: 'this', object, relation: self, subjects: own(relations, self) ? await subjectsOf(tuples, object, self, relations[self]) : [] };
+  if ('this' in r) return { kind: 'this', object, relation: self, subjects: Object.hasOwn(relations, self) ? await subjectsOf(tuples, object, self, relations[self]) : [] };
   if ('computed' in r) return { kind: 'computed', object, relation: r.computed };
   if ('tupleToUserset' in r) {
     const { tupleset, computed } = r.tupleToUserset;
-    const targets = own(relations, tupleset) ? await subjectsOf(tuples, object, tupleset, relations[tupleset]) : [];
+    const targets = Object.hasOwn(relations, tupleset) ? await subjectsOf(tuples, object, tupleset, relations[tupleset]) : [];
     return { kind: 'tupleToUserset', object, tupleset, computed: targets.filter((s) => s.relation === undefined && s.id !== '*').map((s) => ({ object: { type: s.type, id: s.id }, relation: computed })) };
   }
   if ('union' in r) return { kind: 'union', children: await each(r.union) };

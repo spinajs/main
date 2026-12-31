@@ -29,8 +29,7 @@ Engines use the helper that fits them:
 | --- | --- | --- | --- | --- |
 | `fs.providers` | `array` | set by `@spinajs/fs` | `{ service, name, basePath, ... }` entries | A provider named `templates` serves `fs://templates/...` |
 
-```ts
-// config/fs.ts in your application
+```ts title="config/fs.ts"
 export default {
   fs: {
     providers: [{ service: 'fsNative', name: 'templates', basePath: '/srv/app/views' }],
@@ -89,7 +88,7 @@ A `cms://` key is not an `fs://` URI, so `changeToken()` cannot stat it. Use the
 ## Important behaviour
 
 - A bare path is read straight from local disk, relative to the process working directory. It is **never** routed through `fs.defaultProvider`.
-- An `fs://` URI with an unregistered provider name rejects; the error comes from `@spinajs/fs`.
+- An `fs://` URI with an unregistered provider name rejects with `ResolveException`, a missing file on a provider with `IOFail`. A missing bare path rejects with the Node `ENOENT` error.
 - `normalizeTemplate()` keeps URIs as they are: `path.normalize()` would turn `fs://name/x` into `fs:\name\x` on Windows.
 - `./views/a.pug` and `views/a.pug` normalize to the same cache key; a relative and an absolute path to one file are two keys.
 - For a remote provider, `resolveLocalPath()` downloads the named file only. A pug `include` of a sibling file resolves against the downloaded copy's folder.

@@ -1,17 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
 import { generateKeyPairSync } from 'node:crypto';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { AUTHN_JWT_CONFIGURATION_SCHEMA, AUTHN_TOKEN_CONFIGURATION_SCHEMA } from '../../src/schema.js';
-import { AuthnTokenConfigBootstrapper } from '../../src/bootstrap.js';
-import { registeredSchemasAfter } from '../support/registered-schemas.js';
+import { DI } from '@spinajs/di';
 
 import authnToken from '../../src/config/authn-token.js';
 import { SecureRandomTokenProvider } from '../../src/generator.js';
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_TOKEN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA];
 const bad = (authn: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { authn } });
@@ -22,7 +21,7 @@ const issuers = (...items: Record<string, unknown>[]) => ({ jwt: { issuers: item
 async function jwtBootError(...items: Record<string, unknown>[]): Promise<string> {
   const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: issuers(...items) } });
   try {
-    await readingFrom(new JwtBearerStrategy(), child).resolve();
+    await bindConfigurationContainer(new JwtBearerStrategy(), child).resolve();
     return '';
   } catch (e) {
     return String(e);
@@ -33,14 +32,24 @@ describe('authn.token and authn.jwt through the schema', () => {
   afterEach(disposeTestApps);
 
   describe('defaults', () => {
-    it('AuthnTokenConfigBootstrapper registers the authn.token and authn.jwt fragments', () => {
+    it('registers the authn.token and authn.jwt fragments at import', () => {
       expect([AUTHN_TOKEN_CONFIGURATION_SCHEMA.$configurationModule, AUTHN_JWT_CONFIGURATION_SCHEMA.$configurationModule]).to.deep.eq(['authn.token', 'authn.jwt']);
-      expect(registeredSchemasAfter(() => new AuthnTokenConfigBootstrapper().bootstrap())).to.include.members([AUTHN_TOKEN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA]);
+      expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include.members([AUTHN_TOKEN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA]);
     });
 
     it('with no user config, the effective authn.token and authn.jwt equal the defaults of the former single authn schema', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.token')).to.deep.eq({ prefix: 'spt_', length: 32, maxTtlDays: 90, defaultTtlDays: 30, agentMaxTtlMinutes: 1440, headerName: 'x-api-key', lastUsedUpdateInterval: 60, cache: { ttlSeconds: 10, maxEntries: 10000 } });
+      expect(configuration.get('authn.token')).to.deep.eq({
+        prefix: 'spt_',
+        length: 32,
+        generation: { service: 'SecureRandomTokenProvider' },
+        maxTtlDays: 90,
+        defaultTtlDays: 30,
+        agentMaxTtlMinutes: 1440,
+        headerName: 'x-api-key',
+        lastUsedUpdateInterval: 60,
+        cache: { ttlSeconds: 10, maxEntries: 10000 },
+      });
       expect(configuration.get('authn.jwt')).to.deep.eq({ issuers: [] });
     });
 
@@ -49,12 +58,10 @@ describe('authn.token and authn.jwt through the schema', () => {
       expect(configuration.get('authn.token')).to.deep.include({ prefix: 'spt_', length: 32, maxTtlDays: 90, defaultTtlDays: 30, agentMaxTtlMinutes: 1440, headerName: 'x-api-key', lastUsedUpdateInterval: 60 });
     });
 
-    it('equals the shipped package config', async () => {
+    it('ships only the generator of authn.token, with the default of the schema', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      const shipped = authnToken.authn.token;
-      for (const key of ['prefix', 'length', 'maxTtlDays', 'defaultTtlDays', 'agentMaxTtlMinutes', 'headerName', 'lastUsedUpdateInterval'] as const) {
-        expect(configuration.get(`authn.token.${key}`), key).to.eq(shipped[key]);
-      }
+      expect(authnToken).to.have.deep.property('authn', { token: { generation: { service: 'SecureRandomTokenProvider' } } });
+      expect(configuration.get('authn.token.generation')).to.deep.eq({ service: 'SecureRandomTokenProvider' });
     });
 
     it('ships no rbac root key and no AccessToken queue routing', () => {
@@ -81,6 +88,11 @@ describe('authn.token and authn.jwt through the schema', () => {
         [{ headerName: '' }, 'authn.token.headerName'],
         [{ lastUsedUpdateInterval: -1 }, 'authn.token.lastUsedUpdateInterval'],
         [{ lastUsedUpdateInterval: 'sixty' }, 'authn.token.lastUsedUpdateInterval'],
+        [{ generation: { service: '' } }, 'authn.token.generation.service'],
+        [{ cache: { ttlSeconds: -1 } }, 'authn.token.cache.ttlSeconds'],
+        [{ cache: { ttlSeconds: 1.5 } }, 'authn.token.cache.ttlSeconds'],
+        [{ cache: { ttlSeconds: 301 } }, 'authn.token.cache.ttlSeconds'],
+        [{ cache: { maxEntries: 0 } }, 'authn.token.cache.maxEntries'],
       ];
       for (const [token, path] of cases) {
         it(`${JSON.stringify(token)} at ${path}`, async () => {
@@ -147,7 +159,7 @@ describe('authn.token and authn.jwt through the schema', () => {
     it('refuses a prefix and length that make a token over 1024 characters', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { token: { prefix: 'p'.repeat(1000), length: 300 } } } });
       await child.resolve(Configuration);
-      const provider = readingFrom(new SecureRandomTokenProvider(), child);
+      const provider = bindConfigurationContainer(new SecureRandomTokenProvider(), child);
       let error: unknown;
       try {
         await provider.generate();
@@ -155,7 +167,7 @@ describe('authn.token and authn.jwt through the schema', () => {
         error = e;
       }
       expect(String(error)).to.contain('longer than 1024');
-      const strategy = readingFrom(new TokenStrategy(), child);
+      const strategy = bindConfigurationContainer(new TokenStrategy(), child);
       let boot1: unknown;
       try {
         await strategy.resolve();
@@ -167,7 +179,7 @@ describe('authn.token and authn.jwt through the schema', () => {
 
     it('reads the configured token format through @Config', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { token: { prefix: 'acme_', length: 48 } } } });
-      const token = await readingFrom(new SecureRandomTokenProvider(), child).generate();
+      const token = await bindConfigurationContainer(new SecureRandomTokenProvider(), child).generate();
       expect(token.Plaintext.startsWith('acme_')).to.eq(true);
       expect(token.Plaintext.length).to.eq('acme_'.length + Math.ceil((48 * 4) / 3));
     });

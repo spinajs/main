@@ -42,8 +42,9 @@ export class Controller {
 
 export const typedColumn: 'Id' | 'Name' | 'Secret' = ({} as Sort<Sorted>).column;
 
+const anyName: string = 'Name';
 // @ts-expect-error a plain string is not a column of the model
-export const untyped: Sort<Sorted> = { column: 'Name' as string, order: SortOrder.ASC };
+export const untyped: Sort<Sorted> = { column: anyName, order: SortOrder.ASC };
 
 export const read: Sort<Sorted> = readSort<Sorted>(undefined, ['Id', 'Name'], { column: 'Name' });
 

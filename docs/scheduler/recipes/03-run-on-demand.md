@@ -120,7 +120,7 @@ export async function followRun(runId: string): Promise<void> {
 
 - **Run a timed schedule now.** `runNow` works on any schedule, not only `manual` ones; a schedule without a `params` schema rejects any parameters.
 - **Run even if one is in progress.** `force: true` skips the conflict check. On an `overlap: 'skip'` schedule the forced run does not take the schedule lease and may overlap the other one.
-- **Over HTTP.** `@spinajs/scheduler-http` exposes the same calls, guarded by the `scheduler:run` permission; see its [README](../../../packages/scheduler-http/README.md).
+- **Over HTTP.** `@spinajs/scheduler-http` exposes the same calls, guarded by the `scheduler:run` permission; see its [README](../../scheduler-http/README.md).
 - **Track work that is not a schedule's task.** `runInline` records arbitrary code as a run of a schedule: [Track work you run yourself as a run](04-track-inline-work.md).
 
 ## Pitfalls

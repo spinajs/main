@@ -86,7 +86,12 @@ export class UserVariable extends ConfigVariable {
     return 'user';
   }
   public Value(): string {
-    return userInfo().username;
+    try {
+      return userInfo().username;
+    } catch {
+      // the uid has no passwd entry, as in a container started with an arbitrary user
+      return '';
+    }
   }
 }
 

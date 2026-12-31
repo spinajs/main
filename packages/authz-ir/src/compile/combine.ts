@@ -7,13 +7,12 @@ export interface ModelVote {
   deny?: RelationName;
 }
 
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const NEVER: Rewrite = { priority: [] };
 const anyOf = (items: Rewrite[]): Rewrite => (items.length === 0 ? NEVER : items.length === 1 ? items[0] : { union: items });
 
 /** The route `authz.combine` gives a resource type (`authz/src/engine/routes.ts`): its own entry, else the default. */
 export function routeFor(combine: CombineIR, type: TypeName): CombineEntryIR {
-  return combine.types !== undefined && own(combine.types, type) ? combine.types[type] : combine.default;
+  return combine.types !== undefined && Object.hasOwn(combine.types, type) ? combine.types[type] : combine.default;
 }
 
 /** The votes the route lets speak, in its `models` order when it names them. */

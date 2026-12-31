@@ -1,4 +1,4 @@
-import { AuthzConfigError, GLOBAL } from '@spinajs/authz';
+import { GLOBAL } from '@spinajs/authz';
 import type { CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
@@ -47,14 +47,8 @@ export class AuthzCredentialAdminRule extends CredentialAdminRule {
       return FORBIDDEN;
     }
 
-    const permission: unknown = this.Permission;
-    // A value set past the schema must not reach authz as a permission name it was never meant to be.
-    if (typeof permission !== 'string' || permission.length === 0) {
-      throw new AuthzConfigError(`users: ${CREDENTIAL_ADMIN_PERMISSION_KEY} must be a permission name`);
-    }
-
     const authz = await (await accessDomain(this.AccessDomain)).service();
-    if (!(await authz.can(actor, permission, GLOBAL))) {
+    if (!(await authz.can(actor, this.Permission, GLOBAL))) {
       return FORBIDDEN;
     }
 

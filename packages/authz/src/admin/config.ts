@@ -16,7 +16,7 @@ export interface AdminConfig {
 /** The AuthzAdminBackend class authz.admin.backend names by default. */
 export const ADMIN_BACKEND_DEFAULT = 'MemoryAuthzAdminBackend';
 
-/** The schema defaults of authz.admin; DefaultAuthzAdmin falls back to them for a Configuration that skips the schema. */
+/** The schema defaults of authz.admin. */
 export const ADMIN_DEFAULTS = Object.freeze({ maxBatch: 100, backend: ADMIN_BACKEND_DEFAULT });
 
 /**

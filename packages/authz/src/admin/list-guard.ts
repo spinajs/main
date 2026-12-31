@@ -7,7 +7,8 @@ import type { AdminContext, AuthzCommand } from '../contracts/admin.js';
 import { AuthzConfigError } from '../contracts/errors.js';
 import { adminContainer } from './context.js';
 import { boundCall, markListChecked, refuseWith } from './refusals.js';
-import { isObject } from '../engine/internal/util.js';
+import { isObjectLike } from '@spinajs/util';
+import { constructorName } from '../describe.js';
 import type {} from '../hooks.js';
 
 /**
@@ -21,8 +22,6 @@ export abstract class ListSupportGuard {
 
 const FIELD: Readonly<Record<string, string>> = Object.freeze({ 'policy.put': 'policy', 'rule.put': 'rule' });
 
-const className = (v: unknown): string => (isObject(v) && typeof v.constructor === 'function' ? v.constructor.name : String(v));
-
 /**
  * Runs every ListSupportGuard along the domain's container lineage on a policy.put or rule.put.
  * @throws AuthzAdminFailure not_list_filterable for a guard's refusal, or the AuthzAdminFailure a guard threw;
@@ -34,7 +33,7 @@ export async function checkListSupport(c: AuthzCommand, ctx: AdminContext): Prom
   const container = adminContainer(ctx);
   if (!container.hasRegistered(ListSupportGuard)) return;
   for (const guard of [...(await container.resolve(Array.chainOf(ListSupportGuard)))]) {
-    if (!isObject(guard) || typeof guard.checkCommand !== 'function') throw new AuthzConfigError(`Authz domain ${JSON.stringify(ctx.domain)}: ${className(guard)} is not a ListSupportGuard`);
+    if (!isObjectLike(guard) || typeof guard.checkCommand !== 'function') throw new AuthzConfigError(`Authz domain ${JSON.stringify(ctx.domain)}: ${constructorName(guard)} is not a ListSupportGuard`);
     try {
       await guard.checkCommand(c, ctx);
     } catch (e) {

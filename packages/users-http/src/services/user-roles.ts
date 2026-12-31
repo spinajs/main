@@ -62,7 +62,7 @@ export async function assignableRoles(actor: Principal): Promise<string[]> {
 
   for (const role of await assignableDefinitions()) {
     const [result] = await admin.execute(actor, [{ kind: 'assignment.grant', subject, role, scope: GLOBAL }], { reason: 'users-http:assignable-roles', dryRun: true });
-    if (result?.ok) {
+    if (result.ok) {
       allowed.push(role);
     }
   }

@@ -924,7 +924,7 @@
                                     "type": "string"
                                   },
                                   {
-                                    "type": "integer"
+                                    "type": "number"
                                   },
                                   {
                                     "type": "boolean"
@@ -969,7 +969,7 @@
                                     "type": "string"
                                   },
                                   {
-                                    "type": "integer"
+                                    "type": "number"
                                   },
                                   {
                                     "type": "boolean"
@@ -1170,6 +1170,314 @@
             "schema": {
               "type": "integer",
               "description": "FromModelSlide.SlideId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/list/orders": {
+      "get": {
+        "operationId": "ListController_orders",
+        "tags": [
+          "ListTests"
+        ],
+        "summary": "List orders",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Relations to load with each row",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "customer"
+                ]
+              }
+            }
+          },
+          {
+            "name": "aggregate",
+            "in": "query",
+            "description": "Group columns and measures over the filtered rows",
+            "required": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "measures"
+                  ],
+                  "properties": {
+                    "groupBy": {
+                      "type": "array",
+                      "maxItems": 8,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "status",
+                          "customerId"
+                        ]
+                      }
+                    },
+                    "measures": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "fn",
+                              "column"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"
+                              },
+                              "fn": {
+                                "type": "string",
+                                "enum": [
+                                  "sum",
+                                  "avg"
+                                ]
+                              },
+                              "column": {
+                                "type": "string",
+                                "enum": [
+                                  "amount"
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "fn"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"
+                              },
+                              "fn": {
+                                "type": "string",
+                                "enum": [
+                                  "count"
+                                ]
+                              },
+                              "column": {
+                                "type": "string",
+                                "enum": [
+                                  "status",
+                                  "customerId",
+                                  "amount"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "order": {
+                      "type": "array",
+                      "maxItems": 24,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "maxLength": 128
+                          },
+                          "order": {
+                            "type": "string",
+                            "enum": [
+                              "ASC",
+                              "DESC",
+                              "asc",
+                              "desc"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of rows, the total and the aggregates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListedOrderListDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/list/totals": {
+      "get": {
+        "operationId": "ListController_totals",
+        "tags": [
+          "ListTests"
+        ],
+        "summary": "Totals over columns named at the route",
+        "parameters": [
+          {
+            "name": "aggregate",
+            "in": "query",
+            "required": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "measures"
+                  ],
+                  "properties": {
+                    "groupBy": {
+                      "type": "array",
+                      "maxItems": 8,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "region"
+                        ]
+                      }
+                    },
+                    "measures": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "fn",
+                              "column"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"
+                              },
+                              "fn": {
+                                "type": "string",
+                                "enum": [
+                                  "max"
+                                ]
+                              },
+                              "column": {
+                                "type": "string",
+                                "enum": [
+                                  "price"
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "fn"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"
+                              },
+                              "fn": {
+                                "type": "string",
+                                "enum": [
+                                  "count"
+                                ]
+                              },
+                              "column": {
+                                "type": "string",
+                                "enum": [
+                                  "region",
+                                  "price"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "order": {
+                      "type": "array",
+                      "maxItems": 24,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "maxLength": 128
+                          },
+                          "order": {
+                            "type": "string",
+                            "enum": [
+                              "ASC",
+                              "DESC",
+                              "asc",
+                              "desc"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
             }
           }
         ],
@@ -2652,6 +2960,43 @@
           "requestId": "req-1"
         }
       },
+      "ListedOrderListDto": {
+        "type": "object",
+        "required": [
+          "rows",
+          "total"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "aggregates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
       "TypedPetDto": {
         "type": "object",
         "properties": {
@@ -2761,6 +3106,10 @@
     {
       "name": "FromModelTests",
       "description": "Routes that load a model straight from the primary key carried by the URL."
+    },
+    {
+      "name": "ListTests",
+      "description": "Demonstrates orm-http's list arguments and a typed list response."
     },
     {
       "name": "Pets",

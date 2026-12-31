@@ -18,9 +18,9 @@ The channel string is used as the exchange or queue name as is, slashes included
 ### Subscribe
 
 1. `QueueService.consume(MessageClass, ...)` calls `subscribe(MessageClass, callback, subscriptionId, durable)`. A raw `subscribe('/queue/x', callback)` works too.
-2. `subscribe()` turns a message class into its channels with `getChannelForMessage()`, which reads `queue.routing`; see [Routing](#routing).
-3. For each channel it stores a subscription descriptor keyed by the channel, and for a topic with a `subscriptionId` by channel and `subscriptionId`. When the key is already in the map, the callback joins that descriptor: one broker consumer serves every message class on the queue and runs their callbacks in turn. The same message class (or the same raw channel) subscribed again under one key with the same callback is a no-op; with a different callback `subscribe()` throws `InvalidArgument` (`<channel> already has a handler on this connection …`) before it registers anything, and the first handler stays. `QueueService.consume()` wraps its handler in a new callback each time, so a second `consume()` of one class under one key throws. A work queue has one key whatever the `subscriptionId`, because its consumers share the messages: give each handler its own topic `subscriptionId`, or call both from one handler. A reconnect replays the stored descriptors without calling `subscribe()`, so it never meets the refusal.
-4. `startConsumer()` calls `assertSubscriptionQueue()`, which picks the queue:
+2. `subscribe()` turns a message class into its channels with `getChannelForMessage()`, which reads `queue.routing`; see [Routing](#routing). A `durable` subscription to a topic without a `subscriptionId` is refused here, before anything is stored, and so is a `subscriptionId` that this client already uses for other topics (`subscriptionId <id> already names the queue of <topic> …`).
+3. For each channel it stores an `AmqpSubscription` keyed by the channel, and for a topic with a `subscriptionId` by channel and `subscriptionId`. When the key is stored already, the callback joins that subscription: one broker consumer serves every message class on the queue and runs their callbacks in turn. The same message class (or the same raw channel) subscribed again under one key with the same callback is a no-op, which does not wait for a start that is under way; with a different callback `subscribe()` throws `InvalidArgument` (`<channel> already has a handler for <class or channel> on this connection …`) before it registers anything, and the first handler stays. `QueueService.consume()` wraps its handler in a new callback each time, so a second `consume()` of one class under one key throws. A work queue has one key whatever the `subscriptionId`, because its consumers share the messages: give each handler its own topic `subscriptionId`, or call both from one handler. A reconnect starts the stored subscriptions without calling `subscribe()`, so it never meets the refusal. Without a connection `subscribe()` stops here and resolves: the next connect starts the consumer.
+4. `startConsumer()` runs for every new subscription of the call at once, and calls `assertSubscriptionQueue()`, which picks the queue:
 
    | Channel kind | `subscriptionId` | `durable` | Queue consumed | Queue options |
    | --- | --- | --- | --- | --- |
@@ -33,11 +33,15 @@ The channel string is used as the exchange or queue name as is, slashes included
 5. For a topic, the queue is bound to the fanout exchange.
 6. `ConsumeChannel.consume(queue, handler, { noAck: false })` starts the consumer and the consumer tag is stored. Each delivery is parsed, passed to the callback and acked or failed; see [Retry and dead-letter](04-retry-and-dead-letter.md).
 
-After a reconnect, `replaySubscriptions()` runs step 4 to 6 again for every stored descriptor.
+After a reconnect, `replaySubscriptions()` runs step 4 to 6 again for every stored subscription.
+
+When a consumer cannot be started, eg. because the queue exists with other arguments, `subscribe()` rejects and removes what this call stored, on every channel of the class. Reconnects are not affected, and the same `subscribe()` can be repeated. The same holds when the connection drops during the start, or when the broker refuses another queue at that moment, which closes the shared channel: a rejected `subscribe()` is never started later, so repeat it. A second class that joins a consumer while it starts waits for the same start, and is rejected with it. A subscription made without a connection is the exception: nobody waits for its start any more, so when the broker refuses it, every reconnect fails with the logged reason until you `unsubscribe()`.
 
 ### Unsubscribe
 
-`unsubscribe(channelOrMessage, removeDurable?)` removes the callbacks of that message class (all callbacks for a raw channel). When none are left on a descriptor, it removes the descriptor and cancels the consumer. The queue stays unless `removeDurable` is `true`: a durable queue keeps collecting messages until the next `subscribe()` with the same `subscriptionId`. With `removeDurable`, the durable topic subscription queue is deleted after the consumer is cancelled.
+`unsubscribe(channelOrMessage, removeDurable?)` removes the callbacks of that message class (all callbacks for a raw channel). When none are left on a subscription, it removes the subscription and cancels the consumer. The queue stays unless `removeDurable` is `true`: a durable queue keeps collecting messages until the next `subscribe()` with the same `subscriptionId`. With `removeDurable`, the durable topic subscription queue is deleted after the consumer is cancelled.
+
+`unsubscribe()` returns at once, and the broker keeps delivering until it has confirmed the cancel. A message that arrives in between goes back to the queue, where another consumer or the next `subscribe()` gets it. A consumer that is just starting, on `subscribe()` or after a reconnect, is cancelled as soon as it has started.
 
 ### Routing
 
@@ -72,7 +76,7 @@ sequenceDiagram
 | `queue.connections[].defaultTopicChannel` | `string` | none | a channel with the topic prefix | Channel for events with no route. |
 | `queue.connections[].defaultQueueChannel` | `string` | none | a channel without the topic prefix | Channel for jobs with no route. |
 | `queue.connections[].options.topicPrefix` | `string` | `/topic/` | any prefix | Channels starting with it are fanout exchanges. |
-| `queue.connections[].options.prefetch` | `number` | `1` | `>= 0`; `0` means no limit | Unacked messages each consumer may hold. |
+| `queue.connections[].options.prefetch` | `number` | `1` | integer `0`..`65535`; `0` means no limit | Unacked messages each consumer may hold. |
 | `queue.routing.<MessageName>` | `string \| object \| array` | none | see [Routing](#routing) | Channels for a message class, by class name. |
 
 ```ts
@@ -109,7 +113,7 @@ export default {
 | Exchange declaration | `protected assertExchange(channel, name): Promise<void>` | `assertExchange(name, 'fanout', { durable: true })`, once per connection | | Override; publish and bind still use routing key `''` |
 | Subscription queue | `protected assertSubscriptionQueue(channel, subscriptionId?, durable?): Promise<string>` | the table in [Subscribe](#subscribe) | | Override, eg. to add a TTL or a length limit to durable subscription queues |
 | Prefetch | `protected get Prefetch(): number` | `options.prefetch ?? 1` | | Config key, or override the getter |
-| Consumer start | `protected startConsumer(descriptor)` | assert, consume, ack or fail | | Override and call `super.startConsumer(descriptor)`; the descriptor type is not exported |
+| Consumer start | `protected startConsumer(descriptor)` | assert, consume, ack or fail | | Override and call `super.startConsumer(descriptor)`; the argument is an `AmqpSubscription` |
 | Channel routing | `public getChannelForMessage(message)` (from `QueueClient`) | `queue.routing` lookup | | Override, eg. to derive channels from a tenant field |
 
 `AssertedQueues`, `AssertedExchanges` and `AssertedRetryQueues` are protected `Set<string>` caches, cleared on every (re)connect.
@@ -164,6 +168,7 @@ A queue that already exists with other arguments makes the broker close the chan
 
 - Message classes sharing a channel (eg. two unrouted events on `defaultTopicChannel`) share one consumer per queue. Every delivery runs the callback of each class; `QueueService.consume()` callbacks skip messages of other names. The message is acked once all callbacks resolve and failed when one rejects.
 - A topic subscription with a `subscriptionId` but `durable: false` uses a shared, auto-deleted queue. Every process using that `subscriptionId` competes for its messages, so each event reaches one of them. The queue is deleted when its last consumer leaves.
+- On a topic, a `subscriptionId` is the name of the broker queue. Classes or topic names on different topics cannot share one id: the queue would be bound to both topics, and a consumer that gets a message of the other class skips and acks it. `subscribe()` throws `InvalidArgument` instead. Use one id per topic, eg. `billing-orders` and `billing-invoices`. That includes `subscribe()` with two topic names and one callback: call it with one id per topic and the same callback. Classes routed to exactly the same topics can share an id. The client compares only its own subscriptions: keep the ids apart across processes and connections yourself, and unbind a queue from its old topic on the broker before you use its id for another one.
 - A transient topic subscription with no `subscriptionId` gets a fresh exclusive queue on each connect. Events published while the client is disconnected are lost for it.
 - A durable subscription queue is deleted only by `unsubscribe(..., true)`. Otherwise messages pile up while nothing consumes them.
 - Work queues and exchanges are always declared `durable: true`. Whether a message survives a broker restart depends on its `Persistent` flag; see [Publishing](03-publishing.md).
@@ -173,7 +178,7 @@ A queue that already exists with other arguments makes the broker close the chan
 ## Best practices
 
 - Name channels by purpose, eg. `/queue/invoice-mails` or `/topic/orders`, and give every consumed message class its own route.
-- Use durable subscriptions for events a service must not miss while it restarts, eg. billing listening to `OrderPlaced`. Give each consuming service its own `subscriptionId`.
+- Use durable subscriptions for events a service must not miss while it restarts, eg. billing listening to `OrderPlaced`. Give each consuming service its own `subscriptionId` for each topic it consumes.
 - Raise `options.prefetch` for many short jobs; keep `1` for long jobs so work spreads across consumers.
 - Use `@Event({ durable: true })` on the event class rather than passing `durable` at every `consume()` call.
 

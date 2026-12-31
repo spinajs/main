@@ -92,10 +92,9 @@ node -e "const m = require('./app.manifest.json'); console.log(JSON.stringify(m.
 }
 ```
 
-4. Run the app with its manifest. In development use `prefer`, which falls back to directory discovery when the file is missing; in production and CI use `require`. Set it in a config file of the app, or with `SPINAJS_MANIFEST_MODE`, which wins over the file.
+4. Run the app with its manifest. In development use `prefer`, which falls back to directory discovery when the file is missing; in production and CI use `require`. Set it in a config file (the app reads the compiled `lib/config/system.js`), or with `SPINAJS_MANIFEST_MODE`, which wins over the file.
 
-```ts
-// src/config/system.ts, compiled to lib/config/system.js
+```ts title="src/config/system.ts"
 export default {
   system: { manifest: { mode: 'prefer' } },
 };
@@ -114,7 +113,7 @@ curl 'localhost:3000/orders?status=closed'
 
 ## How it works
 
-The compiler reads each route argument's TypeScript type and derives a draft-07 JSON Schema: interfaces and classes become closed objects of their public data members, literal unions become `enum`, `Date` and luxon `DateTime` become `format: 'date-time'` strings, `Promise<T>` and reply wrappers such as `Ok<T>` unwrap to `T`. JSDoc tags on a property add keywords. The rules are in [Schema derivation](../README.md#schema-derivation), the tags in [DTO constraints with JSDoc tags](../../validation/09-dto-constraints-jsdoc.md).
+The compiler reads each route argument's TypeScript type and derives a draft-07 JSON Schema: interfaces and classes become closed objects of their public data members, literal unions become `enum`, `Date` and luxon `DateTime` become `format: 'date-time'` strings, `Promise<T>` and reply wrappers such as `Ok<T>` unwrap to `T`. JSDoc tags on a property add keywords. The rules are in [Schema derivation](../05-schema-derivation.md), the tags in [DTO constraints with JSDoc tags](../../validation/09-dto-constraints-jsdoc.md).
 
 At runtime `@spinajs/http` compiles each derived schema once, when the controller registers its routes, and checks `@Body()`, `@Query()`, `@Param()`, `@Header()`, `@Cookie()` and the `*Field()` arguments that have no explicit schema. Query, path, header and cookie values are coerced to the derived types; a JSON body is never coerced. An explicit schema (`@Get(path, { page: {...} })`, `@Query(schema)`, a class `@Schema`) always wins. See [Validation from the manifest](../../http/04-route-arguments.md#validation-from-the-manifest).
 
@@ -138,8 +137,8 @@ At runtime `@spinajs/http` compiles each derived schema once, when the controlle
 
 ## See also
 
-- [Schema derivation](../README.md#schema-derivation)
+- [Schema derivation](../05-schema-derivation.md)
 - [DTO constraints with JSDoc tags](../../validation/09-dto-constraints-jsdoc.md)
 - [Validation from the manifest](../../http/04-route-arguments.md#validation-from-the-manifest)
-- [Runtime modes](../../manifest/README.md#runtime-modes)
+- [Runtime modes](../../manifest/04-runtime-modes.md)
 - [Validate request bodies and query strings](../../validation/recipes/02-validate-request-input.md)

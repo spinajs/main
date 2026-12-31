@@ -6,7 +6,7 @@
 
 1. `sendDeferred()` refuses a mail whose `redact` holds a non-empty value: `InvalidOperation`. See [Deferred sending](04-deferred-sending.md).
 2. `send()` hands the transport the full mail, `model` and `text` included.
-3. A transport error is passed through `redactError(err, email.redact)` inside the `email.send` span, so the span, the error log and the rethrown error all carry the redacted copy.
+3. A transport error is passed through `redactError(err, email.redact)` of `@spinajs/util` inside the `email.send` span, so the span, the error log and the rethrown error all carry the redacted copy.
 4. `redactError()` returns the error unchanged when there is nothing to redact. Otherwise it returns a new `Error` with the same `name` and a redacted `message`, and no `cause`, stack of the original, or own fields (an SMTP response may quote the secret).
 5. Redaction replaces each value raw and URI-encoded, longest first, so a link is replaced whole before the token inside it.
 6. The `EmailSent` event leaves out `Model` and `Content` for such a mail.
@@ -18,8 +18,8 @@
 | --- | --- | --- |
 | `REDACTED` | `'[redacted]'` | The replacement text. |
 | `hasSecrets(email)` | `(Pick<IEmail, 'redact'>) => boolean` | `true` when `redact` holds a non-empty value. |
-| `redactText(text, secrets)` | `(string, readonly string[] \| undefined) => string` | Replaces each secret, raw and URI-encoded. |
-| `redactError(err, secrets)` | `<T>(T, readonly string[] \| undefined) => T \| Error` | `err` itself, or a new redacted `Error` without a cause. |
+
+`redactError(err, secrets)` is in `@spinajs/util`; `errorMessage()` of `@spinajs/exceptions` gives the redacted text of the result.
 
 ## Services and extension points
 
@@ -27,7 +27,7 @@
 | --- | --- | --- | --- | --- |
 | Redaction helpers | plain functions | as above | | Call them from custom transports, mailers and `EmailService` overrides. |
 
-`EmailPasswordMailer` and the `@spinajs/teams` invitation mailer both build on these: they put the token and the link into `redact` and wrap their own errors with `redactText()`.
+`EmailPasswordMailer` and the `@spinajs/teams` invitation mailer both build on these: they put the token and the link into `redact` and wrap their own errors with `redactError()`.
 
 ## Important behaviour
 
@@ -77,8 +77,9 @@ export async function sendSignInCode(address: string, code: string, link: string
 ### Wrap your own mailer's errors
 
 ```ts sample
-import { IOFail } from '@spinajs/exceptions';
-import { emailSend, redactText } from '@spinajs/email';
+import { errorMessage, IOFail } from '@spinajs/exceptions';
+import { emailSend } from '@spinajs/email';
+import { redactError } from '@spinajs/util';
 
 export async function sendApiKey(address: string, apiKey: string): Promise<void> {
   const secrets = [apiKey];
@@ -86,7 +87,7 @@ export async function sendApiKey(address: string, apiKey: string): Promise<void>
     await emailSend({ connection: 'main', to: [address], subject: 'Your new API key', text: `Key: ${apiKey}`, redact: secrets });
   } catch (err) {
     // No cause: anything hanging off the original error may hold the key.
-    throw new IOFail(`The API key mail was not sent: ${redactText(err instanceof Error ? err.message : String(err), secrets)}`);
+    throw new IOFail(`The API key mail was not sent: ${errorMessage(redactError(err, secrets))}`);
   }
 }
 ```

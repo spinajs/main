@@ -13,7 +13,7 @@ import { WritableScopeAttributeStore } from '../ports.js';
 import type { ScopeAttributeLeaf } from '../ports.js';
 import { SCOPE_ATTRIBUTE_LIMITS, attributeKeyCount, flattenAttributes, underPath, unflattenAttributes } from './flatten.js';
 import { contributedSchemas, errorPath, schemaValidator } from './schemas.js';
-import { isObject } from '../../engine/internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 
 type AttributeCommand = Extract<AuthzCommand, { kind: 'scope.setAttributes' | 'scope.replaceAttributes' }>;
 type Rows = Record<string, ScopeAttributeLeaf>;
@@ -30,7 +30,7 @@ const batchSchemas = new WeakMap<AdminContext, Promise<ReadonlyMap<ResourceType,
 
 function scopeOf(c: AttributeCommand): ResourceRef {
   const scope: unknown = c.scope;
-  if (!isObject(scope) || typeof scope.type !== 'string' || scope.type === '' || (scope.id !== undefined && typeof scope.id !== 'string')) throw new AuthzAdminFailure('invalid_attributes', 'scope must be a resource ref', 'scope');
+  if (!isObjectLike(scope) || typeof scope.type !== 'string' || scope.type === '' || (scope.id !== undefined && typeof scope.id !== 'string')) throw new AuthzAdminFailure('invalid_attributes', 'scope must be a resource ref', 'scope');
   if (scope.type === GLOBAL.type) throw new AuthzAdminFailure('invalid_attributes', 'GLOBAL has no scope attributes', 'scope');
   if (scope.id === undefined || scope.id === '') throw new AuthzAdminFailure('invalid_attributes', `scope attributes belong to one node; ${JSON.stringify(scope.type)} names no id`, 'scope');
   const id = scope.id as string;
@@ -94,7 +94,7 @@ export class ScopeAttributeHandler extends AuthzWriteHandler {
     if (!schema) throw new AuthzAdminFailure('invalid_attributes', `no scope attribute schema for type ${JSON.stringify(scope.type)}`, 'scope');
     if (!container.hasRegistered(WritableScopeAttributeStore)) throw new AuthzConfigError(`${where}: no WritableScopeAttributeStore is registered; scope attributes cannot be written`);
     const store = (await container.resolve(WritableScopeAttributeStore)) as WritableScopeAttributeStore;
-    if (!isObject(store) || typeof store.rows !== 'function' || typeof store.write !== 'function') throw new AuthzConfigError(`${where}: the resolved WritableScopeAttributeStore has no rows() and write()`);
+    if (!isObjectLike(store) || typeof store.rows !== 'function' || typeof store.write !== 'function') throw new AuthzConfigError(`${where}: the resolved WritableScopeAttributeStore has no rows() and write()`);
 
     const old: Rows = { ...(await store.rows(scope)) };
     const next = replace ? change.set : nextRows(old, change.set, change.remove);

@@ -1,10 +1,12 @@
 # Production checklist
 
-Ten checks before the first deploy. Each item links the page that explains why it matters.
+**Ten checks before the first deploy.**
+
+Each item names a setting or a CI step, why it matters, and the page that explains it. Work through the list once per app, and again when the pipeline changes.
 
 ## Build
 
-- [ ] **Boot in `require` mode.** Set `SPINAJS_MANIFEST_MODE=require` in the runtime image, so the app loads only what the reviewed manifest lists, and a missing or stale manifest fails the boot. [Why](../whats-new-4.0.md#off-prefer-or-require)
+- [ ] **Boot in `require` mode.** Set `SPINAJS_MANIFEST_MODE=require` in the runtime image, so the app loads only what the reviewed manifest lists, and a missing or edited manifest fails the boot. It does not notice source changes made after the build: build the manifest in the same job as the image. [Why](../build-to-running-app.md#off-prefer-or-require)
 - [ ] **`spinajs doctor` is clean in CI.** Run `spinajs doctor --format github` on every pull request; it exits 1 on a rule of severity `error`. [Why](../compiler/doctor.md)
 - [ ] **The manifest diff gates the pull request.** `spinajs manifest:diff <base> <head> --fail-on breaking` fails the job on a breaking change to routes, schemas or permissions. [Why](diff-and-ci.md)
 
@@ -24,21 +26,24 @@ Ten checks before the first deploy. Each item links the page that explains why i
 
 ## Observability
 
-- [ ] **Traces reach your collector.** Set `otel.enabled: true` and `otel.endpoint` to your collector's OTLP/HTTP traces URL (the default points at a hosted service). Credentials go in `OTEL_EXPORTER_OTLP_TRACES_HEADERS`. [Why](../telemetry-otel/01-tracing-service.md)
+- [ ] **Traces reach your collector.** Set `otel.enabled: true` and `otel.endpoint` to your collector's OTLP/HTTP traces URL, or `OTEL_EXPORTER_OTLP_ENDPOINT` to its base URL (the default is `http://localhost:4318`). Credentials go in `OTEL_EXPORTER_OTLP_TRACES_HEADERS`. [Why](../telemetry-otel/01-tracing-service.md)
 - [ ] **Request ids reach the logs.** Every answer carries `x-request-id` and `traceparent`, and `@spinajs/log` adds the request's ids to each log line. Let the proxy pass an inbound `traceparent` through, so one trace covers both. [Why](../http/19-request-storage-and-tracing.md)
 
 ## The checks as CI steps
 
-```sh
+The build checks run on every pull request; `migrate-status` runs in the release job, with the configuration of the production database. `npm run build` compiles the app first, because `spinajs build` reads `lib/`. `base.manifest.json` is the manifest of the target branch, built the same way ([Adopting it in your app](diff-and-ci.md#adopting-it-in-your-app)).
+
+```sh title="ci"
 npm ci
-npm run build                                   # compile the app: spinajs build reads lib/
+npm run build
 APP_ENV=production npx spinajs build --fail-on-warning
 npx spinajs doctor --format github
-npx spinajs manifest:diff base.manifest.json app.manifest.json --fail-on breaking --out diff.md
-npx spinajs migrate-status --env production     # release job, with the production database config
+npx spinajs manifest:diff base.manifest.json app.manifest.json \
+  --fail-on breaking --out diff.md
+npx spinajs migrate-status --env production
 ```
 
-`base.manifest.json` is the manifest of the target branch, built the same way ([Adopting it in your app](diff-and-ci.md#adopting-it-in-your-app)). Every flag is listed in the [command reference](../cli/08-command-reference.md).
+Every flag is listed in the [command reference](../cli/08-command-reference.md).
 
 > [!NOTE]
 > Not on this list: process management (restarts, replicas, resource limits) and the database itself (backups, users, connection limits). They belong to the platform the app runs on.

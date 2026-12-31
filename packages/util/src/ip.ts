@@ -1,4 +1,4 @@
-import { isIPv6 } from 'node:net';
+import { BlockList, isIP, isIPv6 } from 'node:net';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 export const DEFAULT_IPV6_PREFIX = 64;
@@ -57,4 +57,51 @@ export function throttleIp(ip: string, v6Prefix: number): string {
     return bits === 0 ? 0 : g & (0xffff << (16 - bits)) & 0xffff;
   });
   return `${compress(network)}/${v6Prefix}`;
+}
+
+export interface ICidr {
+  readonly network: string;
+  readonly prefix: number;
+  readonly type: 'ipv4' | 'ipv6';
+}
+
+function toBigInt(address: string, version: 4 | 6): bigint {
+  if (version === 4) return address.split('.').reduce((n, part) => (n << 8n) | BigInt(Number(part)), 0n);
+  return groupsOf(address)!.reduce((n, group) => (n << 16n) | BigInt(group), 0n);
+}
+
+/**
+ * `10.0.0.0/8`, `2001:db8::/32`, or a single address; null when malformed, when it carries a zone id (`%eth0`), or
+ * when host bits are set (`10.0.0.1/8`: strict, so a typo cannot widen the range).
+ */
+export function parseCidr(value: unknown): ICidr | null {
+  if (typeof value !== 'string' || value.includes('%')) return null;
+  const [network, bits, ...rest] = value.split('/');
+  const v = isIP(network);
+  if (v === 0 || rest.length > 0) return null;
+  const max = v === 4 ? 32 : 128;
+  const prefix = bits === undefined ? max : /^\d{1,3}$/.test(bits) ? Number(bits) : NaN;
+  if (!(prefix >= 0 && prefix <= max)) return null;
+  const host = (1n << BigInt(max - prefix)) - 1n;
+  if ((toBigInt(network, v as 4 | 6) & host) !== 0n) return null;
+  return { network, prefix, type: v === 4 ? 'ipv4' : 'ipv6' };
+}
+
+/**
+ * A test for "the address lies in one of `cidrs`" ({@link parseCidr} rules), or null when any entry is malformed. A
+ * value that is no IP address, or carries a zone id, matches nothing. IPv4 and IPv4-mapped IPv6 forms match each
+ * other, so an IPv6 range covering `::ffff:0:0/96` (`::/0` does) matches IPv4 addresses too.
+ */
+export function cidrMatcher(cidrs: readonly unknown[]): ((ip: string) => boolean) | null {
+  const list = new BlockList();
+  for (const c of cidrs) {
+    const p = parseCidr(c);
+    if (!p) return null;
+    list.addSubnet(p.network, p.prefix, p.type);
+  }
+  return (ip: string): boolean => {
+    if (typeof ip !== 'string' || ip.includes('%')) return false;
+    const v = isIP(ip);
+    return v !== 0 && list.check(ip, v === 4 ? 'ipv4' : 'ipv6');
+  };
 }

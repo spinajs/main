@@ -1,5 +1,6 @@
 import { ICommonTargetOptions, ILogEntry, ITargetsOption, Logger, Log, LogTarget } from "@spinajs/log-common";
-import { DI, Injectable, Singleton } from "@spinajs/di";
+import { Injectable, PerInstanceCheck } from "@spinajs/di";
+import { resolveTarget } from "../resolveTarget.js";
 
 /**
  * Options for {@link FallbackGroupTarget}.
@@ -37,7 +38,7 @@ export interface IFallbackGroupTargetOptions extends ICommonTargetOptions {
  * The inner targets are declared inline and owned by this wrapper ( resolve /
  * flush / dispose ). Pure / browser-safe - just delegates to its children.
  */
-@Singleton()
+@PerInstanceCheck()
 @Injectable("FallbackGroupTarget")
 export class FallbackGroupTarget extends LogTarget<IFallbackGroupTargetOptions> {
   @Logger("FallbackGroupTarget")
@@ -46,9 +47,7 @@ export class FallbackGroupTarget extends LogTarget<IFallbackGroupTargetOptions> 
   protected Inner: LogTarget<ICommonTargetOptions>[] = [];
 
   public resolve(): void {
-    // resolve each child via DI exactly like FrameworkLogger.resolveLogTargets
-    // does - the child's ITargetsOption is passed as the single ctor arg.
-    this.Inner = this.Options.options.targets.map((t) => DI.resolve<LogTarget<ICommonTargetOptions>>(t.type, [t]));
+    this.Inner = this.Options.options.targets.map((t) => resolveTarget(t));
 
     // mechanism D: wire the drop-hook chain. For each consecutive pair, entries
     // target[i] GIVES UP on flow to target[i+1].write. The last target has no
@@ -56,7 +55,7 @@ export class FallbackGroupTarget extends LogTarget<IFallbackGroupTargetOptions> 
     for (let i = 0; i < this.Inner.length - 1; i++) {
       const next = this.Inner[i + 1];
       this.Inner[i].OnDropped = (entry: ILogEntry) => {
-        void Promise.resolve(next.write(entry)).catch(() => {
+        void (async () => next.write(entry))().catch(() => {
           /* fallback itself gave up - nothing more to do */
         });
       };
@@ -91,7 +90,10 @@ export class FallbackGroupTarget extends LogTarget<IFallbackGroupTargetOptions> 
 
   public async dispose(): Promise<void> {
     // the wrapper owns its children ( they are not in the logger's Targets list )
-    // so it drives their teardown.
-    await Promise.allSettled(this.Inner.map((t) => (t as any).dispose?.()));
+    // so it drives their teardown. In order: the final flush of a target can still
+    // drop entries into the next one, which ignores writes once it is disposed.
+    for (const t of this.Inner) {
+      await Promise.allSettled([t.dispose()]);
+    }
   }
 }

@@ -32,11 +32,11 @@ The controller reads it with `bootedManifestOf(container)` from `@spinajs/config
 2. `run()` takes `Checks`, every `HealthCheck` registered, injected with `@Autoinject(HealthCheck)`, and runs them all with `Promise.all`.
 3. For each check, `runOne()` races `check.check()` against a timer of `telemetry.health.timeoutMs`:
    - a result becomes `{ name, status, message, data, durationMs }`;
-   - a throw becomes `{ name, status: 'down', message: 'the check threw', durationMs }`. The thrown error goes to the `telemetry` log as a warning, once per run, and never into the body;
+   - a throw becomes `{ name, status: 'down', message: 'the check threw', durationMs }` (the exported constant `THREW_MESSAGE`). The thrown error goes to the `telemetry` log as a warning, once per run, and never into the body;
    - a timeout becomes `{ name, status: 'down', message: 'health check timed out after <n>ms', durationMs }`.
 4. `run()` reduces the statuses to the worst one: `down` beats `degraded` beats `up`. A status outside these three ranks as `down`, while the check's own line keeps the value it returned.
 5. `getReady()` asks the `telemetry.auth.policies.probeDetail` slot whether the caller sees the probe detail. For everyone else it removes `data.error` from each check's line (`withoutErrorDetail()`); the rest of `data` and the check's `message` stay.
-6. `getReady()` asks `HealthCheckRunner.isFailing(status)`. `down` always fails; `degraded` fails only with `telemetry.health.failOnDegraded`. A failing report is returned as `ServiceUnavailable` (503), otherwise as `Ok` (200). The body is the report in both cases.
+6. `getReady()` asks `HealthCheckRunner.isFailing(status)`. `down` always fails; `degraded` fails only with `telemetry.health.failOnDegraded`. A failing report is returned as `ServiceUnavailable` of `@spinajs/http` (503), otherwise as `Ok` (200). The body is the report in both cases.
 
 ```mermaid
 sequenceDiagram
@@ -60,6 +60,7 @@ sequenceDiagram
 | `IHealthResult` | `{ status, message?, data? }`, what `check()` returns |
 | `IHealthCheckReport` | `IHealthResult` plus `name` and `durationMs` |
 | `IReadyReport` | `{ status, checks: IHealthCheckReport[] }`, the `/ready` body |
+| `IHealthReport` | `{ status: 'up', manifest, startedAt?, uptimeMs?, pid?, node?, version? }`, the `/health` body |
 
 ## Configuration
 
@@ -158,7 +159,6 @@ DI.register(OptionalAwareRunner).as(HealthCheckRunner);
 - With no check registered, `/ready` answers 200 with `{ status: 'up', checks: [] }`.
 - `/health` and `/ready` are public by default: kubelet probes and load balancers cannot send a token. An anonymous caller gets `{ status: 'up', manifest }` from `/health`, and from `/ready` each check's status, `message` and `data` without `data.error`. A caller holding `telemetry:read` also gets uptime, pid, node version, the app version and `data.error`.
 - A check's `message` and the rest of its `data` reach every caller. Put error text from a driver or a remote service into `data.error`, or log it.
-- `ServiceUnavailable` exists because `new Ok(body, { StatusCode: 503 })` still answers 200.
 
 ## Best practices
 
@@ -214,6 +214,6 @@ export class JobBacklogCheck extends HealthCheck {
 
 ## Related
 
-- [Endpoints and OpenAPI](09-endpoints-and-openapi.md): `HealthResponse`, `ReadyResponse` and `ServiceUnavailable`.
+- [Endpoints and OpenAPI](09-endpoints-and-openapi.md): `HealthResponse` and `ReadyResponse`.
 - [Endpoint access](10-endpoint-access.md): the probe slots.
 - [`@spinajs/orm` observability](../orm/13-observability-and-resilience.md): the ORM's own connection probe, which a `HealthCheck` can read.

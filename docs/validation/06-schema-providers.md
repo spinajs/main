@@ -6,7 +6,7 @@ A `SchemaProvider` turns a type name (`InvoiceDto`, `User`) into its JSON schema
 
 1. Each provider is a class registered with `@Injectable(SchemaProvider)`.
 2. A consumer injects the whole list: `@Autoinject(SchemaProvider) protected SchemaProviders!: SchemaProvider[]` (`Array.ofType(SchemaProvider)`).
-3. For a name, the consumer asks each provider in list order and takes the first answer that is not `undefined`:
+3. For a name, the consumer asks the providers and takes the first answer in list order that is not `undefined`:
    - `getSchema(name)`: the **write** contract, what a client may send;
    - `getResponseSchema?.(name)`: the **read** contract, what the API returns. Optional; a consumer falls back to `getSchema(name)` when every provider returns `undefined`.
 4. `DtoSchemaProvider.getSchema(name)`:
@@ -136,7 +136,7 @@ export const AuditEntrySchema = {
 DI.register(AuditEntrySchema).asMapValue('__schemas__', 'IAuditEntry');
 ```
 
-The map lives in the container cache: `DI.clearCache()` empties it and only `@Schema` entries survive (through `getRegisteredSchema()`). Register such schemas again after a cache reset.
+The map lives in the container registry: `DI.clearRegistry()` drops it and only `@Schema` entries survive (through `getRegisteredSchema()`). Register such schemas again after a registry reset.
 
 ## Important behaviour
 
@@ -173,4 +173,4 @@ public getSchema(typeName: string) {
 - [Named schemas and schema providers](../http-swagger/04-named-schemas-and-schema-providers.md): how `@spinajs/http-swagger` uses the providers.
 - [JSON schema](../orm/11-json-schema.md): `ModelSchemaProvider`.
 - [The `@Schema` decorator](03-schema-decorator.md): what fills `'__schemas__'`.
-- [Values and value maps](../di/09-values-and-value-maps.md): `asMapValue` and the container cache.
+- [Values and value maps](../di/09-values-and-value-maps.md): how `asMapValue` stores the entries.

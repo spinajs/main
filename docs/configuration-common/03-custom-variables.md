@@ -5,7 +5,7 @@ Register a `ConfigVariable` subclass in DI to add a global `${name}` that every 
 ```ts
 abstract class ConfigVariable {
   abstract get Name(): string;              // the placeholder name, `${Name}`
-  abstract Value(option?: string): string;  // `option` is the part after `:`, or null
+  abstract Value(option?: string): string;  // `option` is the part after `:`, undefined without one
 }
 ```
 
@@ -43,7 +43,7 @@ sequenceDiagram
 ### Registration rules that bite
 
 - **Pass the base type.** `@Injectable()` without an argument registers the class only as itself; `${name}` then expands to `''`.
-- **Use a unique class name.** The DI registry deduplicates by class name. A class named `HostnameVariable` that overrides `hostname` is silently dropped, because the built-in `HostnameVariable` is already registered. Name it `PodHostnameVariable`.
+- **Use a unique class name.** DI refuses two different classes of one name under one token. Your own class named `HostnameVariable` throws `BindException` when its module is imported, because the built-in has that name. Name it `PodHostnameVariable`.
 - **Later registration wins for the same `Name`.** Your module imports `@spinajs/configuration-common` first, so your class always registers after the built-ins and wins.
 
 ### Custom variable: add one
@@ -79,7 +79,7 @@ In Kubernetes, `os.hostname()` is the pod name only when `hostNetwork` is off. R
 import { Injectable } from '@spinajs/di';
 import { ConfigVariable, format } from '@spinajs/configuration-common';
 
-// Not named `HostnameVariable`: the registry deduplicates by class name.
+// Not named `HostnameVariable`: DI refuses a second class of that name.
 @Injectable(ConfigVariable)
 export class NodeNameHostnameVariable extends ConfigVariable {
   public get Name(): string {
@@ -134,7 +134,7 @@ console.log(format(null, 'by ${user}'));
 - **Later registrations are picked up.** The next `format()` after a registration sees the new variable. `DI.unregister()` of an already resolved class takes effect only after `DI.clearCache()`, because DI keeps returning the cached collection.
 - **One instance per class.** The instance is created once and reused; keep `Value()` free of per-call state, or compute it inside `Value()`.
 - **`Value()` must return a string.** A number or `undefined` is passed to `String.replace` and coerced; `undefined` prints `undefined`.
-- **`option` is `null`, not `undefined`, when absent** (`format()` passes `v[3] ?? null`). Test with `option ?? default` or `if (option)`, not `option === undefined`.
+- **`option` is `undefined` when absent**, so a default parameter works: `Value(option = 'short')`.
 - **Errors propagate.** A `Value()` that throws makes the whole `format()` call throw, which can break a log write.
 - **Custom vars still win.** `format({ release: 'dev' }, '${release}')` prints `dev`, whatever `ReleaseVariable` returns.
 

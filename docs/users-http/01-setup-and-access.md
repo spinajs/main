@@ -63,6 +63,7 @@ module.exports = {
     rbac: {
       roles: {
         // users:credentials is what the credential admin rule asks on delete, deactivate, ban and the session routes.
+        // To create accounts or change roles it also needs authz:assignments.manage, and every permission of the roles it grants: recipe 01.
         'user-admin': { grants: ['users:read', 'users:create', 'users:update', 'users:delete', 'users:credentials'] },
         'support': { grants: ['users:read'] },
       },
@@ -96,7 +97,7 @@ module.exports = {
 - An unconditional grant answers `404` for a missing row.
 - Every row lookup runs as `SYSTEM` (`AuthzService.runAs`): the application's user model may be an `@AccessResource`, and the decision is made by the handler, not by a model scope.
 - The routes that act through `AuthzAdmin` or the account guard (create, update, delete, deactivate, ban, `GET /users/roles`) need a signed-in **user** principal (`userActor()`); a service or an agent principal gets `403`. They never run as `SYSTEM`.
-- `fields: true` on `users:read` and `users:update` lets a grant carry a field set. The read routes use `@Access(..., { fields: 'filter' })`, so the response holds only the fields the grant reads.
+- `fields: true` on `users:read` and `users:update` lets a grant carry a field set. The read routes use `@Access(..., { fields: 'filter' })`, so the response holds only the fields the grant reads, and the list filters only by them and sorts only by them and by the default `CreatedAt`.
 
 ## Best practices
 

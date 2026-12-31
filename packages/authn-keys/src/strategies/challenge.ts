@@ -3,7 +3,7 @@ import { AuthenticationStrategy, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { InvalidOption } from '@spinajs/exceptions';
 import { challengeSecretPurpose, challengeSigningInput, parseChallengeId, verifyChallengeSignature } from '../challenge/challenge.js';
-import { decodeB64url } from '../jwk/base64url.js';
+import { decodeB64url } from '@spinajs/util/crypto';
 import { loginChallengeIdentity } from '../registry/registry.js';
 import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, usableKey } from './keys.js';
 import type { KeyStrategyDeps } from './keys.js';

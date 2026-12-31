@@ -1,6 +1,6 @@
-import { Builder, IModelDescriptor, IQueryStatement, ISelectQueryBuilder, IWhereBuilder, ModelBase, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
+import { Builder, IModelDescriptor, ISelectQueryBuilder, IWhereBuilder, ModelBase, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { CanceledException } from '@spinajs/util';
+import { CanceledException, isThenable } from '@spinajs/util';
 import './builders.js';
 import { readAggregateRows } from './aggregate.js';
 import { IAggregateColumns, IAggregateRequest, IFilterEntry, IFilterRequest, isFilterGroup } from './interfaces.js';
@@ -57,11 +57,6 @@ function checkSignal(signal: AbortSignal | undefined): void {
   }
 }
 
-const isAggregate = (statement: IQueryStatement): boolean => 'IsAggregate' in statement && statement.IsAggregate === true;
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  (typeof value === 'object' || typeof value === 'function') && value !== null && 'then' in value && typeof value.then === 'function';
-
 function applyScope(query: Query, scope: IListOptions['scope']): void {
   if (!scope) {
     return;
@@ -85,13 +80,13 @@ function applyScope(query: Query, scope: IListOptions['scope']): void {
   // The ORM joins where statements without brackets, so a scope that ORs would swallow the filter after it
   // (`a OR b AND (filter)`). Its where statements move into one group; HAVING statements stay at the top level.
   const added = statements.splice(before);
-  const conditions = added.filter((statement) => !isAggregate(statement));
+  const conditions = added.filter((statement) => statement.IsAggregate !== true);
   if (conditions.length > 0) {
     query.where(function (this: IWhereBuilder<unknown>) {
       this.Statements.push(...conditions);
     });
   }
-  statements.push(...added.filter(isAggregate));
+  statements.push(...added.filter((statement) => statement.IsAggregate === true));
 }
 
 function answeredColumns(descriptor: IModelDescriptor, columns: readonly string[]): Set<string> {

@@ -3,11 +3,12 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { Configuration, ConfigurationBranchProvider, InvalidConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
-import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { DI } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import type { TenantRecord } from '../src/index.js';
-import { MemoryTenantRegistry, TENANT_STATES, TenantRegistry, TenantSettings, TenantSettingsUnavailable, TenantUnavailable, admitTenant, checkTenantSettings, forEachTenant, loadTenantSettings, runAcrossTenants, runInTenant, tenantRegistry } from '../src/index.js';
+import { MemoryTenantRegistry, TENANT_STATES, TenancyServices, TenantRegistry, TenantSettings, TenantSettingsUnavailable, TenantUnavailable, admitTenant, checkTenantSettings, forEachTenant, loadTenantSettings, runAcrossTenants, runInTenant, tenantRegistry } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -172,6 +173,62 @@ describe('tenant configuration overrides', () => {
 
       await loadTenantSettings('fresh');
       expect(await runInTenant('fresh', async () => config.get('mail.from'))).to.equal('x@fresh.test');
+    });
+
+    it('loadTenantSettings after a write loads the new settings, also while a read started before the write still runs', async () => {
+      const inner = await memory();
+      inner.add({ id: 'racing', settings: { mail: { from: 'old@racing.test' } } });
+      const { registry, settings } = await DI.resolve(TenancyServices);
+      const running = settings.load('racing');
+      inner.set('racing', { settings: { mail: { from: 'new@racing.test' } } });
+      registry.invalidate('racing');
+
+      await loadTenantSettings('racing');
+
+      expect(await runInTenant('racing', async () => config.get('mail.from'))).to.equal('new@racing.test');
+      expect(await running).to.deep.equal({ mail: { from: 'old@racing.test' } });
+    });
+
+    it('forEachTenant runs a tenant with settings written after its page of the list was read', async () => {
+      const inner = await memory();
+      inner.add({ id: 'aa', settings: { mail: { from: 'a@a.test' } } });
+      inner.add({ id: 'zz', settings: { mail: { from: 'old@zz.test' } } });
+      const page = [await inner.get('aa'), await inner.get('zz')] as TenantRecord[];
+      inner.list = async function* () {
+        yield* page;
+      };
+      let seen: unknown;
+      const report = await forEachTenant(async (tenant) => {
+        if (tenant.id === 'aa') {
+          inner.set('zz', { settings: { mail: { from: 'new@zz.test' } } });
+          (await tenantRegistry()).invalidate('zz');
+          await loadTenantSettings('zz');
+        } else seen = config.get('mail.from');
+      });
+      expect(report.failed).to.deep.equal([]);
+      expect(seen).to.equal('new@zz.test');
+    });
+
+    it('an admission whose access check ends after a write and its reload keeps the new settings', async () => {
+      const inner = await memory();
+      inner.add({ id: 'slow', settings: { mail: { from: 'old@slow.test' } } });
+      const { access } = await DI.resolve(TenancyServices);
+      const asked = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<boolean>();
+      access.canEnter = () => {
+        asked.resolve();
+        return answer.promise;
+      };
+
+      const admission = admitTenant('slow', { type: 'user', id: 'bob', authenticated: true, source: 'test', attributes: {} });
+      await asked.promise;
+      inner.set('slow', { settings: { mail: { from: 'new@slow.test' } } });
+      (await tenantRegistry()).invalidate('slow');
+      await loadTenantSettings('slow');
+      answer.resolve(true);
+      await admission;
+
+      expect(await runInTenant('slow', async () => config.get('mail.from'))).to.equal('new@slow.test');
     });
 
     // plan h's lifecycle steps run inside tenants that admission refuses
@@ -454,17 +511,24 @@ describe('tenant configuration overrides', () => {
     expect(config.isBranched('mail.from')).to.equal(false);
   });
 
-  it('refuses at boot an overridable path under a closed root, naming the entry and the root', async () => {
-    await expect(branchApp({ config: { overridable: ['mail.from', 'db.Connections'] } })).to.be.rejectedWith(InvalidOption, 'tenancy.config.overridable[1] db.Connections: a tenant cannot override db.*');
-    for (const path of ['authn.cookie.secret', 'https.key', 'logger.targets', 'telemetry.endpoint', 'otel.exporter', 'cache.connection']) {
-      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(InvalidOption, `${path}: a tenant cannot override ${path.split('.')[0]}.*`);
-    }
+  it('refuses at boot an overridable path under a closed root, naming the entry', async () => {
+    await expect(branchApp({ config: { overridable: ['mail.from', 'db.Connections'] } })).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overridable.1 must NOT be valid');
+  });
+
+  // One boot per test: together they come close to the mocha timeout.
+  for (const path of ['db', 'authn.cookie.secret', 'https.key', 'logger.targets', 'telemetry.endpoint', 'otel.exporter', 'cache.connection', 'tenancy.config']) {
+    it(`refuses at boot the overridable path ${path}, which is or lies under a closed root`, async () => {
+      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overridable.0');
+    });
+  }
+
+  it('boots with overridable paths whose names only resemble a closed root', async () => {
+    app = await branchApp({ config: { overridable: ['dbx.name', 'mail.cache', 'caches.size'] } });
   });
 
   it('refuses at boot a reserved segment and a malformed tenancy.config', async () => {
     for (const path of ['mail.__proto__', 'constructor.name', 'mail.prototype.from']) {
-      const segment = path.split('.').find((s) => ['__proto__', 'constructor', 'prototype'].includes(s));
-      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(InvalidOption, `tenancy.config.overridable[0] ${path}: '${segment}' is not a configuration key`);
+      await expect(branchApp({ config: { overridable: [path] } }), path).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overridable.0 must NOT be valid');
     }
     await expect(branchApp({ config: { overridable: ['mail..from'] } })).to.be.rejectedWith(InvalidConfiguration, 'overridable');
     await expect(branchApp({ config: { overridable: 'mail.from' } })).to.be.rejectedWith(InvalidConfiguration, 'overridable');

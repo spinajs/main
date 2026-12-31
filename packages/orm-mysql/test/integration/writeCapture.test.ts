@@ -7,6 +7,7 @@
  * Connection settings come from ORM_TEST_MYSQL_* (see README).
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, InsertBehaviour, Model, ModelBase, Orm, Primary, QueryContext, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
@@ -86,10 +87,11 @@ class Recorder extends WriteObserver {
 }
 
 class CaptureConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-    this.Config.db = { ...(this.Config.db as object), Migration: { Startup: false }, StrictTableCheck: false, DefaultConnection: 'capture', Connections: [{ Driver: 'orm-driver-mysql', Name: 'capture', ...SERVER, Database: DATABASE }] };
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: { Migration: { Startup: false }, StrictTableCheck: false, DefaultConnection: 'capture', Connections: [{ Driver: 'orm-driver-mysql', Name: 'capture', ...SERVER, Database: DATABASE }] },
+    };
   }
 }
 

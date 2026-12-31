@@ -1,7 +1,7 @@
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 
 import './register-schema.js';
 import { EmailVerificationStore, LIST_KINDS, type ListKind } from './contracts.js';
@@ -63,9 +63,6 @@ export class DomainListSync {
   protected Log: Log;
 
   public async run(only?: string): Promise<SyncOutcome[]> {
-    const names = this.Options.sources.map((s) => s.name);
-    const duplicates = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
-    if (duplicates.length > 0) throw new InvalidArgument(`duplicate list source name: ${duplicates.join(', ')}`);
     const sources = this.Options.sources.filter((s) => only === undefined || s.name === only);
     if (only !== undefined && sources.length === 0) throw new InvalidArgument(`no list source named ${only}`);
     const outcomes: SyncOutcome[] = [];

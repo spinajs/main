@@ -37,6 +37,13 @@ describe('resource extractors', () => {
     expect(extractorInfo(e)).to.deep.include({ type: 'project', from: 'body', name: 'project.id' });
   });
 
+  it('fromBody walks own properties and array indexes only, and reads numbers as text', async () => {
+    expect(await fromBody('items.1.id', 'item')(req({ body: { items: [{ id: 'a' }, { id: 7 }] } }))).to.deep.eq({ type: 'item', id: '7' });
+    expect(() => fromBody('a.b.c', 'item')(req({ body: { a: 'text' } }))).to.throw(InvalidArgument);
+    expect(() => fromBody('a.b', 'item')(req({ body: { a: null } }))).to.throw(InvalidArgument);
+    expect(() => fromBody('id', 'item')(req({ body: Object.create({ id: 'inherited' }) as unknown }))).to.throw(InvalidArgument);
+  });
+
   it('fromQuery reads a query parameter', async () => {
     expect(await fromQuery('org', 'org')(req({ query: { org: 'o1' } }))).to.deep.eq({ type: 'org', id: 'o1' });
   });

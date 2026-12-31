@@ -28,7 +28,9 @@ describe('tenant:rls', function () {
   });
 
   after(async () => {
-    await rls?.dispose();
+    if (rls === undefined) return;
+    forgetRlsModels(DI.resolve(TestTenantModels));
+    await rls.dispose();
   });
 
   beforeEach(() => {

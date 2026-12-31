@@ -6,7 +6,7 @@ The Microsoft SQL Server dialect driver for [`@spinajs/orm`](../orm), built on
 ## Install
 
 ```bash
-npm install @spinajs/orm @spinajs/orm-mssql
+npm install @spinajs/orm @spinajs/orm-mssql @spinajs/log
 ```
 
 ## Usage
@@ -15,6 +15,7 @@ npm install @spinajs/orm @spinajs/orm-mssql
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
+import '@spinajs/log'; // Orm needs a registered logger to boot
 
 DI.register(MsSqlOrmDriver).as('orm-driver-mssql');
 await DI.resolve(Orm);
@@ -63,7 +64,7 @@ Full documentation lives in **[docs/orm-mssql/](../../docs/orm-mssql/README.md)*
 
 | | Page |
 | --- | --- |
-| 01 | [Connection and configuration](../../docs/orm-mssql/01-configuration.md) |
+| 01 | [Connection](../../docs/orm-mssql/01-configuration.md) |
 | 02 | [Executing statements](../../docs/orm-mssql/02-executing-statements.md) |
 | 03 | [Transactions](../../docs/orm-mssql/03-transactions.md) |
 | 04 | [Inserts and upserts](../../docs/orm-mssql/04-inserts-and-upserts.md) |
@@ -75,6 +76,6 @@ Full documentation lives in **[docs/orm-mssql/](../../docs/orm-mssql/README.md)*
 ## Development
 
 ```bash
-npm test        # mssql.test.ts needs a SQL Server on localhost
+npm test        # mssql.test.ts and several other files need a SQL Server on localhost
 npm run build
 ```

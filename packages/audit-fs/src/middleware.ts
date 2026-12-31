@@ -6,6 +6,7 @@ import { FsMiddleware } from '@spinajs/fs';
 import type { FsAccess, FsActionContext, FsFailurePhase, FsTarget, fs } from '@spinajs/fs';
 
 import { fsAuditEvent, fsAuditRules, fsPathForm, outcomeOf } from './rules.js';
+import type { AuditFsConfig } from './rules.js';
 
 const STARTED = Symbol('audit.fs.started');
 const RECORDING = Symbol('audit.fs.recording');
@@ -15,8 +16,8 @@ const RECORDING = Symbol('audit.fs.recording');
 export class FsAuditMiddleware extends FsMiddleware {
   public override order = 900;
 
-  @Config('audit.fs', { defaultValue: {} })
-  protected Section!: unknown;
+  @Config('audit.fs')
+  protected Section!: AuditFsConfig;
 
   public override isEnabled(provider: fs): boolean {
     return fsAuditRules(this.Section).has(provider.Name);

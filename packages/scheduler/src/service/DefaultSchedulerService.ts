@@ -41,7 +41,8 @@ import {
   Unsubscribe,
 } from '../contract.js';
 import { runSchedulerActionHooks, type SchedulerAction } from '../actions.js';
-import { defined, jsonColumn } from '../models/converters.js';
+import { omitUndefined } from '@spinajs/util';
+import { jsonColumn } from '../models/converters.js';
 import { ErrorGroupModel } from '../models/ErrorGroupModel.js';
 import { RunAttemptModel } from '../models/RunAttemptModel.js';
 import { RunLogModel } from '../models/RunLogModel.js';
@@ -528,7 +529,7 @@ export class DefaultSchedulerService extends SchedulerService {
         row.Paused &&
         (
           await ScheduleModel.update(
-            defined({
+            omitUndefined({
               Paused: false,
               PausedReason: null,
               HardPaused: false,

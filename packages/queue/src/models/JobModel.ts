@@ -12,7 +12,7 @@ import { ModelBase, Connection, Model, Json, CreatedAt, UpdatedAt, DateTime as D
  */
 export type JobStatus = 'created' | 'executing' | 'retrying' | 'success' | 'error' | 'dead';
 
-/** Statuses a job can no longer leave - safe to report as done / purge. */
+/** Statuses a job can no longer leave, unless it repeats - safe to report as done / purge. */
 export const JOB_TERMINAL_STATUSES: JobStatus[] = ['success', 'error', 'dead'];
 
 /** Statuses of jobs still in flight. */

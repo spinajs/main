@@ -1,4 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import { SecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
@@ -11,7 +12,6 @@ export interface SecretRow {
   readonly usedAt: Date | null;
 }
 
-const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
 const samePair = (r: SecretRow, identity: IdentityRef, purpose: string) => r.identity.type === identity.type && r.identity.id === identity.id && r.purpose === purpose;
 
 export class MemorySecretStore extends SecretStore {
@@ -21,12 +21,12 @@ export class MemorySecretStore extends SecretStore {
     const raw = value ?? randomBytes(32).toString('base64url');
     const now = Date.now();
     this.all = this.all.filter((r) => !samePair(r, identity, purpose));
-    this.all.push({ identity, purpose, hash: sha256hex(raw), createdAt: new Date(now), expiresAt: new Date(now + ttlSeconds * 1000), usedAt: null });
+    this.all.push({ identity, purpose, hash: sha256(raw), createdAt: new Date(now), expiresAt: new Date(now + ttlSeconds * 1000), usedAt: null });
     return raw;
   }
 
   async redeem(identity: IdentityRef, purpose: string, raw: string): Promise<boolean> {
-    const given = Buffer.from(sha256hex(raw));
+    const given = Buffer.from(sha256(raw));
     const now = Date.now();
     let hit = -1;
     this.all.forEach((r, i) => {

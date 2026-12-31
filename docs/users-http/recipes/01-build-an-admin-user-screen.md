@@ -16,15 +16,16 @@ An admin screen needs a searchable, paged user list, a role picker, invites, rol
 
 ## Steps
 
-1. Give the administrators a role. `users:credentials` is what delete, deactivate, ban and the session routes ask through the credential admin rule; `authz:assignments.manage` lets the role change other users' roles, since role changes run through `AuthzAdmin` as the caller. `user:read` and `user:update` are what users' `user` role holds on its own row; without them the credential admin rule answers `403 escalation` for every holder of `user`.
+1. Give the administrators a role. `users:credentials` is what delete, deactivate, ban and the session routes ask through the credential admin rule; `authz:assignments.manage` lets the role change other users' roles, since role changes run through `AuthzAdmin` as the caller. `user:read`, `user:update` and `user.metadata:*` are what users' `user` role holds on its own rows; without all three the administrator cannot grant `user`, and the credential admin rule answers `403 escalation` for every holder of it. No package declares `authz:assignments.manage`, so your app does. The shipped `admin` role leaves it out on purpose; see [Shipped roles](../../users/11-authz-resources-and-relations.md#shipped-roles-authzrbacroles).
 
 ```ts sample
 const config = {
   authz: {
+    permissions: { 'authz:assignments.manage': {} },
     rbac: {
       roles: {
         'user-admin': {
-          grants: ['users:read', 'users:create', 'users:update', 'users:delete', 'users:credentials', 'user:read', 'user:update', 'authz:assignments.manage'],
+          grants: ['users:read', 'users:create', 'users:update', 'users:delete', 'users:credentials', 'user:read', 'user:update', 'user.metadata:*', 'authz:assignments.manage'],
         },
       },
     },
@@ -166,7 +167,7 @@ export class UserAdminActions {
 7. Show refusals by their `error` field. Besides `fresh_auth_required`, a `403` names who refused:
    - `forbidden`, `protected_role`, `escalation`: the credential admin rule, or `AuthzAdmin` on a role change;
    - `self_lockout`, `last_holder`: `AuthzAdmin`'s guard on a role change;
-   - `action_refused` with a `code`: a `users.*` hook, yours included.
+   - `action_refused` with a `code`: a `users.*` hook, or on a role change an `authz.admin.command` or `authz.admin.batch` hook, yours included.
 
    The account guard (your own account, the last privileged account) answers a plain `403` with the reason as the message.
 
@@ -188,6 +189,7 @@ export class UserAdminActions {
 ## Pitfalls
 
 - **Sending one role removes the others.** `{ Role: 'reports' }` leaves the account with `reports` only. Send the current list plus the new role.
+- **An administrator cannot demote someone above them.** `PATCH /users/:uuid` refuses to take away a role the administrator could not grant. The assignment routes of `@spinajs/authz-http-admin` refuse the same; see [Admin guard](../../authz-rbac/09-admin-guard.md).
 - **A conditional grant cannot list.** `{ permission: 'users:read', relation: 'self' }` answers `403` on `GET /users`, whatever the filter.
 - **Nobody manages their own account here.** The credential admin rule refuses the caller's own account on delete, deactivate, ban and the session routes. A person ends their own sessions through authn-http's `/user/sessions`.
 - **Restore is not activate.** A restored account that was deactivated stays inactive; call activate as well.

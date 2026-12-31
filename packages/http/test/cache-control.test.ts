@@ -121,8 +121,8 @@ class GlobalNoStoreController extends BaseController {
 }
 
 class GlobalNoStoreConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     (this.Config as { http: Record<string, unknown> }).http.routes = { middlewares: ['NoStore'] };
   }
 }

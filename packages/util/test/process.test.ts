@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { sleep, nextTick, withTimeout, onShutdown, runShutdown, clearShutdownHandlers, envString, envInt, envBool, envRequired, TimeSpan } from '../src/index.js';
+import { sleep, withTimeout, onShutdown, runShutdown, clearShutdownHandlers, envString, envInt, envBool, envRequired, TimeSpan } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 
@@ -20,14 +20,6 @@ describe('process utilities', () => {
       expect(Date.now() - start).to.be.gte(10);
     });
 
-    it('nextTick resolves on a later turn', async () => {
-      let flag = false;
-      const p = nextTick().then(() => (flag = true));
-      expect(flag).to.be.false;
-      await p;
-      expect(flag).to.be.true;
-    });
-
     it('withTimeout resolves when the promise is fast', async () => {
       const result = await withTimeout(Promise.resolve('ok'), 50);
       expect(result).to.eq('ok');
@@ -42,6 +34,21 @@ describe('process utilities', () => {
       const never = new Promise<number>(() => undefined);
       const custom = new Error('mine');
       await expect(withTimeout(never, 10, custom)).to.be.rejectedWith('mine');
+    });
+
+    it('withTimeout builds the error only when the span elapses first', async () => {
+      let built = 0;
+      const late = () => {
+        built++;
+        return new Error('mine');
+      };
+
+      await withTimeout(Promise.resolve('ok'), 10, late);
+      await sleep(20);
+      expect(built).to.eq(0);
+
+      await expect(withTimeout(new Promise<number>(() => undefined), 10, late)).to.be.rejectedWith('mine');
+      expect(built).to.eq(1);
     });
 
     it('withTimeout propagates the underlying rejection', async () => {

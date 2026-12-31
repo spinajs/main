@@ -16,7 +16,7 @@ function cachedTables(manifest: Manifest): Map<string, ModelEntry> {
 }
 
 const staleMessage = (table: string, model: ModelEntry): string =>
-  `This sql template writes table '${table}' of ${model.className}, a model declared cacheable, and the cache does not see raw SQL: cached reads of the table stay stale until their TTL. Call invalidateModel(${model.className}) of @spinajs/cache-orm after the write, then mark the template with the comment -- ${CACHE_INVALIDATED_MARKER}.`;
+  `This sql template writes table '${table}' of ${model.className}, a model declared cacheable, and the cache does not see raw SQL: cached reads of the table stay stale until their TTL. Call model(${model.className}) of the service CachedModelInvalidator (@spinajs/cache-orm) after the write, then mark the template with the comment -- ${CACHE_INVALIDATED_MARKER}.`;
 
 function rawWrites(manifest: Manifest, ctx: DoctorContext): Diagnostic[] {
   const tables = cachedTables(manifest);

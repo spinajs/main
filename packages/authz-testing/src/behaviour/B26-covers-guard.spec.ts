@@ -184,7 +184,8 @@ const guardCases = (via: Via): Case[] => [
     world: guardWorld(['root']),
     steps: [exec('ops', [revoke('a-root')], { failsAt: 0, code: 'last_holder' }, { via }), { check: { as: 'root', permission: 'users:update', resource: GLOBAL }, expect: { allowed: true } }],
   },
-  { name: 'a holder that is not the last may lose it', world: twoAdmins, steps: [exec('ops', [revoke('a-root2')], 'ok', { via }), { check: { as: 'root2', permission: 'users:update', resource: GLOBAL }, expect: { allowed: false } }] },
+  { name: 'the actor must cover the $global role it takes away', world: twoAdmins, steps: [exec('ops', [revoke('a-root2')], { failsAt: 0, code: 'escalation' }, { via }), { check: { as: 'root2', permission: 'users:update', resource: GLOBAL }, expect: { allowed: true } }] },
+  { name: 'a holder that is not the last may lose it', world: twoAdmins, steps: [exec('root', [revoke('a-root2')], 'ok', { via }), { check: { as: 'root2', permission: 'users:update', resource: GLOBAL }, expect: { allowed: false } }] },
   {
     name: "a link may not grant a role above the actor's own at the scope",
     world: twoAdmins,
@@ -251,7 +252,7 @@ export const B26 = fixture('B26', [
     name: 'guard',
     facets: ['engine', 'rbac', 'ladders', 'admin'],
     lanes: ['L9'],
-    note: 'bob holds editor and manager (the authz:*.manage permissions) at p1; root and root2 hold admin (users:update, the privilegedPermission) at GLOBAL; ops may manage assignments at GLOBAL. "System role never assignable via API" is left to L9: design §18.1 removes rbac.systemRole (system is a principal), so no role is named a system role in 3.0 config. The guard is not asked to cover a role on revoke (§6.6.2 names covers for the role it grants only, as the r2 RoleGuard did); otherwise no actor but a holder could reach last_holder.',
+    note: 'bob holds editor and manager (the authz:*.manage permissions) at p1; root and root2 hold admin (users:update, the privilegedPermission) at GLOBAL; ops may manage assignments at GLOBAL. "System role never assignable via API" is left to L9: design §18.1 removes rbac.systemRole (system is a principal), so no role is named a system role in 3.0 config. A $global role on no ladder is taken away only by an actor that covers it; last_holder is decided first, so an actor that is no holder still reaches it.',
     cases: guardCases('admin'),
   },
   { name: 'http', facets: ['http', 'engine', 'rbac', 'ladders'], lanes: ['C4'], note: 'The guard cases through POST /authz/commands (lane handle adminHttp).', cases: guardCases('http') },

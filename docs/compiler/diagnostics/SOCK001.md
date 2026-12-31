@@ -90,7 +90,7 @@ export class NotesSocket extends BaseSocketController {
 ## Output
 
 ```text
-error  SOCK001  src/sockets/notes.ts:22:1  NotesSocket: handler-missing: NotesSocket has no @Command for notes.remove declared by contract notes.v1
+error   SOCK001  src/sockets/notes.ts:22:1  NotesSocket: handler-missing: NotesSocket has no @Command for notes.remove declared by contract notes.v1
 ```
 
 ## Related

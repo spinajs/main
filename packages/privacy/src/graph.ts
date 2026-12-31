@@ -1,6 +1,7 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 import { RelationType, extractModelDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, IRelationDescriptor, ModelBaseClass } from '@spinajs/orm';
+import { compareStrings } from '@spinajs/util';
 
 export interface GraphModel {
   readonly id: string;
@@ -53,9 +54,6 @@ function edgesOf(source: IModelDescriptor, r: IRelationDescriptor, nodes: Nodes)
   return [edge(junction, r.JunctionModelSourceModelFKey_Name ?? '', source, r.PrimaryKey, junction.Name), edge(junction, r.JunctionModelTargetModelFKey_Name ?? '', target, r.ForeignKey, junction.Name)];
 }
 
-/** Code-point order: `localeCompare` depends on the host locale, and a plan must not. */
-export const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 const keyOf = (e: GraphEdge): string => `${e.from}.${e.column}>${e.to}.${e.toColumn}`;
 
 /** One edge per key, sorted: a key declared from both sides is one edge, and a direct relation wins over a junction's. */
@@ -65,7 +63,7 @@ export function uniqueEdges(found: Iterable<GraphEdge>): GraphEdge[] {
     const known = edges.get(keyOf(e));
     if (!known || (known.via !== undefined && e.via === undefined)) edges.set(keyOf(e), e);
   }
-  return [...edges.values()].sort((a, b) => byText(keyOf(a), keyOf(b)));
+  return [...edges.values()].sort((a, b) => compareStrings(keyOf(a), keyOf(b)));
 }
 
 /** The relation graph of `models` and of every model their relations name, from `IModelDescriptor.Relations`. */

@@ -1,17 +1,15 @@
-import { randomBytes } from 'node:crypto';
-import { hostname } from 'node:os';
 import { Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import type { IInstanceCheck } from '@spinajs/di';
-import { Clock, computeBackoff, DbClock, FaultInjector, parseDuration, type NormalizedRetry, type TimerHandle } from '@spinajs/durable';
+import { Clock, computeBackoff, DbClock, FaultInjector, inRootContext, PROCESS_REPLICA_ID, type NormalizedRetry, type TimerHandle } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 import { Log, Logger } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
-import { isCrash } from '../crash.js';
+import { errorMessage, isCrash } from '@spinajs/exceptions';
 import { runBeforeRelay } from '../hook-runner.js';
 import { QueueService } from '../interfaces.js';
 import { withRelayPublishSpan } from '../tracing.js';
 import { outboxConfig, outboxRetry, type IQueueOutboxConfig } from './config.js';
-import { inRootContext } from './root-context.js';
 import { hydrateOutboxMessage } from './row.js';
 import { OutboxStore, type OutboxClaim } from './store.js';
 import { outboxTargets } from './targets.js';
@@ -23,9 +21,6 @@ export interface OutboxRelayOptions {
   /** Backoff jitter; the simulation passes its seeded stream. */
   random?: () => number;
 }
-
-let processRelayId: string | undefined;
-const defaultRelayId = (): string => (processRelayId ??= `${hostname().slice(0, 40)}:${process.pid}:${randomBytes(3).toString('hex')}`);
 
 /** DI hands `__checkInstance__` the creation options as `unknown[]`. */
 function replicaIdOf(options: unknown): string | undefined {
@@ -40,7 +35,7 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
   protected Log: Log;
 
   @Config('queue.outbox')
-  protected Raw: Partial<IQueueOutboxConfig> | undefined;
+  protected Raw: IQueueOutboxConfig;
 
   @Autoinject(Clock)
   protected Timers: Clock;
@@ -71,11 +66,11 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
 
   constructor(public readonly Options: OutboxRelayOptions = {}) {
     super();
-    this.replicaId = Options.replicaId ?? defaultRelayId();
+    this.replicaId = Options.replicaId ?? PROCESS_REPLICA_ID;
   }
 
   public __checkInstance__(creationOptions: unknown[] | undefined): boolean {
-    return (replicaIdOf(creationOptions?.[0]) ?? defaultRelayId()) === this.replicaId;
+    return (replicaIdOf(creationOptions?.[0]) ?? PROCESS_REPLICA_ID) === this.replicaId;
   }
 
   public async resolve(): Promise<void> {
@@ -105,7 +100,7 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
     const pass = this.ticking;
     if (!pass) return Promise.resolve();
     this.halting = true;
-    return (this.stopping ??= this.waitFor(pass));
+    return (this.stopping ??= this.Timers.settleWithin(pass, this.config.claimTtl));
   }
 
   /** While the loop runs: a pass at once, or one more right after the pass in flight. Otherwise the next tick() drains. */
@@ -138,12 +133,6 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
       this.stopping = undefined;
     });
     return this.ticking;
-  }
-
-  protected async waitFor(pass: Promise<void>): Promise<void> {
-    const bound = new AbortController();
-    await Promise.race([pass.catch(() => undefined), this.Timers.sleep(this.config.claimTtl, bound.signal)]);
-    bound.abort();
   }
 
   protected clearTimer(): void {
@@ -250,7 +239,7 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
       Status: dead ? 'dead' : 'pending',
       Attempts: attempts,
       AvailableAt: dead ? claim.row.AvailableAt : now + computeBackoff(this.retry, attempts, this.Options.random),
-      LastError: error instanceof Error ? error.message : String(error),
+      LastError: errorMessage(error),
       PublishedTo: published,
     });
     const detail = { error, messageId: claim.row.MessageId, attempts };

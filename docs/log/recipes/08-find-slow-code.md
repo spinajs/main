@@ -21,8 +21,7 @@ Time the operations you care about, get a `warn` line only when one is slower th
 3. Set a threshold per metric name under `logger.perf.thresholds`, in milliseconds. A span at or over it is logged at `warn` on the `perf` logger. `0` means never slow.
 4. Route the `perf` logger like any other, or leave it to your catch-all rule.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 export default {
   logger: {
     perf: {
@@ -112,7 +111,7 @@ See [Performance measurement](../15-performance-measurement.md) for every option
 ## Pitfalls
 
 - **High-cardinality labels.** `labels: { userId }` makes one metric series per user in `PromMetricSink`. Put ids in `fields`.
-- **Reserved field names.** A field named `message`, `level` or `logger` breaks the log entry. Use other names.
+- **Reserved field names.** A field named `message`, `level` or `logger` is left out of the log entry. Use other names.
 - **No threshold, no line.** `default: 0` means a metric without its own threshold is never slow. Add a threshold for every name you want alerts on.
 - **A sink imported after the first measurement** is ignored: the sink list is resolved once. Call `Perf.refreshSinks()` after importing it late.
 - **No bootstrap loop, no rollup.** Spans are still measured and logged, but there is no per-request scope.

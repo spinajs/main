@@ -1,7 +1,6 @@
 import { AuthzAdminBackend, SYSTEM, forgetScopesInTx, pickNamed } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
-import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { cfg } from '@spinajs/configuration';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { changeBusOf, domainContainer, ormDomain, recordAudit } from '../host.js';
@@ -11,10 +10,9 @@ export const SYSTEM_REF = Object.freeze({ type: SYSTEM.type, id: SYSTEM.id });
 export const RESOURCE_DELETED = 'resource-deleted';
 const DELETED = Object.freeze({ actor: SYSTEM, reason: RESOURCE_DELETED });
 
-/** The name `authz.admin.backend` gives; the default is the admin's (packages/authz/src/admin/config.ts:17). */
+/** The name `authz.admin.backend` gives; its default is in the schema of @spinajs/authz. */
 export function adminBackendName(): string {
-  const v = DI.get(Configuration)?.get<unknown>(['authz', 'admin', 'backend']);
-  return typeof v === 'string' && v !== '' ? v : 'MemoryAuthzAdminBackend';
+  return cfg<string>('authz.admin.backend');
 }
 
 /** Whether a delete's observer forgets the deleted rows' grants inside the delete's own transaction, not after its commit. */

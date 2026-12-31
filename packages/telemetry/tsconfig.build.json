@@ -12,9 +12,6 @@
   ],
   "references": [
     {
-      "path": "../configuration-common/tsconfig.build.json"
-    },
-    {
       "path": "../telemetry-common/tsconfig.build.json"
     },
     {
@@ -40,6 +37,9 @@
     },
     {
       "path": "../authz-http/tsconfig.build.json"
+    },
+    {
+      "path": "../util/tsconfig.build.json"
     }
   ]
 }

@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { ModelEntry } from '@spinajs/manifest';
 import { buildTargetSchema, diffSchema, introspectSchema, Orm, planMigration, renderSql, runStep, type OrmDriver, type SchemaChange } from '@spinajs/orm';
@@ -10,15 +11,16 @@ import '../src/index.js';
 import { col, id, manifestOf, model } from './migrate-diff.fixture.js';
 
 class SqlConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
-    this.Config.db = {
-      StrictTableCheck: false,
-      Connections: [
-        { Driver: 'orm-driver-pglite', Filename: ':memory:', Name: 'pglite' },
-        { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
-      ],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [
+          { Driver: 'orm-driver-pglite', Filename: ':memory:', Name: 'pglite' },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
+        ],
+      },
     };
   }
 }

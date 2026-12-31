@@ -4,7 +4,7 @@ import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
-import { BaseController, BasePath, CacheControl, Controllers, Get, HttpServer, Middleware, NotFound, Ok, RouteMiddleware } from '../src/index.js';
+import { BaseController, BasePath, CacheControl, Controllers, Cors, Get, HttpServer, Middleware, NotFound, Ok, RawJsonResponse, RouteMiddleware } from '../src/index.js';
 import type { IReplyContext } from '../src/index.js';
 
 const PARTNER = 'http://partner.example';
@@ -62,11 +62,33 @@ class CacheVaryController extends BaseController {
   public shared() {
     return new Ok({ ok: true });
   }
+
+  @Get()
+  public own() {
+    return new Ok({ ok: true }, { Headers: [{ Name: 'vary', Value: ['Accept', 'Cookie'] }] });
+  }
+
+  @Get()
+  @Cors({ origins: [PARTNER] })
+  public ownOnCorsRoute() {
+    return new Ok({ ok: true }, { Headers: [{ Name: 'Vary', Value: 'Accept' }] });
+  }
+
+  @Get()
+  @Cors({ origins: [PARTNER] })
+  public ownOnRawReply() {
+    return new RawJsonResponse(200, { ok: true }, { Headers: [{ Name: 'Vary', Value: 'Accept' }] });
+  }
+
+  @Get()
+  public ownAnything() {
+    return new Ok({ ok: true }, { Headers: [{ Name: 'Vary', Value: '*' }] });
+  }
 }
 
 class CorsConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const http = (this.Config as { http: Record<string, unknown> }).http;
     http.cors = { origins: [PARTNER] };
     // compression adds Accept-Encoding to the Vary of every JSON reply; off, Vary holds what CORS and the route put there
@@ -143,5 +165,25 @@ describe('CacheControl vary', function () {
     const res = await req().get('cache-vary/shared').set('Origin', PARTNER);
     expect(headerOf(res, 'cache-control')).to.eq('public, max-age=60');
     expect(headerOf(res, 'vary')).to.eq('Origin, Cookie');
+  });
+
+  it("joins the answer's own Vary to the one CORS set, without any hook", async () => {
+    const res = await req().get('cache-vary/own').set('Origin', PARTNER);
+    expect(headerOf(res, 'vary')).to.eq('Origin, Accept, Cookie');
+  });
+
+  it("joins the answer's own Vary to the one the CORS policy of the route sets", async () => {
+    const res = await req().get('cache-vary/ownOnCorsRoute').set('Origin', PARTNER);
+    expect(headerOf(res, 'vary')).to.eq('Origin, Accept');
+  });
+
+  it("joins the own Vary of a RawJsonResponse to the one the CORS policy of the route sets", async () => {
+    const res = await req().get('cache-vary/ownOnRawReply').set('Origin', PARTNER);
+    expect(headerOf(res, 'vary')).to.eq('Origin, Accept');
+  });
+
+  it("sends the answer's own Vary: * alone, without any hook", async () => {
+    const res = await req().get('cache-vary/ownAnything').set('Origin', PARTNER);
+    expect(headerOf(res, 'vary')).to.eq('*');
   });
 });

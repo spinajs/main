@@ -5,7 +5,7 @@
 ## How it works
 
 1. `LogContext` resolves the DI singleton `AsyncLocalStorage` from `node:async_hooks` on every call. `@spinajs/http` runs each action inside the same instance with `req.storage` as the store.
-2. `LogBotstrapper.bootstrap()` calls `setLogContextProvider(() => scalarContext(LogContext.active()))`.
+2. `LogBotstrapper.bootstrap()` calls `setLogContextProvider()` with a provider that returns `scalarContext(LogContext.active())` plus `traceId` and `spanId` of the active OpenTelemetry span.
 3. `createLogMessageObject()` calls the provider for every entry and merges the result at the **lowest** precedence: core fields, logger variables and call fields override it. A provider that throws is ignored.
 4. `scalarContext()` keeps only `string`, `number`, `boolean` and `bigint` values, plus `Principal` rendered as `type:id` and `Tenant` rendered as the tenant id. Objects, arrays, dates, `null` and functions are dropped.
 5. In `@spinajs/http`, the `RequestId` middleware sets `requestId`, takes the ids of the active server span (`activeTraceIds()` of `@spinajs/tracing`) or, without one, continues an inbound `traceparent` with `extractTraceContext()` and `childTraceIds()`, stores `traceId` and `spanId` in `req.storage`, and sends the `traceparent` (`traceparentOf()`) and `x-request-id` response headers.
@@ -41,15 +41,16 @@ Trace ids come from `@spinajs/tracing`. Run the work inside a span (`withSpan` o
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Ambient store | `AsyncLocalStorage`, DI singleton (resolved by class) | the instance `@spinajs/http` runs actions in | | Shared on purpose; register another instance only if you also want to detach from http's request store. |
-| Context provider | `setLogContextProvider(fn)`, one module-level function | `() => scalarContext(LogContext.active())`, set by `LogBotstrapper` | browser entry: same, set at import | Call `setLogContextProvider()` **after** `LogBotstrapper.bootstrap()`, which overwrites it. |
+| Context provider | `setLogContextProvider(fn)`, one module-level function | `scalarContext(LogContext.active())` plus the ids of the active span, set by `LogBotstrapper` | browser entry: `scalarContext(LogContext.active())` only, set at import | Call `setLogContextProvider()` **after** `LogBotstrapper.bootstrap()`, which overwrites it. |
 
 ### Replacing the context provider
 
-Replace it to add process-wide fields or to read another store. Keep it cheap and non-throwing: it runs for every entry.
+Replace it to add process-wide fields or to read another store. Your provider replaces the whole default one, so it must add the ids of the active span itself. Keep it cheap and non-throwing: it runs for every entry.
 
 ```ts sample
 import { Bootstrapper, DI } from '@spinajs/di';
 import { LogContext, scalarContext, setLogContextProvider } from '@spinajs/log';
+import { activeTraceIds } from '@spinajs/tracing';
 import { hostname } from 'os';
 
 const node = { host: hostname(), region: process.env.AWS_REGION ?? 'local', pid: process.pid };
@@ -60,7 +61,10 @@ export async function bootApp(): Promise<void> {
   }
 
   // After LogBotstrapper: it installs the default provider during bootstrap().
-  setLogContextProvider(() => ({ ...node, ...scalarContext(LogContext.active()) }));
+  setLogContextProvider(() => {
+    const ids = activeTraceIds();
+    return { ...node, ...scalarContext(LogContext.active()), ...(ids && { traceId: ids.traceId, spanId: ids.spanId }) };
+  });
 }
 ```
 

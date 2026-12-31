@@ -1,4 +1,4 @@
-import { ModelBase } from '@spinajs/orm';
+import { isModelClass } from '@spinajs/orm';
 import type { ModelBaseClass } from '@spinajs/orm';
 
 import { PrivacyConfigError } from './errors.js';
@@ -35,10 +35,6 @@ export interface DataSubjectOptions {
 const columns = new Map<ModelBaseClass, Map<string, PersonalDataOptions>>();
 const models = new Map<ModelBaseClass, PersonalModelOptions>();
 const subjects = new Map<ModelBaseClass, DataSubjectOptions>();
-
-function isModelClass(x: unknown): x is ModelBaseClass {
-  return typeof x === 'function' && x.prototype instanceof ModelBase;
-}
 
 export function registerPersonalData(model: ModelBaseClass, column: string, options: PersonalDataOptions): void {
   if (!PERSONAL_DATA_CATEGORIES.includes(options.category)) {

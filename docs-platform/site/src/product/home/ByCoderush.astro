@@ -1,0 +1,42 @@
+---
+import Section from '../../components/ui/Section.astro';
+import TextLink from '../../components/ui/TextLink.astro';
+import Lockup from '../Lockup.astro';
+---
+
+<Section label="Open source · MIT" title="spinajs is made by coderush.">
+  <Fragment slot="lead">coderush builds custom software and automation for companies, and runs its own backends on spinajs. The framework is open source under the MIT license. ckit, our React component kit, ships adapters for it.</Fragment>
+  <div class="link"><TextLink href="https://coderush.pl">Meet coderush</TextLink></div>
+  <div slot="code" class="logos"><Lockup on="light" /></div>
+</Section>
+
+<style>
+  .link {
+    display: grid;
+  }
+
+  .logos {
+    display: flex;
+    padding-top: 0.5rem;
+    font-size: 0.7rem;
+  }
+
+  .logos > :global(.lockup) {
+    --logo: 13em;
+    --maker: 11.875em;
+  }
+
+  @media (min-width: 50rem) {
+    .logos {
+      padding-top: 0;
+      font-size: 1rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .logos {
+      justify-content: flex-end;
+      font-size: min(1rem, 1.25vw);
+    }
+  }
+</style>

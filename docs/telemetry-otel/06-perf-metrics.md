@@ -15,7 +15,7 @@ Importing the package registers the sink; it does nothing until:
 ```json
 {
   "tracing": { "serviceName": "billing-api" },
-  "otel": { "metrics": { "enabled": true, "endpoint": "https://otel.highlight.io:4318/v1/metrics", "exportIntervalMs": 60000 } }
+  "otel": { "metrics": { "enabled": true, "endpoint": "http://otel-collector:4318/v1/metrics", "exportIntervalMs": 60000 } }
 }
 ```
 
@@ -24,15 +24,15 @@ Importing the package registers the sink; it does nothing until:
 | Key | Type | Default | Values | Used for |
 | --- | --- | --- | --- | --- |
 | `otel.metrics.enabled` | `boolean` | `false` | `true`, `false` | Whether the sink exports. `false`: no provider, no exporter, no timer |
-| `otel.metrics.endpoint` | `string` | `'https://otel.highlight.io:4318/v1/metrics'` | Full OTLP/HTTP metrics URL, path included: an `http:` or `https:` URL | `url` of the `OTLPMetricExporter`. Credentials go in `OTEL_EXPORTER_OTLP_METRICS_HEADERS` (for example `authorization=Bearer …`); userinfo and a query string in the URL are not sent, and the logs show the endpoint without them, with a path segment that may be a token printed as `***`. Set it explicitly: the default is a third-party service, and the OTLP endpoint environment variables are not read (the headers variables are) |
+| `otel.metrics.endpoint` | `string` | not set: the `OTEL_EXPORTER_OTLP_*` variables, then `http://localhost:4318/v1/metrics` | Full OTLP/HTTP metrics URL, path included: an `http:` or `https:` URL | `url` of the `OTLPMetricExporter`. Credentials go in `OTEL_EXPORTER_OTLP_METRICS_HEADERS` (for example `authorization=Bearer …`); userinfo and a query string in the URL are not sent, and the logs show the endpoint without them, with a path segment that may be a token printed as `***`. When it is not set, the exporter takes `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` (a full URL), then `OTEL_EXPORTER_OTLP_ENDPOINT` (a base URL to which it adds `/v1/metrics`), then localhost |
 | `otel.metrics.exportIntervalMs` | `integer` | `60000` | Milliseconds, at least `1000` | Interval of the `PeriodicExportingMetricReader`; one export, its retries included, ends after 5 s |
 
-The schema `otel.metrics` checks the three keys at boot. The switch is `otel.metrics.enabled` alone: metrics are
+The schema `otel.metrics` (`METRICS_CONFIGURATION_SCHEMA`) checks the three keys at boot. The switch is `otel.metrics.enabled` alone: metrics are
 exported also when `otel.enabled` or `tracing.enabled` is `false`. The sink reads the keys once, at the first metric
 after the configuration resolved; changing them later has no effect. A disabled sink then costs one property read per
 measurement.
 
-The metrics carry the resource of the traces: `tracing.serviceName` and `tracing.resourceAttributes` of
+The metrics have the instrumentation scope `@spinajs/perf` (`PERF_METER_NAME`) and carry the resource of the traces: `tracing.serviceName` and `tracing.resourceAttributes` of
 `@spinajs/tracing`, so one service name covers both signals. `otel.serviceName` and `otel.resourceAttributes` are not
 read.
 
@@ -74,6 +74,7 @@ unencoded `/`, `?` or `#`, is not recognised as userinfo, and its start is not m
 
 `@spinajs/tracing` owns the tracer provider and has no meter provider, so the sink keeps a private `MeterProvider`
 and never registers a global one. Disposing the container disposes the sink: it exports what is left, waits for that
-at most 5 s, stops the timer and shuts the provider down. Nothing it started keeps the process alive afterwards, except
-a last request to a collector that does not answer, which ends at the same 5 s. A second dispose does nothing, and a
-metric that arrives after it starts nothing.
+at most 5 s, stops the timer and shuts the provider down. When that takes longer, it logs `otel metrics export: the
+metrics of the last interval were not exported (<reason>)` at `warn`, with `<reason>` redacted as above. Nothing it
+started keeps the process alive afterwards, except a last request to a collector that does not answer, which ends at the
+same 5 s. A second dispose does nothing, and a metric that arrives after it starts nothing.

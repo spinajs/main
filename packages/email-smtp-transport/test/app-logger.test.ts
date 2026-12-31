@@ -12,6 +12,7 @@ import { EmailSenderSmtp } from '../src/index.js';
 import { EchoingSmtpServer, credentialForms } from './echoing-smtp-server.js';
 import { DnsTripwire, SocketGuard } from './network-guards.js';
 import { configure } from './proxy-attempt.js';
+import { smtpOptions } from './smtp-options.js';
 
 const random = (prefix: string, bytes: number): string => `${prefix}${randomBytes(bytes).toString('hex')}`;
 const USER = 'orders@example.invalid';
@@ -107,7 +108,7 @@ describe('smtp transport - an application logger passed to nodemailer receives i
   let endpointAddress = '';
 
   async function run(connection: Partial<EmailConnectionOptions>, send = false): Promise<{ sender: LoggedSender; resolved: unknown; sent: unknown }> {
-    const sender = new LoggedSender({ service: 'EmailSenderSmtp', name: 'orders-mail', host: '127.0.0.1', port: server.Port, resilience: { retries: 0, timeout: 5000 }, ...connection });
+    const sender = new LoggedSender(smtpOptions({ host: '127.0.0.1', port: server.Port, resilience: { retries: 0, timeout: 5000 }, ...connection }));
     Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, () => undefined])) });
     const resolved = await sender.resolve().then(
       () => undefined,

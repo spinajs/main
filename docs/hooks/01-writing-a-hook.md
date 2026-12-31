@@ -5,7 +5,7 @@ An `ActionHook` runs code around a named action: before it (change inputs or ref
 ## How it works
 
 1. You register a class that extends `ActionHook` and lists the actions it wants in `actions`.
-2. At boot, `DefaultHooks.resolve()` reads the registered hook types and their `actions` patterns. A hook registered as a factory (`() => instance`) is called at boot, so its instance exists from then on. A class registration gets a probe instance built with `new` and a DI instance on the first matching run.
+2. When `Hooks` is first resolved, `DefaultHooks.resolve()` reads the registered hook types and their `actions` patterns. That happens during boot, as soon as a service that runs actions is resolved. A hook registered as a factory (`() => instance`) is called then, so its instance exists from that moment. A class registration gets a probe instance built with `new` and a DI instance on the first matching run.
 3. An action calls `Hooks.run(action, input, impl, opts)`. The runner looks up the hooks that match the action, cached per action name. With none, it returns `impl(input)` and builds no context.
 4. The runner copies the input into `ctx.input` and calls each `before` hook in ascending `order`, each bounded by `hooks.timeoutMs`. A hook with a `before` is resolved from DI right before its call, and that resolution is bounded by `hooks.timeoutMs` too. After each `before` hook the runner puts the keys that are not mutable back to their original values and removes the non-mutable keys the hook added, so the next hook sees what the action will see.
 5. The runner calls `impl` with `{ ...original, ...pick(ctx.input, opts.mutable) }`. Assignments to other keys are dropped.
@@ -38,7 +38,7 @@ Each `before` call gets a context of its own. What the hook leaves in `ctx.input
 | `'authn.*'` | Every action under the prefix: `authn.login` and `authn.password.change`, not `authnx.login`. A longer prefix such as `'authn.password.*'` narrows it. |
 | `'*'` | Every action. |
 
-`Hooks.has(action)` is `false` when no registered hook matches.
+`'authn.*'` does not match an action named `authn`. TypeScript rejects a misspelled exact name, but a misspelled prefix pattern compiles and matches nothing, without a warning.
 
 ## Order
 
@@ -84,11 +84,12 @@ The action also checks again the invariants that guard the changed values, so a 
 - A `failed` hook that throws is logged. It never masks the error of `impl`, which is rethrown.
 - A `failed` hook runs only when `impl` throws. A result such as `status: 'failure'` is a result, so it reaches `after`.
 - `hooks.timeoutMs` bounds every hook call: `before`, `after` and `failed`. A timed-out `after` or `failed` hook is logged.
+- `hooks.timeoutMs` cannot interrupt synchronous code: a hook that blocks the event loop delays the action for as long as it blocks, and counts as finished.
 - A timed-out hook is abandoned, not cancelled: its promise keeps running. Do not start work in a hook that must not outlive the timeout.
 
 ## Constructor rules
 
-The runner reads `actions`, `order` and which of `before`, `after` and `failed` the hook defines at boot, from a probe instance built with `new`, outside DI. A constructor that throws on the probe fails the boot with `Hook <name> could not be constructed to read its actions`. A hook whose `actions` is not an array of strings, or whose `order` is not a finite number, fails the boot with `Hook <name> declares no valid actions/order`. The same check applies to the instance a factory registration returns. A factory that returns `null`, `undefined` or any other non-object fails the boot with `Hook factory <function name or anonymous factory> returned no hook instance`.
+The runner reads `actions`, `order` and which of `before`, `after` and `failed` the hook defines at boot, from a probe instance built with `new`, outside DI. A constructor that throws on the probe fails the boot with `Hook <name> could not be constructed to read its actions`. A hook whose `actions` is not an array of strings, or whose `order` is not a finite number, fails the boot with `Hook <name> declares no valid actions/order`. The same check applies to the instance a factory registration returns. A factory that returns `null`, `undefined` or any other non-object fails the boot with `Hook factory <function name or anonymous factory> returned no hook instance`. A factory must be synchronous: the promise of an `async` one fails the boot with `Hook Promise declares no valid actions/order`.
 
 - Declare `actions` and `order` as plain field initializers, or as getters with no dependencies.
 - Define `before`, `after` and `failed` as class methods. A phase added to the instance later is never called.
@@ -105,10 +106,10 @@ The runner reads `actions`, `order` and which of `before`, `after` and `failed` 
 
 ## When hooks are collected
 
-- Hook **types** are collected at boot. A hook registered after boot is not used.
-- Hook **instances** of class registrations are resolved on the first run of an action they match that reaches a phase they define, not at boot. A factory registration (`() => instance`) is called at boot. A hook can inject a service that injects `Hooks` without a dependency cycle.
+- Hook **types** are collected when `Hooks` is first resolved. A hook registered later is not used.
+- Hook **instances** of class registrations are resolved on the first run of an action they match that reaches a phase they define, and kept for every later run: a field on the hook is shared by concurrent runs, so keep per-run values in `ctx.bag`. A factory registration (`() => instance`) is called when `Hooks` is resolved. A hook can inject a service that injects `Hooks` without a dependency cycle.
 
-Import the module that registers your hook before the application boots.
+Import the module that registers your hook before the application boots. To remove a hook that a package registered, call `DI.unregister(ShippedHook)` before the application boots.
 
 ## Logging
 
@@ -123,7 +124,7 @@ The `refuse` message is not logged. It reaches the caller as `ActionRefused.mess
 | `hooks.timeoutMs` | integer | `5000` | 1 to 60000 | Time bound for one hook call, in milliseconds. |
 | `hooks.maxDepth` | integer | `8` | 1 to 32 | Maximum nesting of action runs started from hooks. |
 
-`DefaultHooks` applies both defaults even when the configuration holds no `hooks` section, for example in a test container that loads no configuration files.
+The schema is exported as `HOOKS_CONFIGURATION_SCHEMA` and registered when `@spinajs/hooks` is imported. Both defaults apply even when the configuration holds no `hooks` section, for example in a test container that loads no configuration files.
 
 Any other key under `hooks` fails configuration validation, so a typo does not pass silently.
 
@@ -141,10 +142,11 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Hooks | `Hooks` (abstract), singleton in the root container | `DefaultHooks` (`@Injectable(Hooks)`) | none | `DI.register(MyHooks).as(Hooks)`, before boot. |
-| Action hooks | `ActionHook` (abstract), the type list is read at boot | none | any number | `@Injectable(ActionHook)` on your class, `DI.register(X).as(ActionHook)`, or a factory `() => instance`. Register before `Hooks` boots. |
+| Action hooks | `ActionHook` (abstract), the type list is read when `Hooks` is first resolved | none | any number | `@Injectable(ActionHook)` on your class, `DI.register(X).as(ActionHook)`, or a factory `() => instance`. Register before `Hooks` boots. |
 
 ## Important behaviour
 
+- Every hook of a run, and the action itself, share the `input` of `after` and `failed`: its `Readonly` type is not enforced at run time. Do not write to it.
 - The `before` hook gets a **shallow** copy of the input. Only top-level keys are protected: a hook can still change nested data inside a non-mutable key (`ctx.input.user.Email = ...`) by reference. Do not mutate nested non-mutable data.
 - `after` hooks get a deep-frozen copy of an output that is plain data (plain objects, arrays, `Date`s, primitives); a write throws a `TypeError`, which is logged like any `after` hook error. The hooks share one copy; when the output holds a `Date` each hook gets its own, because a `Date` setter still works on a frozen `Date` and changes only that hook's copy. An output passes as is when a copy would not keep it whole: a class instance (it would lose its prototype), an object without a prototype, a `Map` or `Set` (a frozen one stays writable), a getter, a symbol or non-enumerable key, a `Date` with own properties, or a value that cannot be cloned (a `Proxy`). An output frozen all the way down passes as is too, unless it holds a `Date`. A hook can still change an output that passes as is by reference, so do not.
 - `depth` and `hooks.maxDepth` count runs started from inside a hook. A run started by an action's own `impl` adds no level: it runs at that action's depth (`1` for a top-level action).

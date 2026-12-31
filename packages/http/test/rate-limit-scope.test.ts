@@ -1,15 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
-import { Configuration, ConfigurationBranchProvider, ConfigurationBranchResolver } from '@spinajs/configuration';
+import { Configuration, ConfigurationBranchProvider, ConfigurationBranchResolver, bindConfigurationContainer } from '@spinajs/configuration';
 import { DataValidator } from '@spinajs/validation';
-import { createTestApp, readingFrom } from '@spinajs/testing';
+import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { IdempotencyScopePart, MemoryThrottleStore, RateLimitMiddleware } from '../src/index.js';
-import type { IRateLimitOptions, IRoute } from '../src/index.js';
+import type { IController, IRateLimitOptions, IRoute } from '../src/index.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 
-const ROUTE = { InternalType: 'post', Method: 'export' } as unknown as IRoute;
+const ROUTE = { Type: 'post', Method: 'export' } as unknown as IRoute;
+const CONTROLLER = {} as IController;
 
 /** A part read from the store as given, so a test can hand it what no tenant id may contain. */
 class StorePart extends IdempotencyScopePart {
@@ -86,7 +87,7 @@ async function limit(options: IRateLimitOptions, setup: { parts?: IdempotencySco
   });
   apps.push(app);
   const mw = new RateLimitMiddleware(options);
-  readingFrom(mw, app.container);
+  bindConfigurationContainer(mw, app.container);
   const store = new RecordingStore();
   Object.defineProperty(mw, 'Validator', { value: await app.container.resolve(DataValidator) });
   Object.defineProperty(mw, 'Configuration', { value: await app.container.resolve(Configuration) });
@@ -231,6 +232,27 @@ describe('rate-limit scope parts', () => {
     ExportLimitBranch.current = undefined;
     expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'globex' })).to.equal('passed');
     expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'globex' })).to.equal(429);
+  });
+
+  it('mounts a branched limit the app turned off, so a branch keeps its own', async () => {
+    const config = { app: { rateLimit: { export: false } } };
+    const { mw } = await limit({ config: 'app.rateLimit.export', default: { limit: 100, windowSeconds: 60 } }, { parts: [tenantPart()], branch: true, config });
+
+    expect(mw.isEnabled(ROUTE, CONTROLLER)).to.equal(true);
+
+    ExportLimitBranch.current = new Map<string, unknown>([['app.rateLimit.export', { limit: 1, windowSeconds: 60 }]]);
+    expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'acme' })).to.equal('passed');
+    expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'acme' })).to.equal(429);
+
+    ExportLimitBranch.current = undefined;
+    expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'globex' })).to.equal('passed');
+    expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'globex' })).to.equal('passed');
+  });
+
+  it('does not mount a limit that is off and not branched', async () => {
+    const { mw } = await limit({ config: 'app.rateLimit.export', default: { limit: 100, windowSeconds: 60 } }, { config: { app: { rateLimit: { export: false } } } });
+
+    expect(mw.isEnabled(ROUTE, CONTROLLER)).to.equal(false);
   });
 
   it('reads a limit that is not branched once, when the route mounts', async () => {

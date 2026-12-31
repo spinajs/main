@@ -7,7 +7,7 @@ A protocol is a class that extends `ConfigVarProtocol` from `@spinajs/configurat
 1. Extend `ConfigVarProtocol` and implement `get Protocol()` (the scheme with `://`) and `getVar(path, configuration)`.
 2. Decorate the class with `@Singleton()` and `@Injectable(ConfigVarProtocol)`; DI appends it to the `ConfigVarProtocol` list when the module is evaluated.
 3. `FrameworkConfiguration.loadProtocolVars()` resolves `Array.ofType(ConfigVarProtocol)` and maps each instance by `Protocol`.
-4. For each config string `<scheme>://<rest>` it calls `getVar(rest, rawConfig)`. The return value replaces the string; a thrown error is logged and the string stays.
+4. For each config string `<scheme>://<rest>` it calls `getVar(rest, rawConfig)`. The return value replaces the string; a thrown error is logged and the load fails with `InvalidConfiguration`.
 5. Inside `getVar()`, the helpers below handle parsing, caching and fallbacks.
 
 ## Services and extension points
@@ -33,9 +33,9 @@ Helpers exported by this package:
 | `parseBoolParam` | `(params, key, fallback: boolean, source) => boolean` | Read `true`/`false`; log and use `fallback` for other values. |
 | `resolveFallback` | `(params, source, id, err) => FallbackResult` | Apply `?default=` / `?optional=true` to a failed fetch. |
 | `extractValue` | `(value: string \| Buffer \| undefined, jsonPath?) => unknown` | Parse JSON and read a dot path; throws on invalid JSON. |
-| `assignNested` | `(target, keys: string[], value) => void` | Write `value` at a nested key, creating objects on the way. |
-| `TtlCache`, `DEFAULT_CACHE_TTL` | class, `300000` | TTL cache with in-flight de-duplication. See [Caching](04-caching.md). |
-| `createSdkLogger` | `(source: string) => { trace, debug, info, warn, error }` | AWS SDK `logger` that writes to `InternalLogger`. |
+| `assignNested` | `(target, keys: string[], value) => void` | Write `value` at a nested key, creating objects on the way. Skips a key named `__proto__`, `constructor` or `prototype`. |
+| `TtlCache` | class | TTL cache with in-flight de-duplication. See [Caching](04-caching.md). |
+| `createSdkLogger` | `(source: string) => { trace, debug, info, warn, error }` | AWS SDK `logger` that writes to `InternalLogger`, without the output of a request. |
 
 ### ConfigVarProtocol: HashiCorp Vault KV v2
 
@@ -44,7 +44,6 @@ Read secrets from Vault with the same syntax as the AWS protocols: `vault://secr
 ```ts sample
 import { ConfigVarProtocol } from '@spinajs/configuration-common';
 import {
-  DEFAULT_CACHE_TTL,
   extractValue,
   parseAwsPath,
   resolveFallback,
@@ -52,6 +51,8 @@ import {
   warnUnknownParams,
 } from '@spinajs/configuration-aws-secretmanager-protocol';
 import { Injectable, Singleton } from '@spinajs/di';
+
+const DEFAULT_TTL = 5 * 60 * 1000;
 
 interface VaultOptions {
   address?: string;
@@ -77,7 +78,7 @@ export class VaultVarProtocol extends ConfigVarProtocol {
     const { id, params, jsonPath } = parseAwsPath(path);
     warnUnknownParams(params, ['default', 'optional'], 'VaultVarProtocol', id);
 
-    const ttl = typeof options.cacheTtl === 'number' ? options.cacheTtl : DEFAULT_CACHE_TTL;
+    const ttl = typeof options.cacheTtl === 'number' ? options.cacheTtl : DEFAULT_TTL;
 
     let secret: string;
     try {
@@ -138,7 +139,7 @@ public async getVar(path: string) {
   }
 }
 
-// Do: let the caller opt in to a fallback, otherwise rethrow so the failure is logged
+// Do: let the caller opt in to a fallback, otherwise rethrow so the load is refused
 public async getVar(path: string) {
   const { id, params } = parseAwsPath(path);
   try {
@@ -194,7 +195,7 @@ export class EnvJsonVarProtocol extends ConfigVarProtocol {
 
 ## Related
 
-- [Replacing and extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): change a shipped protocol instead of writing one.
+- [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): change a shipped protocol instead of writing one.
 - [Fallbacks and failures](03-fallbacks-and-failures.md): the semantics `resolveFallback()` gives your protocol.
 - [`@spinajs/configuration-common`](../configuration-common/README.md): the `ConfigVarProtocol` contract.
 - [`@spinajs/configuration`](../configuration/README.md): `loadProtocolVars()`, the caller of every protocol.

@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
-import { Orm } from '@spinajs/orm';
+import { Orm, rowsAffected } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { TenantUnavailable, isTenantId } from '@spinajs/tenancy';
 import type { TenantState } from '@spinajs/tenancy';
@@ -25,6 +25,7 @@ export function tenancyDriverOf(orm: Orm): OrmDriver {
 
 /** The row of tenant `id`, read past every cache. */
 export async function requireRow(id: string): Promise<TenantModel> {
+  // MySQL and MSSQL would find `t1` for `t1 `, and a cache would then be invalidated for the wrong key.
   const row = isTenantId(id) ? await DI.resolve(TENANT_MODEL).where('id', id).first() : undefined;
   if (!row) throw new TenantUnavailable('unknown', `tenancy-orm: no tenant "${id}"`);
   return row;
@@ -57,9 +58,6 @@ export async function refuseOvertakenActivation(current: TenantModel, from: Tena
     throw new InvalidOperation(`tenancy-orm: the lifecycle record of tenant "${current.id}" is not in the form tenancy-orm writes, so a ${resume ? 'resume' : 'move to active'} cannot compare it; write it back as compact JSON (the form JSON.stringify gives) while no lifecycle operation holds the tenant, then ${resume ? 'resume it' : 'move it again'}`);
   }
 }
-
-const rowsAffected = (result: unknown): number =>
-  result !== null && typeof result === 'object' && 'RowsAffected' in result && typeof result.RowsAffected === 'number' ? result.RowsAffected : 0;
 
 /**
  * Writes the lifecycle record of `id` while the lease whose conditions `fence` holds is held. The record is read,

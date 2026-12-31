@@ -20,6 +20,7 @@ import { expect } from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Orm, ModelBase, Model, Connection, Primary, SelectQueryBuilder, BelongsTo, HasMany, Relation, SingleRelation, ICompilerOutput, ISelectQueryBuilder, LikeLiteral } from '@spinajs/orm';
 import { InvalidArgument } from '@spinajs/exceptions';
 
@@ -105,10 +106,8 @@ export class FilterTestConfiguration extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = {
+  protected onLoad(): IConfigLike {
+    return {
       logger: {
         targets: [{ name: 'Empty', type: 'ConsoleTarget' }],
         rules: [{ name: '*', level: 'error', target: 'Empty' }],

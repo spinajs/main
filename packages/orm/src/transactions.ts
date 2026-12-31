@@ -9,7 +9,9 @@ import type { ITransactionContext, ITransactionLevel, ITransactionOptions } from
 import { ConnectionSessionSettings } from './session-settings.js';
 import type { SessionSettings } from './session-settings.js';
 
+// db.Transaction.TurnWarnMs of a driver used without a resolved Configuration
 const TURN_WARN_MS = 30000;
+
 const TURN_WARN_TEMPLATE = 'statements on connection ${connection} have waited ${heldMs} ms for a savepoint that holds its turn at depth ${depth} (${waiting} waiting); a savepoint callback that awaits work of its enclosing transaction never ends';
 
 /** Recorded for a write that names no table: a raw fragment, a schema statement that changes the whole connection. */
@@ -181,7 +183,7 @@ export class Transactions<D extends OrmDriver = OrmDriver> {
 
   /** One warning when work has waited `db.Transaction.TurnWarnMs` for the turn of `level`; the clock starts with the first waiter, not when the savepoint took the turn. */
   private _watchTurn(level: ITransactionLevel): void {
-    const ms = DI.get(Configuration)?.get<number>('db.Transaction.TurnWarnMs', TURN_WARN_MS) ?? TURN_WARN_MS;
+    const ms = DI.get(Configuration)?.get<number>('db.Transaction.TurnWarnMs') ?? TURN_WARN_MS;
     if (ms <= 0) return;
     level.watch = setTimeout(() => {
       let depth = 0;

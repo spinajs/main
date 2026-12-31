@@ -8,7 +8,7 @@ import { READ_ONLY, errorResult, textResult, truncationNotice } from './results.
 const inputSchema = z.object({
   id: z
     .string()
-    .describe('Page id such as "di/01-registering-services", "di" (package README) or "index"; a site URL or path works too'),
+    .describe('Page id such as "di/01-registering-services", "di" (package README) or "docs" (the docs home); a site URL or path works too'),
   offset: z.number().int().min(0).optional().describe('Character offset given by a previous truncated result'),
 });
 

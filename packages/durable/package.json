@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/durable",
   "version": "3.0.23",
-  "description": "Durability kernel: clocks, database time, durations, retry backoff, heartbeat, step replay, fenced row leases and fault points",
+  "description": "Durability kernel: clocks, database time, retry backoff, heartbeat, step replay, fenced row leases and fault points",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
@@ -24,9 +24,8 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "rimraf": "./node_modules/rimraf/bin.js",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "test": "ts-mocha -p tsconfig.json --exit \"test/**/*.test.ts\"",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
@@ -55,7 +54,8 @@
     "@sinonjs/fake-timers": "^10.3.0",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
-    "@spinajs/orm": "3.0.23"
+    "@spinajs/orm": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
     "@spinajs/configuration": "3.0.23",

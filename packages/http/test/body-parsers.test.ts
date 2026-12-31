@@ -142,8 +142,8 @@ class ParsersController extends BaseController {
 
 function configuration(http: Record<string, unknown>) {
   return class extends TestConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
+    public async load(): Promise<void> {
+      await super.load();
       Object.assign((this.Config as { http: Record<string, unknown> }).http, http);
     }
   };

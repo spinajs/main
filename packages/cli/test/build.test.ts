@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { defaultMigrationDirs, type Configuration } from '@spinajs/configuration';
 import { hashManifest, type Manifest } from '@spinajs/manifest';
 import { Build } from '../src/cli/Build.js';
-import { loadIr } from '../src/cli/AuthzExport.js';
-import type { AuthzIrModule } from '../src/cli/AuthzExport.js';
+import { loadIr } from '../src/authz-ir.js';
+import type { AuthzIrModule } from '../src/authz-ir.js';
 import { stripFrameworkOptions } from '../src/argv.js';
 
 const fixtures = fileURLToPath(new URL('../../compiler/test/fixtures/', import.meta.url));
@@ -31,7 +31,7 @@ class WithDirs extends Captured {
 
   public constructor(dirs: unknown) {
     super();
-    this.Config = { get: (_path: string[], fallback: unknown) => dirs ?? fallback } as unknown as Configuration;
+    this.Config = { get: (path: string | string[], fallback: unknown) => dirs ?? (Array.isArray(path) ? {} : fallback) } as unknown as Configuration;
   }
 
   protected override importCompiler(): ReturnType<Build['importCompiler']> {
@@ -238,7 +238,6 @@ describe('build', function () {
     for (const [title, dirs] of [
       ['empty', { migrations: [] }],
       ['absent', {}],
-      ['not configured at all', undefined],
     ] as Array<[string, unknown]>) {
       it(`hands the orm's default dirs apart from the config when the key is ${title}: they prove nothing`, async () => {
         const options = await received(dirs);
@@ -261,7 +260,7 @@ describe('build', function () {
     const entries = ['RouteTiming', { service: 'Audit', options: [1] }];
     const tenancyOrm = { isolation: 'schema', rls: true };
     const cmd = new WithDirs(undefined);
-    const values: Record<string, unknown> = { 'http.routes.middlewares': entries, 'tenancy.orm': tenancyOrm };
+    const values: Record<string, unknown> = { 'system.dirs': {}, 'http.routes.middlewares': entries, 'tenancy.orm': tenancyOrm };
     cmd['Config'] = { get: (path: string | string[], fallback: unknown) => values[[path].flat().join('.')] ?? fallback } as unknown as Configuration;
     await cmd.execute({ tsconfig: appBasic, out: join(dir, 'm.json') });
     expect((cmd.received as { globalRouteMiddlewares?: unknown })?.globalRouteMiddlewares).to.deep.equal(entries);
@@ -296,8 +295,10 @@ describe('build', function () {
       expect(await problem(new WithIr(fakeIr()))).to.match(/JSON/);
       writeFileSync(file(), JSON.stringify(policyIr));
       expect(await problem(new WithIr(fakeIr(['IR001', 'IR005'])))).to.equal('invalid IR: IR001, IR005');
-      const notInstalled = new Error('install @spinajs/authz-ir to use the authz commands', { cause: Object.assign(new Error('Cannot find package'), { code: 'ERR_MODULE_NOT_FOUND' }) });
-      expect(await problem(new WithIr(notInstalled))).to.equal('install @spinajs/authz-ir so that spinajs build can record the policy IR');
+      const notFound = (message: string) => Object.assign(new Error(message), { code: 'ERR_MODULE_NOT_FOUND' });
+      expect(await problem(new WithIr(notFound("Cannot find package '@spinajs/authz-ir' imported from cli")))).to.equal('install @spinajs/authz-ir so that spinajs build can record the policy IR');
+      const inner = "Cannot find package 'dep' imported from /app/node_modules/@spinajs/authz-ir/lib/index.js";
+      expect(await problem(new WithIr(notFound(inner)))).to.equal(inner);
       expect(await problem(new WithIr(new Error('broken install')))).to.equal('broken install');
     });
 

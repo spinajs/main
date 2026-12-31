@@ -2,7 +2,7 @@ import { AuditNotSupported, audit, trailNames } from '@spinajs/audit';
 import type { AuditTrail } from '@spinajs/audit';
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, errorMessage } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
@@ -25,10 +25,8 @@ interface Erasable {
   readonly byDataSubject: boolean;
 }
 
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 export function failed(trail: string, what: string, err: unknown): InvalidOperation {
-  return new InvalidOperation(`privacy: audit trail '${trail}' ${what}: ${messageOf(err)}`, err);
+  return new InvalidOperation(`privacy: audit trail '${trail}' ${what}: ${errorMessage(err)}`, err);
 }
 
 /** The keys of the rows an erasure wrote, by table: the subject type the history trail names a row with. */
@@ -52,7 +50,7 @@ export class PrivacyAuditRecorder extends PrivacyListener {
   public override readonly required = true;
   public override readonly erasesAudit = true;
 
-  @Config('privacy.audit.keep', { defaultValue: [] })
+  @Config('privacy.audit.keep')
   protected keep: readonly string[];
 
   /** A table trail forgets on every connection that holds its table, which only a statement can tell: so every connection. */

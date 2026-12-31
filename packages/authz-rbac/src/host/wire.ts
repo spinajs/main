@@ -49,9 +49,9 @@ function checkStoreNames(container: IContainer, configuration: Pick<Configuratio
   count('links', 0, 1);
   count('membership', 0, 1);
   const ruleNames = rbacStoreNames(configuration, 'rules');
-  const configRules = configuration.get<unknown>(['authz', 'rbac', 'rules']);
+  const configRules = configuration.get<readonly unknown[] | undefined>(['authz', 'rbac', 'rules']);
   // Otherwise those rules (restrict, cap, threshold: they only narrow) would be dropped without a word.
-  if (Array.isArray(configRules) && configRules.length > 0 && !ruleNames.includes('ConfigRuleStore')) throw new AuthzConfigError(`authz.rbac.rules holds ${configRules.length} rule(s), but authz.rbac.stores.rules (${JSON.stringify(ruleNames)}) does not name ConfigRuleStore, which reads them`);
+  if (configRules !== undefined && configRules.length > 0 && !ruleNames.includes('ConfigRuleStore')) throw new AuthzConfigError(`authz.rbac.rules holds ${configRules.length} rule(s), but authz.rbac.stores.rules (${JSON.stringify(ruleNames)}) does not name ConfigRuleStore, which reads them`);
   // The sort shows on the class (as isSyncRuleStore reads an instance); unknown names are registerRbacStores' to refuse.
   const inMemory = ruleNames
     .map((n) => storeClass(container, n))

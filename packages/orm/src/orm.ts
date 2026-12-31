@@ -10,13 +10,13 @@ import type { IColumnDescriptor, IDriverOptions, IModelDescriptor, IRuntimeConne
 import { MODEL_STATIC_MIXINS, updateModelDescriptor } from './model.js';
 import type { ModelBase } from './model.js';
 import type { OrmDriver } from './driver.js';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { errorMessage, InvalidOperation } from '@spinajs/exceptions';
 import { OrmConnectionMissing, OrmException, PendingMigrationsException, RuntimeConnectionLimit } from './exceptions.js';
 import { DateTime } from 'luxon';
 import { extractModelDescriptor, extractOwnMigrationDescriptor } from './descriptor.js';
 import { buildModelJsonSchema } from './schema.js';
 import { TimeSpan } from '@spinajs/util';
-import { MIGRATION_FILE_REGEXP } from './migration-runner.js';
+import { MIGRATION_FILE_REGEXP } from './symbols.js';
 import { MIGRATION_DI_SOURCE, mergeMigrationEnv, resolveMigrationEnv } from './migration-environment.js';
 import { MigrationSource } from './migration-sources.js';
 import { MODELS, ORM_CONNECTION, ORM_DB_VALUE_CONVERTERS } from './tokens.js';
@@ -29,7 +29,7 @@ import { QueryResultCache } from './result-cache.js';
 import { ConnectionRouter } from './connection-router.js';
 import { OrmMigrator } from './migrator.js';
 import { OrmMigrationGuard } from './migration-guard.js';
-import { requiredTables, unmatchedTables } from './capture/middleware.js';
+import { unmatchedTables } from './capture/middleware.js';
 
 /**
  * Used to exclude sensitive data to others. eg. removed password field from cfg
@@ -193,9 +193,8 @@ export class Orm extends AsyncService {
   @Autoinject()
   protected Configuration: Configuration;
 
-  /** `db.StrictTableCheck`: only an explicit `false` turns it off, so a configuration replaced after validation keeps it on. */
   public get StrictTableCheck(): boolean {
-    return this.Configuration.get<boolean>('db.StrictTableCheck', true) !== false;
+    return this.Configuration.get<boolean>('db.StrictTableCheck');
   }
 
   /**
@@ -275,8 +274,7 @@ export class Orm extends AsyncService {
           updateModelDescriptor(m.type, (d) => {
             // Rebuilt from the declarations on every read: merging into the previous read would keep the columns a
             // migration dropped or renamed, and the converters their old types mapped to.
-            // D9: with the manifest as the source, tableInfo() only feeds the drift check below
-             // D9: with the manifest as the source, tableInfo() only feeds the drift check below.
+            // D9: with the manifest as the source, tableInfo() only feeds the drift check below.
             // Drivers report `Ignore: false` for every column, and only `@Ignore()` may decide it.
             d.Columns = entry ? mergeColumns(declaredColumns(m.type, d), manifestColumns(entry, dialect), DECORATOR_FLAGS) : mergeColumns(declaredColumns(m.type, d), columns, ['Ignore']);
             d.TableMissing = false;
@@ -354,14 +352,14 @@ export class Orm extends AsyncService {
   // A warning, not a refusal: a process may lack the models of a table that another process of the application writes.
   protected warnUnmatchedRequiredTables(): void {
     const tables = this.Models.flatMap((m) => extractModelDescriptor(m.type)?.TableName ?? []);
-    for (const table of unmatchedTables(requiredTables(this.Configuration.get<unknown>('db.WriteCapture.Required')), tables)) {
+    for (const table of unmatchedTables(this.Configuration.get<string[]>('db.WriteCapture.Required'), tables)) {
       this.Log.warn({ table }, 'db.WriteCapture.Required lists ${table}, and no model of this process has that table: here only its writes that go past a model are refused');
     }
   }
 
   /** `db.Models.Source = 'manifest'` holds in `require` mode only: any other mode may run without the manifest it reads. */
   protected manifestModelSource(): Manifest | undefined {
-    if (this.Configuration.get<ModelColumnSource>('db.Models.Source', 'database') !== 'manifest') return undefined;
+    if (this.Configuration.get<ModelColumnSource>('db.Models.Source') !== 'manifest') return undefined;
     const effective = effectiveManifestOf(this.Container);
     if (effective?.settings.mode === 'require') {
       this.registerManifestConverters();
@@ -402,6 +400,15 @@ export class Orm extends AsyncService {
     // Before any connection opens, so a colliding extension fails the boot with nothing to close.
     installQueryExtensions(await resolveQueryExtensions(this.Container));
 
+    try {
+      await this.boot();
+    } catch (err) {
+      await this.abandonBoot();
+      throw err;
+    }
+  }
+
+  private async boot(): Promise<void> {
     await this.createConnections();
 
     // Every registered MigrationSource, merged, env-filtered and deduped. Deliberately BEFORE the
@@ -427,13 +434,8 @@ export class Orm extends AsyncService {
     this.MigrationGuard = await this.Container.resolve(OrmMigrationGuard);
 
     if (this.MigrationGuard.Enabled) {
-      try {
-        // before the table read, so an unmigrated database is named by its migrations, not its missing tables
-        await this.MigrationGuard.check(this);
-      } catch (err) {
-        await this.abandonBoot();
-        throw err;
-      }
+      // before the table read, so an unmigrated database is named by its migrations, not its missing tables
+      await this.MigrationGuard.check(this);
     }
 
     const missing = await this.readTableInfo();
@@ -442,7 +444,6 @@ export class Orm extends AsyncService {
 
     // a migration tool boots before the tables it is about to create exist
     if ((missing.length > 0 || driftMissing.length > 0) && this.StrictTableCheck && this.MigrationGuard.Enabled) {
-      await this.abandonBoot();
       throw new OrmException(strictMessage(missing, driftMissing));
     }
 
@@ -470,7 +471,7 @@ export class Orm extends AsyncService {
    */
   protected async abandonBoot(): Promise<void> {
     this.Container.uncache(OrmMigrationGuard);
-    await this.dispose().catch(() => undefined);
+    await this.dispose().catch((err: unknown) => this.Log.warn({ error: err }, 'Closing the connections of the failed boot failed'));
   }
 
   protected registerDefaultConverters() {
@@ -493,17 +494,16 @@ export class Orm extends AsyncService {
 
       desc.Relations.forEach((rel) => {
         // Skip relations without TargetModelType (e.g., Query relations)
-        if (!rel.TargetModelType) {
+        const declared = rel.TargetModelType;
+        if (!declared) {
           return;
         }
 
-        const found = this.Models.find((y) => {
-          const type = _.isString(rel.TargetModelType) ? rel.TargetModelType : rel.TargetModelType.name;
-          return y.name === type;
-        });
+        const type = _.isString(declared) ? declared : (extractModelDescriptor(declared)?.Name ?? declared.name);
+        const found = this.Models.find((y) => y.name === type);
 
         if (!found) {
-          throw new OrmException(`type ${rel.TargetModelType} not found for relation ${rel.Name} in model ${x.name} in file ${x.file}`);
+          throw new OrmException(`type ${type} not found for relation ${rel.Name} in model ${x.name} in file ${x.file}`);
         }
 
         rel.TargetModel = found.type;
@@ -623,7 +623,7 @@ export class Orm extends AsyncService {
   }
 
   private async createConnections() {
-    const cConnections = this.Configuration.get<IDriverOptions[]>('db.Connections', []);
+    const cConnections = this.Configuration.get<IDriverOptions[]>('db.Connections');
 
     for (const c of cConnections) {
       const parameters = _.pick(c, CFG_PROPS);
@@ -678,7 +678,7 @@ export class Orm extends AsyncService {
     // wire connection aliases
     // for example if we have module that uses conn name of db-user-session
     // and we want to wire it to some existinc connection instead creating new one
-    const aliases = this.Configuration.get<Record<string, string>>('db.Aliases', {});
+    const aliases = this.Configuration.get<Record<string, string>>('db.Aliases');
     for (const a in aliases) {
       const conn = aliases[a];
       if (!this.Connections.has(conn)) {
@@ -818,7 +818,7 @@ export class Orm extends AsyncService {
     const replicas: OrmDriver[] = [];
 
     for (const [index, replica] of (primaryOptions.Replicas ?? []).entries()) {
-      const options: IDriverOptions = { ...primaryOptions, ...replica, Name: `${primaryOptions.Name}:replica:${index}`, Replicas: undefined, Migration: undefined, DefaultConnection: false };
+      const options: IDriverOptions = { ...primaryOptions, ...replica, Name: `${primaryOptions.Name}:replica:${index}`, Replicas: undefined, Migration: undefined };
       const driver = await this.Container.resolve<OrmDriver>(options.Driver, [options]);
 
       try {
@@ -830,10 +830,11 @@ export class Orm extends AsyncService {
 
       driver.Lifecycle.startHealthCheck();
       replicas.push(driver);
+      // in the loop: when a later replica fails the boot, dispose() closes the ones listed here
+      this.Replicas.set(primaryOptions.Name, replicas);
     }
 
     if (replicas.length > 0) {
-      this.Replicas.set(primaryOptions.Name, replicas);
       this.Container.resolve(ReplicaRouter).register(primary, replicas);
     }
   }
@@ -857,30 +858,37 @@ export class Orm extends AsyncService {
     });
   }
 
+  /** Closes every connection. One that fails to close does not keep the others open: all failures come in one `AggregateError`. */
   public async dispose(): Promise<void> {
     if (this._idleSweep) {
       clearInterval(this._idleSweep);
       this._idleSweep = null;
     }
 
-    // an Orm made without its constructor (test doubles) has no Runtime map
-    for (const name of [...(this.Runtime?.keys() ?? [])]) {
-      await this.removeConnection(name).catch(() => undefined);
-    }
-
-    for (const [, value] of this.Connections) {
-      value.Lifecycle.stopHealthCheck();
-      await value.disconnect();
-      value.Transactions.releaseStorage();
-    }
-
-    // an Orm made without its constructor (test doubles) has no Replicas map
-    for (const replicas of this.Replicas?.values() ?? []) {
-      for (const replica of replicas) {
-        replica.Lifecycle.stopHealthCheck();
-        await replica.disconnect();
-        replica.Transactions.releaseStorage();
+    // first error per name: a driver stored under `default` or an alias too is closed again, and that error hides the cause
+    const failed = new Map<string, unknown>();
+    const close = async (driver: OrmDriver, closing: () => Promise<unknown>) => {
+      try {
+        await closing();
+      } catch (err) {
+        if (!failed.has(driver.Options.Name)) failed.set(driver.Options.Name, err);
       }
+    };
+
+    // an Orm made without its constructor (test doubles) has no Runtime and no Replicas map
+    for (const [name, { driver }] of [...(this.Runtime ?? [])]) {
+      await close(driver, () => this.removeConnection(name));
+    }
+
+    for (const driver of [...this.Connections.values(), ...[...(this.Replicas?.values() ?? [])].flat()]) {
+      driver.Lifecycle.stopHealthCheck();
+      await close(driver, () => driver.disconnect());
+      driver.Transactions.releaseStorage();
+    }
+
+    if (failed.size > 0) {
+      const messages = [...failed].map(([name, err]) => `${name}: ${errorMessage(err)}`);
+      throw new AggregateError(failed.values(), `ORM connections failed to close: ${messages.join('; ')}`);
     }
   }
 }

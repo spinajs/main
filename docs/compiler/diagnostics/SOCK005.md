@@ -45,7 +45,7 @@ export const archivedReportsContract = defineContract<{ commands: { 'archive.add
 ## Output
 
 ```text
-error  SOCK005  src/sockets/contracts.ts:9:14  socket contract id reports is declared more than once; give each defineContract a unique id
+error   SOCK005  src/sockets/contracts.ts:9:14  socket contract id reports is declared more than once; give each defineContract a unique id
 ```
 
 ## Related

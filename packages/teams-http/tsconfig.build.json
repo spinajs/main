@@ -37,6 +37,9 @@
     },
     {
       "path": "../tenancy-http/tsconfig.build.json"
+    },
+    {
+      "path": "../util/tsconfig.build.json"
     }
   ]
 }

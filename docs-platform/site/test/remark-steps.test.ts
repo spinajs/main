@@ -8,7 +8,7 @@ describe('remarkSteps', () => {
     remarkSteps()(tree);
     expect(tree.children.map((node) => node.type)).toEqual(['heading', 'list', 'heading']);
     const steps = tree.children[1];
-    expect(steps?.data).toMatchObject({ hProperties: { className: ['dp-steps'] } });
+    expect(steps).toMatchObject({ spread: true, data: { hProperties: { className: ['dp-steps'] } } });
     expect(steps?.type === 'list' ? steps.children.map((item) => item.children.map((node) => node.type)) : []).toEqual([['paragraph', 'code'], ['paragraph']]);
   });
 

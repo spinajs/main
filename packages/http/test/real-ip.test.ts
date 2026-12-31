@@ -7,7 +7,8 @@ import { RealIp, parseTrustProxy, parseTrustProxyOverride, requestProxyTrust, tr
 import type { ClientAddressSource, ProxyTrust } from '../src/middlewares/RealIp.js';
 import { MemoryThrottleStore, ThrottleMiddleware } from '../src/middlewares/Throttle.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SOCKET = '203.0.113.9';
 const SPOOF = '198.51.100.66';
@@ -15,7 +16,7 @@ const SPOOF = '198.51.100.66';
 /** A RealIp reading `http.trustProxy` (absent when undefined) from a Configuration the http schema checked. */
 async function realIp(trustProxy: unknown) {
   const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: trustProxy === undefined ? {} : { http: { trustProxy } } });
-  return readingFrom(new RealIp(), child);
+  return bindConfigurationContainer(new RealIp(), child);
 }
 
 interface IFakeReq extends ClientAddressSource {
@@ -95,7 +96,17 @@ describe('trusted client address (RealIp)', () => {
       expect(trustedClientAddress(SOCKET, `${SPOOF}, , 192.0.2.2`, hops(3))).to.eq('192.0.2.2');
       expect(trustedClientAddress(SOCKET, '<script>', parseTrustProxy([SOCKET], 'k'))).to.eq(SOCKET);
       expect(trustedClientAddress('not-an-ip', SPOOF, hops(1))).to.eq(undefined);
-      expect(trustedClientAddress(undefined, SPOOF, hops(1))).to.eq(undefined);
+    });
+
+    it('a hop count counts a socket without an address (a Unix socket or pipe) as the first proxy', () => {
+      expect(trustedClientAddress(undefined, `${SPOOF}, 192.0.2.1`, hops(1))).to.eq('192.0.2.1');
+      expect(trustedClientAddress(undefined, `${SPOOF}, 192.0.2.1`, hops(2))).to.eq(SPOOF);
+      for (const xff of [undefined, '', 'not-an-ip']) expect(trustedClientAddress(undefined, xff, hops(1)), String(xff)).to.eq(undefined);
+    });
+
+    it('without a hop count a socket without an address has no client address', () => {
+      expect(trustedClientAddress(undefined, SPOOF, hops(0))).to.eq(undefined);
+      expect(trustedClientAddress(undefined, SPOOF, parseTrustProxy(['loopback', 'uniquelocal'], 'k'))).to.eq(undefined);
     });
 
     it('an empty header leaves the socket address', () => {
@@ -150,7 +161,13 @@ describe('trusted client address (RealIp)', () => {
       expect(isTrustedPeer(parseTrustProxy(1, 'k'), SOCKET)).to.eq(true);
       expect(isTrustedPeer(parseTrustProxy(['203.0.113.0/24'], 'k'), `::ffff:${SOCKET}`)).to.eq(true);
       expect(isTrustedPeer(parseTrustProxy(['10.0.0.0/8'], 'k'), SOCKET)).to.eq(false);
-      expect(isTrustedPeer(parseTrustProxy(1, 'k'), undefined)).to.eq(false);
+    });
+
+    it('a peer without an address (a Unix socket or pipe) is trusted by a hop count only', () => {
+      expect(isTrustedPeer(parseTrustProxy(1, 'k'), undefined)).to.eq(true);
+      expect(isTrustedPeer(parseTrustProxy(1, 'k'), 'not-an-ip')).to.eq(false);
+      expect(isTrustedPeer(parseTrustProxy(0, 'k'), undefined)).to.eq(false);
+      expect(isTrustedPeer(parseTrustProxy(['loopback'], 'k'), undefined)).to.eq(false);
     });
 
     it('takes X-Forwarded-Proto and -Host (first value) only from a trusted peer', () => {
@@ -225,7 +242,7 @@ describe('trusted client address (RealIp)', () => {
       }
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { trustProxy: null } } });
       const req = fakeReq(`${SPOOF}, 192.0.2.1`);
-      run(readingFrom(new OverridingRealIp(), child), req);
+      run(bindConfigurationContainer(new OverridingRealIp(), child), req);
       expect(req.storage.realIp).to.eq(SPOOF);
       expect(req.storage.proxyTrust).to.deep.eq({ hops: 2 });
     });
@@ -246,7 +263,7 @@ describe('trusted client address (RealIp)', () => {
       }
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { trustProxy: null } } });
       const req = fakeReq(SPOOF, SOCKET, { headers: { 'x-forwarded-for': SPOOF, 'cf-connecting-ip': '192.0.2.77' } });
-      run(readingFrom(new CdnRealIp(), child), req);
+      run(bindConfigurationContainer(new CdnRealIp(), child), req);
       expect(req.storage.realIp).to.eq('192.0.2.77');
     });
 
@@ -276,7 +293,7 @@ describe('trusted client address (RealIp)', () => {
   describe('ThrottleMiddleware key', () => {
     async function throttle(limit: number, path = '/auth') {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true, rules: [{ path, methods: ['POST'], limit, windowSeconds: 60 }] } } } });
-      const mw = readingFrom(new ThrottleMiddleware(), child);
+      const mw = bindConfigurationContainer(new ThrottleMiddleware(), child);
       Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
       Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub() } });
       return mw;

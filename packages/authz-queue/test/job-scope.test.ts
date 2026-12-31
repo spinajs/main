@@ -85,9 +85,9 @@ describe('JobModel as an access resource', () => {
 });
 
 describe('job:read grant', () => {
-  it('is not in a config fragment that loads on install', () => {
-    const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'config');
-    expect(existsSync(dir), 'every installed package config dir is read, imported or not').to.equal(false);
+  // Every installed package's config dir is read, imported or not.
+  it('is not in a config file that loads on install', () => {
+    expect(existsSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'config'))).to.equal(false);
   });
 
   it('comes with the import as a configuration source', async () => {

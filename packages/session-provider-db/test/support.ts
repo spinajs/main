@@ -1,83 +1,69 @@
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { Bootstrapper, DI } from '@spinajs/di';
-import { Orm, OrmDriver, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
+import { inspect } from 'node:util';
+import sinon from 'sinon';
+import { DI } from '@spinajs/di';
+import type { LogLevel, MemoryTarget } from '@spinajs/log';
+import { Orm, QueryContext } from '@spinajs/orm';
+import type { IDriverOptions, OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { SessionIssuer } from '@spinajs/authn/contracts';
-import { AbsoluteExpiration, DefaultSessionIssuer, SessionExpirationProvider, SessionProvider, SlidingCappedExpiration, SlidingExpiration } from '@spinajs/authn-session';
-import _ from 'lodash';
+import '@spinajs/orm-sqlite';
+import type { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 import { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
 
-let sessionOverrides: Record<string, unknown> = {};
-
-export class DbSessionTestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.merge(this.Config, {
-      authn: {
-        session: {
-          service: 'DbSessionStore',
-          expiration: { service: 'SlidingExpiration', ttl: 60 },
-          db: { cleanupInterval: 1000 },
-        },
+/** `session` replaces keys of `authn.session`. Without a `db` of its own the sweep timer never ticks in a test. */
+function configOf(session: Record<string, unknown>, connection: Partial<IDriverOptions>): Record<string, unknown> {
+  return {
+    authn: {
+      session: {
+        service: 'DbSessionStore',
+        expiration: { service: 'SlidingExpiration', ttl: 60 },
+        db: { cleanupInterval: 3_600_000 },
+        ...session,
       },
-      db: {
-        DefaultConnection: 'sqlite',
-        Connections: [
-          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection' },
-          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
-        ],
-      },
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-    });
-    _.merge(this.Config, { authn: { session: sessionOverrides } });
-  }
+    },
+    db: {
+      DefaultConnection: 'session-provider-connection',
+      Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection', ...connection }],
+    },
+    logger: {
+      targets: [
+        { name: 'Empty', type: 'BlackHoleTarget' },
+        { name: 'Memory', type: 'MemoryTarget' },
+      ],
+      rules: [
+        { name: '*', level: 'trace', target: 'Empty' },
+        { name: 'db-session-store', level: 'trace', target: 'Memory' },
+        { name: 'session-store', level: 'trace', target: 'Memory' },
+      ],
+    },
+  };
 }
 
-/** Types these tests resolve; uncached between boots instead of a blanket DI.clearCache(). */
-const OWNED_TYPES: unknown[] = [Configuration, DbSessionTestConfiguration, Orm, OrmMigrator, OrmMigrationGuard, SessionProvider, DbSessionStore, SessionExpirationProvider, AbsoluteExpiration, SlidingExpiration, SlidingCappedExpiration, DefaultSessionIssuer, SessionIssuer];
+let app: TestApp | undefined;
 
-let registered = false;
-let current: { orm: Orm; store: DbSessionStore } | undefined;
-
-async function shutdown(): Promise<void> {
-  if (current) {
-    await current.store.dispose();
-    await current.orm.dispose();
-    current = undefined;
-  }
-  for (const t of OWNED_TYPES) {
-    DI.uncache(t as never);
-  }
+export async function disposeStore(): Promise<void> {
+  await app?.dispose();
+  app = undefined;
 }
 
-/** A fresh in-memory database with every migration applied, and the store over it. */
-export async function bootStore(session: Record<string, unknown> = {}): Promise<DbSessionStore> {
-  await shutdown();
-  if (!registered) {
-    // The configuration loader reads every @spinajs package's config; without this it tries their CommonJS builds.
-    DI.register(DbSessionTestConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
-      await b.bootstrap();
-    }
-    registered = true;
-  }
-
-  sessionOverrides = session;
-  await DI.resolve(Configuration);
-  const { orm } = await migrateTestDatabase();
-  const store = await DI.resolve(DbSessionStore);
-  current = { orm, store };
-  return store;
+async function boot(session: Record<string, unknown>, connection: Partial<IDriverOptions>): Promise<TestApp> {
+  await disposeStore();
+  return (app = await createTestApp({ config: configOf(session, connection) }));
 }
 
-export const disposeStore = shutdown;
+/** The database (in memory unless `connection` names a file) with every migration applied, and the store over it. A replica starts without tables. */
+export async function bootStore(session: Record<string, unknown> = {}, connection: Partial<IDriverOptions> = {}): Promise<DbSessionStore> {
+  const { container } = await boot(session, connection);
+  await migrateTestDatabase(container);
+  return container.resolve(DbSessionStore);
+}
+
+/** Only the store, as an application that never resolves the Orm itself; the database is not migrated. */
+export async function bootStoreAlone(): Promise<DbSessionStore> {
+  return (await boot({}, {})).resolve(DbSessionStore);
+}
 
 export async function sessionConnection(): Promise<OrmDriver> {
   return (await DI.resolve(Orm)).Connections.get('session-provider-connection')!;
@@ -85,4 +71,35 @@ export async function sessionConnection(): Promise<OrmDriver> {
 
 export async function storedKeys(): Promise<string[]> {
   return (await DbSession.all()).map((r) => r.SessionId);
+}
+
+/** The result of `run` and every entry the store logged meanwhile: its level, and all it holds as text, fields included. */
+export async function logged<T>(run: () => Promise<T>): Promise<[T, { level: LogLevel; text: string }[]]> {
+  const memory = DI.resolve<MemoryTarget>('MemoryTarget');
+  memory.clear();
+  return [await run(), memory.getRecords().map((entry) => ({ level: entry.Level, text: inspect(entry, { depth: null }) }))];
+}
+
+export type Step = [after: QueryContext, change: () => Promise<unknown>];
+
+/** Runs each change once, in order, right after the next statement of its kind; `reads` counts the selects of the code under test. */
+export async function interleave(...steps: Step[]): Promise<{ reads: number; left: Step[] }> {
+  const db = (await sessionConnection()) as SqliteOrmDriver;
+  const execute = db.executeOnDb.bind(db);
+  const state = { reads: 0, left: steps };
+  let changing = false;
+  sinon.stub(db, 'executeOnDb').callsFake(async (stmt, params, context) => {
+    const result: unknown = await execute(stmt, params, context);
+    if (changing) {
+      return result;
+    }
+    state.reads += context === QueryContext.Select ? 1 : 0;
+    if (state.left[0]?.[0] === context) {
+      changing = true;
+      await state.left.shift()![1]();
+      changing = false;
+    }
+    return result;
+  });
+  return state;
 }

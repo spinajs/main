@@ -10,6 +10,7 @@ import Stomp from '@stomp/stompjs';
 import WebSocket, { WebSocketServer } from 'ws';
 
 import { StompQueueClient } from '../src/connection.js';
+import { connectionOptions } from './support/connection.js';
 
 const NAME = 'stomp-second-resolve';
 
@@ -52,9 +53,8 @@ class QuietConf extends FrameworkConfiguration {
 }
 
 function options(port: number, transport: Record<string, unknown> = {}): IQueueConnectionOptions {
-  return {
+  return connectionOptions({
     name: NAME,
-    service: 'StompQueueClient',
     host: `ws://127.0.0.1:${port}/stomp`,
     login: 'made-up-user',
     password: 'made-up-passcode',
@@ -63,7 +63,7 @@ function options(port: number, transport: Record<string, unknown> = {}): IQueueC
     heartbeatIncoming: 0,
     heartbeatOutgoing: 0,
     options: transport,
-  };
+  });
 }
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

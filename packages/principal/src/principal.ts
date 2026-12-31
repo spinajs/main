@@ -118,3 +118,20 @@ export const ceilingHash = (c: Ceiling | undefined): string => {
     c.reason ?? null,
   ]);
 };
+
+/**
+ * The parts of a key that must not be shared between two authorities of one identity: the principal's key, then every
+ * restriction, null or '' where it has none. `delegateKey` writes the principal it acts for. Stored keys are made of
+ * these parts, so their order and text must not change.
+ */
+export function principalAuthority(p: Principal, delegateKey: (delegate: Principal) => string): unknown[] {
+  const impersonator = p.authn?.impersonator;
+  return [
+    principalKey(p),
+    ceilingHash(p.ceiling),
+    p.onBehalfOf ? delegateKey(p.onBehalfOf) : null,
+    p.onBehalfOf ? (p.delegation ?? 'intersect') : null,
+    impersonator ? principalKey(impersonator) : null,
+    p.companions?.length ? p.companions.map(principalKey).sort() : null,
+  ];
+}

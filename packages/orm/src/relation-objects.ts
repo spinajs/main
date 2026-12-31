@@ -10,15 +10,15 @@ import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, QueryBuilder, Sele
 import { autoKeyColumns, constructedJunctionColumns, junctionRow, setJunctionProperties, settleJunction } from './junction-rows.js';
 import type { IJunctionColumns, IJunctionLink } from './junction-rows.js';
 import type { ModelBase } from './model.js';
-import type { Orm } from './orm.js';
 import _ from 'lodash';
 import type { OrmDriver } from './driver.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { hydratedKey, hydratedValue } from './column-values.js';
-import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk } from './primary-keys.js';
-import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
+import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk, wherePk } from './primary-keys.js';
+import { captureWriteState, refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
-import { missingKeyColumns } from './relation-keys.js';
+import { identityKey } from './identity-map.js';
+import { leaveStoredOwner, linkKeyOf, missingKeyColumns } from './relation-keys.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { IQueryStatement } from './statements.js';
 
@@ -243,6 +243,39 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     }
   }
 
+  /**
+   * Adds the members to what `save()` takes for stored in this list. A row taken off the list stays in it, because
+   * `update()` does not delete that row; after `sync()` the list itself is the baseline.
+   */
+  protected addMembersToBaseline(): void {
+    const { Name, ForeignKey } = this.Relation;
+    const snapshot = this.Owner.Snapshot;
+    const stored = snapshot?.Relations.get(Name);
+    if (!snapshot || !stored) {
+      return;
+    }
+
+    const known = new Set(stored.map((key) => identityKey(key)));
+    const added = this.filter((member) => !known.has(identityKey(member.PrimaryKeyValue)));
+    snapshot.Relations.set(Name, [...stored, ...added.map((member) => member.PrimaryKeyValue as unknown)]);
+
+    const links = snapshot.LinkKeys.get(Name);
+    if (links) {
+      snapshot.LinkKeys.set(Name, [...links, ...added.map((member) => Reflect.get(member, ForeignKey) as unknown)]);
+    }
+  }
+
+  /** A rolled-back write leaves the members as they were, as a failed `save()` does. */
+  protected async write(statements: () => Promise<void>): Promise<void> {
+    const restore = captureWriteState([...this]);
+    try {
+      await this.Driver.transaction(statements);
+    } catch (err) {
+      restore();
+      throw err;
+    }
+  }
+
   /** Names this relation on a statement the list built itself. */
   protected ownStatement<B extends QueryBuilder>(query: B): B {
     query.Context.relationSync = { relation: this.Relation.Name, owner: this.Owner.constructor as Constructor<ModelBase> };
@@ -390,16 +423,12 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
 export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase> {
   public TargetModelDescriptor: IModelDescriptor | null;
 
-  protected Orm: Orm;
-
   public Value: R | null | undefined;
 
   public Populated: boolean = false;
 
   constructor(protected _owner: O, protected model: Constructor<R> | ForwardRefFunction | null, protected Relation: IRelationDescriptor | null, object?: R) {
     this.TargetModelDescriptor = model ? extractModelDescriptor(model) : null;
-    this.Orm = DI.get<Orm>('Orm')!;
-
     this.Value = object;
   }
 
@@ -442,16 +471,20 @@ export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase
   }
 
   /**
-   * Deletes the related row and clears the owner's foreign key. One transaction: these used
-   * to be two independent statements, so a throw between them left the owner pointing at a
-   * row that no longer exists.
+   * Clears the owner's foreign key, then deletes the related row, in one transaction. In this
+   * order, because a foreign key constraint refuses to delete a row the owner still points at.
+   * A NOT NULL key cannot be cleared, so there the delete comes first: a constraint that
+   * cascades deletes the owner with the related row.
    */
   public async remove() {
+    const clearsKey = this._owner.ModelDescriptor?.Columns.find((c) => c.Name === this.Relation?.ForeignKey)?.Nullable;
+
     await this._owner.driver().transaction(async () => {
       const val = this.Value;
       this.detach();
+      if (clearsKey) await this._owner.update();
       await val?.destroy();
-      await this._owner.update();
+      if (!clearsKey) await this._owner.update();
     });
   }
 
@@ -610,14 +643,12 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
       throw new OrmException(`many-to-many relation ${this.Relation.Name} targets ${this.TargetModelDescriptor!.Name}, which has a composite primary key; a junction table carries one foreign key column per side and cannot address it`);
     }
 
-    const query = this.ownStatement(this.junctionQuery(DeleteQueryBuilder<unknown>)).where(this.Relation.JunctionModelSourceModelFKey_Name!, this.OwnerJoinValue);
+    // A member without its join value is refused here: left out of the keep-list, its link would be deleted.
+    const kept = [...data].map((x) => linkKeyOf(this.Relation, this.Owner, x));
 
-    // if we have data in relation, we need to exclude them from delete query.
-    // Explicit null/undefined checks — a primary key of 0 or '' is a real key, and dropping
-    // it from the keep-list would delete that member's junction row.
-    const toDelete = [...data].map((x) => x.PrimaryKeyValue).filter((v) => v !== null && v !== undefined);
-    if (toDelete.length !== 0) {
-      query.whereNotIn(this.Relation.JunctionModelTargetModelFKey_Name!, toDelete);
+    const query = this.ownStatement(this.junctionQuery(DeleteQueryBuilder<unknown>)).where(this.Relation.JunctionModelSourceModelFKey_Name!, this.OwnerJoinValue);
+    if (kept.length !== 0) {
+      query.whereNotIn(this.Relation.JunctionModelTargetModelFKey_Name!, kept);
     }
 
     applySyncCallback(query, callback);
@@ -636,22 +667,22 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     */
   public async sync(callback?: (this: IRelationSyncStatement) => void) {
     this.assertOwnerKey('sync');
-    await this.Driver.transaction(async () => {
+    await this.write(async () => {
       await this._update();
       await this._dbDiff(this, callback);
     });
+    this.Owner.snapshotRelation(this.Relation.Name);
   }
 
   /**
    * Adds missing rows to the database without deleting anything: unsaved members are
-   * inserted, members without a junction row get one. Existing junction rows are left
-   * untouched.
+   * inserted, unless their key names a stored row, and members without a junction row get one.
+   * Existing junction rows are left untouched.
    */
   public async update() {
     this.assertOwnerKey('update');
-    await this.Driver.transaction(async () => {
-      await this._update();
-    });
+    await this.write(() => this._update());
+    this.addMembersToBaseline();
   }
 
   /**
@@ -685,17 +716,34 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     // Soft-deleted and archived junction rows count as links too, so they are not inserted a second time.
     const existingQuery = this.ownStatement(this.junctionQuery(SelectQueryBuilder<unknown>)).withDeleted().withArchived().onPrimary().where(this.Relation.JunctionModelSourceModelFKey_Name!, this.OwnerJoinValue);
     const existingRows = (await existingQuery.asRaw<Record<string, unknown>[]>()) ?? [];
-    const linked = new Set(existingRows.map((r) => hydratedValue(this.junctionModelDescriptor!, this.Relation.JunctionModelTargetModelFKey_Name!, r)).filter((v) => v !== null && v !== undefined));
+    const linked = new Set<unknown>(existingRows.map((r) => hydratedValue(this.junctionModelDescriptor!, this.Relation.JunctionModelTargetModelFKey_Name!, r)).filter((v) => v !== null && v !== undefined));
 
+    // A plain insert, not an upsert: @spinajs/tenancy-orm refuses an upsert inside a tenant.
     for (const f of this) {
-      if (f.PrimaryKeyValue === null || f.PrimaryKeyValue === undefined) {
-        await f.insert(InsertBehaviour.InsertOrUpdate);
+      if (f.IsNew && !(await this.isReference(f))) {
+        await f.insert();
       }
 
-      if (!linked.has(f.PrimaryKeyValue)) {
+      const key = linkKeyOf(this.Relation, this.Owner, f);
+      if (!linked.has(key)) {
         await this.insertLink(f);
+        linked.add(key);
       }
     }
+  }
+
+  /** Whether the key of a new member names a stored row: such a member only says which row to link, and the row is not written. */
+  protected async isReference(member: T): Promise<boolean> {
+    const descriptor = this.TargetModelDescriptor!;
+    if (!hasKey(member, descriptor)) {
+      return false;
+    }
+
+    // Deleted and archived rows count too, an insert would fail on their key.
+    const query = this.ownStatement(createQuery(this.Relation.TargetModel, SelectQueryBuilder<unknown>).query).withDeleted().withArchived().onPrimary();
+    wherePk(query, descriptor, pkValueOf(member, descriptor));
+    const rows = (await query.select(pkColumns(descriptor)[0]).asRaw<unknown[]>()) ?? [];
+    return rows.length > 0;
   }
 
   /**
@@ -705,7 +753,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
   protected async insertLink(member: T): Promise<void> {
     const descriptor = this.junctionModelDescriptor!;
     const columns = { sourceColumn: this.Relation.JunctionModelSourceModelFKey_Name!, targetColumn: this.Relation.JunctionModelTargetModelFKey_Name! };
-    const link = { ownerKey: this.OwnerJoinValue as unknown, targetKey: member.PrimaryKeyValue as unknown, junction: this.junctions.get(member) };
+    const link = { ownerKey: this.OwnerJoinValue as unknown, targetKey: linkKeyOf(this.Relation, this.Owner, member), junction: this.junctions.get(member) };
 
     const undoVersion = link.junction ? this.prepareJunction(link.junction, member) : () => undefined;
     const row = link.junction ? junctionRow(descriptor, columns, link) : this.constructedLinkRow(columns, link);
@@ -824,35 +872,23 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    * @returns
    */
   protected async _dbDiff(data: T[], callback?: (this: IRelationSyncStatement) => void) {
-    // A composite key is a tuple and always truthy, so filter on the key COLUMNS being set
-    // rather than on the tuple itself.
     const keys = pkColumns(this.TargetModelDescriptor!);
-    const toKeep = data
-      .map((x) => pkValueOf(x, this.TargetModelDescriptor!))
-      .filter((v) => (Array.isArray(v) ? v.every((p) => p !== null && p !== undefined) : v !== null && v !== undefined));
+    const toKeep = data.filter((x) => hasKey(x, this.TargetModelDescriptor!)).map((x) => pkValueOf(x, this.TargetModelDescriptor!) as unknown);
 
     // A `@SoftDelete` target is never hard-deleted — the same degradation
     // `SubjectExecutor.effectivePolicy` applies to orphans on the save() path. The stamp goes
     // through a model-aware builder so the DateTime passes the column's converter.
     const softDeleteColumn = this.TargetModelDescriptor!.SoftDelete?.DeletedAt;
+    const query = softDeleteColumn
+      ? this.ownStatement(createQuery(this.Relation.TargetModel, UpdateQueryBuilder<unknown>).query).update({ [softDeleteColumn]: DateTime.utc() })
+      : this.ownStatement(createQuery(this.Relation.TargetModel, DeleteQueryBuilder<unknown>).query);
+    query.where(this.Relation.ForeignKey, this.OwnerJoinValue);
     if (softDeleteColumn) {
-      const update = this.ownStatement(createQuery(this.Relation.TargetModel, UpdateQueryBuilder<unknown>).query).update({ [softDeleteColumn]: DateTime.utc() });
-      update.where(this.Relation.ForeignKey, this.OwnerJoinValue);
       // Rows stamped by an earlier sync keep their original deletion time.
-      update.whereNull(softDeleteColumn);
-
-      if (toKeep.length !== 0 && keys.length !== 0) {
-        whereNotAnyPk(update, this.TargetModelDescriptor!, toKeep);
-      }
-
-      applySyncCallback(update, callback);
-      await update;
-      return;
+      query.whereNull(softDeleteColumn);
     }
 
-    const query = this.ownStatement(createQuery(this.Relation.TargetModel, DeleteQueryBuilder<unknown>).query).where(this.Relation.ForeignKey, this.OwnerJoinValue);
-
-    // if we have data in relation, we need to exclude them from the delete query
+    // the rows of the members that stay
     if (toKeep.length !== 0 && keys.length !== 0) {
       whereNotAnyPk(query, this.TargetModelDescriptor!, toKeep);
     }
@@ -924,10 +960,11 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    */
   public async sync(callback?: (this: IRelationSyncStatement) => void) {
     this.assertOwnerKey('sync');
-    await this.Driver.transaction(async () => {
+    await this.write(async () => {
       await this._update();
       await this._dbDiff(this, callback);
     });
+    this.Owner.snapshotRelation(this.Relation.Name);
   }
 
   /**
@@ -937,9 +974,8 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    */
   public async update() {
     this.assertOwnerKey('update');
-    await this.Driver.transaction(async () => {
-      await this._update();
-    });
+    await this.write(() => this._update());
+    this.addMembersToBaseline();
   }
 
   /** The write itself, without a transaction of its own, so `sync()` can share one. */
@@ -948,9 +984,8 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // this owner needs its FK rewritten and persisted; if we snapshot `dirty`
     // first, a previously-clean child keeps its old FK in the DB and a following
     // sync() can delete it as "not belonging" to the new owner.
-    // KNOWN GAP: a back-reference set by the lazy populate() still overrides this
-    // column via effectiveForeignKeys(); see 07-relations.md.
     this.forEach((d) => {
+      leaveStoredOwner(d, this.Relation, this.Owner);
       (d as any)[this.Relation.ForeignKey] = this.OwnerJoinValue;
     });
 
@@ -963,8 +998,24 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // it stays an upsert.
     for (const f of dirty) {
       if (!f.IsNew) await f.update();
-      else if (hasKey(f, this.TargetModelDescriptor!)) await f.insert(InsertBehaviour.InsertOrUpdate);
-      else await f.insert();
+      else if (hasKey(f, this.TargetModelDescriptor!)) {
+        await this.refuseRowOfAnotherOwner(f);
+        await f.insert(InsertBehaviour.InsertOrUpdate);
+      } else await f.insert();
+    }
+  }
+
+  /** Throws when the key of a new member names a stored row of another owner: the upsert would overwrite and move it. */
+  protected async refuseRowOfAnotherOwner(member: T): Promise<void> {
+    const descriptor = this.TargetModelDescriptor!;
+    const { ForeignKey, Name } = this.Relation;
+
+    // Deleted and archived rows count too, an upsert moves them as well. A NULL foreign key is not "another owner": `!=` leaves it out.
+    const query = this.ownStatement(createQuery(this.Relation.TargetModel, SelectQueryBuilder<unknown>).query).withDeleted().withArchived().onPrimary().where(ForeignKey, '!=', this.OwnerJoinValue);
+    wherePk(query, descriptor, pkValueOf(member, descriptor));
+    const rows = (await query.select(ForeignKey).asRaw<unknown[]>()) ?? [];
+    if (rows.length > 0) {
+      throw new OrmException(`relation ${Name} of ${this.Owner.constructor.name}: ${descriptor.Name} ${String(pkValueOf(member, descriptor))} belongs to another owner; load it and add the loaded model to move it`);
     }
   }
 

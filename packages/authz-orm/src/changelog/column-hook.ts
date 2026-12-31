@@ -3,9 +3,9 @@ import type { ChangeEntry, ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
 import { WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, RowChange, WriteStatement } from '@spinajs/orm';
+import { idText } from '@spinajs/util';
 
 import { ormLog } from '../host.js';
-import { idText } from '../ids.js';
 import { requireConnection } from '../records.js';
 import { changelogColumns, entryOf, isResourceModel, nameOf, tableParents } from '../registry.js';
 import type { ModelClass, RelationColumn, ResourceEntry } from '../registry.js';

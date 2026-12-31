@@ -4,6 +4,7 @@ import { CONFORMANCE_MAX_DELAY_MS, conformanceRouting, deadLetterBody, describeQ
 import { StompQueueClient } from '../../src/connection.js';
 import { client, disposeClients, useConfig } from './support/client.js';
 import { requireBroker, retryConnect, sleep, STOMP_LOGIN, STOMP_PASSWORD, STOMP_URL, uniqueQueue } from './support/env.js';
+import { connectionOptions } from '../support/connection.js';
 
 const QUIET_MS = 750;
 let sequence = 0;
@@ -22,7 +23,7 @@ async function stompHarness(): Promise<TransportHarness> {
   await useConfig({ queue: { routing: conformanceRouting() } });
   const transport = await client({ defaultQueueChannel: queue, defaultTopicChannel: topic, defaultQueueDeadLetterChannel: dlq, options: { virtualTopics: true } });
   const reader = await retryConnect(async () => {
-    const r = new RawStompClient({ service: 'StompQueueClient', name: `conf-reader-${Date.now()}-${sequence}`, host: STOMP_URL, login: STOMP_LOGIN, password: STOMP_PASSWORD });
+    const r = new RawStompClient(connectionOptions({ name: `conf-reader-${Date.now()}-${sequence}`, host: STOMP_URL, login: STOMP_LOGIN, password: STOMP_PASSWORD }));
     await r.resolve();
     return r;
   });

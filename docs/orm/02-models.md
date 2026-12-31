@@ -13,7 +13,7 @@ table itself when it starts.
    the parent's (see [Descriptor inheritance](#descriptor-inheritance)).
 3. `@Model(tableName)` sets `TableName` and registers the class in DI under `__models__`.
 4. `Orm.resolve()` calls `registerModel()` for every `__models__` class, then reads the table info of
-   every model as below, once the [boot check](10-migrations.md#boot-check-diresolveorm) passed. `MigrationRunner.up()`, and so `OrmMigrator.migrate()`, calls `Orm.reloadTableInfo()` again, for the models its migrations touched only.
+   every model as below, once the [boot check](31-running-migrations.md#boot-check-diresolveorm) passed. `MigrationRunner.up()`, and so `OrmMigrator.migrate()`, calls `Orm.reloadTableInfo()` again, for the models its migrations touched only.
 5. Each read handles every registered model, or only those in `options.models`:
    - looks up the connection named by `descriptor.Connection`; when none exists it logs a warning
      and skips the model, which then has no `Driver` and no table columns;
@@ -23,7 +23,7 @@ table itself when it starts.
      is appended. Nothing an earlier read added survives, so a column a migration dropped or renamed
      leaves the model, and a converter mapped from a column's old type goes with it;
    - resolves each `descriptor.Converters` entry from the connection container and sets it as the
-     column's `Converter`, when the converter class is registered there;
+     column's `Converter`, when the converter class, or a class it extends, is registered there;
    - flags `IsForeignKey` on every column of the model that a `@BelongsTo` or a recursive
      relation names as its `ForeignKey`. A `@HasMany` or many-to-many `ForeignKey` is a column of
      the other table and flags nothing here, also when a column here has the same name (a
@@ -83,11 +83,16 @@ sequenceDiagram
 | `Columns` | `IColumnDescriptor[]` | `Orm.reloadTableInfo()`, `@Ignore()`, `@Uuid()` | Table columns. |
 | `TableMissing` | `boolean` (optional) | `Orm.reloadTableInfo()` | `true` when the last read found no table and `Columns` holds the declared columns only: `insert`, `update()`, `insertOrUpdate()`, `save()` and `archive()` of the model, and the junction writes of a junction model, throw until a read finds the table. `dehydrate()` and `toJSON()` also hand back the model's other own properties, unconverted: the read row's columns, joined or aliased columns and fields the application set; `@Hidden()` keeps one out. |
 | `Converters` | `Map<string, IValueConverterDescriptor>` | converter decorators | Converter class and options per property. See [Converters and hydration](04-converters-and-hydration.md). |
+| `VersionColumn` | `string` (optional) | `@Version()` | The column that versions the row. See [Optimistic locking](22-optimistic-locking.md). |
+| `ColumnSpecs` | `Map<string, ColumnSpec>` (optional) | `@Column()` | SQL specs per property. See [Column SQL specs](#column-sql-specs-indexes-and-partial-models). |
+| `Indexes` | `ModelIndex[]` (optional) | `@Index()` | Declared indexes. |
+| `ColumnsMode` | `'partial' \| 'exhaustive'` (optional) | `@Model(table, { columns })` | Whether the model declares every column of its table. |
 | `Relations` | `Map<string, IRelationDescriptor>` | relation decorators | See [Relations](06-relations.md). |
 | `JunctionModelProperties` | `IJunctionProperty[]` | `@JunctionTable()` | Properties that receive the junction row of a many-to-many relation. |
 | `DiscriminationMap` | `IDiscriminationMap` | `@DiscriminationMap()` | See [Discrimination maps](14-discrimination-maps.md). |
 | `Hidden` | `string[]` | `@Hidden()` | Properties `dehydrate()` never emits. |
 | `Guarded` | `string[]` | `@Guarded()` | Columns and relations `fill()` does not take from application data. |
+| `Sortable` | `string[]` (optional) | `@Sortable()` | Columns a request may sort by. |
 | `Schema` | `any` | `Orm.reloadTableInfo()` | JSON schema of what a client may send. |
 | `ResponseSchema` | `any` (optional) | `Orm.reloadTableInfo()` | JSON schema of what a read returns. |
 
@@ -102,12 +107,14 @@ sequenceDiagram
 | `NativeType` | `string` | Full database type. The converter type-map matches on it. |
 | `MaxLength` | `number` | Maximum character length. |
 | `Comment` | `string` | Column comment. |
-| `DefaultValue` | `any` | Database default. The `ModelBase` constructor copies it onto the instance. |
+| `DefaultValue` | `any` | Database default. The `ModelBase` constructor copies it onto the instance. A default the server computes is a `RawQuery` here and is not copied. |
 | `Unsigned` | `boolean` | Numeric sign. |
-| `Nullable` | `boolean` | `false` on a non-key column makes `toSql()` and `dehydrate()` throw `Field <name> cannot be null` on an empty value. |
+| `Nullable` | `boolean` | `false` on a non-key column makes `toSql()` and `dehydrate()` throw `Field <name> cannot be null` on an empty value. An `undefined` column whose `DefaultValue` is a `RawQuery` is left out instead. |
 | `PrimaryKey` | `boolean` | Reflected key flag. It does **not** feed `descriptor.PrimaryKey`. |
 | `AutoIncrement` | `boolean` | Reflected identity flag. |
 | `Unique` | `boolean` | Unique constraint. `fresh()` falls back to unique columns when the model has no key; `getOrCreate()` and `getOrNew()` match on them. |
+| `UniqueConstraints` | `string[]` (optional) | Names of the unique constraints the column belongs to. Columns that share a name form one composite constraint. |
+| `NullsNotDistinct` | `string[]` (optional) | Those of the constraints above that treat NULLs as equal. |
 | `Uuid` | `boolean \| undefined` | Set by `@Uuid()`. Table info resets it to `false`; a manifest descriptor keeps it. |
 | `Ignore` | `boolean` | Set by `@Ignore()`: the property is not persisted. Table info never changes it. |
 | `Converter` | `IValueConverter \| null \| undefined` | Resolved converter instance. |
@@ -119,7 +126,7 @@ sequenceDiagram
 
 ### Column kinds
 
-`columnKind(column)` names what a column holds, whatever spelling its driver reports in `Type`
+`columnKind(column)` returns a `ColumnKind`: what a column holds, whatever spelling its driver reports in `Type`
 (SQLite's declared type, Postgres' `udt_name`, MySQL's and MSSQL's `DATA_TYPE`): `'integer'`
 (`int`, `int4`, `bigint`, `serial`, `INTEGER`, ...), `'decimal'` (`numeric`, `decimal`, `real`,
 `float8`, `money`, ...), `'uuid'` (`uuid`, `uniqueidentifier`), `'text'` (`varchar`, `text`,
@@ -143,7 +150,7 @@ are capped at 64 bits. An `unsigned` type raises the upper bound to the unsigned
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Model(tableName)` | class | `tableName: string` | Sets `TableName`, registers the class under `__models__`. Required for the static query API and for table columns. |
+| `@Model(tableName, options?)` | class | `tableName: string`; `ModelOptions`: `columns?: 'partial' \| 'exhaustive'` | Sets `TableName`, registers the class under `__models__`. Required for the static query API and for table columns. For `columns` see [Partial models](#column-sql-specs-indexes-and-partial-models). |
 | `@Connection(name)` | class | `name: string` | Sets `Connection`. See [Connections](01-connections.md). |
 | `@Primary(options?)` | property | `generated?: 'auto' \| 'uuid' \| 'assigned'`, default `'auto'` | Adds the property to `PrimaryKey`. Repeat on several properties for a composite key. |
 | `@CreatedAt()` | property | none | Sets `Timestamps.CreatedAt` and a `DatetimeValueConverter`. The constructor stamps it with `DateTime.utc()`. An upsert that hits a stored row leaves it as stored. |
@@ -154,6 +161,10 @@ are capped at 64 bits. An `unsigned` type raises the upper bound to the unsigned
 | `@Guarded()` | property or relation | none | Adds the name to `Guarded`. `fill()` skips it unless called as `fill(data, { withGuarded: true })`, and `Schema` drops it. Server code sets it by assignment. See [Guarded columns](#guarded-columns). |
 | `@Ignore()` | property | none | Sets `Ignore: true` on the column: the property is not persisted. No insert, update, upsert, bulk insert or `save()` writes it, `dehydrate()` omits it, relation queries do not select it, and it is absent from `Schema` and `ResponseSchema`. Throws `InvalidArgument` on a `@Primary()` property. |
 | `@Uuid()` | property | none | Sets `Uuid: true` on the column and a `UuidConverter`. The converter stores 16-byte binary. When the model's columns come from the manifest (`db.Models.Source: 'manifest'`, and the manifest has the model) the flag is kept and the constructor fills a column that is not part of the primary key with a v4 UUID. With columns read from the database (the default source) the table info replaces the column entry, `Uuid` included, and the constructor leaves the column empty. A `@Primary() @Uuid()` key stays empty under both sources: the database generates it. A client-generated UUID key on every source is `@Primary({ generated: 'uuid' })`. |
+| `@Version()` | property | none | Sets `VersionColumn`: writes are refused when the row changed since it was read. One per model, on a `number` property. See [Optimistic locking](22-optimistic-locking.md). |
+| `@Sortable()` | property | none | Adds the column to `Sortable`, the list `@Sort(Model)` of [`@spinajs/orm-http`](../orm-http/README.md) lets a request sort by. The ORM itself does not read it: `orderBy()` in your code takes any column. |
+| `@Column(spec)` | property | `ColumnSpec`: `family`, `length`, `precision`, `scale`, `unsigned`, `default`, `unique`, `enumValues`, ... | States the SQL type for the manifest and the schema diff. See [Column SQL specs](#column-sql-specs-indexes-and-partial-models). |
+| `@Index(columns, options?)` | class | `name`, `unique`, `nullsNotDistinct` | Declares an index, for the manifest and the schema diff. Repeat it for several. Throws `InvalidArgument` without columns, or for `nullsNotDistinct` without `unique`. |
 | `@JunctionTable()` | property | none | Records the property in `JunctionModelProperties`. See [Relations](06-relations.md). |
 | `@DiscriminationMap(field, entries)` | class | see [Discrimination maps](14-discrimination-maps.md) | Picks the class per row from a column value. |
 
@@ -167,7 +178,7 @@ Relation decorators are covered in [Relations](06-relations.md). Converter decor
 
 | `generated` | Who supplies the value | Insert behaviour |
 | --- | --- | --- |
-| `'auto'` (default) | The database (identity, auto-increment or a column default). | A key without a value (`null`, `undefined` or `''`) is left out of the insert row; SQLite's serializer leaves out only `undefined`. On a column with neither a default nor auto-increment the insert then fails in the database with `ConstraintViolation` (kind `not_null`), where it used to fail before the statement with `InvalidArgument: value column <name> cannot be null`: on PostgreSQL the failed statement aborts the caller's transaction, and MySQL without a strict `sql_mode` writes the column's implicit default instead. The insert asks for `RETURNING` when `supportedFeatures().insertReturning` is `true` and takes the key the connection's `ServerResponseMapper.insertedKeys()` reports. |
+| `'auto'` (default) | The database (identity, auto-increment or a column default). | A key without a value (`null`, `undefined` or `''`) is left out of the insert row; SQLite's serializer leaves out only `undefined`. On a column with neither a default nor auto-increment the database refuses the insert with `ConstraintViolation` (kind `not_null`). On PostgreSQL that failed statement aborts the caller's transaction; MySQL without a strict `sql_mode` writes the column's implicit default instead. The insert asks for `RETURNING` when `supportedFeatures().insertReturning` is `true` and takes the key the connection's `ServerResponseMapper.insertedKeys()` reports. |
 | `'uuid'` | The ORM, client-side. | `generateClientSideKeys()` fills an empty key with a v4 UUID at construction and again before insert. A supplied value is never overwritten. |
 | `'assigned'` | The caller. | `assertAssignedKeys()` throws `OrmException` before any SQL runs when the key is `null`, `undefined` or `''`. |
 
@@ -188,11 +199,10 @@ without such a default refuses the insert on most servers (SQLite stores a NULL 
 `NOT NULL`; see the `'auto'` row above); use `@Primary({ generated: 'uuid' })` when the application generates
 the key. Measured on the other servers: SQL Server inserts the row with its default (`binary(16) DEFAULT
 CAST(NEWID() AS binary(16))`) but reports no key, so the model stays without one and `save()` of a parent with
-new children throws `OrmException` (`... returned no generated key ...`). MySQL reads an expression default
-(`DEFAULT (UUID_TO_BIN(UUID()))`) as text, the constructor copies that text onto the key, and the row is written
-with 16 zero bytes. With the manifest source MySQL inserts the row with its default but reports no key either (it
-reports only an `AUTO_INCREMENT` key, see [MySQL](../orm-mysql/04-inserts-and-generated-keys.md)), with the same
-result as SQL Server.
+new children throws `OrmException` (`... returned no generated key ...`). MySQL inserts the row with its default
+(`DEFAULT (UUID_TO_BIN(UUID()))`) but reports no key either (it reports only an `AUTO_INCREMENT` key, see
+[MySQL](../orm-mysql/04-inserts-and-generated-keys.md)), with the same result as SQL Server. On MariaDB, which does
+not mark expression defaults, use the manifest source or `@Primary({ generated: 'uuid' })` for such a key.
 
 `model.insert()`, `Model.insert(...)` and the unit of work take generated keys from the
 connection's `ServerResponseMapper.insertedKeys(response, insert)`: one key per inserted row, in
@@ -213,7 +223,7 @@ or insert them one at a time.
 | `InsertBehaviour.None` | Plain insert. The default. |
 | `InsertBehaviour.InsertOrIgnore` | Skips the row when the key exists (`orIgnore()`). |
 | `InsertBehaviour.InsertOrUpdate` | Updates the row when the key exists (`onDuplicate()`): the columns the insert writes that the caller set, without `@CreatedAt`, and `@UpdatedAt` set to now. See [Insert](03-model-api.md#insert). |
-| `InsertBehaviour.InsertOrReplace` | Replaces the row when the key exists (`orReplace()`). |
+| `InsertBehaviour.InsertOrReplace` | Replaces the row when the key exists (`orReplace()`). SQLite and MySQL only: the other engines throw. |
 
 `Model.insert()` with an array accepts only `InsertBehaviour.None` and throws
 `insert behaviour is not supported with arrays` otherwise.
@@ -225,12 +235,17 @@ or insert them one at a time.
   (`getInheritedDescriptor` from `@spinajs/di`). It then gives the subclass its own copies of
   `Columns`, `Relations`, `Timestamps`, `SoftDelete`, `Archived` and `DiscriminationMap`.
   `@Ignore()` or `@Recursive()` on an inherited member does not change the parent.
-- `PrimaryKey`, `Hidden` and `Guarded` are additive. A subclass extends the parent's lists and never
+- `PrimaryKey`, `Hidden`, `Guarded` and `Sortable` are additive. A subclass extends the parent's lists and never
   duplicates an entry, at any inheritance depth.
 - A subclass cannot replace an inherited primary key, only add columns to it.
-- A subclass with no decorator of its own has no own descriptor. `extractModelDescriptor()` returns
-  `null` for it, `hydrate()` throws `cannot hydrate model <name>, no model descriptor found`, and
-  building a query throws `model <name> does not have model descriptor`.
+- A subclass with no decorator of its own has no own descriptor and is not a usable model.
+  `extractModelDescriptor()` returns `null` for it and `new Sub()` throws a `TypeError`. The static methods it
+  inherits are bound to the parent: `Sub.where(...)` queries the parent's table and returns **parent**
+  instances. Give every concrete subclass its own `@Model()`.
+
+### Recognising a model class
+
+`isModelClass(value)` is `true` for a class that extends `ModelBase` and `false` for `ModelBase` itself, an instance, another class or any other value. It narrows to the abstract model class type, so a registry can accept `unknown` input and type it.
 
 ## Services and extension points
 
@@ -247,6 +262,7 @@ The descriptor and key helpers are plain exported functions.
 | `pkColumns(descriptor)` | Key columns in declaration order. |
 | `hasPk(descriptor)`, `isCompositePk(descriptor)` | Key presence, and key with more than one column. |
 | `pkGeneration(descriptor, column)` | Strategy of one key column, `'auto'` when unrecorded. |
+| `generatedKeyColumn(descriptor)` | The single `'auto'` key column that the database numbers itself, or `undefined`. |
 | `normalizePkTuple(descriptor, value)` | Turns a scalar, an array in key order or an object keyed by column into a tuple. Throws `OrmException` on a wrong length or a missing column. |
 | `pkValueOf(source, descriptor)` | Reads a key: a scalar for one column, a tuple for a composite key. |
 | `setPkValue(target, descriptor, value)` | Writes a key. Mirror of `pkValueOf()`. |
@@ -265,7 +281,6 @@ Exported metadata symbols:
 | `MODEL_DESCTRIPTION_SYMBOL` | `Symbol.for('MODEL_DESCRIPTOR')`. Key of the model descriptor in `Reflect` metadata. The misspelling is part of the name. |
 | `MIGRATION_DESCRIPTION_SYMBOL` | `Symbol.for('MIGRATION_DESCRIPTOR')`. See [Migrations](10-migrations.md). |
 | `MIGRATION_FILE_REGEXP` | Matches `Name_yyyy_MM_dd_HH_mm_ss` migration class names. See [Migrations](10-migrations.md). |
-| `SCHEMA_SYMBOL` | `Symbol.for('ORM_SCHEMA_SYMBOL')`. The ORM core does not read it. |
 
 A custom model decorator writes into the descriptor through `extractDecoratorPropertyDescriptor()`,
 the same way the built-in ones do:
@@ -316,7 +331,7 @@ updateModelDescriptor(Invoice, (d) => {
   when the conditions may have a top-level `OR`. The check is conservative: raw text
   (`where(RawQuery.create('…'))`) is grouped whenever an `OR` cannot be ruled out, so a comment, a
   backslash or an unbalanced quote or parenthesis in it adds the group too. A query whose conditions
-  have no `OR` compiles as before. Call `withDeleted()` / `withArchived()` to read deleted or archived rows.
+  have no `OR` gets no group. Call `withDeleted()` / `withArchived()` to read deleted or archived rows.
 - Update and delete builders carry neither filter: a bulk `update(...).where(...).orWhere(...)` or
   `destroy()` also changes soft-deleted and archived rows.
 - `withDeleted()` and `withArchived()` remove only the filter the model added. A
@@ -352,8 +367,8 @@ updateModelDescriptor(Invoice, (d) => {
 
 - Declare `@Primary()` properties above any relation property. Relation decorators read the key
   when they run, and property decorators run in declaration order.
-- Use `@Hidden()` for values a response must never carry (`Password`). Use `@Ignore()` only to keep
-  a property out of the JSON schemas.
+- Use `@Hidden()` for a stored value a response must never carry (`Password`). Use `@Ignore()` for a property
+  that is not stored at all: nothing writes it to the table.
 - For a binary UUID key, combine `@Primary({ generated: 'uuid' })` with `@Uuid()` and create the
   column with `table.uuid(name)`, a 16-byte binary column.
 - Use `'assigned'` or `'uuid'` for a composite key. SQLite cannot auto-increment a column of a
@@ -391,11 +406,11 @@ public Lines: Relation<InvoiceLine, Invoice>;
 ```
 
 ```ts
-// Don't: @Ignore() only removes the field from the JSON schemas, dehydrate() still returns it
+// Don't: @Ignore() keeps the value out of responses, but no insert or update stores it either
 @Ignore()
 public Password: string;
 
-// Do
+// Do: stored, never in a response
 @Hidden()
 public Password: string;
 ```
@@ -586,17 +601,8 @@ Neither writes into `AuditedModel`'s descriptor. The `@Auditable()` mark of the 
 
 ### History of a model
 
-`@spinajs/orm` records no history of its own rows. A model opts into row history with `@History()`
-from `@spinajs/orm-history`, which records every tracked insert, update and delete in the write's transaction.
-The mark installs `Model.history()` and `row.history()` on the model at run time; their typing is the model's own, a
-`declare static history` line for the class and an interface merged with the class for its rows, and a marked class
-without them does not compile. `Model.history()` reads the entries of one row (`of(id)`) and its state at an instant (`asOf(id, at)`),
-follows the changes of all rows (`since(seq)`, which also lists the entity's `lost` markers: `op: 'lost'`, `id: '*'`),
-lists one principal's changes (`byActor(actor)`) and erases a row's payloads (`forget(id)`); `row.history()` does the same
-for a loaded row (`entries()`, `asOf(at)`, `forget()`). A model tracked by an `audit.data.rules` entry or by `registerHistory()` has no such members in its type:
-`historyOf(Model)` and `historyOf(row)` return the same objects. Every read goes to the model's audit trail. The `row`
-of a `present` answer and `before` and `after` of an entry are the recorded columns by name, with JSON values
-(a `Date` as ISO text, a `bigint` as text, bytes as `{ $bytes }` in base64), not a model instance.
+`@spinajs/orm` keeps no history of its rows. `@History()` from `@spinajs/orm-history` marks a model whose inserts,
+updates and deletes are recorded in the write's transaction, and adds `Model.history()` and `row.history()` to it:
 
 ```ts sample
 import { Model, ModelBase, Primary } from '@spinajs/orm';
@@ -622,77 +628,20 @@ export async function statusOn(id: number, day: Date): Promise<unknown> {
 }
 ```
 
-`changed` narrows a list to the entries that changed one of the named columns, and `byActor` lists what one principal changed on the model:
-
-```ts
-// when the status of invoice 17 changed, from what to what, and who changed it
-const steps = await Invoice.history().of(17, { changed: ['Status'] });
-steps.map((e) => ({ at: e.at, by: e.actor, from: e.before?.Status, to: e.after?.Status }));
-
-// what user 42 changed on invoices since Monday
-await Invoice.history().byActor('user:42', { from: monday });
-```
-
-An insert or a delete lists no changed column, so `changed` never returns it; ask for it with `ops`. A redacted entry lists none either: after `forget(17)`, `of(17, { changed: ['Status'] })` returns nothing while `of(17)` lists the redacted entries. `limit` counts matching entries; the trail is read in pages of 1000 events until enough match, so a narrow filter over a long history reads all of it: bound it with `from` and `to`.
+See [Tracking models](../orm-history/01-tracking-models.md) and [Reading history](../orm-history/02-reading-history.md).
 
 ### Audit events of a model
 
-`@spinajs/audit-orm` reads what the audit trail recorded about a model's rows (`of(id)`, `since(seq)`, `entries()`).
-`auditOf(Model, trail?)` and `auditOf(row, trail?)` answer for any model. A model marked `@Auditable()` also has
-`Model.audit(trail?)` and `row.audit(trail?)`; it declares their typing itself, with an interface merged with the class
-for the rows and a `declare static` line for the class. A model that is neither marked nor registered has no `audit()`
-member; a subclass of a marked model inherits it.
+`@spinajs/audit-orm` reads what the audit trail recorded about a model's rows. `auditOf(Model)` and `auditOf(row)`
+answer for any model; a model marked `@Auditable()` also has `Model.audit()` and `row.audit()`. These reads have no
+authorization of their own: an application that exposes them decides who may call them.
 
-```ts sample
-import { Auditable, auditOf } from '@spinajs/audit-orm';
-import type { AuditableModel, AuditableRow } from '@spinajs/audit-orm';
-import { Model, ModelBase, Primary } from '@spinajs/orm';
-
-export interface Order extends AuditableRow {}
-
-@Model('orders')
-@Auditable()
-export class Order extends ModelBase<Order> {
-  declare static audit: AuditableModel['audit'];
-
-  @Primary()
-  public Id: number;
-}
-
-@Model('carts')
-export class Cart extends ModelBase<Cart> {
-  @Primary()
-  public Id: number;
-}
-
-export async function audited(order: Order) {
-  const ofOne = await Order.audit('billing').of(42);
-  const ofOrder = await order.audit().entries();
-  const ofCarts = await auditOf(Cart).since(0, { source: 'default' });
-  return { ofOne, ofOrder, ofCarts };
-}
-```
-
-`registerAuditable(Model)` gives `audit()` to a model of another package, whose class cannot carry the decorator. The
-member is not typed then; typed code reads the model through `auditOf`.
-
-`registerAuditable(Model, false)` takes the mark back and removes the `audit()` the mark installed on that class and its
-rows; on a class that was never marked it does nothing. `@Auditable(false)` is its decorator form and needs neither
-declaration. A subclass of a marked base keeps the member it inherits, and the inherited `Sub.audit()` keeps reading the
-subclass's events, so the `false` form has no effect on a subclass of a marked base. `auditOf` keeps reading the model.
-
-Without a trail name `auditOf` and `audit()` read the `default` trail. A trail keeps transactional events on the
-connection of the audited write, which is the model's, and confirmed and deferred events on the trail's own connection. When the two differ, both
-are read and merged by time; a connection that has no table of the trail adds nothing, and one that cannot be reached
-fails the read. `query.source` reads one connection only, and `since(seq)` with a `seq` above 0 needs it, because `seq`
-counts per connection: a history longer than `limit` (at most 1000) is paged per connection with `query.source`. These are
-server-side reads with no authorization scoping of their own: an application that exposes them decides who may call them.
-Retention applies per trail, and each trail owns its table.
+See [Reading the trail](../audit/02-reading-the-trail.md#modelaudit-rowaudit-and-auditof).
 
 ### Members a package adds to a model
 
-`extendModel(model, name, { onModel, onRow })` puts a member on one model class (`onModel`, called with the class as
-`this`) and on its rows (`onRow`, called with the row as `this`). Subclasses inherit it; other models do not get it.
+`extendModel(model, name, members)` puts a member on one model class and its rows. `members` is a `ModelMembers`:
+`onModel` is called with the class as `this`, `onRow` with the row. Subclasses inherit it; other models do not get it.
 `model` is a `ModelBaseClass`, a model class whose constructor may take any parameters, abstract or not; a plain function
 is refused at compile time. On an abstract class, its concrete subclasses and their rows then have the member.
 The member is not enumerable, a second `extendModel` of the same name replaces it, and `unextendModel(model, name)`
@@ -736,6 +685,63 @@ Applications rarely call it themselves; a package's decorator does, on the model
 - `@spinajs/audit-orm`: `@Auditable()` gives a model `Model.audit()` and `row.audit()` ([Reading the trail](../audit/02-reading-the-trail.md)).
 - [`@spinajs/intl-orm`](../intl-orm/01-translatable-models.md): `@Translatable()` adds `row.translate()` and `row.setLanguage()`, typed by `TranslatableRow`.
 
+### Models that opt in to a package
+
+A package that treats marked models differently needs two parts: a decorator that writes a declaration on the model
+descriptor and registers the class under a token of the package, and a service that knows the marked models. The service
+extends `DeclaredModels<Declaration, Index>`. It adds no method to call from outside; a subclass offers its own.
+
+The declaration extends `ModelDeclaration`: its `model` is the class that declared it. The descriptor of a subclass holds
+a copy of its base's fields, and `declared()` tells the copy from the original by that class.
+
+```ts sample
+import { DI, Injectable, Singleton, token } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
+import { DeclaredModels, extractDecoratorDescriptor } from '@spinajs/orm';
+import type { IModelDescriptor, ModelBase, ModelDeclaration } from '@spinajs/orm';
+
+declare module '@spinajs/orm' {
+  interface IModelDescriptor {
+    Exported?: ModelDeclaration;
+  }
+}
+
+const EXPORTED_MODELS = token<ModelBase>('exported_models');
+
+export function Exported(): ClassDecorator {
+  return extractDecoratorDescriptor((descriptor: IModelDescriptor, target: Class<ModelBase>) => {
+    descriptor.Exported = { model: target };
+    DI.register(target).asToken(EXPORTED_MODELS);
+  }) as ClassDecorator;
+}
+
+@Singleton()
+@Injectable()
+export class ExportedModels extends DeclaredModels<ModelDeclaration, ReadonlySet<object>> {
+  protected readonly Recorded = EXPORTED_MODELS;
+
+  public has(model: object): boolean {
+    return this.index()?.has(model) ?? this.declared(model) !== undefined;
+  }
+
+  protected declarationOn(descriptor: IModelDescriptor): ModelDeclaration | undefined {
+    return descriptor.Exported;
+  }
+
+  protected createIndex(models: readonly object[]): ReadonlySet<object> {
+    return new Set(models.filter((model) => this.declared(model) !== undefined));
+  }
+
+  protected unlisted(): Error {
+    return new Error('an @Exported() model needs its own @Model()');
+  }
+}
+```
+
+The Orm takes no more models once it resolved, so a decorator should refuse a class from then on (`DI.get(Orm)`). The
+index holds for its Orm and the classes marked so far: a class declared after the index was built is checked as well.
+`CacheableModels` of `@spinajs/cache-orm` and `TenantModels` of `@spinajs/tenancy-orm` are built on it.
+
 ## Column SQL specs, indexes and partial models
 
 A plain class field is a column. `@Column(spec)` adds what the SQL type is, for the manifest and `migrate-diff`;
@@ -757,7 +763,7 @@ TypeScript type and is marked `inferred`; the other members of the spec (`length
 always what the decorator states. `number` → `integer`, `bigint` → `bigint`, `string` and string literal unions →
 `text`, `boolean` → `boolean`, `Date`/`DateTime` → `datetime`, `Uint8Array`/`Buffer` → `binary`, and anything else →
 `json`. Decorators override the type: `@Json` → `json`, `@Int64` → `bigint`, `@Uuid` or
-`@Primary({ generated: 'uuid' })` → `uuid`, `@Bool` → `boolean`, and
+`@Primary({ generated: 'uuid' })` → `uuid`, `@Bool` → `boolean`, `@Set` → `text`, and
 `@DateTime`/`@CreatedAt`/`@UpdatedAt`/`@SoftDelete`/`@Archived` → `datetime`. An integer `@Primary()` with
 generation `auto` is `autoIncrement`. Inference never produces `enum`; state it with
 `@Column({ family: 'enum', enumValues: [...] })`. `migrate-diff` and `diffManifest` compare an inferred family
@@ -770,7 +776,7 @@ needs `unique: true`, and it counts only on a dialect whose profile states `null
 creates the index with `NULLS NOT DISTINCT` there and refuses the option elsewhere
 ([schema diff](19-schema-diff.md#what-is-compared), `MIG008`).
 
-Models are partial by default: a table may have columns no model declares (D19). `@Model(table, { columns: 'exhaustive' })`
+Models are partial by default: a table may have columns no model declares. `@Model(table, { columns: 'exhaustive' })`
 says the model declares every column, so `migrate-diff` may drop the others and the SQL doctor reports an undeclared
 column as an error instead of a warning.
 
@@ -784,4 +790,6 @@ column as an error instead of a warning.
 - [Schema builder](09-schema-builder.md): `table.uuid()`.
 - [JSON schema](11-json-schema.md): how `Schema` and `ResponseSchema` use `Hidden` and `Ignore`.
 - [Discrimination maps](14-discrimination-maps.md): one table, several classes.
+- [Manifest model source](23-manifest-model-source.md): columns from the build manifest instead of the database.
+- [Model hooks](26-model-hooks.md): your own code around the writes of a model.
 - [`@spinajs/orm-sql`](../orm-sql/README.md): the SQL drivers.

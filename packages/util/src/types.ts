@@ -39,16 +39,6 @@ export function isDefined<T>(value: T | null | undefined): value is T {
 }
 
 /**
- * Type guard for functions.
- *
- * @param value - value to test
- * @returns true if `value` is callable
- */
-export function isFunction(value: unknown): value is (...args: any[]) => unknown {
-  return typeof value === 'function';
-}
-
-/**
  * Type guard for strings with at least one character.
  *
  * @param v - value to test
@@ -91,4 +81,19 @@ export function toFiniteNumber(v: unknown): number | undefined {
 /** Type guard for safe integers `>= 0`. */
 export function isNonNegativeInt(v: unknown): v is number {
   return Number.isSafeInteger(v) && (v as number) >= 0;
+}
+
+/** Type guard for any non-null object, arrays included ( unlike {@link isPlainObject} ). */
+export function isObjectLike(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object';
+}
+
+/** `v` when it is a non-empty string, otherwise `undefined`. */
+export function asNonEmptyString(v: unknown): string | undefined {
+  return typeof v === 'string' && v !== '' ? v : undefined;
+}
+
+/** `null` for `null` and `undefined`, otherwise `Number(v)` ( a BIGINT column read as a string, say ). */
+export function numberOrNull(v: unknown): number | null {
+  return v === null || v === undefined ? null : Number(v);
 }

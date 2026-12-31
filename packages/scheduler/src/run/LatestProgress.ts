@@ -1,6 +1,6 @@
 import { Injectable, Singleton } from '@spinajs/di';
 import { isTerminalEvent, type RunEvent, type SubscribeTarget } from '../contract.js';
-import { defined } from '../models/converters.js';
+import { omitUndefined } from '@spinajs/util';
 import { RunModel } from '../models/RunModel.js';
 import { RunStepModel } from '../models/RunStepModel.js';
 import { iso } from './events.js';
@@ -114,7 +114,7 @@ export class LatestProgress {
             progress: run.Progress,
             step: s.Name,
             stepProgress: s.Progress,
-            ...defined({ done: s.Done ?? undefined, total: s.Total ?? undefined, message: s.Message ?? undefined }),
+            ...omitUndefined({ done: s.Done ?? undefined, total: s.Total ?? undefined, message: s.Message ?? undefined }),
           }))
         : [
             {
@@ -123,7 +123,7 @@ export class LatestProgress {
               progress: run.Progress,
               step: null,
               stepProgress: null,
-              ...defined({ message: run.Message ?? undefined }),
+              ...omitUndefined({ message: run.Message ?? undefined }),
             },
           ];
 

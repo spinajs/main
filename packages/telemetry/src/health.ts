@@ -1,6 +1,8 @@
 import { AsyncService, Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
+import type { BootedManifest } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
+import { withTimeout } from '@spinajs/util';
 
 /** Outcome of a single health check. */
 export type HealthStatus = 'up' | 'degraded' | 'down';
@@ -17,6 +19,24 @@ export interface IHealthCheckReport extends IHealthResult {
   name: string;
   /** How long the check took, in ms. */
   durationMs: number;
+}
+
+/**
+ * The body served by `GET /telemetry/health`. The optional fields are there only for a caller admitted by
+ * `telemetry.auth.policies.probeDetail`.
+ */
+export interface IHealthReport {
+  /** Always `up`: this endpoint runs no checks. */
+  status: 'up';
+  manifest: BootedManifest;
+  /** Process start, epoch ms. */
+  startedAt?: number;
+  uptimeMs?: number;
+  pid?: number;
+  /** Node runtime version. */
+  node?: string;
+  /** `telemetry.health.version`; omitted when unset. */
+  version?: string;
 }
 
 /** The body served by `GET /telemetry/ready`. */
@@ -90,10 +110,10 @@ export class HealthCheckRunner {
   @Autoinject(HealthCheck)
   protected Checks!: HealthCheck[];
 
-  @Config('telemetry.health.timeoutMs', { defaultValue: 2000 })
+  @Config('telemetry.health.timeoutMs')
   protected TimeoutMs!: number;
 
-  @Config('telemetry.health.failOnDegraded', { defaultValue: false })
+  @Config('telemetry.health.failOnDegraded')
   protected FailOnDegraded!: boolean;
 
   @Logger('telemetry')
@@ -124,18 +144,12 @@ export class HealthCheckRunner {
 
   private async runOne(check: HealthCheck): Promise<IHealthCheckReport> {
     const startedAt = Date.now();
-    const timeoutMs = this.TimeoutMs ?? 2000;
+    const timeoutMs = this.TimeoutMs;
     const timedOut = new Error(`health check timed out after ${timeoutMs}ms`);
 
-    let timer: NodeJS.Timeout | undefined;
-
     try {
-      const result = await Promise.race([
-        check.check(),
-        new Promise<IHealthResult>((_, reject) => {
-          timer = setTimeout(() => reject(timedOut), timeoutMs);
-        }),
-      ]);
+      // async: a check written in JavaScript may return a plain result, or throw at once.
+      const result = await withTimeout((async () => check.check())(), timeoutMs, timedOut);
 
       return { name: check.Name, status: result.status, message: result.message, data: result.data, durationMs: Date.now() - startedAt };
     } catch (err) {
@@ -144,8 +158,6 @@ export class HealthCheckRunner {
       // A thrown message is driver or library text ( paths, hosts, SQL ) and the report is served to anonymous probes.
       this.Log.warn(err instanceof Error ? err : new Error(String(err)), 'health check %s threw', check.Name);
       return { name: check.Name, status: 'down', message: THREW_MESSAGE, durationMs: Date.now() - startedAt };
-    } finally {
-      if (timer) clearTimeout(timer);
     }
   }
 }

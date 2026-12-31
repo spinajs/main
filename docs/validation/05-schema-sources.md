@@ -1,6 +1,6 @@
 # Schema sources
 
-A `SchemaSource` hands `DataValidator` the schemas to register at startup. `FileSystemSource` ships as the default and reads `.json`, `.js`, `.cjs` and `.mjs` files from `system.dirs.schemas`. Add your own source to load schemas from code, a database or a remote registry.
+A `SchemaSource` hands `DataValidator` the schemas to register at startup. One ships with the package: `FileSystemSource` reads `.json`, `.js`, `.cjs` and `.mjs` files from `system.dirs.schemas`. Add your own source to load schemas from code, a database or a remote registry.
 
 ## How it works
 
@@ -9,7 +9,7 @@ A `SchemaSource` hands `DataValidator` the schemas to register at startup. `File
 3. It calls `Load()` on every source in parallel and concatenates the results (`ISchema[]`).
 4. It drops, with an `error` log naming `ISchema.file`, each entry whose `schema` is missing, not an object or has no `$id`.
 5. It runs Ajv's `validateSchema(schema, true)` on the rest and drops, with an `error` log, each one that fails or throws.
-6. It calls `addSchema(schema, schema.$id)` for each survivor. A duplicate `$id` is skipped with a `warn` log: the first source in the list wins.
+6. It registers each survivor under its `$id`, without calling `DataValidator.addSchema()`. A duplicate `$id` is skipped with a `warn` log: the first source in the list wins.
 
 ```mermaid
 sequenceDiagram
@@ -29,23 +29,22 @@ sequenceDiagram
 
 ### `FileSystemSource.Load()`
 
-1. `LoadJSSchema()`: for each directory in `SchemaDirs` that exists, globs `**/*.+(js|cjs|mjs)`, imports each file with `import(pathToFileURL(file))` and takes its `default` export.
+1. `LoadJSSchema()`: lists the `.js`, `.cjs` and `.mjs` files of each directory in `SchemaDirs` that exists, subdirectories included, imports each with `import(pathToFileURL(file))` and takes its `default` export.
    - An import that fails: `error` log `Cannot load schema file <file>`, file skipped.
    - No `default` export: `warn` log `Schema file <file> has no default export, skipped`.
-2. `LoadJSONSchema()`: for each existing directory, globs `**/*.json` and parses each file.
+2. `LoadJSONSchema()`: lists the `.json` files the same way and parses each.
    - A parse error: `error` log `Cannot parse schema file <file>`, file skipped.
 3. Returns the JS schemas followed by the JSON schemas, each as `{ schema, file: <base name> }`.
 
-A bad file never stops the others.
+A bad file never stops the others. Files and folders whose name starts with a dot are skipped. The files of one directory are read in the order of their paths.
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `system.dirs.schemas` | `string[]` | not set: `FileSystemSource` loads nothing | Directory paths | Directories searched recursively for schema files. Missing directories are skipped. |
+| `system.dirs.schemas` | `string[]` | not set: `FileSystemSource` loads nothing | Non-empty directory paths | Directories searched recursively for schema files. Missing directories are skipped. Text instead of a list fails the boot. |
 
-```ts
-// config/app.ts
+```ts title="config/app.ts"
 import { join } from 'path';
 
 export default {
@@ -198,15 +197,7 @@ DI.register(NamedSchemaFiles).as(SchemaSource);
 
 Removing every source makes `DataValidator` fail to resolve with `InvalidOperation`. A project with no schema files keeps `FileSystemSource`: without `system.dirs.schemas` it returns `[]`.
 
-### `ManifestSchemaSource`: the manifest's schemas
-
-With an effective manifest (`system.manifest.mode` `prefer` or `require`), `ManifestSchemaSource` registers every schema of `manifest.schemas` under `manifestSchemaKey(id)` (`https://manifest.spinajs.invalid/<id>`; absolute, so the `$ref`s between them resolve). `x-*` keywords are dropped, an `x-explicit: 'partial'` schema accepts anything, and an intersection of closed objects is checked as one closed object. In `off` mode, or without a manifest, it loads nothing.
-
-```ts
-validator.validate(manifestSchemaKey('spinajs/my-app/CreateItem'), body);
-```
-
-Request validation in `@spinajs/http` and `@spinajs/http-socket` does not go through `DataValidator`: `manifestValidatorOf(manifest).validator(id, { coerce, openRoot })` compiles each schema once per option set on its own Ajv instances, coerces only when asked (query, path, header and cookie values, never a JSON body), and throws `ValidationFailed`. A manifest schema Ajv refuses (not a valid JSON Schema, or a `$schema` other than draft-07 such as 2020-12) is left out on its own: `validator()` throws `schema <id> is not a valid JSON Schema` for it and `schema <id> references <refused id>, which is not a valid JSON Schema` for a schema that references it, and every other schema validates as usual. Its instances know what `DataValidator`'s do: `$data`, the ajv-keywords keywords (`prohibited`, `range`, `regexp`, `transform`, `uniqueItemProperties`, ...) and `$merge` / `$patch`, installed when the first schema naming one is added, so the published body of an explicit `@Schema` class nested in a derived argument is enforced in full. They refuse non-finite numbers and compare values as `DataValidator` does (see [Validating data](01-validating-data.md#important-behaviour)), and still fill no defaults. A schema that names a property `__proto__` (in `properties`, `required`, `dependencies`, `anyRequired`, `oneRequired`, `prohibited` or a `deepRequired` pointer, at any depth) is refused, because Ajv skips that name and the rule would hold nowhere: `validator()` throws `schema <id> declares a property named __proto__, which cannot be validated`, and a schema that references it throws `schema <id> references <id>, which declares a property named __proto__ that cannot be validated`. `prepareManifestSchemas(manifest, unenforceable?)` leaves such a schema out and records the reason. A value Ajv recurses on without end (a recursive union such as `type T = number | T[]` on a coerced wire wraps a string into an array of itself) fails at the root with `maxDepth`, as in `DataValidator`. `closedRootProperties(id)` lists the root properties of a closed object root (or an intersection of closed objects), else `undefined`. See [Validation from the manifest](../http/04-route-arguments.md#validation-from-the-manifest).
+The schemas of the build manifest are not in `DataValidator`; check data against them with [`manifestValidatorOf()`](10-manifest-validation.md).
 
 ## Important behaviour
 

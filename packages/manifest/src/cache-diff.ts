@@ -1,4 +1,5 @@
 import { canonicalize } from './hash.js';
+import { modelRows, type Facets } from './model-rows.js';
 import type { CacheModelEntry, ControllerEntry, Manifest, MiddlewareRef, RouteEntry } from './types.js';
 
 export interface CacheChange { kind: 'added' | 'removed' | 'changed'; id: string; breaking: boolean; detail: string }
@@ -6,34 +7,13 @@ export interface CacheChange { kind: 'added' | 'removed' | 'changed'; id: string
 /** Route middlewares that declare caching, by the type the manifest records; `ResponseCacheMiddleware` is `@ResponseCache` of `@spinajs/cache-http`. */
 export const CACHE_DECLARATION_TYPES: readonly string[] = ['CacheControl', 'NoStore', 'ResponseCacheMiddleware'];
 
-type Facet = readonly [name: string, of: (entry: CacheModelEntry) => string];
-
-const FACETS: readonly Facet[] = [
+const FACETS: Facets<CacheModelEntry> = [
   ['ttl', (e) => (e.ttl === undefined ? 'none' : String(e.ttl))],
   ['partitionBy', (e) => (e.partitionBy?.length ? e.partitionBy.join(', ') : 'none')],
   ['cache', (e) => e.cache ?? 'default'],
 ];
 
-const describeModel = (entry: CacheModelEntry): string => FACETS.map(([name, of]) => `${name} ${of(entry)}`).join(', ');
-
-function modelChanges(base: readonly CacheModelEntry[], head: readonly CacheModelEntry[]): CacheChange[] {
-  const before = new Map(base.map((e) => [e.model, e]));
-  const after = new Map(head.map((e) => [e.model, e]));
-  const out: CacheChange[] = [];
-  for (const model of before.keys()) {
-    if (!after.has(model)) out.push({ kind: 'removed', id: `model ${model}`, breaking: false, detail: 'no longer cacheable: its writes bump no tags, and .cache() on a statement that reads it throws CacheUntrackedTable' });
-  }
-  for (const [model, entry] of after) {
-    const old = before.get(model);
-    if (old === undefined) {
-      out.push({ kind: 'added', id: `model ${model}`, breaking: false, detail: `now cacheable (${describeModel(entry)})` });
-      continue;
-    }
-    const moved = FACETS.filter(([, of]) => of(old) !== of(entry)).map(([name, of]) => `${name} changed from ${of(old)} to ${of(entry)}`);
-    if (moved.length > 0) out.push({ kind: 'changed', id: `model ${model}`, breaking: false, detail: moved.join('; ') });
-  }
-  return out;
-}
+const modelsOf = (manifest: Manifest): Map<string, CacheModelEntry> => new Map((manifest.cacheModels ?? []).map((e) => [e.model, e]));
 
 function describeRef(ref: MiddlewareRef): string {
   const name = ref.type === 'ResponseCacheMiddleware' ? 'ResponseCache' : ref.type;
@@ -48,7 +28,7 @@ const declarationsOf = (c: ControllerEntry, r: RouteEntry): string =>
     .map(describeRef)
     .join(', ');
 
-const routeKey = (r: RouteEntry): string => `${r.method.toUpperCase()} ${r.fullPath}`;
+export const routeKey = (r: RouteEntry): string => `${r.method.toUpperCase()} ${r.fullPath}`;
 
 function routeChange(id: string, before: string | undefined, now: string): CacheChange | undefined {
   if (before === undefined) return now ? { kind: 'added', id, breaking: false, detail: `declares ${now}` } : undefined;
@@ -66,5 +46,6 @@ function routeChanges(base: Manifest, head: Manifest): CacheChange[] {
 
 /** The cache rows of a manifest diff: cacheable models, and routes whose cache declarations moved. */
 export function cacheChanges(base: Manifest, head: Manifest): CacheChange[] {
-  return [...modelChanges(base.cacheModels ?? [], head.cacheModels ?? []), ...routeChanges(base, head)];
+  const models = modelRows(FACETS, modelsOf(base), modelsOf(head), 'no longer cacheable: its writes bump no tags, and .cache() on a statement that reads it throws CacheUntrackedTable', 'now cacheable');
+  return [...models, ...routeChanges(base, head)];
 }

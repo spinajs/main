@@ -6,6 +6,7 @@ import { ChangeBus, changeTagsField, engineLog, isValidField, thrownError } from
 import type { AuthzChange } from '@spinajs/authz';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Event, QueueEvent, QueueService } from '@spinajs/queue';
+import { ListenerSet } from '@spinajs/util';
 
 interface WireChange {
   domain?: unknown;
@@ -57,7 +58,7 @@ export class QueueChangeBus extends ChangeBus {
   protected Container: IContainer | undefined;
 
   protected readonly node = randomUUID();
-  private readonly subscribers = new Set<(c: AuthzChange) => void>();
+  private readonly subscribers = new ListenerSet<AuthzChange>((err) => this.log.error({ error: thrownError(err) }, 'authz change subscriber failed'));
   private readonly log = engineLog('authz-queue-bus');
   private queue?: Promise<QueueService>;
   private retried = false;
@@ -67,7 +68,7 @@ export class QueueChangeBus extends ChangeBus {
   protected retryMs = 5000;
 
   async publish(change: AuthzChange): Promise<void> {
-    this.deliver(change);
+    this.subscribers.emit(change);
     const queue = await this.start();
     const event = new AuthzChangeEvent();
     event.Node = this.node;
@@ -80,12 +81,9 @@ export class QueueChangeBus extends ChangeBus {
   subscribe(fn: (c: AuthzChange) => void): () => void {
     // A deaf subscriber would keep decisions another node revoked: fail the boot instead.
     if (this.disposed) throw new InvalidOperation('authz change bus: the bus is disposed, a subscriber would never hear the other nodes');
-    const entry = (c: AuthzChange) => fn(c);
-    this.subscribers.add(entry);
+    const remove = this.subscribers.add(fn);
     this.listenWithRetry();
-    return () => {
-      this.subscribers.delete(entry);
-    };
+    return remove;
   }
 
   /** AuthzService subscribes once, at boot: a queue that is not ready yet must not leave the node deaf. */
@@ -95,7 +93,7 @@ export class QueueChangeBus extends ChangeBus {
         // Changes made while the node was deaf are unknown: drop everything.
         if (this.retried) {
           this.retried = false;
-          this.deliver({ tags: ['*'], at: new Date() });
+          this.subscribers.emit({ tags: ['*'], at: new Date() });
         }
       },
       (err) => {
@@ -166,23 +164,8 @@ export class QueueChangeBus extends ChangeBus {
         this.log.warn('authz change bus: dropped a malformed change');
         return;
       }
-      this.deliver(change);
+      this.subscribers.emit(change);
     });
     return queue;
-  }
-
-  private deliver(change: AuthzChange): void {
-    for (const fn of [...this.subscribers]) {
-      try {
-        const r = fn(change) as unknown;
-        if (r !== null && typeof r === 'object' && typeof (r as Promise<unknown>).then === 'function') (r as Promise<unknown>).then(undefined, (err) => this.fail(err));
-      } catch (err) {
-        this.fail(err);
-      }
-    }
-  }
-
-  private fail(err: unknown): void {
-    this.log.error({ error: thrownError(err) }, 'authz change subscriber failed');
   }
 }

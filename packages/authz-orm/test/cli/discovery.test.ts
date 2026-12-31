@@ -50,6 +50,19 @@ process.exitCode = 0;
 console.log(JSON.stringify(seen));
 `;
 
+// The configuration has no files, so the value can only come from the schema.
+const DOMAIN_AFTER_IMPORT = `
+import { DI } from '@spinajs/di';
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { pathToFileURL } from 'node:url';
+await import(pathToFileURL(process.argv[1]).href);
+class NoFiles extends FrameworkConfiguration {
+  loadSources() { this.Sources = []; }
+}
+DI.register(NoFiles).as(Configuration);
+console.log(JSON.stringify((await DI.resolve(Configuration)).get('authz.orm.domain') ?? null));
+`;
+
 describe('authz-orm cli discovery', function () {
   this.timeout(30000);
 
@@ -73,6 +86,12 @@ describe('authz-orm cli discovery', function () {
     const dir = join(PKG_ROOT, 'lib', 'cli', 'commands');
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', MODELS_AFTER_IMPORT, dir], { cwd: PKG_ROOT, encoding: 'utf8' });
     expect(JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null')).to.deep.equal([]);
+  });
+
+  it('reads the schema default of authz.orm.domain when only the command file is loaded', () => {
+    const file = join(PKG_ROOT, 'lib', 'cli', 'commands', 'compile.js');
+    const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', DOMAIN_AFTER_IMPORT, file], { cwd: PKG_ROOT, encoding: 'utf8' });
+    expect(JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null')).to.equal('root');
   });
 
   describe('a command imports the models it runs on before it boots the ORM', () => {

@@ -90,6 +90,7 @@ export const AUTHN_OIDC_PROVIDER_SCHEMA = {
     },
     logout: {
       type: 'object',
+      default: {},
       propertyNames: { enum: ['storeIdToken', 'postLogoutRedirectUri'] },
       properties: { storeIdToken: { type: 'boolean', default: false }, postLogoutRedirectUri: { type: 'string', minLength: 1 } },
     },

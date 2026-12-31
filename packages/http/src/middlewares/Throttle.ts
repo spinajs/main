@@ -1,12 +1,12 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { InvalidOption } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { DEFAULT_IPV6_PREFIX, throttleIp } from '@spinajs/util';
+import { throttleIp } from '@spinajs/util';
 
 import { ServerMiddleware } from '../interfaces.js';
 import type { IMiddlewareContext, Response } from '../interfaces.js';
 import { quietRateLimitAnswer, rateLimitAnswer } from './rate-limit-answer.js';
+import { underPath } from '../util/under-path.js';
 
 /**
  * One throttling rule. Matched against the incoming request path by PREFIX, on a
@@ -25,7 +25,7 @@ export interface IThrottleRule {
   /** HTTP methods the rule applies to ( eg. ['POST'] ); missing means every method */
   methods?: string[];
 
-  /** Requests allowed per window, per client ip */
+  /** Requests allowed per window, per client ip; 0 refuses every request the rule covers */
   limit: number;
 
   /** Fixed window length in seconds */
@@ -93,13 +93,6 @@ export class MemoryThrottleStore extends ThrottleStore {
   }
 }
 
-// Express matches routes case-insensitively, so a rule must too, or `/AUTH/login` reaches the route unthrottled.
-const underPath = (path: string, prefix: string): boolean => {
-  const p = path.toLowerCase();
-  const r = prefix.toLowerCase().replace(/\/+$/, '');
-  return p === r || p.startsWith(`${r}/`);
-};
-
 /**
  * Per-ip, per-route rate limiting. Complements ( does NOT replace ) the
  * authn throttle, the real per-account and per-IP login limiter - this one caps
@@ -111,7 +104,7 @@ const underPath = (path: string, prefix: string): boolean => {
  *   http.throttle.rules     (IThrottleRule[]; first prefix match wins)
  *   http.throttle.ipv6Prefix (16..128, default 64; an IPv6 client is counted per prefix of this many bits, IPv4 whole)
  *
- * Example - protect the unauthenticated rbac auth surface:
+ * Example - protect the anonymous routes of `@spinajs/authn-http`:
  *   throttle: {
  *     enabled: true,
  *     rules: [
@@ -126,7 +119,7 @@ const underPath = (path: string, prefix: string): boolean => {
 @Injectable(ServerMiddleware)
 export class ThrottleMiddleware extends ServerMiddleware {
   @Config('http.throttle')
-  protected Throttle: { enabled?: boolean; rules?: IThrottleRule[]; ipv6Prefix?: number } | undefined;
+  protected Throttle: { enabled: boolean; rules: IThrottleRule[]; ipv6Prefix: number };
 
   @Autoinject(ThrottleStore)
   protected Store!: ThrottleStore;
@@ -175,21 +168,10 @@ export class ThrottleMiddleware extends ServerMiddleware {
       return this.compiled;
     }
 
-    const cfg = this.Throttle;
-    if (!cfg?.enabled) {
+    const { enabled, rules, ipv6Prefix: prefix } = this.Throttle;
+    if (!enabled) {
       return (this.compiled = null);
     }
-
-    const rules = cfg.rules ?? [];
-    // A rule set past the schema without a usable limit or window never throttles and shadows the rules after it.
-    rules.forEach((r, i) => {
-      if (!(Number.isFinite(r.limit) && r.limit >= 0)) throw new InvalidOption(`http.throttle.rules.${i}.limit must be a finite number >= 0`);
-      if (!(Number.isFinite(r.windowSeconds) && r.windowSeconds > 0)) throw new InvalidOption(`http.throttle.rules.${i}.windowSeconds must be a finite positive number`);
-      if (r.headers !== undefined && typeof r.headers !== 'boolean') throw new InvalidOption(`http.throttle.rules.${i}.headers must be a boolean`);
-    });
-
-    const prefix = cfg.ipv6Prefix ?? DEFAULT_IPV6_PREFIX;
-    if (!(Number.isInteger(prefix) && prefix >= 16 && prefix <= 128)) throw new InvalidOption('http.throttle.ipv6Prefix must be an integer from 16 to 128');
 
     if (rules.length === 0) {
       this.Log.warn('http.throttle is enabled but has no rules - throttling is a no-op. Check http.throttle.rules.');

@@ -1,0 +1,51 @@
+---
+/** The index of the diagnostic codes below its lead: a filter by severity above the tables. */
+import { splitSections } from '../content/sections.ts';
+import ContentsBox from './ContentsBox.astro';
+import FilterRow from './ui/FilterRow.astro';
+
+interface Props {
+  html: string;
+}
+
+const SEVERITIES = { error: 'Errors', warning: 'Warnings', info: 'Info' };
+
+const { intro, sections } = splitSections(Astro.props.html);
+const rows = [...Astro.props.html.matchAll(/ data-filter="([^"]*)"/g)].map(([, severities = '']) => severities.split(','));
+const options = Object.entries(SEVERITIES).map(([value, label]) => ({ value, label, count: rows.filter((row) => row.includes(value)).length }));
+---
+
+<ContentsBox />
+<Fragment set:html={intro} />
+<div class="severity" data-pagefind-ignore>
+  <FilterRow param="severity" unit="codes" options={options.filter(({ count }) => count > 0)} count={rows.length} small />
+</div>
+{sections.map((section) => (section.includes(' data-filter="') ? <section data-filter-group set:html={section} /> : <Fragment set:html={section} />))}
+
+<style>
+  section {
+    margin-top: 2.25rem;
+  }
+
+  .severity {
+    padding-block: 0.25rem;
+  }
+
+  .severity :global(button[data-value='error']) {
+    color: var(--docs-caution);
+  }
+
+  .severity :global(button[data-value='info']) {
+    color: var(--docs-link);
+  }
+
+  .severity :global(button .count) {
+    color: inherit;
+  }
+
+  @media (min-width: 50rem) {
+    section {
+      margin-top: 3rem;
+    }
+  }
+</style>

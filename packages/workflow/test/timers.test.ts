@@ -4,7 +4,9 @@ import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { FaultInjector } from '@spinajs/durable';
 import { v5 as uuidv5 } from 'uuid';
-import { unitHash, Workflow, WORKFLOW_NAMESPACE, WorkflowDefinition, WorkflowService, type WorkflowContext } from '../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext } from '../src/index.js';
+import { unitHash } from '../src/policy.js';
+import { WORKFLOW_NAMESPACE } from '../src/context.js';
 import { activation } from './support/activation.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
@@ -59,6 +61,20 @@ export class TmThen extends WorkflowDefinition<null, string[]> {
     const b = await ctx.step('b', () => 'B');
     await ctx.sleep('1h', 'again');
     return [a, b];
+  }
+}
+
+/** One workflow per place that turns a fraction of a millisecond into a stored instant. */
+const fractions: Record<string, (ctx: WorkflowContext<null>) => Promise<unknown>> = {
+  sleep: (ctx) => ctx.sleep(1.5),
+  sleepUntil: (ctx) => ctx.sleepUntil(T0 + 1.5),
+  waitForEvent: (ctx) => ctx.waitForEvent('go', { timeout: 1.5 }),
+};
+
+@Workflow('tm-fraction')
+export class TmFraction extends WorkflowDefinition<string, void> {
+  public async run(ctx: WorkflowContext<string>): Promise<void> {
+    await fractions[ctx.input](ctx as unknown as WorkflowContext<null>);
   }
 }
 
@@ -133,6 +149,18 @@ describe('durable timers and markers', () => {
     await h.release();
     expect(await stepsOf('bad')).to.have.length(0);
   });
+
+  for (const place of Object.keys(fractions)) {
+    it(`${place}: a fraction of a millisecond wakes at the next whole one`, async () => {
+      const { id } = await service.start('tm-fraction', place);
+      const r1 = await engine();
+      await r1.tick();
+      expect((await instance(id)).WakeAt).to.equal(T0 + 2);
+      clock.set(T0 + 2);
+      await r1.tick();
+      expect((await instance(id)).WakeAt).to.equal(null);
+    });
+  }
 
   it('sleepUntil an instant that has passed completes at once and is journaled', async () => {
     const { id } = await service.start('tm-until', null);

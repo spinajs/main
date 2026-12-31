@@ -2,6 +2,8 @@
 
 The REST API over [`@spinajs/teams`](../teams/README.md): teams, groups, members and invitations under `/teams`, `/groups`, `/invitations` and `/user/teams`. Every route is guarded by `@Access` (or `IsAuthenticated` for accepting an invitation) and calls the `TeamService`, `GroupService` and `InvitationService` of `@spinajs/teams`. `TEAMS_HTTP_CONTROLLERS` lists the controllers and `TEAMS_HTTP_ROUTES` the routes.
 
+`GET /teams` lists the teams the caller may read: the residual of `team:read` goes into the query, so a role held in another scope, or a token limited to one team, lists only what it reaches. It answers `403` only to a caller holding `team:read` nowhere; a grant that reaches no team answers an empty page.
+
 ## Install
 
 ```sh
@@ -30,6 +32,7 @@ The routes that create teams or send mail carry a [`@RateLimit`](../http/18-thro
 - Over the limit a route answers the default 429 `E_TOO_MANY_REQUESTS` with `Retry-After`. No response carries `X-RateLimit-*` unless `teams.http.rateLimit.<name>.headers: true`.
 - The other structural writes and the reads have no limit. The limit runs after the route's `@Access`: a refused request is not counted.
 - With `MemoryThrottleStore` every process counts apart; register a shared `ThrottleStore` for several instances.
+- The schema holds these defaults; an app sets only what it changes.
 
 ```ts sample
 const config = {

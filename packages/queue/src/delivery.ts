@@ -1,12 +1,11 @@
 import { DateTime } from 'luxon';
-import { InvalidArgument } from '@spinajs/exceptions';
-import type { Constructor } from '@spinajs/di';
+import { errorClassOf, errorMessage, InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { NonRetryableError } from '@spinajs/durable';
-import { isCrash } from './crash.js';
-import { QueueHeaders } from './headers.js';
+import { MAX_TIMER_MS, isPlainObject } from '@spinajs/util';
+import { QueueHeaders, readQueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
 import { QueueMessageType, isJob } from './interfaces.js';
-import type { DeliveryBackoff, IQueueMessage, QueueClient, QueueMessage } from './interfaces.js';
+import type { DeliveryBackoff, IQueueMessage, QueueClient } from './interfaces.js';
 import { isQueueRedelivery, isRedeliverLater } from './redeliver.js';
 
 export const DELIVERY_ERROR_MAX_LENGTH = 1024;
@@ -25,9 +24,34 @@ export type DeliveryDecision =
 
 export class UnparseableMessageError extends Error {
   constructor(cause: unknown) {
-    super(`unparseable message body: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    super(`unparseable message body: ${errorMessage(cause)}`, { cause });
     this.name = 'UnparseableMessageError';
   }
+}
+
+/**
+ * The message in a body a broker delivered. The body wins for `MessageId`, then the broker's own `brokerId`, then the
+ * header; the broker's standard headers win over the body's, since retries and dead letters rewrite them.
+ *
+ * @throws UnparseableMessageError when the body is not a JSON object
+ */
+export function parseQueueMessage(body: string, headers: Record<string, unknown> | undefined, brokerId?: string): IQueueMessage {
+  let message: IQueueMessage;
+  try {
+    message = JSON.parse(body) as IQueueMessage;
+  } catch (err) {
+    throw new UnparseableMessageError(err);
+  }
+  if (!isPlainObject(message)) throw new UnparseableMessageError(new TypeError('the body is not a JSON object'));
+
+  const createdAt: unknown = message.CreatedAt;
+  if (typeof createdAt === 'string') message.CreatedAt = DateTime.fromISO(createdAt);
+
+  const standard = readQueueHeaders(headers);
+  const messageId = message.MessageId ?? brokerId ?? standard[QueueHeaders.MessageId];
+  if (messageId !== undefined) message.MessageId = messageId;
+  if (message.Headers || Object.keys(standard).length > 0) message.Headers = { ...message.Headers, ...standard };
+  return message;
 }
 
 /** Stands in for a body that could not be parsed: no Name, so only the connection defaults apply. */
@@ -55,26 +79,14 @@ function forcedCountHeader(message: IQueueMessage, forcedCount: number | undefin
   return { [QueueHeaders.ForcedCount]: String(forcedCount ?? 0) };
 }
 
-// setTimeout fires at once past 2^31 - 1 ms (about 24.8 days), so a transport timer cannot wait longer
-const MAX_DELAY_MS = 2 ** 31 - 1;
-
 /** A whole number of milliseconds a timer can wait: NaN and negatives are 0, anything too long is the timer's limit. */
-const toDelay = (ms: number): number => (Number.isNaN(ms) ? 0 : Math.min(Math.max(0, Math.round(ms)), MAX_DELAY_MS));
+const toDelay = (ms: number): number => (Number.isNaN(ms) ? 0 : Math.min(Math.max(0, Math.round(ms)), MAX_TIMER_MS));
 
 export function backoffDelay(backoff: DeliveryBackoff, attempt: number): number {
   // 0 * 2^1024 is NaN, not 0
   const delay = backoff.kind === 'fixed' || backoff.delayMs === 0 ? backoff.delayMs : backoff.delayMs * 2 ** (attempt - 1);
   return toDelay(backoff.maxDelayMs === undefined ? delay : Math.min(delay, backoff.maxDelayMs));
 }
-
-// a rejection value is anything a handler throws; one that cannot be turned into text must not make the decision throw
-const errorText = (error: unknown): string => {
-  try {
-    return (error instanceof Error ? error.message || error.name : String(error)).slice(0, DELIVERY_ERROR_MAX_LENGTH);
-  } catch {
-    return 'unknown error';
-  }
-};
 
 /** `instanceof` for subclasses, which rename themselves; the name for another copy of `@spinajs/durable`, where `instanceof` fails. */
 export const isNonRetryableFailure = (error: unknown): boolean => isPermanentJobFailure(error) || error instanceof NonRetryableError || (error instanceof Error && error.name === 'NonRetryableError');
@@ -90,7 +102,7 @@ export function decideDelivery(message: IQueueMessage, attempt: number, error: u
     throw new InvalidArgument('decideDelivery: a crash is never decided; the transport leaves the message unsettled');
   }
 
-  const reason = errorText(error);
+  const reason = (errorMessage(error) || errorClassOf(error)).slice(0, DELIVERY_ERROR_MAX_LENGTH);
   const headers = (retryCount?: number, forcedCount?: number): Record<string, string> => ({
     ...(message.MessageId ? { [QueueHeaders.MessageId]: message.MessageId } : {}),
     [QueueHeaders.Error]: reason,
@@ -130,30 +142,4 @@ export function resolveDeliveryPolicy(client: QueueClient, message: IQueueMessag
     deadLetterChannel: client.getDeadLetterChannelForMessage(message),
     onEventFailure: client.getRouteOption(message, 'onEventFailure') ?? 'drop',
   };
-}
-
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
-
-// the values come from configuration, so they are checked as unknown, whatever IMessageRoutingOption says
-const isBackoff = (v: unknown): v is DeliveryBackoff => {
-  if (typeof v !== 'object' || v === null) return false;
-  const kind: unknown = Reflect.get(v, 'kind');
-  const maxDelayMs: unknown = Reflect.get(v, 'maxDelayMs');
-  return (kind === 'fixed' || kind === 'exponential') && isCount(Reflect.get(v, 'delayMs')) && (maxDelayMs === undefined || isCount(maxDelayMs));
-};
-
-/** Called by consume(): a bad routing value fails the subscription, not the failure handler that would read it. */
-export function assertDeliveryRouting(client: QueueClient, event: Constructor<QueueMessage>): void {
-  const backoff: unknown = client.getRouteOption(event, 'backoff');
-  if (backoff !== undefined && !isBackoff(backoff)) {
-    throw new InvalidArgument(`queue.routing.${event.name}.backoff must be { kind: 'fixed' | 'exponential', delayMs: integer >= 0, maxDelayMs?: integer >= 0 }`);
-  }
-  const onEventFailure: unknown = client.getRouteOption(event, 'onEventFailure');
-  if (onEventFailure !== undefined && onEventFailure !== 'drop' && onEventFailure !== 'retry') {
-    throw new InvalidArgument(`queue.routing.${event.name}.onEventFailure must be 'drop' or 'retry'`);
-  }
-  const groupBy: unknown = client.getRouteOption(event, 'groupBy');
-  if (groupBy !== undefined && (typeof groupBy !== 'string' || groupBy.trim() === '')) {
-    throw new InvalidArgument(`queue.routing.${event.name}.groupBy must name a message field`);
-  }
 }

@@ -32,7 +32,7 @@
 | `Perf.count(name, delta = 1, labels?)` | Adds `delta` to the scope count, emits a `counter`. |
 | `Perf.value(name, n, labels?)` | Emits a `value` (gauge-like); not added to the scope. |
 | `Perf.flushScope(scope, extra?)` | Sends the rollup to sinks' `onScopeEnd()`. No-op for a missing scope. |
-| `Perf.Enabled` | Kill switch; `false` makes `measure`, `count`, `value` pass-throughs. `start().end()` still records. |
+| `Perf.Enabled` | Kill switch; `false` makes `measure`, `count`, `value` pass-throughs, and a span opened by `start()` then records nothing. |
 | `Perf.refreshSinks()` | Forget the memoized sink list; the next emit resolves it again. |
 | `setPerfScopeBackend(backend)` | Replaces the scope reader, `{ get(): IPerfScope \| null }`. |
 | `wirePerfScope()` | Installs the `LogContext`-backed backend (what `LogBotstrapper` does). |
@@ -59,6 +59,10 @@ module.exports = {
       logUnderThreshold: ['orm.query'],
       underThresholdLevel: 'debug',
     },
+    targets: [
+      { name: 'Console', type: 'ConsoleTarget' },
+      { name: 'PerfFile', type: 'FileTarget', options: { path: 'logs/perf.log' } },
+    ],
     rules: [
       { name: 'perf', level: 'debug', target: 'PerfFile', final: true },
       { name: '*', level: 'info', target: 'Console' },
@@ -102,10 +106,9 @@ export async function runJobWithRollup(jobId: string, job: () => Promise<void>):
 
 - The sink list is resolved once, on the first measurement. A sink module imported later is ignored until `Perf.refreshSinks()`.
 - `LogMetricSink` logs through the `perf` logger, so rules decide where perf lines go; with only a `*` rule at `info`, under-threshold `trace` lines are dropped by the level gate at almost no cost.
-- `fields` are merged into the log entry, so a field named `message`, `level` or `logger` breaks the entry (see [Logging API](01-logging-api.md#important-behaviour)).
+- `fields` are merged into the log entry, but a field named `message`, `level` or `logger` is ignored (see [Logging API](01-logging-api.md#important-behaviour)).
 - Without `LogBotstrapper.bootstrap()`, there is no scope: spans are still emitted, rollups are empty.
-- `Perf.Enabled = false` skips `measure`, `count` and `value` only.
-- The configuration schema lists `enabled`, `thresholds`, `overThresholdLevel`, `underThresholdLevel` and `logCounters`; `logUnderThreshold` and `sqlMaxLength` work but are not described there.
+- `Perf.start()` reads `Perf.Enabled` when the span opens: a span opened before the switch to `false` is still recorded.
 
 ## Best practices
 

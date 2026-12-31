@@ -5,9 +5,8 @@ a string with a unit: `500ms`, `10s`, `5m`, `2h`, `30d`, `1w`. A string of digit
 only (`'300000'`, as an environment variable gives it) counts as milliseconds. A
 string without a known unit, a blank string, `null`, a boolean, a negative number
 or a fraction of a millisecond fails the configuration at boot, with the path of
-the key. Keys typed as milliseconds below take a number only. The shipped defaults equal
-`SCHEDULER_DEFAULTS`; the schema `SCHEDULER_CONFIGURATION_SCHEMA` validates the block
-at boot.
+the key. Keys typed as milliseconds below take a number only. The schema
+`SCHEDULER_CONFIGURATION_SCHEMA` validates the block at boot and fills in these defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -72,7 +71,8 @@ queue retries the job, and for `runOn: 'all'`.
 A `schedules[]` entry with the name of a `@Schedule` class overrides that
 decorator's options; setting any of `cron`/`every`/`at`/`manual` replaces the
 decorator's timing. An entry with `task: '<ClassName>'` creates another schedule
-from that `@Schedule` class (starting from its options). Names are at most 128 characters.
+from that `@Schedule` class (starting from its options); a `task` that two `@Schedule`
+classes have as their name fails the boot. Names are at most 128 characters.
 `emit` and `retry.retryOn` can only be set in code.
 
 ```ts sample

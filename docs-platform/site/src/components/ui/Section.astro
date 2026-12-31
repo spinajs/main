@@ -1,0 +1,104 @@
+---
+/**
+ * A band of a landing page. With a `code` slot, also for a picture, the text stands left of it. The `lead` slot takes inline content only.
+ * The `aside` slot is for a link or a filter right of the title.
+ */
+import SectionHead from './SectionHead.astro';
+
+interface Props {
+  /** The heading gets it, so that search finds the section. */
+  id?: string;
+  label?: string;
+  title: string;
+  soft?: string;
+  /** Grey band. Bands of a page alternate; the cards inside take the other colour. */
+  surface?: boolean;
+  /** A small title, for a band without a headline. */
+  small?: boolean;
+  /** Dark on a light page, also with `surface`. */
+  dark?: boolean;
+}
+
+const { id, label, title, soft, surface = false, small = false, dark = false } = Astro.props;
+const hasCode = Astro.slots.has('code');
+---
+
+<section class:list={{ surface, small, 'with-code': hasCode }} data-theme={dark ? 'dark' : undefined}>
+  <div class="text">
+    <div class="top">
+      <SectionHead id={id} size={small ? 'title-lg' : hasCode ? 'headline-sm' : 'headline'} label={label} title={title} soft={soft}>
+        <slot name="lead" slot="lead" />
+      </SectionHead>
+      <slot name="aside" />
+    </div>
+    <slot />
+  </div>
+  {hasCode && <div class="code"><slot name="code" /></div>}
+</section>
+
+<style>
+  section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    padding-block: var(--docs-section-pad);
+    padding-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
+  }
+
+  .top > :global(a) {
+    text-decoration: none;
+  }
+
+  .surface {
+    --dp-card-bg: var(--docs-bg);
+
+    background-color: var(--docs-surface);
+  }
+
+  .text {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--docs-section-gap);
+  }
+
+  .with-code .text {
+    gap: min(var(--docs-section-gap), 1.25rem);
+  }
+
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: last baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  section > *,
+  .text > :global(*),
+  .top > :global(*),
+  .code > :global(*) {
+    margin-block: 0;
+  }
+
+  @media (min-width: 50rem) {
+    .small {
+      padding-block: 5rem;
+    }
+
+    .small.surface {
+      padding-block: 4rem;
+    }
+
+    .small:not(.surface) .text {
+      gap: 2rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .with-code {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: center;
+      gap: 4rem;
+    }
+  }
+</style>

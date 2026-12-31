@@ -64,7 +64,7 @@ Each delivery to a named subscription claims the key `MessageId` in the namespac
 | Repeat after success | Acked without running the handler, for `deduplicateTtl` |
 | Handler failed | The key is released; the transport retries as usual, and the retry runs the handler |
 | Copy arrives while another consumer runs it | Throws `RedeliverLater`: never acked, redelivered after the holder's lease |
-| The claim fails (database down) | The handler does not run; redelivered after `CLAIM_FAILURE_REDELIVERY_MS` (1000 ms), or after the visibility timeout on SQS in `redrive` mode |
+| The claim fails (database down) | The handler does not run; redelivered after 1 s, then 2 s, 4 s and so on up to 64 s while the store is down, or after the visibility timeout on SQS in `redrive` mode |
 
 The guarantee is at least once with duplicates suppressed. The handler can still run twice if the consumer dies after its work is committed and before the reply is stored, or if a duplicate arrives after the TTL. Every case and transport detail: [Event deduplication](../12-event-deduplication.md).
 
@@ -76,7 +76,7 @@ The guarantee is at least once with duplicates suppressed. The handler can still
 
 ## Pitfalls
 
-- **A subscription without `subscriptionId` is never deduplicated**, and neither is an event without a `MessageId`.
+- **A subscription without `subscriptionId` is never deduplicated**, and neither is an event without a `MessageId` or a repeating one (`ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat`), whose repeats share one `MessageId`.
 - **`consume()` checks the setup**, not the first delivery: it throws `InvalidOperation` when `@spinajs/idempotency` is missing, was imported after the ORM resolved, or a connection of the event cannot redeliver.
 - **A deterministic `MessageId` must stay unique per fact.** Two different payments with one id would be one event for every subscription.
 - **The table grows** by events per day × deduplicated subscriptions × TTL in days, until a sweep deletes expired rows.

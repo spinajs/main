@@ -7,9 +7,6 @@ import { UserSession } from '@spinajs/authn-session';
 import type { DbSessionStore } from '../src/index.js';
 import { bootStore, disposeStore, sessionConnection, storedKeys } from './support.js';
 
-// The store's own sweep must not run while a test seeds rows.
-const HOUR = 3_600_000;
-
 type Executor = { executeOnDb(sql: string, bindings: unknown[], context: QueryContext): Promise<unknown> };
 
 async function indexColumns(connection: OrmDriver, table: string): Promise<Map<string, string[]>> {
@@ -76,7 +73,7 @@ describe('db session provider cleanup', function () {
   });
 
   it('removes 1250 expired sessions in 3 DELETE statements and reports 1250', async () => {
-    const store = await bootStore({ db: { cleanupInterval: HOUR } });
+    const store = await bootStore();
     await seed(store, 1250, 4);
     deletes = countDeletes(await sessionConnection());
 
@@ -87,7 +84,7 @@ describe('db session provider cleanup', function () {
   });
 
   it('honours a configured cleanupBatch', async () => {
-    const store = await bootStore({ db: { cleanupBatch: 100, cleanupInterval: HOUR } });
+    const store = await bootStore({ db: { cleanupBatch: 100 } });
     await seed(store, 250, 0);
     deletes = countDeletes(await sessionConnection());
 
@@ -97,7 +94,7 @@ describe('db session provider cleanup', function () {
   });
 
   it('answers 0 and issues no DELETE when nothing has expired', async () => {
-    const store = await bootStore({ db: { cleanupInterval: HOUR } });
+    const store = await bootStore();
     await seed(store, 0, 3);
     deletes = countDeletes(await sessionConnection());
 
@@ -108,7 +105,7 @@ describe('db session provider cleanup', function () {
   });
 
   it('removes pending sessions stored with NULL in cleanupBatch pages', async () => {
-    const store = await bootStore({ db: { cleanupBatch: 3, cleanupInterval: HOUR } });
+    const store = await bootStore({ db: { cleanupBatch: 3 } });
     await store.truncate();
     for (let i = 0; i < 7; i++) {
       const id = `n${i}`.padStart(64, '0');

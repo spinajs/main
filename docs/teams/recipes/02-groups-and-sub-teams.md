@@ -94,15 +94,16 @@ flowchart BT
 
 ## Variations
 
-- **Move a group.** `moveGroup(actor, id, { parentId: null })` makes it top-level; pass `teamId` to move it, with its sub-groups, into another team (needs `group:create` there).
+- **Move a group.** `moveGroup(actor, id, { parentId: null })` makes it top-level; below another group it needs `group:members.manage` there too, because its members join that group. Pass `teamId` to move it, with its sub-groups, into another team (needs `group:create` there).
 - **Move a team.** `moveTeam(actor, id, parentId)` re-hangs a team and everything below it; `null` makes it a root team.
-- **A group manager.** The shipped role `group.manager` may rename the group and manage its members, and nothing else: `teams.grant(owner, { type: 'user', id }, 'group.manager', { type: 'group', id: groupId })`.
+- **A group manager.** The shipped role `group.manager` may rename the group, manage its members and move it below another group it manages or to the top level of the team, and nothing else: `teams.grant(owner, { type: 'user', id }, 'group.manager', { type: 'group', id: groupId })`.
 - **A whole team as a member.** `addGroupMember(actor, groupId, { team: otherTeamId })` puts every member of another team into the group.
 - **List.** `listGroups(actor, teamId, page)` and `groups.members(actor, groupId, page)` return `{ items, total }`; the list holds only groups the actor may `group:read`.
 
 ## Pitfalls
 
 - **Structural links cannot be removed as members.** Removing a top-level group from its team, or a sub-team from its parent, throws `InvalidArgument`; move or delete the group or sub-team instead.
+- **A parent that holds a role needs more than a structure permission.** Nesting a group or team below a set that holds a role, such as On-call above, is refused (`escalation` or `forbidden`) unless the actor could add a person there; see [Nesting and the roles of the parent](../README.md#nesting-and-the-roles-of-the-parent).
 - **Slugs of groups are unique per team.** Moving a group to another team checks every slug of the moved subtree there (`ResourceDuplicated`).
 - **Delete bottom-up.** `deleteGroup` refuses a group that still has sub-groups, and `deleteTeam` a team with live sub-teams.
 - **`teamsOf` is not an access check.** It reports membership even when a principal's ceiling denies it the team; use it for navigation, and check access with the services.

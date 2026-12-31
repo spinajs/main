@@ -1,4 +1,4 @@
-import { PGlite } from '@electric-sql/pglite';
+import { PGlite, type PGliteOptions } from '@electric-sql/pglite';
 
 import { PglitePool, pgCompatibleParsers } from './pool-adapter.js';
 
@@ -13,10 +13,12 @@ interface SharedInstance {
 
 const instances = new Map<string, SharedInstance>();
 
-async function open(acquireTimeout: number): Promise<PglitePool> {
-  const db = await PGlite.create();
+/** A pool over a new PGlite instance. `setup` is SQL for the session, run before the first statement of the pool. */
+export async function openPglite(acquireTimeout: number, options: PGliteOptions = {}, setup = ''): Promise<PglitePool> {
+  const db = await PGlite.create(options);
   try {
-    await db.exec(`SET TimeZone TO 'UTC'`);
+    // a server session gets this from the pool's connection options
+    await db.exec(`SET TimeZone TO 'UTC'; ${setup}`);
     return new PglitePool(db, await pgCompatibleParsers(db), acquireTimeout);
   } catch (err) {
     await db.close();
@@ -31,7 +33,7 @@ async function open(acquireTimeout: number): Promise<PglitePool> {
 export async function acquireSharedPglite(name: string, acquireTimeout: number): Promise<{ pool: PglitePool; release: () => void }> {
   let instance = instances.get(name);
   if (!instance) {
-    const created: SharedInstance = { pool: open(acquireTimeout), users: 0 };
+    const created: SharedInstance = { pool: openPglite(acquireTimeout), users: 0 };
     created.pool.catch(() => instances.delete(name));
     instances.set(name, created);
     instance = created;

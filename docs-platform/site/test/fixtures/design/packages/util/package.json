@@ -1,0 +1,8 @@
+{
+  "name": "@spinajs/util",
+  "version": "3.0.23",
+  "license": "MIT",
+  "engines": { "node": ">=22.0.0" },
+  "repository": { "type": "git", "url": "git+https://github.com/spinajs/main.git" },
+  "dependencies": { "luxon": "^3.6.1" }
+}
