@@ -17,12 +17,13 @@
 | Input | Where it comes from | How it is decoded |
 | --- | --- | --- |
 | A string | `encodeSessionData` output, read from a text column, Redis or DynamoDB | `JSON.parse` with the matching reviver |
-| A non-null object | A MySQL `json` column, which `mysql2` hands back already parsed | A walk over the object graph that applies the same tags |
+| A non-null object | A MySQL `json` column, which `mysql2` hands back already parsed | Turned back into JSON text, then as a string |
 
-1. Tags are revived bottom-up, children before parents, in the same order on both paths: `DateTime` first, then `Map`, `Set` and `Date`.
-2. Values that are already live `Map`, `Set` or `DateTime` instances pass through unchanged.
-3. A result that is not a `Map` (valid JSON of another shape) becomes an empty `Map`.
-4. Any other input (`null`, `undefined`, a number) throws `InvalidArgument('Cannot decode session data: ...')`.
+1. Tags are revived bottom-up, children before parents: `DateTime` first, then `Map`, `Set` and `Date`.
+2. A result that is not a `Map` (valid JSON of another shape) becomes an empty `Map`.
+3. Any other input (`null`, `undefined`, a number) throws `InvalidArgument('Cannot decode session data: ...')`.
+
+The object form is for JSON a driver parsed, not for live values: a `Map` you hand over decodes as an empty one.
 
 ## Services and extension points
 
@@ -34,7 +35,7 @@
 ## Important behaviour
 
 - **Symmetric.** What `encodeSessionData` writes, `decodeSessionData` reads back with the same types, from either the string or the parsed object form.
-- **Fails loudly.** A missing or malformed payload throws instead of decoding as an empty session. An empty session would read as signed-in-but-anonymous on every request and log out the whole user base without an error.
+- **Fails loudly.** A missing payload or text that is not JSON throws instead of decoding as an empty map. Without its facts a session restores as `null`, so a broken column would sign every user out and nothing would say why.
 - **`__proto__` is data.** A payload with a literal `__proto__` key gets it as an own property on both paths; the result's prototype never changes.
 - **Plain JSON types only otherwise.** Class instances other than `Map`, `Set`, `Date` and `DateTime` come back as plain objects.
 - **Sessions stored by an older version.** It stored a JS `Date` as its ISO string. Such a session still loads, with a string for that value.
@@ -46,7 +47,7 @@
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a null column becomes an empty session, and the user looks anonymous with no error
+// Don't: a null column becomes an empty session, and the user is signed out with no error
 const data = row.Data ? decodeSessionData(row.Data) : new Map();
 
 // Do: let a broken row fail
