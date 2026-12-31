@@ -3,6 +3,9 @@ import { slug } from 'github-slugger';
 
 type ListedPackage = Extract<IndexMember, { kind: 'package' }> & { packageKind: PackageKind };
 
+/** In the plural, for the filter. */
+export const KIND_LABELS: Readonly<Record<PackageKind, string>> = { Core: 'Core', Driver: 'Drivers', Integration: 'Integrations', Tooling: 'Tooling', Contracts: 'Contracts', Example: 'Examples' };
+
 export interface PackageArea {
   /** The anchor GitHub gives the heading of the area in docs/README.md. */
   id: string;
@@ -16,6 +19,12 @@ export function packageAreas(groups: readonly IndexGroup[]): PackageArea[] {
   return groups
     .map(({ label, description, members }) => ({ id: slug(label), label, description, packages: members.filter(isListedPackage) }))
     .filter(({ packages }) => packages.length > 0);
+}
+
+/** The tools go last: an app needs the framework first. */
+export function toolsLast(areas: readonly PackageArea[]): PackageArea[] {
+  const isTools = ({ packages }: PackageArea): boolean => packages[0]?.packageKind === 'Tooling';
+  return [...areas.filter((area) => !isTools(area)), ...areas.filter(isTools)];
 }
 
 /** The kinds that at least one package has, in the order of PACKAGE_KINDS. */

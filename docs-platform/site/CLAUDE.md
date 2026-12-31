@@ -24,10 +24,10 @@ part is missing, add it to the file that owns it:
 | `src/styles/blocks.css` | Every Markdown block, the page title and lead, badges, previous and next, cards and chips |
 | `src/styles/mermaid.css` | The box around a diagram |
 | `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order; `code-bar.ts` is a plugin of Expressive Code and loaded by `ec.config.mjs` |
-| `src/scripts/` | Code tabs, the ticks of a checklist, the boxes that scroll sideways, the filter, the search window and the 404 page |
+| `src/scripts/` | Code tabs, the ticks of a checklist, the boxes that scroll sideways, the filter, the list of packages, the search window and the 404 page |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, the landing page of each tab, and the scopes and hit labels of the search |
 | `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
-| `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. Not in the search, because each package page says the same and more |
+| `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. The areas of tools go last; the first three areas show eight rows, the others are `<details>`. The rows are `PackageRows.astro`, with the version once it is released. Not in the search, because each package page says the same and more |
 | `src/pages/404.astro` | The page for every address without a page, see "Search" |
 | `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
 | `src/components/ui/` | The parts that pages are built from, see below |
@@ -48,7 +48,7 @@ part is missing, add it to the file that owns it:
 | `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
-| `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, groups with `data-filter-group`, a number that follows the filter with `data-filter-count="<id of the group>"` | Search over pages |
+| `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, groups with `data-filter-group`, a number that follows the filter with `data-filter-count="<id of the group>"`. A `<details>` around items is open while the filter is in use | Search over pages |
 | `SearchButton` | Opening the search from the home or 404 page | Filtering a list |
 | `Button` | An action, or a link that must look like one | Links in text |
 

@@ -50,6 +50,7 @@ export function initFilter(row: HTMLElement): void {
   const input = row.querySelector('input');
   const status = row.querySelector('[role="status"]');
   const clear = row.querySelector<HTMLElement>('.clear');
+  const result = row.querySelector('.result');
   const items = [...document.querySelectorAll<HTMLElement>('[data-filter]')].map((element) => ({
     element,
     value: element.dataset.filter ?? '',
@@ -62,7 +63,13 @@ export function initFilter(row: HTMLElement): void {
     members: items.filter((item) => item.element.closest('[data-filter-group]')?.id === element.dataset.filterCount),
   }));
 
+  const folds = new Set(items.flatMap(({ element }) => element.closest('details') ?? []));
   const show = (filter: Filter): void => {
+    const active = filter.value !== '' || filter.text.trim() !== '';
+    if (active !== row.hasAttribute('data-active')) {
+      row.toggleAttribute('data-active', active);
+      for (const fold of folds) fold.open = active;
+    }
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.value === filter.value));
     let shown = 0;
     for (const item of items) {
@@ -77,6 +84,7 @@ export function initFilter(row: HTMLElement): void {
     }
     if (status !== null) status.textContent = resultText(shown, items.length, unit, filter);
     if (clear !== null) clear.hidden = shown > 0;
+    result?.classList.toggle('sr-only', shown > 0);
   };
   let current: Filter = { value: '', text: '' };
   const change = (part: Partial<Filter>): void => {
