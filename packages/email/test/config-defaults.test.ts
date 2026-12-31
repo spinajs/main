@@ -83,6 +83,13 @@ describe('email configuration defaults', function () {
     expect(cfg.get('email.password.reset')).to.deep.eq({ subject: 'Zmień hasło', template: { file: 'authn/reset.mjml', fs: 'email-builtin-templates' } });
   });
 
+  it('refuses the password of a connection whose protocol is not registered, and keeps one that holds :// further on', async () => {
+    const connections = (password: string) => ({ connections: [{ name: 'main', service: 'BlackHoleEmailSender', password }] });
+
+    await expect(boot(connections('aws-secrets://prod/smtp#password'))).to.be.rejectedWith(InvalidConfiguration, 'email.connections.0.password');
+    expect((await boot(connections('a+b/c=://d'))).get('email.connections[0].password')).to.eq('a+b/c=://d');
+  });
+
   for (const [what, email] of [
     ['a negative retry count', { retry: { count: -1 } }],
     ['a fractional retry count', { retry: { count: 1.5 } }],

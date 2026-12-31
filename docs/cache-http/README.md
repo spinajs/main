@@ -51,8 +51,8 @@ registered `ResponseCacheKeyPart`. `@spinajs/cache` adds the segments of its `Ca
 method is not in it: a HEAD request is answered from a stored GET reply, and a HEAD request on a GET route stores
 nothing.
 
-The tenant reaches the key through `@spinajs/tenancy-http` (later also through `@spinajs/tenancy-cache`, once it
-ships), or through any `IdempotencyScopePart` or `CacheScope`. A `'tenant'` route fails its registration when there is
+The tenant reaches the key through `@spinajs/tenancy-http`, through the `CacheScope` of `@spinajs/tenancy-cache`, or
+through any other `IdempotencyScopePart` or `CacheScope`. A `'tenant'` route fails its registration when there is
 none; the check cannot tell a tenant part from another one (a region part passes it too), and a request without a
 tenant gets no tenant part: such requests share their replies.
 
@@ -67,6 +67,9 @@ export class RegionKeyPart extends ResponseCacheKeyPart {
   }
 }
 ```
+
+Register a `ResponseCacheKeyPart`, an `IdempotencyScopePart` or a `CacheScope` as a class, in the root container. One
+registered as a factory, or a `@NewInstance()` class, is not asked, so its part is not in the key.
 
 The principal is `req.storage.Principal`, which `@spinajs/authz-http` resolves. On a per-principal route a request
 runs uncached, and the route logs one warning for each of these reasons:
@@ -222,7 +225,7 @@ own lookup read before the route ran, so an invalidation during the refresh leav
 whose reply is not stored, leaves the expired reply in place, and the next request of the process refreshes it again.
 A stale reply goes out with the headers it was stored with: no `Age`, and the route's own `Cache-Control` (a
 `max-age=60` stays `max-age=60`), so a browser or CDN may keep it `max-age` longer. Give a route with `swr` a short
-`max-age`, or `no-cache` downstream through `CacheControl`'s options.
+`max-age`: `max-age=0` makes a client ask again each time, while `no-cache` would keep the reply out of the store.
 
 ## Concurrent requests
 

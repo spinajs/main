@@ -88,7 +88,7 @@ export default {
 | Message handler | `protected async handleMessage(desc, m: SqsReceived)` | parse, `CreatedAt` to `DateTime`, attributes, re-send if not yet due, callback, delete | SNS unwrap below | Override, call `super.handleMessage(desc, m)` |
 | Failure handling | the methods in [Failure handling in transport mode](#failure-handling-in-transport-mode) | the [retry modes](03-consuming-messages.md#retry-modes) | | Override one method, call `super` |
 | Error sleep | `protected backoffSleep(ms, signal)` | abortable `setTimeout` | | Override to add jitter |
-| Stop | `protected stop(desc)`, `unsubscribe()`, `dispose()` | clear `running`, abort; `dispose()` waits for the loops, then destroys `SQSClient` | | Override `dispose()`, call `super.dispose()` last |
+| Stop | `protected stop(desc)`, `unsubscribe()`, `dispose()` | clear `running`, abort; `dispose()` waits for the loops up to `shutdownTimeout`, then destroys `SQSClient`; a second call returns the promise of the first | | Override `dispose()`, call `super.dispose()` last |
 
 Protected state a subclass can use:
 
@@ -96,7 +96,9 @@ Protected state a subclass can use:
 | --- | --- | --- |
 | `Options` (public) | `QueueClient` | The connection entry; SQS settings and your custom keys in `Options.options` |
 | `Sqs` | `SqsQueueClient` | The `SQSClient`, set in `resolve()` |
-| `Subscriptions` | `SqsQueueClient` | `Map<url, desc>` of live poll loops |
+| `Subscriptions` | `SqsQueueClient` | [`QueueSubscriptions<SqsSubscription>`](../queue/04-transports.md#keeping-the-subscriptions): one entry per queue URL, with its poll loop and the callbacks on it |
+| `Loops` | `SqsQueueClient` | `TaskTracker` of the running poll loops; `dispose()` waits for it |
+| `Disposing` | `QueueClient` | `true` once `dispose()` has started; `subscribe()` is refused from then on |
 | `Log` | `QueueClient` | The `queue` logger |
 | `Routing` | `QueueClient` | `queue.routing`, read live |
 | `RetryMode` | `SqsQueueClient` | `'redrive'` or `'transport'`, set in `resolve()` from `options.retryMode` |
@@ -124,7 +126,7 @@ Exported types for overrides:
 
 | Type | Holds |
 | --- | --- |
-| `ISqsSubscriptionDescriptor` | `desc`: `url`, `callback`, `handlers`, `running`, `controller`, `exited` |
+| `SqsSubscription` | `desc`, a class: `channel` (the queue URL), `handlers` and `run(message)` of `QueueSubscription`, with `running`, `controller` and `exited` |
 | `SqsReceived` | what `handleMessage()` reads of an SQS `Message`: `Body`, `ReceiptHandle`, `MessageId`, `MessageAttributes`, `Attributes` |
 | `SqsSendOptions` | `sendParams()` options: `delayMs`, `notBefore` (epoch ms, wins over `delayMs`), `headers` (extra attributes), `groupId` and `dedupId` (FIFO, instead of `groupIdOf()` and the `MessageId`) |
 
@@ -327,8 +329,7 @@ DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a subclass without @Injectable(QueueClient) is invisible to `service` lookup,
-// and with only @Autoinject it silently becomes a Singleton shared by every connection.
+// Don't: a subclass without @Injectable(QueueClient) is invisible to `service` lookup.
 export class AuditedSqsQueueClient extends SqsQueueClient {
   @Autoinject(AuditLog) protected Audit: AuditLog;
 }

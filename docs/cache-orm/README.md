@@ -49,8 +49,8 @@ These exports are the seams other packages build on:
 | `OrmQueryResultCache` | the result cache the Orm consults; a subclass changes how a select is looked up |
 | `CacheableModels` | which tables and models the cache tracks: `DI.resolve(CacheableModels).of(Model)`, `.ofTable(table)`, `.all()` |
 
-The other helpers the package exports are marked `@internal`: they serve the package itself and may change in any
-release.
+Exports named neither in this table nor on the pages above serve the package itself and may change in any release, also
+those without an `@internal` mark.
 
 Import the package before the Orm boots: the Orm installs the builder methods of the extensions registered when it
 resolves.

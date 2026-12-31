@@ -54,6 +54,7 @@ Decorators declare what a class needs; the container supplies it when it builds 
 - `@Autoinject()` or `@Autoinject({ mapFunc })` on an array or `Map` property throws `you must provide inject type when injecting array or map` when the class is defined.
 - On an interface-typed property, `design:type` is `Object`. Pass the class explicitly: `@Autoinject(Container)`, not `@Autoinject() c: IContainer`.
 - `@LazyInject` resolves on every read, in the container that built the owner; an owner made with `new` reads the root container. With a string key it calls `get(key)`, so it returns only what is already cached or bound as a value. The property is read-only: assigning to it throws `TypeError`.
+- `@LazyInject` of an `AsyncService` that is not resolved yet reads as a promise. Write `await this.X` before you use it.
 - `@LazyInject` defines the getter on the prototype. An own class field with the same name shadows it, which happens when `useDefineForClassFields` is `true` (the default for `target` ES2022 and later). Keep `useDefineForClassFields: false`.
 - A subclass inherits the lifetime of its nearest decorated base class, also when it adds its own `@Inject` or `@Autoinject`. Put a lifetime decorator (`@Singleton()` included) on the subclass to change it.
 - `@Autoinject(Array.chainOf(T))` and `@Autoinject(T)` on an array are different dependencies: the first merges the container lineage, the second takes the nearest list. See [Multiple implementations](06-multiple-implementations.md).

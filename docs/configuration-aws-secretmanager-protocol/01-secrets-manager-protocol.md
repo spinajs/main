@@ -27,7 +27,7 @@ Query parameters follow one `?` and are joined with `&`. The id ends at the firs
 7. It builds `GetSecretValueCommand` input: `VersionId` and `VersionStage` as given, or `VersionStage: 'AWSCURRENT'` when neither is set.
 8. `TtlCache.resolve()` returns a cached value for the same id and version, or sends the command. The raw result is `SecretString`, or `SecretBinary` as a `Buffer`.
 9. With `#json.path`, `extractValue()` parses the value (string or UTF-8 binary) as JSON and returns the key. Without it, a string is returned as is, a binary secret as base64, a missing value as `''`.
-10. A failed fetch goes to `resolveFallback()`. With no fallback the error is rethrown; `FrameworkConfiguration` logs it and keeps the raw `aws-secrets://...` string.
+10. A failed fetch goes to `resolveFallback()`. With no fallback the error is rethrown; `FrameworkConfiguration` logs it and refuses the load with `InvalidConfiguration`.
 
 ```mermaid
 sequenceDiagram

@@ -47,7 +47,7 @@ export class InProcessTenantChangeBus extends TenantChangeBus {
     try {
       this.Log.warn({ error }, message);
     } catch {
-      // Built with new, or no logger is registered.
+      // A logger that fails must not fail the change.
     }
   }
 }

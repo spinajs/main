@@ -1,6 +1,7 @@
-import { AuthzDomains, AuthzService, SYSTEM } from "@spinajs/authz";
+import { AuthzDomains, SYSTEM } from "@spinajs/authz";
+import type { AuthzService } from "@spinajs/authz";
 import { Access } from "@spinajs/authz-http";
-import { DI } from "@spinajs/di";
+import { Autoinject } from "@spinajs/di";
 import { ResourceNotFound } from "@spinajs/exceptions";
 import { BaseController, BasePath, Get, Ok, Param, Req } from "@spinajs/http";
 import type { Request } from "@spinajs/http";
@@ -9,6 +10,9 @@ import { IJobStatusResponse } from "../models/JobEntry.js";
 
 @BasePath("jobs/v1")
 export class JobsController extends BaseController {
+  @Autoinject(AuthzDomains)
+  protected Domains: AuthzDomains;
+
   @Get(":jobId/status")
   @Access("job:read")
   public async getStatus(@Param() jobId: string, @Req() req: Request): Promise<Ok> {
@@ -43,11 +47,8 @@ export class JobsController extends BaseController {
     return new Ok(response);
   }
 
-  protected async authzOf(req: Request): Promise<AuthzService> {
-    const domain = req.storage.AuthzHttpRoute?.domain ?? "root";
-    return domain === "root"
-      ? ((await DI.resolve(AuthzService)) as AuthzService)
-      : await ((await DI.resolve(AuthzDomains)) as AuthzDomains).service(domain);
+  protected authzOf(req: Request): Promise<AuthzService> {
+    return this.Domains.service(req.storage.AuthzHttpRoute?.domain ?? "root");
   }
 
   protected async canRead(req: Request, row: JobModel): Promise<boolean> {

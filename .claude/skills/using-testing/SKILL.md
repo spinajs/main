@@ -23,6 +23,7 @@ Take the smallest boot that reaches the code:
 | A boot from a manifest | `testManifest()`, `withManifest()` | `testing/03-manifests.md` |
 | A signed-in user, a permission | `@spinajs/authn-testing`, `testHost` of `@spinajs/authz-testing` | `authn-testing/README.md`, `authz-testing/README.md` |
 | Jobs without a broker | `MemoryQueueClient` of `@spinajs/queue/testing` | `queue/recipes/08-test-without-a-broker.md` |
+| A store on DynamoDB, without AWS | `FakeDynamo` of `@spinajs/dynamodb/testing` | `dynamodb/README.md` |
 | Time in schedules and leases | `FakeClock` of the package's own `testing` export | `scheduler/recipes/08-test-with-a-fake-clock.md`, `durable/recipes/05-test-with-a-fake-clock.md` |
 | Assert on log lines | Recording target | `log/recipes/07-capture-logs-in-tests.md` |
 | Code that calls the client | A `fetch` double | `client/recipes/05-test-without-a-server.md` |
