@@ -6,7 +6,7 @@ import { Config } from '@spinajs/configuration';
 import { isCrash, toError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import type { QueueJob } from '@spinajs/queue';
-import { markSpanErrorType, tracingState } from '@spinajs/tracing';
+import { markSpanErrorType } from '@spinajs/tracing';
 import type { AbortReason, RunStatus, StructuredError } from '../contract.js';
 import { emitMessage, runJobId, ScheduledJobPayload } from '../emit/emit.js';
 import { QueueJobFailedError, RunAbortedError } from '../errors.js';
@@ -29,7 +29,7 @@ import { journalAttemptEnd } from './end.js';
 import { RunEventWriter } from './RunEventWriter.js';
 import { RunFinalizer } from './RunFinalizer.js';
 import { loadResumeMap } from './resume.js';
-import { currentTraceParent, startRunSpan } from './tracing.js';
+import { currentTraceParent, linkTo, startRunSpan } from './tracing.js';
 
 export interface ExecutionHandle {
   runId: string;
@@ -198,8 +198,10 @@ export class RunExecutor {
   /** One attempt under its `run` span. */
   protected async traced(run: RunModel, work: (span: Span) => Promise<void>): Promise<void> {
     const parent = this.spanParent();
-    const span = startRunSpan(run, await this.previousTraceParent(run), parent);
+    const span = startRunSpan(run, parent);
     try {
+      // a link nobody records is not worth a query
+      if (span.isRecording()) await this.linkPrevious(run, span);
       await context.with(trace.setSpan(parent, span), () => work(span));
     } catch (err) {
       markSpanErrorType(span, err);
@@ -214,25 +216,19 @@ export class RunExecutor {
     return ROOT_CONTEXT;
   }
 
-  /** The attempt this one continues: the previous attempt of this run, else the last attempt of the run it resumes. */
-  protected async previousTraceParent(run: RunModel): Promise<string | null> {
-    // a link nobody records is not worth a query
-    if (tracingState().owner === 'none') return null;
-
+  /** Links to the attempt this one continues: the previous attempt of this run, else the last attempt of the run it resumes. */
+  protected async linkPrevious(run: RunModel, span: Span): Promise<void> {
     try {
+      let previous: RunAttemptModel | undefined;
       if (run.Attempt > 1) {
-        const previous = await RunAttemptModel.where('RunId', run.Id).where('Attempt', run.Attempt - 1).first();
-        return previous?.TraceParent ?? null;
+        previous = await RunAttemptModel.where('RunId', run.Id).where('Attempt', run.Attempt - 1).first();
+      } else if (run.ResumeFrom) {
+        previous = await RunAttemptModel.where('RunId', run.ResumeFrom.runId).orderByDescending('Attempt').first();
       }
-      if (run.ResumeFrom) {
-        const last = await RunAttemptModel.where('RunId', run.ResumeFrom.runId).orderByDescending('Attempt').first();
-        return last?.TraceParent ?? null;
-      }
-      return null;
+      if (previous?.TraceParent) span.addLinks(linkTo(previous.TraceParent));
     } catch (err) {
-      // a link is diagnostics: a failed lookup must not stop a claimed run
-      this.Log.warn(toError(err), `could not read the trace of the attempt run ${run.Id} continues`);
-      return null;
+      // a link is diagnostics: a failed lookup, or an older SDK without addLinks, must not stop a claimed run
+      this.Log.warn(toError(err), `could not link run ${run.Id} to the attempt it continues`);
     }
   }
 

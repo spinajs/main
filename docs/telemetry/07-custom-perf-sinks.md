@@ -6,14 +6,14 @@ Add a `PerfSink` to send `Perf` measurements to another destination, or to keep 
 
 1. Your class extends `PerfSink` and carries `@Singleton()` and `@Injectable(PerfSink)`. The import adds it to the `PerfSink` list.
 2. `TelemetryBootstrapper` resolves the whole list with `DI.resolve(Array.ofType(PerfSink))`, so your sink is built in the same pass as the shipped ones.
-3. It publishes every instance under its class name with `DI.register(sink).asValue(sink.constructor.name, true)`. `@Autoinject(YourSink)` in a controller then gets the instance `Perf` writes to.
+3. It caches every instance under its class name, so `@Autoinject(YourSink)` in a controller gets the instance `Perf` writes to.
 4. It calls `Perf.refreshSinks()`. From the next measurement, `Perf` calls `collect()` and `onScopeEnd()` on your sink too.
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Perf sink | `PerfSink` list (`Array.ofType(PerfSink)`); declare `@Singleton()`; published under its class name by `TelemetryBootstrapper` | `LogMetricSink` (`@spinajs/log`), `PromMetricSink`, `InMemoryPerfSink` | StatsD, OTLP, a database, a custom in-memory view | **Add**: `@Injectable(PerfSink)` on a subclass, imported before bootstrap. **Remove a shipped one**: `DI.unregister(PromMetricSink)` before `TelemetryBootstrapper` runs. **Late registration**: call `Perf.refreshSinks()` after registering |
+| Perf sink | `PerfSink` list (`Array.ofType(PerfSink)`); declare `@Singleton()` | `LogMetricSink` (`@spinajs/log`), `PromMetricSink`, `InMemoryPerfSink` | StatsD, OTLP, a database, a custom in-memory view | **Add**: `@Injectable(PerfSink)` on a subclass, imported before bootstrap. **Remove a shipped one**: `DI.unregister(PromMetricSink)` before `TelemetryBootstrapper` runs. **Late registration**: call `Perf.refreshSinks()` after registering |
 
 ### `PerfSink`: the ten slowest spans, served by your own endpoint
 
@@ -91,7 +91,7 @@ DI.unregister(PromMetricSink);
 
 ## Important behaviour
 
-- Never resolve your sink directly (`DI.resolve(MySink)`) before `TelemetryBootstrapper` ran. The direct resolve caches the instance under its own name only, and the later list resolve can return it without adding it to the `PerfSink` list, so `Perf` never calls it. The bootstrapper's `override: true` publish fixes the cache for `@Autoinject`, not the list.
+- A sink is one instance: `DI.resolve(MySink)`, `@Autoinject(MySink)` and the `PerfSink` list give the same object, in any order.
 - A sink module imported after the first measurement is not called until `Perf.refreshSinks()`.
 - `collect()` runs inline with the measured code; `Perf` swallows a throw, but slow work slows every measured call.
 - Every sink gets every metric. Filter by `metric.name` or `metric.kind` inside `collect()`.
@@ -105,10 +105,10 @@ DI.unregister(PromMetricSink);
 ## Patterns and antipatterns
 
 ```ts
-// Don't: resolve the sink yourself at startup
-const sink = DI.resolve(SlowestSpansSink); // may stay outside the PerfSink list
+// Don't: build the sink yourself; Perf does not know this instance
+const sink = new SlowestSpansSink();
 
-// Do: let TelemetryBootstrapper build it, then inject it
+// Do: inject the shared one
 @Autoinject(SlowestSpansSink)
 protected Sink!: SlowestSpansSink;
 ```

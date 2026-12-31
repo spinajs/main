@@ -4,7 +4,7 @@ import { DI, Injectable } from '@spinajs/di';
 import { EmailVerificationStore } from '@spinajs/email-verification';
 import type { CachedVerdict, ListEntry, ListKind, OrmStoreOptions, VerdictResult } from '@spinajs/email-verification';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { Orm, rowsAffected } from '@spinajs/orm';
 import type { IWhereBuilder, OrmDriver } from '@spinajs/orm';
 import { chunk } from '@spinajs/util';

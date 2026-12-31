@@ -6,7 +6,7 @@ import { Configuration, FrameworkConfiguration } from "@spinajs/configuration";
 import { FsBootstrapper, fsService } from "@spinajs/fs";
 import { existsSync, readFileSync, rmSync, mkdirSync } from "fs";
 import { dir } from "./conf.js";
-import { FileTarget, Log } from "../src/index.js";
+import { FileTarget, Log, SizeLogArchiveStrategy } from "../src/index.js";
 
 // a `*` rule also routes the target's own diagnostics logger ( LogFileTarget ) to it
 class RootFileConfiguration extends FrameworkConfiguration {
@@ -91,5 +91,53 @@ describe("file target init", function () {
     append.restore();
 
     expect(error.args.at(-1)?.[0]).to.deep.eq({ target: "Root", lines: 1 });
+  });
+
+  it("logs a failing append once until an append succeeds again", async () => {
+    await bootFs();
+    const log = DI.resolve(Log, ["init-failing"]);
+    await Log.flushAll();
+    const target = DI.get(FileTarget)!;
+    const append = sinon.stub(target["Fs"], "append").rejects(new Error("disk is full"));
+    const error = sinon.spy(DI.resolve(Log, ["LogFileTarget"]), "error");
+
+    log.info("kept line");
+    for (let i = 0; i < 3; i++) await Log.flushAll();
+    expect(error.callCount).to.eq(1);
+
+    append.restore();
+    await Log.flushAll();
+    expect(readRoot()).to.contain("kept line");
+
+    sinon.stub(target["Fs"], "append").rejects(new Error("disk is full again"));
+    log.info("next line");
+    await Log.flushAll();
+    sinon.restore();
+
+    expect(error.callCount).to.eq(2);
+  });
+
+  it("logs a failing append also when the first init found no fs provider", async () => {
+    const error = sinon.spy(DI.resolve(Log, ["LogFileTarget"]), "error");
+    DI.resolve(Log, ["init-late-failing"]).info("kept line");
+    await Log.flushAll();
+    // a directory in the place of the file makes every append fail
+    mkdirSync(dir("./init-logs/root.txt"));
+    await bootFs();
+
+    for (let i = 0; i < 3; i++) await Log.flushAll();
+    error.restore();
+
+    expect(error.args.map((args) => args[1])).to.deep.eq(["Cannot initialize file target ${target}", "Cannot write log messages to file target at path ${path}"]);
+  });
+
+  it("stops its rotation schedule when it is disposed while it initializes", async () => {
+    await bootFs();
+    const target = DI.resolve<FileTarget>("FileTarget", [{ name: "Disposed", type: "FileTarget", options: { fs: "init-logs", path: "disposed.txt" } }]);
+
+    await target.dispose();
+    await target["Ready"];
+
+    expect((target["ArchiveService"]["ArchiveStrategy"] as SizeLogArchiveStrategy)["timer"]).to.eq(null);
   });
 });

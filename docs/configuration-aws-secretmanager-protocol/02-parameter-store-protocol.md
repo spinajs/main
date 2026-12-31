@@ -26,7 +26,7 @@ aws-parameters://<path>/*[?withDecryption=true|false][&default=<value>|&optional
 4. `TtlCache.resolve()`, keyed by name and `withDecryption`, returns a cached value or sends `GetParameterCommand({ Name, WithDecryption })`.
 5. A `StringList` parameter is split on `,` and returned as `string[]`. With `#json.path` the list is rejoined with `,` and parsed as JSON.
 6. With `#json.path`, `extractValue()` parses the value as JSON and returns the key. Otherwise the value is returned, or `''` when AWS returns none.
-7. A failed fetch goes to `resolveFallback()`, then is rethrown; `FrameworkConfiguration` logs it and keeps the raw string.
+7. A failed fetch goes to `resolveFallback()`, then is rethrown; `FrameworkConfiguration` logs it and refuses the load with `InvalidConfiguration`.
 
 ### Hierarchy (`/*`)
 
@@ -140,5 +140,5 @@ export async function billingSettings() {
 ## Related
 
 - [Secrets Manager protocol](01-secrets-manager-protocol.md): the full load flow and the sibling protocol for secrets.
-- [Fallbacks and failures](03-fallbacks-and-failures.md): what a failed read leaves in the config.
+- [Fallbacks and failures](03-fallbacks-and-failures.md): what happens when a read fails.
 - [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): override `fetchTree()`.

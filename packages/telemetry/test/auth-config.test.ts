@@ -32,6 +32,11 @@ describe('telemetry.auth configuration', () => {
     }
   });
 
+  it('accepts a token that holds :// further on', async () => {
+    const token = 'a+b/c=://d';
+    expect((await bootChild(auth({ token }), TELEMETRY_CONFIGURATION_SCHEMA)).config.get('telemetry.auth.token')).to.equal(token);
+  });
+
   it('accepts a permission or a list of them per endpoint', async () => {
     await bootChild(auth({ policies: { a: 'AccessPolicy', b: 'PublicPolicy' }, permissions: { a: 'telemetry:read', b: ['telemetry:read', 'logs:read'] } }), TELEMETRY_CONFIGURATION_SCHEMA);
   });
@@ -42,6 +47,8 @@ describe('telemetry.auth configuration', () => {
       ['a domain that is not a string', { domain: {} }, 'telemetry.auth.domain'],
       ['a skip flag that is not a boolean', { skipInDevelopment: {} }, 'telemetry.auth.skipInDevelopment'],
       ['a token that is not a string', { token: {} }, 'telemetry.auth.token'],
+      ['a token whose protocol is not registered', { token: 'aws-secrets://prod/metrics-token' }, 'telemetry.auth.token'],
+      ['such a token in capitals', { token: 'AWS-Secrets://prod/metrics-token' }, 'telemetry.auth.token'],
       ['policies that is not a map', { policies: 'AccessPolicy' }, 'telemetry.auth.policies'],
       ['an empty slot', { policies: { metrics: '' } }, 'telemetry.auth.policies.metrics'],
       ['a slot that is not a string', { policies: { metrics: ['AccessPolicy'] } }, 'telemetry.auth.policies.metrics'],

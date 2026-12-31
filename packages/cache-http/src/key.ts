@@ -90,7 +90,7 @@ export interface ResponseCacheRequest {
 
 export const responseCacheNamespace = (routeType: string, path: string): string => `http:${routeType.toUpperCase()} ${path}`;
 
-// Not CacheKeys.hash(): another encoding, so every stored key would change.
+// Not hashKey() of @spinajs/cache: another encoding, so every stored key would change.
 const digest = (parts: readonly unknown[]): string => sha256(JSON.stringify(parts), 'base64url');
 
 /**

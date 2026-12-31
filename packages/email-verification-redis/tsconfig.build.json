@@ -18,7 +18,10 @@
       "path": "../di/tsconfig.build.json"
     },
     {
-      "path": "../log/tsconfig.build.json"
+      "path": "../log-common/tsconfig.build.json"
+    },
+    {
+      "path": "../redis/tsconfig.build.json"
     },
     {
       "path": "../util/tsconfig.build.json"

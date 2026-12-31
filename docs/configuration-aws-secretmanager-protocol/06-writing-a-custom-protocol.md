@@ -7,7 +7,7 @@ A protocol is a class that extends `ConfigVarProtocol` from `@spinajs/configurat
 1. Extend `ConfigVarProtocol` and implement `get Protocol()` (the scheme with `://`) and `getVar(path, configuration)`.
 2. Decorate the class with `@Singleton()` and `@Injectable(ConfigVarProtocol)`; DI appends it to the `ConfigVarProtocol` list when the module is evaluated.
 3. `FrameworkConfiguration.loadProtocolVars()` resolves `Array.ofType(ConfigVarProtocol)` and maps each instance by `Protocol`.
-4. For each config string `<scheme>://<rest>` it calls `getVar(rest, rawConfig)`. The return value replaces the string; a thrown error is logged and the string stays.
+4. For each config string `<scheme>://<rest>` it calls `getVar(rest, rawConfig)`. The return value replaces the string; a thrown error is logged and the load fails with `InvalidConfiguration`.
 5. Inside `getVar()`, the helpers below handle parsing, caching and fallbacks.
 
 ## Services and extension points
@@ -139,7 +139,7 @@ public async getVar(path: string) {
   }
 }
 
-// Do: let the caller opt in to a fallback, otherwise rethrow so the failure is logged
+// Do: let the caller opt in to a fallback, otherwise rethrow so the load is refused
 public async getVar(path: string) {
   const { id, params } = parseAwsPath(path);
   try {
