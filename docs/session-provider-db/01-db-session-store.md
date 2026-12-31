@@ -21,7 +21,7 @@
 
 1. It reads the row by `SessionId` from the primary connection, with a flag that tells a `NULL` `Expiration` from an unreadable one. No row returns `null`.
 2. `toSession()` hands the columns to `StoredSessionReader` of `@spinajs/authn-session`. A row without a readable `Subject` returns `null`.
-3. A row with another column that cannot be read is a [damaged row](../authn-session/05-writing-a-session-store.md#damaged-rows): it counts as expired, and one warning names the subject and the fields. That covers `Data` that does not decode, a `NULL` or unknown `State`, an [unreadable `Expiration`](#unreadable-expiration) or `CreatedAt`, and an [unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`](#unreadable-impersonatorid-externalkey-or-tenant).
+3. A row with another column that cannot be read is a [damaged row](../authn-session/05-writing-a-session-store.md#damaged-rows): it counts as expired, and one warning names the subject and the fields. That covers `Data` that does not decode, a `NULL` or unknown `State`, an [unreadable `Expiration`](#unreadable-expiration) or `CreatedAt`, and an [unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`](#unreadable-impersonatorid-or-externalkey).
 4. An expired session returns `null`. The row stays until the sweep deletes it.
 
 ### Touch, `touch(session, only?)`
@@ -135,7 +135,6 @@ this.Config = _.merge(this.Config, {
 | `resolve()` / `dispose()` | public | Start and stop the sweep timer. |
 | `toSession(row)` | protected | Row to `ISession`. Override to read extra columns. |
 | `matching(subject, includeImpersonations?)` | protected | Sessions of a subject for `listBySubject()`, expired included. |
-| `persistable(expiration)` | protected | The value for the `Expiration` column: `NULL` only for `undefined`, the epoch for anything that is not a valid `DateTime`. Use it when your subclass writes that column. |
 | `CleanupInterval`, `CleanupBatch`, `CleanupTimer`, `Log`, `Orm`, `Reader` | protected | Sweep period, sweep batch size, timer handle, `db-session-store` logger, the injected `Orm` and `StoredSessionReader`. |
 
 ## Important behaviour
@@ -178,22 +177,21 @@ Setting `Expiration = NULL` instead of deleting makes the session never expire.
 
 On SQLite, write an `Expiration` by hand only as the store does, as ISO text in UTC (`2030-01-02T03:04:05.000Z`). The store can read some other forms, such as a number of seconds, but SQLite compares them as text and can take the session for expired: `touch` of it then answers `false`.
 
-### Unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`
+### Unreadable `ImpersonatorId` or `ExternalKey`
 
-Revoking an impersonator (`deleteBySubject(admin, { includeImpersonations: true })`), an IdP logout (`deleteByExternalKey`) and the revocation of a tenant (`deleteByTenant`) select rows by equality on `ImpersonatorId`, `ExternalKey` and `Tenant`, so a value present but unreadable would leave the session live after its revocation. Such a session counts as expired, as an unreadable `Expiration` does, and the warning names the subject and the column: an `ImpersonatorId` that is not a principal key with a non-empty type and id (`''`, `user:`, `:admin`, `admin`, `42`, `user%x:admin`, a SQLite blob), or a SQLite blob in `ExternalKey` or `Tenant` (any text is a key). Only `NULL` means not impersonated, no IdP session or bound to no tenant. The revocation does not delete such a row, because it cannot tell whose it is; `deleteBySubject(subject)` does, and so does the sweep once the row's `Expiration` passes. These queries find such rows. Only SQLite can hold a blob in these columns.
+Revoking an impersonator (`deleteBySubject(admin, { includeImpersonations: true })`) and an IdP logout (`deleteByExternalKey`) select rows by equality on `ImpersonatorId` and `ExternalKey`, so a value present but unreadable would leave the session live after its revocation. Such a session counts as expired, as an unreadable `Expiration` does, and the warning names the subject and the column: an `ImpersonatorId` that is not a principal key with a non-empty type and id (`''`, `user:`, `:admin`, `admin`, `42`, a SQLite blob), or a SQLite blob in `ExternalKey` (any text is a key). Only `NULL` means not impersonated or no IdP session. The revocation does not delete such a row, because it cannot tell whose it is; `deleteBySubject(subject)` does, and so does the sweep once the row's `Expiration` passes. To find the `ImpersonatorId` rows:
 
 ```sql
 -- PostgreSQL
-SELECT "Subject", "ImpersonatorId" FROM user_sessions WHERE position(':' in "ImpersonatorId") <= 1 OR position(':' in "ImpersonatorId") = length("ImpersonatorId")
-  OR position('%' in replace(replace(split_part("ImpersonatorId", ':', 1), '%25', '-'), '%3A', '-')) > 0;
+SELECT "Subject", "ImpersonatorId" FROM user_sessions WHERE position(':' in "ImpersonatorId") <= 1 OR position(':' in "ImpersonatorId") = length("ImpersonatorId");
 -- MySQL
-SELECT Subject, ImpersonatorId FROM user_sessions WHERE LOCATE(':', ImpersonatorId) <= 1 OR LOCATE(':', ImpersonatorId) = CHAR_LENGTH(ImpersonatorId)
-  OR INSTR(REPLACE(REPLACE(SUBSTRING_INDEX(ImpersonatorId, ':', 1), '%25', '-'), '%3A', '-'), '%') > 0;
--- SQLite
-SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'blob' OR typeof(Tenant) = 'blob' OR typeof(ImpersonatorId) = 'blob'
-  OR instr(ImpersonatorId, ':') <= 1 OR instr(ImpersonatorId, ':') = length(ImpersonatorId)
-  OR instr(replace(replace(substr(ImpersonatorId, 1, instr(ImpersonatorId, ':')), '%25', '-'), '%3A', '-'), '%') > 0;
+SELECT Subject, ImpersonatorId FROM user_sessions WHERE LOCATE(':', ImpersonatorId) <= 1 OR LOCATE(':', ImpersonatorId) = CHAR_LENGTH(ImpersonatorId);
+-- SQLite (also lists blobs, in either column)
+SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'blob' OR typeof(ImpersonatorId) = 'blob'
+  OR instr(ImpersonatorId, ':') <= 1 OR instr(ImpersonatorId, ':') = length(ImpersonatorId);
 ```
+
+`deleteByTenant` selects by equality on `Tenant` in the same way: a SQLite blob there makes the session count as expired, and only `NULL` means bound to no tenant.
 
 ## Best practices
 
