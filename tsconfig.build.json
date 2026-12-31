@@ -459,6 +459,9 @@
     },
     {
       "path": "packages/authz-cache/tsconfig.build.json"
+    },
+    {
+      "path": "packages/ai-tools/tsconfig.build.json"
     }
   ]
 }

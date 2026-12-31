@@ -119,6 +119,7 @@ The container, configuration, and the services other packages build on.
 | [`@spinajs/internal-logger`](internal-logger/README.md) | Logger for code that runs before the real one: buffers messages, then forwards them | Core |
 | [`@spinajs/replay`](replay/README.md) | Checks whether a logged computation would answer the same if it ran again at that instant | Core |
 | [`@spinajs/replay-orm`](replay-orm/README.md) | The past state of ORM models for a replay, and the `spinajs replay` command | Integration |
+| [`@spinajs/ai-tools`](ai-tools/README.md) | Marks that declare an operation of an app or package as a tool for AI agents | Contracts |
 
 ## HTTP and sockets
 
