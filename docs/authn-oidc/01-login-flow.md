@@ -26,7 +26,7 @@ A user signs in at an external identity provider (IdP) and comes back with a ses
    - the `state` query value equals the flow's state (constant-time compare);
    - `NonceStore.claim()` accepts the state as its first use, before any call to the provider;
    - the query carries no `error`, and a non-empty `code`;
-   - the RFC 9207 `iss` equals the configured issuer when sent, and is present when discovery advertises `authorization_response_iss_parameter_supported`.
+   - the RFC 9207 `iss`, when sent, equals the provider's issuer (GitHub: `https://<host>/login/oauth`), and is present when discovery advertises `authorization_response_iss_parameter_supported`.
 6. `exchangeCode()` posts the code, the redirect URI of the flow and the PKCE verifier to the token endpoint. See [Token exchange](#token-exchange).
 7. `validateIdToken()` checks the ID token. See [Security guarantees](09-security.md#id-token-checks).
 8. `fetchUserinfo()` reads userinfo when the provider config asks for it. Its `sub` must equal the ID token's.

@@ -337,7 +337,7 @@ describe('authn-oidc contracts', () => {
 
     it('OidcSecretRef, OidcEndpoints, OidcTokenEndpointAuth and OidcClaimPath are exactly the chosen shapes', () => {
       same<OidcSecretRef, { readonly secret: string }>(true);
-      same<OidcEndpoints, { readonly authorization: string; readonly token: string; readonly userinfo: string }>(true);
+      same<OidcEndpoints, { readonly authorization: string; readonly token: string; readonly userinfo: string; readonly issuer?: string }>(true);
       same<OidcTokenEndpointAuth, 'client_secret_basic' | 'client_secret_post'>(true);
       same<OidcClaimPath, string | readonly string[]>(true);
       same<OidcStrategyName, `oidc:${string}`>(true);

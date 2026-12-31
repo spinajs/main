@@ -43,6 +43,8 @@ export interface OidcEndpoints {
   readonly authorization: string;
   readonly token: string;
   readonly userinfo: string;
+  /** What the provider sends as `iss` on its callback (RFC 9207), when it has such a name; else a callback with `iss` is refused. */
+  readonly issuer?: string;
 }
 
 /**
