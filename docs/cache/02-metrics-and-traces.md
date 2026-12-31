@@ -9,11 +9,11 @@ Every cache counts through `Perf`, so the numbers reach every registered `PerfSi
 | `cache.stale` | counter | `cache`, `layer` | a stale value was served while a refresh runs |
 | `cache.miss` | counter | `cache`, `layer` | nothing usable was found |
 | `cache.store` | counter | `cache`, `layer` | an entry was written |
-| `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`, `refused`) | caching was off for the call, the store is skipped after failures, or it refused bumps that are not sent yet |
+| `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`, `refused`) | caching was off for the call, the store is skipped after failures, or it refused bumps that are not sent yet; `@spinajs/cache-orm` adds [its own](#the-query-cache-of-the-orm) |
 | `cache.invalidate` | counter, by tags | `cache`, `layer` | `invalidate(tags)` |
 | `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`); `@spinajs/cache-orm` adds [its own](#the-query-cache-of-the-orm) |
 | `messageBus.publishFailed` | counter | none | the transport refused a message, for example of `invalidate(tags)`. `@spinajs/message-bus` counts it |
-| `messageBus.unreadable` | counter | none | `@spinajs/cache-redis` dropped a message it cannot read |
+| `messageBus.unreadable` | counter | none | `@spinajs/cache-redis` dropped [a message it cannot read](../cache-redis/02-message-transport.md#important-behaviour) |
 | `cache.orm.tagLog.gapExpired` | counter, by gaps | `connection` | the tail of `@spinajs/cache-orm` gave up a sequence that [did not commit in time](../cache-orm/03-tag-log.md#late-commits) |
 | `cache.compute` | span (ms) | `cache`, `layer` | the computation of `wrap` |
 
@@ -41,11 +41,6 @@ store whatever its breaker says.
 | `publish` | finding the transport for the tags of a write | the entries it should drop stay until they end |
 | `port` | another package replaced the result cache of the ORM; counted for each select that wants the cache | every statement runs without a cache |
 
-Its `cache.skip` counts selects that `.cache()` covers and that run without the cache, with these values of `reason`:
-
-| `reason` | Why |
-| --- | --- |
-| `transaction` | the select runs inside a transaction |
-| `opaque` | what it reads cannot be described: a populate select, or a statement with `cache.orm.onOpaque: 'skip'` |
-| `untracked` | a populate select reads a table that no cacheable model maps |
-| `principal` | a populate select is filtered for the current user |
+Its `cache.skip` has four values of `reason` too: `transaction` for a statement with its own `.cache()`
+[inside a transaction](../cache-orm/01-reads.md#transactions), and `opaque`, `untracked` and `principal` for a select
+[that may not be cached](../cache-orm/01-reads.md#what-is-refused).
