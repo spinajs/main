@@ -21,7 +21,7 @@ Install the ORM driver you use, for example `@spinajs/orm-sqlite`.
 
 ## Quick start
 
-Point `emailVerification.orm.connection` at a connection your app already defines in `db.Connections`:
+Point the alias `email-verification-connection` at a connection your app already defines in `db.Connections`:
 
 ```js
 // config/email-verification.js of your app
@@ -31,8 +31,8 @@ export default {
   emailVerification: {
     enabled: true,
     store: 'OrmEmailVerificationStore',
-    orm: { connection: 'main' },
   },
+  db: { Aliases: { 'email-verification-connection': 'main' } },
 };
 ```
 
