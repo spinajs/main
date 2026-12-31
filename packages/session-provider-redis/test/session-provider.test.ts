@@ -333,6 +333,18 @@ describe('redis session provider', function () {
       expect(await rawClient().pttl('session:k-imp'), 'the key expires with the session').to.be.greaterThan(0);
     });
 
+    it('SR-session revocation: the index sets have no TTL', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const saved = session({ SessionId: 'k-sets', Subject: user('victim'), Impersonator: user('admin'), ExternalKey: 'ek-1', Tenant: 'acme' });
+
+      await store.save(saved);
+      await store.touch(saved);
+
+      const sets = ['session:subject:user:victim', 'session:impersonator:user:admin', 'session:external:ek-1', 'session:tenant:acme'];
+      expect(await Promise.all(sets.map((set) => rawClient().pttl(set))), '-1 is a key without a TTL').to.deep.equal([-1, -1, -1, -1]);
+    });
+
     it('set keys escape the principal type like principalKey', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();

@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider, decodeSessionData, encodeSessionData, storageKeyOf } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { AuthnFacts } from '@spinajs/authn/contracts';
-import type { AttributeValue } from '@aws-sdk/client-dynamodb';
+import type { AttributeValue, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DI, Injectable } from '@spinajs/di';
 import { LogLevel } from '@spinajs/log';
 import type { ILogEntry, MemoryTarget } from '@spinajs/log';
@@ -255,6 +255,14 @@ describe('dynamodb session provider', function () {
       await savedWith(store, 'no-owner', 'Subject', { N: '0' });
 
       expect(await logged(() => store.restore('no-owner'))).to.deep.equal([null, []]);
+    });
+  });
+
+  describe('the DynamoDB client', () => {
+    it('is built from authn.session.aws.config', async () => {
+      const store = await bootStore({ aws: { createTable: false, config: { region: 'eu-north-1', endpoint: 'http://127.0.0.1:9' } } });
+
+      expect(await (Reflect.get(store, 'DynamoDb') as DynamoDBClient).config.region()).to.equal('eu-north-1');
     });
   });
 
@@ -550,6 +558,17 @@ describe('dynamodb session provider', function () {
         expect(view.Expiration).to.equal(expiration);
       });
     }
+
+    it('touch passes on a write error that is not a lost condition, without another round', async () => {
+      const { store, view } = await savedAbsolute('r-refused');
+      const refused = Object.assign(new Error('too many requests'), { name: 'ThrottlingException' });
+      fake.around = (name, _input, run) => (name === 'UpdateItemCommand' ? Promise.reject(refused) : run());
+      fake.sent.length = 0;
+
+      await expect(store.touch(view)).to.be.rejectedWith(refused);
+
+      expect(commands()).to.deep.equal(['GetItemCommand', 'UpdateItemCommand']);
+    });
 
     const RACES: [string, (id: string) => void][] = [
       ['deleted', (id) => fake.items.delete(id)],

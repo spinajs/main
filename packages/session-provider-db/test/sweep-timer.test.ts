@@ -36,6 +36,12 @@ describe('db session provider sweep timer', function () {
     expect(await storedKeys()).to.deep.equal([]);
   });
 
+  it('does not keep the process alive', async () => {
+    const store = await bootStore({ db: { cleanupInterval: INTERVAL } });
+
+    expect((Reflect.get(store, 'CleanupTimer') as NodeJS.Timeout).hasRef()).to.equal(false);
+  });
+
   it('starts no timer when cleanupInterval is 0', async () => {
     const store = await bootStore({ db: { cleanupInterval: 0 } });
 
