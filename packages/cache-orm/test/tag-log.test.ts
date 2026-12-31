@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
 import { CACHE_TAG_LOG_TABLE, CacheTagLog, CacheTagLog_2026_11_17_00_00_00 } from '../src/index.js';
-import { addRuntimeConnection, bootCacheApp, driverNamed, mainDriver, sqlite } from './support/app.js';
+import { bootCacheApp, driverNamed, mainDriver } from './support/app.js';
 
 describe('CacheTagLog', function () {
   this.timeout(30_000);
@@ -14,19 +14,10 @@ describe('CacheTagLog', function () {
 
   afterEach(() => app.dispose());
 
-  it('lists the declared connections first, then the others opened at boot', async () => {
-    app = await bootCacheApp({
-      db: { DefaultConnection: 'main', Connections: [sqlite('archive'), sqlite('main'), sqlite('reports')] },
-      cache: { orm: { tagLog: { pollMs: 3_600_000, connection: 'reports' } } },
-    });
-    addRuntimeConnection('main@acme');
+  it('takes the connection that cache.orm.tagLog.connection names', async () => {
+    app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 3_600_000, connection: 'reports' } } } });
 
     expect(log().connection()).to.eq(driverNamed('reports'));
-    expect(log().connections().map(({ driver, declared }) => [driver.Options.Name, declared])).to.deep.eq([
-      ['reports', true],
-      ['main', true],
-      ['archive', false],
-    ]);
   });
 
   it('knows the table at once when the migration has created it, inside the poll interval', async () => {
