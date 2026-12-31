@@ -64,7 +64,7 @@ The default source is the `disposable_email_blocklist.conf` file of the `disposa
 | --- | --- | --- | --- | --- |
 | `...providers[].name` | `string` | required | `^[a-z0-9][a-z0-9_.-]{0,62}$` | Provider name; the result source is `http:<name>` |
 | `...providers[].url` | `string` | required | `https://` and contains `{domain}` | URL template; `{domain}` becomes the percent-encoded domain. No user name or password in the URL: such a URL is refused, because `fetch` quotes it in its error. Put an API key in `headers` |
-| `...providers[].headers` | `Record<string,string>` | `{}` | Names are HTTP field-name tokens (RFC 9110); values hold no control character (CR, LF, NUL, tab, DEL) | Request headers, for example an API key. Never logged |
+| `...providers[].headers` | `Record<string,string>` | `{}` | Names are HTTP field-name tokens (RFC 9110); values hold no control character (CR, LF, NUL, tab, DEL) and do not begin like `name://`, except `http://` and `https://` | Request headers, for example an API key. Never logged |
 | `...providers[].resultPath` | `string` | required | Dot path into the JSON answer | Where the value to test sits |
 | `...providers[].refuseWhen` | `(boolean \| string \| number)[]` | `[true]` | At least one scalar | Values at `resultPath` that mean refuse |
 | `...providers[].reason` | `string` | `'refused_by_provider'` | `^[a-z0-9_]{1,64}$` | `reason` of the refusal |
@@ -76,7 +76,7 @@ The default source is the `disposable_email_blocklist.conf` file of the `disposa
 | --- | --- | --- | --- | --- |
 | `emailVerification.orm.connection` | `string` | `'email-verification-connection'` | A connection name known to the ORM | [ORM store](../email-verification-orm/README.md) connection |
 | `emailVerification.orm.cleanupIntervalMs` | `integer` | `600000` | `>= 1000` | How often the ORM store deletes expired rows |
-| `emailVerification.redis` | `object` | `{ keyPrefix: 'ev:' }` | ioredis `RedisOptions` | [Redis store](../email-verification-redis/README.md) connection, passed to the client as it is |
+| `emailVerification.redis` | `object` | `{ keyPrefix: 'ev:' }` | ioredis `RedisOptions`, and a `url` that starts with `redis://` or `rediss://` | [Redis store](../email-verification-redis/README.md) connection, passed to the client as it is. A `password` that begins like `name://` is refused |
 | `emailVerification.dynamodb.table` | `string` | `'email-verification'` | At least 3 characters | [DynamoDB store](../email-verification-dynamodb/README.md) table |
 | `emailVerification.dynamodb.config` | `object` | `{}` | AWS SDK `DynamoDBClientConfig` | Client configuration |
 | `emailVerification.dynamodb.createTable` | `boolean` | `true` | | Create the table and enable TTL when missing |

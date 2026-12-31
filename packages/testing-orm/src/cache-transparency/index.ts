@@ -100,8 +100,8 @@ function replay(seed: number | undefined): { seed: number; path?: string } {
 
 /** The registered scope must be the one the cache reads, or the suite would compare a cache with itself. */
 async function transparencyScope(container: IContainer): Promise<TransparencyScope> {
-  const scope = (await container.resolve(Array.chainOf(CacheScope))).find((candidate): candidate is TransparencyScope => candidate instanceof TransparencyScope);
-  if (scope === undefined || (await scope.bypassing(() => container.resolve(CacheKeys).storeKey(DEFAULT_CACHE, 'probe'))) !== null) {
+  const scope = container.resolve(Array.ofType(CacheScope)).find((candidate): candidate is TransparencyScope => candidate instanceof TransparencyScope);
+  if (scope === undefined || (await scope.bypassing(() => Promise.resolve(container.resolve(CacheKeys).storeKey(DEFAULT_CACHE, 'probe')))) !== null) {
     throw new InvalidOperation('cacheTransparency: the cache does not read the TransparencyScope the suite registered');
   }
   return scope;

@@ -11,9 +11,3 @@ export class CacheTagLogWriteFailed extends Exception {}
 
 /** A class declared cacheable that maps a table but is not a model of the Orm: its statements run as the model it extends. */
 export class CacheUnlistedModel extends Exception {}
-
-/**
- * The errors of `.cache()` that fail the statement; any other failure of the cache leaves it uncached.
- * @internal
- */
-export const isRefusal = (error: unknown): boolean => error instanceof CacheOpaqueStatement || error instanceof CacheUntrackedTable || error instanceof CacheUnlistedModel;

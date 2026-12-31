@@ -21,6 +21,7 @@ In emit mode the scheduler decides when, and a queue worker does the work: every
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, JobProgressCallback, QueueJob, QueueService } from '@spinajs/queue';
 import { Schedule, ScheduledTask } from '@spinajs/scheduler';
 
@@ -41,6 +42,8 @@ export class DailyDigest extends ScheduledTask {}
 
 // In the worker process.
 export async function startDigestWorker(): Promise<void> {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(SendDailyDigest);
 }

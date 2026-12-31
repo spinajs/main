@@ -27,7 +27,7 @@ A `JobRetentionService` deletes old rows from `queue_jobs` on a timer, so the ta
 | `queue.retention.enabled` | `boolean` | `false` | | Start the periodic purge |
 | `queue.retention.maxAge` | `number` (ms) | unset | integer `>= 0` | Rows created longer ago than this are purged. Unset: no purge, even when enabled |
 | `queue.retention.statuses` | `string[]` | `['success', 'error', 'dead']` | `JobStatus` values | Statuses to purge |
-| `queue.retention.interval` | `number` (ms) | `3600000` (1 hour) | integer `> 0` | Time between purges |
+| `queue.retention.interval` | `number` (ms) | `3600000` (1 hour) | integer from `1` to `2147483647` (about 24.8 days) | Time between purges |
 
 The whole block is passed to the implementation, so a custom implementation can read its own extra keys.
 

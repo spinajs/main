@@ -18,6 +18,9 @@
       "path": "../di/tsconfig.build.json"
     },
     {
+      "path": "../dynamodb/tsconfig.build.json"
+    },
+    {
       "path": "../log/tsconfig.build.json"
     },
     {
