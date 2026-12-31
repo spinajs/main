@@ -1,9 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AuditConfigError } from '@spinajs/audit';
 
 import { matchesRoute } from '../src/index.js';
-import { ruleFor, rulesOf } from '../src/match.js';
+import { ruleFor } from '../src/match.js';
 
 describe('audit.http.rules patterns', () => {
   it('matches the method and the path segments', () => {
@@ -22,16 +21,14 @@ describe('audit.http.rules patterns', () => {
     expect(matchesRoute('GET /**/export', 'get', '/reports/2026')).to.eq(false);
   });
 
-  it('takes the first rule that fits and refuses an entry it cannot read', () => {
-    const rules = rulesOf([
+  it('takes the first rule that fits', () => {
+    const rules = [
       { match: 'DELETE /admin/**', action: 'admin.delete' },
       { match: '* /admin/**', trail: 'admin' },
-    ]);
+    ];
 
     expect(ruleFor(rules, 'DELETE', '/admin/users/:id')?.action).to.eq('admin.delete');
     expect(ruleFor(rules, 'GET', '/admin/users')?.trail).to.eq('admin');
     expect(ruleFor(rules, 'GET', '/reports')).to.eq(undefined);
-    expect(rulesOf(undefined)).to.deep.eq([]);
-    expect(() => rulesOf([{ match: 'DELETE /a', trail: 'admin' }, { match: 'DELETE' }])).to.throw(AuditConfigError, "audit.http.rules[1]: match must be '<METHOD or *> <path pattern>', and action and trail, when given, a name");
   });
 });

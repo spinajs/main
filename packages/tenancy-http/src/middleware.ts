@@ -4,7 +4,7 @@ import { Config } from '@spinajs/configuration';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { RouteMiddleware } from '@spinajs/http';
 import type { IController, IMiddlewareContext, IMiddlewareDescriptor, IRoute, MiddlewareStage } from '@spinajs/http';
-import { TENANCY_DEFAULTS, TenantUnavailable, allTenantsScope, applyTenantScope, tenantScopeOf } from '@spinajs/tenancy';
+import { TenantUnavailable, allTenantsScope, applyTenantScope, tenantScopeOf } from '@spinajs/tenancy';
 import type { TenantRecord, TenantResolver, TenantScope } from '@spinajs/tenancy';
 import type { Principal } from '@spinajs/principal';
 import { resolveTenant } from './admission.js';
@@ -64,10 +64,10 @@ export class TenantMiddleware extends RouteMiddleware {
   @Autoinject(Container)
   protected Container: IContainer;
 
-  @Config('tenancy.http.resolvers', { defaultValue: TENANCY_DEFAULTS.http.resolvers })
+  @Config('tenancy.http.resolvers')
   protected ResolverNames: readonly string[];
 
-  @Config('tenancy.http.unknownTenant', { defaultValue: TENANCY_DEFAULTS.http.unknownTenant })
+  @Config('tenancy.http.unknownTenant')
   protected UnknownTenant: number;
 
   protected Resolvers: TenantResolver[] = [];

@@ -25,6 +25,9 @@
     },
     {
       "path": "../queue/tsconfig.json"
+    },
+    {
+      "path": "../util/tsconfig.json"
     }
   ]
 }

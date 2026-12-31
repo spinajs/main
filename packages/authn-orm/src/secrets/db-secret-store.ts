@@ -6,11 +6,12 @@ import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm, UniqueViolation, everyNthCall } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { _check_arg, _finite, _gt, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import type { DateTime } from 'luxon';
 
 import { identityKey } from '../identity.js';
 import { AuthnSecret } from '../models/AuthnSecret.js';
-import { checkedMs, checkedText, instant, sha256hex } from '../support/sql.js';
+import { checkedMs, checkedText, instant } from '../support/sql.js';
 import { columnValues } from '../support/values.js';
 
 const PURPOSE_MAX = 32;
@@ -20,7 +21,7 @@ const PURGE_BATCH = 500;
 const RAW_MAX = 1024;
 
 /** The length before each part keeps two different triples from giving one text. */
-const valueHash = (identity: string, purpose: string, value: string): string => sha256hex(['authn-secret-value', identity, purpose, value].map((part) => `${part.length}:${part}`).join(''));
+const valueHash = (identity: string, purpose: string, value: string): string => sha256(['authn-secret-value', identity, purpose, value].map((part) => `${part.length}:${part}`).join(''));
 
 /**
  * `authn_secret`: single-use secrets stored as a hex SHA-256 only (SR-09): of the secret itself for 32 random bytes as
@@ -51,7 +52,7 @@ export class DbSecretStore extends SecretStore {
 
     const raw = value ?? randomBytes(32).toString('base64url');
     await AuthnSecret.destroy().where('identity', key).where('purpose', purpose);
-    const hash = value === undefined ? sha256hex(raw) : valueHash(key, purpose, value);
+    const hash = value === undefined ? sha256(raw) : valueHash(key, purpose, value);
     try {
       await AuthnSecret.insert(columnValues<AuthnSecret>({ id: randomUUID(), identity: key, purpose, secret_hash: hash, expires_at: instant(nowMs + ttlSeconds * 1000), used_at: null, created_at: instant(nowMs) }));
     } catch (err) {
@@ -74,7 +75,7 @@ export class DbSecretStore extends SecretStore {
 
     const rows = await AuthnSecret.query()
       .columns(['id', 'identity', 'purpose', 'expires_at'])
-      .whereIn('secret_hash', [sha256hex(raw), valueHash(key, purpose, raw)])
+      .whereIn('secret_hash', [sha256(raw), valueHash(key, purpose, raw)])
       .where('identity', key)
       .where('purpose', purpose)
       .whereNull('used_at');

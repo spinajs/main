@@ -20,7 +20,7 @@ export function findUnguardedRoutes(controllers: Iterable<object>): string[] {
 
     for (const [method, route] of descriptor.Routes) {
       // A route decorator without a verb decorator is no route; http refuses it at registration.
-      if (route.InternalType === RouteType.UNKNOWN) continue;
+      if (route.Type === RouteType.UNKNOWN) continue;
       const access = routeAccess(type, method);
       if (route.Policies.length > 0 || descriptor.Policies.length > 0 || access.route || access.controller || access.anonymous || route.Public !== undefined || descriptor.Public !== undefined) continue;
       found.push(`${(type as { name: string }).name}.${String(method)}`);
@@ -35,7 +35,7 @@ export class UnguardedRoutesReport {
   @Logger('authz-http')
   protected Log: Log;
 
-  @Config('authz.http.unguardedRoutes', { defaultValue: 'warn' })
+  @Config('authz.http.unguardedRoutes')
   protected Mode: UnguardedRoutesMode;
 
   private readonly warned = new Set<string>();

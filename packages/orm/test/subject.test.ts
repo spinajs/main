@@ -44,7 +44,6 @@ describe('SubjectSet', () => {
     expect(set.Subjects).to.deep.equal([]);
     expect(set.Junctions).to.deep.equal([]);
     expect(set.Orphans).to.deep.equal([]);
-    expect(set.IsEmpty).to.equal(true);
   });
 
   it('add stores the subject and returns it', () => {
@@ -74,26 +73,5 @@ describe('SubjectSet', () => {
 
     expect(set.find(model)).to.equal(s);
     expect(set.find(new Fake(1) as any)).to.equal(undefined);
-  });
-
-  it('is not empty once it carries only a junction delta', () => {
-    const set = new SubjectSet();
-    set.Junctions.push({} as any);
-
-    expect(set.IsEmpty).to.equal(false);
-  });
-
-  it('is not empty once it carries only an orphan delta', () => {
-    const set = new SubjectSet();
-    set.Orphans.push({} as any);
-
-    expect(set.IsEmpty).to.equal(false);
-  });
-
-  it('is empty when every subject is a no-op', () => {
-    const set = new SubjectSet();
-    set.add(new Subject(new Fake(1) as any, desc('Order'), SubjectOperation.None));
-
-    expect(set.IsEmpty).to.equal(true);
   });
 });

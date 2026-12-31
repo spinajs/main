@@ -2,13 +2,9 @@
 
 Every code `spinajs doctor` and `spinajs build` can report, what it means and how to fix it.
 
-Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity (`error` by default; `--fail-on warning` fails on warnings too), otherwise with `0`. `spinajs build` prints its diagnostics and a count per severity. It exits with `1` when a diagnostic is an `error`, or a `warning` with `--fail-on-warning`; `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs doctor`](../doctor.md) and [the compiler](../README.md#diagnostics).
+Codes marked **doctor** come from `spinajs doctor`, which reads `app.manifest.json`. Codes marked **build** come from `spinajs build`. Run `spinajs doctor --fail-on warning` to fail a CI run on warnings too.
 
-In the Output of each page, line numbers count from the first line after the sample's file-name comment.
-
-Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
-
-## DI: dependency injection
+## DI · Dependency injection
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -16,7 +12,7 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [DI002](DI002.md) | error / warning | `spinajs doctor` | A dependency cycle between services (warning when an `optional` or `@LazyInject` edge breaks it). |
 | [DI003](DI003.md) | error / warning | `spinajs doctor` | An asynchronous service injected into a synchronous one, or `DI.resolve()` of an asynchronous service without `await`. |
 
-## HTTP: routes and controllers
+## HTTP · Routes
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -28,7 +24,7 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [HTTP006](HTTP006.md) | warning | `spinajs doctor` | A route marked `@Public` that also has `@Access` or `@Policy` on it or on its class. |
 | [HTTP007](HTTP007.md) | warning | `spinajs doctor`, `spinajs build` | A route that returns `Page<T>` or `CursorPage<T>` but has no page parameter. |
 
-## CFG: configuration
+## CFG · Configuration
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -38,21 +34,21 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [CFG004](CFG004.md) | error | `spinajs doctor` | A name in `http.routes.middlewares` that no registered `RouteMiddleware` has. |
 | [CFG010](CFG010.md) | warning | `spinajs build` | A configuration schema that is not a literal with `$id` and `$configurationModule`. |
 
-## BLD: build
+## BLD · Build fragments
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [BLD001](BLD001.md) | error | `spinajs doctor` | A dependency fragment older than its build output, or missing. |
 
-## ORM: models and queries
+## ORM · Models and queries
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [ORM001](ORM001.md) | warning | `spinajs doctor` | A model loaded by `@FromModel` that is not an `@AccessResource`. |
-| [ORM101](ORM101.md) | warning; error with strict columns | `spinajs build` | A relation read inside a loop over rows that never populated it. |
-| [ORM102](ORM102.md) | warning; error with strict columns | `spinajs build` | A query awaited inside a loop (N+1). |
+| [ORM101](ORM101.md) | warning / error | `spinajs build` | A relation read inside a loop over rows that never populated it (an error with strict columns). |
+| [ORM102](ORM102.md) | warning / error | `spinajs build` | A query awaited inside a loop, N+1 (an error with strict columns). |
 
-## SCH: schemas
+## SCH · Schemas
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -63,7 +59,7 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [SCH005](SCH005.md) | warning | `spinajs build` | Two different types that derive to one schema `$id`. |
 | [SCH006](SCH006.md) | warning | `spinajs build` | An explicit `@Schema` the build cannot fully evaluate. |
 
-## SOCK: socket contracts
+## SOCK · Socket contracts
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -74,7 +70,7 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [SOCK005](SOCK005.md) | error | `spinajs doctor` | Two `defineContract` declarations with one id. |
 | [SOCK006](SOCK006.md) | warning | `spinajs doctor` | A `$data` pointer that names no property, or an optional one. |
 
-## TEN: tenancy
+## TEN · Tenancy
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -82,7 +78,7 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [TEN003](TEN003.md) | warning | `spinajs doctor` | A unique index of a row-mode tenant model without the tenant column. |
 | [TEN004](TEN004.md) | warning | `spinajs doctor` | A route, schedule or job that declares no tenancy in an app with tenant models. |
 | [TEN005](TEN005.md) | warning | `spinajs doctor` | An across-tenants call whose reason is not a string literal. |
-| [TEN006](TEN006.md) | error | `spinajs doctor` | A schema-mode tenant model on a connection that is neither PostgreSQL nor PGlite. |
+| [TEN006](TEN006.md) | error | `spinajs doctor` | A schema-mode tenant model on a connection that is neither PostgreSQL nor PGlite, or (`--config`) on PGlite without `Options.Shared`. |
 | [TEN007](TEN007.md) | error | `spinajs doctor` | `.acrossTenants()` on a schema-mode tenant model. |
 | [TEN008](TEN008.md) | warning | `spinajs doctor` | The across-tenants mark of `@spinajs/tenancy-orm` used by hand. |
 | [TEN009](TEN009.md) | warning | `spinajs doctor` | `TenantMiddleware` in `http.routes.middlewares` with options. |
@@ -92,13 +88,13 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [TEN014](TEN014.md) | warning | `spinajs doctor` | A tenant model with `rls` on a connection that is neither PostgreSQL nor PGlite. |
 | [TEN016](TEN016.md) | warning | `spinajs build` | A `registerTenantModel()` call whose first argument names no class. |
 
-## PRV: privacy
+## PRV · Privacy
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [PRV001](PRV001.md) | warning | `spinajs build` | A `registerDataSubject()` or `registerPersonalData()` call whose first argument names no class. |
 
-## AUTHZ: authorization
+## AUTHZ · Authorization
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -116,7 +112,18 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [AUTHZ012](AUTHZ012.md) | error | `spinajs build` | A class registered twice as an access resource with different options. |
 | [AUTHZ013](AUTHZ013.md) | warning | `spinajs build` | `@Access` or `@Policy` on a socket controller or handler. |
 
-## WF: workflows
+## CACHE · Caching
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [CACHE001](CACHE001.md) | warning | `spinajs doctor` | `CacheControl` or `@ResponseCache` on a route where it never works. |
+| [CACHE002](CACHE002.md) | warning | `spinajs doctor` | A reply redacted per caller (`@Access` with `fields`) that is cached for more callers. |
+| [CACHE003](CACHE003.md) | warning | `spinajs doctor` | An `sql` template that writes the table of a cacheable model. |
+| [CACHE004](CACHE004.md) | warning | `spinajs doctor` | A `public` reply of a guarded route that names no `vary`. |
+| [CACHE005](CACHE005.md) | warning | `spinajs build`, `spinajs doctor` | A `.cache()` call that throws when the query runs. |
+| [CACHE010](CACHE010.md) | warning | `spinajs build`, `spinajs doctor` | A `@ResponseCache` route that reaches a read filtered by `.accessible()`. |
+
+## WF · Workflows
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -128,20 +135,20 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [WF006](WF006.md) | warning | `spinajs build` | A `@Workflow` name or version the build cannot read. |
 | [WF007](WF007.md) | error | `spinajs build` | A `@Workflow` name or version the registry refuses at start. |
 
-## SQL: `sql` templates
+## SQL · SQL templates
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [SQL001](SQL001.md) | error | `spinajs doctor` | A template that does not parse in the dialect of its connection. |
 | [SQL002](SQL002.md) | error | `spinajs doctor` | A table no model maps. |
-| [SQL003](SQL003.md) | error / warning | `spinajs doctor` | A column no model declares (error on an exhaustive model). |
+| [SQL003](SQL003.md) | error / warning | `spinajs doctor` | A column no model declares (error on an exhaustive model), or one whose prefix does not provide it (error). |
 | [SQL004](SQL004.md) | error | `spinajs doctor` | An unqualified column of more than one table. |
 | [SQL005](SQL005.md) | error | `spinajs doctor` | A declared `sql<R>` row that differs from the query's row. |
 | [SQL006](SQL006.md) | error | `spinajs doctor` | An `INSERT` whose `VALUES` row does not match its column list. |
 | [SQL010](SQL010.md) | info | `spinajs doctor` | A dynamic template, which is not checked. |
 | [SQL011](SQL011.md) | warning | `spinajs doctor` | A connection with templates and no dialect. |
 
-## CMP: the compiler
+## CMP · Compiler
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
@@ -153,21 +160,52 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [CMP006](CMP006.md) | warning | `spinajs build` | An app class that no scan of its section's `system.dirs` loads. |
 | [CMP007](CMP007.md) | error | `spinajs build` | No `system.dirs` entry maps to a source folder of the app; no manifest is written. |
 | [CMP008](CMP008.md) | warning | `spinajs build` | A `system.dirs` entry with no source folder behind it. |
-| [CMP009](CMP009.md) | warning / info | `spinajs build` | A controller base from a package whose manifest fragment is unreadable or missing. |
+| [CMP009](CMP009.md) | info / warning | `spinajs build` | A controller base from a package whose manifest fragment is unreadable or missing. |
 | [CMP010](CMP010.md) | warning | `spinajs build` | An `@SqlDialect` class the build cannot record. |
 | [CMP011](CMP011.md) | info | `spinajs build` | A class that extends a class with a framework base's name declared elsewhere. |
 
-## CLI: the command line
+## PLG · Compiler plugins
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [PLG001](PLG001.md) | info | `spinajs build` | A plugin of a dependency that `spinajs.compilerPlugins` does not allow, so it was not run. |
+| [PLG002](PLG002.md) | error | `spinajs build`, `spinajs doctor` | A plugin file that is missing, does not load, or lies outside its package. |
+| [PLG003](PLG003.md) | error | `spinajs build`, `spinajs doctor` | A default export that is no plugin, or one built on another copy of `@spinajs/compiler-api`. |
+| [PLG004](PLG004.md) | error | `spinajs build`, `spinajs doctor` | A plugin that names itself after another package. |
+| [PLG005](PLG005.md) | error | `spinajs build` | Plugins that wait for each other. |
+| [PLG006](PLG006.md) | error | `spinajs build`, `spinajs doctor` | An invalid `spinajs.compilerPlugins` list, or an invalid plugin declaration. |
+| [PLG007](PLG007.md) | error | `spinajs build` | A section `analyze` returned that `writes` does not name. |
+| [PLG008](PLG008.md) | error | `spinajs build` | Two plugins that write the same key of `authz` or `tenancy`. |
+| [PLG009](PLG009.md) | error | `spinajs build` | An `amend` hook that returns no entry, or changes or removes a field. |
+| [PLG010](PLG010.md) | info | `spinajs build` | `@spinajs` markers of a package `spinajs.compilerPlugins` does not allow. |
+| [PLG011](PLG011.md) | error | `spinajs build` | A plugin hook that throws. |
+
+## CLI · Command line
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [CLI001](CLI001.md) | warning | `spinajs build` | A build run from another folder than its `tsconfig`'s. |
 | [CLI002](CLI002.md) | error | `spinajs build` | A written manifest that fails its JSON Schema; the file is removed. |
-| DOCTOR | error | `spinajs doctor` | A manifest that cannot be read: missing, not JSON, another `manifestVersion` or failing its schema. Run `spinajs build` first. |
+| [DOCTOR](DOCTOR.md) | error | `spinajs doctor` | A manifest that cannot be read: missing, not JSON, another `manifestVersion` or failing its schema. |
 
-## TYP: runtime types
+## TYP · Runtime types
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [TYP001](TYP001.md) | info | `spinajs build` | A route argument, socket payload or injected property whose class is not exported. |
 | [TYP002](TYP002.md) | info | `spinajs build` | Such a type declared in a package without a manifest fragment or in an ambient module. |
+
+## Severity and exit code
+
+- Each diagnostic has a severity: `error`, `warning` or `info`.
+- `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity, `error` by default, otherwise with `0`. See [Exit code](../doctor.md#exit-code).
+- `spinajs build` prints its diagnostics and a count per severity. It exits with `1` on an `error`, and with `--fail-on-warning` also on a `warning`. `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs build`](../../cli/08-command-reference.md#build).
+
+In the Output of each page, line numbers count from the first line after the sample's file-name comment.
+
+## Related
+
+- [`spinajs doctor`](../doctor.md): the rules, own packages, and how to silence a finding.
+- [Authz flow findings](../authz-flow.md): what the build follows from an entry point to a query.
+- [N+1 diagnostics](../n-plus-one.md): how the build finds a query in a loop.
+- [Manifest](../../manifest/README.md): the file that doctor reads.

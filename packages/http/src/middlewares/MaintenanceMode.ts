@@ -5,25 +5,17 @@ import { Config } from '@spinajs/configuration';
 import { HTTP_STATUS_CODE, LifecycleState, ServerMiddleware } from '../interfaces.js';
 import type { IMiddlewareContext, Response } from '../interfaces.js';
 import { RawJsonResponse } from '../response-methods/rawJson.js';
+import { underPath } from '../util/under-path.js';
 
 export interface IMaintenanceConfiguration {
-  enabled?: boolean;
+  enabled: boolean;
   /** Seconds sent in `Retry-After`. */
-  retryAfter?: number;
+  retryAfter: number;
   /** Path prefixes answered as usual during maintenance, matched on a segment boundary, case-insensitively. */
-  allow?: string[];
-  message?: string;
+  allow: string[];
+  message: string;
 }
-
-const MAINTENANCE_MESSAGE = 'The service is down for maintenance, try again later';
 const SHUTTING_DOWN_BODY = Object.freeze({ error: Object.freeze({ code: 'shutting_down', message: 'The server is shutting down, try again' }) });
-
-// Express matches routes case-insensitively, so an allowed prefix must too.
-const underPath = (path: string, prefix: string): boolean => {
-  const p = path.toLowerCase();
-  const r = prefix.toLowerCase().replace(/\/+$/, '');
-  return p === r || p.startsWith(`${r}/`);
-};
 
 /** The part of `HttpServer` the lifecycle events carry that this middleware reads. */
 interface ILifecycleSource {
@@ -51,7 +43,7 @@ interface ILifecycleSource {
 @Injectable(ServerMiddleware)
 export class MaintenanceMode extends ServerMiddleware {
   @Config('http.maintenance')
-  protected Maintenance: IMaintenanceConfiguration | undefined;
+  protected Maintenance: IMaintenanceConfiguration;
 
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -72,7 +64,7 @@ export class MaintenanceMode extends ServerMiddleware {
 
   /** Whether requests are answered with the maintenance 503: `enable()`/`disable()`, else `http.maintenance.enabled`. */
   public get Active(): boolean {
-    return this.override ?? this.config().enabled === true;
+    return this.override ?? this.config().enabled;
   }
 
   public enable(): void {
@@ -110,19 +102,19 @@ export class MaintenanceMode extends ServerMiddleware {
     }
 
     const cfg = this.config();
-    if (cfg.allow?.some((prefix) => underPath(req.path, prefix))) {
+    if (cfg.allow.some((prefix) => underPath(req.path, prefix))) {
       return undefined;
     }
 
     return new RawJsonResponse(
       HTTP_STATUS_CODE.SERVICE_UNAVAILABLE,
-      { error: { code: 'maintenance', message: cfg.message ?? MAINTENANCE_MESSAGE } },
-      { Headers: [{ Name: 'Retry-After', Value: String(cfg.retryAfter ?? 60) }] },
+      { error: { code: 'maintenance', message: cfg.message } },
+      { Headers: [{ Name: 'Retry-After', Value: String(cfg.retryAfter) }] },
     );
   }
 
   // always mounted: the @Config getter would resolve the section on every request of every app
   private config(): IMaintenanceConfiguration {
-    return (this.settings ??= this.Maintenance ?? {});
+    return (this.settings ??= this.Maintenance);
   }
 }

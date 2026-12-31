@@ -1,0 +1,181 @@
+---
+/** The top of a landing page. It holds the H1. The `lead` slot takes inline content only. */
+import Band from '../../assets/pattern-band.svg';
+import Quarters from '../../assets/pattern-hero.svg';
+import Release from '../../assets/pattern-release.svg';
+import SectionHead from './SectionHead.astro';
+
+interface Props {
+  label?: string;
+  title: string;
+  soft?: string;
+  /**
+   * `home` is the band, on phones as a strip above the label. `release` is the large pattern with the largest headline.
+   * `product` is the dark top of a product page: the pattern starts at the bar, and the slot `logo` stands above the headline.
+   */
+  art?: 'home' | 'band' | 'release' | 'product';
+}
+
+const PATTERNS = { home: Band, band: Band, release: Release, product: Quarters };
+
+const { label, title, soft, art } = Astro.props;
+const Pattern = art && PATTERNS[art];
+---
+
+<div class:list={['hero', art]} data-theme={art === 'product' ? 'dark' : undefined}>
+  {Pattern && <div class="art" aria-hidden="true"><Pattern /></div>}
+  <div class="text">
+    <slot name="logo" />
+    <SectionHead size={art === 'release' || art === 'product' ? 'display' : 'hero'} label={label} title={title} soft={soft}>
+      <slot name="lead" slot="lead" />
+    </SectionHead>
+    <slot />
+  </div>
+</div>
+
+<style>
+  .hero {
+    position: relative;
+    padding-block: 1.5rem 2.5rem;
+    padding-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
+    overflow: hidden;
+  }
+
+  .hero:not(:last-child) {
+    border-bottom: var(--docs-border);
+  }
+
+  .text {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    margin-block: 0;
+  }
+
+  .text > :global(*) {
+    margin-block: 0;
+  }
+
+  .art {
+    display: none;
+    color: var(--docs-accent);
+  }
+
+  .art :global(svg) {
+    display: block;
+    max-width: none;
+  }
+
+  .product {
+    display: grid;
+    align-items: center;
+    padding-block: 4rem;
+  }
+
+  .hero.product {
+    border: 0;
+  }
+
+  .product .art {
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    display: block;
+    width: 9.9rem;
+    opacity: 0.5;
+  }
+
+  .product .art > :global(svg) {
+    width: 100%;
+    height: auto;
+  }
+
+  .product .text,
+  .product .text > :global(.head) {
+    gap: 1.75rem;
+  }
+
+  .product :global(.soft) {
+    display: block;
+  }
+
+  .product :global(.lead) {
+    max-width: 39.25rem;
+  }
+
+  @media not (min-width: 50rem) {
+    .home {
+      padding-top: 0;
+    }
+
+    .home .art {
+      display: flex;
+      justify-content: flex-end;
+      align-items: flex-start;
+      height: 7.5rem;
+      margin-bottom: 1.5rem;
+      margin-inline-end: calc(-1 * var(--docs-landing-pad-x));
+      overflow: hidden;
+    }
+
+    .home .art > :global(svg) {
+      flex: none;
+      margin-top: -6.25rem;
+    }
+  }
+
+  @media (min-width: 50rem) {
+    .hero {
+      padding-block: 5.5rem;
+    }
+
+    .hero.product {
+      min-height: 42.5rem;
+      padding-block: 3.5rem;
+    }
+
+    .product .art {
+      width: 22.5rem;
+      opacity: 1;
+    }
+
+    .hero:not(:has(> .art)) {
+      padding-bottom: 4rem;
+    }
+
+    .text {
+      gap: 1.75rem;
+    }
+
+    .hero:not(.home, .release, .product) .text,
+    .hero:not(.home, .release, .product) .text > :global(.head) {
+      gap: 1.5rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .art {
+      position: absolute;
+      top: 3.75rem;
+      inset-inline-end: -1.25rem;
+      display: block;
+    }
+
+    .product .art {
+      width: 45rem;
+    }
+
+    .release .art {
+      top: -2.5rem;
+      inset-inline-end: -6.25rem;
+    }
+
+    /* Keeps the text out of the pattern on a window that is narrower than the design. */
+    .home .text > :global(:is(:first-child, .dp-chips)),
+    .band .text > :global(:is(:first-child, .dp-chips)),
+    .release .text > :global(:is(:first-child, .dp-chips)) {
+      max-width: min(59.625rem, 100% - 17rem);
+    }
+  }
+</style>

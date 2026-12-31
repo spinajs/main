@@ -10,7 +10,8 @@ import type { IController, IRoute, Request } from '@spinajs/http';
 
 import '../../src/api.js';
 import { MfaSatisfied } from '../../src/policies/v3/mfa.js';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA];
 const ALICE: IdentityRef = { type: 'user', id: 'alice' };
@@ -28,9 +29,9 @@ describe('MfaSatisfied by login method (SEC-7)', () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { policy, steps: [{ name: 'totp', service: 'MethodsSuiteStep' }] } } } });
     const step = new FakeMfaStep({ name: 'totp' });
     if (enrolled) step.enrol(ALICE);
-    child.register({ MethodsSuiteStep: () => step }.MethodsSuiteStep).as(MfaStep as never);
-    child.register(DefaultMfaPolicy).as(MfaPolicy as never);
-    const satisfied = readingFrom(new MfaSatisfied(), child);
+    child.register({ MethodsSuiteStep: () => step }.MethodsSuiteStep).as(MfaStep);
+    child.register(DefaultMfaPolicy).as(MfaPolicy);
+    const satisfied = bindConfigurationContainer(new MfaSatisfied(), child);
     Object.defineProperty(satisfied, 'Container', { value: child });
     return satisfied;
   }

@@ -124,6 +124,15 @@ describe('generateMigration', () => {
     expect(source).to.include("table.string('Title', 100).modify();");
   });
 
+  it('keeps a live unsigned on a number, and drops it when the type changes to one that has no sign', () => {
+    const from = live('Stock', 'int', { Unsigned: true });
+    const modify = (family: 'bigint' | 'text'): string =>
+      generateMigration([{ kind: 'alterColumn', table: 'posts', detail: { column: { name: 'Stock', primary: false, nullable: true, sql: { family } }, from }, destructive: false }], { name: 'Keep', connection: 'default', allowDestructive: false, now: NOW }).source;
+
+    expect(modify('bigint')).to.include("table.bigint('Stock').modify().unsigned();");
+    expect(modify('text')).to.include("table.text('Stock').modify();");
+  });
+
   it('escapes line terminators and quotes in names, so a commented-out step stays a comment', () => {
     const table = "we'ird\ntable";
     const column = `na${String.fromCharCode(0x2028)}me`;

@@ -4,7 +4,7 @@ import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { AuthorizationModel, AuthzService, SYSTEM, authz } from '@spinajs/authz';
 import { ListStaticModel, testHost } from '@spinajs/authz-testing';
-import { DbConfig, resetSystemPrincipal } from '@spinajs/configuration-db-source';
+import { DbConfig } from '@spinajs/configuration-db-source';
 import { expect } from 'chai';
 import 'mocha';
 
@@ -63,7 +63,6 @@ describe('PATCH /configuration/:slug needs configuration:manage to change Defaul
     await stopApp();
     DI.unregister(AuthorizationModel, model);
     unregisterSource();
-    resetSystemPrincipal();
   });
 
   beforeEach(async () => {

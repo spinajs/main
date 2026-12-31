@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { DI } from '@spinajs/di';
-import { Builder, executedStatements, fingerprint, QueryBuilder, QueryContext, setStatementRecording } from '@spinajs/orm';
+import { Builder, fingerprint, QueryBuilder, QueryContext, setStatementRecording } from '@spinajs/orm';
 import type { ICompilerOutput, ISupportedFeature, ITransactionContext, OrmDriver } from '@spinajs/orm';
 import { withSpan } from '@spinajs/tracing';
 import { resetTracing, useInMemorySpans } from '@spinajs/tracing/testing';
@@ -232,7 +232,7 @@ describe('SqlDriver db.query spans', () => {
     const d = new EchoDriver(OPTIONS);
     const unrecorded = query(d, 'SELECT * FROM `users` WHERE `Id` = ?', [7]);
     await d.execute(unrecorded);
-    expect(executedStatements(unrecorded)).to.deep.equal([]);
+    expect(unrecorded.Executed).to.equal(undefined);
 
     setStatementRecording(true);
     memory.reset();
@@ -240,7 +240,7 @@ describe('SqlDriver db.query spans', () => {
     await d.execute(recorded);
 
     const [span] = memory.byName('db.query');
-    const [statement] = executedStatements(recorded);
+    const [statement] = recorded.Executed ?? [];
     expect(statement.sql).to.equal('SELECT * FROM `users` WHERE `Id` = ?');
     expect(statement.bindings).to.deep.equal([7]);
     expect(statement.driver).to.equal(d);
@@ -266,7 +266,7 @@ describe('SqlDriver db.query spans', () => {
       ['replica', SpanStatusCode.ERROR],
       ['main', SpanStatusCode.UNSET],
     ]);
-    expect(executedStatements(select).map((s) => s.driver)).to.deep.equal([primary]);
+    expect(select.Executed?.map((s) => s.driver)).to.deep.equal([primary]);
   });
 
   it('opens one span for a streamed statement and ends it when the stream ends', async () => {

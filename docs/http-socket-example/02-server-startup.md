@@ -7,7 +7,7 @@
 1. Importing `server.js` imports `@spinajs/log`, `@spinajs/http-socket`, `auth.js` and `notes.socket.js`. Their decorators register `DemoTokenSource`, `NotesSocket` and `BlobSocket`. The module then runs `DI.register(NotesHttpHost).as(SocketHttpHost)`.
 2. `startNotesServer(options)` stores `options` in a module variable that `NotesConfiguration.onLoad()` reads.
 3. `DI.clearCache()` drops every cached instance; registrations stay. The next resolves build a fresh `Configuration`, `SocketServer`, `NotesStore` and controllers.
-4. The configuration sources load every package config from `lib/config`, the `http.socket` defaults of `@spinajs/http-socket` among them.
+4. The configuration sources load every package config from `lib/config`; the schema of `@spinajs/http-socket` fills the `http.socket` defaults.
 5. `DI.register(NotesConfiguration).as(Configuration)`, then `await DI.resolve(Configuration)`: sources load, `onLoad()` merges over them, schemas validate. See [Configuration source](03-configuration-source.md).
 6. `DI.resolve(SocketHttpHost)` returns the `NotesHttpHost`; see [HTTP host](04-http-host.md).
 7. `await DI.resolve(SocketServer)`: `SocketServer.resolve()` builds the handler registry from the registered controllers, attaches socket.io to `NotesHttpHost.server()`, installs the handshake that runs the principal sources, and starts the revalidation guard.

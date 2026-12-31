@@ -1,7 +1,8 @@
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
-import { criticalSection, sleep } from '../src/index.js';
+import { criticalSection } from '../src/index.js';
+import { sleep } from '@spinajs/util';
 
 chai.use(chaiAsPromised);
 

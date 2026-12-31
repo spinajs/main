@@ -5,24 +5,13 @@ import { TemplateRenderer } from './interfaces.js';
 import { IRenderOptions } from './progress.js';
 import { extname } from 'path';
 import { Intl } from '@spinajs/intl';
+import { redactError } from '@spinajs/util';
 export * from './interfaces.js';
 export * from './progress.js';
 export * from './io.js';
 export * from './CompiledTemplateRenderer.js';
 export * from './renderHelpers.js';
 export * from './schemas/templates.configuration.js';
-
-/** Same rules as `redactError` in `@spinajs/email`, which this package cannot depend on. */
-function redactError(err: unknown, secrets: readonly string[]): unknown {
-  const forms = [...new Set(secrets.filter((s) => s.length > 0).flatMap((s) => [s, encodeURIComponent(s)]))].sort((a, b) => b.length - a.length);
-  if (forms.length === 0) {
-    return err;
-  }
-  const redact = (text: string) => forms.reduce((t, s) => t.split(s).join('[redacted]'), text);
-  const e = new Error(redact(err instanceof Error ? err.message : String(err)));
-  e.name = redact(err instanceof Error ? err.name : 'Error');
-  return e;
-}
 
 /** Redacts inside the span: Perf hands a failed span's error to every sink, and the log sink prints it. */
 async function redacting<T>(options: IRenderOptions | undefined, fn: () => Promise<T>): Promise<T> {

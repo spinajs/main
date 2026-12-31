@@ -59,16 +59,16 @@ npx spinajs authz:check-config --explain-role workflow.auditor
 
 - Each route carries one `@Access(...)` with one of the four permission constants (`WORKFLOW_READ`, `WORKFLOW_READ_PAYLOAD`, `WORKFLOW_SIGNAL`, `WORKFLOW_MANAGE`, exported by the package). No sign-in answers 401, a missing permission 403 ([Protecting routes](../../authz-http/01-protecting-routes.md)).
 - The summary routes build their answer with `summaryOf()` and `overviewOf()`. They copy the error fields by name, so a field added to an error later stays hidden. Signal payloads are returned by no route.
-- The checks run at `$global`: a permission applies to every workflow, and a role passes only when it is assigned at the global scope (no `-s`). `workflow:signal` is checked on its type, so per-org approvers keep it in their scoped role. There is no permission per workflow.
-- In a multi-tenant app a role held at `tenant:<id>` does not pass the `$global` checks either. A role assigned at the global scope reaches the instances of every tenant the operator can enter.
+- The checks run at `$global`, so a role passes when it is assigned at the global scope (no `-s`). In a request inside a tenant they run at that tenant: `-s tenant:acme` gives a role in acme only, and a global role passes in every tenant the operator can enter. Across all tenants (`@AllTenants(reason)`) they run at `$global`. With no tenant `workflow:signal` is checked on its type, so per-org approvers keep it in their scoped role. There is no permission per workflow.
 
 ## Variations
 
 - **A backend service starts workflows.** Give a fixed service principal its roles in config with `authz.rbac.serviceRoles`, for example `{ 'service:billing': ['workflow.operator'] }` ([Assigning roles](../../authz-rbac/04-assigning-roles.md)); how the service signs in is in [Principal sources](../../authz-http/04-principal-sources.md).
-- **Hide buttons in the UI.** `POST /user/access/checks` of `@spinajs/authz-http` tells the client which of the four permissions the caller holds; ask on `$global`, and for `workflow:signal` on its type ([Client access API](../../authz-http/07-client-access-api.md)).
-- **Use the permission constants in your own code**, for example in a dashboard controller of your app that reuses the same rule:
+- **Hide buttons in the UI.** `POST /user/access/checks` of `@spinajs/authz-http` tells the client which of the four permissions the caller holds; ask on `{ type: 'tenant', id }` inside a tenant, else on `$global`, and for `workflow:signal` on its type ([Client access API](../../authz-http/07-client-access-api.md)).
+- **Use the permission constants in your own code**, for example in a dashboard controller of your app. `health()` covers the instances of every tenant, so the sample checks at `$global`, also inside a tenant:
 
 ```ts sample
+import { GLOBAL } from '@spinajs/authz';
 import { Access } from '@spinajs/authz-http';
 import { BaseController, BasePath, Get, Ok } from '@spinajs/http';
 import { WorkflowService } from '@spinajs/workflow';
@@ -82,7 +82,7 @@ export class WorkflowHealthController extends BaseController {
 
   // versions that unfinished instances still need but no deployed class declares
   @Get('health')
-  @Access(WORKFLOW_READ)
+  @Access(WORKFLOW_READ, { resource: () => GLOBAL })
   public async health() {
     return new Ok(await this.Workflows.health());
   }

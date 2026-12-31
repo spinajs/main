@@ -1,3 +1,4 @@
+import { compareStrings } from '@spinajs/util';
 import type { PrincipalRef, ResourceRef, ResourceType } from '@spinajs/authz';
 
 import { TupleCaveatConflict, TupleStore } from '../contracts.js';
@@ -142,5 +143,5 @@ const copy = (t: Tuple): Tuple => structuredClone(t);
 const inFindOrder = (tuples: readonly Tuple[]): Tuple[] =>
   tuples
     .map((t) => [sortKey(t), t] as const)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .sort(([a], [b]) => compareStrings(a, b))
     .map(([, t]) => t);

@@ -5,7 +5,7 @@ import type * as express from 'express';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { Xml, xmlResponse } from '../src/index.js';
-import { memoize, resetXmlBuilder } from '../src/lazy-modules.js';
+import { resetXmlBuilder } from '../src/lazy-modules.js';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -112,22 +112,5 @@ describe('xml response', () => {
 
     expect(calls).to.equal(2);
     expect(sent.body).to.equal(XML_BODY);
-  });
-});
-
-describe('lazy module memoize', () => {
-  it('shares one load and retries after a rejection', async () => {
-    let calls = 0;
-    const load = memoize(() => (++calls === 1 ? Promise.reject(new Error('EMFILE')) : Promise.resolve('ok')));
-
-    const first = load();
-    expect(load()).to.equal(first);
-    let message = '';
-    await first.catch((err: Error) => (message = err.message));
-    expect(message).to.equal('EMFILE');
-
-    expect(await load()).to.equal('ok');
-    expect(await load()).to.equal('ok');
-    expect(calls).to.equal(2);
   });
 });

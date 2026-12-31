@@ -7,7 +7,6 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import type { ModelDataWithRelationData } from '@spinajs/orm';
 
 import type { User } from '../models/User.js';
-import { DEFAULT_ACCESS_DOMAIN } from './access-schema.js';
 import { ACCESS_DOMAIN_KEY, accessDomain } from './target-guard.js';
 
 type ResponseKind = Parameters<AuthnResponseExtension['extend']>[0];
@@ -21,7 +20,7 @@ export type UserWithAccess = ModelDataWithRelationData<User> & { readonly Access
  */
 @Injectable(AuthnResponseExtension)
 export class AccessResponseExtension extends AuthnResponseExtension {
-  @Config(ACCESS_DOMAIN_KEY, { defaultValue: DEFAULT_ACCESS_DOMAIN })
+  @Config(ACCESS_DOMAIN_KEY)
   protected AccessDomain: string;
 
   public async extend(_kind: ResponseKind, principal: Principal, body: Record<string, unknown>): Promise<void> {

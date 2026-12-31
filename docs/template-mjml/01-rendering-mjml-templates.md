@@ -6,13 +6,13 @@
 
 1. You call `Templates.render(template, model, language?, options?)` or `Templates.renderToFile(...)`. `template` is a local path (absolute, or relative to `process.cwd()`) or an `fs://<provider>/<path>` URI.
 2. `Templates` takes `extname(template)`, finds the first registered `TemplateRenderer` whose `Extension` is `.mjml`, and wraps the call in a `template.render` perf span. No match throws `InvalidOperation: No renderer for file ...`.
-3. `MjmlRenderer.render()` asks `Templates.compile(template, 'handlebars', model, language)` for the Handlebars pass. That runs `HandlebarsRenderer.render()` on the `.mjml` file inside a nested `template.compile` span:
+3. `MjmlRenderer.render()` asks `Templates.compile(template, 'handlebars', model, language, options)` for the Handlebars pass. That runs `HandlebarsRenderer.render()` on the `.mjml` file inside a nested `template.compile` span:
    - the source is read with `resolveContent()` (local disk, or `@spinajs/fs` for `fs://`);
    - the compiled Handlebars delegate is cached per path by `templates.cache.mode`;
    - the delegate gets the model merged with `lang` (the resolved language). No `'handlebars'` renderer throws `InvalidOperation: No renderer for handlebars`.
 4. `MjmlRenderer` passes the Handlebars output and the `templates.mjml` options to `mjml2html()`.
 5. Every MJML validation error is logged as a `warn` on the `renderer` logger (`MJML error: ...`). The flow does not stop on them unless `validationLevel` is `'strict'`, which makes `mjml2html()` throw `ValidationError`.
-6. `render()` returns `result.html`. `renderToFile()` creates the parent folder of `filePath` with `ensureParentDir()` and writes the HTML with `fs.writeFileSync()`.
+6. `render()` returns `result.html`. `renderToFile()` creates the parent folder of `filePath` and writes the HTML.
 
 ```mermaid
 sequenceDiagram
@@ -33,11 +33,11 @@ sequenceDiagram
 
 ## Configuration
 
-`templates.mjml` is the `MJMLParsingOptions` object (from `mjml-core`) handed to `mjml2html()` as is. The package ships no defaults; an unset key means MJML's own defaults. It is read on every render, so a config change applies to the next render.
+`templates.mjml` is the `MJMLParsingOptions` object (from `mjml-core`) handed to `mjml2html()` as is. The package ships no defaults; an unset key means MJML's own defaults. `MJML_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of the keys below, except `skeleton`, at boot (`validationLevel` one of the listed values, `fonts` names mapped to URLs) and fails the boot with `InvalidConfiguration` on a wrong one; other keys pass unchecked. It is read on every render, so a config change applies to the next render.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `templates.mjml` | `MJMLParsingOptions` | not set | object | All MJML compiler options; the rows below are the common ones. |
+| `templates.mjml` | `MJMLParsingOptions` | `{}` | object | All MJML compiler options; the rows below are the common ones. |
 | `templates.mjml.validationLevel` | `string` | `'soft'` | `'soft'`, `'strict'`, `'skip'` | `soft`: render and log errors. `strict`: throw `ValidationError`. `skip`: no validation. |
 | `templates.mjml.minify` | `boolean` | `false` | `true`, `false` | Minify the HTML with htmlnano. Wins over `beautify`. |
 | `templates.mjml.minifyOptions` | `MJMLMinifyOptions` | `{}` | htmlnano options | Used when `minify` is `true`. |
@@ -53,8 +53,7 @@ sequenceDiagram
 | `templates.mjml.printerSupport` | `boolean` | `false` | `true`, `false` | Add print media queries; may hurt mail client support. |
 | `templates.cache.mode` | `string` | `'always'` in development, `'cache'` otherwise | `'cache'`, `'revalidate'`, `'always'` | Cache of the **Handlebars** delegate. The MJML compile is never cached. See [`@spinajs/templates`](../templates/README.md). |
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 export default {
   templates: {
     cache: { mode: 'revalidate' },
@@ -73,19 +72,19 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| MJML renderer | `TemplateRenderer` list element, singleton | `MjmlRenderer` | your subclass | See [Replacing or extending `MjmlRenderer`](02-mjml-renderer-extension.md). |
+| MJML renderer | `TemplateRenderer` list element, singleton | `MjmlRenderer` | your subclass | See [Extending the renderer](02-mjml-renderer-extension.md). |
 | Handlebars pre-pass | `TemplateRenderer` with `Type` `'handlebars'` | `HandlebarsRenderer` | any renderer with that `Type` | See [The Handlebars pre-pass](02-mjml-renderer-extension.md#the-handlebars-pre-pass). |
 
 ## Important behaviour
 
-- **Handlebars runs first, MJML second.** `{{...}}` expressions are resolved before MJML sees the markup, so a value can produce MJML tags only through triple braces (`{{{block}}}`).
+- **Handlebars runs first, MJML second.** `{{...}}` expressions are resolved before MJML sees the markup, so a value can produce MJML tags only through triple braces (`{{{block}}}`). Print text from outside with `{{ }}`, which escapes it; keep `{{{ }}}` for markup your code built. Escaping does not check URLs: validate a user's link before it reaches `href="{{url}}"`.
 - **Included files skip Handlebars.** MJML reads `mj-include` files after the Handlebars pass, so `{{name}}` inside an included file reaches the output literally. Put data-bound parts in the main template.
 - **`mj-include` base.** Relative include paths resolve against `templates.mjml.filePath` when set (the same base for every template), otherwise against the folder of a local template. An `fs://` template has no local folder, so its includes resolve against the current directory.
-- **Soft validation never fails a render.** With the default `'soft'` level, broken markup is logged as `warn` and the HTML is returned. Use `'strict'` in CI to catch it.
+- **Soft validation does not stop a render.** With the default `'soft'` level, an unknown tag or attribute or a missing include is logged as `warn` and the HTML is returned. Text without an `<mjml>` root still rejects with `Parsing failed. Check your mjml.`. Use `'strict'` in CI to catch it.
 - **Errors bubble through `Templates`.** A missing file, an empty file (`IOFail: Template file ... is empty`) or a strict validation failure rejects `render()`. When you pass `options.redact`, `Templates` replaces each secret in the error message with `[redacted]`.
 - **`options.onProgress` is never called.** `MjmlRenderer` forwards `IRenderOptions` to the Handlebars pass, but neither engine reports progress phases.
 - **`lang` is in the model.** The Handlebars pass adds `lang` (the explicit language, else the ambient one, else the default locale) to a copy of the model; the caller's object is not changed.
-- **Calling `MjmlRenderer` directly needs a resolved `Templates`.** It reaches `Templates` through `@LazyInject`, in the container that built the renderer. Render through `Templates`; then the facade is already resolved.
+- **`MjmlRenderer` can be called directly.** For the Handlebars pass it resolves `Templates` itself, through `@LazyInject`, in the container that built the renderer.
 
 ## Best practices
 
@@ -197,7 +196,7 @@ export async function sendPasswordChanged(to: string, firstName: string): Promis
 
 ## Related
 
-- [Replacing or extending `MjmlRenderer`](02-mjml-renderer-extension.md): swap the renderer or add a variant.
+- [Extending the renderer](02-mjml-renderer-extension.md): swap the renderer or add a variant.
 - [`@spinajs/templates`](../templates/README.md): `Templates`, `TemplateRenderer`, cache modes and `IRenderOptions`.
 - [`@spinajs/templates-handlebars`](../templates-handlebars/README.md): helpers available in `.mjml` templates.
 - [`@spinajs/email`](../email/01-sending-email.md): the `IEmail` fields `template`, `model` and `lang`.

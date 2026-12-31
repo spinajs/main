@@ -1,0 +1,202 @@
+---
+import Logo from '../assets/logo-dark.svg';
+import Icon from '../components/ui/Icon.astro';
+import { footerColumns, telemetry } from './links.ts';
+---
+
+<footer data-theme="dark">
+  <div class="top">
+    <div class="brand">
+      <a href="/"><Logo class="logo" role="img" aria-label="spinajs, home page" /></a>
+      <p>A TypeScript framework for Node.js backends. Open source under the MIT license.</p>
+    </div>
+    <nav aria-label="Footer">
+      <div class="wide">
+        {
+          footerColumns.map(({ title, links }) => (
+            <div>
+              <h2 class="title">{title}</h2>
+              <ul role="list">{links.map(({ label, href }) => <li><a href={href}>{label}</a></li>)}</ul>
+            </div>
+          ))
+        }
+      </div>
+      <div class="narrow">
+        {
+          footerColumns.map(({ title, links }, index) => (
+            <details open={index === 0}>
+              <summary class="title">{title}<Icon name="caret-down" /></summary>
+              <ul role="list">{links.map(({ label, href }) => <li><a href={href}>{label}</a></li>)}</ul>
+            </details>
+          ))
+        }
+      </div>
+    </nav>
+  </div>
+  <div class="legal">
+    <p>© {new Date().getFullYear()} Coderush · spinajs is released under the MIT license</p>
+    <a href={telemetry.href}>{telemetry.label}</a>
+  </div>
+</footer>
+
+<style>
+  footer {
+    padding-block: 3rem 2rem;
+    padding-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
+    border-top: var(--docs-border);
+  }
+
+  .top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+
+  .brand {
+    display: grid;
+    gap: 1rem;
+    align-content: start;
+    justify-items: start;
+    color: var(--docs-text-muted);
+  }
+
+  .brand a {
+    display: flex;
+  }
+
+  .logo {
+    width: 8.125rem;
+    height: auto;
+  }
+
+  .wide {
+    display: none;
+  }
+
+  .title {
+    color: var(--docs-text-muted);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  details {
+    border-bottom: var(--docs-border);
+  }
+
+  details:first-child {
+    border-top: var(--docs-border);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 3.25rem;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  [open] > summary,
+  summary:hover {
+    color: var(--docs-text);
+  }
+
+  details:not([open]) > summary > :global(svg) {
+    transform: rotate(-90deg);
+  }
+
+  details ul {
+    margin-top: -0.4375rem;
+    padding-bottom: 0.8125rem;
+  }
+
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+
+  li a {
+    display: inline-block;
+    padding-block: 0.4375rem;
+    color: var(--docs-text);
+    font: var(--docs-type-small);
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: underline;
+  }
+
+  .legal {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin-top: 1.75rem;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-legal);
+  }
+
+  .legal a {
+    padding-block: 0.25rem;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .legal a:hover {
+    text-decoration: underline;
+  }
+
+  @media (min-width: 50rem) {
+    footer {
+      padding-block: 5rem 2.25rem;
+    }
+
+    .top {
+      gap: 3rem;
+    }
+
+    .narrow {
+      display: none;
+    }
+
+    .wide {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1.5rem;
+    }
+
+    .wide .title {
+      margin-bottom: 1.5625rem;
+    }
+
+    .legal {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 3.5625rem;
+      padding-top: 3.75rem;
+      border-top: var(--docs-border);
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .top {
+      grid-template-columns: minmax(0, 1fr) min(61.875%, 49.5rem);
+      gap: 0;
+    }
+
+    .brand {
+      gap: 1.25rem;
+    }
+
+    .brand p {
+      max-width: 18.75rem;
+    }
+  }
+</style>

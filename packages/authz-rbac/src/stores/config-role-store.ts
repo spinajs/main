@@ -27,7 +27,7 @@ const LADDER_KEYS = ['roles', 'resourceTypes'];
  * revokes nothing, a string list is matched by substring. The model compile refuses the other malformed values, but
  * AuthzAdmin reads `assignable`, `scopeTypes` and the ladders without it.
  */
-function refuse(bad: boolean, path: string, what: string): void {
+export function refuse(bad: boolean, path: string, what: string): void {
   if (bad) throw new AuthzConfigError(`${path}: ${what}`);
 }
 

@@ -11,6 +11,7 @@ Turn the check on, pick a shared store and call `EmailVerification.check()` wher
 ## What you need
 
 - Packages: `@spinajs/email-verification`; a shared store as soon as more than one process runs, or you use the CLI, such as [`@spinajs/email-verification-redis`](../../email-verification-redis/README.md)
+- For the reason of a refusal in your logs: `@spinajs/log`, imported once in the app
 - For your own routes: `@spinajs/http`
 - For accounts: `@spinajs/users`, and `@spinajs/authn-http` for `POST /auth/register`
 
@@ -38,7 +39,7 @@ export default {
 npx spinajs email-verification:sync
 ```
 
-3. With `@spinajs/users`, you are done. Its `EmailDomainHook` checks the address on `authn.registration` (`POST /auth/register`), `users.create` (invites, the registrar, OIDC provisioning) and `users.update` when the email changes. A refused sign-up answers `400 { "error": "action_refused", "code": "email_domain_refused" }`. Each path can be switched off:
+3. With `@spinajs/users`, you are done. Its `EmailDomainHook` checks the address on `authn.registration` (`POST /auth/register`), `users.create` (invites, the registrar, OIDC provisioning), `users.email.change` (a user asks for a new address) and `users.update` when the email changes. A refused sign-up answers `400 { "error": "action_refused", "code": "email_domain_refused" }`. Each path can be switched off:
 
 ```ts sample
 const config = {

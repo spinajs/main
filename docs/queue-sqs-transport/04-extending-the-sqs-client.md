@@ -15,7 +15,7 @@ Resolution, step by step:
 
 1. `DefaultQueueService` reads `queue.connections` through `@AutoinjectService('queue.connections', QueueClient)`.
 2. For each entry, DI lists the `QueueClient` registrations and picks the class whose `name` equals `entry.service`. No match throws `ServiceNotFound`.
-3. DI resolves that class with `[entry]`. If something else is registered under the class later, the last registration wins: a factory runs as a function, a class is built with `new Class(entry)` and `await instance.resolve()`.
+3. The entry is checked against the options schema of that class, and DI resolves the class with `[entry]`, the checked copy. If something else is registered under the class later, the last registration wins: a factory runs as a function, a class is built with `new Class(entry)` and `await instance.resolve()`.
 4. The instance lands in `QueueService`'s `Connections` map under `entry.name`.
 
 So you have four ways in:
@@ -50,7 +50,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `queue.connections[].service` | `string` | none, required | class name of a `QueueClient` registration | Selects the subclass for this connection. |
-| `queue.connections[].options.<custom key>` | any | none | any | Extra keys reach the instance in `this.Options.options`; a subclass reads its own settings there. |
+| `queue.connections[].options.<custom key>` | any | none | any, or what the subclass's `@OptionsSchema` says | Extra keys reach the instance in `this.Options.options`; a subclass reads its own settings there. Without a schema they are passed on unchecked and without a warning. |
 
 ```ts
 // config/queue.ts
@@ -88,7 +88,7 @@ export default {
 | Message handler | `protected async handleMessage(desc, m: SqsReceived)` | parse, `CreatedAt` to `DateTime`, attributes, re-send if not yet due, callback, delete | SNS unwrap below | Override, call `super.handleMessage(desc, m)` |
 | Failure handling | the methods in [Failure handling in transport mode](#failure-handling-in-transport-mode) | the [retry modes](03-consuming-messages.md#retry-modes) | | Override one method, call `super` |
 | Error sleep | `protected backoffSleep(ms, signal)` | abortable `setTimeout` | | Override to add jitter |
-| Stop | `protected stop(desc)`, `unsubscribe()`, `dispose()` | clear `running`, abort; `dispose()` waits for the loops, then destroys `SQSClient` | | Override `dispose()`, call `super.dispose()` last |
+| Stop | `protected stop(desc)`, `unsubscribe()`, `dispose()` | clear `running`, abort; `dispose()` waits for the loops up to `shutdownTimeout`, then destroys `SQSClient`; a second call returns the promise of the first | | Override `dispose()`, call `super.dispose()` last |
 
 Protected state a subclass can use:
 
@@ -96,14 +96,16 @@ Protected state a subclass can use:
 | --- | --- | --- |
 | `Options` (public) | `QueueClient` | The connection entry; SQS settings and your custom keys in `Options.options` |
 | `Sqs` | `SqsQueueClient` | The `SQSClient`, set in `resolve()` |
-| `Subscriptions` | `SqsQueueClient` | `Map<url, desc>` of live poll loops |
+| `Subscriptions` | `SqsQueueClient` | [`QueueSubscriptions<SqsSubscription>`](../queue/04-transports.md#keeping-the-subscriptions): one entry per queue URL, with its poll loop and the callbacks on it |
+| `Loops` | `SqsQueueClient` | `TaskTracker` of the running poll loops; `dispose()` waits for it |
+| `Disposing` | `QueueClient` | `true` once `dispose()` has started |
 | `Log` | `QueueClient` | The `queue` logger |
 | `Routing` | `QueueClient` | `queue.routing`, read live |
 | `RetryMode` | `SqsQueueClient` | `'redrive'` or `'transport'`, set in `resolve()` from `options.retryMode` |
 | `FifoReceiveLimits` | `SqsQueueClient` | `Map<url, maxReceiveCount>` of the FIFO queues whose redrive policy `checkFifoRedrive()` read |
 | `WarnedRetryCaps` | `SqsQueueClient` | `<url> <message name>` keys `withinReceiveLimit()` already logged its error for |
 
-`readRetryMode()` reads and checks `options.retryMode` for `resolve()`; override it to take the mode from elsewhere.
+`readRetryMode()` reads `options.retryMode` for `resolve()`; override it to take the mode from elsewhere.
 
 #### Failure handling in transport mode
 
@@ -124,7 +126,7 @@ Exported types for overrides:
 
 | Type | Holds |
 | --- | --- |
-| `ISqsSubscriptionDescriptor` | `desc`: `url`, `callback`, `handlers`, `running`, `controller`, `exited` |
+| `SqsSubscription` | `desc`, a class: `channel` (the queue URL), `handlers` and `run(message)` of `QueueSubscription`, with `running`, `controller` and `exited` |
 | `SqsReceived` | what `handleMessage()` reads of an SQS `Message`: `Body`, `ReceiptHandle`, `MessageId`, `MessageAttributes`, `Attributes` |
 | `SqsSendOptions` | `sendParams()` options: `delayMs`, `notBefore` (epoch ms, wins over `delayMs`), `headers` (extra attributes), `groupId` and `dedupId` (FIFO, instead of `groupIdOf()` and the `MessageId`) |
 
@@ -134,22 +136,33 @@ Exported types for overrides:
 
 Subclass `SqsQueueClient` when the transport still talks to SQS and you change one step. Rules that keep the subclass working:
 
-- Decorate it `@PerInstanceCheck()` **and** `@Injectable(QueueClient)`. `@Injectable()` registers only the class it decorates. Any DI decorator on the subclass (`@Autoinject`, `@Config`) gives it its own descriptor with the default `Singleton` lifetime, so restate `@PerInstanceCheck()` or two connections share one instance.
+- Decorate it `@Injectable(QueueClient)`: `@Injectable()` registers only the class it decorates. The `@PerInstanceCheck()` lifetime is inherited, also when the subclass has its own `@Autoinject` or `@Config` members.
 - Import the module before `QueueService` resolves, for example from your bootstrap code.
 - `@Autoinject` properties are filled only when DI builds the class. A factory that calls `new` skips them.
 - Keep `pollLoop()` and `handleMessage()` free of unhandled rejections. They run detached; a throw that escapes is lost or crashes the process.
 
 #### Choose the FIFO group yourself
 
-A send to a `.fifo` URL takes its `MessageGroupId` from `groupIdOf(message)`, which by default reads the message field the route's `groupBy` names ([FIFO queues](02-publishing-messages.md#fifo-queues)). This subclass puts every message of the connection into one group from a custom `options.messageGroupId` key (default: the message name), so no route needs `groupBy`. The deduplication id stays the `MessageId`. SQS refuses a group id that is not 1 to 128 ASCII letters, digits or punctuation, and an override is not checked.
+A send to a `.fifo` URL takes its `MessageGroupId` from `groupIdOf(message)`, which by default reads the message field the route's `groupBy` names ([FIFO queues](02-publishing-messages.md#fifo-queues)). This subclass puts every message of the connection into one group from a custom `options.messageGroupId` key (default: the message name), so no route needs `groupBy`. The deduplication id stays the `MessageId`. SQS refuses a group id that is not 1 to 128 ASCII letters, digits or punctuation, and the transport does not check what an override returns, so the subclass checks its key with `@OptionsSchema`. The schema holds the subclass's keys only; those of `SqsQueueClient` are inherited, and a `default` here replaces the inherited one ([Options schemas](../configuration/06-schema-validation.md#options-schemas)).
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { IQueueMessage, QueueClient } from '@spinajs/queue';
 import { SqsQueueClient } from '@spinajs/queue-sqs-transport';
 
 @PerInstanceCheck()
 @Injectable(QueueClient)
+@OptionsSchema({
+  type: 'object',
+  properties: {
+    options: {
+      type: 'object',
+      default: {},
+      properties: { messageGroupId: { type: 'string', pattern: '^[!-~]{1,128}$' } },
+    },
+  },
+})
 export class FifoSqsQueueClient extends SqsQueueClient {
   protected groupIdOf(message: IQueueMessage): string {
     const configured = this.Options.options?.messageGroupId;
@@ -272,11 +285,11 @@ export const config = {
 
 ### Register a connection factory
 
-Register a factory to change how every `SqsQueueClient` is built without subclassing: fill defaults from app config, wrap the client, or add logging. The factory must return a resolved client. Register it after importing the package.
+Register a factory to change how every `SqsQueueClient` is built without subclassing: fill defaults from app config, wrap the client, or add logging. The factory must return a resolved client. Register it after importing the package. The options it gets from `queue.connections` are checked and hold the defaults; `checkOptions()` does the same for a direct `DI.resolve(SqsQueueClient, [entry])` and for the values the factory adds.
 
 ```ts sample
 import '@spinajs/queue-sqs-transport';
-import { Configuration } from '@spinajs/configuration';
+import { checkOptions, Configuration } from '@spinajs/configuration';
 import { DI, IContainer } from '@spinajs/di';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 import { ISqsConnectionOptions, SqsQueueClient } from '@spinajs/queue-sqs-transport';
@@ -291,7 +304,7 @@ DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
     ...(options.options as ISqsConnectionOptions | undefined),
   };
 
-  const client = new SqsQueueClient({ ...options, options: sqsOptions });
+  const client = new SqsQueueClient(checkOptions(SqsQueueClient, { ...options, options: sqsOptions }));
   await client.resolve();
   return client;
 }).as(SqsQueueClient);
@@ -304,7 +317,7 @@ DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
 - **A factory bypasses the cache.** Factories always produce a new instance, so a client built by your factory is not cached per name despite `@PerInstanceCheck()`. `QueueService` resolves each connection once, so this only bites direct `DI.resolve(SqsQueueClient, ...)` calls.
 - **`resolve()` must set `this.Sqs`.** Every other method uses it; an override that skips both the assignment and `super.resolve()` fails on the first send or receive.
 - **Hooks run on detached loops.** `pollLoop()` and `handleMessage()` have no caller to catch errors. The default implementations catch everything; overrides must too.
-- **Replacing a class registered under `SqsQueueClient` does not register it under `QueueClient`.** `service: 'SqsQueueClient'` still matches the original class name, then DI follows the registration to your subclass.
+- **Replacing a class registered under `SqsQueueClient` does not register it under `QueueClient`.** `service: 'SqsQueueClient'` still matches the original class name, then DI follows the registration to your subclass. The entry is therefore checked against the schema of `SqsQueueClient`; an `@OptionsSchema` on a subclass applies only when `service` names the subclass.
 
 ## Best practices
 
@@ -316,8 +329,7 @@ DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a subclass without @Injectable(QueueClient) is invisible to `service` lookup,
-// and with only @Autoinject it silently becomes a Singleton shared by every connection.
+// Don't: a subclass without @Injectable(QueueClient) is invisible to `service` lookup.
 export class AuditedSqsQueueClient extends SqsQueueClient {
   @Autoinject(AuditLog) protected Audit: AuditLog;
 }

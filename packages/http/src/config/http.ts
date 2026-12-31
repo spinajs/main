@@ -1,31 +1,14 @@
 import { HTTP_PUBLIC_COOKIE_SECRET } from '../cookie.js';
 import { defaultMiddlewares } from '../default-middlewares.js';
-import { join, normalize, resolve } from 'path';
+import { join } from 'path';
+import { packageLibDir, packageLibDirs } from '@spinajs/util';
 import os from 'os';
-
-function cwd(...path : string[]) { 
-  return join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), ...path);
-}
-
-function lib(...path: string[]) { 
-  return join(cwd(), 'node_modules', '@spinajs', 'http', 'lib', ...path);
-}
-
-function dir(path: string) {
-  return [
-    resolve(normalize(join(lib(), path))),
-
-    // one up if we run from app or build folder
-    resolve(normalize(join(lib(), path))),
-  ];
-}
-
 
 const http = {
   system: {
     dirs: {
-      locales: [...dir('locales')],
-      cli: [...dir('cli')],
+      locales: packageLibDirs('http', 'locales'),
+      cli: packageLibDirs('http', 'cli'),
     },
   },
   fs: {
@@ -40,7 +23,7 @@ const http = {
       {
         service: 'fsNative',
         name: '__fs_http_response_templates__',
-        basePath: lib('views', 'responses'),
+        basePath: packageLibDir('http', 'views/responses'),
       },
       {
         service: 'fsNative',
@@ -62,35 +45,18 @@ const http = {
   http: {
     /**
      * Cookie defaults. This MUST live under `http.` - every consumer reads
-     * `http.cookie.secret` ( responses, @FromCookie, the rbac session middleware ),
-     * and the parser that makes signed cookies work is bound to it.
+     * `http.cookie.secret` ( responses, `@Cookie`, `CookieParserMiddleware` ).
      *
      * Override the secret per app: this default is public, and signed cookies are
      * only as trustworthy as the key that signs them.
      */
     cookie: {
       secret: HTTP_PUBLIC_COOKIE_SECRET,
-      options: {
-        maxAge: 900000,
-        httpOnly: true,
-      },
     },
-
-    /**
-     * File upload default middlewares
-     */
-    upload: {
-      middlewares: ['FileInfoMiddleware']
-
-    },
-    
-    ssl: {
-      key: '',
-      cert: '',
-    },
+    // The empty prefix, the route middlewares, trustProxy, etag and throttle.ipv6Prefix equal the schema defaults. They stay
+    // because other packages read them without loading the schema of this one.
     controllers: {
       route: {
-        // added to all routes prefix to route path
         prefix: '',
       },
     },
@@ -99,62 +65,19 @@ const http = {
       middlewares: [],
     },
     port: 1337,
+    trustProxy: null,
 
-    // [{ path: '/auth', limit: '16kb' }]: first prefix match wins, other paths keep the http.bodyParsers limits
-    bodyLimits: [],
-
-    contractTesting: { enabled: false, mode: 'throw' },
-
-    errors: {
-      // The stack goes into an error body only outside production
-      includeStack: false,
-      // Own properties of an exception copied into its problem body; everything else is dropped
-      includeFields: [],
-      // { service: '<ErrorHandlerService class name>' } entries, see docs/http/11-error-handling.md
-      handlers: [],
-    },
     middlewares: defaultMiddlewares(),
 
-    /**
-     * Static files folder. Feel free to override this per app
-     */
+    etag: 'express',
     Static: [
       {
-        /**
-         * virtual prefix in url eg. http://localhost:3000/static/images/kitten.jpg
-         */
         Route: '/_static',
-
-        /**
-         * full path to folder with static content
-         */
-        Path: lib('static'),
+        Path: packageLibDir('http', 'static'),
       },
     ],
 
-    /**
-     * Whitch accept headers we support (default JSON & HTML)
-     */
-    AcceptHeaders: 1 | 2,
-
-    /**
-     * Last resort fatal error fallback template, embedded in code
-     * in case if we cannot render any static files
-     */
-    FatalTemplate: `<html>
-                      <head>
-                        <title>Oooops !</title>
-                      </head>
-                      <body>
-                        <h1>HTTP 500 - Internal Server Error</h1>
-                        <div>Looks like we're having some server issues.</div>
-                        <hr />
-                        <div>
-                          Go back to the previous page and try again. If you think something is broken, report a problem with fallowing ticket number:
-                        </div>
-                        <h3> Ticket no. {ticket}</h3>
-                      </body>
-                    </html>`,
+    throttle: { ipv6Prefix: 64 },
   },
 };
 

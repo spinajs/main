@@ -129,7 +129,7 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 
 | Class | Effect |
 | --- | --- |
-| `RBACInitial_2022_06_28_01_13_00` | Creates both tables and their indexes. `down()` does nothing. |
+| `RBACInitial_2022_06_28_01_13_00` | Creates both tables and their indexes. `down()` drops both tables. |
 
 ## Services and extension points
 
@@ -138,7 +138,7 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 | User model class | `RBAC_USER_MODEL` value in the root cache | `User` | your subclass | See [Custom user model](02-custom-user-model.md). |
 | Query scopes | `UserBase._queryScopes`, a `UserQueryScopes` instance | `UserQueryScopes` | your scope class on a subclass | Assign an instance of a class that extends `UserQueryScopes`; its scopes stay available; see [Custom user model](02-custom-user-model.md#add-query-scopes). |
 | Hidden metadata keys | `UserMetadataBase._hiddenKeys`, a static array | `USER_SECURITY_METADATA_KEYS` after bootstrap | your keys | Push keys into the array at startup; the bootstrapper keeps them. |
-| Bootstrap | `Bootstrapper` list, `RbacBootstrapper` | `RbacBootstrapper` | none | Runs once per bootstrap pass; registers the `authz.http.access` schema, the hidden keys, the default user model, `EmailPasswordMailer` and the `AuthnMailDispatcher` factory. |
+| Bootstrap | `Bootstrapper` list, `RbacBootstrapper` | `RbacBootstrapper` | none | Runs once per bootstrap pass; registers the hidden keys, the default user model, `EmailPasswordMailer` and the `AuthnMailDispatcher` factory. |
 
 ### Hidden metadata keys: hide your own keys
 
@@ -231,4 +231,4 @@ export async function savePhone(uuid: string, phone: string): Promise<void> {
 - [User actions](03-user-actions.md): the functions that change account state.
 - [Metadata models](../orm/15-metadata-models.md): how the `Metadata` relation reads and writes.
 - [Scopes and builder extensions](../orm/16-scopes-and-builder-extensions.md): how `UserQueryScopes` is bound.
-- [Migrations](../orm/10-migrations.md): how the shipped migration runs.
+- [Running migrations](../orm/31-running-migrations.md): how the shipped migration runs.

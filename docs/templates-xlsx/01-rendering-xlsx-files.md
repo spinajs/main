@@ -10,7 +10,6 @@ Fill an Excel workbook template with a model and write the result to a new `.xls
 4. `XlsxRenderer.renderToFile()` resolves the template to a local path (`fs://` URIs are downloaded) and checks it with `fs.existsSync()`. A missing file throws `IOFail`.
 5. It creates a new `xlsx-renderer` `Renderer` and calls `renderFromFile(template, model)`, which loads the workbook with `exceljs` and evaluates every template cell against `model`.
 6. It creates the parent folder of `filePath` if needed and writes the rendered workbook with `workbook.xlsx.writeFile()`, replacing an existing file.
-7. It logs the render time at `trace` level on the `renderer` logger and resolves with `void`.
 
 ```mermaid
 sequenceDiagram
@@ -46,17 +45,19 @@ The cell commands belong to `xlsx-renderer` 2.4; this table lists the common one
 | --- | --- |
 | `## customer.name` | Writes the value at `customer.name`. An undefined value prints a `console.warn` |
 | `` #` Invoice ${invoice.no} for ${customer.name} `` | Writes the string with every `${path}` replaced |
-| `#! FOR_EACH row rows` | Repeats the rows up to the matching `END_LOOP` once per item of `rows`; inside, `## row.region` reads the current item |
+| `#! FOR_EACH row rows` | Ends its own row and repeats the rows below it, up to the matching `END_LOOP`, once per item of `rows`; inside, `## row.region` reads the current item |
 | `#! END_LOOP row` | Closes the `FOR_EACH` loop named `row` |
 | `#! END_ROW` | Ends the current output row |
 | `#! SUM row`, `#! AVERAGE row` | Writes a `sum(...)` or `average(...)` formula over the rows the `row` loop produced, in this cell's column |
 | `#! DUMP_COLS path` | Writes the items of the array at `path` into consecutive cells of the row |
-| `#! HYPERLINK labelPath urlPath` | Writes a link; nothing when the value at `urlPath` is not a string |
-| `#! WS_NAME path` | Names the output worksheet after the value at `path` (or the literal `path`), cut to 31 characters |
+| `#! HYPERLINK labelPath urlPath` | Writes a link; nothing when the value at `urlPath` is not a string. Any URL is accepted, so check a user's URL before it reaches the model |
+| `#! WS_NAME path` | Names the output worksheet after the value at `path` (or the literal `path`). Keeps the last 31 characters and replaces `\ / * [ ] ?` with `.`; a name with `:` throws |
 | `#! FINISH`, `#! FINISH path` | Ends the sheet and moves to the next template sheet; with `path`, repeats the sheet while the value is falsy |
 | `#! DELETE key` | Removes `key` from the model for the rest of the render |
 
-Any other cell, including formulas and styles, is copied as it is. Cells starting with `#=` are formula templates. See the [`xlsx-renderer` docs](https://siemienik.com/docs/xlsx-renderer) for the full command list.
+`##` and `` #` `` write text as a text cell, also when it starts with `=`, `+`, `-` or `@`, so use them for text from outside. A cell starting with `#= ` is a formula template: its `${path}` values become part of the formula. Use only numbers your code controls there.
+
+Any other cell, including formulas and styles, is copied as it is. See the [`xlsx-renderer` docs](https://siemienik.com/docs/xlsx-renderer) for the full command list.
 
 ## Configuration
 
@@ -71,7 +72,7 @@ Any other cell, including formulas and styles, is copied as it is. Cells startin
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `XlsxRenderer` | `TemplateRenderer` list element and `XlsxRenderer`, singleton, registered at import | `XlsxRenderer` | none shipped | See [Custom XLSX renderer](02-custom-xlsx-renderer.md) |
+| `XlsxRenderer` | `TemplateRenderer` list element and `XlsxRenderer`, singleton, registered at import | `XlsxRenderer` | none shipped | See [Extending the renderer](02-custom-xlsx-renderer.md) |
 | `Templates` | `Templates`, singleton, from `@spinajs/templates` | `Templates` | | Injects every `TemplateRenderer` with `@Autoinject(TemplateRenderer)` when it resolves |
 
 ## Important behaviour
@@ -82,7 +83,7 @@ Any other cell, including formulas and styles, is copied as it is. Cells startin
 - **No cache.** Every render loads and parses the template again, regardless of `templates.cache.mode`.
 - **`language` and `options.onProgress` are ignored.** Translate in the model before rendering. `options.redact` still works, because the `Templates` facade applies it.
 - **Each render is independent.** A new `xlsx-renderer` `Renderer` is created per call, so concurrent renders do not share state.
-- **Missing model values do not fail.** `xlsx-renderer` writes an empty cell and prints a `console.warn`, outside the SpinaJS logger.
+- **Missing model values do not fail.** `xlsx-renderer` writes an empty cell and prints a `console.warn`, outside the SpinaJS logger. A path through `null` throws `TypeError`: with `{ customer: null }`, `## customer.name` fails the render.
 
 ## Best practices
 
@@ -152,6 +153,6 @@ export async function renderStockReport(templatePath: string, output: string, it
 
 ## Related
 
-- [Custom XLSX renderer](02-custom-xlsx-renderer.md): add progress or custom cell commands.
+- [Extending the renderer](02-custom-xlsx-renderer.md): add progress or custom cell commands.
 - [`@spinajs/templates`](../templates/README.md): the `Templates` facade and `IRenderOptions`.
 - [`@spinajs/intl`](../intl/README.md): configuration `Templates` needs to resolve.

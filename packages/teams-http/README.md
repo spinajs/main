@@ -22,7 +22,7 @@ services are the authority, the routes add the HTTP surface.
 | `GET /teams/:team/groups?page=&size=` | `team:read` | `listGroups` (`.accessible('group:read').within(team)`) |
 | `POST /teams/:team/groups` `{ slug, name, description?, parentId? }` | `group:create` at the team | `createGroup` |
 | `GET` / `PATCH` / `DELETE /groups/:group` | `group:read` / `group:update` / `group:delete` | `getGroup` / `updateGroup` / `deleteGroup` |
-| `POST /groups/:group/move` `{ teamId?, parentId }` | `group:update` | `moveGroup` |
+| `POST /groups/:group/move` `{ teamId?, parentId }` | `group:update` (+ `group:create` at another team, `group:members.manage` at the new parent group, in the service) | `moveGroup` |
 | `GET /groups/:group/members?page=&size=` | `group:read` | `members` |
 | `POST /groups/:group/members` `{ subject }`, `DELETE /groups/:group/members/:subject` | `group:members.manage` | `addGroupMember` / `removeGroupMember` |
 | `GET /teams/:team/invitations?page=&size=` | `team:invitations.manage` | `InvitationService.list` |
@@ -62,9 +62,10 @@ A refused service call answers `{ error: { code, message, field? } }`:
 | Status | Codes |
 |---|---|
 | 400 | `invalid_request` and the AuthzAdmin validation codes (`unknown_role`, `wrong_scope_type`, `not_assignable`, `set_cycle`, `set_too_deep`, …) |
-| 403 | `forbidden`, `escalation`, `last_holder`, `self_lockout`, `protected_role`, `invitation_email_mismatch`, `invitation_not_a_user`, `invitation_inviter_lost_authority` |
+| 403 | `forbidden`, `escalation`, `last_holder`, `self_lockout`, `protected_role`, `hook:<code>` (an [action hook](../../docs/authz/15-action-hooks.md) refused the change), `invitation_email_mismatch`, `invitation_not_a_user`, `invitation_inviter_lost_authority` |
 | 404 | `not_found`, `invitation_unknown` |
 | 409 | `conflict`, `invitation_expired`, `invitation_revoked`, `invitation_used_up` |
+| 500 | `hook_error`: an action hook crashed or timed out; nothing was changed |
 
 The AuthzAdmin codes answer as on `@spinajs/authz-http-admin`. A body or query parameter that does
 not match its schema answers http's validation 400; a refusal of the route's `@Access` answers

@@ -67,7 +67,7 @@ describe('emailed codes over the database secret store', function () {
   });
 
   beforeEach(async () => {
-    await orm.Connections.get('default')!.del().from('authn_secret');
+    await orm.Connections.get('default')!.del().from('authn_secret').where(true);
     clock = new FakeClock(new Date('2026-06-01T10:00:00.000Z'));
     clock.install();
   });

@@ -1,4 +1,5 @@
-import { jsonColumn, WorkflowEventModel, WorkflowInstanceModel, WorkflowStepModel } from '../../src/index.js';
+import { WorkflowEventModel, WorkflowInstanceModel, WorkflowStepModel } from '../../src/index.js';
+import { jsonColumn } from '../../src/models/converters.js';
 
 /** The FakeClock's start in bootTestEnv. */
 export const T0 = Date.parse('2026-11-10T10:00:00.000Z');

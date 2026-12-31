@@ -6,19 +6,18 @@
 
 1. **Caller.** `QueueService.consume(ResizeImageJob)` (from `@spinajs/queue`) calls `subscribe(ResizeImageJob, callback)` on each connection routed for that message. You can also call `subscribe('<queue URL>', callback)` on a client directly.
 2. **Queue URLs.** A string argument is the URL. A message class goes through `getChannelForMessage()`, as on [publish](02-publishing-messages.md#how-it-works).
-3. **One loop per URL.** An empty or `undefined` URL (no routing entry and no default channel) makes `subscribe()` throw `InvalidArgument` before any loop starts. In `'transport'` mode `subscribe()` then [checks the redrive policy](#fifo-queues-in-transport-mode) of every FIFO URL, and may throw too. For each URL, `subscribe()` stores a descriptor in `this.Subscriptions` and starts `pollLoop(desc)` without awaiting it. A URL that already has a loop gets the new callback added to that loop instead, keyed by the message class name (or by the URL for a string subscribe). The same key again with the same callback is a no-op; with a different callback `subscribe()` throws `InvalidArgument` (`<url> already has a handler for <key> on this connection …`) before it registers anything on any URL, and the first handler stays. `QueueService.consume()` wraps its handler in a new callback each time, so a second `consume()` of one class throws: call both from one handler. `subscribe()` resolves at once.
-4. **Receive.** `pollLoop()` sends `ReceiveMessageCommand({ QueueUrl, WaitTimeSeconds, MaxNumberOfMessages, VisibilityTimeout, MessageAttributeNames: ['All'], MessageSystemAttributeNames: ['ApproximateReceiveCount', 'MessageGroupId'] })` with the descriptor's abort signal. The call waits up to `waitTimeSeconds` for messages. The system attributes arrive in `Message.Attributes`.
+3. **One loop per URL.** An empty URL, or a class with no channel in its route and no default channel, makes `subscribe()` throw `InvalidArgument` before any loop starts. In `'transport'` mode `subscribe()` then [checks the redrive policy](#fifo-queues-in-transport-mode) of every FIFO URL, and may throw too. For each URL, `subscribe()` stores an `SqsSubscription` in `this.Subscriptions` and starts `pollLoop(desc)` without awaiting it. A URL that already has a loop gets the new callback added to that loop instead, keyed by the message class (or by the URL for a string subscribe). The same class or URL again with the same callback is a no-op; with a different callback `subscribe()` throws `InvalidArgument` (`<url> already has a handler for <class or url> on this connection …`) before it registers anything on any URL, and the first handler stays. That also holds for two calls that run at the same time. `QueueService.consume()` wraps its handler in a new callback each time, so a second `consume()` of one class throws: call both from one handler. `subscribe()` resolves at once.
+4. **Receive.** `pollLoop()` sends `ReceiveMessageCommand({ QueueUrl, WaitTimeSeconds, MaxNumberOfMessages, VisibilityTimeout, MessageAttributeNames: ['All'], MessageSystemAttributeNames: ['ApproximateReceiveCount', 'MessageGroupId'] })` with the abort signal of the subscription. The call waits up to `waitTimeSeconds` for messages. The system attributes arrive in `Message.Attributes`.
 5. **Handle, one at a time.** For each message in the batch, in order, `handleMessage(desc, m)`, where `m` is an `SqsReceived` (`Body`, `ReceiptHandle`, `MessageId`, `MessageAttributes`, `Attributes`):
-   1. `JSON.parse(m.Body)`. An unparseable body, or a non-object result (`null`, number, string, boolean), goes to `handleUnparseable()`: in `'redrive'` mode it logs `Unparseable SQS message` and leaves the message; in `'transport'` mode it dead-letters it.
-   2. A string `CreatedAt` becomes a luxon `DateTime` (`DateTime.fromISO`).
-   3. `readMessageAttributes(m.MessageAttributes)`. A body without `MessageId` takes it from `x-spinajs-message-id`. The standard headers among the attributes are merged into `Headers`, the attributes winning; other attributes are not.
-   4. `attemptOf()`: the received copy's `x-retry-count`, or on a FIFO queue in `'transport'` mode `ApproximateReceiveCount - 1`, which is then written to `Headers['x-retry-count']`.
-   5. On a standard queue, an `x-spinajs-not-before` still in the future: the message is [sent again and deleted](#delayed-messages), and the callback does not run.
-   6. `await desc.callback(message)`, which runs every callback subscribed on the URL in turn.
-   7. A callback throws: `handleFailure()`. A `crash: true` error is logged and the message left as it is. Otherwise `'redrive'` mode logs `Handler failed for <Name>` and leaves the message (nack), and `'transport'` mode runs `decideDelivery()` and `executeDecision()`.
-   8. All callbacks succeed: `deleteMessage(url, receiptHandle)`, a `DeleteMessageCommand` (ack). A failed delete is logged as `ack/delete failed ... it will redeliver`.
-6. **Loop.** Back to step 4 until the descriptor stops running.
-7. **Stop.** `unsubscribe()` or `dispose()` clears `desc.running` and aborts the in-flight receive; the loop exits after the message it is handling and sets `desc.exited = true`. `dispose()` waits for every loop to exit before it destroys the `SQSClient`.
+   1. `readMessageAttributes(m.MessageAttributes)`, then [`parseQueueMessage()`](../queue/04-transports.md#the-transport-contract) of `@spinajs/queue` with the body and these attributes. `CreatedAt` becomes a luxon `DateTime`. A body without `MessageId` takes it from `x-spinajs-message-id`. The standard headers among the attributes are merged into `Headers`, the attributes winning; other attributes are not.
+   2. A body that is not a JSON object (`{not json`, `null`, `5`, `[]`) goes to `handleUnparseable()`: in `'redrive'` mode it logs `Unparseable SQS message` and leaves the message; in `'transport'` mode it dead-letters it.
+   3. `attemptOf()`: the received copy's `x-retry-count`, or on a FIFO queue in `'transport'` mode `ApproximateReceiveCount - 1`, which is then written to `Headers['x-retry-count']`.
+   4. On a standard queue, an `x-spinajs-not-before` still in the future: the message is [sent again and deleted](#delayed-messages), and the callback does not run.
+   5. `await desc.run(message)`, which runs every callback subscribed on the URL in turn.
+   6. A callback throws: `handleFailure()`. A `crash: true` error is logged and the message left as it is. Otherwise `'redrive'` mode logs `Handler failed for <Name>` and leaves the message (nack), and `'transport'` mode runs `decideDelivery()` and `executeDecision()`.
+   7. All callbacks succeed: `deleteMessage(url, receiptHandle)`, a `DeleteMessageCommand` (ack). A failed delete is logged as `ack/delete failed ... it will redeliver`.
+6. **Loop.** Back to step 4 until `desc.running` is `false`.
+7. **Stop.** `unsubscribe()` or `dispose()` clears `desc.running` and aborts the in-flight receive; the loop exits after the message it is handling and sets `desc.exited = true`. `dispose()` waits for every loop to exit, at most `shutdownTimeout` ms, before it destroys the `SQSClient`.
 
 What `QueueService.consume()`'s callback does with the message (job tracking, deduplication, `execute()`, `onFailed()`) is documented in [`@spinajs/queue`](../queue/README.md). The transport only sees "resolved" (delete) or "threw" (leave, or decide in `'transport'` mode).
 
@@ -35,7 +34,7 @@ sequenceDiagram
     L->>SQS: ReceiveMessage(url, WaitTimeSeconds, MaxNumberOfMessages)
     SQS-->>L: Messages[]
     loop each message
-      L->>L: handleMessage: JSON.parse, CreatedAt -> DateTime
+      L->>L: handleMessage: parseQueueMessage()
       L->>QS: callback(message)
       alt callback resolved
         L->>SQS: DeleteMessage(ReceiptHandle)
@@ -78,7 +77,7 @@ In the default `'redrive'` mode:
 | Failure | `'redrive'` (default) | `'transport'` |
 | --- | --- | --- |
 | A job fails | Left for the visibility timeout; the redrive policy dead-letters it after `maxReceiveCount` receives, without headers | Decided by `decideDelivery()`: retried with the route's `backoff` until `maxRetries`, then dead-lettered with `x-error`, `x-retry-count` and `x-original-destination` |
-| A job throws `NonRetryableError` or `PermanentJobFailure` | Left; with `queue.deduplicate` (the default) the redelivered copy finds its row `dead` and is deleted without running | Dead-lettered at once |
+| A job throws `NonRetryableError` or `PermanentJobFailure` | Left; with `queue.deduplicate` (the default) the redelivered copy finds its row `dead` and is deleted without running, except a job with a repeat schedule, which runs again | Dead-lettered at once |
 | An event fails | Left, as a job | Deleted (`onEventFailure: 'drop'`, the default), or retried and dead-lettered as a job under `onEventFailure: 'retry'` |
 | The body is not a JSON object | Left, as a job | Dead-lettered as it is; the dead letter keeps the received `x-spinajs-message-id` attribute |
 | The queue's own `RedeliverLater` (an in-flight or failed dedup claim) | Left; its `delayMs` is not used, the visibility timeout is | Redelivered after `delayMs`, with `x-retry-count` unchanged and `x-forced-count` one higher; a failed claim waits 1 s, 2 s, 4 s ... 64 s. A FIFO queue writes no header, so a failed claim waits 1 s every time |
@@ -139,7 +138,7 @@ This is the one send the consume side makes, so the consumer needs `sqs:SendMess
 
 A FIFO queue takes no per-message delay, so the attribute is never sent there and is ignored on receipt. A value that is not a number, or that is later than now + 2^31 - 1 ms (the longest delay a producer writes), is ignored too, and the message is handled at once.
 
-For a `QueueJob` consumed through `QueueService`, a failed attempt marks the `queue_jobs` row `retrying` or, after `RetryCount` retries, `dead`, then rethrows. With `queue.deduplicate` on (the default), the next delivery of a `dead` job finds a terminal row, returns without running, and the transport deletes it. So a job runs at most `RetryCount + 1` times, or fewer if the queue's `maxReceiveCount` is lower.
+For a `QueueJob` consumed through `QueueService`, a failed attempt marks the `queue_jobs` row `retrying` or, after `RetryCount` retries, `dead`, then rethrows. With `queue.deduplicate` on (the default), the next delivery of a `dead` job finds a terminal row, returns without running, and the transport deletes it. So a job runs at most `RetryCount + 1` times, or fewer if the queue's `maxReceiveCount` is lower. A job with `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` is the exception, although SQS never repeats it: a delivery that finds its row `dead` runs it again, so a job that keeps failing comes back until `maxReceiveCount`, or, on a queue without a redrive policy, until the queue's retention period ends.
 
 ## Configuration
 
@@ -148,8 +147,8 @@ For a `QueueJob` consumed through `QueueService`, a failed attempt marks the `qu
 | `queue.connections[].options.waitTimeSeconds` | `number` | `20` | `0`-`20` | Long-poll wait. Lower values make `dispose()` in tests faster but cost more empty receives. |
 | `queue.connections[].options.maxMessages` | `number` | `1` | `1`-`10` | Messages per receive. They are handled one after another, not in parallel. |
 | `queue.connections[].options.visibilityTimeout` | `number` | the queue's setting | `0`-`43200` seconds | Hide time of each received message. Must exceed the longest handler time times `maxMessages`. |
-| `queue.connections[].options.receiveErrorBackoffMs` | `number` | `500` | `>= 0` | First sleep after a failed receive. |
-| `queue.connections[].options.receiveErrorBackoffMaxMs` | `number` | `10000` | `>= receiveErrorBackoffMs` | Cap of the doubling sleep. |
+| `queue.connections[].options.receiveErrorBackoffMs` | `number` | `500` | `0`-`2147483647` ms | First sleep after a failed receive. |
+| `queue.connections[].options.receiveErrorBackoffMaxMs` | `number` | `10000` | `0`-`2147483647` ms; raised to `receiveErrorBackoffMs` when lower | Cap of the doubling sleep. |
 | `queue.connections[].options.retryMode` | `string` | `'redrive'` | `'redrive'`, `'transport'` | Who retries and dead-letters a failed message; see [Retry modes](#retry-modes). |
 
 Set on the SQS queue itself, not in SpinaJS: the redrive policy (`deadLetterTargetArn`, `maxReceiveCount`), the default visibility timeout, the message retention period and the delivery delay.
@@ -202,9 +201,9 @@ export default {
 | Message handler | `protected async handleMessage(desc, m: SqsReceived)` | parse, rehydrate `CreatedAt`, read the attributes, re-send a message not yet due, callback, delete | SNS unwrapping in [Extending the SQS client](04-extending-the-sqs-client.md#consume-messages-fanned-out-from-sns) | Override, change `m.Body` or wrap the callback, call `super.handleMessage(desc, m)` |
 | Failure handling | `protected handleFailure()`, `handleUnparseable()`, `executeDecision()`, `checkFifoRedrive()`, `withinReceiveLimit()` | the [retry modes](#retry-modes) | | See [Extending the SQS client](04-extending-the-sqs-client.md#failure-handling-in-transport-mode) |
 | Error sleep | `protected backoffSleep(ms, signal)` | abortable `setTimeout` | | Override to add jitter |
-| Stop | `protected stop(desc)`, `public unsubscribe()`, `public async dispose()` | clear `running`, abort the receive; `dispose()` also waits for the loops | | Override `dispose()`, call `super.dispose()` |
+| Stop | `protected stop(desc)`, `public unsubscribe()`, `public async dispose()` | clear `running`, abort the receive; `dispose()` also waits for the loops, up to `shutdownTimeout` | | Override `dispose()`, call `super.dispose()` |
 
-`desc` is the subscription descriptor, the exported `ISqsSubscriptionDescriptor`: `url`, `callback`, `handlers` (the subscribed callbacks by key), `running`, `controller` (`AbortController`) and `exited`.
+`desc` is the subscription, an instance of the exported `SqsSubscription`. It is a [`QueueSubscription`](../queue/04-transports.md#keeping-the-subscriptions) of `@spinajs/queue` (`channel` is the queue URL, `handlers` the callbacks by message class or URL, `run(message)` calls them) with `running`, `controller` (`AbortController`) and `exited`.
 
 ## Important behaviour
 
@@ -217,7 +216,7 @@ export default {
 - **Poison messages are kept, not deleted.** In `'redrive'` mode an unparseable or non-object body stays until the redrive policy moves it; in `'transport'` mode it is dead-lettered as it is. Either way producer bugs leave evidence in the DLQ, unless no dead-letter URL is configured in `'transport'` mode.
 - **Subscribing to a FIFO queue needs no `groupBy`.** Only sending to one does. A message received from a FIFO queue is handled like any other.
 - **`subscriptionId` and `durable` are ignored.** SQS has no durable subscriptions; the queue itself is durable.
-- **`unsubscribe()` does not wait, `dispose()` does.** Both abort the receive. A handler that is already running finishes; `dispose()` waits for it and its delete before destroying the `SQSClient`, so a slow handler delays shutdown.
+- **`unsubscribe()` does not wait, `dispose()` does.** Both abort the receive. A handler that is already running finishes; `dispose()` waits for it and its delete, retry copy or dead letter, at most `queue.connections[].shutdownTimeout` ms (10000 by default, `0` does not wait), and then destroys the `SQSClient`. After the limit it logs a warning with the number of messages in progress; a message whose handler has not ended when the process exits is delivered again after its visibility timeout. A handler that ends before that still deletes its message. During the wait a handler can emit on its own connection; another connection without a running handler is closed by then. A worker that runs jobs resolves the `Orm` before the `QueueService`, because `DI.dispose()` goes in reverse order and would close the database first. The limit adds up with `http.shutdownTimeout`: keep the sum below the time after which your platform kills the process.
 - **`unsubscribe(MessageClass)` removes only that class's callback.** The loop of a URL stops when no callback is left. `unsubscribe('<queue URL>')` stops the loop and drops every callback on it.
 
 ## Best practices

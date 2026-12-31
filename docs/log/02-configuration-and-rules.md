@@ -7,9 +7,8 @@ The `logger` configuration declares **targets** (where entries go) and **rules**
 1. `FrameworkLogger.resolve()` reads `logger` from `Configuration`. Missing `targets` default to one `ConsoleTarget` named `Console`; missing `rules` default to `{ name: '*', level: 'trace', target: 'Console' }`.
 2. It removes duplicate target definitions with the same `name` **and** `type` (`_.uniqWith`), so two packages can ship the same console target.
 3. It resolves the logger filters of `logger.filters`. See [Filters](09-filters.md).
-4. `matchRulesToLogger()` walks `logger.rules` in config order. It validates `name` (must be a string), `level` and `maxLevel` (must be level names) and throws `InvalidOption` otherwise. Every rule whose glob matches the logger name applies. A matched rule with `final: true` stops the walk.
+4. `matchRulesToLogger()` walks `logger.rules` in config order. It validates `name` (must be a string), `level` and `maxLevel` (must be level names) and `target` (every name must be defined in `logger.targets`, also with `enabled: false`), and throws `InvalidOption` otherwise, also for a rule that does not match the logger. Every rule whose glob matches the logger name applies. A matched rule with `final: true` stops the walk.
 5. `resolveLogTargets()` maps each applied rule to its target names:
-   - a name with no definition at all throws `InvalidOption('No target matching rule ...')`;
    - a definition with `enabled: false` is skipped and never constructed;
    - each remaining definition is resolved once, by its `type`, with the definition as the constructor argument (`DI.resolve(def.type, [def])`).
 6. A target reached by several rules gets the **union** of their level windows `[level, maxLevel ?? 'security']`.
@@ -33,14 +32,13 @@ The `logger` configuration declares **targets** (where entries go) and **rules**
 | `logger.rules[].target` | `string \| string[]` | required | target names | Targets this rule routes to. |
 | `logger.rules[].final` | `boolean` | `false` | | Stop evaluating later rules for a logger this rule matched. |
 | `logger.filters` | `ILogFilterOptions[]` | `[]` | `{ type, ...options }` | Logger-level filters for every logger. |
-| `logger.variables` | `object` | `{}` | | Declared on `ILogOptions`; `FrameworkLogger` does not read it. Use `addVariable()` or `LogContext`. |
+| `logger.exitOnUncaught` | `boolean` | `true` | | Exit with code 1 after an uncaught error is logged and flushed, see [Bootstrap, flushing and shutdown](14-bootstrap-flushing-and-shutdown.md#configuration). |
 | `logger.file` | `object` | see [File target](05-file-target.md#configuration) | | Defaults merged under every `FileTarget` / `JsonFileTarget` `options`. |
 | `logger.perf` | `object` | see [Performance measurement](15-performance-measurement.md#configuration) | | Options of the default `LogMetricSink`. |
 
 Some targets read their options flat on the definition (`ConsoleTarget`, `JsonTarget.stream`, `MemoryTarget.limit`), others under `options` (`FileTarget`, `JsonFileTarget`, the wrappers). Each target page says which.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 module.exports = {
   logger: {
     targets: [
@@ -102,14 +100,15 @@ rules: [
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Rule matching and target resolution | protected `matchRulesToLogger()`, `resolveLogTargets()`, `buildTargetDesc()` on `FrameworkLogger` | `FrameworkLogger` | none | Subclass `FrameworkLogger` and override them, then register it as `'__logImplementation__'`. See [Replacing the logger](17-replacing-the-logger.md). |
+| Rule matching and target resolution | protected `matchRulesToLogger()`, `resolveLogTargets()`, `buildTargetDesc()` on `FrameworkLogger` | `FrameworkLogger` | none | Subclass `FrameworkLogger` and override them, then register it with `.asToken(LOG_IMPLEMENTATION)`. See [Replacing the logger](17-replacing-the-logger.md). |
 | Target class | the `type` string, resolved with `DI.resolve(type, [definition])` | `ConsoleTarget` | every target on the next pages | Register a class under a new name, or under an existing name to replace it. See [Custom targets](08-custom-targets.md). |
 
 ## Important behaviour
 
 - Targets are resolved by `type` through DI, so a target's lifetime decides sharing. `ConsoleTarget`, `JsonTarget`, `MemoryTarget`, `BlackHoleTarget` and the wrappers are singletons: two definitions with the same `type` share one instance built from the **first** definition's options, and a logger routed to both writes each entry twice.
 - `maxLevel` does not raise the fast gate: a call above every window still builds an entry, then no target takes it.
-- A rule that names only disabled targets routes nowhere and raises no error. A typo in a target name throws on the first resolve of every logger the rule matches.
+- A rule that names only disabled targets routes nowhere and raises no error. A typo in a target name makes every logger whose walk reaches the rule throw `InvalidOption('No target matching rule ...')`, also one the rule does not match. This fails the start of an application that logs while it starts, as an HTTP server does. `targets` without a `Console` need `rules` of their own, because the default rule names `Console`. `Configuration.set()` does not check the names: a wrong rule set at run time fails the loggers made after it.
+- A target that cannot be built (an unregistered `type`, a `FileTarget` without `path`, a constructor that throws, an unregistered filter) is not found by that check. Every logger its rules match throws at each log call, and with it the code that logs. The start fails only when a rule matches a logger that writes during it, as `*` does.
 - Rules and targets are fixed per logger after its first resolve. Use [runtime targets](13-runtime-targets-and-levels.md) for changes at run time.
 - `logger.rules` order matters only for `final`. Without `final`, order has no effect.
 

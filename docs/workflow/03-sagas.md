@@ -11,7 +11,7 @@ first, in the order the steps' results committed. Concurrent branches unwind in 
 - A compensation receives a `CompensationContext` (`instanceId`, `workflow`, `version`, `input`, `signal`, `log`) and
   cannot run durable calls; calling the outer `ctx` inside it throws `WorkflowNestingError`. Journaled follow-up work
   belongs in a queue job or another instance.
-- A compensation running longer than `workflow.compensationTimeout` (default 3 × `leaseTtl`) has its signal aborted
+- A compensation running longer than `workflow.compensationTimeout` (default 3 minutes) has its signal aborted
   and is retried; the engine does not wait for a body that ignores the signal.
 - The engine finds the compensations by replaying `run()` with only recorded outcomes: every other call stays pending,
   a marker without a recorded value ends its branch, and code outside steps runs again, as on any replay. The pass

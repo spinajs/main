@@ -13,7 +13,6 @@ import { globalRolesOf } from '../support/authz-host.js';
 import { startUsersHttpApp, stopUsersHttpApp } from '../support/http-app.js';
 import type { HttpClient, RoleDefs, UsersHttpApp } from '../support/http-app.js';
 
-/** The app's `root` role is on no ladder: AuthzAdmin's own guard lets any holder of authz:assignments.manage take it away. */
 describe('users-http v3: PATCH /users/:uuid takes away only roles the caller could grant', function () {
   this.timeout(120000);
 
@@ -55,7 +54,7 @@ describe('users-http v3: PATCH /users/:uuid takes away only roles the caller cou
       for (const next of [['helper'], ['user']]) {
         const res = await replace(asAdmin, t, next);
         expect(res.status, res.text).to.eq(403);
-        expect(res.text).to.include(`may not take away ${role}`);
+        expect(res.text).to.match(new RegExp(`may not revoke .*${role}`));
         expect(await globalRolesOf(t.Uuid)).to.have.members([role, 'helper']);
       }
     });

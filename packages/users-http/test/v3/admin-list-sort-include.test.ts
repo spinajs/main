@@ -12,6 +12,11 @@ import { Users } from '../../src/admin/controllers/Users/Users.js';
 import { startUsersHttpApp, stopUsersHttpApp } from '../support/http-app.js';
 import type { HttpClient, UsersHttpApp } from '../support/http-app.js';
 
+interface UserRow {
+  Login: string;
+  Metadata?: Array<{ Key: string }>;
+}
+
 /** An application's user model on the `users` table, sortable by one more column than `User`. */
 @Connection('default')
 @Model('users')
@@ -38,9 +43,9 @@ describe('users-http v3: sort and include of the admin user routes', function ()
 
     const admin = await app.seedUser({ login: 'sort-admin', roles: ['admin'] });
     // seeded a moment apart: CreatedAt is the default sort
-    await new Promise((r) => setTimeout(r, 1100));
+    await new Promise((resolve) => setTimeout(resolve, 1100));
     await app.seedUser({ login: 'sort-b' });
-    await new Promise((r) => setTimeout(r, 1100));
+    await new Promise((resolve) => setTimeout(resolve, 1100));
     target = await app.seedUser({ login: 'sort-a', metadata: { 'user:niceName': 'Sort A' } });
 
     client = await app.signIn(admin.Uuid);
@@ -54,6 +59,8 @@ describe('users-http v3: sort and include of the admin user routes', function ()
   const list = (query: string) => client.get(`/users?${query}`);
   const order = (o: unknown) => `order=${encodeURIComponent(JSON.stringify(o))}`;
   const logins = (body: Array<{ Login: string }>) => body.map((u) => u.Login);
+  const userOf = (body: UserRow[], login: string) => body.find((u) => u.Login === login);
+  const metadataKeys = (user: UserRow | undefined) => user?.Metadata?.map((m) => m.Key);
 
   it('sorts by CreatedAt, newest first, when no order is sent', async () => {
     const res = await list('');
@@ -106,22 +113,21 @@ describe('users-http v3: sort and include of the admin user routes', function ()
 
   it('populates Metadata on the list only when included', async () => {
     const without = await list('');
-    expect(without.body.find((u: { Login: string }) => u.Login === 'sort-a').Metadata ?? []).to.be.empty;
+    expect(userOf(without.body, 'sort-a')?.Metadata ?? []).to.be.empty;
 
     const res = await list('include=Metadata');
     expect(res.status, res.text).to.eq(200);
-    const row = res.body.find((u: { Login: string }) => u.Login === 'sort-a');
-    expect(row.Metadata.map((m: { Key: string }) => m.Key)).to.include('user:niceName');
+    expect(metadataKeys(userOf(res.body, 'sort-a'))).to.include('user:niceName');
   });
 
   it('populates Metadata on the single-user routes when included', async () => {
     const byUuid = await client.get(`/users/${target.Uuid}?include=Metadata`);
     expect(byUuid.status, byUuid.text).to.eq(200);
-    expect(byUuid.body.Metadata.map((m: { Key: string }) => m.Key)).to.include('user:niceName');
+    expect(metadataKeys(byUuid.body)).to.include('user:niceName');
 
     const byLogin = await client.get(`/users/byLogin/${target.Login}?include=${encodeURIComponent('["Metadata"]')}`);
     expect(byLogin.status, byLogin.text).to.eq(200);
-    expect(byLogin.body.Metadata.map((m: { Key: string }) => m.Key)).to.include('user:niceName');
+    expect(metadataKeys(byLogin.body)).to.include('user:niceName');
   });
 
   it('answers 400 to an include of a relation the routes do not offer', async () => {

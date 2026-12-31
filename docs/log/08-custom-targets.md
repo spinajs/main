@@ -16,14 +16,14 @@ A target is a class extending `LogTarget`, registered in DI under a string that 
 A custom target reads whatever keys you put on its definition. Flat keys arrive on `this.Options`; nest them under `options` when you want the `FileTarget` style. Shared keys: `name`, `type`, `enabled`, `layout`, `filters`.
 
 ```js
-{ name: 'Intake', type: 'HttpIntakeTarget', url: 'https://logs.example.com/v1/batch', apiKey: '${env:LOG_INTAKE_KEY}', batchSize: 200 }
+{ name: 'Intake', type: 'HttpIntakeTarget', url: 'https://logs.example.com/v1/batch', apiKey: process.env.LOG_INTAKE_KEY, batchSize: 200 }
 ```
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Log target | the `type` string, `@Injectable('<Type>')`; lifetime from your decorator | `ConsoleTarget` for the default rule | every shipped target | New name: register a class under it. Same name as a shipped target: register after `@spinajs/log` is imported; the last registration wins. Subclass a shipped target to change one method. |
+| Log target | the `type` string, `@Injectable('<Type>')`; one instance per target `name`, unless your class sets another [lifetime](#choosing-a-lifetime) | `ConsoleTarget` for the default rule | every shipped target | New name: register a class under it. Same name as a shipped target: register after `@spinajs/log` is imported; the last registration wins. Subclass a shipped target to change one method. |
 | Line format of file targets | protected `formatEntry(entry)` on `FileTarget` | layout | `JsonFileTarget` | Subclass `FileTarget`, override `formatEntry()`, keep `@PerInstanceCheck()`. |
 
 ### `LogTarget` contract
@@ -41,11 +41,15 @@ A custom target reads whatever keys you put on its definition. Flat keys arrive 
 
 ### Choosing a lifetime
 
+A target without a lifetime decorator inherits `@PerInstanceCheck()` from `LogTarget`. Write it on the class all the same: the package manifest records only the decorator of the class itself.
+
 | Decorator | Instances | Use for |
 | --- | --- | --- |
+| `@PerInstanceCheck()` | One per target `name`: every logger routed to that definition shares its instance; see [File target](05-file-target.md#important-behaviour) | Most targets: each definition has its own options. |
 | `@Singleton()` | One per type; built from the first definition resolved | Stateless sinks with one definition (console-like). |
 | `@NewInstance()` | One per logger and definition | Recording targets in tests; cheap stateless sinks. Buffered targets get one buffer per logger. |
-| `@PerInstanceCheck()` + `__checkInstance__(opts)` | Reused while `__checkInstance__` returns `true` for the definition | Writers keyed by definition, eg. by `name`. DI caches only the first instance of the class; see [File target](05-file-target.md#important-behaviour). |
+
+Override `__checkInstance__(creationOptions)` to key the instances by something else than `name`.
 
 ### Custom target: ship batches to an HTTP intake
 

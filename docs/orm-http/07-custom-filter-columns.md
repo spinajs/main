@@ -217,5 +217,5 @@ export async function cityOrName(city: string, name: string) {
 ## Related
 
 - [Filtering](03-filtering.md): the declaration, schema and application flow these columns plug into.
-- [Query builder](../orm/05-query-builder.md): `where`, `whereExist`, `whereNotExists`, `whereIn` with a subquery.
+- [Filtering in `@spinajs/orm`](../orm/28-filtering.md): `where`, `whereExist`, `whereNotExists`, `whereIn` with a subquery.
 - [Relations](../orm/06-relations.md): the relations `whereExist()` reads.

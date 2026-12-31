@@ -46,8 +46,8 @@ describe('default middlewares', () => {
 
     async function boot(middlewares: RequestHandler[]) {
       class ListConfiguration extends TestConfiguration {
-        public async resolve(): Promise<void> {
-          await super.resolve();
+        public async load(): Promise<void> {
+          await super.load();
           (this.Config as { http: Record<string, unknown> }).http.middlewares = middlewares;
         }
       }

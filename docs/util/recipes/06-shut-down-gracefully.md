@@ -117,7 +117,7 @@ See [Process helpers](../06-process-helpers.md#graceful-shutdown) and [Async hel
   ```
 
 - **Dispose the DI container.** Register `onShutdown(() => DI.dispose(), { name: 'di' })` first, so it runs last, after the services that use it stopped; see [Process helpers](../06-process-helpers.md#shutdown-handler-tear-down-the-di-container-and-flush-a-queue).
-- **Your host owns the signals.** Call `clearShutdownHandlers()` to detach the signal listeners, register your handlers again, and call `runShutdown()` from the host's stop hook.
+- **Your host has its own stop hook.** Call `runShutdown(reporter)` from it. The signal listeners stay attached: a `SIGINT` or `SIGTERM` runs the same handlers and exits. A host that must handle these signals itself keeps its own list of teardown functions instead of `onShutdown`.
 
 ## Pitfalls
 

@@ -6,11 +6,13 @@ import { Injectable, Singleton } from '@spinajs/di';
 import Handlebars from 'handlebars';
 import * as helpers from './helpers/index.js';
 
+export * from './schemas/handlebars.configuration.js';
+
 @Singleton()
 @Injectable(TemplateRenderer)
 export class HandlebarsRenderer extends CompiledTemplateRenderer<HandlebarsTemplateDelegate<any>> {
   @Config('templates.handlebars')
-  protected Options: any;
+  protected Options: CompileOptions;
 
   public get Type() {
     return 'handlebars';

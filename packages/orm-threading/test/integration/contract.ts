@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm, OrmDriver, QueryContext } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -6,7 +7,6 @@ import { Mutex, mutex_acquire, mutex_create, mutex_renew } from '@spinajs/thread
 import '@spinajs/log';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import _ from 'lodash';
 import { OrmMutex, dbNowMs } from '../../src/index.js';
 
 const expect = chai.expect;
@@ -21,23 +21,17 @@ export function mutexContract(title: string, connection: { Name: string; Driver:
       this.Sources = [];
     }
 
-    public async resolve(): Promise<void> {
-      await super.resolve();
-
-      _.mergeWith(
-        this.Config,
-        {
-          logger: {
-            targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-            rules: [{ name: '*', level: 'error', target: 'Empty' }],
-          },
-          db: {
-            DefaultConnection: connection.Name,
-            Connections: [{ ...connection, Pool: { Max: 10 }, Migration: { Table: 'orm_migrations_mutex' } }],
-          },
+    protected onLoad(): IConfigLike {
+      return {
+        logger: {
+          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+          rules: [{ name: '*', level: 'error', target: 'Empty' }],
         },
-        (target: any, source: any) => (_.isArray(target) ? target.concat(source) : undefined),
-      );
+        db: {
+          DefaultConnection: connection.Name,
+          Connections: [{ ...connection, Pool: { Max: 10 }, Migration: { Table: 'orm_migrations_mutex' } }],
+        },
+      };
     }
   }
 

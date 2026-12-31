@@ -5,35 +5,15 @@ import { test } from 'node:test';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const PAGES = join(ROOT, 'docs', 'compiler', 'diagnostics');
-const CODE_CELL = /^\|\s*\[?`?([A-Z]{2,5}\d{3})`?\]?/;
-// Prefixes whose pages later branches of lane dc write; dc-54 empties it.
-const PENDING = new Set(['AUTHZ', 'WF', 'SQL', 'CMP', 'CLI', 'TYP']);
-
-function firstTableCodes(markdown, heading) {
-  const lines = markdown.split(/\r?\n/);
-  const start = lines.findIndex((line) => line.startsWith(heading));
-  const codes = [];
-  let inTable = false;
-  for (const line of lines.slice(start + 1)) {
-    if (line.startsWith('|')) inTable = true;
-    else if (inTable) break;
-    const code = CODE_CELL.exec(line)?.[1];
-    if (code) codes.push(code);
-  }
-  return codes;
-}
+const CODE_CELL = /^\| \[([A-Z]+\d*)\]\(/gm;
 
 function documentedCodes() {
-  const doctor = readFileSync(join(ROOT, 'docs', 'compiler', 'doctor.md'), 'utf8');
-  const compiler = readFileSync(join(ROOT, 'docs', 'compiler', 'README.md'), 'utf8');
-  return new Set([...firstTableCodes(doctor, '## Rules'), ...firstTableCodes(compiler, '## Diagnostics')]);
+  return new Set([...readFileSync(join(PAGES, 'README.md'), 'utf8').matchAll(CODE_CELL)].map((match) => match[1]));
 }
 
-const prefixOf = (code) => code.replace(/\d+$/, '');
-
-test('every documented code has a page, except prefixes still pending', () => {
+test('every documented code has a page', () => {
   const pages = new Set(readdirSync(PAGES).filter((file) => file !== 'README.md').map((file) => file.replace(/\.md$/, '')));
-  const missing = [...documentedCodes()].filter((code) => !pages.has(code) && !PENDING.has(prefixOf(code)));
+  const missing = [...documentedCodes()].filter((code) => !pages.has(code));
   assert.deepEqual(missing, []);
 });
 

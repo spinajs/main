@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { ModelEntry } from '@spinajs/manifest';
-import type { Extractor, ExtractorContext } from '../context.js';
+import { classesIn, type Extractor, type ExtractorContext } from '../context.js';
 import { decoratorsOf, findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { ORM, modelMembers } from '../model-members.js';
 import { decoratorOrigin } from './decorator-origin.js';
@@ -13,21 +13,13 @@ type Column = ModelEntry['columns'][number];
 
 const RELATIONS: Record<string, { kind: Relation['kind']; targetArg: number }> = {
   BelongsTo: { kind: 'belongsTo', targetArg: 0 },
-  ForwardBelongsTo: { kind: 'forwardBelongsTo', targetArg: 0 },
   HasMany: { kind: 'hasMany', targetArg: 0 },
   HasManyToMany: { kind: 'hasManyToMany', targetArg: 1 },
 };
 // the ORM leaves these empty until an update, a soft delete or an archive, so an insert writes NULL whatever the TS type says
 const FILLED_LATER = new Set(['UpdatedAt', 'SoftDelete', 'Archived']);
 
-function relationTarget(expr: ts.Expression | undefined, ctx: ExtractorContext): string {
-  if (expr && ts.isObjectLiteralExpression(expr)) {
-    const fwd = expr.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'forwardRef');
-    const body = fwd && ts.isArrowFunction(fwd.initializer) ? fwd.initializer.body : undefined;
-    return (body && ts.isExpression(body) ? identifierName(body) : undefined) ?? 'unknown';
-  }
-  return identifierName(expr) ?? stringArg(expr, ctx, 'unknown');
-}
+const relationTarget = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => identifierName(expr) ?? stringArg(expr, ctx, 'unknown');
 
 function stripNullable(type: ts.Type): ts.Type {
   if (!type.isUnion()) return type;
@@ -91,27 +83,24 @@ function modelDecorator(node: ts.ClassDeclaration, ctx: ExtractorContext): Decor
 
 export const extractModels: Extractor<ModelEntry> = (ctx, file) => {
   const out: ModelEntry[] = [];
-  const visit = (node: ts.Node): void => {
-    const model = ts.isClassDeclaration(node) && node.name ? modelDecorator(node, ctx) : undefined;
-    if (ts.isClassDeclaration(node) && node.name && model) {
-      const connection = literalValue(findDecorator(node, 'Connection')?.args[0], ctx) as string | undefined;
-      const accessResource = literalValue(findDecorator(node, 'AccessResource')?.args[0], ctx);
-      const members = readMembers(node, ctx);
-      const entry: ModelEntry = {
-        id: `${ctx.packageName}:${node.name.text}`,
-        className: node.name.text,
-        tableName: stringArg(model.args[0], ctx),
-        ...(connection ? { connection } : {}),
-        ...members,
-        ...modelExtras(node, model.args[1], members.columns, ctx),
-        ...(typeof accessResource === 'string' ? { accessResource } : {}),
-        source: ctx.sourceRef(node),
-      };
-      declarations.set(entry, node);
-      out.push(entry);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  for (const node of classesIn(file)) {
+    const model = modelDecorator(node, ctx);
+    if (!model) continue;
+    const connection = literalValue(findDecorator(node, 'Connection')?.args[0], ctx) as string | undefined;
+    const accessResource = literalValue(findDecorator(node, 'AccessResource')?.args[0], ctx);
+    const members = readMembers(node, ctx);
+    const entry: ModelEntry = {
+      id: `${ctx.packageName}:${node.name.text}`,
+      className: node.name.text,
+      tableName: stringArg(model.args[0], ctx),
+      ...(connection ? { connection } : {}),
+      ...members,
+      ...modelExtras(node, model.args[1], members.columns, ctx),
+      ...(typeof accessResource === 'string' ? { accessResource } : {}),
+      source: ctx.sourceRef(node),
+    };
+    declarations.set(entry, node);
+    out.push(entry);
+  }
   return out;
 };

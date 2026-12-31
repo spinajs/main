@@ -1,7 +1,8 @@
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { DEFAULT_IPV6_PREFIX, throttleIp } from '@spinajs/util';
+import { principalKey, type Principal } from '@spinajs/principal';
+import { omitUndefined, throttleIp } from '@spinajs/util';
 import { DataValidator } from '@spinajs/validation';
 import type { IValidationError } from '@spinajs/validation';
 
@@ -74,12 +75,6 @@ export interface IRateLimitOptions {
   shared?: boolean;
 }
 
-interface IPrincipalLike {
-  type?: unknown;
-  id?: unknown;
-  authenticated?: unknown;
-}
-
 const SETTINGS_KEYS = ['limit', 'windowSeconds', 'by', 'headers'];
 const OPTION_KEYS = ['config', 'default', 'limit', 'windowSeconds', 'by', 'answer', 'headers', 'key', 'shared'];
 
@@ -122,7 +117,8 @@ const OPTIONS_SCHEMA = {
     shared: { enum: [true, false] },
   },
   allOf: [
-    { if: { type: 'object', required: ['config'], properties: { config: { type: 'string' } } }, then: { required: ['default'] } },
+    // not `type: 'string'`: with coerceTypes on, testing for it would turn a false into 'false'
+    { if: { type: 'object', required: ['config'], properties: { config: { not: { const: false } } } }, then: { required: ['default'] } },
     // the route ruled `headers` out in code: no default may bring it back
     {
       if: { type: 'object', required: ['headers'], properties: { headers: { const: false } } },
@@ -189,18 +185,6 @@ function customAnswerDoc(answer: unknown, closed: boolean, headers: boolean): Re
   return { [String(doc.status)]: { description: doc.description, ...(doc.type !== undefined ? { type: doc.type } : {}), ...(Object.keys(sent).length > 0 ? { headers: sent } : {}) } };
 }
 
-/** A configured value as written: a string quoted, so `"48"` does not read as the number 48. */
-function shown(value: unknown): string {
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
-  try {
-    return JSON.stringify(value) ?? typeof value;
-  } catch {
-    return typeof value;
-  }
-}
-
-const defined = (settings: Partial<IRateLimitSettings>): Partial<IRateLimitSettings> => Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== undefined));
-
 /** The declaration `@RateLimit({ config: false })`. */
 function isDeclaredOff(m: { Type: unknown; Options?: unknown[] }): boolean {
   const type = m.Type as { prototype?: unknown } | undefined;
@@ -244,8 +228,8 @@ export class RateLimitMiddleware extends RouteMiddleware {
   @Autoinject(Array.ofType(IdempotencyScopePart))
   protected ScopeParts?: IdempotencyScopePart[];
 
-  @Config('http.throttle.ipv6Prefix', { defaultValue: DEFAULT_IPV6_PREFIX })
-  protected Ipv6Prefix: unknown;
+  @Config('http.throttle.ipv6Prefix')
+  protected Ipv6Prefix: number;
 
   protected readonly options: Readonly<IRateLimitOptions>;
 
@@ -254,7 +238,6 @@ export class RateLimitMiddleware extends RouteMiddleware {
   private base?: RateLimitDefault;
   private route = '';
   private routeBase = '';
-  private prefix = DEFAULT_IPV6_PREFIX;
   /** The root of the configured limit is branched (a tenant may have its own): read on every request. */
   private perRequest = false;
   /** Checked settings per configured value object, for a limit read on every request. */
@@ -284,7 +267,8 @@ export class RateLimitMiddleware extends RouteMiddleware {
     // A route declared unlimited drops the controller's limit; the global floor is dropped by the declaration itself.
     if (this.options.config !== false && (route?.Middlewares ?? []).some(isDeclaredOff)) return false;
     try {
-      return this.resolveSettings() !== false;
+      // An app-level `false` still mounts a branched limit: a tenant may have its own.
+      return this.resolveSettings() !== false || this.isBranched();
     } catch {
       // mounted, so onRegister refuses the route with the error and the route's name
       return true;
@@ -293,23 +277,15 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
   public onRegister(route: IRoute, path: string): void {
     const settings = this.resolveSettings();
-    if (settings === false) return;
-
-    const prefix = this.Ipv6Prefix ?? DEFAULT_IPV6_PREFIX;
-    if (!Number.isInteger(prefix) || (prefix as number) < 16 || (prefix as number) > 128) {
-      throw new InvalidOption(`http.throttle.ipv6Prefix must be an integer in 16..128, got ${shown(prefix)}`);
-    }
-    this.prefix = prefix as number;
-
-    this.routeBase = `rate:${String(route.InternalType).toUpperCase()} ${path}`;
-    this.route = `${this.routeBase}:${settings.limit}/${settings.windowSeconds}`;
-    this.perRequest = typeof this.options.config === 'string' && this.Configuration.isBranched(this.options.config);
+    this.perRequest = this.isBranched();
+    this.routeBase = `rate:${String(route.Type).toUpperCase()} ${path}`;
+    if (settings !== false) this.route = `${this.routeBase}:${settings.limit}/${settings.windowSeconds}`;
   }
 
   public async onBefore(ctx: IMiddlewareContext): Promise<Response | void> {
     const settings = this.effectiveSettings();
     if (settings === false) return;
-    if (settings === undefined || this.route === '') {
+    if (settings === undefined || this.routeBase === '') {
       throw new InvalidOperation(`${this.constructor.name} was not registered on its route: a subclass overriding onRegister must call super.onRegister`);
     }
 
@@ -360,13 +336,17 @@ export class RateLimitMiddleware extends RouteMiddleware {
     };
   }
 
+  private isBranched(): boolean {
+    return typeof this.options.config === 'string' && this.Configuration.isBranched(this.options.config);
+  }
+
   private sendsHeaders(settings: RateLimitDefault): boolean {
     return settings.headers ?? this.options.headers ?? false;
   }
 
   private current(): Partial<IRateLimitSettings> {
     if (this.settings) return this.settings;
-    return { ...this.options.default, ...defined({ limit: this.options.limit, windowSeconds: this.options.windowSeconds, by: this.options.by }) };
+    return { ...this.options.default, ...omitUndefined({ limit: this.options.limit, windowSeconds: this.options.windowSeconds, by: this.options.by }) };
   }
 
   private resolveSettings(): RateLimitDefault | false {
@@ -374,7 +354,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
     this.validate(OPTIONS_SCHEMA, this.options, '@RateLimit', InvalidArgument);
     const { config, limit, windowSeconds, by, default: fallback } = this.options;
-    const inline = defined({ limit, windowSeconds, by });
+    const inline = omitUndefined({ limit, windowSeconds, by });
 
     if (config === false) {
       const others = Object.keys(this.options).filter((k) => k !== 'config');
@@ -401,7 +381,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
     if (this.options.headers === false && (configured as IRateLimitSettings).headers !== undefined) {
       throw new InvalidOption(`${config} has unknown key headers: the route declares headers: false`);
     }
-    return { ...base, ...defined(configured) };
+    return { ...base, ...omitUndefined(configured) };
   }
 
   private effectiveSettings(): RateLimitDefault | false | undefined {
@@ -422,7 +402,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
   private complete(settings: unknown, label: string, refusal: Refusal): RateLimitDefault {
     this.validate(COMPLETE_SETTINGS_SCHEMA, settings, label, refusal);
-    return { by: 'ip', ...defined(settings as IRateLimitSettings) } as RateLimitDefault;
+    return { by: 'ip', ...omitUndefined(settings as IRateLimitSettings) } as RateLimitDefault;
   }
 
   private validate(schema: object, value: unknown, label: string, refusal: Refusal): void {
@@ -449,15 +429,14 @@ export class RateLimitMiddleware extends RouteMiddleware {
     const { req, storage } = ctx;
 
     if (by === 'principal') {
-      const s = storage as unknown as { Principal?: IPrincipalLike | null; AuthnPrincipal?: IPrincipalLike | null } | undefined;
+      const s = storage as unknown as { Principal?: Principal | null; AuthnPrincipal?: Principal | null } | undefined;
       const principal = s?.Principal ?? s?.AuthnPrincipal;
-      if (principal?.authenticated === true && typeof principal.id === 'string') {
-        // Escaped as @spinajs/principal's principalKey does, so the type/id split stays unambiguous.
-        return `principal:${String(principal.type).replace(/%/g, '%25').replace(/:/g, '%3A')}:${principal.id}`;
+      if (principal?.authenticated === true) {
+        return `principal:${principalKey(principal)}`;
       }
     }
     // Never req.ip: under express's own `trust proxy` it would come from a client-set X-Forwarded-For (SR-03).
-    return `ip:${throttleIp(storage?.realIp ?? req.socket?.remoteAddress ?? 'unknown', this.prefix)}`;
+    return `ip:${throttleIp(storage?.realIp ?? req.socket?.remoteAddress ?? 'unknown', this.Ipv6Prefix)}`;
   }
 }
 

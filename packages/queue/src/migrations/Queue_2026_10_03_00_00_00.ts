@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 import { OrmMigration, OrmDriver, Migration } from '@spinajs/orm';
 
 /**
@@ -15,6 +14,12 @@ export class Queue_2026_10_03_00_00_00 extends OrmMigration {
     });
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
-  public async down(_connection: OrmDriver): Promise<void> {}
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().alterTable('queue_jobs', (table) => {
+      table.dropColumn('InitiatorType');
+    });
+    await connection.schema().alterTable('queue_jobs', (table) => {
+      table.dropColumn('InitiatorId');
+    });
+  }
 }

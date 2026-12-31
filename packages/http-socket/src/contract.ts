@@ -1,7 +1,7 @@
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
 import { Autoinject, Container, Injectable, type IContainer } from '@spinajs/di';
-import { Configuration, effectiveManifestOf, type EffectiveManifest } from '@spinajs/configuration';
+import { Configuration, effectiveManifestOf, type EffectiveManifest, type ManifestSettings } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import type { LineageClass } from '@spinajs/http';
@@ -177,7 +177,7 @@ export class SocketContractEnforcer {
     const decided = effectiveManifestOf(this.Container);
     if (decided) return decided;
 
-    const settings = { mode: this.Cfg.get<ManifestMode>('system.manifest.mode', 'off'), path: this.Cfg.get<string>('system.manifest.path', 'app.manifest.json') };
+    const settings = this.Cfg.get<ManifestSettings>('system.manifest');
     if (settings.mode === 'off') return { settings, manifest: undefined };
 
     const key = `${settings.mode}:${settings.path}`;

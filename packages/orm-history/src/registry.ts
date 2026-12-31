@@ -174,7 +174,7 @@ interface Resolved {
 /** Which models are tracked and how: a model's own `@History`, else the first `audit.data.rules` entry that matches it. */
 @Singleton()
 export class HistorySpecs {
-  @Config('audit.data.rules', { defaultValue: NO_RULES })
+  @Config('audit.data.rules')
   protected Rules: readonly DataRule[];
 
   @Logger('orm-history')

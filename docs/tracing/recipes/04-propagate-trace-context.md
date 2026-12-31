@@ -11,7 +11,7 @@ One user action often crosses several processes: an API calls a pricing service,
 ## What you need
 
 - Packages: `@spinajs/tracing`, `@opentelemetry/api` (`context`, `ROOT_CONTEXT`, `SpanKind`).
-- Nothing else: the helpers work with tracing disabled too, and then pass the inbound trace through unchanged.
+- Tracing enabled (the default); no span processor is needed. With `tracing.enabled: false` there is no active context: `extractTraceContext()` still works, but `injectTraceContext(headers)` writes nothing unless you pass the context you extracted, `injectTraceContext(headers, parent)`.
 
 ## Steps
 
@@ -69,7 +69,7 @@ export async function handleEntry(entry: StreamEntry, handler: (body: string) =>
 
 1. `injectTraceContext(carrier, ctx = context.active())` writes `traceparent` (and `tracestate`, `baggage` when present) into the plain object you pass.
 2. `extractTraceContext(carrier, base = context.active())` returns `base` with the remote span context from `carrier`. A missing or malformed header returns `base` unchanged.
-3. Both use the global propagator, which `@spinajs/tracing` registers as W3C trace context plus W3C baggage. When none is registered (tracing disabled, a unit test without a provider), they use the same W3C propagator directly, so headers keep flowing. A propagator that an external SDK registered wins.
+3. Both use the global propagator, which `@spinajs/tracing` registers as W3C trace context plus W3C baggage. When none is registered (tracing disabled, a unit test without a provider), they use the same W3C propagator directly. A propagator that an external SDK registered wins.
 4. `context.with(ctx, fn)` makes `ctx` active for `fn` and everything it awaits; `withSpan` inside it takes the remote span as parent.
 
 The HTTP server does steps 2 to 4 for every request (see [Request storage and tracing](../../http/19-request-storage-and-tracing.md)), and the queue does both sides for every message (see [Message ids and headers](../../queue/13-message-ids-and-headers.md#trace-headers)).
@@ -99,6 +99,7 @@ The HTTP server does steps 2 to 4 for every request (see [Request storage and tr
 
 ## See also
 
+- [Spans and trace context](../03-spans-and-trace-context.md)
 - [Trace a unit of work with `withSpan`](01-trace-your-own-code.md)
 - [Configure tracing: service name and sampling](02-configure-tracing.md)
 - [Message ids and headers](../../queue/13-message-ids-and-headers.md)

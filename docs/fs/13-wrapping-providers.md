@@ -7,7 +7,7 @@ A wrapping provider keeps no files itself. Every action goes to another provider
 ## How it works
 
 1. `fsService` creates the backend first: the wrapper entry's `provider` key makes it a dependency, whatever the config order. An entry that names itself, a missing provider or a cycle fails the boot with `ResolveException` before any provider is created.
-2. `fsWrapper.resolve()` throws `ResolveException` when `provider` is not set or names the wrapper itself.
+2. `fsWrapper.resolve()` throws `ResolveException` when `provider` is not set or names the wrapper itself. `fsTemp` and `fsReadOnly` require `provider` in their [options schema](01-providers-and-configuration.md#provider-options), so there an entry without it fails with `InvalidConfiguration` before.
 3. It takes the backend with `getFs(provider)`: the backend provider itself, published under its own name.
 4. Every public action of the wrapper runs as on any provider: paths are normalised and the [middlewares](07-middlewares.md) run, with the wrapper as the action's fs. Its `doX` hook then calls the backend's public method with the same arguments.
 5. That backend call runs inside the wrapper's action, so no middleware runs a second time for it.
@@ -54,9 +54,10 @@ import { fsWrapper } from '@spinajs/fs';
 export class fsPassThrough extends fsWrapper {}
 ```
 
-A wrapper that overrides one hook and leaves the rest to the backend:
+A wrapper that overrides one hook and leaves the rest to the backend. `fsWrapper` has no options schema, so a wrapper that declares one lists `provider` too:
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { fsWrapper, IProviderConfiguration } from '@spinajs/fs';
@@ -68,6 +69,14 @@ interface IFsSizeLimitedOptions extends IProviderConfiguration {
 // config: { service: 'fsSizeLimited', name: 'documents', provider: 'documents-disk', maxBytes: 1048576 }
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  required: ['provider', 'maxBytes'],
+  properties: {
+    provider: { type: 'string', minLength: 1 },
+    maxBytes: { type: 'integer', minimum: 1 },
+  },
+})
 export class fsSizeLimited extends fsWrapper<IFsSizeLimitedOptions> {
   protected override doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
     const size = typeof data === 'string' ? Buffer.byteLength(data, encoding) : data.length;

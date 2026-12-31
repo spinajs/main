@@ -12,25 +12,26 @@ import { GROUP_TYPE, TEAM_ADMIN_ROLE, TEAM_MEMBER_ROLE, TEAM_OWNER_ROLE, TEAM_PU
 import type { CreateTeamInput, MemberEntry, Page, Paged, PrincipalTeams, PurgeReport, Teammates, TeamSubject, TeamView, UpdateTeamInput } from '../api.js';
 import { asSystem, assertAllowed, domainContainer, execute, executeJoin, membershipHook, rootScope, teamsDomain } from '../host.js';
 import { deleteInvitations } from '../invitations/rows.js';
-import { anyTeam, liveGroup, liveTeam, teamLineage } from '../lookup.js';
+import { anyTeam, liveGroup, liveTeam, teamLineage, whenMissing } from '../lookup.js';
 import { principalTeammates, principalTeams } from '../membership.js';
 import { Group } from '../models/Group.js';
 import { Team } from '../models/Team.js';
 import { teamRef } from '../refs.js';
-import { assertSubjectExists, readSubject, toAssignmentSubject } from '../subjects.js';
+import { assertSubjectExists, readSubject, teamSet, toAssignmentSubject } from '../subjects.js';
 import { readDescription, readId, readName, readPage, readRole, readScope, readSlug } from '../validate.js';
 import { dateOf, toTeamView } from '../views.js';
 import { createdBy, isSystem, ownerOf, pageOf, reasonOf, undoOnFailure, undoOrReportBoth } from './common.js';
 import { archivedAttribute, linkSubTeam, unlink, unlinkSubTeam } from './links.js';
 import { holdsAt, listMembers, structuralLink } from './members.js';
+import { assertMayNest } from './nesting.js';
 
 @Singleton()
 @Injectable(TeamService)
 export class DefaultTeamService extends TeamService {
-  @Config('teams.membership.subTeamsInParent', { defaultValue: true })
+  @Config('teams.membership.subTeamsInParent')
   protected SubTeamsInParent: boolean;
 
-  @Config('teams.deletion.graceDays', { defaultValue: 30 })
+  @Config('teams.deletion.graceDays')
   protected GraceDays: number;
 
   @Logger('teams')
@@ -44,12 +45,13 @@ export class DefaultTeamService extends TeamService {
     const parent = input?.parentId == null ? null : await liveTeam(input.parentId, 'parentId');
     const at = parent ? teamRef(parent.id) : rootScope().root();
     await assertAllowed(actor, 'team:create', at);
+    const linkTo = parent && this.SubTeamsInParent ? parent.id : null;
+    if (linkTo) await assertMayNest(actor, { role: TEAM_MEMBER_ROLE, scope: at }, null, 'create');
     await this.assertSlugFree(slug);
 
     const now = DateTime.now();
     const team = new Team({ id: randomUUID(), parent_id: parent?.id ?? null, slug, name, description, archived_at: null, deleted_at: null, created_by: createdBy(actor), created_at: now, updated_at: now });
     const scope = teamRef(team.id);
-    const linkTo = parent && this.SubTeamsInParent ? parent.id : null;
     // The owner before the row: a crash after it leaves an inert team.owner (and, for a newcomer, the tenant.member
     // the actor was allowed to give), never a team without an owner.
     // SYSTEM: the actor holds nothing on the new team yet; it passed team:create above, and the hook judged the owner.
@@ -116,10 +118,12 @@ export class DefaultTeamService extends TeamService {
     const to = parent?.id ?? null;
     if (from === to) return toTeamView(team);
     if (to !== null && (await teamLineage(to)).includes(team.id)) throw new InvalidArgument('parentId: a team cannot move below itself', 'parentId');
+    const linkTo = to !== null && this.SubTeamsInParent ? to : null;
+    if (linkTo) await assertMayNest(actor, { role: TEAM_MEMBER_ROLE, scope: teamRef(linkTo) }, teamSet(team.id), 'move');
 
     // A @Parent update: authz-orm rewrites the closure of the team and everything below it.
     await asSystem(() => team.update({ parent_id: to, updated_at: DateTime.now() }));
-    const commands: AuthzCommand[] = [...(from ? [unlinkSubTeam(team.id, from)] : []), ...(to && this.SubTeamsInParent ? [linkSubTeam(team.id, to)] : [])];
+    const commands: AuthzCommand[] = [...(from ? [unlinkSubTeam(team.id, from)] : []), ...(linkTo ? [linkSubTeam(team.id, linkTo)] : [])];
     await undoOnFailure(
       () => execute(SYSTEM, commands, reasonOf('move', actor)),
       () => asSystem(() => team.update({ parent_id: from })),
@@ -242,9 +246,7 @@ export class DefaultTeamService extends TeamService {
     const team = await anyTeam(id, 'id');
     if (!team.deleted_at) return toTeamView(team);
     if (team.parent_id) {
-      await liveTeam(team.parent_id, 'parentId').catch(() => {
-        throw new InvalidArgument('id: the parent team is deleted; restore it first', 'id');
-      });
+      await liveTeam(team.parent_id, 'parentId').catch(whenMissing(() => new InvalidArgument('id: the parent team is deleted; restore it first', 'id')));
     }
     await assertAllowed(actor, 'team:delete', teamRef(team.id));
     const deletedAt = team.deleted_at;

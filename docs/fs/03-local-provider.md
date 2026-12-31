@@ -4,9 +4,9 @@
 
 ## How it works
 
-1. `fsService` creates `fsNative` with the provider entry as `Options`. Missing options throw `IOFail`.
+1. `fsService` [checks the provider entry](01-providers-and-configuration.md#provider-options) and creates `fsNative` with it as `Options`. Missing options throw `IOFail`.
 2. `fsNative.resolve()` turns a relative `basePath` into an absolute one (`path.resolve()` against `cwd`).
-3. It creates the base directory with its parents when it is missing, and logs a warning.
+3. It creates the base directory with its parents when it is missing, and logs a warning. Without `basePath` it creates nothing.
 4. Each public action normalises its paths against `BasePath` first (see [Path normalisation](07-middlewares.md#path-normalisation)). `..` above the root, a NUL byte and a drive or UNC path outside `BasePath` throw `InvalidArgument`.
 5. The `doX` hook resolves the normalised path with `resolvePath()`:
    - no `basePath`: the path is returned unchanged, so it is relative to the process `cwd`;
@@ -21,7 +21,8 @@
 | --- | --- | --- | --- | --- |
 | `fs.providers[].service` | `string` | | `fsNative` | Selects this provider. |
 | `fs.providers[].name` | `string` | required | | Provider name. |
-| `fs.providers[].basePath` | `string` | unset | absolute or `cwd`-relative path | Root of the provider, and the value of `BasePath` (`path.resolve(basePath ?? '')`). Without it the root is the process `cwd`. |
+| `fs.providers[].basePath` | `string` | unset | absolute or `cwd`-relative path, not empty | Root of the provider, and the value of `BasePath` (`path.resolve(basePath ?? '')`). Without it the root is the process `cwd`. |
+| `fs.providers[].provider` | `string` | unset | name of another provider | Creates that provider first; `fsNative` itself does not use it. |
 
 ```ts
 { service: 'fsNative', name: 'documents', basePath: '/var/app/documents' }
@@ -35,7 +36,7 @@
 
 ### Extending `fsNative`
 
-Subclass `fsNative` when local storage fits and you need one more behaviour. The type parameter `T` lets the subclass add its own options. Override the protected `doX` hooks (`doRead`, `doWrite`, `doSignedUrl`, ...), **not** the public methods: the base constructor throws `InvalidOperation` for a subclass that overrides one, because it would skip path normalisation and the [middlewares](07-middlewares.md).
+Subclass `fsNative` when local storage fits and you need one more behaviour. The type parameter `T` lets the subclass add its own options; declare them with `@OptionsSchema`, or each one is logged as an undeclared key. `basePath` stays checked by the schema of `fsNative`. Override the protected `doX` hooks (`doRead`, `doWrite`, `doSignedUrl`, ...), **not** the public methods: the base constructor throws `InvalidOperation` for a subclass that overrides one, because it would skip path normalisation and the [middlewares](07-middlewares.md).
 
 | Member | Override to |
 | --- | --- |
@@ -50,6 +51,7 @@ Subclass `fsNative` when local storage fits and you need one more behaviour. The
 
 ```ts sample
 import { createHmac } from 'crypto';
+import { OptionsSchema } from '@spinajs/configuration';
 import { DateTime } from 'luxon';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsNative, fsService, getFs, IFsLocalOptions, IStat } from '@spinajs/fs';
@@ -64,6 +66,14 @@ interface IPublicFsOptions extends IFsLocalOptions {
 //           publicUrl: 'https://example.com/files', urlSecret: 'change-me' }
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  required: ['publicUrl', 'urlSecret'],
+  properties: {
+    publicUrl: { type: 'string', format: 'uri' },
+    urlSecret: { type: 'string', minLength: 1 },
+  },
+})
 export class PublicLocalFs extends fsNative<IPublicFsOptions> {
   protected async doSignedUrl(path: string, opts?: { until?: DateTime; disposition?: string }): Promise<string> {
     const expires = (opts?.until ?? DateTime.now().plus({ hours: 1 })).toUnixInteger();
@@ -93,8 +103,8 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 - `stat()` leaves `Version` and `AdditionalData` unset.
 - `list()` returns entry names from `readdir`, not full paths.
 - `read()` without `encoding` returns a `Buffer`.
-- `readStream()` throws `IOFail` for a missing file before it opens the stream. Later read errors arrive as stream `error` events.
-- `rm()` deletes recursively, ignores a missing path, and retries 3 times, 1 second apart. Other failures are wrapped in `IOFail`.
+- `readStream()` throws `IOFail` for a missing file or a directory before it opens the stream. Later read errors arrive as stream `error` events.
+- `rm()` deletes recursively and ignores a missing path. A busy file is retried 3 times, after 1, 2 and 3 seconds. Other failures are wrapped in `IOFail`.
 - `download()` returns the resolved local path and copies nothing.
 - `upload(..., { exclusive: true })` copies with `COPYFILE_EXCL`, so the existence check and the copy are one atomic call.
 - `writeStream(path, { exclusive: true })` creates missing parent directories, then opens the file with `wx`: an existing file rejects the call with `ResourceDuplicated`, a parent that cannot be created (for example, it is a file) with `IOFail`. If the write stream cannot be created after the open, the call closes the handle, removes the new file and rejects with `IOFail`. A plain `writeStream()` truncates an existing file and needs its directory to exist. `contentType` and `metadata` are ignored.
@@ -105,7 +115,7 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 
 ## Best practices
 
-- Always set `basePath`. Without it the root is the process `cwd`, which is rarely the directory you mean.
+- Always set `basePath`. Without it the root is the process `cwd`, which is rarely the directory you mean. `rm('/')` then deletes nothing.
 - Pass user input as relative paths. An absolute path inside `basePath` is accepted, and a drive or UNC path outside it throws `InvalidArgument`.
 - Give each concern its own provider (`uploads`, `exports`) with its own `basePath`, so a bug in one cannot touch the other's files.
 

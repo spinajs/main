@@ -6,7 +6,8 @@ import net from 'node:net';
 import { Container, DI } from '@spinajs/di';
 import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 import { appOrigin, appPort, httpApp } from './common.js';
 import { BaseController, BasePath, Controllers, Get, HttpServer, LifecycleState, MaintenanceMode, Ok } from '../src/index.js';
@@ -19,7 +20,7 @@ chai.use(chaiHttp);
 /** A MaintenanceMode reading `http.maintenance` (absent when undefined) from a Configuration the http schema checked. */
 async function middleware(maintenance: unknown) {
   const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: maintenance === undefined ? {} : { http: { maintenance } } });
-  const mw = readingFrom(new MaintenanceMode(), container);
+  const mw = bindConfigurationContainer(new MaintenanceMode(), container);
   const bus = new Container();
   Object.defineProperty(mw, 'Container', { value: bus });
   await mw.resolve();

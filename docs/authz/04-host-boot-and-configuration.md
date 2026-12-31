@@ -8,7 +8,7 @@ The host is the DI side of the package: `DefaultAuthzService` boots one engine p
 
 1. **Domain.** It resolves `AuthzDomains` and finds the domain of its container. A child domain first waits for its parent's service to boot.
 2. **Config.** It resolves `Configuration`. The configuration module validates `authz.*` against `AUTHZ_CONFIGURATION_SCHEMA` (AJV, defaults filled in). Boot reads no `rbac.*` key.
-3. **Domain config.** `readDomainConfig()` merges the domain's keys over its ancestors' and over `AUTHZ_DEFAULTS` ([Domains](05-domains.md#configuration)).
+3. **Domain config.** `readDomainConfig()` merges the domain's keys over its ancestors'; the root section holds the schema defaults (`AUTHZ_DEFAULTS`) ([Domains](05-domains.md#configuration)).
 4. **Audit and bus.** It picks the `DecisionAudit` and `ChangeBus` classes named by `authz.audit.service` and `authz.bus.service`, else the last registration (`pickNamed()`, [Domains](05-domains.md#services-and-extension-points)). It subscribes to the bus before any model initialises; changes published meanwhile are applied once the boot ends.
 5. **Collect.** From the container chain (`Array.chainOf`) it resolves every `ResourceAdapter`, `ScopeResolver`, `RelationResolver`, `NativeFilter`, `Combinator` and `AuthzContributor`.
 6. **Models.** It resolves the names the domain's `models` list gives (`authz.models` on root, `authz.domains.<name>.models` on a child) in the domain's container; the ancestors' models come from their boots ([Models by name](05-domains.md#models-by-name)). Level by level, root first, it drops the names a level's `disable` lists and adds the level's listed models; a model whose name an ancestor level used replaces it in place. Root without `authz.models` has no model: it boots, every check denies, and the host logs a warning that lists the registered names.
@@ -111,13 +111,12 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `AuthzService` | `AuthzService`, `@PerChildInstance` | `DefaultAuthzService` | none | Not meant to be replaced. |
-| `AuthzConfigBootstrapper` | `Bootstrapper` | registers `AUTHZ_CONFIGURATION_SCHEMA` | none | The schema also registers at import (`registerConfigurationSchemaAtImport`). |
 | `AuthzContributor` | `AuthzContributor`, every registration of the container chain | `ConfigScopeAttributeSchemas` and the contributors of other packages | your own | `@Injectable(AuthzContributor)`; see [Resource adapters and resolvers](09-adapters-and-resolvers.md#contributors). |
 | `AuthzCliBase` | `@spinajs/authz/cli`, base class of CLI commands | none | the commands of `@spinajs/authz-rbac` and `@spinajs/authz-orm` | Extend it for an authz command of your own. It resolves what the command needs from the command's DI container when the command runs and runs the body as `SYSTEM`, so a failing authz boot is reported as one line with exit code 1. |
 
 ## Important behaviour
 
-- **The root schema stays open.** Unknown keys under `authz` are kept, so sections of other packages survive validation.
+- **The root schema stays open.** Importing the package registers `AUTHZ_CONFIGURATION_SCHEMA`. Unknown keys under `authz` are kept, so sections of other packages survive validation.
 - **Domain defaults come from the root only.** Inside `authz.domains.<name>` an unset key stays unset and is inherited from the parent; the schema fills no defaults there.
 - **`authz.bus.service` and `authz.principals` come from the root only**; a domain cannot set them.
 - **Permissions and roles merge across config files.** `authz.permissions` and `authz.rbac.roles` are maps, so a package's config adds entries to the app's. The `grants`, `extends` and `revoke` of a role, `authz.rbac.serviceRoles`, `authz.abac.policies`, `authz.admin.guard.keepHolders` and `authz.fields.neverRead` concatenate across files; any other array the app sets replaces the default (see [Arrays](../configuration/01-configuration-service.md#arrays)).

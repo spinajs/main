@@ -54,4 +54,4 @@ The identity is the subject only on a trail that leaves `data.identity` alone. A
 ## Related
 
 - [`@spinajs/authn` Audit events](../authn/06-audit-events.md): event types, delivery, and the recorder's mapping.
-- [`@spinajs/audit-authn`](../../packages/audit-authn/README.md): the recorder and its trail.
+- [`@spinajs/audit-authn`](../audit-authn/README.md): the recorder and its trail.

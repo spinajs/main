@@ -1,13 +1,15 @@
 import 'mocha';
 import { expect } from 'chai';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import sinon from 'sinon';
 import { CacheScope, CacheStore, cache } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
-import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware, RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRoute, Request } from '@spinajs/http';
-import { ResponseCache, ResponseCacheKeyPart, responseCacheKey, responseCacheNamespace } from '../src/index.js';
+import { Perf } from '@spinajs/log-common';
+import { sleep } from '@spinajs/util';
+import { ResponseCache, ResponseCacheKeyPart, ResponseCacheKeys } from '../src/index.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 const PUBLIC = 'the test reply is the same for every caller';
@@ -129,7 +131,7 @@ class Items extends BaseController {
   @ResponseCache({ ttl: '1m', cache: 'hung' })
   public async stalled() {
     const n = run('stalled');
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sleep(500);
     return new Ok({ run: n });
   }
 
@@ -139,6 +141,22 @@ class Items extends BaseController {
   @Policy(DenyOnHeader)
   public list() {
     return new Ok({ run: run('list') });
+  }
+
+  @Get('polled')
+  @ResponseCache({ ttl: '1s' })
+  @Middleware(CacheControl, 60)
+  public polled() {
+    run('polled');
+    return new Ok({ id: 1 }, { Headers: [{ Name: 'Content-Type', Value: 'application/vnd.api+json' }] });
+  }
+
+  @Get('job')
+  @ResponseCache({ ttl: '1m' })
+  @Middleware(CacheControl, 60)
+  public job() {
+    run('job');
+    return new Ok({ state: 'running' }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
   }
 
   @Get('shared')
@@ -202,9 +220,8 @@ class Items extends BaseController {
 describe('@ResponseCache', function () {
   this.timeout(60000);
 
-  const { server, send, get } = useServer(
-    [Items],
-    (c: IContainer) => {
+  const { server, send, get } = useServer([Items], {
+    register: (c) => {
       c.register(HeaderTenantPart).as(IdempotencyScopePart);
       c.register(FailingKeyPart).as(ResponseCacheKeyPart);
       c.register(FlagScope).as(CacheScope);
@@ -212,8 +229,8 @@ describe('@ResponseCache', function () {
       c.register(GlobalShaper).as(RouteMiddleware);
       c.register(HangingStore).as(CacheStore);
     },
-    ['GlobalShaper'],
-  );
+    routeMiddlewares: ['GlobalShaper'],
+  });
 
   it('answers a repeated GET from the store; the policy and CacheControl still run on the hit', async () => {
     const first = await get('/items/list', { 'x-user': 'ann' });
@@ -312,7 +329,31 @@ describe('@ResponseCache', function () {
   it('answers uncached when the store does not answer within cache.http.timeout, with one warning per route and minute', async function () {
     this.timeout(10000);
     for (const n of [1, 2, 3]) expect((await get('/items/hung', { 'x-user': 'uma' })).body).to.deep.eq({ run: n });
-    expect(cacheWarnings().filter((text) => text.includes('/items/hung') && text.includes('lookup failed'))).to.have.length(1);
+    const said = () => cacheWarnings().filter((text) => text.includes('/items/hung') && text.includes('lookup failed'));
+    expect(said()).to.have.length(1);
+    const clock = sinon.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] });
+    try {
+      await get('/items/hung', { 'x-user': 'uma' });
+    } finally {
+      clock.restore();
+    }
+    expect(said()).to.have.length(2);
+  });
+
+  it('counts a miss and a hit of the layer http', async () => {
+    const count = sinon.spy(Perf, 'count');
+    try {
+      await get('/items/list', { 'x-user': 'max' });
+      await sleep(100);
+      await get('/items/list', { 'x-user': 'max' });
+      const looked = count.getCalls().filter((call) => call.args[0] === 'cache.hit' || call.args[0] === 'cache.miss');
+      expect(looked.map((call) => [call.args[0], call.args[2]])).to.deep.eq([
+        ['cache.miss', { cache: 'default', layer: 'http' }],
+        ['cache.hit', { cache: 'default', layer: 'http' }],
+      ]);
+    } finally {
+      count.restore();
+    }
   });
 
   it('reads a store that does not answer once per request, also while another request of the key runs', async function () {
@@ -326,6 +367,31 @@ describe('@ResponseCache', function () {
     await get('/items/list', { 'x-user': 'fay' });
     await cache('default', server.app!.container).invalidate(['any:item']);
     expect((await get('/items/list', { 'x-user': 'fay' })).body).to.deep.eq({ run: 2 });
+  });
+
+  it('stores the reply again when a client that polls with its ETag got a 304 after the action', async () => {
+    const as = { 'x-user': 'gil' };
+    const first = await get('/items/polled', as);
+    await sleep(1100);
+    const poll = { ...as, 'if-none-match': String(first.headers.etag) };
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      statuses.push((await get('/items/polled', poll)).status);
+      await sleep(50);
+    }
+    expect([statuses, runs.get('polled')]).to.deep.eq([[304, 304, 304], 2]);
+
+    const stored = await get('/items/polled', as);
+    expect([stored.status, stored.body, stored.headers['content-type'], runs.get('polled')]).to.deep.eq([200, { id: 1 }, first.headers['content-type'], 2]);
+    expect(stored.headers['content-type']).to.contain('application/vnd.api+json');
+  });
+
+  it('stores nothing of a 202 Express answered 304: the next request gets the 202 of the action', async () => {
+    const as = { 'x-user': 'gen' };
+    const first = await get('/items/job', as);
+    const poll = await get('/items/job', { ...as, 'if-none-match': String(first.headers.etag) });
+    await sleep(50);
+    expect([first.status, poll.status, (await get('/items/job', as)).status, runs.get('job')]).to.deep.eq([202, 304, 202, 3]);
   });
 
   it('answers HEAD from a stored GET reply, without a body', async () => {
@@ -345,10 +411,10 @@ describe('@ResponseCache', function () {
     const replies = cache('default', server.app!.container);
     // the key the middleware computes for GET /items/list of this user; a wrong form fails the first expectation
     const plant = async (user: string, value: unknown): Promise<void> => {
-      const route = { namespace: responseCacheNamespace('get', '/items/list'), scope: 'principal' as const, vary: [] };
-      const key = responseCacheKey(route, { originalUrl: '/items/list', headers: { accept: 'application/json' } }, signedIn(user), [], []);
-      if (key === undefined) throw new Error('no key for a signed-in user');
-      await (await replies.lookup<unknown>(key, { ttl: '1m', layer: 'http' })).fill?.(value);
+      const route = { namespace: routeChainName({ Type: RouteType.GET }, '/items/list'), scope: 'principal' as const, vary: [] };
+      const answer = await server.app!.container.resolve(ResponseCacheKeys).keyOf(route, { originalUrl: '/items/list', headers: { accept: 'application/json' } }, signedIn(user));
+      if (!('key' in answer)) throw new Error(answer.uncached);
+      await (await replies.lookup<unknown>(answer.key, { ttl: '1m', layer: 'http' })).fill?.(value);
     };
 
     await plant('zoe', { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' }, body: '{"planted":1}' });

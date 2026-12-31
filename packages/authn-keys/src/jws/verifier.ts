@@ -2,7 +2,7 @@ import { Injectable } from '@spinajs/di';
 import { JwsVerifier } from '@spinajs/authn/contracts';
 import type { JwsClaims, JwsErrorCode, JwsHeader, JwsKey, JwsVerification, JwsVerifyOptions, KeyAlgorithm } from '@spinajs/authn/contracts';
 import { isNonNegativeInt, isPlainObject } from '@spinajs/util';
-import { decodeB64url } from '../jwk/base64url.js';
+import { decodeB64url } from '@spinajs/util/crypto';
 import { publicKeyObject } from '../jwk/keys.js';
 import { SIGNATURE_BYTES, verifySignature } from '../jwk/signature.js';
 import { parseStrictJson } from './json.js';

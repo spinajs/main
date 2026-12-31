@@ -1,0 +1,126 @@
+---
+/** A row of the search window. Without props it is the template that `search.ts` fills. */
+import Icon from './ui/Icon.astro';
+
+interface Props {
+  type?: string;
+  title?: string;
+  place?: string;
+  url?: string;
+}
+
+const { type, title, place, url } = Astro.props;
+---
+
+<li>
+  <a href={url}><span class="type">{type}</span> <span class="title">{title}</span> <span class="place">{place}</span><kbd class="dp-chip" aria-hidden="true"><Icon name="enter" /></kbd></a>
+  {url === undefined && <p></p>}
+</li>
+
+<style>
+  li {
+    position: relative;
+    padding: 0.75rem 1rem;
+  }
+
+  li:hover {
+    background-color: var(--docs-selected);
+  }
+
+  /* Enter in the field opens the first hit. */
+  li:has(a:focus),
+  :global(ul:not(:has(a:focus)) > .group:first-child) + li {
+    background-color: var(--docs-selected);
+    box-shadow: inset 2px 0 var(--docs-accent-ui);
+
+    .type {
+      color: var(--docs-link);
+    }
+  }
+
+  a {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    column-gap: 0.625rem;
+    outline: 0;
+    text-decoration: none;
+  }
+
+  /* The whole row is the link. */
+  a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  .type {
+    color: var(--docs-text-soft);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  .title {
+    color: var(--docs-text);
+    font: var(--docs-type-small-link);
+    overflow-wrap: anywhere;
+  }
+
+  .place {
+    grid-column: 1 / -1;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-chip);
+  }
+
+  kbd {
+    display: none;
+  }
+
+  p {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+
+  p :global(mark) {
+    background: none;
+    color: var(--docs-text);
+    font-weight: 500;
+  }
+
+  @media (min-width: 50rem) {
+    li {
+      padding: 0.5625rem 0.875rem;
+    }
+
+    a {
+      grid-template-columns: 2.5rem auto minmax(0, 1fr) auto;
+      column-gap: 0.75rem;
+    }
+
+    .place {
+      grid-column: auto;
+      overflow: hidden;
+      text-align: end;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Taller than the line of the title, which must not grow. */
+    li:has(a:focus) kbd,
+    :global(ul:not(:has(a:focus)) > .group:first-child) + li kbd {
+      display: block;
+      align-self: center;
+      margin-block: -0.125rem;
+    }
+
+    p {
+      margin-top: 0.125rem;
+      padding-inline-start: 3.25rem;
+      -webkit-line-clamp: 1;
+    }
+  }
+</style>

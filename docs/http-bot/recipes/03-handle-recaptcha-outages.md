@@ -17,8 +17,7 @@ When `siteverify` times out, answers an error or the secret is wrong, the verifi
 
 1. Set `onUnavailable` per check. `refuse` (default) answers 503; `allow` lets the request through.
 
-```js
-// config/http.js
+```js title="config/http.js"
 export default {
   http: {
     bot: {

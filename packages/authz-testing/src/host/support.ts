@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import type { Class, Factory, IContainer } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import type { ConfigurationSource, IConfigLike } from '@spinajs/configuration';
+import { CONFIGURATION_SCHEMA, Configuration } from '@spinajs/configuration';
+import type { ConfigurationSource, IConfigLike, IConfigurationSchema } from '@spinajs/configuration';
 
 import { AuthorizationModel, AuthzDomains, DefaultAuthzDomains, DefaultAuthzService, InProcessChangeBus, LogDecisionAudit, SystemClock } from '@spinajs/authz';
 import { isPlainObject as isRecord } from '@spinajs/util';
@@ -23,7 +23,88 @@ function writableSegments(path: Path): string[] {
   return segs;
 }
 
-/** In-memory Configuration over a plain object; paths are dotted strings or segment arrays. */
+interface SchemaNode {
+  readonly default?: unknown;
+  readonly properties?: Readonly<Record<string, SchemaNode>>;
+  readonly additionalProperties?: boolean | SchemaNode;
+  readonly items?: SchemaNode;
+  readonly required?: readonly string[];
+}
+
+function childOf(node: SchemaNode, key: string): SchemaNode | undefined {
+  if (node.properties !== undefined && Object.hasOwn(node.properties, key)) return node.properties[key];
+  return typeof node.additionalProperties === 'object' ? node.additionalProperties : undefined;
+}
+
+// An app boot reads many keys no test set, each a walk over every registered schema.
+const moduleSegments = new WeakMap<IConfigurationSchema, readonly string[]>();
+
+function moduleOf(schema: IConfigurationSchema): readonly string[] {
+  let module = moduleSegments.get(schema);
+  if (module === undefined) {
+    module = typeof schema.$configurationModule === 'string' ? schema.$configurationModule.split('.') : [];
+    moduleSegments.set(schema, module);
+  }
+  return module;
+}
+
+/**
+ * `value`, or the default of `node` when undefined, with the defaults of the keys it leaves out, as Ajv's `useDefaults`
+ * fills them. What needs no default is returned as it is: code under test may key a cache on the configured object.
+ */
+function filled(node: SchemaNode, value: unknown = structuredClone(node.default)): unknown {
+  const { items } = node;
+  if (Array.isArray(value)) {
+    const rows: unknown[] = items === undefined ? value : value.map((item) => filled(items, item));
+    return rows.some((row, i) => row !== value[i]) ? rows : value;
+  }
+  if (!isRecord(value)) return value;
+  let out = value;
+  for (const key of new Set([...Object.keys(node.properties ?? {}), ...Object.keys(value)])) {
+    const child = childOf(node, key);
+    const held = child ? filled(child, value[key]) : value[key];
+    if (held !== value[key]) out = { ...out, [key]: held };
+  }
+  return out;
+}
+
+/** What an unset section holds after boot: the defaults of its schema, or nothing when there are none or the schema needs values from the app. */
+function sectionDefault(schema: SchemaNode): unknown {
+  const value = filled(schema, schema.default ?? {});
+  return isRecord(value) && Object.keys(value).length > 0 && (schema.required ?? []).every((key) => value[key] !== undefined) ? value : undefined;
+}
+
+/** `value` with the section of `schema` that lies at `path` in it filled. */
+function withSection(value: unknown, [key, ...rest]: readonly string[], schema: SchemaNode): unknown {
+  if (key === undefined) return value === undefined ? sectionDefault(schema) : filled(schema, value);
+  if (value !== undefined && !isRecord(value)) return value;
+  const section = withSection(value?.[key], rest, schema);
+  return section === value?.[key] ? value : { ...value, [key]: section };
+}
+
+/**
+ * What the real Configuration holds at `segs` after its boot-time validation when `value` was configured there: the
+ * schemas registered in root fill what it leaves out. Schemas inside `anyOf` and the like fill nothing, as in Ajv.
+ */
+function withSchemaDefaults(segs: readonly string[], value: unknown): unknown {
+  for (const schema of (DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as (IConfigurationSchema & SchemaNode)[]) {
+    const module = moduleOf(schema);
+    if (module.length === 0 || module.some((s, i) => i < segs.length && s !== segs[i])) continue;
+    if (module.length >= segs.length) {
+      value = withSection(value, module.slice(segs.length), schema);
+      continue;
+    }
+    let node: SchemaNode | undefined = schema;
+    for (const seg of segs.slice(module.length)) node = node && childOf(node, seg);
+    if (node !== undefined) value = filled(node, value);
+  }
+  return value;
+}
+
+/**
+ * In-memory Configuration over a plain object; paths are dotted strings or segment arrays. A key it does not hold, also
+ * one missing in a section it holds, reads as the default of a registered schema, then as `defaultValue`.
+ */
 export class TestConfiguration extends Configuration {
   private data: Record<string, unknown> = {};
 
@@ -32,12 +113,17 @@ export class TestConfiguration extends Configuration {
   }
 
   public get<T>(path: string[] | string, defaultValue?: T): T {
+    const segs = segments(path);
     let cur: unknown = this.data;
-    for (const seg of segments(path)) {
-      if (!isRecord(cur) || !Object.hasOwn(cur, seg)) return defaultValue as T;
+    for (const seg of segs) {
+      if (!isRecord(cur) || !Object.hasOwn(cur, seg)) {
+        cur = undefined;
+        break;
+      }
       cur = cur[seg];
     }
-    return (cur === undefined ? defaultValue : cur) as T;
+    const value = withSchemaDefaults(segs, cur);
+    return (value === undefined ? defaultValue : value) as T;
   }
 
   public set(path: string[] | string, value: unknown): void {

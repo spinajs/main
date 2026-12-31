@@ -23,7 +23,7 @@ export interface MemoryThrottleOptions {
 
 interface Loaded {
   readonly params: ThrottleParams;
-  readonly maxRows: number | undefined;
+  readonly maxRows: number;
   readonly memory: MemoryThrottleConfig;
 }
 
@@ -68,7 +68,7 @@ export class MemoryAuthnThrottle extends StoreAuthnThrottle {
   }
 
   public get maxRows(): number {
-    return this.options.maxRows ?? (this.explicit ? undefined : this.configured.maxRows) ?? DEFAULT_THROTTLE_MAX_ROWS;
+    return this.options.maxRows ?? (this.explicit ? DEFAULT_THROTTLE_MAX_ROWS : this.configured.maxRows);
   }
 
   private get memory(): MemoryThrottleConfig {
@@ -80,9 +80,7 @@ export class MemoryAuthnThrottle extends StoreAuthnThrottle {
     if (!this.loaded) {
       if (!this.Throttle) throw new InvalidOperation('authn.throttle is unset: AUTHN_CONFIGURATION_SCHEMA is not registered');
       const { service: _service, maxRows, memory, ipv6Prefix: _ipv6Prefix, ...params } = structuredClone(this.Throttle);
-      checkThrottleParams(params);
-      if (maxRows !== undefined) checkThrottleMaxRows(maxRows);
-      this.loaded = { params: deepFreeze(params), maxRows, memory: deepFreeze({ ...DEFAULT_MEMORY_THROTTLE, ...memory }) };
+      this.loaded = { params: deepFreeze(params), maxRows, memory: deepFreeze(memory) };
     }
     return this.loaded;
   }

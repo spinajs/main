@@ -5,7 +5,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { QueryContext } from '@spinajs/orm';
-import { bootUow, captureStatements, registerUowConnection, rows, UowClient, UowOrder, UowOrderItem, UowTag } from './uowFixture.js';
+import { bootUow, captureStatements, registerUowConnection, rows, UowBinTarget, UowClient, UowOrder, UowOrderItem, UowTag } from './uowFixture.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -61,6 +61,16 @@ describe('ModelBase.save', function () {
 
     expect(capture.statements.filter((s) => s.context !== QueryContext.Transaction)).to.have.length(0);
     expect(result.Inserted + result.Updated + result.Deleted).to.equal(0);
+  });
+
+  it('writes the junction rows for a chunk below 1', async () => {
+    const order = new UowOrder({ Total: 1 });
+    order.Tags.push(new UowTag({ Name: 'a' }), new UowTag({ Name: 'b' }));
+
+    const result = await order.save({ chunk: 0.5 });
+
+    expect(result.JunctionInserted).to.equal(2);
+    expect(await rows('uow_order_tag')).to.have.length(2);
   });
 
   it('is idempotent - saving twice does not insert twice', async () => {
@@ -142,6 +152,18 @@ describe('ModelBase.save', function () {
     const persisted = (await rows('uow_order'))[0];
     expect(persisted.Total).to.equal(99);
     expect(persisted.client_id).to.equal(9);
+  });
+
+  it('reload finds the row of a model with a binary uuid key', async () => {
+    const id = '00000000-0000-4000-8000-000000000007';
+    await UowBinTarget.insert(new UowBinTarget({ Id: id, Name: 'before' }));
+    const target = await UowBinTarget.where({ Id: id }).firstOrFail();
+    await UowBinTarget.update({ Name: 'by another process' }).where({ Id: id });
+
+    await target.save({ reload: true });
+
+    expect(target.Name).to.eq('by another process');
+    expect((await rows<UowBinTarget>('uow_bin_target')).map((r) => r.Name)).to.deep.eq(['by another process']);
   });
 
   it('without reload the hydration baseline is used and only truly changed columns are written', async () => {

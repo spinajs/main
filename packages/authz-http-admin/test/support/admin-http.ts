@@ -6,7 +6,8 @@ import type { AuthzAdminQuery, AuthzCommandResult, Principal, ResourceRef } from
 import type { AssignmentSubject } from '../../../authz-rbac/src/index.js';
 // The ABAC commands and the policies query join AuthzCommand and AuthzAdminQuery through authz-abac's types.
 import type {} from '../../../authz-abac/src/contracts.js';
-import type { Request } from '@spinajs/http';
+import { RouteMiddleware } from '@spinajs/http';
+import type { IReplyContext, Request } from '@spinajs/http';
 import { PrincipalSource } from '@spinajs/authz-http';
 import { testHost } from '@spinajs/authz-testing';
 import type { AdminHttpHandle, BehaviourHarness, Facet, HarnessSession, RbacLinksHandle } from '@spinajs/authz-testing';
@@ -20,6 +21,8 @@ import { startApp, stopApp } from './app.js';
 import type { TestApp } from './app.js';
 
 export const DOMAIN = 'test';
+// One process sends the requests of every case as a few principals: over the shipped limits within a minute.
+const RATE_LIMITS = { commands: { limit: 100_000 }, writes: { limit: 100_000 } };
 const PRINCIPAL_HEADER = 'x-admin-principal';
 const principals = new Map<string, Principal>();
 
@@ -31,6 +34,15 @@ class HeaderPrincipalSource extends PrincipalSource {
   public async authenticate(req: Request): Promise<Principal | null> {
     const key = req.headers[PRINCIPAL_HEADER];
     return typeof key === 'string' ? principals.get(key) ?? null : null;
+  }
+}
+
+/** On every route, as an audit trail is: keeps the error http reports for the last reply. */
+export class RouteErrorProbe extends RouteMiddleware {
+  public static error: unknown;
+
+  public override onAfter({ error }: IReplyContext): void {
+    RouteErrorProbe.error = error;
   }
 }
 
@@ -121,7 +133,8 @@ export function adminHttpHarness(opts: { readonly facets?: readonly Facet[] } = 
     ...base,
     async beforeAll() {
       DI.register(HeaderPrincipalSource).as(PrincipalSource);
-      app = await startApp({ controllers: [AuthzAdminController], config: { 'authz.http.admin.domain': DOMAIN } });
+      DI.register(RouteErrorProbe).as(RouteMiddleware);
+      app = await startApp({ controllers: [AuthzAdminController], config: { 'authz.http.admin.domain': DOMAIN, 'authz.http.admin.rateLimit': RATE_LIMITS, 'http.routes.middlewares': ['RouteErrorProbe'] } });
       await base.beforeAll?.();
     },
     async afterAll() {
@@ -132,6 +145,8 @@ export function adminHttpHarness(opts: { readonly facets?: readonly Facet[] } = 
         app = undefined;
         DI.unregister(HeaderPrincipalSource as Class<unknown>);
         DI.uncache(HeaderPrincipalSource as Class<unknown>);
+        DI.unregister(RouteErrorProbe);
+        DI.uncache(RouteErrorProbe);
         DI.uncache(PrincipalSource);
         principals.clear();
       }

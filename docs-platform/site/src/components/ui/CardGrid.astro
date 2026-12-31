@@ -1,0 +1,15 @@
+---
+/** Styles in styles/blocks.css, because cards made from a Markdown table have the same classes. */
+interface Props {
+  /** Three columns with more space, for landing pages. The default is the two columns of a package page. */
+  large?: boolean;
+  /** With `large`: a line above the `note` of each card, and the `action` below it. */
+  lined?: boolean;
+  /** With `large`, for cards that are links: an arrow right of the title and larger text. */
+  arrows?: boolean;
+}
+
+const { large = false, lined = false, arrows = false } = Astro.props;
+---
+
+<ul class:list={['dp-cards', 'not-content', { 'dp-cards--large': large, 'dp-cards--lined': lined, 'dp-cards--arrows': arrows }]} role="list"><slot /></ul>

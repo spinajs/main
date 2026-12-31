@@ -7,25 +7,6 @@ import _ from 'lodash';
  * browser entry can use them without pulling in fs / path / process.
  */
 
-export function merge(to: unknown, from: unknown): unknown {
-  _.mergeWith(to, from, (src, dest) => {
-    if (_.isArray(src) && _.isArray(dest)) {
-      const tmp = src.concat(dest);
-      return _.uniqWith(tmp, _.isEqual);
-    } else if (!src) {
-      return dest;
-    }
-  });
-
-  return to;
-}
-
-export function mergeArrays(target: unknown[], source: unknown[]): unknown {
-  if (_.isArray(target)) {
-    return target.concat(source);
-  }
-}
-
 /**
  * Config arrays that every merge adds to, because several packages and the app each contribute entries to them.
  * Any other array is a value: a later source replaces it. `*` matches one key.
@@ -44,7 +25,6 @@ export const COMPOSED_CONFIG_ARRAYS: readonly string[] = [
   'authz.admin.guard.keepHolders',
   'authz.fields.neverRead',
   'validation.strict.idPrefixes',
-  '*.__file__',
 ];
 
 const COMPOSED_PATTERNS = COMPOSED_CONFIG_ARRAYS.map((p) => p.split('.'));
@@ -104,24 +84,8 @@ export function mergeInto(stored: unknown, value: unknown): void {
   if (Array.isArray(stored)) {
     stored.push(...(Array.isArray(value) ? value : [value]));
   } else {
-    _.mergeWith(stored, value, mergeArrays);
+    mergeConfig(stored, value, 'concat');
   }
-}
-
-export function pickString(obj: { [key: string]: any }): [string, string][] {
-  return Object.keys(obj)
-    .filter((k) => typeof obj[k] === 'string')
-    .map((k) => {
-      return [k, obj[k]];
-    });
-}
-
-export function pickObjects(obj: { [key: string]: any }): [string, any][] {
-  return Object.keys(obj)
-    .filter((k) => (typeof obj[k] === 'object' || Array.isArray(obj[k])) && obj[k] !== null)
-    .map((k) => {
-      return [k, obj[k]];
-    });
 }
 
 /**
@@ -131,7 +95,7 @@ export function pickObjects(obj: { [key: string]: any }): [string, any][] {
  * @param fn
  * @returns
  */
-export function mapObject(obj: any, fn: (obj: any) => any) {
+function mapObject(obj: any, fn: (obj: any) => any) {
   if (!_.isPlainObject(obj)) return obj;
   return Object.keys(obj).reduce((acc: any, key: string) => {
     const value = obj[key];
@@ -146,4 +110,11 @@ export function mapObject(obj: any, fn: (obj: any) => any) {
     }
     return acc;
   }, {});
+}
+
+/** `config` with each object that holds a lazy value replaced by `wrap` of it; `system` is only copied. */
+export function wrapLazyTree(config: Record<string, unknown>, wrap: (obj: Record<string, unknown>) => Record<string, unknown>): Record<string, unknown> {
+  const lazily = (obj: Record<string, unknown>) => (Object.values(obj).some((v) => v instanceof ConfigVar) ? wrap(obj) : obj);
+  // The root is wrapped last: spreading a wrapped object reads every lazy value in it.
+  return lazily({ system: { ...(config.system as object) }, ...(mapObject(_.omit(config, ['system']), lazily) as object) });
 }

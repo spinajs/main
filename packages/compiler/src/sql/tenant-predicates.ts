@@ -1,5 +1,6 @@
+import { arrayOrEmpty } from '@spinajs/util';
 import type { SqlNode } from './parse.js';
-import { asArray, asNode, nameKey, nameOf } from './resolve.js';
+import { asNode, nameKey, nameOf } from './resolve.js';
 
 /** A tenant table a statement reads or writes with no predicate on its tenant column. */
 export interface UnconfinedTable {
@@ -24,13 +25,13 @@ function conjuncts(value: unknown): SqlNode[] {
 }
 
 /** The FROM, target and join items of a statement, as `sql/infer.ts` reads them per statement kind. */
-function tableItems(node: SqlNode): unknown[] {
-  if (node.type === 'select') return asArray(node.from);
-  if (node.type === 'update') return [...asArray(node.table), ...asArray(node.from)];
-  if (node.type === 'delete') return asArray(node.from ?? node.table);
+function tableItems(node: SqlNode): readonly unknown[] {
+  if (node.type === 'select') return arrayOrEmpty(node.from);
+  if (node.type === 'update') return [...arrayOrEmpty(node.table), ...arrayOrEmpty(node.from)];
+  if (node.type === 'delete') return arrayOrEmpty(node.from ?? node.table);
   // A TRUNCATE has no WHERE, so its tables are never confined.
-  if (node.type === 'truncate') return asArray(node.name);
-  return asArray(node.table);
+  if (node.type === 'truncate') return arrayOrEmpty(node.name);
+  return arrayOrEmpty(node.table);
 }
 
 /** The tenant tables among a statement's own sources; a CTE of the same name is no table. */
@@ -85,7 +86,7 @@ function confinedRefs(terms: readonly SqlNode[], refs: readonly TableRef[], colu
 }
 
 const namesColumn = (node: SqlNode, column: string): boolean => {
-  const names = asArray(node.columns).map(nameOf);
+  const names = arrayOrEmpty(node.columns).map(nameOf);
   return names.length === 0 || names.some((name) => name !== undefined && nameKey(name) === nameKey(column));
 };
 
@@ -139,7 +140,7 @@ export function unconfinedTables(statements: readonly SqlNode[], columns: Readon
     const list: unknown[] = Array.isArray(value) ? value : [value];
     for (const node of list.map(asNode)) {
       if (node === undefined) continue;
-      for (const cte of asArray(node.with).map(asNode)) {
+      for (const cte of arrayOrEmpty(node.with).map(asNode)) {
         const name = cte === undefined ? undefined : nameOf(cte.name);
         if (name !== undefined) ctes.add(nameKey(name));
       }

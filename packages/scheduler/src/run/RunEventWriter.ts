@@ -34,7 +34,7 @@ export class RunEventWriter {
   @Autoinject(DbClock)
   protected Clock: DbClock;
 
-  @Config('scheduler.runLogLimit', { defaultValue: 1000 })
+  @Config('scheduler.runLogLimit')
   protected Limit: number;
 
   /** Per-run seq and cap counters; a stale or evicted entry is reloaded from the journal. */

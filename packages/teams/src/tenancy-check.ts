@@ -17,13 +17,12 @@ function tenancyImported(): boolean {
  * With tenancy in use, `teams.tenancy` must say whether teams live inside tenants, and agree with the root scope the
  * teams bridge registers; otherwise teams would span tenants.
  */
-export function checkTeamsTenancy(setting: unknown, tenancy: boolean, scope: TeamRootScope): void {
+export function checkTeamsTenancy(setting: boolean | null | undefined, tenancy: boolean, scope: TeamRootScope): void {
   // null is what a YAML key without a value gives: nobody answered, so it does not count as false.
   if (setting === undefined || setting === null) {
     if (tenancy || scope.tenancy) throw new InvalidOption('teams.tenancy must be true or false when @spinajs/tenancy is in use: set false to keep teams global (a team can hold users of several tenants); true needs @spinajs/tenancy-orm/teams');
     return;
   }
-  if (typeof setting !== 'boolean') throw new InvalidOption('teams.tenancy must be true or false');
   if (setting && !scope.tenancy) throw new InvalidOption('teams.tenancy is true, but @spinajs/tenancy-orm/teams is not imported: teams would stay global');
   if (!setting && scope.tenancy) throw new InvalidOption('teams.tenancy is false, but @spinajs/tenancy-orm/teams is imported and puts teams inside tenants');
 }
@@ -33,7 +32,7 @@ export function checkTeamsTenancy(setting: unknown, tenancy: boolean, scope: Tea
 @Injectable(AuthzContributor)
 export class TeamsTenancyCheck extends AuthzContributor {
   public contribute(_domain: string): AuthzContribution {
-    checkTeamsTenancy(DI.get(Configuration)?.get<unknown>(['teams', 'tenancy']), tenancyImported(), rootScope());
+    checkTeamsTenancy(DI.get(Configuration)?.get<boolean | null>(['teams', 'tenancy']), tenancyImported(), rootScope());
     return {};
   }
 }

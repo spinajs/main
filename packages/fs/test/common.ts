@@ -1,4 +1,4 @@
-import { FrameworkConfiguration } from '@spinajs/configuration';
+import { checkOptions, FrameworkConfiguration } from '@spinajs/configuration';
 import chai from 'chai';
 import { join, normalize, resolve } from 'path';
 import _ from 'lodash';
@@ -10,7 +10,8 @@ import chaiLike from 'chai-like';
 import chaiThings from 'chai-things';
 import { Injectable, PerInstanceCheck, Singleton } from '@spinajs/di';
 import { fsNative } from '../src/local-provider.js';
-import type { IFsLocalOptions } from '../src/index.js';
+import { fsTemp } from '../src/temp-provider.js';
+import type { IFsLocalOptions, IFsTempOptions } from '../src/index.js';
 import { Log } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
 import type { IContainer } from '@spinajs/di';
@@ -34,10 +35,9 @@ export class TestConfiguration extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = {
+  // onLoad() values go through the schemas, so the tests see the schema defaults.
+  protected onLoad(): unknown {
+    return {
       logger: {
         targets: [
           {
@@ -148,4 +148,9 @@ export class FooFs extends fsNative<IFsLocalOptions> {
       FooFs.INSTANCE_COUNT_2++;
     }
   }
+}
+
+/** The options fsService would give an fsTemp for this entry. */
+export function tempOptions(entry: Pick<IFsTempOptions, 'name' | 'provider'> & Partial<IFsTempOptions>): IFsTempOptions {
+  return checkOptions(fsTemp, entry as IFsTempOptions);
 }

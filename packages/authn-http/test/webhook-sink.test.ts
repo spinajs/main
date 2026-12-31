@@ -322,8 +322,8 @@ describe('authn.webhooks configuration', function () {
 
   const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA];
 
-  it('sets no webhook by default, and gives a target a 2000 ms timeout', async () => {
-    expect((await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} })).config.get('authn.webhooks')).to.equal(undefined);
+  it('defaults to no webhook, and gives a target a 2000 ms timeout', async () => {
+    expect((await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} })).config.get('authn.webhooks')).to.deep.equal([]);
 
     const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { webhooks: [{ url: 'https://hooks.example.com/a', secret: { secret: SECRET }, types: ['login'] }] } } });
     expect(configuration.get('authn.webhooks')).to.deep.equal([{ url: 'https://hooks.example.com/a', secret: { secret: SECRET }, types: ['login'], timeoutMs: 2000 }]);

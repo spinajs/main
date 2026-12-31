@@ -6,7 +6,7 @@ A configuration source returns part of the configuration tree. Every class regis
 
 1. **Register.** `@Injectable(ConfigurationSource)` on the class, or `DI.register(MySource).as(ConfigurationSource)`, before the configuration resolves.
 2. **Resolve.** `FrameworkConfiguration.loadSources()` resolves `Array.ofType(ConfigurationSource)` in the configuration's container, passing `[RunApp, CustomConfigPaths, AppBaseDir, Env]` to each constructor, and sorts the instances by `Order`, ascending.
-3. **Load.** `load()` calls `await source.Load(configuration)` on each, in order. `configuration` holds everything merged so far, so a source can read values earlier sources loaded (credentials, a connection name).
+3. **Load.** `load()` calls `await source.Load(configuration)` on each, in order, or `LoadLayers(configuration)` on a source that has it (`isLayeredSource(source)`). `configuration` holds everything merged so far, so a source can read values earlier sources loaded (credentials, a connection name).
 4. **Merge.** A returned object is deep-merged into the tree. Its arrays replace those already there, except the composed ones such as `system.dirs.*` (see [Arrays](01-configuration-service.md#arrays)), so a source below `Order` `1` loses a value array to the package default. A falsy result is skipped.
 5. **Then** `onLoad()` and the protocols run (see [Configuration service](01-configuration-service.md#how-it-works)).
 
@@ -29,7 +29,7 @@ public async Load(): Promise<IConfigLike> {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Configuration source | `ConfigurationSource` (abstract), resolved as `Array.ofType`, singleton by default | `JsFileSource`, `JsonFileSource` (`Order` 1) | `ConfiguratioDbSource` (`@spinajs/configuration-db-source`, `Order` 999), `StaticConfigurationSource(cfg, order)` | Extend `ConfigurationSource`, implement `Order` and `Load()`, register under `ConfigurationSource`. Extend `BaseFileSource` for a file format (see [Config files](03-config-files.md#basefilesource-custom-file-format)). |
+| Configuration source | `ConfigurationSource` (abstract), resolved as `Array.ofType`, singleton by default | `ManifestConfigurationSource` (`Order` 0), `JsFileSource`, `JsonFileSource` (`Order` 1) | `ConfiguratioDbSource` (`@spinajs/configuration-db-source`, `Order` 999), `StaticConfigurationSource(cfg, order)` | Extend `ConfigurationSource`, implement `Order` and `Load()`, register under `ConfigurationSource`. Extend `BaseFileSource` for a file format (see [Config files](03-config-files.md#basefilesource-custom-file-format)). |
 | In-memory source | factory `StaticConfigurationSource(cfg, order = 0)` returns a source class | none | none | Register its result under `ConfigurationSource`. `cfg` is an object or a function that returns one, called on each `load()`. |
 | Code-only config | `__configuration__` DI values, resolved as `Array.ofType` | none | none | `DI.register(obj).asValue('__configuration__')`. |
 
@@ -39,12 +39,13 @@ The contract, from `@spinajs/configuration-common`:
 | --- | --- |
 | `abstract get Order(): number` | Load position. Lower loads first; a higher `Order` overrides scalars from a lower one. |
 | `abstract Load(configuration: Configuration): Promise<IConfigLike>` | Returns the partial tree to merge. |
+| `LoadLayers(configuration): Promise<ConfigLayers>` | Optional (`LayeredConfigurationSource`). For a source that holds package defaults and app values: returns them apart, so the defaults stay below the app. See [BaseFileSource](03-config-files.md#basefilesource-custom-file-format). |
 
 Choose `Order` by what the source needs and what it must override:
 
 | `Order` | Use |
 | --- | --- |
-| `0` | Defaults that files override (the `StaticConfigurationSource` default). |
+| `0` | Defaults that files override (the `StaticConfigurationSource` default). `ManifestConfigurationSource` runs here too; see [Manifest settings](12-manifest-settings.md). |
 | `1` | The shipped file sources. |
 | `2` to `998` | Sources that need file values (connection strings) or override files. |
 | `999` | `ConfiguratioDbSource`: database rows override everything. |
@@ -151,7 +152,9 @@ void main();
 - Two sources with the same `Order` keep their registration order.
 - A source is a singleton unless decorated otherwise; it receives the constructor arguments once. `Load()` runs on every `load()`, so a source that caches must refresh itself there.
 - A source must not `await DI.resolve(Configuration)` or use the config-selected service helpers: the configuration is still resolving, and the resolve would wait on itself. Use the `configuration` argument.
-- `Configuration.mergeSource(SourceClass)` adds a source after boot and merges what it loads into the current tree. It is not validated, and its protocol strings resolve on the next `load()`.
+- Validation and the protocols run after every source. During `Load()` the tree holds no schema defaults, no coerced values, and protocol strings as they are written. Give `configuration.get()` a default for each setting your source reads.
+- A source that may hold a bad value can drop it before it fails the boot: `violationsAdded(path, value)` of `FrameworkConfiguration` answers what merging it would break (see [Reading and writing](01-configuration-service.md#reading-and-writing)).
+- `Configuration.mergeSource(SourceClass)` adds a source after boot and merges what it loads into the current tree. On a later `load()` it runs after the other sources, whatever its `Order`. The result is validated first: a refused source throws `InvalidConfiguration` and is not added. Its protocol strings resolve on the next `load()`.
 
 ## Best practices
 

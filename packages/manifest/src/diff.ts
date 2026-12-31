@@ -1,10 +1,11 @@
+import { compareStrings } from '@spinajs/util';
 import { loadsFromManifest, publishedManifest } from './mounted.js';
 import { controllerKey } from './client-names.js';
 import { canonicalize } from './hash.js';
 import { compareSchemaRefs } from './schema-compare.js';
 import { comparePagination } from './pagination-diff.js';
 import { tenancyChanges } from './tenancy-diff.js';
-import { cacheChanges } from './cache-diff.js';
+import { cacheChanges, routeKey } from './cache-diff.js';
 import { personalDataChanges } from './personal-data-diff.js';
 import { diffAuthz, verdictText, widens } from './authz-diff.js';
 import type { AuthzPermissionInput, DiffOptions } from './authz-diff.js';
@@ -64,10 +65,7 @@ function diffKeyed<T>(section: Section, base: Keyed<T>[], head: Keyed<T>[], opts
   return changes;
 }
 
-const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const differs = (a: unknown, b: unknown): boolean => canonicalize(a) !== canonicalize(b);
-const routeKey = (r: RouteEntry): string => `${r.method.toUpperCase()} ${r.fullPath}`;
-// Kinds of injected and user-agent arguments, for params recorded without `wire`; `Req`/`Res` are what compilers before the runtime names wrote.
+const differs = (a: unknown, b: unknown): boolean => canonicalize(a) !== canonicalize(b);// Kinds of injected and user-agent arguments, for params recorded without `wire`; `Req`/`Res` are what compilers before the runtime names wrote.
 const NOT_SENT_KINDS = new Set(['FromDi', 'ArgAsRequest', 'ArgAsResponse', 'Req', 'Res', 'IpRouteArgs', 'RequestIdRouteArgs', 'UserAgentRouteArgs', 'RefererRouteArgs', 'RequestTypeRouteArgs']);
 const requestParams = (r: RouteEntry): ParamEntry[] => r.params.filter((p) => (p.wire ? p.wire.in !== 'none' : !NOT_SENT_KINDS.has(p.kind)));
 
@@ -141,9 +139,12 @@ const routeRefs = (m: Manifest): Keyed<RouteRef>[] => m.controllers.flatMap((con
 
 const policyName = (p: PolicyRef): string => `policy ${p.type}${p.options?.length ? `(${p.options.map((o) => (typeof o === 'string' ? o : canonicalize(o))).join(',')})` : ''}`;
 
+/** The permissions of one `@Access` are one requirement: any of them is enough. */
+const anyOf = (permissions: string[] | undefined): string[] => (permissions?.length ? [[...permissions].sort(compareStrings).join(' OR ')] : []);
+
 function requirements({ route, controller }: RouteRef): Set<string> {
   const policies = [...controller.policies, ...route.policies].flat();
-  return new Set([...(controller.access ?? []), ...(route.access ?? []), ...policies.map(policyName)]);
+  return new Set([...anyOf(controller.access), ...anyOf(route.access), ...policies.map(policyName)]);
 }
 
 function diffPermissions(base: Manifest, head: Manifest): Change[] {
@@ -225,7 +226,7 @@ function diffMisc(base: Manifest, head: Manifest): Change[] {
   ];
 }
 
-const signalKeys = (w: WorkflowEntry): string[] => w.signals.map((s) => `${s.name}\u0000${s.permission ?? ''}`).sort(compareCodeUnits);
+const signalKeys = (w: WorkflowEntry): string[] => w.signals.map((s) => `${s.name}\u0000${s.permission ?? ''}`).sort(compareStrings);
 
 /** The permissions each signal is waited for with, `''` for none. */
 function signalPermissions(w: WorkflowEntry): Map<string, Set<string>> {
@@ -313,7 +314,7 @@ export function diffManifest(baseManifest: Manifest, headManifest: Manifest, opt
   const cache = cacheChanges(base, head).map((c): Change => ({ section: 'cache', ...c }));
   const personalData = personalDataChanges(base, head).map((c): Change => ({ section: 'personalData', ...c }));
   const all = [...diffRoutes(base, head), ...diffPermissions(base, head), ...diffFlaggedPermissions(baseManifest, headManifest), ...diffAuthz(base, head), ...diffMisc(base, head), ...diffModels(base, head), ...tenancy, ...cache, ...personalData];
-  const changes = all.sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || compareCodeUnits(a.id, b.id) || compareCodeUnits(a.kind, b.kind));
+  const changes = all.sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || compareStrings(a.id, b.id) || compareStrings(a.kind, b.kind));
   const warnings = compilerWarnings(baseManifest, headManifest);
   const rows = options.permissions?.rows ?? [];
   const breaking = changes.some((c) => c.breaking) || rows.some((r) => !r.widening);

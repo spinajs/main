@@ -10,20 +10,22 @@ Subclass `EmailSender` to deliver mail through an HTTP mail API, a file outbox o
 
 ## What you need
 
-- Packages: `@spinajs/email`, `@spinajs/di`
+- Packages: `@spinajs/email`, `@spinajs/di`, `@spinajs/configuration`
 - The provider's endpoint and API key, kept in an environment variable.
 
 ## Steps
 
 1. Subclass `EmailSender` and register it with `@Injectable(EmailSender)` and `@NewInstance()`: the first adds it to the transports `service` is matched against, the second gives every connection its own instance. The constructor receives the whole connection entry; keep it in `Options`.
-2. Validate the connection's `options` in `resolve()` after `super.resolve()`, so a typo fails at boot.
+2. Describe the connection entry with `@OptionsSchema`: it is checked before the sender is created, so a missing required option fails the resolve of `EmailService`. A top-level key that the schema does not declare is only logged as a warning, so declare `redirectTo` too: `EmailService` reads it from every connection. An option that reads `null` counts as not set. See [Options schemas](../../configuration/06-schema-validation.md#options-schemas).
 3. In `send()`, read attachments with `attachmentFile()`: it returns the file the service already read as the caller. Throw on failure, through `redactError()`.
 
 ```ts sample
 import { readFile } from 'node:fs/promises';
-import { Injectable, NewInstance, ResolveException } from '@spinajs/di';
+import { OptionsSchema } from '@spinajs/configuration';
+import { Injectable, NewInstance } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
-import { attachmentFile, EmailConnectionOptions, EmailSender, IEmail, redactError } from '@spinajs/email';
+import { attachmentFile, EmailConnectionOptions, EmailSender, IEmail } from '@spinajs/email';
+import { redactError } from '@spinajs/util';
 
 interface MailApiOptions {
   endpoint: string;
@@ -32,6 +34,23 @@ interface MailApiOptions {
 
 @Injectable(EmailSender)
 @NewInstance()
+@OptionsSchema({
+  type: 'object',
+  required: ['options'],
+  properties: {
+    defaults: { type: 'object' },
+    // read by EmailService
+    redirectTo: { type: 'array', items: { type: 'string' } },
+    options: {
+      type: 'object',
+      required: ['endpoint', 'apiKey'],
+      properties: {
+        endpoint: { type: 'string', minLength: 1 },
+        apiKey: { type: 'string', minLength: 1 },
+      },
+    },
+  },
+})
 export class MailApiEmailSender extends EmailSender {
   constructor(public Options: EmailConnectionOptions) {
     super();
@@ -39,14 +58,6 @@ export class MailApiEmailSender extends EmailSender {
 
   protected get Api(): MailApiOptions {
     return this.Options.options as MailApiOptions;
-  }
-
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    if (!this.Api?.endpoint || !this.Api?.apiKey) {
-      throw new ResolveException(`Email connection ${this.Options.name} needs options.endpoint and options.apiKey`);
-    }
   }
 
   public async send(email: IEmail): Promise<void> {

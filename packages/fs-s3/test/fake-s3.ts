@@ -4,7 +4,7 @@ import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCom
 import { fsNative } from '@spinajs/fs';
 
 import { fsS3, IS3Config } from './../src/index.js';
-import { quiet } from './backends.js';
+import { newProvider, quiet } from './backends.js';
 
 interface StoredObject {
   body: Buffer;
@@ -102,7 +102,7 @@ export function fakeProvider(s3: FakeS3, sandbox: string, name: string, bucket =
   Object.defineProperty(client, 'send', { value: (command: unknown) => s3.send(command) });
   const temp = new fsNative({ name: 'temp', basePath: sandbox });
   Object.defineProperty(temp, 'Logger', { value: quiet });
-  const p = new fsS3({ ...options, name, bucket });
+  const p = newProvider({ ...options, name, bucket });
   Object.defineProperty(p, 'S3', { value: client });
   Object.defineProperty(p, 'Logger', { value: quiet });
   Object.defineProperty(p, 'TempFs', { value: temp });

@@ -1,6 +1,6 @@
 # The `require-access` rule
 
-`@spinajs/authz/require-access` reports an http route method that has no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` on it or on its class. Rule type: `problem`. It reads the syntax tree only, so it needs no type information. It is the edit-time twin of the boot report of `@spinajs/authz-http` ([Unguarded routes](../authz-http/10-access-metadata-and-openapi.md#unguarded-routes)).
+`@spinajs/authz/require-access` reports an http route method that has no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` on it or on its class. Rule type: `problem`. It reads the syntax tree only, so it needs no type information. `configs.recommended` sets it to `error`. It is the edit-time twin of the boot report of `@spinajs/authz-http` ([Unguarded routes](../authz-http/10-access-metadata-and-openapi.md#unguarded-routes)).
 
 **Why it matters.** A route with none of these decorators runs for every caller, anonymous ones included. The rule makes "open on purpose" an explicit `@AllowAnonymous()`.
 
@@ -24,6 +24,12 @@ The rule visits every class method (`MethodDefinition`).
 rules: { '@spinajs/authz/require-access': ['error', { guardDecorators: ['Authenticated'] }] }
 ```
 
+## Messages
+
+| Message id | Reported on | Text |
+| --- | --- | --- |
+| `unguardedRoute` | The method name | `{{controller}}.{{method}} is a route with no @Access, @Policy, @AllowAnonymous or @Public on it or on its class.` |
+
 ## Important behaviour
 
 - **Decorators are matched by name.** A renamed import (`import { Get as Fetch }`) is not seen as a route.
@@ -34,6 +40,40 @@ rules: { '@spinajs/authz/require-access': ['error', { guardDecorators: ['Authent
 
 ## Examples
 
+Fails: the class has no guard, and `list` has none either.
+
+```ts
+@BasePath('files')
+export class Files extends BaseController {
+  @Get('/')
+  public list() { // Files.list is a route with no @Access, @Policy, @AllowAnonymous or @Public …
+    return new Ok([]);
+  }
+}
+```
+
+Passes: each route says who may call it.
+
+```ts sample
+import { Access, AllowAnonymous } from '@spinajs/authz-http';
+import { BaseController, BasePath, Get, Ok } from '@spinajs/http';
+
+@BasePath('files')
+export class Files extends BaseController {
+  @Get('/')
+  @Access('file:read')
+  public list() {
+    return new Ok([]);
+  }
+
+  @Get('health')
+  @AllowAnonymous()
+  public health() {
+    return new Ok({ ok: true });
+  }
+}
+```
+
 | Code | Result |
 | --- | --- |
 | `@Get() @Access('file:read') read() {}` | Not reported. |
@@ -43,3 +83,9 @@ rules: { '@spinajs/authz/require-access': ['error', { guardDecorators: ['Authent
 | `@Get() @Public('health probe') health() {}` | Not reported: open on purpose, with a reason. |
 | `@Get() list() {}` | Reported as `C.list`. |
 | `@Get() @Unscoped('export') list() {}` | Reported as `C.list`. |
+
+## Related
+
+- [Access metadata and OpenAPI](../authz-http/10-access-metadata-and-openapi.md#unguarded-routes): the boot report of the same routes.
+- [Fix what the authz rules report](recipes/02-fix-what-the-rules-report.md): the fix for each finding.
+- [Flat config setup](01-flat-config-setup.md): turn the rule on and set its options.

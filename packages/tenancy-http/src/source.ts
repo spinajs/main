@@ -1,6 +1,7 @@
 import { requestProxyTrust } from '@spinajs/http';
 import type { IMiddlewareContext } from '@spinajs/http';
 import type { Principal } from '@spinajs/principal';
+import { isObjectLike } from '@spinajs/util';
 import { requestHost } from './host.js';
 import { principalsOf, readStore } from './principals.js';
 
@@ -18,10 +19,8 @@ export interface TenantRequestSource {
   readonly session: { get(key: string): unknown } | undefined;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
-
 export function isTenantRequestSource(value: unknown): value is TenantRequestSource {
-  return isObject(value) && isObject(value.headers) && isObject(value.params);
+  return isObjectLike(value) && isObjectLike(value.headers) && isObjectLike(value.params);
 }
 
 /** The principal authz established, else the one authn left, of a request or call store. */
@@ -31,7 +30,7 @@ export function principalOf(store: object): Principal | undefined {
 
 function sessionOf(store: object): TenantRequestSource['session'] {
   const session = readStore(store, 'AuthnSession');
-  const data = isObject(session) ? session.data : undefined;
+  const data = isObjectLike(session) ? session.data : undefined;
   return data instanceof Map ? data : undefined;
 }
 

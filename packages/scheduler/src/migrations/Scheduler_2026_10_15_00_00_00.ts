@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 import { Migration, OrmDriver, OrmMigration } from '@spinajs/orm';
 
 // Times are BIGINT epoch milliseconds (UTC): DATETIME round-trips are zone- and
@@ -171,6 +170,13 @@ export class Scheduler_2026_10_15_00_00_00 extends OrmMigration {
       .columns(['Schedule', 'Fingerprint']);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
-  public async down(_connection: OrmDriver): Promise<void> {}
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('__scheduler_error');
+    await connection.schema().dropTable('__scheduler_journal_pos');
+    await connection.schema().dropTable('__scheduler_run_log');
+    await connection.schema().dropTable('__scheduler_run_step');
+    await connection.schema().dropTable('__scheduler_run_attempt');
+    await connection.schema().dropTable('__scheduler_run');
+    await connection.schema().dropTable('__scheduler');
+  }
 }

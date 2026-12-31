@@ -45,7 +45,7 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
   protected CookieSecret: string;
 
   @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig | undefined;
+  protected SessionCookie: ISessionCookieConfig;
 
   @Logger('authn-http')
   protected Log!: Log;
@@ -97,7 +97,7 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
    */
   protected sessionId(handshake: ISocketHandshake): string | null {
     const env = appEnvOf(this.Configuration);
-    const value = handshake.cookies[sessionCookieName(this.SessionCookie ?? {}, env)];
+    const value = handshake.cookies[sessionCookieName(this.SessionCookie, env)];
     if (typeof value !== 'string' || value === '') {
       return null;
     }

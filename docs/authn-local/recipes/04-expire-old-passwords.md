@@ -103,7 +103,7 @@ See [Password expiry](../08-password-expiry.md) and [Password age source](../09-
 ## Pitfalls
 
 - **No mailer, no way back.** Expired users without a reset mail cannot log in until an admin sets a password. Check the mail setup before enabling the job.
-- **`maxAgeDays` of `0` or less** stops the run with `InvalidOption` instead of expiring everyone.
+- **`maxAgeDays` of `0` or less** fails the boot with `InvalidConfiguration` instead of expiring everyone.
 - **Keep the warning age in step with `maxAgeDays`.** The warning task above holds its own copy of 90 days.
 - **The expiry keeps API tokens** on purpose. To end them too, expire with `cause: 'admin'`, or revoke them through the token service.
 

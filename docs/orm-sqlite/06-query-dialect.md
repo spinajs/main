@@ -5,8 +5,8 @@ How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set mem
 ## How it works
 
 1. A select builder compiles with the shared `SqlSelectQueryCompiler`. For each clause it resolves a token from the driver container.
-2. **`ORDER BY`**: `OrderByQueryCompiler` is `SqliteOrderByCompiler`. It reads `getSorts()` and renders every sort entry, in call order, as `` [`alias`.]`column` ASC|DESC ``, joined with `, `. Names are quoted with the `IdentifierQuoter`.
-3. **Joins**: `JoinStatement` is `SqlLiteJoinStatement`, which builds exactly like `SqlJoinStatement`. `RIGHT JOIN` works: the bundled SQLite is 3.44 and has it since 3.39.
+2. **`ORDER BY`**: `OrderByQueryCompiler` is the shared `SqlOrderByQueryCompiler`. It reads `getSorts()` and renders every sort entry, in call order, as `` [`alias`.]`column` ASC|DESC ``, joined with `, `. Names are quoted with the `IdentifierQuoter`.
+3. **Joins**: `JoinStatement` is `SqlLiteJoinStatement`, which builds like `SqlJoinStatement` with one difference, in `nestUnder()`: a join inside a nested `populate()` gets the alias `` `$Order_UowClient$` `` instead of `` `$Order.UowClient$` ``, because SQLite does not resolve a dotted alias of a parenthesised join. Sorts of that relation use the same alias; raw SQL that names it must too. `RIGHT JOIN` works: the bundled SQLite is 3.44 and has it since 3.39.
 4. **Set membership**: `whereInSet(col, values)` / `whereNotInSet(...)` resolve `InSetStatement`: `SqliteInSetStatement`. Each value becomes `(instr(',' || IFNULL(col, '') || ',', ?) > 0)` with the binding `,value,`; several values are joined with `OR`; `whereNotInSet` negates each and joins with `AND`. An empty value list gives `(1 = 0)`, or `(1 = 1)` when negated. A value containing `,` throws `InvalidArgument`.
 5. **Prefix**: `whereStartsWith(col, prefix)` resolves `StartsWithStatement`: `SqliteStartsWithStatement`, `` `col` GLOB ? `` bound with each `*`, `?` and `[` of the prefix wrapped in brackets and `*` appended. `GLOB` is used because SQLite's `LIKE` ignores ASCII case whatever the column's collation; `GLOB` never does.
 6. **Value lists**: `whereIn(col, values)` / `whereNotIn(...)` resolve `InStatement`: `SqliteInStatement`. Up to 1000 values render `` `col` IN (?,?,...) ``. More than 1000 values, all strings or finite numbers after conversion, render `` `col` IN (SELECT value FROM json_each(?)) `` with the list bound as one JSON array. An empty list gives `1 = 0`, or `1 = 1` for `whereNotIn`.
@@ -23,6 +23,32 @@ How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set mem
 // bindings: [',admin,', ',editor,']
 ```
 
+### Query plans
+
+`driver.explain(sql, bindings)` runs `EXPLAIN QUERY PLAN`, which plans the statement without executing it, and returns a `QueryPlan`. `normalizeSqlitePlan(rows)` builds the tree from the rows; call it from a subclass that fetches the plan itself.
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+
+export async function usesAnIndex(email: string): Promise<boolean> {
+  const driver = DI.resolve<SqliteOrmDriver>('OrmConnection', ['main'])!;
+  const plan = await driver.explain('SELECT * FROM customers WHERE Email = ?', [email]);
+
+  // { label: 'SEARCH customers', detail: 'USING INDEX customers_email (Email=?)' }, or { label: 'SCAN customers' }
+  return plan.root.children[0].label.startsWith('SEARCH');
+}
+```
+
+It accepts one `SELECT` or `WITH` statement and throws `InvalidArgument` for anything else. It runs outside the transaction in scope, on a read handle when there is one. With no read handles (`:memory:`, `Pool.Max: 1`) it waits for the open transaction to end, so never await it inside one. Slow-query capture calls it for you; see [Plans: sqlite](../orm/13-observability-and-resilience.md#plans-sqlite).
+
+### SQL fragments
+
+`driver.Container.resolve(SqlExpressions)` is `SqliteSqlExpressions`. Its methods return SQL text for expressions that differ per engine: `castText()`, `datetimeText()`, `contains()`, `equalsExactly()`, `readableDatetime()`, `concat()` and `rowLock()`. The table with each engine's spelling is in [Dialect expressions](../orm/17-sql-helpers.md#dialect-expressions). Two of them are special on SQLite:
+
+- `datetimeText(x)` returns `x` unchanged, because datetimes are stored as text.
+- `rowLock()` returns an empty string: SQLite has no row locks, so `forUpdate()` and `forShare()` add nothing. Lock the database with [`lockTableShared()`](03-transactions.md#important-behaviour) or `BEGIN IMMEDIATE`.
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
@@ -31,20 +57,21 @@ How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set mem
 
 ## Services and extension points
 
-All registered by `SqliteOrmDriver.resolve()` in the connection's child container, new instance per resolve.
+All registered by `SqliteOrmDriver.resolve()` in the connection's child container; new instance per resolve, except `SqlExpressions`: one per connection.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Sort clause | `OrderByQueryCompiler`, constructor `(builder: OrderByBuilder)` | `SqliteOrderByCompiler` (exported) | `SqlOrderByQueryCompiler` from `@spinajs/orm-sql` (direction copied as given) | Subclass `SqliteOrderByCompiler`; override `compile()`. |
-| Join | `JoinStatement`, constructor `(options: IJoinStatementOptions)` | `SqlLiteJoinStatement` (exported) | `SqlJoinStatement` | Subclass `SqlLiteJoinStatement`; override `clone()` in a subclass. |
-| Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement`, or extend `InSetStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
+| Sort clause | `OrderByQueryCompiler`, constructor `(builder: OrderByBuilder)` | `SqlOrderByQueryCompiler` from `@spinajs/orm-sql` | | Subclass it; override `compile()`. |
+| Join | `JoinStatement`, constructor `(options: IJoinStatementOptions)` | `SqlLiteJoinStatement` (exported) | `SqlJoinStatement` | Subclass `SqlLiteJoinStatement`; override `build()`. |
+| Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias, model?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement` or `SqlInSetStatement`; override `membership(column, value)`. |
 | Value list | `InStatement`, constructor `(column, values, not, builder)` | `SqliteInStatement` (exported) | `SqlInStatement` (always `IN (?,...)`) | Subclass `SqliteInStatement` or `SqlInStatement`; override `listExpression(column)`, `listBinding(values)` or the `listThreshold` field. |
-| Prefix match | `StartsWithStatement`, constructor `(column, prefix, tableAlias?)` | `SqliteStartsWithStatement` (exported) | `SqlStartsWithStatement` (`LIKE ? ESCAPE '~'`, case-insensitive for ASCII on SQLite) | Subclass `SqliteStartsWithStatement`, or extend `StartsWithStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
+| Prefix match | `StartsWithStatement`, constructor `(column, prefix, tableAlias, model?)` | `SqliteStartsWithStatement` (exported) | `SqlStartsWithStatement` (`LIKE ? ESCAPE '~'`, case-insensitive for ASCII on SQLite) | Subclass `SqliteStartsWithStatement`, or extend `StartsWithStatement` from `@spinajs/orm`; implement `build()`. |
 | Database clock | `ClockQueryCompiler` | `SqliteClockQueryCompiler` (exported) | | Subclass it and override `now()`, `ago()` or `epochMillis()`; register it `.as(ClockQueryCompiler)` in `resolve()`. Keep `now()` in the converter's text format. |
 | Text cast | `TextWrapper` | `SqlTextWrapper` (shared) | | Subclass `SqlTextWrapper`; override `textType()`. |
-| Limit / offset | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` (exported) | `SqlLimitQueryCompiler` (MySQL's `LIMIT 18446744073709551615`) | Subclass `SqliteLimitQueryCompiler`; override `compile()`. |
+| Limit / offset | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` (exported) | `SqlLimitQueryCompiler` (MySQL's `LIMIT 18446744073709551615`) | Subclass `SqliteLimitQueryCompiler`; override `compile()` or `offsetWithoutLimit()`. |
 | Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` | | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register it `.as(SelectQueryCompiler)`. |
-| Identifiers | `IdentifierQuoter` | `BacktickIdentifierQuoter` from `@spinajs/orm-sql` | | Subclass `IdentifierQuoter` from `@spinajs/orm`, implement `quote()`; see [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md). Hard-coded backticks in `SqliteInsertQueryCompiler` and `SqliteColumnCompiler` stay. |
+| SQL fragments | `SqlExpressions` | `SqliteSqlExpressions` (exported) | | Subclass it, override one method, and register it `.as(SqlExpressions)`. |
+| Identifiers | `IdentifierQuoter` | `BacktickIdentifierQuoter` from `@spinajs/orm-sql` | | Subclass `IdentifierQuoter` from `@spinajs/orm`, implement `quote()`; see [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md). |
 | Literals | `LiteralQuoter` | `SqlLiteralQuoter` | | Subclass; override `quoteString()`, `quoteBoolean()`, `quoteDate()`. |
 
 ### Sort clause: custom implementation
@@ -54,10 +81,11 @@ Sort `NULL`s last in both directions, as PostgreSQL does for `ASC`. SQLite has `
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { ICompilerOutput, OrderByQueryCompiler } from '@spinajs/orm';
-import { SqliteOrderByCompiler, SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { SqlOrderByQueryCompiler } from '@spinajs/orm-sql';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 @NewInstance()
-export class NullsLastOrderByCompiler extends SqliteOrderByCompiler {
+export class NullsLastOrderByCompiler extends SqlOrderByQueryCompiler {
   public compile(): ICompilerOutput {
     const output = super.compile();
     return { ...output, expression: (output.expression ?? '').replace(/ (ASC|DESC)(?=,|$)/g, ' $1 NULLS LAST') };
@@ -76,36 +104,17 @@ export class NullsLastSqliteDriver extends SqliteOrmDriver {
 
 ### Set membership: custom implementation
 
-Match set members case-insensitively, so `Admin` in the column matches `admin` in the query. The whole expression changes, so this extends `InSetStatement` rather than `SqliteInSetStatement`.
+Match set members case-insensitively, so `Admin` in the column matches `admin` in the query. `membership()` is the test of one value; the checks of the values, `OR` and `NOT` stay shared.
 
 ```ts sample
-import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
-import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult, SET_DELIMITER } from '@spinajs/orm';
-import { _columnWrap } from '@spinajs/orm-sql';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { Injectable, NewInstance } from '@spinajs/di';
+import { InSetStatement } from '@spinajs/orm';
+import { SqliteInSetStatement, SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 @NewInstance()
-export class NoCaseInSetStatement extends InSetStatement {
-  @Autoinject(IdentifierQuoter)
-  public Quoter: IdentifierQuoter;
-
-  public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
-    const bindings: string[] = [];
-
-    const expressions = this.values().map((value) => {
-      bindings.push(`${SET_DELIMITER}${value.toLowerCase()}${SET_DELIMITER}`);
-      return `(instr(lower('${SET_DELIMITER}' || IFNULL(${column}, '') || '${SET_DELIMITER}'), ?) > 0)`;
-    });
-
-    return { Bindings: bindings, Statements: [this.combine(expressions)] };
-  }
-
-  public clone(): IQueryStatement {
-    const copy = new NoCaseInSetStatement(this._column, this._val, this._not, this._tableAlias!);
-    // a clone is built with `new`, so the injected quoter has to be carried over
-    copy.Quoter = this.Quoter;
-    return copy;
+export class NoCaseInSetStatement extends SqliteInSetStatement {
+  protected membership(column: string, value: string) {
+    return super.membership(`lower(${column})`, value.toLowerCase());
   }
 }
 
@@ -122,7 +131,7 @@ export class NoCaseSetsSqliteDriver extends SqliteOrmDriver {
 ## Important behaviour
 
 - Every sort entry is rendered, in call order; `RawQuery` sorts are not handled.
-- All join methods build as in `SqlJoinStatement`; the core's `populate()` uses `LEFT JOIN`.
+- All join methods build as in `SqlJoinStatement`, apart from the alias of a nested `populate()`; the core's `populate()` uses `LEFT JOIN`.
 - Set membership never matches a `NULL` column, so `whereNotInSet` returns rows whose column is `NULL`.
 - `skip()` without `take()` renders `LIMIT -1 OFFSET ?`.
 - `like` comparisons follow SQLite: case-insensitive for ASCII letters only.
@@ -207,7 +216,8 @@ export async function invoicePage(page: number, size = 50) {
 
 ## Related
 
-- [Query builder](../orm/05-query-builder.md): `order()`, joins, `whereInSet()`, `take()` / `skip()`.
+- [Query builder](../orm/05-query-builder.md): `order()`, joins, `take()` / `skip()`.
+- [Filtering](../orm/28-filtering.md#conditions): `whereInSet()`.
 - [Statements](../orm-sql/03-statements.md): statement tokens and the `clone()` contract.
 - [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md): `BacktickIdentifierQuoter`, `SqlLiteralQuoter`.
 - [Extending an existing dialect](../orm-sql/08-extending-an-existing-dialect.md): more driver-subclass recipes for SQLite.

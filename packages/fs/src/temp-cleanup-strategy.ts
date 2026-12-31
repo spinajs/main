@@ -1,19 +1,10 @@
 import { Injectable, NewInstance } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
+import { InvalidOption, IOFail } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { CronJob } from 'cron';
 import { DateTime } from 'luxon';
 import { fs, IFsTempOptions } from './interfaces.js';
-
-/**
- * Default file age for temp files in seconds
- */
-const DEFAULT_FILE_AGE = 60 * 60;
-
-/**
- * Default cleanup interval in milliseconds
- */
-const DEFAULT_CLEANUP_INTERVAL = 10 * 60 * 1000;
+import { DEFAULT_CLEANUP_INTERVAL } from './schemas/provider-options.js';
 
 /**
  * Cleanup policy for temporary filesystems. Implement and register
@@ -30,6 +21,8 @@ const DEFAULT_CLEANUP_INTERVAL = 10 * 60 * 1000;
 export abstract class TempCleanupStrategy {
   @Logger('fs')
   protected Logger: Log;
+
+  private readonly running = new Set<Promise<void>>();
 
   /**
    * Performs single cleanup sweep on given filesystem.
@@ -53,10 +46,24 @@ export abstract class TempCleanupStrategy {
   public abstract stop(): void;
 
   /**
+   * Resolves once every sweep started with `safeCleanup` has ended. `stop` only prevents new ones.
+   */
+  public async idle(): Promise<void> {
+    await Promise.all(this.running);
+  }
+
+  /**
    * Single sweep guarded against errors - remote backends can fail
    * ( network etc. ), scheduler tick must never crash.
    */
   protected async safeCleanup(fs: fs, options: IFsTempOptions): Promise<void> {
+    const sweep = this.guardedCleanup(fs, options);
+    this.running.add(sweep);
+    await sweep;
+    this.running.delete(sweep);
+  }
+
+  private async guardedCleanup(fs: fs, options: IFsTempOptions): Promise<void> {
     try {
       await this.cleanup(fs, options);
     } catch (err) {
@@ -88,7 +95,7 @@ export class MaxAgeTempCleanupStrategy extends TempCleanupStrategy {
 
     this.cleanupTimer = setInterval(() => {
       void this.safeCleanup(fs, options);
-    }, options.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL);
+    }, options.cleanupInterval);
     // Housekeeping only: a temp provider that some package config declares must not keep a CLI or a test run alive.
     this.cleanupTimer.unref();
   }
@@ -101,9 +108,14 @@ export class MaxAgeTempCleanupStrategy extends TempCleanupStrategy {
   }
 
   public async cleanup(fs: fs, options: IFsTempOptions): Promise<void> {
+    // The root of a local backend without basePath: the sweep would delete the application itself.
+    if (fs.BasePath === process.cwd()) {
+      throw new IOFail(`Temp filesystem ${options.name} is not cleaned up: its backend ${fs.Name} works in the working directory, set its basePath`);
+    }
+
     const files = await fs.list('/');
     const now = DateTime.now();
-    const maxFileAge = options.maxFileAge ?? DEFAULT_FILE_AGE;
+    const maxFileAge = options.maxFileAge;
 
     // s3 fills missing times with DateTime.min() - treat epoch-or-older as "no data"
     const valid = (t?: DateTime) => !!t && t.isValid && t.toMillis() > 0;
@@ -150,7 +162,8 @@ export class CronTempCleanupStrategy extends MaxAgeTempCleanupStrategy {
       );
     }
 
-    if (options.cleanupInterval) {
+    // The schema of fsTemp fills the default for every strategy: only another value was set in the entry.
+    if (options.cleanupInterval !== DEFAULT_CLEANUP_INTERVAL) {
       this.Logger.warn(
         { fsName: options.name },
         "Temp filesystem ${fsName} sets 'cleanupInterval' but CronTempCleanupStrategy ignores it, schedule is driven by 'cleanupCronExpression'",

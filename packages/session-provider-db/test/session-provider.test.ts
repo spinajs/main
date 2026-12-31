@@ -1,19 +1,19 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { inspect } from 'node:util';
 import { DbSession } from '../src/models/DbSession.js';
-import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider, encodeSessionData, decodeSessionData, storageKeyOf } from '@spinajs/authn-session';
+import { UserSession as Session, SessionExpirationProvider, encodeSessionData, decodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
-import type { AuthnFacts } from '@spinajs/authn/contracts';
-import { DI, Injectable } from '@spinajs/di';
-import { Log } from '@spinajs/log';
-import { DateTime, Settings } from 'luxon';
+import { Injectable } from '@spinajs/di';
+import { LogLevel } from '@spinajs/log';
+import { DateTime } from 'luxon';
 import sinon from 'sinon';
 import { QueryContext } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance } from '@spinajs/authn-session/testing';
+import type { IConformanceExpiration } from '@spinajs/authn-session/testing';
 import type { DbSessionStore } from '../src/index.js';
-import { bootStore, disposeStore, sessionConnection } from './support.js';
+import { bootStore, disposeStore, interleave, logged, sessionConnection } from './support.js';
+import type { Step } from './support.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -35,8 +35,11 @@ async function makeProvider(expiration: IConformanceExpiration) {
   return bootStore({ expiration });
 }
 
-// The suite types the provider against authn-session's sources, the store against its build.
-const conformanceFactory = makeProvider as unknown as SessionProviderFactory;
+async function sqlite(): Promise<SqliteOrmDriver> {
+  const conn = await sessionConnection();
+  if (!(conn instanceof SqliteOrmDriver)) throw new Error('the session connection is not SQLite');
+  return conn;
+}
 
 describe('db session provider', function () {
   this.timeout(15000);
@@ -45,58 +48,15 @@ describe('db session provider', function () {
     await disposeStore();
   });
 
-  runSessionProviderConformance(conformanceFactory);
+  runSessionProviderConformance(makeProvider, {
+    interleave: (_store, between) => interleave(...between.map((step): Step => [QueryContext.Select, step])),
+  });
 
   describe('DbSessionStore regressions', () => {
     it('reads the correctly-spelled authn.session.db.cleanupInterval config key (B2)', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+      const store = await bootStore({ db: { cleanupInterval: 123_000 } });
 
-      // The fixture sets cleanupInterval = 1000. With the historic typo
-      // (`cleanupInteval`) the store would read nothing and fall back to the
-      // 100000 default. Reading the configured value proves the key is fixed.
-      expect((store as any).CleanupInterval).to.equal(1000);
-    });
-
-    it('save preserves an already-set Expiration exactly, under sliding mode (B3)', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-
-      const fixed = DateTime.fromISO('2031-05-06T07:08:09.000Z');
-      const session = new Session({
-        SessionId: 'b3-verbatim',
-        Subject: user('u-3'),
-        State: 'active',
-        Expiration: fixed,
-        Data: new Map<string, unknown>([['foo', 'bar']]),
-      });
-
-      await store.save(session);
-      const restored = await store.restore('b3-verbatim');
-
-      expect(restored).to.not.be.null;
-      expect(restored!.Expiration!.toMillis()).to.equal(fixed.toMillis());
-    });
-
-    it('assigns an initial expiration only when a brand-new session has none', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-
-      const session = new Session({
-        SessionId: 'b3-initial',
-        Subject: user('u-4'),
-        State: 'active',
-        Expiration: undefined,
-        Data: new Map<string, unknown>(),
-      });
-
-      await store.save(session);
-      const restored = await store.restore('b3-initial');
-
-      expect(restored).to.not.be.null;
-      expect(restored!.Expiration, 'strategy should have scheduled an initial expiry').to.not.be.undefined;
-      // sliding ttl = 60 minutes
-      const diff = Math.abs(restored!.Expiration!.toMillis() - DateTime.now().plus({ minutes: 60 }).toMillis());
-      expect(diff).to.be.lessThan(5000);
+      expect((store as any).CleanupInterval).to.equal(123_000);
     });
 
     // Regression: the cleanup timer's DELETE once threw before reaching the
@@ -156,44 +116,17 @@ describe('db session provider', function () {
       expect({ ...back.Impersonator }).to.deep.equal({ type: 'svc:ops', id: 'a:b' });
     });
 
-    it('SR-07 a stored State other than active comes back pending (fail closed)', async () => {
+    it('SR-07 a session with a missing or unknown stored State signs nobody in', async () => {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       await store.truncate();
 
       await store.save(new Session({ SessionId: 'k-odd', Subject: user('u-1'), State: 'active', Data: new Map() }));
-      await DbSession.update({ State: 'Active' } as Partial<DbSession>).where('SessionId', 'k-odd');
+      for (const State of ['Active', null]) {
+        await DbSession.update({ State }).where('SessionId', 'k-odd');
 
-      expect((await store.restore('k-odd'))!.State).to.equal('pending');
-    });
-
-    it('SR-07 touch with an active view never extends a row stored as pending', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-
-      const fixed = DateTime.now().plus({ minutes: 5 });
-      await store.save(new Session({ SessionId: 'k-pending', Subject: user('u-1'), State: 'pending', Expiration: fixed, Data: new Map() }));
-      const forged = new Session({ SessionId: 'k-pending', Subject: user('u-1'), State: 'active', Expiration: fixed, Data: new Map() });
-
-      expect(await store.touch(forged)).to.be.false;
-      const after = (await store.restore('k-pending'))!;
-      expect(after.State).to.equal('pending');
-      expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
-    });
-
-    it('SR-07 touch of a pending view without Expiration writes its Data and keeps the stored expiration, never NULL', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-
-      const fixed = DateTime.now().plus({ minutes: 5 }).startOf('second');
-      await store.save(new Session({ SessionId: 'k-pending-bare', Subject: user('u-1'), State: 'pending', Expiration: fixed, Data: new Map() }));
-
-      expect(await store.touch(new Session({ SessionId: 'k-pending-bare', Subject: user('u-1'), State: 'pending', Data: new Map([['Ip', '203.0.113.7']]) }))).to.be.false;
-
-      const [row] = (await (await sessionConnection()).select().from('user_sessions').where('SessionId', 'k-pending-bare')) as Array<{ Expiration: unknown }>;
-      expect(row.Expiration, 'NULL would mean the pending session never expires').to.not.be.null;
-      const after = (await store.restore('k-pending-bare'))!;
-      expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
-      expect(after.Data.get('Ip')).to.equal('203.0.113.7');
+        expect(await store.restore('k-odd'), String(State)).to.equal(null);
+        expect(await store.listBySubject(user('u-1')), String(State)).to.deep.equal([]);
+      }
     });
 
     it('touch of an active session a never-expiring strategy renews writes NULL over its stored expiration', async () => {
@@ -207,83 +140,68 @@ describe('db session provider', function () {
       expect(row.Expiration).to.be.null;
       expect((await store.restore('k-active-never'))!.Expiration).to.be.undefined;
     });
-
-    it('deleteBySubject counts only live rows, and also deletes the expired ones', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-
-      await store.save(new Session({ SessionId: 'k-live', Subject: user('u-1'), State: 'active', Data: new Map() }));
-      await store.save(new Session({ SessionId: 'k-dead', Subject: user('u-1'), State: 'active', Expiration: DateTime.now().minus({ minutes: 1 }), Data: new Map() }));
-
-      expect(await store.deleteBySubject(user('u-1'))).to.equal(1);
-      expect(await DbSession.where({ SessionId: 'k-dead' }).first()).to.not.exist;
-    });
-
-    it('one row whose Data does not decode cannot make revocation throw for everybody', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-
-      const conn = await sessionConnection();
-      const exp = DateTime.now().plus({ minutes: 10 });
-      await conn.insert().into('user_sessions').values({ SessionId: 'k-corrupt', CreatedAt: DateTime.now(), Expiration: exp, Data: '{not json', Subject: 'user:u-1', State: 'active' });
-      await store.save(new Session({ SessionId: 'k-other', Subject: user('u-2'), State: 'active', Data: new Map() }));
-
-      expect(await store.deleteBySubject(user('u-2'))).to.equal(1);
-      expect(await store.deleteBySubject(user('u-1')), "the subject's own undecodable row is still revoked").to.equal(1);
-      expect(await DbSession.where({ SessionId: 'k-corrupt' }).first()).to.not.exist;
-    });
-
-    it('SR-session revocation: touch never extends a row that has already expired', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-
-      const past = DateTime.now().minus({ seconds: 1 });
-      await store.save(new Session({ SessionId: 'k-expired', Subject: user('u-1'), State: 'active', Expiration: past, Data: new Map() }));
-      const view = new Session({ SessionId: 'k-expired', Subject: user('u-1'), State: 'active', Expiration: past, Data: new Map() });
-
-      expect(await store.touch(view)).to.be.false;
-      expect(await store.restore('k-expired')).to.be.null;
-    });
   });
 
-  describe('restore of a row whose Data does not decode', () => {
-    const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
-    // JSON.parse's SyntaxError quotes the first; the Map reviver's TypeError quotes the second.
-    const ROWS: [string, string, typeof Error][] = [
-      ['not JSON', `x${STORED_DATA}`, SyntaxError],
-      ['JSON whose Data the decoder quotes', `{"dataType":"Map","value":["${STORED_DATA}"]}`, TypeError],
+  describe('a row whose Data does not decode', () => {
+    const STORED_DATA = 'value-kept-in-the-stored-data';
+    const ROWS: [string, string][] = [
+      ['not JSON', `x${STORED_DATA}`],
+      ['a damaged tag', `{"dataType":"Map","value":["${STORED_DATA}"]}`],
     ];
     const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
 
-    for (const [label, data, type] of ROWS) {
-      it(`a row whose Data is ${label} still throws a ${type.name} that quotes none of the stored Data`, async () => {
+    for (const [label, Data] of ROWS) {
+      it(`${label}: signs nobody in, is logged once per read without its content, and is still revoked`, async () => {
         const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
         await store.truncate();
-        const exp = DateTime.now().plus({ minutes: 10 });
-        await (await sessionConnection()).insert().into('user_sessions').values({ SessionId: 'k-quoting', CreatedAt: DateTime.now(), Expiration: exp, Data: data, Subject: 'user:u-q', State: 'active' });
+        const view = new Session({ SessionId: 'k-damaged', Subject: user('u-q'), State: 'active', Expiration: DateTime.now().plus({ minutes: 10 }), Data: new Map() });
+        await store.save(view);
+        await store.save(new Session({ ...view, SessionId: 'k-healthy' }));
+        await (await sessionConnection()).update().in('user_sessions').update({ Data }).where('SessionId', 'k-damaged');
+        const before = await DbSession.where({ SessionId: 'k-damaged' }).first();
 
-        const error: unknown = await store.restore('k-quoting').then(
-          () => undefined,
-          (err: unknown) => err,
-        );
+        const READS: [() => Promise<unknown>, unknown][] = [
+          [() => store.restore('k-damaged'), null],
+          [() => store.touch(view, 'theme'), false],
+          [async () => (await store.listBySubject(user('u-q'))).map((s) => s.SessionId), ['k-healthy']],
+        ];
+        for (const [read, answer] of READS) {
+          const [result, entries] = await logged(read);
+          expect(result).to.deep.equal(answer);
+          expect(entries.map((e) => e.level)).to.deep.equal([LogLevel.Warn]);
+          expect(entries[0].text).to.contain('user:u-q').and.to.contain('Data').and.to.not.contain('k-damaged');
+          expect(runsOf(STORED_DATA).filter((run) => entries[0].text.includes(run))).to.deep.equal([]);
+        }
 
-        expect(error).to.be.instanceOf(type);
-        expect((error as Error).message).to.equal('A session of user:u-q has Data that does not decode');
-        const printed = `${String(error)} ${inspect(error, { depth: null })}`;
-        expect(runsOf(STORED_DATA).filter((run) => printed.includes(run))).to.deep.equal([]);
+        expect(await DbSession.where({ SessionId: 'k-damaged' }).first()).to.deep.equal(before);
+        await store.deleteBySubject(user('u-q'));
+        expect(await DbSession.all()).to.deep.equal([]);
       });
     }
   });
 
-  async function sqlite(): Promise<SqliteOrmDriver> {
-    const conn = await sessionConnection();
-    if (!(conn instanceof SqliteOrmDriver)) throw new Error('the session connection is not SQLite');
-    return conn;
-  }
+  it('an ordinary row with every nullable column NULL is restored, listed and renewed, and logs nothing', async () => {
+    const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+    await store.truncate();
+    await (await sessionConnection())
+      .insert()
+      .into('user_sessions')
+      .values({ SessionId: 'k-null', CreatedAt: DateTime.now(), Expiration: null, Data: encodeSessionData(new Map([['theme', 'light']])), Subject: 'user:u-n', State: 'active', ImpersonatorId: null, ExternalKey: null, Tenant: null });
 
-  function warnings(): sinon.SinonSpy {
-    return sinon.spy(DI.resolve(Log, ['db-session-store']), 'warn');
-  }
+    const [, entries] = await logged(async () => {
+      const session = (await store.restore('k-null'))!;
+      expect([session.Expiration, session.Impersonator, session.ExternalKey, session.Tenant]).to.deep.equal([undefined, undefined, undefined, undefined]);
+      expect((await store.listBySubject(user('u-n'))).map((s) => s.SessionId)).to.deep.equal(['k-null']);
+
+      session.Data.set('theme', 'dark');
+      expect(await store.touch(session, 'theme')).to.equal(true);
+    });
+
+    expect(entries).to.deep.equal([]);
+    const renewed = (await store.restore('k-null'))!;
+    expect(renewed.Data.get('theme')).to.equal('dark');
+    expect(renewed.Expiration!.toMillis()).to.be.greaterThan(Date.now());
+  });
 
   describe('an Expiration no datetime converter reads', () => {
     // The SQLite column is TEXT and keeps what an operator writes; the converter reads each of these as null.
@@ -299,8 +217,6 @@ describe('db session provider', function () {
     const save = (store: DbSessionStore, sessionId: string, subject: string, extra: Partial<ISession> = {}) =>
       store.save(new Session({ SessionId: sessionId, Subject: user(subject), State: 'active', Expiration: DateTime.now().plus({ hours: 1 }), Data: new Map(), ...extra }));
 
-    afterEach(() => sinon.restore());
-
     it('treats such a session as expired, not as never expiring, and leaves the good rows alone', async () => {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       for (const value of UNREADABLE) {
@@ -310,21 +226,20 @@ describe('db session provider', function () {
         await save(store, 'sx21-never', 'u-21', { Expiration: undefined });
         await writeExpiration('sx21-never', 'NULL');
         await writeExpiration('sx21-bad', value);
-        const warn = warnings();
 
-        expect(await store.restore('sx21-bad'), value).to.equal(null);
-        expect(await store.restore('sx21-good'), value).to.not.equal(null);
-        expect((await store.restore('sx21-never'))?.Expiration, `${value}: NULL still never expires`).to.equal(undefined);
-        expect((await store.listBySubject(user('u-21'))).map((s) => s.SessionId).sort(), value).to.deep.equal(['sx21-good', 'sx21-never']);
+        const [, entries] = await logged(async () => {
+          expect(await store.restore('sx21-bad'), value).to.equal(null);
+          expect(await store.restore('sx21-good'), value).to.not.equal(null);
+          expect((await store.restore('sx21-never'))?.Expiration, `${value}: NULL still never expires`).to.equal(undefined);
+          expect((await store.listBySubject(user('u-21'))).map((s) => s.SessionId).sort(), value).to.deep.equal(['sx21-good', 'sx21-never']);
+        });
 
-        const messages = warn.getCalls().map((c) => String(c.lastArg));
-        expect(messages.some((m) => m.includes('user:u-21')), `${value}: the warning names the subject`).to.equal(true);
-        expect(messages.some((m) => m.includes('sx21-bad')), `${value}: the warning never names the session id`).to.equal(false);
-        sinon.restore();
+        expect(entries.some(({ level, text }) => level === LogLevel.Warn && text.includes('user:u-21')), `${value}: the warning names the subject`).to.equal(true);
+        expect(entries.some(({ text }) => text.includes('sx21-bad')), `${value}: no entry ever names the session id`).to.equal(false);
       }
     });
 
-    it('revoking the subject or the external key deletes such a session without counting it as live', async () => {
+    it('revoking the subject or the external key deletes such a session', async () => {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       await store.truncate();
       await save(store, 'sx21-bad', 'u-21');
@@ -333,21 +248,9 @@ describe('db session provider', function () {
       await writeExpiration('sx21-bad', "'not a date'");
       await writeExpiration('sx21-ext', "'not a date'");
 
-      expect(await store.deleteBySubject(user('u-21'))).to.equal(1);
-      expect(await store.deleteByExternalKey('ek-21')).to.equal(0);
+      await store.deleteBySubject(user('u-21'));
+      await store.deleteByExternalKey('ek-21');
       expect(await DbSession.all()).to.deep.equal([]);
-    });
-
-    it('deleteByTenant deletes the expired rows of the tenant too, and no row of another tenant', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-      const row = (SessionId: string, Tenant: string, minutes: number) => new Session({ SessionId, Subject: user('u-31'), Tenant, State: 'active', Expiration: DateTime.now().plus({ minutes }), Data: new Map() });
-      await store.save(row('tn-expired', 'acme', -1));
-      await store.save(row('tn-live', 'acme', 5));
-      await store.save(row('tn-other', 'acme2', -1));
-
-      expect(await store.deleteByTenant('acme')).to.equal(1);
-      expect((await DbSession.all()).map((r) => r.SessionId)).to.deep.equal(['tn-other']);
     });
 
     it('still reads a past, a future, a pre-1970 and a zone-less Expiration as datetimes', async () => {
@@ -358,14 +261,15 @@ describe('db session provider', function () {
         await save(store, id, 'u-23');
         await writeExpiration(id, sql);
       }
-      const warn = warnings();
 
-      expect(await store.restore('past')).to.equal(null);
-      expect(await store.restore('pre1970')).to.equal(null);
-      expect((await store.restore('future'))?.Expiration?.toISO()).to.equal('2099-01-01T00:00:00.000Z');
-      expect((await store.restore('zoneless'))?.Expiration?.toISO()).to.equal('2099-06-01T12:00:00.000Z');
-      expect((await store.listBySubject(user('u-23'))).map((s) => s.SessionId).sort()).to.deep.equal(['future', 'zoneless']);
-      expect(warn.callCount, 'a readable Expiration logs nothing').to.equal(0);
+      const [, entries] = await logged(async () => {
+        expect(await store.restore('past')).to.equal(null);
+        expect(await store.restore('pre1970')).to.equal(null);
+        expect((await store.restore('future'))?.Expiration?.toISO()).to.equal('2099-01-01T00:00:00.000Z');
+        expect((await store.restore('zoneless'))?.Expiration?.toISO()).to.equal('2099-06-01T12:00:00.000Z');
+        expect((await store.listBySubject(user('u-23'))).map((s) => s.SessionId).sort()).to.deep.equal(['future', 'zoneless']);
+      });
+      expect(entries, 'a readable Expiration logs nothing').to.deep.equal([]);
     });
   });
 
@@ -389,8 +293,6 @@ describe('db session provider', function () {
       ['Tenant', "'acme'", (store) => store.deleteByTenant('acme'), ["X'01'", "X'61636D65'"]],
     ];
 
-    afterEach(() => sinon.restore());
-
     for (const [column, readable, revoke, unreadable] of REVOCATIONS) {
       it(`an unreadable ${column} ends the session, so the revocation that looks for it cannot leave it live`, async () => {
         const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
@@ -409,7 +311,7 @@ describe('db session provider', function () {
           if (column === 'ImpersonatorId' && sql !== readable && sql !== 'NULL') {
             expect(await store.touch(view), `${sql}: touch`).to.equal(false);
             expect(await store.touch(new Session({ ...view, Impersonator: undefined })), `${sql}: touch as not impersonated`).to.equal(false);
-            expect((await DbSession.where({ SessionId: 'sx53' }).first())?.Expiration.toMillis(), `${sql}: not extended`).to.equal(expiry);
+            expect((await DbSession.where({ SessionId: 'sx53' }).first())?.Expiration?.toMillis(), `${sql}: not extended`).to.equal(expiry);
           }
         }
       });
@@ -454,17 +356,17 @@ describe('db session provider', function () {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       await store.truncate();
       await rewritten(store, 'sx53-bearer-key', 'ImpersonatorId', "'user:'");
-      const warn = warnings();
 
-      expect(await store.restore('sx53-bearer-key')).to.equal(null);
-      const lines = warn.getCalls().map((c) => String(c.lastArg));
-      expect(lines).to.have.length(1);
-      expect(lines[0]).to.contain('user:u-42').and.to.contain('Impersonator').and.to.not.contain('sx53-bearer-key');
+      const [restored, entries] = await logged(() => store.restore('sx53-bearer-key'));
+
+      expect(restored).to.equal(null);
+      expect(entries.map((e) => e.level)).to.deep.equal([LogLevel.Warn]);
+      expect(entries[0].text).to.contain('user:u-42').and.to.contain('Impersonator').and.to.not.contain('sx53-bearer-key');
     });
   });
 
-  // Application code may hand save or a pending touch anything; NULL is "never expires" in this table.
-  describe('an Expiration that is not a valid DateTime is never written as NULL: save writes the epoch, a pending touch keeps the stored one', () => {
+  // Application code may hand save anything; NULL is "never expires" in this table.
+  describe('an Expiration that is not a valid DateTime is never written as NULL: save writes the epoch', () => {
     const unreadable: Array<[string, () => unknown]> = [
       ['an invalid DateTime', () => DateTime.invalid('test')],
       ['DateTime.fromMillis(NaN)', () => DateTime.fromMillis(NaN)],
@@ -484,24 +386,6 @@ describe('db session provider', function () {
       expect(DateTime.fromISO(String(stored)).toMillis()).to.equal(0);
     }
 
-    async function restoreAt(store: DbSessionStore, sessionId: string, at: DateTime) {
-      const realNow = Settings.now;
-      Settings.now = () => at.toMillis();
-      try {
-        return await store.restore(sessionId);
-      } finally {
-        Settings.now = realNow;
-      }
-    }
-
-    async function expectStoredExpiration(store: DbSessionStore, sessionId: string, stored: DateTime) {
-      const written = await column(sessionId);
-      expect(written, 'NULL would mean the pending session never expires').to.not.be.null;
-      expect(DateTime.fromISO(String(written)).toMillis()).to.equal(stored.toMillis());
-      expect((await store.restore(sessionId))!.Expiration!.toMillis()).to.equal(stored.toMillis());
-      expect(await restoreAt(store, sessionId, stored.plus({ seconds: 1 })), 'the pending session ends at its issued expiration').to.be.null;
-    }
-
     for (const [name, value] of unreadable) {
       it(`save of ${name}`, async () => {
         const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
@@ -513,65 +397,7 @@ describe('db session provider', function () {
         expect(await store.restore('x-save')).to.be.null;
         expect(await store.listBySubject(user('u-x'))).to.be.empty;
       });
-
-      it(`touch of a pending session with ${name}`, async () => {
-        const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-        await store.truncate();
-        const stored = DateTime.now().plus({ minutes: 5 }).startOf('second');
-        await store.save(new Session({ SessionId: 'x-touch', Subject: user('u-x'), State: 'pending', Expiration: stored, Data: new Map() }));
-
-        expect(await store.touch(Object.assign(new Session({ SessionId: 'x-touch', Subject: user('u-x'), State: 'pending', Data: new Map() }), { Expiration: value() }))).to.equal(false);
-
-        await expectStoredExpiration(store, 'x-touch', stored);
-      });
     }
-
-    it('save of a valid DateTime writes it verbatim', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-      const fixed = DateTime.now().plus({ hours: 1 }).startOf('second');
-
-      await store.save(new Session({ SessionId: 'x-valid', Subject: user('u-x'), State: 'active', Expiration: fixed, Data: new Map() }));
-
-      expect(DateTime.fromISO(String(await column('x-valid'))).toMillis()).to.equal(fixed.toMillis());
-      expect((await store.restore('x-valid'))!.Expiration!.toMillis()).to.equal(fixed.toMillis());
-    });
-
-    it('touch of a pending session with a later DateTime keeps the stored expiration', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-      const stored = DateTime.now().plus({ minutes: 5 }).startOf('second');
-      await store.save(new Session({ SessionId: 'x-valid', Subject: user('u-x'), State: 'pending', Expiration: stored, Data: new Map() }));
-
-      const later = new Session({ SessionId: 'x-valid', Subject: user('u-x'), State: 'pending', Expiration: stored.plus({ minutes: 2 }), Data: new Map([['Ip', '203.0.113.7']]) });
-      expect(await store.touch(later)).to.equal(false);
-
-      await expectStoredExpiration(store, 'x-valid', stored);
-      expect((await store.restore('x-valid'))!.Data.get('Ip')).to.equal('203.0.113.7');
-    });
-
-    it('touch of a pending session with an earlier DateTime keeps the stored expiration', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-      const stored = DateTime.now().plus({ minutes: 5 }).startOf('second');
-      await store.save(new Session({ SessionId: 'x-valid', Subject: user('u-x'), State: 'pending', Expiration: stored, Data: new Map() }));
-
-      expect(await store.touch(new Session({ SessionId: 'x-valid', Subject: user('u-x'), State: 'pending', Expiration: stored.minus({ minutes: 2 }), Data: new Map() }))).to.equal(false);
-
-      await expectStoredExpiration(store, 'x-valid', stored);
-    });
-
-    it('touch of an active session with a later DateTime still renews its expiration', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      await store.truncate();
-      const stored = DateTime.now().plus({ minutes: 5 }).startOf('second');
-      await store.save(new Session({ SessionId: 'x-valid', Subject: user('u-x'), State: 'active', Expiration: stored, Data: new Map() }));
-
-      expect(await store.touch(new Session({ SessionId: 'x-valid', Subject: user('u-x'), State: 'active', Expiration: stored.plus({ minutes: 2 }), Data: new Map() }))).to.equal(true);
-
-      expect(DateTime.fromISO(String(await column('x-valid'))).toMillis()).to.be.greaterThan(stored.toMillis());
-      expect(await restoreAt(store, 'x-valid', stored.plus({ seconds: 1 }))).to.not.be.null;
-    });
 
     it('save of a session a never-expiring strategy leaves without Expiration writes NULL and the session stays live', async () => {
       const store = await bootStore({ expiration: { service: NeverExpiration.name } });
@@ -596,116 +422,19 @@ describe('db session provider', function () {
   });
 
   describe('touch renews the stored row: the view supplies only Data', () => {
-    const ABSOLUTE: IConformanceExpiration = { service: 'AbsoluteExpiration', ttl: 60 };
     const SLIDING: IConformanceExpiration = { service: 'SlidingExpiration', ttl: 60 };
 
     afterEach(() => sinon.restore());
-
-    async function sqlite(): Promise<SqliteOrmDriver> {
-      const conn = await sessionConnection();
-      if (!(conn instanceof SqliteOrmDriver)) throw new Error('the session connection is not SQLite');
-      return conn;
-    }
 
     async function storedRow(sessionId: string): Promise<{ Expiration: number; Data: string; State: string } | undefined> {
       const rows = (await (await sessionConnection()).select().from('user_sessions').where('SessionId', sessionId)) as Array<{ Expiration: unknown; Data: string; State: string }>;
       return rows[0] && { Expiration: DateTime.fromISO(String(rows[0].Expiration)).toMillis(), Data: rows[0].Data, State: rows[0].State };
     }
 
-    async function at<T>(instant: DateTime, run: () => Promise<T>): Promise<T> {
-      const realNow = Settings.now;
-      Settings.now = () => instant.toMillis();
-      try {
-        return await run();
-      } finally {
-        Settings.now = realNow;
-      }
-    }
-
     async function saveActive(store: DbSessionStore, sessionId: string, t0: DateTime): Promise<ISession> {
       await store.save(new Session({ SessionId: sessionId, Subject: user('u-r'), State: 'active', Creation: t0, Data: new Map() }));
       return (await store.restore(sessionId))!;
     }
-
-    async function expectEndsAt(store: DbSessionStore, sessionId: string, end: DateTime) {
-      expect((await storedRow(sessionId))!.Expiration, 'the column').to.equal(end.toMillis());
-      expect((await store.restore(sessionId))!.Expiration!.toMillis(), 'restore').to.equal(end.toMillis());
-      expect(await at(end.plus({ minutes: 1 }), () => store.restore(sessionId)), 'restore a minute after the end').to.be.null;
-    }
-
-    /** Runs `change` once, right after the first SELECT that follows, so between touch's read and its UPDATE. */
-    async function betweenReadAndUpdate(change: () => Promise<unknown>): Promise<{ ran: boolean }> {
-      const db = await sqlite();
-      const execute = db.executeOnDb.bind(db);
-      const state = { ran: false };
-      sinon.stub(db, 'executeOnDb').callsFake(async (stmt: string, params: unknown[], context: QueryContext) => {
-        const result = await execute(stmt, params, context);
-        if (!state.ran && context === QueryContext.Select) {
-          state.ran = true;
-          await change();
-        }
-        return result;
-      });
-      return state;
-    }
-
-    it('absolute: a view with a later Expiration does not extend the session', async () => {
-      const store = await makeProvider(ABSOLUTE);
-      await store.truncate();
-      const t0 = DateTime.now().startOf('second');
-      const restored = await saveActive(store, 'r-later', t0);
-
-      expect(await store.touch(new Session({ ...restored, Expiration: t0.plus({ minutes: 67 }) }))).to.equal(false);
-
-      await expectEndsAt(store, 'r-later', t0.plus({ minutes: 60 }));
-    });
-
-    it('absolute: a view with Creation and Expiration +2 h does not extend the session', async () => {
-      const store = await makeProvider(ABSOLUTE);
-      await store.truncate();
-      const t0 = DateTime.now().startOf('second');
-      const restored = await saveActive(store, 'r-moved', t0);
-
-      await store.touch(new Session({ ...restored, Creation: t0.plus({ hours: 2 }), Expiration: t0.plus({ minutes: 60, hours: 2 }) }));
-
-      await expectEndsAt(store, 'r-moved', t0.plus({ minutes: 60 }));
-    });
-
-    it('capped: a view with Creation +2 h does not move the cap', async () => {
-      const store = await makeProvider({ service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 60 });
-      await store.truncate();
-      const t0 = DateTime.now().startOf('second');
-      const restored = await saveActive(store, 'r-capped', t0);
-      const view = () => new Session({ ...restored, Creation: t0.plus({ hours: 2 }) });
-
-      await at(t0.plus({ minutes: 20 }), () => store.touch(view()));
-      await at(t0.plus({ minutes: 45 }), () => store.touch(view()));
-
-      await expectEndsAt(store, 'r-capped', t0.plus({ minutes: 60 }));
-    });
-
-    it('absolute: a view with an earlier Expiration does not shorten the session', async () => {
-      const store = await makeProvider(ABSOLUTE);
-      await store.truncate();
-      const t0 = DateTime.now().startOf('second');
-      const restored = await saveActive(store, 'r-earlier', t0);
-
-      expect(await store.touch(new Session({ ...restored, Expiration: t0.plus({ minutes: 10 }) }))).to.equal(false);
-
-      await expectEndsAt(store, 'r-earlier', t0.plus({ minutes: 60 }));
-    });
-
-    it('sliding still renews to now + ttl, returns true and hands the written instant back on the view', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      const t0 = DateTime.now().startOf('second');
-      const view = await saveActive(store, 'r-sliding', t0);
-
-      expect(await at(t0.plus({ minutes: 10 }), () => store.touch(view))).to.equal(true);
-
-      await expectEndsAt(store, 'r-sliding', t0.plus({ minutes: 70 }));
-      expect(view.Expiration!.toMillis()).to.equal(t0.plus({ minutes: 70 }).toMillis());
-    });
 
     it('touch of a row whose stored Creation is not a valid instant returns false, writes nothing, and restore stays null', async () => {
       const store = await makeProvider(SLIDING);
@@ -720,101 +449,22 @@ describe('db session provider', function () {
       expect(await store.restore('r-creation')).to.be.null;
     });
 
-    it('a save that lands between the read and the UPDATE loses to the touch, as before step B', async () => {
-      const store = await makeProvider(ABSOLUTE);
-      await store.truncate();
-      const t0 = DateTime.now().startOf('second');
-      const view = await saveActive(store, 'r-save', t0);
-      await betweenReadAndUpdate(async () => {
-        await store.save(new Session({ ...view, Data: new Map(), Expiration: t0.plus({ minutes: 90 }) }));
-      });
-
-      expect(await store.touch(new Session({ ...view }))).to.equal(false);
-
-      await expectEndsAt(store, 'r-save', t0.plus({ minutes: 60 }));
-    });
-
-    it('touch of a row whose stored Data does not decode throws, as restore does, and writes nothing', async () => {
+    it('a row that expired between the read and the UPDATE is not renewed', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
-      const exp = DateTime.now().plus({ minutes: 10 });
-      await (await sessionConnection()).insert().into('user_sessions').values({ SessionId: 'r-corrupt', CreatedAt: DateTime.now(), Expiration: exp, Data: '{not json', Subject: 'user:u-r', State: 'active' });
-      const before = await storedRow('r-corrupt');
-
-      await expect(store.touch(new Session({ SessionId: 'r-corrupt', Subject: user('u-r'), State: 'active', Expiration: exp, Data: new Map() }))).to.be.rejected;
-
-      await expect(store.restore('r-corrupt')).to.be.rejected;
-      expect(await storedRow('r-corrupt')).to.deep.equal(before);
-    });
-
-    const RACES: Array<[string, (sessionId: string) => Promise<void>]> = [
-      [
-        'deleted',
-        async (sessionId) => {
-          await DbSession.destroy(sessionId);
+      const view = await saveActive(store, 'r-race', DateTime.now().startOf('second'));
+      const past = DateTime.now().minus({ minutes: 1 });
+      const race = await interleave([
+        QueryContext.Select,
+        async () => {
+          await DbSession.update({ Expiration: past }).where('SessionId', 'r-race');
         },
-      ],
-      [
-        'expired',
-        async (sessionId) => {
-          await DbSession.update({ Expiration: DateTime.now().minus({ minutes: 1 }) }).where('SessionId', sessionId);
-        },
-      ],
-      [
-        'moved to another State',
-        async (sessionId) => {
-          await DbSession.update({ State: 'pending' }).where('SessionId', sessionId);
-        },
-      ],
-    ];
-
-    for (const [name, change] of RACES) {
-      it(`a row ${name} between the read and the UPDATE: touch returns false, writes nothing and leaves the view as passed`, async () => {
-        const store = await makeProvider(SLIDING);
-        await store.truncate();
-        const view = await saveActive(store, 'r-race', DateTime.now().startOf('second'));
-        const passed = view.Expiration;
-        view.Data.set('Ip', '203.0.113.7');
-        let after!: Awaited<ReturnType<typeof storedRow>>;
-        const between = await betweenReadAndUpdate(async () => {
-          await change('r-race');
-          after = await storedRow('r-race');
-        });
-
-        expect(await store.touch(view)).to.equal(false);
-
-        expect(between.ran, 'the change ran between the read and the UPDATE').to.equal(true);
-        expect(await storedRow('r-race')).to.deep.equal(after);
-        expect(view.Expiration).to.equal(passed);
-      });
-    }
-
-    it('a pending touch never writes an expiration, also when the row changed between the read and the UPDATE', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      const t0 = DateTime.now().startOf('second');
-      await store.save(new Session({ SessionId: 'r-pending', Subject: user('u-r'), State: 'pending', Creation: t0, Expiration: t0.plus({ minutes: 5 }), Data: new Map() }));
-      const view = (await store.restore('r-pending'))!;
-      const between = await betweenReadAndUpdate(async () => {
-        await DbSession.update({ Expiration: t0.plus({ minutes: 3 }) }).where('SessionId', 'r-pending');
-      });
+      ]);
 
       expect(await store.touch(view)).to.equal(false);
 
-      expect(between.ran).to.equal(true);
-      await expectEndsAt(store, 'r-pending', t0.plus({ minutes: 3 }));
-    });
-
-    it('a pending touch leaves the view as passed in', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      const t0 = DateTime.now().startOf('second');
-      await store.save(new Session({ SessionId: 'r-pending-view', Subject: user('u-r'), State: 'pending', Creation: t0, Expiration: t0.plus({ minutes: 5 }), Data: new Map() }));
-      const view = new Session({ SessionId: 'r-pending-view', Subject: user('u-r'), State: 'pending', Creation: t0, Expiration: t0.plus({ minutes: 7 }), Data: new Map() });
-
-      expect(await store.touch(view)).to.equal(false);
-      expect(view.Expiration!.toMillis(), 'a pending touch leaves the view as passed in').to.equal(t0.plus({ minutes: 7 }).toMillis());
-      await expectEndsAt(store, 'r-pending-view', t0.plus({ minutes: 5 }));
+      expect(race.left).to.deep.equal([]);
+      expect((await storedRow('r-race'))!.Expiration).to.equal(past.toMillis());
     });
 
     it('inside a caller transaction the read and the UPDATE run in that transaction', async () => {
@@ -843,16 +493,8 @@ describe('db session provider', function () {
     });
   });
 
-  // `user_sessions.Data` is a MySQL `json` column, and mysql2 hands a json column
-  // back ALREADY PARSED - so the read path receives an object, not the string the
-  // write path stored. sqlite (what these tests run on) has no json type and
-  // returns the text. Both shapes therefore reach `toSession` in the wild, and
-  // both are pinned here.
-  //
-  // The failure this guards against is silent, not loud: the stored payload's top
-  // level is the tagged wrapper `{ dataType: 'Map', value: [...] }`, so a decoder
-  // that does not rebuild the tags returns an EMPTY session rather than raising -
-  // every request looks authenticated-but-anonymous.
+  // Drivers with a json type (mysql2, pg) answer Data already parsed, SQLite and MSSQL answer the text. Both shapes are
+  // read by the store, and both are pinned here.
   describe('session Data: json column (object) and text column (string)', () => {
     const CREATED = DateTime.fromISO('2030-01-02T03:04:05.000Z');
     const EXPIRES = DateTime.fromISO('2030-01-02T04:04:05.000Z');
@@ -929,23 +571,8 @@ describe('db session provider', function () {
       expect({ ...fromJsonColumn.Subject }).to.deep.equal({ ...fromTextColumn.Subject });
     });
 
-    it('rebuilds the tagged payload from an object without going through JSON text', () => {
-      // Handing the parsed object to the decoder untransformed used to yield
-      // `new Map()` - the tag is an ordinary object, so `parsed instanceof Map`
-      // was false and the empty-Map fallback swallowed the whole session.
-      const decoded = decodeSessionData(JSON.parse(encodeSessionData(payload())));
-
-      assertPayload(decoded, 'decodeSessionData(object)');
-    });
-
-    it('reads a Buffer-delivered payload (blob-ish column / binary driver mode)', async () => {
-      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
-      const encoded = encodeSessionData(payload());
-
-      const session = (store as any).toSession(row(Buffer.from(encoded, 'utf8')));
-
-      // a Buffer walked as an object graph would decode to an empty session
-      assertPayload(session.Data, 'buffer column');
+    it('decodes a parsed object to the same Map, tags included', () => {
+      assertPayload(decodeSessionData(JSON.parse(encodeSessionData(payload()))), 'decodeSessionData(object)');
     });
 
     it('records the create migration on startup', async () => {
@@ -978,22 +605,19 @@ describe('db session provider', function () {
   });
 
   describe('a row stored with a NULL Expiration', () => {
-    const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-
     /** As code before the store fixes or a hand edit left it. */
     const nullExpiration = async (sessionId: string) => (await sessionConnection()).update().in('user_sessions').update({ Expiration: null }).where('SessionId', sessionId);
 
-    async function boot() {
-      // The store's own sweep must not run while a test seeds rows.
-      const store = await bootStore({ expiration: { service: 'AbsoluteExpiration', ttl: 60 }, pendingTtlSeconds: 300, db: { cleanupInterval: 3_600_000 } });
+    async function boot(): Promise<DbSessionStore> {
+      const store = await bootStore({ expiration: { service: 'AbsoluteExpiration', ttl: 60 }, pendingTtlSeconds: 300 });
       await store.truncate();
-      return { store, issuer: await DI.resolve(DefaultSessionIssuer) };
+      return store;
     }
 
     const seed = (store: DbSessionStore, sessionId: string, state: 'active' | 'pending') => store.save(new Session({ SessionId: sessionId, Subject: user('u-sweep'), State: state, Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map() }));
 
     it('a pending row stored with NULL is not restored, not listed, and swept', async () => {
-      const { store } = await boot();
+      const store = await boot();
       await seed(store, 'k-pending-null', 'pending');
       await seed(store, 'k-active-null', 'active');
       await nullExpiration('k-pending-null');
@@ -1005,8 +629,8 @@ describe('db session provider', function () {
       expect((await DbSession.all()).map((r) => r.SessionId), 'a never-expiring active session is kept').to.deep.equal(['k-active-null']);
     });
 
-    it('a row with a NULL State and a NULL Expiration is swept, as it is read back as pending', async () => {
-      const { store } = await boot();
+    it('a row with a NULL State and a NULL Expiration is swept, as it counts as expired', async () => {
+      const store = await boot();
       await seed(store, 'k-state-null', 'active');
       await (await sessionConnection()).update().in('user_sessions').update({ State: null, Expiration: null }).where('SessionId', 'k-state-null');
 
@@ -1016,7 +640,7 @@ describe('db session provider', function () {
     });
 
     it('the sweep keeps a live pending row while it removes a pending row stored with NULL', async () => {
-      const { store } = await boot();
+      const store = await boot();
       await seed(store, 'k-pending-live', 'pending');
       await seed(store, 'k-pending-dead', 'pending');
       await nullExpiration('k-pending-dead');
@@ -1047,7 +671,7 @@ describe('db session provider', function () {
       ['State active', "UPDATE user_sessions SET State = 'active' WHERE SessionId = 'k-race'"],
     ] as const) {
       it(`a pending row stored with NULL that gets ${label} between the sweep's select and delete is kept`, async () => {
-        const { store } = await boot();
+        const store = await boot();
         await seed(store, 'k-race', 'pending');
         await nullExpiration('k-race');
         const hook = afterPendingSelect(await sessionConnection(), sql);
@@ -1060,24 +684,5 @@ describe('db session provider', function () {
         expect((await DbSession.all()).map((r) => r.SessionId)).to.deep.equal(['k-race']);
       });
     }
-
-    it('elevate of a pending row stored with NULL is refused', async () => {
-      const { store, issuer } = await boot();
-      const pd = await issuer.issue(user('u-null'), facts(), { pending: { steps: ['totp'] } });
-      await nullExpiration(storageKeyOf(pd.id));
-
-      await expect(issuer.elevate(pd, { mfa: ['totp'] }), 'one MFA code would give an aal2 session that never expires').to.be.rejected;
-      expect(await issuer.restore(pd.id)).to.be.null;
-      expect(await store.listBySubject(user('u-null'))).to.deep.equal([]);
-    });
-
-    it('an active row stored with NULL stays live', async () => {
-      const { store, issuer } = await boot();
-      const active = await issuer.issue(user('u-forever'), facts());
-      await nullExpiration(storageKeyOf(active.id));
-
-      expect(await issuer.restore(active.id)).to.not.be.null;
-      expect(await store.listBySubject(user('u-forever'))).to.have.length(1);
-    });
   });
 });

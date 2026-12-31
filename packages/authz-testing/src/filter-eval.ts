@@ -1,7 +1,9 @@
 import type { EvaluationContext, NativeFilter, Principal, RelationResolver, ResourceFilter, ResourceRef, ResourceType } from '@spinajs/authz';
 
+import { compareCodePoints, getOwnPath, isStrictPlainObject } from '@spinajs/util';
+
 import { fakeEvaluationContext } from './context.js';
-import { compareCodePoints, defaultAncestors, isPlainObject, readPath, sameRef } from './util.js';
+import { defaultAncestors, sameRef } from './util.js';
 
 /** Kleene three-valued result; null is UNKNOWN (SQL NULL). */
 export type Kleene = boolean | null;
@@ -124,7 +126,7 @@ class Evaluation {
   private async cmp(f: Comparison): Promise<Kleene> {
     if (!CMPS.has(f.cmp)) throw new TypeError(`evaluateFilter: unknown cmp ${JSON.stringify(f.cmp)}`);
 
-    const read = this.env.attribute ? this.env.attribute(this.subject, f.field) : readPath(this.subject, f.field);
+    const read = this.env.attribute ? this.env.attribute(this.subject, f.field) : getOwnPath(this.subject, f.field);
     const field = toField(read);
     if (f.cmp === 'null') return field === null;
     if (f.cmp === 'notnull') return field !== null;
@@ -172,7 +174,7 @@ class Evaluation {
     if (Array.isArray(v)) return isLiteralList(v) ? v : UNRESOLVED;
     if (typeof v === 'object') {
       const ref = (v as { ref?: unknown }).ref;
-      if (!isPlainObject(v) || Object.keys(v).length !== 1 || typeof ref !== 'string') return UNRESOLVED;
+      if (!isStrictPlainObject(v) || Object.keys(v).length !== 1 || typeof ref !== 'string') return UNRESOLVED;
       return toRefValue(await this.ref(ref));
     }
     return typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) ? v : UNRESOLVED;
@@ -182,11 +184,11 @@ class Evaluation {
     const [root, ...path] = ref.split('.');
     switch (root) {
       case 'principal':
-        return readPath(this.env.principal, path);
+        return getOwnPath(this.env.principal, path);
       case 'actor':
-        return readPath(this.env.actor ?? this.env.principal, path);
+        return getOwnPath(this.env.actor ?? this.env.principal, path);
       case 'env':
-        return readPath(this.env.env ?? {}, path);
+        return getOwnPath(this.env.env ?? {}, path);
       case 'scope': {
         const [type, ...rest] = path;
         if (!type || rest.length === 0) return undefined;
@@ -194,7 +196,7 @@ class Evaluation {
         const nearest = chain?.find((r) => r.type === type);
         if (!nearest) return undefined;
         const attrs = await this.attributes(nearest);
-        return attrs == null ? undefined : readPath(attrs, rest);
+        return attrs == null ? undefined : getOwnPath(attrs, rest);
       }
       default:
         return undefined;

@@ -19,7 +19,7 @@ const report = await cacheTransparency({ subject, dialect: 'pglite', store: 'tie
 | `declare(model, declaration)` | `registerCacheable(model, declaration)`; the suite calls it before it boots its app |
 | `refusal(error)` | `'opaque'` for `CacheOpaqueStatement`, `'untracked'` for `CacheUntrackedTable`, `'merged'` for `InvalidOperation` |
 | `hits()` (optional) | the number of `cache.hit` counts |
-| `wrap(query, ttl)` (optional) | `cache().wrap()` under the statement's key and tags (`planStatement`, `statementKey`); outside a transaction only, as the query cache itself |
+| `wrap(query, ttl)` (optional) | `cache().wrap()` under the statement's key and tags (`SelectCachePlanner.plan()`, `statementKey`); outside a transaction only, as the query cache itself |
 
 ## What it generates
 
@@ -84,7 +84,7 @@ and by `packages/cache-orm/test/races/`, which checks the lifetime and the tag v
 reaches the store: `lookup` and `fill`, `wrap()`, and the refresh of `wrap()`, which `.cache({ swr })` also takes.
 One process only: what happens between replicas is the fault suite of
 `@spinajs/cache-orm` (`docs/cache-orm/04-guarantees.md`). Never generated: raw SQL invalidated with
-`invalidateModel` / `invalidateRow`, reads with `swr`, `consistency: 'strict'` or explicit `tags`, soft-deleted
+`CachedModelInvalidator`, reads with `swr`, `consistency: 'strict'` or explicit `tags`, soft-deleted
 models, a declared junction written through `sync()`, and a model on a second connection; the suites of
 `@spinajs/cache-orm` and `@spinajs/cache` test those, this one does not.
 

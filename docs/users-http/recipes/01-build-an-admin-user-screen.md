@@ -167,7 +167,7 @@ export class UserAdminActions {
 7. Show refusals by their `error` field. Besides `fresh_auth_required`, a `403` names who refused:
    - `forbidden`, `protected_role`, `escalation`: the credential admin rule, or `AuthzAdmin` on a role change;
    - `self_lockout`, `last_holder`: `AuthzAdmin`'s guard on a role change;
-   - `action_refused` with a `code`: a `users.*` hook, yours included.
+   - `action_refused` with a `code`: a `users.*` hook, or on a role change an `authz.admin.command` or `authz.admin.batch` hook, yours included.
 
    The account guard (your own account, the last privileged account) answers a plain `403` with the reason as the message.
 
@@ -189,7 +189,7 @@ export class UserAdminActions {
 ## Pitfalls
 
 - **Sending one role removes the others.** `{ Role: 'reports' }` leaves the account with `reports` only. Send the current list plus the new role.
-- **An administrator cannot demote someone above them.** `PATCH /users/:uuid` refuses to take away a role the administrator could not grant. The assignment routes of `@spinajs/authz-http-admin` and the CLI do not ask this; put your top roles on a [ladder](../../authz-rbac/09-admin-guard.md) to protect them there too.
+- **An administrator cannot demote someone above them.** `PATCH /users/:uuid` refuses to take away a role the administrator could not grant. The assignment routes of `@spinajs/authz-http-admin` refuse the same; see [Admin guard](../../authz-rbac/09-admin-guard.md).
 - **A conditional grant cannot list.** `{ permission: 'users:read', relation: 'self' }` answers `403` on `GET /users`, whatever the filter.
 - **Nobody manages their own account here.** The credential admin rule refuses the caller's own account on delete, deactivate, ban and the session routes. A person ends their own sessions through authn-http's `/user/sessions`.
 - **Restore is not activate.** A restored account that was deactivated stays inactive; call activate as well.

@@ -8,6 +8,7 @@ const page = await Order.where('Status', 'open').paginate({ orderBy: [['CreatedA
 const following = await Order.where('Status', 'open').paginate({ orderBy: [['CreatedAt', 'desc']], limit: 50, after: page.next! });
 ```
 
+- The argument is an `IKeysetPageOptions`: `orderBy`, `limit`, and `after` or `before`. The result is a `KeysetPage`: `items`, `next`, `previous`.
 - `orderBy` lists columns and directions; directions may be mixed. The primary key is appended as the tie-breaker, so equal values never split or repeat across pages.
 - `after: next` continues forward. `before: previous` goes back. `next` is `null` on the last page and `previous` is `null` on the first. An empty page reached with `before` has `next` set to the cursor it was asked with.
 - A cursor is base64url JSON of the order values of the row it was made from, plus a hash of the order. A cursor used with another `orderBy`, or one that does not decode, throws `InvalidCursor`. `InvalidCursor` is an `InvalidArgument`, so `@spinajs/http` answers it with 400 `application/problem+json`.
@@ -19,3 +20,9 @@ const following = await Order.where('Status', 'open').paginate({ orderBy: [['Cre
 - A query narrowed with `select()` or `columns()` gets the order columns and the primary key added to its column list, because the cursors are made from them. The rows carry those columns at runtime; the row type stays as narrowed.
 - Rows present for the whole walk appear exactly once. Rows inserted during the walk appear when they sort after the current position.
 - The predicate that starts a page after (or before) the cursor is ANDed with the query's conditions as a whole, also when they hold a top-level `OR`: `Order.where('Status', 'open').orWhere('Priority', 'high')` pages as `( Status = ? OR Priority = ? ) AND ( ( CreatedAt < ? ) OR ( CreatedAt = ? AND Id > ? ) )`, behind the soft-delete and archive filters of the model. A query without a top-level `OR` compiles as before, without the extra brackets. The keyset pages of `stream()` (see [Streams](20-streams.md)) are built the same way.
+
+## Related
+
+- [Streams](20-streams.md): read the whole result in one loop.
+- [Page and stream large result sets](recipes/06-page-and-stream-large-results.md): a paged endpoint, step by step.
+- [Filtering](28-filtering.md): the conditions a page is built on.

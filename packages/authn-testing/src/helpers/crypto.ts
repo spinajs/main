@@ -1,10 +1,7 @@
-import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import type { KeyAlgorithm, PublicJwk } from '@spinajs/authn/contracts';
 import type { KitKeyPair } from '../harness/index.js';
-
-export function b64url(data: Uint8Array | string): string {
-  return Buffer.from(data as string).toString('base64url');
-}
 
 export function b64urlDecode(s: string): Buffer {
   if (!/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) {
@@ -13,18 +10,14 @@ export function b64urlDecode(s: string): Buffer {
   return Buffer.from(s, 'base64url');
 }
 
-export function sha256hex(data: string | Uint8Array): string {
-  return createHash('sha256').update(data).digest('hex');
-}
-
 export function sha256b64(data: Uint8Array): string {
-  return createHash('sha256').update(data).digest('base64');
+  return sha256(data, 'buffer').toString('base64');
 }
 
 /** RFC 7638: required members only, in lexicographic order. */
 export function thumbprint(jwk: PublicJwk): string {
   const json = jwk.kty === 'OKP' ? `{"crv":"${jwk.crv}","kty":"OKP","x":"${jwk.x}"}` : `{"crv":"${jwk.crv}","kty":"EC","x":"${jwk.x}","y":"${jwk.y}"}`;
-  return createHash('sha256').update(json).digest('base64url');
+  return sha256(json, 'base64url');
 }
 
 export function generateKeyPair(alg: KeyAlgorithm): KitKeyPair {

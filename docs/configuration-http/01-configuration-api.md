@@ -11,7 +11,7 @@ The api lists, reads and updates the shared rows only (`Scope` `shared`, see [ro
 ### `GET /configuration`
 
 1. `@Access('configuration:read', { fields: 'filter' })` checks the route permission: 401 without a principal, 403 without the permission.
-2. `ConfigurationController.list()` builds `DbConfig.where('Group', group)` when `?group=` is set, else `DbConfig.query()`, and keeps the rows whose `Scope` is `shared`. While the request reads a configuration branch it answers 403 `ConfigScopeRefused` instead.
+2. `ConfigurationController.list()` builds `DbConfig.where('Group', group)` when `?group=` is set, else `DbConfig.query()`, and keeps the rows whose `Scope` is `shared`. While the request reads a configuration branch it answers 403 `ConfigScopeRefused` instead. It answers 400 to `?group=` when the caller's grant does not read `Group`.
 3. `.accessible('configuration:read')` limits the rows to what the caller may read. When the authorization model has no list plan for the caller (for example a grant with a row condition), the call fails with 403.
 4. Each row goes through `present()`: `DbConfig.dehydrate()` plus `Meta` as an object.
 5. `@Access` drops the fields outside the read grant's field set. The response is `200` with an array.
@@ -29,8 +29,8 @@ The api lists, reads and updates the shared rows only (`Scope` `shared`, see [ro
 2. The body is validated against the `UpdateConfigDto` schema (`configuration.http.updateConfigDTO`): `Value` is required, `Watch` is a boolean. The route's `@OnError` turns the `ValidationFailed` into a `ConfigurationUpdateRefused` with code `configuration.invalid_body`, which answers `400` with a problem document with `code` and the message as `detail`, like a refused value (`Value is required`, `Watch must be boolean`).
 3. `entryFor()` loads the row as `SYSTEM` and checks **both** `configuration:read` and `configuration:update` on it. A refusal answers `404`.
 4. When the body has `Default` or `Watch`, `authz().assert(caller, 'configuration:manage', { type: 'configuration', id }, entry)` checks the row. A refusal answers `403`, before any value is validated.
-5. `validateEntryValue()` checks `Value`, then `Default` when sent, against the entry `Type`, `Meta` and the schema registered under the slug ([Value validation](02-value-validation.md)). A failure throws `ConfigurationUpdateRefused` with code `configuration.invalid_value`: `400` with a problem document with `code` and the message as `detail`.
-6. A `SchemaCompileError` is logged and answers `500` with `configuration schema '<slug>' is invalid`.
+5. `ConfigEntryValidator.check()` checks `Value`, then `Default` when sent, against the entry `Type`, `Meta` and the schema registered under the slug ([Value validation](02-value-validation.md)). A failure throws `ConfigurationUpdateRefused` with code `configuration.invalid_value`: `400` with a problem document with `code` and the message as `detail`.
+6. A registered schema that cannot be compiled throws `SchemaCompileError`: `500` with a problem document with code `configuration.invalid_schema`. The HTTP error handler logs it; the ajv message is in the stack of the log entry, under `Caused by:`.
 7. The controller assigns `Value`, `Default` and `Watch`; `DbConfigValueConverter` turns them into the canonical stored string on update.
 8. `updateEntry()` runs `entry.update()`. When a change was pending and zero rows were affected, it throws `ConfigWriteRefused` (403): the row left the caller's update scope between the check and the write.
 9. The response is `200` with the stored entry, filtered by the update decision's `fields.read`.
@@ -41,7 +41,7 @@ sequenceDiagram
   participant A as @Access (authz-http)
   participant Ctl as ConfigurationController
   participant Z as AuthzService
-  participant V as DataValidator
+  participant V as ConfigEntryValidator
   participant DB as DbConfig
   C->>A: PATCH /configuration/:slug
   A->>Z: configuration:update (type level)
@@ -49,7 +49,7 @@ sequenceDiagram
   Ctl->>Z: runAs(SYSTEM) load by Slug
   Ctl->>Z: can(read), can(update) on the row
   Ctl->>Z: assert(manage) on the row, when Default / Watch is sent
-  Ctl->>V: validateEntryValue(Value / Default)
+  Ctl->>V: check(Value / Default)
   Ctl->>DB: entry.update()
   Ctl-->>C: 200 entry (fields.read of the update decision)
 ```
@@ -58,11 +58,11 @@ sequenceDiagram
 
 | Method | Path | Permission | Success | Errors |
 | --- | --- | --- | --- | --- |
-| `GET` | `/configuration` | `configuration:read` | `200`, array of entries | `401`, `403` |
+| `GET` | `/configuration` | `configuration:read` | `200`, array of entries | `400`, `401`, `403` |
 | `GET` | `/configuration/:slug` | `configuration:read` | `200`, one entry | `401`, `403`, `404` |
 | `PATCH` | `/configuration/:slug` | `configuration:update` (route), `configuration:read` + `configuration:update` (row), `configuration:manage` (row) for `Default` / `Watch` | `200`, the updated entry | `400`, `401`, `403`, `404`, `500` |
 
-Query parameter of the list: `group` (string, optional), compared with `Group`.
+Query parameter of the list: `group` (string, optional), compared with `Group`. It needs a `configuration:read` grant that reads the field `Group`; otherwise the answer is `400`.
 
 ### Request body of `PATCH`: `UpdateConfigDto`
 
@@ -87,6 +87,7 @@ Every column of `DbConfig`, `Value` and `Default` in their canonical stored stri
 | `Type` | `"number"` | One of the entry types of `@spinajs/configuration-db-source`. |
 | `Required`, `Watch`, `Exposed` | `true` | Flags as stored. |
 | `Environment` | `null` | As stored. |
+| `Scope` | `"shared"` | Always `shared`: the api serves no rows of a branch. |
 
 ## Errors
 
@@ -94,12 +95,13 @@ Every column of `DbConfig`, `Value` and `Default` in their canonical stored stri
 | --- | --- | --- |
 | `400` | `Value` / `Default` breaks the type, `Meta` or slug schema | problem document: `{ type: "about:blank", title: "Configuration Update Refused", status: 400, detail: "Value must be <= 100", instance: "/configuration/:slug", code: "configuration.invalid_value" }` ([message format](02-value-validation.md#error-messages)) |
 | `400` | The body breaks the `UpdateConfigDto` schema | problem document: `{ type: "about:blank", title: "Configuration Update Refused", status: 400, detail: "Value is required", instance: "/configuration/:slug", code: "configuration.invalid_body" }` |
+| `400` | `?group=` from a caller whose grant does not read `Group` | `Column 'Group' is not answered by this list, so it cannot be filtered on` |
 | `400` | Body field outside `fields.write` (reject mode) | authz-http error body |
 | `401` | No principal | authz-http error body |
 | `403` | No route permission; list refused by the list plan; `ConfigWriteRefused`; `ConfigScopeRefused` (the request reads a configuration branch) | authz-http error body |
 | `403` | Body with `Default` or `Watch` and no `configuration:manage` on the row | problem document: `{ type: "about:blank", title: "Access Denied", status: 403, detail: "Access denied: configuration:manage on configuration:<id>", instance: "/configuration/:slug" }`; `detail` ends with ` (<reason code>)` when the decision carries one, such as `(no_access)` |
 | `404` | Unknown slug, or the row check refused it | `configuration entry <slug> not found` |
-| `500` | The slug schema cannot be compiled | `{ error: { message: "configuration schema '<slug>' is invalid" } }` |
+| `500` | The slug schema cannot be compiled | problem document: `{ type: "about:blank", title: "Schema Compile Error", status: 500, detail: "configuration schema '<slug>' is invalid", instance: "/configuration/:slug", code: "configuration.invalid_schema" }` |
 
 ## Configuration
 
@@ -114,7 +116,7 @@ Permissions and roles are on the [Access control](04-access-control.md) page.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `ConfigurationController` | Not a DI service; discovered from `system.dirs.controllers` | `ConfigurationController` | None | The package has no switch to remove it. Add routes in your own controller with the exported helpers ([Value validation](02-value-validation.md#custom-routes-over-the-validation-helpers)). |
-| `DataValidator` | Resolved by `@Autoinject()` into the controller (singleton from `@spinajs/validation`) | `DataValidator` | Any subclass registered as `DataValidator` | Add value schemas instead ([Value schemas](03-value-schemas.md)). |
+| `ConfigEntryValidator` | Resolved by `@Autoinject()` into the controller (singleton) | `ConfigEntryValidator` | None | Add value schemas instead ([Value schemas](03-value-schemas.md)). |
 | `DbConfigValueConverter` | Owned by `@spinajs/configuration-db-source` | `DbConfigValueConverter` | None | Produces the stored form returned by every route. |
 
 ## Important behaviour

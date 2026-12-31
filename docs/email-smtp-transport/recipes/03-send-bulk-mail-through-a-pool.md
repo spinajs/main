@@ -18,8 +18,7 @@ Reuse a few open SMTP connections for a large batch instead of a new connection 
 
 1. Configure a pooled connection. `rateLimit` mails per `rateDelta` milliseconds is the cap; set `resilience.timeout` above `rateDelta`, because a mail that waits for the next window is still inside its send attempt.
 
-```ts sample
-// config/email.ts in your app
+```ts sample title="config/email.ts"
 const config = {
   email: {
     connections: [
@@ -94,7 +93,7 @@ Details: [Send resilience](../03-send-resilience.md) and [Raw nodemailer options
 
 ## Variations
 
-- **Send the batch in the background.** Queue each mail with `sendDeferred()` and let the `email-server` worker send it; the pool and its rate limit then live in the worker process. See [Send email in the background](../../email/recipes/02-send-in-the-background.md).
+- **Send the batch in the background.** Queue each mail with `sendDeferred()` and let a mail worker send it; the pool and its rate limit then live in the worker process. See [Send email in the background](../../email/recipes/02-send-in-the-background.md).
 - **No cap, only fewer handshakes**: leave out `rateDelta` and `rateLimit` and keep `pool: true`.
 - **A larger batch per connection**: raise `maxMessages` if the provider allows more mails per session.
 
@@ -109,5 +108,5 @@ Details: [Send resilience](../03-send-resilience.md) and [Raw nodemailer options
 
 - [SMTP connection](../01-smtp-connection.md)
 - [Send resilience](../03-send-resilience.md)
-- [Async combinators](../../util/04-async-combinators.md): `_concurrent`, `_batch` and `_sequence`.
+- [Limited concurrency](../../util/04-async-combinators.md): `_concurrent`.
 - [Send through a mail provider over TLS](01-send-through-a-provider-over-tls.md)

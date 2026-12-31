@@ -3,11 +3,10 @@ import { expect } from 'chai';
 import { trace } from '@opentelemetry/api';
 import type { ProxyTracerProvider } from '@opentelemetry/api';
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import type { Configuration } from '@spinajs/configuration';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { DEFAULT_TRACING_OPTIONS, TRACING_CONFIGURATION_SCHEMA, ensureTracing, readTracingOptions, tracer, tracingState } from '../src/index.js';
+import { DEFAULT_TRACING_OPTIONS, TRACING_CONFIGURATION_SCHEMA, Tracing, ensureTracing, tracer, tracingState } from '../src/index.js';
 import type { SpanProcessorHub } from '../src/index.js';
 import { resetTracing, useInMemorySpans } from '../src/testing.js';
 
@@ -108,14 +107,36 @@ describe('TracingBootstrapper', function () {
     });
   });
 
-  describe('readTracingOptions', () => {
-    it('hands out defaults nobody can change', () => {
-      const unset = { get: <T>(_path: string, fallback: T): T => fallback } as unknown as Configuration;
-      const options = readTracingOptions(unset);
-      expect(() => {
-        options.sampler.ratio = 0;
-      }).to.throw(TypeError);
-      expect(DEFAULT_TRACING_OPTIONS.sampler.ratio).to.eq(1);
+  describe('in a child container beside a running app', () => {
+    let root: TestApp;
+    let child: TestApp;
+
+    before(async () => {
+      await resetTracing();
+      root = await createTestApp({ config: { tracing: { enabled: false } } });
+      child = await createTestApp({ scope: 'child', config: { tracing: { serviceName: 'svc-child' } } });
+    });
+
+    after(async () => {
+      await child.dispose();
+      await root.dispose();
+      await resetTracing();
+    });
+
+    it('starts tracing from the configuration of the child', async () => {
+      expect(tracingState().owner).to.eq('spinajs');
+      expect((await child.resolve(Tracing)).Resource.attributes).to.include({ 'service.name': 'svc-child' });
+    });
+  });
+
+  describe('Tracing', () => {
+    it('names the service after the package.json of the working directory when tracing.serviceName is not set', async () => {
+      const app = await createTestApp({ scope: 'child', bootstrap: false, schemas: [TRACING_CONFIGURATION_SCHEMA], config: {} });
+      try {
+        expect((await app.resolve(Tracing)).Resource.attributes).to.deep.eq({ 'service.name': '@spinajs/tracing' });
+      } finally {
+        await app.dispose();
+      }
     });
 
     it('does not read the removed 3.x keys otel.serviceName and otel.resourceAttributes', async () => {
@@ -126,9 +147,7 @@ describe('TracingBootstrapper', function () {
         config: { otel: { serviceName: 'legacy', resourceAttributes: { a: '1' } }, tracing: { resourceAttributes: { b: '2' } } },
       });
       try {
-        const options = readTracingOptions(app.config);
-        expect(options.serviceName).to.not.eq('legacy');
-        expect(options.resourceAttributes).to.deep.eq({ b: '2' });
+        expect((await app.resolve(Tracing)).Resource.attributes).to.deep.eq({ 'service.name': '@spinajs/tracing', b: '2' });
       } finally {
         await app.dispose();
       }
@@ -140,6 +159,18 @@ describe('TracingBootstrapper', function () {
       const app = await createTestApp({ scope: 'child', bootstrap: false, schemas: [TRACING_CONFIGURATION_SCHEMA], config: {} });
       expect(app.config.get('tracing.enabled')).to.eq(true);
       expect(app.config.get('tracing.sampler')).to.deep.eq({ type: 'parent-ratio', ratio: 1 });
+      await app.dispose();
+    });
+
+    it('fills the ratio of a sampler configured without one', async () => {
+      const app = await createTestApp({ scope: 'child', bootstrap: false, schemas: [TRACING_CONFIGURATION_SCHEMA], config: { tracing: { sampler: { type: 'ratio' } } } });
+      expect(app.config.get('tracing.sampler')).to.deep.eq({ type: 'ratio', ratio: 1 });
+      await app.dispose();
+    });
+
+    it('fills the type of a sampler configured without one', async () => {
+      const app = await createTestApp({ scope: 'child', bootstrap: false, schemas: [TRACING_CONFIGURATION_SCHEMA], config: { tracing: { sampler: { ratio: 0.1 } } } });
+      expect(app.config.get('tracing.sampler')).to.deep.eq({ type: 'parent-ratio', ratio: 0.1 });
       await app.dispose();
     });
 

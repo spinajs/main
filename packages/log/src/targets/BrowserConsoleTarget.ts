@@ -1,7 +1,7 @@
 import {
+  consoleByLevel,
   IColoredConsoleTargetOptions,
   ILogEntry,
-  LogLevel,
   LogTarget,
 } from "@spinajs/log-common";
 import { Injectable, Singleton } from "@spinajs/di";
@@ -19,19 +19,7 @@ import { format } from "@spinajs/configuration-common";
 @Singleton()
 @Injectable("ConsoleTarget")
 export class BrowserConsoleTarget extends LogTarget<IColoredConsoleTargetOptions> {
-  protected StdConsoleCallbackMap = {
-    [LogLevel.Error]: console.error,
-    [LogLevel.Fatal]: console.error,
-    [LogLevel.Security]: console.error,
-
-    [LogLevel.Info]: console.log,
-    [LogLevel.Success]: console.log,
-
-    [LogLevel.Trace]: console.debug,
-    [LogLevel.Debug]: console.debug,
-
-    [LogLevel.Warn]: console.warn,
-  };
+  protected StdConsoleCallbackMap = consoleByLevel();
 
   public async write(data: ILogEntry): Promise<void> {
     if (!this.Options.enabled) {

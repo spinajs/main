@@ -15,9 +15,9 @@ Spans are part of your app's contract: dashboards, alerts and on-call runbooks d
 
 ## Steps
 
-1. Call `useInMemorySpans()` before the code under test. It attaches a collector to the hub, so spans record from now on.
+1. Call `useInMemorySpans()` before the code under test. It attaches a collector to the hub, so spans record from now on, and returns an `InMemorySpans`.
 2. Run the code.
-3. Read the spans: `spans()` lists every ended span, `byName(name)` filters by name, and `tree()` returns the root spans with their `children`, each level ordered by start time.
+3. Read the spans: `spans()` lists every ended span, `byName(name)` filters by name, and `tree()` returns the root spans as `SpanTreeNode`s (`{ span, children }`), each level ordered by start time. A span whose parent was not collected (remote, or still open) is a root.
 4. Call `detach()` after the test, and `resetTracing()` after the suite.
 
 ```ts sample

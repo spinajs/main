@@ -47,7 +47,7 @@ export class ReleaseVariable extends ConfigVariable {
   }
 }
 
-// The registry keys classes by class name: a class named `HostnameVariable` would be dropped as a duplicate.
+// Not named `HostnameVariable`: DI refuses a second class of that name.
 @Injectable(ConfigVariable)
 export class PodHostnameVariable extends ConfigVariable {
   public get Name(): string {
@@ -68,8 +68,7 @@ console.log(format(null, 'logs/${release:version}/${hostname}.log'));
 
 5. Use the variable in configuration, for example in a log target's `layout`:
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 module.exports = {
   logger: {
     targets: [{ name: 'Console', type: 'ConsoleTarget', layout: '${datetime} [${release:version}] ${level} ${message} (${logger})' }],
@@ -108,10 +107,9 @@ export class IsoDateTimeVariable extends DateTimeLogVariable {
 ## Pitfalls
 
 - **`@Injectable()` without `ConfigVariable`** registers the class only as itself. `format()` never sees it and the placeholder prints `''`.
-- **A class with the same class name as a built-in is dropped.** Name an override `PodHostnameVariable`, not `HostnameVariable`.
+- **A class with the same class name as a built-in is refused.** Its import throws `BindException`. Name an override `PodHostnameVariable`, not `HostnameVariable`.
 - **Registered too late.** Lines formatted before the module is imported print `''` for the placeholder. Import variable modules before anything logs.
 - **Child containers are not searched.** `format()` resolves from the root container; a variable registered in `DI.child()` is invisible.
-- **`option` is `null` when absent, not `undefined`.** Test with `if (option)` or `switch`, not `option === undefined`.
 - **`Value()` runs on every formatted line.** Keep it synchronous, cheap and free of throws: an exception fails the whole `format()` call and with it the log write.
 - **`DI.unregister()` after the first `format()`** takes effect only after `DI.clearCache()`, because DI keeps returning the cached list.
 - **A key passed to `format()` wins.** `format({ release: 'dev' }, '${release}')` prints `dev`, whatever the variable returns.

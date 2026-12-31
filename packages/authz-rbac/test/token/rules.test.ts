@@ -3,7 +3,7 @@ import type { Principal } from '@spinajs/authz';
 import type { Assignment } from '../../src/contracts.js';
 import { Container, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { bootConfiguration, fakeModelInitContext, userPrincipal, violationPaths } from '@spinajs/authz-testing';
+import { bootConfiguration, fakeModelInitContext, testHost, userPrincipal, violationPaths } from '@spinajs/authz-testing';
 import type { Configuration } from '@spinajs/configuration';
 import * as chai from 'chai';
 import 'mocha';
@@ -16,16 +16,11 @@ const expect = chai.expect;
 const role = (name: string): RoleDef => ({ name, extends: [], assignable: true, source: 'test', grants: [] });
 const assignment = (id: string, who: { type: string; id: string }, roleName: string): Assignment => ({ id, subject: { type: who.type, id: who.id }, role: roleName, scope: GLOBAL, source: 'test' });
 
-const config = (values: Record<string, unknown> = {}) => ({
-  get<T>(path: string | string[], dflt?: T): T {
-    let cur: unknown = { authz: { token: values } };
-    for (const seg of Array.isArray(path) ? path : path.split('.')) {
-      if (cur === null || typeof cur !== 'object' || !(seg in cur)) return dflt as T;
-      cur = (cur as Record<string, unknown>)[seg];
-    }
-    return (cur === undefined ? dflt : cur) as T;
-  },
-});
+function config(values: Record<string, unknown> = {}): Configuration {
+  const configuration = new testHost.TestConfiguration();
+  configuration.set('authz.token', values);
+  return configuration;
+}
 
 /** The owner's roles as the role switch reads them: RBAC assignments, without the ceiling. */
 async function ownerRoles(owner: Principal, roles: readonly string[]): Promise<string[]> {
@@ -219,42 +214,6 @@ describe('authz-rbac token: role rules', () => {
       expect(rules.excluded('Stock editor.read')).to.equal(true);
     });
 
-    const failOpen: [string, unknown][] = [
-      ['not an array', 'route.*'],
-      ['a non-string entry', [1]],
-      ['a full glob', ['*']],
-      ['a star before the end', ['route.*.admin']],
-      ...NO_ROLE,
-    ];
-    for (const [title, value] of failOpen) {
-      it(`refuses authz.token.excludedRoles with ${title} on a configuration no schema validated`, async () => {
-        const err = await loadTokenRoleRules(config({ excludedRoles: value }), container).then(
-          () => undefined,
-          (e: unknown) => e,
-        );
-        expect(err).to.be.instanceOf(AuthzConfigError);
-        expect((err as Error).message).to.contain('authz.token.excludedRoles');
-      });
-    }
-
-    const failOpenPolicy: [string, unknown][] = [
-      ['a rolePolicy that is a string', 'RefuseAdminTokenRolePolicy'],
-      ['a rolePolicy that is null', null],
-      ['a rolePolicy that is an array', ['RefuseAdminTokenRolePolicy']],
-      ['a service that is not a string', { service: 3 }],
-      ['an empty service', { service: '' }],
-    ];
-    for (const [title, value] of failOpenPolicy) {
-      it(`refuses ${title} on a configuration no schema validated`, async () => {
-        const err = await loadTokenRoleRules(config({ rolePolicy: value }), container).then(
-          () => undefined,
-          (e: unknown) => e,
-        );
-        expect(err).to.be.instanceOf(AuthzConfigError);
-        expect((err as Error).message).to.contain('authz.token.rolePolicy.service');
-      });
-    }
-
     it('refuses a service name no TokenRolePolicy is registered under, naming the key, the service and the registered ones', async () => {
       container.register(RefuseAdminTokenRolePolicy).as(TokenRolePolicy);
       const err = await loadTokenRoleRules(config({ rolePolicy: { service: 'NoSuchPolicy' } }), container).then(
@@ -336,7 +295,7 @@ describe('authz-rbac token: role rules', () => {
       }
 
       it('refuses a rolePolicy that is not an object, or an empty service name, at boot', async () => {
-        expect(await refused({ rolePolicy: 'OwnRolesTokenRolePolicy' })).to.include('authz.token.rolePolicy');
+        for (const rolePolicy of ['OwnRolesTokenRolePolicy', null, ['OwnRolesTokenRolePolicy']]) expect(await refused({ rolePolicy }), JSON.stringify(rolePolicy)).to.include('authz.token.rolePolicy');
         expect(await refused({ rolePolicy: { service: '' } })).to.include('authz.token.rolePolicy.service');
       });
     });

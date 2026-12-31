@@ -6,16 +6,16 @@
 
 `SwaggerService.getSpec()`:
 
-1. Returns `null` when `IsEnabled` is `false` (`http.swagger.enabled === false`).
+1. Returns `null` when `IsEnabled` is `false` (`http.swagger.enabled`).
 2. Returns the cached document when there is one.
 3. Otherwise starts `buildSpec()`, unless a build is already running; concurrent callers wait on the same promise. It logs `Building Swagger/OpenAPI documentation...` and, when done, the number of paths.
 4. Returns the document `buildSpec()` returned, and caches it unless `invalidate()` ran during the build.
 
 `SwaggerService.buildSpec()`:
 
-1. Takes `http.swagger`, or `{ enabled: true, title: 'API Documentation', version: '1.0.0' }` when the key is missing.
-2. Sets `basePath` to `http.swagger.basePath`, else `http.controllers.route.prefix`, else `''`.
-3. With the effective `system.manifest.mode` (decided by the configuration source, see [One switch](../manifest/README.md#one-switch)) set to `prefer` or `require` and a valid manifest, returns `manifestToOpenApi()` from `@spinajs/openapi` (OpenAPI 3.1) and stops here; `http.controllers.route.prefix` becomes `routePrefix`, `http.swagger.basePath` stays a literal prefix, and `http.swagger.security` replaces the default requirement (the first security scheme). A missing or stale manifest falls back to the next step in `prefer` mode and throws in `require` mode.
+1. Takes `http.swagger`, with the defaults of its schema filled in.
+2. Puts `http.swagger.basePath`, without its outer `/`, before `http.controllers.route.prefix`.
+3. With the effective `system.manifest.mode` (decided by the configuration source, see [One switch](../manifest/04-runtime-modes.md#one-switch)) set to `prefer` or `require` and a valid manifest, returns `manifestToOpenApi()` from `@spinajs/openapi` (OpenAPI 3.1) and stops here; `http.swagger.security` replaces the default requirement (the first security scheme). A missing or stale manifest falls back to the next step in `prefer` mode and throws in `require` mode.
 4. Resolves a new `OpenApiBuilder` with that config: `DI.resolve(OpenApiBuilder, [config])`.
 5. Reads `Controllers.Controllers` from `@spinajs/http`.
 6. For each controller, calls `SwaggerDocCache.getCache(controller)` and `OpenApiBuilder.addController()`. An error is recorded with the controller name, and the loop goes on.
@@ -47,8 +47,8 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `http.swagger` | `ISwaggerConfig` | the package config | see [Spec and UI endpoints](01-spec-and-ui-endpoints.md#configuration) | Passed to `OpenApiBuilder` |
-| `http.controllers.route.prefix` | `string` | `''` | path segment | Fallback for `basePath` |
+| `http.swagger` | `ISwaggerConfig` | the schema defaults | see [Spec and UI endpoints](01-spec-and-ui-endpoints.md#configuration) | Passed to `OpenApiBuilder` |
+| `http.controllers.route.prefix` | `string` | `''` | path segment | In every documented path, after `http.swagger.basePath` |
 
 ## Services and extension points
 

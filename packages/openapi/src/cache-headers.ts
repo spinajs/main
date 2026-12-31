@@ -1,5 +1,6 @@
 import type { ControllerEntry, MiddlewareRef, RouteEntry } from '@spinajs/manifest';
 import type { OpenAPIV3_1 } from 'openapi-types';
+import { isPlainObject } from '@spinajs/util';
 import { REPLAYED_HEADER, REPLAYED_HEADER_NAME } from './idempotency.js';
 
 type Header = OpenAPIV3_1.HeaderObject;
@@ -11,7 +12,6 @@ const NO_STORE = 'NoStore';
 // also the methods on which Express and send answer a matching If-None-Match with 304 (a file route is a GET)
 const CACHE_CONTROL_METHODS: ReadonlySet<RouteEntry['method']> = new Set(['get', 'head', 'file']);
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isSeconds = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
 const header = (description: string, example?: string): Header => ({ description, schema: { type: 'string' }, ...(example === undefined ? {} : { example }) });
@@ -31,7 +31,7 @@ function scopeOf(options: Record<string, unknown>): string[] {
 function declarationOf(ref: MiddlewareRef): Declaration | undefined {
   if (ref.options === undefined) return undefined;
   const [maxAge = 0, options = {}] = ref.options;
-  if (!isSeconds(maxAge) || !isRecord(options)) return undefined;
+  if (!isSeconds(maxAge) || !isPlainObject(options)) return undefined;
   const parts = [...scopeOf(options), `max-age=${maxAge}`];
   if (isSeconds(options.staleWhileRevalidate)) parts.push(`stale-while-revalidate=${options.staleWhileRevalidate}`);
   if (options.immutable === true) parts.push('immutable');

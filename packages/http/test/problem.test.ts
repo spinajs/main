@@ -174,8 +174,8 @@ class ProblemController extends BaseController {
 }
 
 class StackConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     (this.Config.http as { errors: object }).errors = { includeStack: true, includeFields: ['renewUrl'] };
   }
 }
@@ -183,7 +183,7 @@ class StackConfiguration extends TestConfiguration {
 class ProductionConfiguration extends StackConfiguration {
   public async resolve(): Promise<void> {
     await super.resolve();
-    this.Config.configuration = { isProduction: true };
+    this.set('configuration', { isProduction: true });
   }
 }
 

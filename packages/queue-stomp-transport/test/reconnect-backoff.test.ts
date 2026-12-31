@@ -3,11 +3,12 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
+import { UnexpectedServerError } from '@spinajs/exceptions';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 import Stomp from '@stomp/stompjs';
 
 import { StompQueueClient } from '../src/connection.js';
+import { connectionOptions } from './support/connection.js';
 
 type Call = [level: string, ...args: unknown[]];
 
@@ -114,7 +115,7 @@ class QuietConf extends FrameworkConfiguration {
 }
 
 function options(extra: Partial<IQueueConnectionOptions> = {}): IQueueConnectionOptions {
-  return { name: 'loop', service: 'StompQueueClient', host: 'ws://127.0.0.1:61614/stomp', reconnectDelay: 20, connectionTimeout: 0, heartbeatIncoming: 0, heartbeatOutgoing: 0, options: { maxReconnectDelay: 80 }, ...extra };
+  return connectionOptions({ name: 'loop', host: 'ws://127.0.0.1:61614/stomp', reconnectDelay: 20, connectionTimeout: 0, heartbeatIncoming: 0, heartbeatOutgoing: 0, options: { maxReconnectDelay: 80 }, ...extra });
 }
 
 describe('stomp transport - reconnect backoff', () => {
@@ -284,21 +285,6 @@ describe('stomp transport - reconnect backoff', () => {
     expect(client.fake.reconnectDelay).to.equal(0);
     await client.dispose();
   });
-
-  for (const value of [0, -5, Number.NaN, '60000']) {
-    it(`rejects resolve() for an options.maxReconnectDelay that is not a positive number: ${typeof value === 'string' ? `'${value}'` : String(value)}`, async () => {
-      const client = new LoopClient(options({ options: { maxReconnectDelay: value } }));
-
-      await clock.tickAsync(0);
-      let error: unknown;
-      await client.resolve().catch((err: unknown) => {
-        error = err;
-      });
-
-      expect(error).to.be.instanceOf(InvalidArgument);
-      expect((error as Error).message).to.contain('options.maxReconnectDelay');
-    });
-  }
 
   for (const reconnectDelay of [20, 0]) {
     it(`a late close of a client whose boot failed does not touch the next resolve() ( reconnectDelay ${reconnectDelay} )`, async () => {

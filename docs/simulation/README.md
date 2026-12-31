@@ -11,7 +11,9 @@
 A replica is a name plus an incarnation. The harness runs each tick inside an `AsyncLocalStorage` context that
 names the replica. Timers, fault points and database statements read that context. A crash kills the incarnation:
 its timers are dropped, its statements are rejected, and its pending COMMIT becomes a ROLLBACK. A restart
-creates a new incarnation, and engines register it under the replica id `<name>.<incarnation>`.
+creates a new incarnation, and engines register it under the replica id `<name>.<incarnation>`. An engine whose
+loop runs in `inRootContext()` of `@spinajs/durable` leaves that context, so its suite has to enter the replica again
+for each tick, as `SimScheduler` in `suites/scheduler.sim.ts` does.
 
 All replicas share one sqlite file (`os.tmpdir()/spinajs-sim-<seed>-<random>/sim.sqlite`) through one driver,
 whose handle runs statements one at a time in the order they were issued. A dead incarnation cannot begin a
@@ -50,6 +52,10 @@ against the directory `npm run sim` was started in. A seed whose database work n
 
 Replicas interleave only between settle points, never inside one `tickOnce()`, so a compare-and-set guard that
 is missing between a read and the write that depends on it is not found by the simulation.
+
+The `scheduler` suite calls `tickOnce()` during the steps, so the seed decides who ticks when, and starts the real
+scheduler loops for quiescence: a loop also wakes when a run ends and when an occurrence is due, which is what gives
+a freed schedule lease to a waiting retry before the next occurrence takes it.
 
 ## Profiling
 

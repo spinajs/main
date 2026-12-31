@@ -30,6 +30,6 @@ export async function assertAdminPermission(ctx: AdminContext, kind: AuthzComman
   const actor = adminActor(ctx);
   // A free function gets no @Config: it reads the section the schema validated from the domain container's Configuration.
   const configuration = (await adminContainer(ctx).resolve(Configuration)) as Configuration;
-  const permissions = configuration.get<AdminPermissionMap>(['authz', 'admin', 'permissions'], {});
+  const permissions = configuration.get<AdminPermissionMap>(['authz', 'admin', 'permissions']);
   await requirePermitted(ctx.authz, actor, mapPermission(permissions, kind, resource.type, fallback), resource);
 }

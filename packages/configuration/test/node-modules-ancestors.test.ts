@@ -101,11 +101,11 @@ describe('BaseFileSource node_modules lookup', () => {
 });
 
 class LoadProbe extends BaseFileSource {
-  // The __file__ trail of a section concatenates across every file, so it lists the files in merge order.
+  // `system.dirs.*` concatenates across every file, so it lists the files in merge order.
   public async loadFrom(dirs: string[]): Promise<{ files?: string[] }> {
     this.CommonDirs = dirs;
-    const loaded = (await this.load('!(*.*).{cjs,js}', (file) => Promise.resolve({ probe: { __file__: [file] } } as unknown as IConfigLike))) as { probe?: { __file__?: string[] } };
-    return { files: loaded.probe?.__file__ };
+    const loaded = (await this.load('!(*.*).{cjs,js}', (file) => Promise.resolve({ system: { dirs: { probe: [file] } } } as unknown as IConfigLike))) as { system?: { dirs: { probe: string[] } } };
+    return { files: loaded.system?.dirs.probe };
   }
 
   public Load(): Promise<IConfigLike> {
@@ -126,8 +126,8 @@ class GetterProbe extends BaseFileSource {
   }
 
   public async files(): Promise<string[] | undefined> {
-    const loaded = (await this.load('!(*.*).{cjs,js}', (file) => Promise.resolve({ probe: { __file__: [file] } } as unknown as IConfigLike))) as { probe?: { __file__?: string[] } };
-    return loaded.probe?.__file__;
+    const loaded = (await this.load('!(*.*).{cjs,js}', (file) => Promise.resolve({ system: { dirs: { probe: [file] } } } as unknown as IConfigLike))) as { system?: { dirs: { probe: string[] } } };
+    return loaded.system?.dirs.probe;
   }
 }
 

@@ -63,7 +63,7 @@ first, so walk it until it returns `undefined`.
 
 ## Session settings
 
-`driver.Transactions.sessionSettings()` returns the merged `ConnectionSessionSettings` a statement issued now would run
+`driver.Transactions.sessionSettings()` returns the merged [`ConnectionSessionSettings`](34-session-settings.md) a statement issued now would run
 with. Under row-level security they decide which rows a statement sees, so a cache key includes them.
 
 ## Read accessors for a cache
@@ -132,8 +132,27 @@ of the relation query it was set on; a populate select does not get the marks of
 takes over the marks of the selects it embeds as sub-queries, so a result cache reads them on the statement it is given.
 Its own marks come before the inherited ones: a cache that builds a key from the list must sort it first.
 
+A package may also describe what its filter read, so that a cache can keep the rows per principal. Its before hook
+writes a `PrincipalRead` under its own name into `query.Context.principalReads`:
+
+| `kind` | Type | Members | Meaning |
+|---|---|---|---|
+| `'read'` | `DescribedRead` | `key`, `tags`, `ttlMs` (above 0), `statements` | The rows are right for `key` until a tag is bumped or `ttlMs` passes. `key` names the principal and everything else the filter rests on; `statements` are the conditions the filter added at the top level. |
+| `'refused'` | `UndescribedRead` | `reason` | No run of this statement can be described: caching it is a programming error. |
+| `'uncached'` | `UndescribedRead` | `reason` | This run cannot be described; run it without the cache. |
+
+A name in `principalScopes` without an entry in `principalReads` did not describe its filter. The ORM does not copy
+`principalReads` to a statement that embeds the builder: a cache that keeps such rows per principal must combine the
+reads of a statement and its sub-queries itself. `@spinajs/cache-orm` does not, it refuses the statement.
+
 A query merged into another (`mergeBuilder()`, a to-one populate, a join callback) passes no marks: a package marks the
 query that runs (authz-orm refuses its marks on a merged query). A filter that reaches the database through session
 settings, as row level security does, does not mark either: the settings are part of the key (see "Session
 settings"). A tenant filter does not mark: the tenant is a binding of the statement in row mode and a session setting
 under row level security, and `@spinajs/tenancy-cache` adds it to every cache key.
+
+## Related
+
+- [`@spinajs/cache-orm`](../cache-orm/README.md): the cache built on these seams.
+- [Session settings](34-session-settings.md): the settings that are part of a cache key.
+- [Write capture](25-write-capture.md): the rows of a write, for code that is not a cache.

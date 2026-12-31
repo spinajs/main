@@ -17,8 +17,7 @@ A database password does not belong in a committed file. Write a reference inste
 
 1. Write the reference in the config file, anywhere a string goes:
 
-```js
-// config/db.js
+```js title="config/db.js"
 export default {
   db: {
     Connections: [
@@ -100,11 +99,12 @@ See [Config var protocols](../05-config-var-protocols.md) for the full flow.
 
 ## Pitfalls
 
-- **A failed lookup does not stop the boot.** The error is logged and the raw `docker-secret://...` string stays in the config. Catch it with the schema of the section: `Password: { type: 'string', not: { pattern: '^[a-z0-9-]+://' } }`.
+- **A failed lookup stops the boot.** `load()` throws `InvalidConfiguration` naming the key and the protocol; the log holds the error of the protocol. For a value the app can run without, catch the error in `getVar()` and return a fallback.
+- **A protocol nobody registered.** Without the import of its module the reference stays in the config as it is, with a warning. Refuse it in the schema of the section: `Password: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } }`. Do not put this on a key that may hold a URL.
 - **The prefix without `://`.** `Protocol` returning `'docker-secret'` matches nothing.
 - **Underscores in the name.** The protocol name allows letters, digits and `-` only: `my_secret://x` is not a reference.
 - **References written at runtime.** Protocols run only during `load()`. A reference passed to `set()` or `merge()` stays a string until the next `load()`.
-- **Copying a section.** `{ ...section }` or `JSON.stringify(section)` reads every lazy `ConfigVar` in it. A `ConfigVar` directly under `system`, or as an array element, is returned as the `ConfigVar` object, not its value.
+- **Copying a section.** `{ ...section }` or `JSON.stringify(section)` reads every lazy `ConfigVar` in it. A `ConfigVar` anywhere under `system`, or as an array element, is returned as the `ConfigVar` object, not its value.
 
 ## See also
 

@@ -28,6 +28,8 @@ An error in the deferred work or in an inline delivery is logged by error name a
 1. `AuthnThrottle.attempt([ip key], 'reset')`: the IP key only, so a link redeemed right after its request is not refused by the account key.
 
    The `authn.password.reset.redeem` [action hooks](16-action-hooks.md) run around steps 2 to 9. A refusal answers `{ status: 'refused', code }` before the lookup, and the secret stays usable.
+
+   When the process cannot end the sessions or tokens, it throws `InvalidOperation` here, for every login alike, and the secret stays usable. See [Sessions and tokens that cannot be ended](11-password-service.md#sessions-and-tokens-that-cannot-be-ended).
 2. `LocalPasswordPolicy.check(newPassword)`. A violation answers `{ status: 'rejected', violations }`, and the secret stays usable.
 3. `IdentityStore.findByLogin(login)` and `IdentityStore.status()`. An unknown login is checked as a fresh random ref.
 4. Two `SecretStore.redeem()` calls run on every path: purpose `reset`, then purpose `invite` while the identity is invite-pending. Where no real redeem is due, they run on random refs.

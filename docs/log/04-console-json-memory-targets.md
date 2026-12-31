@@ -14,7 +14,7 @@ Four unbuffered targets that write on every entry: `ConsoleTarget` for humans, `
 
 ## Configuration
 
-All four read their options **flat** on the target definition.
+All four read their options **flat** on the target definition. The option types are `IColoredConsoleTargetOptions`, `IJsonTargetOptions` and `IMemoryTargetOptions`; use them to type a config entry or as the base of a subclass's own options. `BlackHoleTarget` takes only the shared keys.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |

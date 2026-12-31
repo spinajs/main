@@ -104,19 +104,34 @@ Strategies are configured by the options object of each `add*` call. Every durat
 
 ### Circuit breaker
 
-`addCircuitBreaker(options?)` stops calling a failing dependency. States: `Closed` → `Open` when the failure ratio trips → `HalfOpen` after `BreakDuration` → `Closed` when the trial call succeeds, or `Open` again. `Isolated` is set by manual control.
+`addCircuitBreaker(options?)` stops calling a failing dependency. States: `Closed` → `Open` when the failure ratio trips, or after `ConsecutiveFailures` → `HalfOpen` after `BreakDuration` → `Closed` when the trial call succeeds, or `Open` again. `Isolated` is set by manual control.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `ShouldHandle` | `ShouldHandle<T>` | any error | | Outcomes that count as failures |
+| `ConsecutiveFailures` | `number` | none | `>= 1` | Opens after this many failures in a row. The breaker then keeps no samples and does not use the next three keys |
 | `FailureRatio` | `number` | `0.1` | `0` to `1` | Opens when failures / samples `>=` this |
 | `MinimumThroughput` | `number` | `100` | `>= 1` | Samples needed in the window before the ratio is checked |
 | `SamplingDuration` | `TimeSpanLike` | 30 s | | Rolling window of samples |
 | `BreakDuration` | `TimeSpanLike` | 5 s | | Time open before one trial call is let through |
-| `ManualControl` | `CircuitBreakerManualControl` | none | | `isolate()` rejects every call with `IsolatedCircuitException`; `reset()` closes the circuit |
+| `ManualControl` | `CircuitBreakerManualControl` | none | | `isolate()` rejects every call with `IsolatedCircuitException`; `reset()` closes the circuit. One instance controls one breaker: passed to a second, it stops controlling the first |
 | `OnOpened` | `({ Outcome?, BreakDuration }) => void` (or a promise) | none | | Awaited on each transition to `Open` |
 | `OnClosed` | `() => void` (or a promise) | none | | Awaited when a non-closed circuit closes |
 | `OnHalfOpened` | `() => void` (or a promise) | none | | Awaited when the first call after `BreakDuration` arrives |
+
+To guard calls that return different types, or a call made outside a pipeline, use the class `CircuitBreaker` with the same options:
+
+```ts
+const breaker = new CircuitBreaker({ ConsecutiveFailures: 5, BreakDuration: TimeSpan.fromSeconds(10) });
+
+const user = await breaker.execute(() => store.get(key)); // BrokenCircuitException while the circuit is open
+await breaker.execute(() => store.delete(key));           // counted by the same breaker
+```
+
+| Member | Does |
+| --- | --- |
+| `execute(call)` | Runs `call` and counts its outcome, or throws `BrokenCircuitException` / `IsolatedCircuitException` without calling it |
+| `state` | `Closed`, `Open`, `HalfOpen` or `Isolated`. `Open` turns into `HalfOpen` on the first call after the break, not on a timer |
 
 ### Hedging
 
@@ -138,7 +153,7 @@ Strategies are configured by the options object of each `add*` call. Every durat
 | `PermitLimit` | `number` | required | `>= 1` | Executions running at once |
 | `QueueLimit` | `number` | `0` | `>= 0` | Callers waiting for a permit, first in first out; one more is rejected with `RateLimiterRejectedException` |
 
-To read the limiter's counters, build the strategy yourself with `concurrencyLimiterStrategy(options)` and pass it to `addStrategy`. Its `stats` object reads live values: `active` (executions holding a permit), `queued` (waiting for one), `peak` (highest `active` seen) and `runs` (executions started; a rejected call is not counted).
+To read the limiter's counters, build the strategy yourself with `concurrencyLimiterStrategy(options)` and pass it to `addStrategy`. It returns a `ConcurrencyLimiterStrategy<T>`, a strategy whose `stats` (`ConcurrencyLimiterStats`) reads live values: `active` (executions holding a permit), `queued` (waiting for one), `peak` (highest `active` seen) and `runs` (executions started; a rejected call is not counted).
 
 ```ts
 const limiter = concurrencyLimiterStrategy<string>({ PermitLimit: 4, QueueLimit: Infinity });
@@ -219,14 +234,16 @@ getInvoice('2026-0042').then((r) => console.log(r.status), console.error);
 
 - The pipeline holds no state of its own, but the circuit breaker and concurrency limiter strategies do. The state lives in the strategy created by `add*`, so two pipelines from two `build()` calls on one builder share one breaker and one permit pool.
 - The timeout is pessimistic: the caller gets `TimeoutRejectedException` at once, but the callback keeps running unless it observes `ctx.Signal`.
-- A timeout of `0` rejects on the next timer tick. A missing or empty `Timeout` (`''`) throws `InvalidArgument` when the strategy is added.
+- A timeout of `0` rejects on the next timer tick. A `Timeout` of `undefined`, `null` or `''` throws `InvalidArgument` when the strategy is added.
 - Retry waits on `ctx.Signal`: when an outer timeout or your signal aborts, the pending delay rejects with the abort reason. With a zero delay, retry rejects with the abort reason instead of calling again.
 - `MaxDelay` caps the backoff only, not a value from `DelayGenerator`.
 - Retry rethrows the last error, or returns the last handled result, after the last attempt.
 - Hedging returns the last handled **result** when every attempt was handled and the last one did not throw. In practice `HedgingException` is not reached.
-- The circuit breaker records samples only while `Closed`. A call that finishes after the state changed (another call opened the circuit, or `ManualControl` isolated or reset it) does not change the state. `OnHalfOpened` fires on the first call after `BreakDuration`, not on a timer. While the trial call runs, other calls get `BrokenCircuitException`.
+- An error the hedging `ShouldHandle` does not match rejects the call at once and aborts the other attempts.
+- An error thrown by a circuit breaker's `ShouldHandle` rejects the call, and the breaker does not count it. When it was the trial call, the next call is the trial.
+- The circuit breaker counts outcomes only while `Closed`. A call that finishes after the state changed (another call opened the circuit, or `ManualControl` isolated or reset it) does not change the state. `OnHalfOpened` fires on the first call after `BreakDuration`, not on a timer. While the trial call runs, other calls get `BrokenCircuitException`, for one `BreakDuration` at most: then the next call is a trial too, so one that never settles does not block the circuit.
 - Hooks are awaited inline: a slow `OnRetry` or `OnOpened` delays the call that triggered it.
-- An error thrown by `FallbackAction` or a hook propagates to the caller.
+- An error thrown by `FallbackAction` or a hook propagates to the caller, except from `OnClosed` when `ManualControl.reset()` triggers it, which runs outside a call: catch every error inside it. An error of `OnTimeout` replaces the `TimeoutRejectedException`, unless the callback observes `ctx.Signal` and rejects first.
 
 ## Best practices
 

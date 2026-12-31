@@ -315,6 +315,18 @@ describe('write capture on sqlite', function () {
     expect(recorder.writes[0].rows).to.deep.eq([{ id: '1', before: { Id: 1, Name: 'red' }, after: undefined }]);
   });
 
+  it('refuses a delete and an update without a where(), and changes no row', async () => {
+    await UowTag.insert({ Name: 'red' });
+    await UowTag.insert({ Name: 'blue' });
+    recorder.writes = [];
+
+    await expect(createQuery(UowTag, DeleteQueryBuilder).query).to.be.rejectedWith(InvalidArgument, 'delete of uow_tag has no where clause');
+    await expect(UowTag.update({ Name: 'green' })).to.be.rejectedWith(InvalidArgument, 'update of uow_tag has no where clause');
+
+    expect((await rows<{ Name: string }>('uow_tag')).map((r) => r.Name)).to.deep.eq(['red', 'blue']);
+    expect(recorder.writes).to.deep.eq([]);
+  });
+
   it('reads once before and once after for two observers', async () => {
     DI.register(Everything).as(WriteObserver);
     try {
@@ -748,6 +760,22 @@ describe('write capture on sqlite', function () {
 
       expect(fixture.writes[0].unknownKeys).to.eq(false);
       expect(fixture.writes[0].rows).to.deep.eq([{ id: '2', before: { Id: 2, Email: 'x', Name: 'two' }, after: { Id: 2, Email: 'x', Name: 'new' } }]);
+    });
+
+    it('checks every unique index of an upsert on a driver that does not declare what its upsert conflicts on', async () => {
+      const driver = db().Connections.get('sqlite')!;
+      await driver.schema().raw('CREATE UNIQUE INDEX cap_member_pair ON cap_member (Name, Email)');
+      const undeclared = { ...driver.supportedFeatures(), upsertConflict: undefined };
+      const features = sinon.stub(driver, 'supportedFeatures').returns(undeclared);
+      try {
+        const { query } = createQuery(CapMember, InsertQueryBuilder);
+        query.values({ Id: 5, Email: 'x', Name: 'new' }).onDuplicate('Email').update(['Name']);
+        await query;
+      } finally {
+        features.restore();
+      }
+
+      expect(fixture.writes[0].unknownKeys).to.eq(true);
     });
 
     it('reads an upserted row again by its key when the statement changed its conflict value', async () => {

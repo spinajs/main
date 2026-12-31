@@ -2,7 +2,8 @@ import type { Constructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 import { PrivacyConfigError } from './errors.js';
-import { SelectQueryBuilder, captureKeyText, createQuery, extractModelDescriptor } from '@spinajs/orm';
+import { SelectQueryBuilder, createQuery, extractModelDescriptor } from '@spinajs/orm';
+import { idText } from '@spinajs/util';
 import type { IModelDescriptor, ModelBase, Orm, OrmDriver } from '@spinajs/orm';
 
 import type { GraphEdge } from './graph.js';
@@ -12,7 +13,7 @@ export type Row = Readonly<Record<string, unknown>>;
 
 /** A key value as text; a key without text of its own (the bytes of a `@Uuid()` key) by its hex. */
 export function keyText(value: unknown): string {
-  return captureKeyText(value) ?? (Buffer.isBuffer(value) ? `b:${value.toString('hex')}` : JSON.stringify(value));
+  return idText(value) ?? (Buffer.isBuffer(value) ? `b:${value.toString('hex')}` : JSON.stringify(value));
 }
 
 /** Distinct non-null values, by key text. */
@@ -79,7 +80,7 @@ export class ModelRows {
   /** A row key as the model holds it, the text history stores: a `@Uuid()` key by its text, not its bytes. */
   public keyTextOf(id: string, value: unknown): string {
     const pk = this.pk(id);
-    return captureKeyText(valueOf(this.readable(id, { [pk]: value }), pk)) ?? keyText(value);
+    return idText(valueOf(this.readable(id, { [pk]: value }), pk)) ?? keyText(value);
   }
 
   /** A raw row with its bytes readable: a column with a converter (a `@Uuid()` key) as the model holds it, other bytes as base64. */

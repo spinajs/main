@@ -1,14 +1,6 @@
 # `@spinajs/intl`
 
-> TODO: description
-
-## Usage
-
-```
-import * as intl from '@spinajs/intl';
-
-// TODO: DEMONSTRATE API
-```
+Translates text phrases, with plural forms, from JSON and JS files or from your own translation source. Use `@spinajs/intl-http` for the language of a request and `@spinajs/intl-orm` for translated columns.
 
 ## Documentation
 

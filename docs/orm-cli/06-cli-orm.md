@@ -6,14 +6,14 @@
 import { resolveCliMigrator } from '@spinajs/orm-cli';
 
 const migrator = await resolveCliMigrator(); // resolveMigrationTool() from @spinajs/orm
-const entries = await migrator.Runner.status();
+const entries = await migrator.Runner.status({ readOnly: true });
 ```
 
 ## How it works
 
 1. `resolveCliMigrator()` calls `resolveMigrationTool()` from `@spinajs/orm`, in `DI.RootContainer`.
 2. `resolveMigrationTool()` resolves `OrmMigrationGuard` with `[{ Enabled: false }]`. The guard is one per container, so the `Orm` resolved next in that container gets this disabled one.
-3. It resolves the `Orm`. `Orm.resolve()` sees the guard disabled and runs no boot check, so no `PendingMigrationsException` and no `Migration.OnStartup` refusal. It reads table info, logs each missing table as a warning and skips its `db.StrictTableCheck` check, so a fresh database without tables boots. See [Migrations: boot check](../orm/10-migrations.md#boot-check-diresolveorm).
+3. It resolves the `Orm`. `Orm.resolve()` sees the guard disabled and runs no boot check, so no `PendingMigrationsException` and no `Migration.OnStartup` refusal. It reads table info, logs each missing table as a warning and skips its `db.StrictTableCheck` check, so a fresh database without tables boots. See [Migrations: boot check](../orm/31-running-migrations.md#boot-check-diresolveorm).
 4. It resolves `OrmMigrator` with `[orm]` and returns it. A cached `OrmMigrator` that runs over another `Orm` (the `Orm` was uncached alone) is refused with `OrmException` (`The cached OrmMigrator runs over an Orm that is no longer cached: uncache Orm and OrmMigrator together ( or DI.clearCache() ) ...`).
 
 Without tool mode, the application's boot check would stop every command:
@@ -63,7 +63,7 @@ See [Customizing commands](08-customizing-commands.md#write-a-new-command-on-the
 ## Important behaviour
 
 - **An application `Orm` resolved earlier is refused.** In a process whose root container already booted the `Orm` as an application, `resolveMigrationTool()` finds the enabled guard that boot cached and throws `OrmException` (`resolveMigrationTool() needs the boot guard disabled ...`). An application boot that failed caches neither the `Orm` nor the guard, so the commands still run after it.
-- **Only the migration commands boot in tool mode.** The CLI commands of other packages that open the database (`@spinajs/authn-keys`, `authn-local`, `authn-orm`, `authn-token`, `authn-totp`, `authz-orm`, `authz-rbac`, `scheduler`, `upload`, `users`) inject the `Orm` and boot it as an application does, so they refuse to run on a database with pending migrations. Run `migrate-up` first.
+- **Commands of other packages refuse pending migrations.** Those that open the database boot the `Orm` as an application does, or run the same check themselves. Run `migrate-up` first. `tenant:rls` of `@spinajs/tenancy-orm` is an exception: it boots in tool mode, so pending migrations do not stop it.
 - **`migrate-up` seeds.** It runs `OrmMigrator.migrate()`, which calls `data()` of every migration it applied. `--fake` and `--skip-seed` seed nothing.
 - **Everything else still resolves.** Connections are opened, so a configuration or network error still fails the command. `migrate-create` is the only command that resolves nothing.
 - **The table check moves to `migrate-up`.** The CLI boots on a database without tables; a full `migrate-up` then fails with exit code `1` when a registered model still has no table, which is what the application's `Orm.resolve()` would do next.
@@ -92,7 +92,7 @@ const entries = await migrator.Runner.status({ readOnly: true });
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { resolveCliMigrator } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** Exits 1 when an applied migration's source changed after it ran. Applies nothing. */
 async function checkDrift(): Promise<void> {
@@ -106,6 +106,7 @@ async function checkDrift(): Promise<void> {
   }
 
   await migrator.Orm.dispose();
+  await Log.flushAll();
   process.exit(drifted.length > 0 ? 1 : 0);
 }
 
@@ -114,6 +115,6 @@ void checkDrift();
 
 ## Related
 
-- [Migrations: `OrmMigrator`](../orm/10-migrations.md#ormmigrator): the members of the migrator and `resolveMigrationTool()`.
-- [Migrations: boot check](../orm/10-migrations.md#boot-check-diresolveorm): what tool mode skips.
+- [Migrations: `OrmMigrator`](../orm/31-running-migrations.md#ormmigrator): the members of the migrator and `resolveMigrationTool()`.
+- [Migrations: boot check](../orm/31-running-migrations.md#boot-check-diresolveorm): what tool mode skips.
 - [Customizing commands](08-customizing-commands.md): building your own commands on this migrator.

@@ -14,7 +14,7 @@ On a request to a route marked `@BotCheck('login')`:
 2. The check is off (master switch or the check's own switch): the request goes on.
 3. The token is read from `http.bot.header` (default `x-bot-token`). Missing, empty or longer than 2048 characters (`BOT_TOKEN_MAX_LENGTH`): `BotCheckFailed(check, 'missing')`.
 4. The verifier is the check's `verifier`. When the client names another one in `http.bot.verifierHeader` (default `x-bot-verifier`), it must be the check's `fallback`; any other name is `failed` without calling a verifier.
-5. The verifier gets `{ token, action, ip, hostname }`. `action` is the check's `action`, else its name; `ip` is `req.storage.realIp` (see [client IP](17-client-ip-and-trust-proxy.md)), else `req.ip`.
+5. The verifier gets `{ token, action, ip, hostname }`. `action` is the check's `action`, else its name; `ip` is `req.storage.realIp` (see [client IP](17-client-ip-and-trust-proxy.md)), else the address of the socket.
 6. The verdict decides:
    - `passed`: the route arguments are extracted and the action runs.
    - `failed`: `BotCheckFailed(check, 'failed', next)`. `next` is the check's `fallback`, only when the check's own verifier failed the token.
@@ -98,6 +98,8 @@ export default {
 
 At startup, when the master switch and at least one check are on, `BotCheckService` builds the verifiers and checks the `verifier` and `fallback` of every enabled check. An unknown name throws `InvalidOption` naming the key (eg. `http.bot.checks.newsletter.verifier`), and the routes are not built.
 
+The adapter's own options are checked at the same moment, when the class in `service` declares them with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas), as the reCAPTCHA verifiers do: a bad entry throws `InvalidConfiguration`. While no check is on, no verifier is built, so a bad entry goes unnoticed until the first start with a check on.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | How to replace or extend |
@@ -111,12 +113,14 @@ At startup, when the master switch and at least one check are on, `BotCheckServi
 A verifier:
 
 ```ts
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { BotVerifier } from '@spinajs/http';
 import type { BotCheckInput, BotVerdict, IBotVerifierOptions } from '@spinajs/http';
 
 @Injectable(BotVerifier)
 @NewInstance()
+@OptionsSchema({ type: 'object', required: ['url'], properties: { url: { type: 'string', format: 'uri' } } })
 export class InternalScoreVerifier extends BotVerifier {
   constructor(protected readonly options: IBotVerifierOptions & { url: string }) {
     super(options);
@@ -133,5 +137,12 @@ Members:
 
 - `BotVerifier.Name`: the config entry's `name`; `ServiceName` returns it, which keys the map.
 - `BotVerdict`: `{ result: 'passed', score? }`, `{ result: 'failed', reason, score? }` or `{ result: 'unavailable', reason }`.
-- `BotCheckFailed(check, reason, next?)`: `reason` is `'missing'`, `'failed'` or `'unavailable'`.
-- `BOT_TOKEN_MAX_LENGTH` (2048), `BOT_UNAVAILABLE_RETRY_AFTER_SECONDS` (30), `BOT_CONFIGURATION_SCHEMA`.
+- `BotCheckFailed(check, reason, next?)`: `reason` (`BotCheckFailureReason`) is `'missing'`, `'failed'` or `'unavailable'`.
+- `BOT_TOKEN_MAX_LENGTH` (2048) and `BOT_UNAVAILABLE_RETRY_AFTER_SECONDS` (30).
+- `IBotConfiguration` types `http.bot`, `IBotCheckConfiguration` one entry of `checks`, and `BotUnavailableMode` its `onUnavailable`. `BOT_CONFIGURATION_SCHEMA` is the JSON schema of `http.bot`.
+
+## Related
+
+- [`@spinajs/http-bot`](../http-bot/README.md): the reCAPTCHA v3 and v2 verifiers.
+- [Throttling](18-throttling.md): limits how often a client may call the same route.
+- [Route middlewares](14-route-middlewares.md): where `@BotCheck` runs in the route.

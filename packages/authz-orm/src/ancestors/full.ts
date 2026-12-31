@@ -1,8 +1,9 @@
 import { AuthzConfigError, resourceKey } from '@spinajs/authz';
 import type { ResourceRef, ResourceType } from '@spinajs/authz';
 import type { OrmDriver } from '@spinajs/orm';
+import { compareStrings, idText } from '@spinajs/util';
 
-import { idText, tableOf } from '../ids.js';
+import { tableOf } from '../ids.js';
 import { selectFrom } from '../records.js';
 import { classesOf, entryOf, typesAbove, withTableParents } from '../registry.js';
 import { closeOver } from './closure.js';
@@ -113,7 +114,7 @@ export async function ancestorTypesOf(type: ResourceType): Promise<ResourceType[
 /** The types among `linked` that no `@Parent` chain of `type` reaches in this process (all of them for a type no class declares). */
 export function undeclaredAncestorTypes(type: ResourceType, linked: Iterable<ResourceType>): ResourceType[] {
   const declared = new Set<ResourceType>([type, ...typesAbove(type)]);
-  return [...new Set(linked)].filter((t) => !declared.has(t)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return [...new Set(linked)].filter((t) => !declared.has(t)).sort(compareStrings);
 }
 
 export function undeclaredLinks(type: ResourceType, undeclared: readonly ResourceType[]): string {

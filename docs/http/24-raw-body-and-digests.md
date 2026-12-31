@@ -14,8 +14,8 @@
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@RequestStream(options?)` | parameter | `{ maxBytes?: number }`: a non-negative safe integer, checked when the class is declared (`InvalidArgument` otherwise) | The raw body as a `NodeJS.ReadableStream`; `415` when a parser took it. Type `RequestStreamArg`. |
-| `@ContentDigest(options?)` | parameter | `{ required?: boolean; algorithms?: string[] }` | `Map<algorithm, digest bytes>`; an empty map when the header is absent and not `required`. `400` when it is absent and `required`, malformed, or (with `algorithms`) carries none of the listed algorithms. Other algorithms are dropped from the map. Type `ContentDigestArg`. |
+| `@RequestStream(options?)` | parameter | `IRequestStreamOptions`, `{ maxBytes?: number }`: a non-negative safe integer, checked when the class is declared (`InvalidArgument` otherwise) | The raw body as a `NodeJS.ReadableStream`; `415` when a parser took it. Type `RequestStreamArg`. |
+| `@ContentDigest(options?)` | parameter | `IContentDigestOptions`, `{ required?: boolean; algorithms?: string[] }` | `Map<algorithm, digest bytes>`; an empty map when the header is absent and not `required`. `400` when it is absent and `required`, malformed, or (with `algorithms`) carries none of the listed algorithms. Other algorithms are dropped from the map. Type `ContentDigestArg`. |
 
 `parseContentDigest(header: string): Map<string, Buffer>` is exported for other uses, for example a `Repr-Digest` header; it throws `InvalidArgument` (`400` in a route) on a malformed field. `limitRequestStream(req, maxBytes)` is exported too.
 
@@ -79,19 +79,11 @@ Followed as written:
 
 ```ts sample
 import { BadRequest, ResourceDuplicated } from '@spinajs/exceptions';
-import { DigestStream, getFs } from '@spinajs/fs';
+import { DigestStream, getFs, pipeToClose } from '@spinajs/fs';
 import { BaseController, BasePath, ContentDigest, Ok, Param, Put, RequestStream } from '@spinajs/http';
 import type { Readable, Writable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 
 const MAX_BACKUP = 512 * 1024 * 1024;
-
-// 'close' means stored on every provider; on fs-s3 a refused write fails with 'error', possibly after 'finish'
-const closed = (out: Writable) =>
-  new Promise<void>((resolve, reject) => {
-    out.once('close', () => resolve());
-    out.once('error', reject);
-  });
 
 /** PUT /backups/2026-10-23.sql.gz with Content-Digest: sha-256=:<base64>: */
 @BasePath('backups')
@@ -115,11 +107,9 @@ export class BackupsController extends BaseController {
       throw err;
     }
 
-    const done = closed(out);
-    done.catch(() => undefined);
     try {
-      await pipeline(body, hash, out);
-      await done;
+      // resolves once the file is stored; on fs-s3 an exclusive write is refused here
+      await pipeToClose([body, hash], out);
     } catch (err) {
       // the key belongs to someone else when the exclusive write was refused
       if (!(err instanceof ResourceDuplicated)) await backups.rm(key);

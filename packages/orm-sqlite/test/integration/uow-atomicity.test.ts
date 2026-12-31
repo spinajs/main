@@ -9,12 +9,12 @@
  * process, so a rollback that silently did nothing would still look like a pass.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import _ from 'lodash';
 import 'mocha';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -37,32 +37,26 @@ export class UowIntegrationConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'error', target: 'Empty' }],
-        },
-        db: {
-          // The tables are migrated by hand after the Orm boots; each file migrates only its own.
-          StrictTableCheck: false,
-          Migration: { Startup: false },
-          Connections: [
-            {
-              Driver: 'orm-driver-sqlite',
-              Name: 'sqlite',
-              Filename: dbFile,
-              Migration: { Table: 'orm_migrations_uow_integration' },
-            },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'error', target: 'Empty' }],
       },
-      (target: any, source: any) => (_.isArray(target) ? target.concat(source) : undefined),
-    );
+      db: {
+        // The tables are migrated by hand after the Orm boots; each file migrates only its own.
+        StrictTableCheck: false,
+        Migration: { Startup: false },
+        Connections: [
+          {
+            Driver: 'orm-driver-sqlite',
+            Name: 'sqlite',
+            Filename: dbFile,
+            Migration: { Table: 'orm_migrations_uow_integration' },
+          },
+        ],
+      },
+    };
   }
 }
 

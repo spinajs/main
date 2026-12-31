@@ -194,7 +194,7 @@ for (const { kind, low, high } of DIALECTS) {
 
     async function pathsOf(rowKind: RowKind, value: string): Promise<Paths> {
       const { table, id, rows } = fixture(rowKind);
-      for (const t of ['authz_assignment', 'authz_rule', 'authz_subject_membership']) await db.driver.del().from(t);
+      for (const t of ['authz_assignment', 'authz_rule', 'authz_subject_membership']) await db.driver.del().from(t).where(true);
       for (const [t, values] of Object.entries(rows)) await db.driver.insert().into(t).values(values);
       const stale = rowKind === 'deny assignment' || rowKind === 'deny role of a set' || rowKind === 'grant' ? await (await newModel()).listPlan({ principal: userPrincipal('u'), permission: edit, type: 'file' }, context()) : undefined;
       if (value === EXPIRED) await db.driver.update().in(table).update({ expires_at: new Date(Date.now() - 86_400_000) }).where(table === 'authz_subject_membership' ? 'member_key' : 'id', id);
@@ -258,7 +258,7 @@ for (const { kind, low, high } of DIALECTS) {
 
     it('a plan kept until its deny expires still hides that deny once the expiry turns unreadable', async () => {
       const soon = new Date(Math.ceil(Date.now() / 1000) * 1000 + 3_600_000);
-      for (const t of ['authz_assignment', 'authz_rule', 'authz_subject_membership']) await db.driver.del().from(t);
+      for (const t of ['authz_assignment', 'authz_rule', 'authz_subject_membership']) await db.driver.del().from(t).where(true);
       await db.driver.insert().into('authz_assignment').values([{ ...assignment('t', user, 'blocked', O1), expires_at: soon }, assignment('e', user, 'editor', P1)]);
       const kept = await (await newModel()).listPlan({ principal: userPrincipal('u'), permission: edit, type: 'file' }, context());
       expect(kept.kind === 'terms' ? kept.validUntil?.getTime() : kept.kind, 'kept until the deny expires').to.equal(soon.getTime());
@@ -278,7 +278,7 @@ for (const { kind, low, high } of DIALECTS) {
       const spellings = kind === 'sqlite' ? ["'2027-01-01T00:00:00.000Z'", "'2027-01-01 00:00:00'", "'2027-01-01T00:00:00Z '", "'2027-01-01  00:00:00'", "'2027-01-01T24:30:00Z'", "'2027-01-01T00:00:00 +02:00'"] : ["'2027-01-01 00:00:00'"];
       const values = [...low, ...high, EXPIRED, NONE, ...spellings, ...overListed];
       const at = new Date();
-      await db.driver.del().from('authz_assignment');
+      await db.driver.del().from('authz_assignment').where(true);
       await db.driver.insert().into('authz_assignment').values(values.map((_, i) => assignment(`v${i}`, { type: 'user', id: `v${i}` }, 'editor', P1)));
       for (const [i, value] of values.entries()) {
         if (value === EXPIRED) await db.driver.update().in('authz_assignment').update({ expires_at: new Date(at.getTime() - 86_400_000) }).where('id', `v${i}`);
