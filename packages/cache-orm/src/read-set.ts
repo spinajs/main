@@ -187,16 +187,16 @@ function termColumn(statement: IQueryStatement): string | undefined {
   return undefined;
 }
 
-function termValues(statement: IQueryStatement, text: (value: unknown) => string | undefined = tagValue): string[] | undefined {
+function termValues(statement: IQueryStatement): string[] | undefined {
   const raw: readonly unknown[] = statement instanceof WhereStatement ? [statement.Value] : statement instanceof InStatement ? statement.Values : [];
-  const values = raw.map((value) => text(value));
+  const values = raw.map(tagValue);
   return values.length > 0 && values.every(isDefined) ? unique(values) : undefined;
 }
 
 /** What the terms restrict `column` to, from the first term on it whose values all have a text. */
-export function valuesOn(terms: readonly IQueryStatement[], column: string, text?: (value: unknown) => string | undefined): string[] | undefined {
+export function valuesOn(terms: readonly IQueryStatement[], column: string): string[] | undefined {
   for (const term of terms) {
-    const values = termColumn(term) === column ? termValues(term, text) : undefined;
+    const values = termColumn(term) === column ? termValues(term) : undefined;
     if (values !== undefined) {
       return values;
     }

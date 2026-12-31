@@ -163,6 +163,8 @@ export async function mailInvoice(invoiceNo: string, customer: { name: string; e
 
 ```ts
 // the worker entry, with SendInvoiceMail imported
+// before the queue service, so that the database closes after the last jobs
+await DI.resolve(Orm);
 const queue = await DI.resolve(QueueService);
 await queue.consume(SendInvoiceMail);
 ```
