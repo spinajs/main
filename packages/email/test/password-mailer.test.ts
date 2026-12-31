@@ -10,6 +10,7 @@ import { capturingEmailService, dump, holds, recordPerf } from './capture.js';
 const SECRET = 'Zx9-secret_Q7w';
 const URL_BASE = 'https://app.example.com/password-reset';
 const RESET_URL = `${URL_BASE}?token=${SECRET}&email=alice%40example.com`;
+const NEW_ADDRESS_LINK = `https://app.example.com/verify?token=${SECRET}&email=new%40example.com`;
 
 const aMail = (over: Partial<IPasswordMail> = {}): IPasswordMail => ({
   identity: { type: 'user', id: 'u-1' },
@@ -17,6 +18,7 @@ const aMail = (over: Partial<IPasswordMail> = {}): IPasswordMail => ({
   to: { email: 'alice@example.com', name: 'Alice' },
   secret: SECRET,
   url: URL_BASE,
+  link: RESET_URL,
   ttlSeconds: 3600,
   ...over,
 });
@@ -85,20 +87,20 @@ describe('EmailPasswordMailer', () => {
 
   it('sends an email-change mail with its own template and subject, and the link to the new address', async () => {
     const { mailer, sender } = mailerWith();
-    await mailer.send(aMail({ purpose: 'email-change', to: { email: 'new@example.com' }, url: 'https://app.example.com/verify' }));
+    await mailer.send(aMail({ purpose: 'email-change', to: { email: 'new@example.com' }, link: NEW_ADDRESS_LINK }));
 
     const m = sender.Captured[0];
     expect(m.to).to.deep.equal(['new@example.com']);
     expect(m.subject).to.equal('Confirm your new email address');
     expect(m.tag).to.equal('authn-password-email-change');
     expect(m.template).to.deep.equal({ file: 'authn/email-change.mjml', fs: 'email-builtin-templates' });
-    expect(m.model).to.include({ Email: 'new@example.com', ActionUrl: `https://app.example.com/verify?token=${SECRET}&email=new%40example.com` });
+    expect(m.model).to.include({ Email: 'new@example.com', ActionUrl: NEW_ADDRESS_LINK });
     expect(m.redact).to.include(SECRET);
   });
 
-  it('without a url leaves ActionUrl and ResetUrl empty and keeps the token in the model', async () => {
+  it('without a link leaves ActionUrl and ResetUrl empty and keeps the token in the model', async () => {
     const { mailer, sender } = mailerWith();
-    await mailer.send(aMail({ url: '' }));
+    await mailer.send(aMail({ url: '', link: '' }));
 
     const m = sender.Captured[0];
     expect(m.model).to.include({ ActionUrl: '', ResetUrl: '', Token: SECRET });

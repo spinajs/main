@@ -955,6 +955,13 @@ export type CodeRequestResult = {
     readonly status: "throttled";
     readonly retryAfterSeconds: number;
 };
+/** An invitation link, handed out once. Whoever holds it can set the password of the account: never log, store or queue it. */
+export interface InviteLink {
+    readonly url: string;
+    readonly expiresAt: Date;
+    /** Whether the same link was also mailed to the account. */
+    readonly mailed: boolean;
+}
 /** Why a password stops working. */
 export type PasswordExpiry = {
     /**
@@ -1001,6 +1008,15 @@ export declare abstract class PasswordService {
     abstract invite(id: IdentityRef, ctx: AuthnContext, opts?: {
         readonly actor?: PrincipalRef;
     }): Promise<void>;
+    /**
+     * The invitation as a link for the caller to pass on: the one secret an administrator may read, once, in the answer to the call
+     * that issued it (SR-09). It voids every earlier invite secret of `id`; with `mail` the owner is also sent this same link. Throws
+     * for an identity that does not wait for an invitation. Optional: without it invitations go out by mail only.
+     */
+    inviteLink?(id: IdentityRef, ctx: AuthnContext, opts?: {
+        readonly actor?: PrincipalRef;
+        readonly mail?: boolean;
+    }): Promise<InviteLink>;
     /** GET /auth/password/policy. */
     abstract policy(): PasswordPolicy;
     /**

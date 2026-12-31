@@ -1,6 +1,6 @@
 # Password mailer
 
-`PasswordMailer` sends the reset and invite messages that carry a single-use secret. `LocalPasswordService.deliver()` calls it right after it issues the secret, when a dispatched mail request is delivered ([Mail delivery](13-mail-delivery.md)). The package ships only the abstract class; `@spinajs/users` registers `EmailPasswordMailer` from `@spinajs/email` unless the app registered its own.
+`PasswordMailer` sends the reset and invite messages that carry a single-use secret. `LocalPasswordService.deliver()` calls it right after it issues the secret, when a dispatched mail request is delivered ([Mail delivery](13-mail-delivery.md)). `inviteLink()` with `mail: true` calls it directly. The package ships only the abstract class; `@spinajs/users` registers `EmailPasswordMailer` from `@spinajs/email` unless the app registered its own.
 
 ## How it works
 
@@ -18,7 +18,8 @@
 | `to` | `{ email?: string; name?: string }` | From `IdentityStore.display()`; for `email-change` the pending address. |
 | `secret` | `string` | The raw single-use secret. For purpose `code`, the code itself. |
 | `code` | `string`, optional | The 6-digit code of purpose `code` ([Email codes](15-email-codes.md)). That mail has no link: `url` is `''`. |
-| `url` | `string` | `authn.local.reset.url`, the page that redeems the secret, for both purposes. May be `''`. |
+| `url` | `string` | `authn.local.reset.url`, the page that redeems the secret, for a reset and an invite; `authn.local.verify.url` for `verify` and `email-change`. May be `''`. |
+| `link` | `string` | `url` with the query parameters `token` (the secret) and `email`, ready to send. For `account-exists`, which has no secret, `url` as it is. `''` without a `url` and for a `code`. |
 | `ttlSeconds` | `number` | `authn.local.reset.ttlSeconds` or `authn.local.invite.ttlSeconds`. |
 | `lang` | `string`, optional | The language of the request, when it named one. |
 
@@ -33,7 +34,7 @@ What happens to an error from `send()` depends on the delivery, never on the flo
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.local.reset.url` | `string` | `''` | a URL | Passed as `mail.url`. |
+| `authn.local.reset.url` | `string` | `''` | a URL | Passed as `mail.url`, and in `mail.link` with the secret. |
 | `authn.local.reset.ttlSeconds` | `integer` | `3600` | `>= 1` | Passed as `mail.ttlSeconds` for a reset. |
 | `authn.local.invite.ttlSeconds` | `integer` | `900` | `>= 1` | Passed as `mail.ttlSeconds` for an invite. |
 
@@ -47,7 +48,7 @@ The default mailer's own keys (`email.password.*`) are on [Password mails](../em
 
 The contract for every implementation (SR-09):
 
-- Render and send at once. Never put `secret`, or a link that holds it, into a queue, a database row, an event or a log line.
+- Render and send at once. Never put `secret`, or `link`, which holds it, into a queue, a database row, an event or a log line.
 - An error must not carry the secret in its message.
 - Throw when the message cannot be sent; the calling flow decides what to do with it.
 
@@ -105,8 +106,8 @@ export function useSmsMailer(sms: SmsGateway, staff: StaffDirectory): void {
 ## Important behaviour
 
 - **No mailer, no secret.** Without a registered `PasswordMailer`, reset and invite issue nothing and send nothing; the flows still answer as usual.
-- **The secret is issued right before `send()`** and exists nowhere else: `LocalPasswordService` never returns it, and neither its events nor a queued `AuthnMailJob` hold it.
-- **`url` is the reset URL for invites too.** Build the invite link from it, or ignore it and use your own page per `purpose`.
+- **The secret is issued right before `send()`** and exists nowhere else: neither the events of `LocalPasswordService` nor a queued `AuthnMailJob` hold it. Only [`inviteLink()`](06-reset-and-invite.md#invitelinkid-ctx--actor-mail-) returns one, inside its link.
+- **`url` is the reset URL for invites too.** Send `link`, or build a link to your own page per `purpose` from `secret`.
 - **The mailer is optional.** An app without one boots; only the mails are skipped, each with a logged warning. Register it before `PasswordService` is first resolved: the service takes it when it is built.
 
 ## Best practices

@@ -6,19 +6,21 @@ export interface PasswordMail {
   readonly identity: IdentityRef;
   readonly purpose: AuthnMailPurpose;
   readonly to: { readonly email?: string; readonly name?: string };
-  /** The raw single-use secret; the link is built from it and `url`. For purpose `code`, the code itself. */
+  /** The raw single-use secret. For purpose `code`, the code itself. */
   readonly secret: string;
   /** The 6-digit code of purpose `code`; there is no link. */
   readonly code?: string;
-  /** `authn.local.reset.url`, the page that redeems the secret. */
+  /** `authn.local.reset.url`, or `authn.local.verify.url`: the page that redeems the secret. */
   readonly url: string;
+  /** `url` with the secret and the address in it, ready to send; the plain `url` without a secret, '' without a page and for a code. */
+  readonly link: string;
   readonly ttlSeconds: number;
   readonly lang?: string;
 }
 
 /**
  * Sends reset and invite mails. The secret is issued right before `send` and exists nowhere else, so an implementation renders
- * and sends at once and never puts `secret` (or the link holding it) into a queued, persisted or logged payload (SR-09). A
+ * and sends at once and never puts `secret` (or `link`, which holds it) into a queued, persisted or logged payload (SR-09). A
  * failure must not carry the secret in its error either.
  */
 export abstract class PasswordMailer {
