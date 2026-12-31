@@ -132,8 +132,6 @@ export class CacheService extends BusMember implements CacheHost {
     try {
       await this.Messages.publish([...new Set(tags)]);
     } catch (error) {
-      // An application without its bootstrappers may end the bus before the server.
-      if (this.Messages.Disposed) await this.apply(stampBumps(tags));
       try {
         this.Log.warn({ error, tags: tags.length }, `cache: publishing ${tags.length} tags failed; other processes keep their entries until they end`);
       } catch {
