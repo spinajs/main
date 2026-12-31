@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { ClientEventName, ClientEventPayload, CommandName, CommandPayload, CommandResult, ContractOf, DEFAULT_RETRYABLE, ERROR_CODES, ErrorCode, EventName, EventPayload, ID_PATTERN, MAX_ID_LENGTH, MAX_KEY_LENGTH, MAX_NAME_LENGTH, NAME_PATTERN, PROTOCOL_VERSION, SYSTEM_EVENTS, SocketException, WIRE_EVENTS, defineContract, isCancelFrame, isCommandRequest, isErrorCode, isEventFrame, isKey, isSocketError } from '../src/index.js';
+import { ClientEventName, ClientEventPayload, CommandName, CommandPayload, CommandResult, ContractOf, DEFAULT_RETRYABLE, ERROR_CODES, ErrorCode, EventName, EventPayload, ID_PATTERN, MAX_ID_LENGTH, MAX_KEY_LENGTH, MAX_NAME_LENGTH, NAME_PATTERN, PROTOCOL_VERSION, SYSTEM_EVENTS, SocketException, WIRE_EVENTS, defineContract, isCancelFrame, isCommandReply, isCommandRequest, isErrorCode, isEventFrame, isKey, isSocketError } from '../src/index.js';
 import { isChunk, isStreamCredit, isStreamEnd, isStreamFail } from '../src/index.js';
 
 type DocsContract = {
@@ -16,7 +16,7 @@ describe('http-socket-common', () => {
     });
 
     it('names the wire and system events', () => {
-      expect(WIRE_EVENTS).to.deep.equal({ command: 'cmd', event: 'evt', chunk: 'chunk', end: 'end', fail: 'fail', credit: 'credit', cancel: 'cancel' });
+      expect(WIRE_EVENTS).to.deep.equal({ command: 'cmd', event: 'evt', chunk: 'chunk', end: 'end', fail: 'fail', credit: 'credit', cancel: 'cancel', ask: 'ask' });
       expect(SYSTEM_EVENTS).to.deep.equal({ shutdown: 'sys.shutdown', disconnect: 'sys.disconnect' });
     });
   });
@@ -115,6 +115,17 @@ describe('http-socket-common', () => {
       for (const name of [longest + 'x', 'docs.open\n', 'docs open', 'docs/open', 'dócs', '<script>']) {
         expect(isCommandRequest({ id: 'r1', name }), JSON.stringify(name)).to.be.false;
         expect(isEventFrame({ name, payload: null }), JSON.stringify(name)).to.be.false;
+      }
+    });
+
+    it('checks a command reply: an id, ok, and a wire error when it is not ok', () => {
+      const error = { code: 'conflict', message: 'busy', retryable: false };
+      for (const reply of [{ id: 'r1', ok: true, result: 5 }, { id: 'r1', ok: true }, { id: 'r1', ok: true, stream: true }, { id: 'r1', ok: false, error }]) {
+        expect(isCommandReply(reply), JSON.stringify(reply)).to.be.true;
+      }
+
+      for (const reply of [null, undefined, 'ok', { ok: true }, { id: 'r 1', ok: true }, { id: 'r1' }, { id: 'r1', ok: 1 }, { id: 'r1', ok: false }, { id: 'r1', ok: false, error: { code: 'teapot', message: 'x', retryable: false } }]) {
+        expect(isCommandReply(reply), JSON.stringify(reply)).to.be.false;
       }
     });
 

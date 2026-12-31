@@ -1,6 +1,6 @@
 # Rooms and server push
 
-The server pushes events to clients through `SocketHub` (by room, by connection id, to everyone in a room set) or through one `SocketConnection`. Rooms are a server decision: a client asks to join through an ordinary command, and the handler joins it.
+The server pushes events to clients through `SocketHub` (by room, by connection id, to everyone in a room set) or through one `SocketConnection`. `SocketHub.request()` asks one client and waits for its answer. Rooms are a server decision: a client asks to join through an ordinary command, and the handler joins it.
 
 ## How it works
 
@@ -24,6 +24,7 @@ The server pushes events to clients through `SocketHub` (by room, by connection 
 | `to(room \| rooms).emit(name, payload)` | Every connection in the rooms, on every instance |
 | `toLocal(room \| rooms).emit(name, payload)` | The same, on this instance only, even with an adapter |
 | `toConnection(id).emit(name, payload)` | One connection; without an adapter, an id this instance does not hold is dropped |
+| `request(connectionId, name, payload, { timeoutMs })` | Asks one connection and resolves with its answer; see [Ask a client and wait](#ask-a-client-and-wait) |
 | `join(connectionId, room \| rooms)`, `leave(connectionId, room)` | Join or leave on behalf of a connection |
 | `connectionsIn(room)` | Ids of the connections in a room (`Promise<string[]>`) |
 | `disconnect(connectionId, reason)` | Sends `sys.disconnect { reason }`, then closes; socket.io does not auto-reconnect after it |
@@ -40,6 +41,66 @@ The server pushes events to clients through `SocketHub` (by room, by connection 
 | `context` | the keys the handshake's `SocketConnectionContext`s set, part of every call's store; a copy (see [Connection context](18-connection-context.md)) |
 | `rooms`, `connected`, `connectedAt`, `recovered`, `signal` | joined rooms (without its own id); state; the signal aborted when the connection closes |
 | `emit(name, payload)`, `join(room)`, `leave(room)`, `disconnect(reason)` | push to this connection; rooms; close with `sys.disconnect { reason }` |
+
+### Ask a client and wait
+
+`hub.request()` sends one request and waits for the answer of the handler the client set with [`client.handle(name, handler)`](../http-socket-client/09-server-requests.md).
+
+```ts sample
+import { Autoinject, Injectable } from '@spinajs/di';
+import { SocketException, SocketHub } from '@spinajs/http-socket';
+import { DataValidator } from '@spinajs/validation';
+
+export interface PoolStatus {
+  free: number;
+}
+
+const POOL_STATUS = { type: 'object', required: ['free'], properties: { free: { type: 'integer', minimum: 0 } } };
+
+@Injectable()
+export class PoolMonitor {
+  @Autoinject()
+  protected Hub: SocketHub;
+
+  @Autoinject()
+  protected Validator: DataValidator;
+
+  /** The free slots of a worker; null when the worker is gone or too slow. */
+  public async freeSlots(connectionId: string, poolId: string): Promise<number | null> {
+    let status: PoolStatus;
+    try {
+      status = await this.Hub.request<PoolStatus>(connectionId, 'pool.status', { poolId }, { timeoutMs: 5_000 });
+    } catch (err) {
+      if (err instanceof SocketException && ['not_found', 'unavailable', 'deadline_exceeded'].includes(err.code)) {
+        return null;
+      }
+      throw err;
+    }
+
+    // throws ValidationFailed for an answer of another shape
+    this.Validator.validate(POOL_STATUS, status);
+    return status.free;
+  }
+}
+```
+
+It rejects with a `SocketException`:
+
+| Code | When |
+| --- | --- |
+| `not_found` | No instance holds the id, or `SocketPrincipalGuard` is closing the connection. At once |
+| `unavailable` | The connection closed while the server waited, or the server shut down |
+| `deadline_exceeded` | No answer within `timeoutMs`; also a client older than this feature |
+| `unimplemented` | The client has no handler for the name |
+| `resource_exhausted` | The answer is larger than `http.socket.maxPayloadBytes` |
+| `failed_precondition` | The answer is malformed, or the client's handler failed (its code is `internal`) |
+| Any other code | The client's handler threw a `SocketException` with it |
+
+- **The answer is untrusted.** The server checks its size and its outer shape. Validate the result against a schema, as in the sample.
+- The message of the error is the server's. The client's own error, with its `message` and `details`, is in `error.cause`, which never goes over the wire.
+- The code is the client's choice. Map the error before you answer another client with it.
+- There is one attempt and nothing is stored. A question that must survive a disconnect belongs in a table or a queue.
+- A request asks one connection, not a principal: a principal can have several.
 
 ### `SocketHub`: push to a principal on every device
 
@@ -69,7 +130,7 @@ export async function notifyExportReady(principal: Principal, exportId: string) 
 
 ## Important behaviour
 
-- A push name must match `NAME_PATTERN` (`[\w.:-]`, at most 128 characters) and must not start with `sys.`, or `emit()` throws `InvalidArgument`. The check runs even when nothing is sent.
+- A push or request name must match `NAME_PATTERN` (`[\w.:-]`, at most 128 characters) and must not start with `sys.`, or `emit()` throws and `request()` rejects with `InvalidArgument`. The check runs even when nothing is sent.
 - A room list must be non-empty and hold non-empty strings, or `to()` throws `InvalidArgument`: socket.io treats an empty room set as every socket.
 - Every hub method but `connection()` and `Connections` throws `InvalidOperation` before `SocketServer` resolved and after it shut down.
 - `toLocal()` exists for pushes every instance makes itself, such as one routed from a cluster-wide change bus; `to()` would deliver those once per instance.

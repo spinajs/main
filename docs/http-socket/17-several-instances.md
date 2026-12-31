@@ -6,9 +6,10 @@ Behind a load balancer, several server instances share the work. A socket.io ada
 
 1. Set `http.socket.adapter` to a socket.io adapter (for example the Redis adapter). `SocketServer` passes it to socket.io's `adapter` option.
 2. `SocketHub.to()`, `toConnection()`, `join()`, `leave()`, `connectionsIn()` and `disconnect()` go through the adapter, so they reach every instance.
-3. `SocketHub.toLocal()`, `connection()` and `Connections` stay on this instance.
-4. Shutdown disconnects only this instance's clients (`io.local`) and sends `sys.shutdown` per local connection, so a restart of one instance does not touch the others.
-5. With the polling transport, a client's requests must reach the instance that holds its session: use sticky sessions at the load balancer.
+3. `SocketHub.request()` asks a connection of this instance directly, and any other through the adapter.
+4. `SocketHub.toLocal()`, `connection()` and `Connections` stay on this instance.
+5. Shutdown disconnects only this instance's clients (`io.local`) and sends `sys.shutdown` per local connection, so a restart of one instance does not touch the others.
+6. With the polling transport, a client's requests must reach the instance that holds its session: use sticky sessions at the load balancer.
 
 ## Configuration
 
@@ -90,6 +91,8 @@ export class PriceTicker {
 ## Important behaviour
 
 - `SocketHub.toConnection(id)` without an adapter drops an id this instance does not hold; with an adapter it is sent as a room.
+- `SocketHub.request()` to a connection of another instance needs an adapter with acknowledgements across instances (`broadcastWithAck()` and `serverCount()`). It is tested on `ClusterAdapterWithHeartbeat` of `socket.io-adapter`, the base of several socket.io adapters, with an in-memory transport, and not against Redis.
+- When such a remote connection closes, or an instance died without notice, `request()` ends with `deadline_exceeded`, not at once: only the instance that holds a connection sees it close.
 - `SocketHub.Connections.size` is the local count; `toLocal()` throws while the hub is detached, so check it, or guard the push, before shutdown completes.
 - Connection state recovery needs an adapter that supports it; a client that reconnects to another instance gets a full handshake.
 - Shutdown closes the adapter (waiting at most 1 s).

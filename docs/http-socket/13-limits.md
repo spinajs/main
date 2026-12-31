@@ -89,6 +89,7 @@ export class RenderRate extends SocketMiddleware {
 - The size refusal is the one `resource_exhausted` that is not retryable: resending the same payload cannot succeed.
 - The rate token is taken before any other check, so no refusal or log line comes for free.
 - A refused frame without an ack is dropped silently.
+- A client's answer to `SocketHub.request()` has the `maxPayloadBytes` limit too; it costs no rate token.
 - An open stream holds no in-flight slot; it holds a stream slot (`streams.maxPerConnection`).
 - The in-flight slot is kept until the handler settles, so cancel-and-resend cannot run unbounded handlers.
 - `maxInFlightEventsPerConnection` below `rate.burst` fails the configuration schema: it would drop events the rate limit lets through.

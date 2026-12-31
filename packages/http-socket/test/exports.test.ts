@@ -105,6 +105,7 @@ const PUBLIC_API = [
   'isAllowedOrigin',
   'isCancelFrame',
   'isChunk',
+  'isCommandReply',
   'isCommandRequest',
   'isErrorCode',
   'isEventFrame',
@@ -136,7 +137,7 @@ describe('@spinajs/http-socket public surface', () => {
   });
 
   it('exposes the hub push API', () => {
-    for (const method of ['to', 'toLocal', 'toConnection', 'join', 'leave', 'connectionsIn', 'disconnect', 'connection']) {
+    for (const method of ['to', 'toLocal', 'toConnection', 'join', 'leave', 'connectionsIn', 'disconnect', 'connection', 'request']) {
       expect(api.SocketHub.prototype, method).to.have.property(method);
     }
   });

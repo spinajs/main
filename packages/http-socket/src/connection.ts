@@ -1,10 +1,11 @@
 import { Socket } from 'socket.io';
 import type { Principal } from '@spinajs/authz';
-import { DisconnectNotice, EventFrame, SYSTEM_EVENTS, SocketException, WIRE_EVENTS } from '@spinajs/http-socket-common';
+import { CommandRequest, DisconnectNotice, EventFrame, SYSTEM_EVENTS, SocketException, WIRE_EVENTS } from '@spinajs/http-socket-common';
 import { assertPushName } from './push-name.js';
 import type { RealIp } from '@spinajs/http';
 import { ISocketAuthState, ISocketClientState, ISocketHandshake } from './interfaces.js';
 import { connectionContextOf } from './connection-context.js';
+import { untilAborted } from './limits.js';
 
 export function parseCookies(header: string | undefined): Record<string, string> {
   const cookies = Object.create(null) as Record<string, string>;
@@ -171,6 +172,13 @@ export class SocketConnection<D extends Record<string, unknown> = Record<string,
   protected send<P>(name: string, payload: P): void {
     const frame: EventFrame<P> = { name, payload };
     this.socket.emit(WIRE_EVENTS.event, frame);
+  }
+
+  /** @internal The client's answer as it came; SocketHub.request() checks it. */
+  public ask(request: CommandRequest, timeoutMs: number): Promise<unknown> {
+    return untilAborted(this.socket.timeout(timeoutMs).emitWithAck(WIRE_EVENTS.ask, request), this.signal).catch((err: unknown) => {
+      throw this.signal.aborted ? new SocketException('unavailable', `the connection closed before the client answered ${request.name}`) : err;
+    });
   }
 
   /**

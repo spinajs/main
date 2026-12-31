@@ -11,7 +11,7 @@ describe('public entry', () => {
   });
 
   it('keeps the internals private', () => {
-    for (const name of ['Connection', 'CommandDispatcher', 'Emitter', 'randomId', 'DurableQueue', 'StreamDispatcher', 'ClientStream']) {
+    for (const name of ['Connection', 'CommandDispatcher', 'Emitter', 'randomId', 'DurableQueue', 'StreamDispatcher', 'ClientStream', 'RequestResponder']) {
       expect(api, name).to.not.have.property(name);
     }
   });

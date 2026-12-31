@@ -31,6 +31,10 @@ The client emits `cancel` (`CancelFrame`: `id`) for a running command or stream.
 
 `evt` (`WIRE_EVENTS.event`) carries an `EventFrame` (`name`, `payload`) in either direction. Events are fire-and-forget: no ack, no reply. The server drops a malformed client event and logs it at debug level.
 
+### Requests of the server
+
+`ask` (`WIRE_EVENTS.ask`) is the command in the other direction: the server emits a `CommandRequest` with `id`, `name` and `payload`, and the client answers through the socket.io ack with a `CommandResultReply` or a `CommandErrorReply` that repeats the `id`. There are no streams and no cancel. A client without this event does not answer, so the server runs into its timeout.
+
 ### System events
 
 The server sends two `evt` frames with names from `SYSTEM_EVENTS`:
@@ -52,6 +56,8 @@ sequenceDiagram
   C->>S: credit { id, credits: 8 }
   S->>C: end { id, seq: 1 }
   C->>S: cancel { id }
+  S->>C: ask { id, name, payload }
+  C-->>S: ack { id, ok: true, result }
   S->>C: evt { name: 'sys.shutdown', payload: { retryAfterMs } }
 ```
 
@@ -64,6 +70,7 @@ sequenceDiagram
 | `WIRE_EVENTS.event` | `'evt'` | Either direction, fire-and-forget. |
 | `WIRE_EVENTS.chunk` / `end` / `fail` | `'chunk'` / `'end'` / `'fail'` | Server to client stream frames. |
 | `WIRE_EVENTS.credit` / `cancel` | `'credit'` / `'cancel'` | Client to server. |
+| `WIRE_EVENTS.ask` | `'ask'` | Server to client, answered through the socket.io ack. |
 | `SYSTEM_EVENTS.shutdown` | `'sys.shutdown'` | Server shutdown notice. |
 | `SYSTEM_EVENTS.disconnect` | `'sys.disconnect'` | Server kick notice. |
 

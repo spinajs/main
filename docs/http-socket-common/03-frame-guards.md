@@ -14,6 +14,7 @@ Type guards that check an untrusted value against an envelope shape, and the rul
 | Guard | Narrows to | Checks |
 | --- | --- | --- |
 | `isCommandRequest(v)` | `CommandRequest` | `id` by `isId`, `name` by `isName`, `idempotencyKey` and `after` by `isKey` when present, `deadline` a finite number, `traceparent` a string, `credits` an integer above `0`. |
+| `isCommandReply(v)` | `CommandReply` | `id` by `isId`, `ok` a boolean, `error` by `isSocketError` when `ok` is `false`. |
 | `isEventFrame(v)` | `EventFrame` | `name` by `isName`. |
 | `isCancelFrame(v)` | `CancelFrame` | `id` by `isId`. |
 | `isChunk(v)` | `Chunk` | `id` by `isId`, `seq` an integer `>= 0`. |
@@ -23,14 +24,14 @@ Type guards that check an untrusted value against an envelope shape, and the rul
 | `isErrorCode(v)` | `ErrorCode` | One of `ERROR_CODES`. |
 | `isSocketError(v)` | `SocketError` | `code` by `isErrorCode`, `message` a string, `retryable` a boolean, `retryAfterMs` a finite number when present, `errorId` a string when present. |
 
-Guards check only the fields listed. `payload` and `data` are never inspected: validate them against the command's schema.
+Guards check only the fields listed. `payload`, `data` and `result` are never inspected: validate them against a schema.
 
 ## Naming rules
 
 | Rule | Guard | Pattern | Max length | Applies to |
 | --- | --- | --- | --- | --- |
 | Id | `isId` | `ID_PATTERN` = `/^[\x21-\x7E]+$/` (printable ASCII, no space) | `MAX_ID_LENGTH` = 128 | Command and cancel ids, stream frame ids, handshake `clientId`. |
-| Name | `isName` | `NAME_PATTERN` = `/^[\w.:-]+$/` | `MAX_NAME_LENGTH` = 128 | Command and event names. |
+| Name | `isName` | `NAME_PATTERN` = `/^[\w.:-]+$/` | `MAX_NAME_LENGTH` = 128 | Command, event and request names. |
 | Key | `isKey` | `ID_PATTERN` | `MAX_KEY_LENGTH` = 256 | `idempotencyKey` and `after`. |
 
 Ids and keys end up in log lines, so they cannot hold control characters, spaces or non-ASCII. Names also end up in metric labels, so they are limited to letters, digits, `_`, `.`, `:` and `-`. `MAX_KEY_LENGTH` fits a `clientId`, a separator and a nonce.

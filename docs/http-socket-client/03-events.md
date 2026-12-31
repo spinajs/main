@@ -33,7 +33,7 @@ The server's `sys.shutdown { retryAfterMs }` and `sys.disconnect { reason }` arr
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `onListenerError` | `(error: unknown) => void` | `rethrowAsync`: throws the error from a `setTimeout(0)` | any function | Gets every error a listener throws, and outbox store failures no caller can be rejected with. |
+| `onListenerError` | `(error: unknown) => void` | `rethrowAsync`: throws the error from a `setTimeout(0)` | any function | Gets every error a listener or a [request handler](09-server-requests.md) throws, and outbox store failures no caller can be rejected with. |
 
 ## Services and extension points
 
@@ -138,6 +138,7 @@ export function warnOnShutdown(client: SocketClient, notify: (message: string) =
 ## Related
 
 - [Connection and reconnect](01-connection-and-reconnect.md): when `state`, `auth_required`, `incompatible` and `refused` fire.
+- [Server requests](09-server-requests.md): when the server needs an answer.
 - [Durable commands](04-durable-commands.md): when `acked`, `failed` and `held` fire.
 - [Typed contracts](07-typed-contracts.md): typed event names and payloads.
 - [`@spinajs/http-socket`](../http-socket/README.md): rooms and server push.

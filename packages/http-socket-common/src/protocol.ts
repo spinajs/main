@@ -29,6 +29,8 @@ export const WIRE_EVENTS = {
   /** client → server */
   credit: 'credit',
   cancel: 'cancel',
+  /** server → client `CommandRequest`, answered with a `CommandReply` through the socket.io ack; an older client never answers it */
+  ask: 'ask',
 } as const;
 
 export type WireEventName = (typeof WIRE_EVENTS)[keyof typeof WIRE_EVENTS];
@@ -170,6 +172,10 @@ export function isCommandRequest(value: unknown): value is CommandRequest {
   }
 
   return isId(value.id) && isName(value.name) && (value.idempotencyKey === undefined || isKey(value.idempotencyKey)) && (value.after === undefined || isKey(value.after)) && (value.deadline === undefined || (typeof value.deadline === 'number' && Number.isFinite(value.deadline))) && (value.traceparent === undefined || typeof value.traceparent === 'string') && (value.credits === undefined || isCreditCount(value.credits));
+}
+
+export function isCommandReply(value: unknown): value is CommandReply {
+  return isRecord(value) && isId(value.id) && (value.ok === true || (value.ok === false && isSocketError(value.error)));
 }
 
 export function isEventFrame(value: unknown): value is EventFrame {

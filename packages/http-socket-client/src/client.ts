@@ -7,6 +7,7 @@ import { Emitter, rethrowAsync } from './emitter.js';
 import { randomId } from './ids.js';
 import { MemoryOutboxStore, type OutboxStore } from './outbox.js';
 import type { ReconnectOptions } from './reconnect.js';
+import { RequestResponder, type RequestHandler } from './requests.js';
 import { StreamDispatcher, type StreamOptions } from './streams.js';
 
 export interface SocketClientOptions {
@@ -68,6 +69,7 @@ export class SocketClient {
   private readonly commands: CommandDispatcher;
   private readonly durableQueue: DurableQueue;
   private readonly streams: StreamDispatcher;
+  private readonly requests: RequestResponder;
   private readonly lifecycle: Emitter<ClientLifecycleEvents>;
   private readonly serverEvents: Emitter<ServerEvents>;
   // set once the app calls connect(), disconnect() or close(), which then override autoConnect
@@ -112,6 +114,7 @@ export class SocketClient {
     this.durableQueue.events.on('failed', (event) => this.lifecycle.emit('failed', event));
     this.durableQueue.events.on('held', (event) => this.lifecycle.emit('held', event));
     this.streams = new StreamDispatcher(this.connection, () => this.commands.nextId(), options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS);
+    this.requests = new RequestResponder(this.connection, options.onListenerError);
 
     this.connection.events.on('state', (state, previous) => this.lifecycle.emit('state', state, previous));
     this.connection.events.on('auth_required', (error) => this.lifecycle.emit('auth_required', error));
@@ -179,6 +182,15 @@ export class SocketClient {
    */
   public stream<T = unknown>(name: string, payload?: unknown, options?: StreamOptions): AsyncIterableIterator<T> {
     return this.streams.stream<T>(name, payload, options);
+  }
+
+  /**
+   * Answers the server's `SocketHub.request(connectionId, name, …)`. One handler per name; a second one throws.
+   * A SocketException it throws reaches the server as it is; any other error goes to `onListenerError`, and the server
+   * gets a plain `internal`.
+   */
+  public handle<P = unknown>(name: string, handler: RequestHandler<P>): Unsubscribe {
+    return this.requests.handle(name, handler);
   }
 
   /** Fire-and-forget event to the server; returns false and drops it when not online. */

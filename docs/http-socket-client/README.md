@@ -30,6 +30,7 @@ The main entry imports no Node built-in and uses no Node global; Node-only code 
 | [Durable commands](04-durable-commands.md) | `durable()`: persisted, ordered, exactly-once commands that survive drops and reloads. |
 | [Outbox stores](05-outbox-stores.md) | The `OutboxStore` extension point: memory, IndexedDB, file, or your own. |
 | [Streams](06-streams.md) | `stream()`: a stream reply as an async iterator with credit-based flow control. |
+| [Server requests](09-server-requests.md) | `handle()`: answer a question the server asks this client. |
 | [Typed contracts](07-typed-contracts.md) | `typed()`: command, event and payload types from a contract shared with the server. |
 | [Errors and retries](08-errors-and-retries.md) | Every error the client produces, what `retryable` means, and how to retry. |
 
@@ -47,7 +48,7 @@ The package has no DI registrations. You extend it through these seams:
 | `AuthProvider` (`auth` option) | callback, asked on every (re)connect | [Connection and reconnect](01-connection-and-reconnect.md#authprovider-custom-implementation) |
 | `IoOptions` (`io` option) | pass-through to `socket.io-client` | [Connection and reconnect](01-connection-and-reconnect.md#iooptions-custom-transport-settings) |
 | `ReconnectOptions` / `ReconnectPolicy` | options, and a reusable backoff class | [Errors and retries](08-errors-and-retries.md#reconnectpolicy-reuse-for-your-own-retries) |
-| `onListenerError` | hook for listener and background store errors | [Events](03-events.md#onlistenererror-custom-implementation) |
+| `onListenerError` | hook for listener, request handler and background store errors | [Events](03-events.md#onlistenererror-custom-implementation) |
 | `SocketClient` subclass | override of the public methods | [Commands](02-commands.md#socketclient-subclass-that-adds-call-defaults) |
 | `TypedSocketClient<C>` | compile-time view through a contract | [Typed contracts](07-typed-contracts.md) |
 

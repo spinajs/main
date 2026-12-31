@@ -14,3 +14,4 @@ export { DEFAULT_STREAM_CREDITS } from './streams.js';
 export type { StreamOptions } from './streams.js';
 export { DEFAULT_RECONNECT, MAX_SERVER_HINT_MS, ReconnectPolicy } from './reconnect.js';
 export type { ReconnectOptions } from './reconnect.js';
+export type { RequestHandler } from './requests.js';

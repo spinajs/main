@@ -120,6 +120,13 @@ export class StubServer {
     this.io?.emit(WIRE_EVENTS.event, frame);
   }
 
+  /** What the server's `SocketHub.request` does: the answer of the one connected client, as it came. */
+  public async ask(name: string, payload: unknown): Promise<unknown> {
+    const [socket] = this.io!.sockets.sockets.values();
+    const request: CommandRequest = { id: 'ask-1', name, payload };
+    return socket.timeout(300).emitWithAck(WIRE_EVENTS.ask, request);
+  }
+
   public announceShutdown(retryAfterMs: number): void {
     const notice: ShutdownNotice = { retryAfterMs };
     this.emitEvent(SYSTEM_EVENTS.shutdown, notice);
