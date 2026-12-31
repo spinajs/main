@@ -1,54 +1,31 @@
 # Invalidate cached values across worker threads
 
-Worker threads of one process each boot their own app and hold their own memory cache. An invalidation in one thread must reach the others, or they keep serving the old value until its `ttl` ends. Give the cache a `TagBus` over `BroadcastChannel` of `node:worker_threads`.
+Worker threads of one process each boot their own app and hold their own memory cache. An invalidation in one thread must reach the others, or they keep serving the old value until its `ttl` ends. Send the messages of the [message bus](../../message-bus/README.md) over `BroadcastChannel` of `node:worker_threads`.
 
-This recipe covers worker threads of **one** process only. For several processes or hosts, [`@spinajs/cache-redis`](../../cache-redis/README.md) provides a shared store (`RedisCacheStore`) and a bus over Redis pub/sub (`RedisTagBus`). For another transport (a message broker), implement the same `TagBus` extension point, as in [Variations](#variations).
+This recipe covers worker threads of **one** process only. For several processes or hosts, [`RedisMessageTransport`](../../cache-redis/02-message-transport.md) of `@spinajs/cache-redis` or [`DbMessageTransport`](../../cache-orm/03-tag-log.md#messages-of-the-message-bus) of `@spinajs/cache-orm` carries the messages without code of yours. For another transport, such as a message broker, extend the same class.
 
 ## When to use
 
 - The app runs worker threads, each with its own `MemoryCacheStore`.
 - A write in one thread must drop cached values in all of them.
-- You need a template for your own bus over a shared transport.
+- You need a template for a transport of your own.
 
 ## What you need
 
-- Packages: `@spinajs/cache`, `@spinajs/di`
+- Packages: `@spinajs/cache`, `@spinajs/di`, `@spinajs/message-bus`
 
 ## Steps
 
-1. Extend `TagBus` and implement `publish(bumps)` and `subscribe(fn)` over the transport. `subscribe` returns a function that ends the subscription.
-2. Register it under `TagBus` as a singleton, and call `preferTagBus('<ClassName>', rank)` with a rank above 0 at module load. The cache then picks it over `InProcessTagBus`, whose rank is 0.
-3. Import the module in every thread before its first cache call.
+1. Extend `MessageTransport` and implement `send(message)` and `listen(receive)`. `listen` resolves with a function that stops listening. The [transport for worker threads](../../message-bus/02-transports.md#a-transport-for-worker-threads) is ready to copy: `WorkerTransport` in `src/worker-transport.ts`.
+2. Import the file in the entry file of every thread. It is the only transport that leaves the thread's application, so the bus takes it without a setting.
+3. Invalidate as before. Nothing in the code that uses the cache changes:
 
 ```ts sample
-import { BroadcastChannel } from 'node:worker_threads';
-import { preferTagBus, TagBus } from '@spinajs/cache';
-import type { TagBump } from '@spinajs/cache';
-import { Injectable, Singleton } from '@spinajs/di';
+import { cache } from '@spinajs/cache';
 
-@Singleton()
-@Injectable(TagBus)
-export class WorkerTagBus extends TagBus {
-  private readonly channel = new BroadcastChannel('cache-tag-bumps');
-
-  constructor() {
-    super();
-    // An open channel would otherwise keep the thread alive after its work is done.
-    this.channel.unref();
-  }
-
-  public async publish(bumps: readonly TagBump[]): Promise<void> {
-    this.channel.postMessage(bumps);
-  }
-
-  public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
-    const listener = (event: Event) => fn((event as MessageEvent<TagBump[]>).data);
-    this.channel.addEventListener('message', listener);
-    return () => this.channel.removeEventListener('message', listener);
-  }
+export async function pricesChanged(): Promise<void> {
+  await cache().invalidate(['any:price']);
 }
-
-preferTagBus(WorkerTagBus.name, 10);
 ```
 
 ## How it works
@@ -57,73 +34,41 @@ preferTagBus(WorkerTagBus.name, 10);
 ```mermaid
 sequenceDiagram
   participant A as Worker thread A
-  participant Bus as BroadcastChannel
+  participant T as BroadcastChannel
   participant B as Worker thread B
-  A->>A: invalidate(any:invoice) bumps its own stores
-  A->>Bus: publish the bumps
-  Bus->>B: deliver the bumps
-  B->>B: bump the tags in every configured cache
+  A->>A: invalidate(any:price) drops the tag in its own caches
+  A->>T: send the tags
+  T->>B: deliver the tags
+  B->>B: drop the tags in every configured cache
 ```
 
-- `invalidate(tags)` bumps the tags in every configured cache of the thread's app at once, then publishes the bumps. Every delivered bump is applied the same way, also an echo of the app's own bumps, which costs a miss and nothing else.
-- A bump carries a tag and a stamp, never a key or a value. A bus must deliver each bump with the stamp it was published with, and may repeat or reorder bumps.
-- A failed publish is logged; the local bumps stand. Disposing the container ends the subscription.
-- The bus is picked when the `CacheService` resolves, on the first cache call: `cache.bus` when set, else the registered bus with the highest `preferTagBus` rank.
+- Each thread has a bus of its own. The channel never gives a thread its own message back.
+- A message carries tags, never a key or a value.
+- When the message cannot be sent, `invalidate()` still resolves: a warning is logged and this thread has dropped the tags.
 
-See [The tag bus](../01-bus-and-tiers.md#the-tag-bus) for the full rules.
+See [The message bus](../01-bus-and-tiers.md#the-message-bus) for the full rules.
 
 ## Variations
 
-- **Several processes or hosts.** `BroadcastChannel` does not leave the process. Over Redis, import `@spinajs/cache-redis` and set `cache.bus` to `RedisTagBus` (see [Tag bus over Redis pub/sub](../../cache-redis/01-tag-bus.md)). For another transport, implement the same two methods over it. The cache needs only `publish` and `subscribe`; the transport client is yours. In the sample, `AppPubSub` stands for that client, registered by your app:
-
-```ts sample
-import { preferTagBus, TagBus } from '@spinajs/cache';
-import type { TagBump } from '@spinajs/cache';
-import { Autoinject, Injectable, Singleton } from '@spinajs/di';
-
-export abstract class AppPubSub {
-  public abstract publish(channel: string, message: string): Promise<void>;
-  public abstract subscribe(channel: string, handler: (message: string) => void): () => void;
-}
-
-@Singleton()
-@Injectable(TagBus)
-export class SharedTagBus extends TagBus {
-  @Autoinject()
-  protected PubSub: AppPubSub;
-
-  public async publish(bumps: readonly TagBump[]): Promise<void> {
-    await this.PubSub.publish('cache-tag-bumps', JSON.stringify(bumps));
-  }
-
-  public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
-    return this.PubSub.subscribe('cache-tag-bumps', (message) => fn(JSON.parse(message) as TagBump[]));
-  }
-}
-
-preferTagBus(SharedTagBus.name, 20);
-```
-
-- **Name the bus in configuration.** `cache.bus` takes the class name of any registered `TagBus` and wins over the ranks, for example `InProcessTagBus` in tests. A name nobody registered fails the first cache call with `InvalidOption`.
+- **Name the transport in configuration.** With a second transport package installed, the bus needs the name, and the application does not start without it. In tests, name `InProcessTransport`:
 
 ```json
-{ "cache": { "bus": "WorkerTagBus" } }
+{ "messageBus": { "transport": "WorkerTransport" } }
 ```
 
 - **A shared store behind a local tier.** `TieredCacheStore` puts a `MemoryCacheStore` (`upper`) in front of a shared store (`lower`). `lower` names a `CacheStore` registered under its class name: `RedisCacheStore` of [`@spinajs/cache-redis`](../../cache-redis/README.md), or your own `CacheStore` that keeps the version contract described in [Tags and versions](../README.md#tags-and-versions).
 
 ## Pitfalls
 
-- **This bus does not reach other processes.** Replicas behind a load balancer, cluster workers and other hosts keep their old values until their `ttl` ends. They need a bus over a shared transport: `RedisTagBus` of `@spinajs/cache-redis`, or your own as in the variation above.
-- **A thread that does not import the bus** falls back to `InProcessTagBus` without an error: it neither sends nor hears bumps. Import the bus module from the entry file of every worker.
-- **`preferTagBus` after the first cache call** changes nothing in that app: the bus is already picked.
+- **`BroadcastChannel` does not leave the process.** Replicas behind a load balancer, cluster workers and other hosts keep their old values until their `ttl` ends. They need a transport between processes.
+- **A thread that does not import the transport** neither sends nor hears messages, and no error says so.
 - **A lost message is not sent again.** The other threads keep the old value until its `ttl` ends. Keep `ttl` short for values that must be fresh everywhere.
-- **Do not re-stamp bumps.** Pass the `TagBump` objects through as they are; a bus that builds new versions breaks the echo detection that buses of other packages rely on.
 - **Tags are not scoped by tenant.** A bump of `any:invoice` from one tenant bumps the tag for all of them.
 
 ## See also
 
-- [Tag bus and tiered stores](../01-bus-and-tiers.md)
+- [Message bus and tiered stores](../01-bus-and-tiers.md)
+- [Transports](../../message-bus/02-transports.md): what a transport has to do
 - [Invalidate cached values when data changes](02-invalidate-on-change.md)
 - [Cache per tenant](04-cache-per-tenant.md)
-- [`@spinajs/cache-redis`](../../cache-redis/README.md): shared store and tag bus over Redis
+- [`@spinajs/cache-redis`](../../cache-redis/README.md): a shared store over Redis

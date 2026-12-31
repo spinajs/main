@@ -22,6 +22,13 @@ export default {
 };
 ```
 
+Which one to name when both packages are installed:
+
+| Application | Transport | What it gives |
+| --- | --- | --- |
+| With `@Cacheable` models | `DbMessageTransport` | A message is saved with the transaction that sent it. The others hear it within `cache.orm.tagLog.pollMs` |
+| Without them | `RedisMessageTransport` | The others hear it in milliseconds. One sent while a process is disconnected does not reach it; the process then starts fresh |
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | How to replace or extend |

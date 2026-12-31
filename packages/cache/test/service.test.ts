@@ -277,7 +277,6 @@ describe('cache()', () => {
   });
 
   // Fails when an invalidation reaches only the caches this process has read or written through.
-  // From v4-ca-02 the bus echo bumps the tag a second time, so the count is not pinned.
   it('bumps the store of every configured cache, also one this process never used, and survives one it cannot open', async () => {
     await cache().invalidate(['any:t']);
     expect(CountingStore.bumped).to.include('any:t');
@@ -301,9 +300,7 @@ describe('cache()', () => {
   it('resolves an invalidation that one store refuses, and still bumps the others', async () => {
     await cache().set('k', 1, { ttl: '1m', tags: ['any:t'] });
     await cache().invalidate(['any:t']);
-    // The bump and the bus echo of it, which applies the bump again.
-    await new Promise((resolve) => setImmediate(resolve));
-    expect([await cache().get('k'), CountingStore.bumped]).to.deep.eq([undefined, ['any:t', 'any:t']]);
+    expect([await cache().get('k'), CountingStore.bumped]).to.deep.eq([undefined, ['any:t']]);
   });
 
   it('checks a cache name without opening its store, and names the caches entry that is missing', async () => {

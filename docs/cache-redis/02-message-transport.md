@@ -4,7 +4,7 @@
 
 The bus uses it once this package is imported.
 
-With a second transport package installed, such as `@spinajs/cache-orm`, name the one to use. Without the name the first use of the bus fails:
+With a second transport package installed, such as `@spinajs/cache-orm`, name the one to use. Without the name the application does not start:
 
 ```json
 { "messageBus": { "transport": "RedisMessageTransport" } }
@@ -31,4 +31,4 @@ With a second transport package installed, such as `@spinajs/cache-orm`, name th
 ## Related
 
 - [Transports](../message-bus/02-transports.md): how the bus chooses one.
-- [Tag bus over Redis pub/sub](01-tag-bus.md): the bus that `@spinajs/cache` uses for invalidations.
+- [Tag bus over Redis pub/sub](01-tag-bus.md): the older bus of `@spinajs/cache`, which some packages still use.

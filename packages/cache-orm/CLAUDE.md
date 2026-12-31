@@ -12,7 +12,8 @@ From `packages/cache-orm`, one file or one test: `npx mocha --no-config --extens
 Boot with `bootCacheApp()` and `seed()` from `test/support/app.ts`; `test/fixture.ts` serves the read-set tests.
 `otherProcess()` gives the `DbTagBus` of a second process, `otherTransport()` its `DbMessageTransport`: never `new`, their
 fields are injected.
-`bootCacheApp()` makes the tag log poll once an hour: call `DbTagBus.poll()` to read what another process wrote.
+`bootCacheApp()` makes the tag log poll once an hour: call `poll()` of `DbTagBus` or `DbMessageTransport` to read what
+another process wrote. `heard(app)` records the tags this process hears on either bus.
 `test/servers` needs live MySQL and Postgres. `test/transparency/*.prop.ts` and `test/faults` run many seeds: run one
 test of them by name.
 

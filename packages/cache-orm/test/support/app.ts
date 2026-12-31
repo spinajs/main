@@ -1,8 +1,10 @@
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import sinon from 'sinon';
+import { CacheService } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
+import { MessageBus } from '@spinajs/message-bus';
 import { MigrationTransactionMode, Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -14,8 +16,8 @@ import { CacheTagLog, DbMessageTransport, DbTagBus } from '../../src/index.js';
 import './migrations.js';
 import { Customer, Invoice } from './models.js';
 
-/** A non-transactional bus publishes after the commit by itself; DbTagBus carries the bumps in the transaction. */
-export const TAG_BUSES = ['InProcessTagBus', 'DbTagBus'] as const;
+/** One that hears of a write after its commit, and one that carries the message in the transaction. */
+export const TRANSPORTS = ['InProcessTransport', 'DbMessageTransport'] as const;
 
 export const SILENT_LOGGER = {
   targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }],
@@ -34,6 +36,8 @@ export const SQLITE_DB: Record<string, unknown> = { DefaultConnection: 'main', C
 export interface CacheAppOptions {
   readonly db?: Record<string, unknown>;
   readonly cache?: Record<string, unknown>;
+  /** `messageBus.transport`. */
+  readonly transport?: string;
   readonly register?: (container: IContainer) => unknown;
 }
 
@@ -45,7 +49,8 @@ export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestA
       logger: SILENT_LOGGER,
       db: withReports(options.db ?? SQLITE_DB),
       // The tail's own selects pass the result cache port and the statement spy; a test that wants polls asks for them.
-      cache: { ttlJitter: 0, ...own, orm: { tagLog: { pollMs: 3_600_000 }, ...(typeof orm === 'object' && orm !== null ? orm : {}) } },
+      cache: { ttlJitter: 0, ...(options.transport === 'InProcessTransport' ? { bus: 'InProcessTagBus' } : {}), ...own, orm: { tagLog: { pollMs: 3_600_000 }, ...(typeof orm === 'object' && orm !== null ? orm : {}) } },
+      ...(options.transport === undefined ? {} : { messageBus: { transport: options.transport } }),
     },
     register: options.register,
   });
@@ -57,6 +62,14 @@ export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestA
     throw error;
   }
   return app;
+}
+
+/** The tags of every message this process hears from now on, one list per message. */
+export async function heard(app: TestApp): Promise<string[][]> {
+  const seen: string[][] = [];
+  (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+  (await app.resolve(MessageBus)).subscribe(({ tags }) => seen.push([...tags]), () => undefined);
+  return seen;
 }
 
 export function mainDriver(): SqliteOrmDriver {

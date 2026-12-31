@@ -33,7 +33,7 @@ writes use, so that your tag is the one a write bumps. `hashKey(parts)` turns lo
 | `get(key)` | A fresh value, else `undefined`. |
 | `lookup(key, options)` | A fresh or stale hit, or a miss with `fill(value)`, which stores under the versions read at the lookup. A stale hit has a `fill` too; it claims nothing, and the stale entry stays until a fill replaces it. For a read and a write that are two calls. |
 | `set(key, value, options)` | Stores under the versions of this moment. A computation of the key that already runs in this process no longer stores its value. |
-| `delete(key)`, `invalidate(tags)` | Removes one entry, and a computation of the key that already runs in this process no longer stores its value; bumps tags in every configured cache of the process, also one the process has not used yet, and publishes the bumps on the tag bus for the other processes. |
+| `delete(key)`, `invalidate(tags)` | Removes one entry, and a computation of the key that already runs in this process no longer stores its value; bumps tags in every configured cache of the process, also one the process has not used yet, and tells the other processes over the [message bus](01-bus-and-tiers.md#the-message-bus). |
 
 Options: `ttl` (milliseconds or `'5m'`, above 0), `swr`, `tags`. `cache.maxTtl` (default `'1h'`) caps `ttl + swr`,
 and every `ttl` is then shortened by a random fraction of itself up to `cache.ttlJitter` (default 0.1, at most 0.5),
@@ -138,12 +138,12 @@ The cache sets no time limit of its own: a `CacheStore` ends a call that takes t
 `RedisCacheStore` does after `cache.redis.commandTimeout`. A call that never ends holds its caller.
 
 An invalidation never throws. A store that refuses a bump is not read or written by this process until the bump was
-sent to it (see [Tag bus and tiered stores](01-bus-and-tiers.md)); the failure is logged with `op: 'bump'`. A bump that
+sent to it (see [Message bus and tiered stores](01-bus-and-tiers.md)); the failure is logged with `op: 'bump'`. A bump that
 comes while the store cannot be opened is sent to it the same way once it opens. A configured cache whose
 store cannot be opened in a process (its package is not imported there) is logged once, and invalidations of that
 process do not reach it.
 
-See [Tag bus and tiered stores](01-bus-and-tiers.md) for invalidation across processes and a shared store.
+See [Message bus and tiered stores](01-bus-and-tiers.md) for invalidation across processes and a shared store.
 See [Metrics and traces](02-metrics-and-traces.md) for what a cache counts, and for the breaker that skips a store
 that keeps failing.
 

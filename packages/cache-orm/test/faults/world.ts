@@ -1,13 +1,16 @@
 import { isDeepStrictEqual } from 'node:util';
-import { DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
+import { DEFAULT_CACHE, MemoryCacheStore, NamedCache, TagBus, TieredCacheStore, stampBumps } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
+import { MessageTransport } from '@spinajs/message-bus';
+import type { BusEnvelope } from '@spinajs/message-bus';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { SimClock, SimCrash, SimFaults, SimRandom, SimReplicas, currentContext, runInContext } from '@spinajs/simulation';
 import type { FaultRule } from '@spinajs/simulation';
+import type { TestApp } from '@spinajs/testing';
 import { DbTagBus, SelectCachePlanner, statementKey } from '../../src/index.js';
-import { mainDriver, otherProcess, seed } from '../support/app.js';
+import { bootCacheApp, mainDriver, otherProcess, seed } from '../support/app.js';
 import { logRows } from '../support/log.js';
 import { Customer, Invoice } from '../support/models.js';
 
@@ -99,15 +102,31 @@ export class FaultyDbTagBus extends DbTagBus {
   }
 }
 
-/** The in-process bus as a pub/sub link: a crash at publishing loses the message for every replica. */
-export class FaultyInProcessTagBus extends InProcessTagBus {
-  public faults: SimFaults | undefined;
+/** A pub/sub link to the replicas of the open world: a crash at publishing loses the message for each of them. */
+export class FaultyPubSub extends MessageTransport {
+  public static world: FaultWorld | undefined;
 
-  public override async publish(bumps: readonly TagBump[]): Promise<void> {
-    await this.faults?.point('test.cache.publish');
-    await super.publish(bumps);
+  public listen(): Promise<() => void> {
+    return Promise.resolve(() => undefined);
+  }
+
+  public async send(message: BusEnvelope): Promise<void> {
+    const world = FaultyPubSub.world;
+    await world?.faults.point('test.cache.publish');
+    world?.broadcast(stampBumps(message.tags));
   }
 }
+
+/** An application whose writes go over the transport under test. */
+export const bootFaultApp = (transport: Transport, cache: Record<string, unknown> = {}, pubSub = FaultyPubSub): Promise<TestApp> =>
+  bootCacheApp({
+    transport: transport === 'db' ? 'DbMessageTransport' : pubSub.name,
+    cache: { bus: transport === 'db' ? 'FaultyDbTagBus' : 'InProcessTagBus', ...cache },
+    register: (container) => {
+      container.register(FaultyDbTagBus).as(TagBus);
+      container.register(pubSub).as(MessageTransport);
+    },
+  });
 
 function selectOf(value: unknown): SelectQueryBuilder {
   if (!(value instanceof SelectQueryBuilder)) throw new Error('the fault suite reads select builders');
@@ -204,8 +223,9 @@ export class FaultWorld {
       park: (ctx, ms) => this.replicas.park(ctx, ms),
     });
     const bus = service.bus;
-    if (bus instanceof FaultyDbTagBus || bus instanceof FaultyInProcessTagBus) bus.faults = this.faults;
+    if (bus instanceof FaultyDbTagBus) bus.faults = this.faults;
     this.stopBus = bus.subscribe((bumps) => this.fromWriter(bumps));
+    FaultyPubSub.world = this;
   }
 
   public replica(name: string): CacheReplica {
@@ -274,7 +294,8 @@ export class FaultWorld {
     this.stopBus();
     for (const member of this.members.values()) member.stop();
     const bus = this.service.bus;
-    if (bus instanceof FaultyDbTagBus || bus instanceof FaultyInProcessTagBus) bus.faults = undefined;
+    if (bus instanceof FaultyDbTagBus) bus.faults = undefined;
+    FaultyPubSub.world = undefined;
   }
 
   public storeFor(): CacheStore {
@@ -299,14 +320,15 @@ export class FaultWorld {
     };
   }
 
-  /** DbTagBus: the writer's own apply after its commit. Pub/sub: the broadcast, to every replica it reaches. */
-  private fromWriter(bumps: readonly TagBump[]): void {
-    if (this.options.transport === 'pubsub') {
-      for (const [name, member] of this.members) {
-        if (this.reachable(name)) this.applyTo(member, bumps);
-      }
-      return;
+  /** Pub/sub: to every replica the message reaches, the writer among them. */
+  public broadcast(bumps: readonly TagBump[]): void {
+    for (const [name, member] of this.members) {
+      if (this.reachable(name)) this.applyTo(member, bumps);
     }
+  }
+
+  /** DbTagBus: the writer's own apply after its commit. */
+  private fromWriter(bumps: readonly TagBump[]): void {
     const name = currentContext()?.replica;
     const member = name === undefined ? undefined : this.members.get(name);
     if (name !== undefined && member !== undefined && this.reachable(name)) this.applyTo(member, bumps);

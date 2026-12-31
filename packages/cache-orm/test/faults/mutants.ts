@@ -1,7 +1,8 @@
 import sinon from 'sinon';
 import { CacheService, CacheStore, DEFAULT_CACHE, NamedCache, stampBumps } from '@spinajs/cache';
 import type { Cache, CacheEntry, CacheOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
-import { FAULT_TTL_MS, FaultyInProcessTagBus, OutageStore } from './world.js';
+import type { BusEnvelope } from '@spinajs/message-bus';
+import { FAULT_TTL_MS, FaultyPubSub, OutageStore } from './world.js';
 
 // Broken implementations the fault suite must see fail (FX-1); none of them is product code.
 
@@ -171,13 +172,13 @@ export class SwallowsFailedBumps extends ForwardingStore {
   }
 }
 
-/** M10: a pub/sub bus that drops every publish once Date has passed one TTL, a loss no rule records: only a seed that keeps checking after an expiry meets it. */
-export class LateLossBus extends FaultyInProcessTagBus {
+/** M10: a pub/sub link that drops every publish once Date has passed one TTL, a loss no rule records: only a seed that keeps checking after an expiry meets it. */
+export class LateLossPubSub extends FaultyPubSub {
   private readonly since = Date.now();
 
-  public override async publish(bumps: readonly TagBump[]): Promise<void> {
+  public override async send(message: BusEnvelope): Promise<void> {
     if (Date.now() - this.since > FAULT_TTL_MS) return;
-    await super.publish(bumps);
+    await super.send(message);
   }
 }
 

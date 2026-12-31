@@ -55,8 +55,8 @@ Redis time it ran at, so no tag gets back a version an entry still holds, also w
 reconnect. When Redis drops the version of a tag (an eviction under `maxmemory`, any `maxmemory-policy`; the key's
 expiry; a flush; a restart without persistence), every entry holding the old version is a miss and the tag gets a new
 token: misses, never an old value. Every process reads the same versions, so an invalidation in one process is seen by
-the others at once, also without a tag bus and also from a process that only writes; a bus is needed for the memory
-tier of a `TieredCacheStore`.
+the others at once, also without a message transport and also from a process that only writes; a transport is needed for
+the memory tier of a `TieredCacheStore`.
 
 ## When Redis fails
 

@@ -1,22 +1,36 @@
-# Tag bus and tiered stores
+# Message bus and tiered stores
+
+## The message bus
+
+`invalidate(tags)` publishes the tags on the [message bus](../message-bus/README.md). Before the call returns, every
+configured cache of this process has dropped them, and the transport has the message for the other processes. A message
+opens a configured cache the process has not used yet, so its shared store hears it.
+
+- **Which transport carries it:** [`messageBus.transport`](../message-bus/02-transports.md#configuration), or the only
+  registered transport that leaves the process. Without one, other replicas keep their entries until they end. A wrong
+  name stops the start of the application.
+- **In a transaction of the transport**, as with `DbMessageTransport` of `@spinajs/cache-orm`, the caches drop the tags at
+  once and again after the commit. A rollback takes the message back, but not the first drop: that costs a miss.
+- **When the transport refuses the message**, `invalidate()` still resolves and this process has dropped the tags. A
+  warning is logged and the metric `messageBus.publishFailed` counts it; other processes keep their entries until they end.
+- **During the shutdown** an invalidation still works: a server resolved before the caches may finish a request after they
+  were disposed. The connection of a shared store must be open then: resolve it, or the `Orm`, before the server.
+- **After a gap** in the connection, and once when it opens, the caches drop what they hold in memory (`clearLocal`).
+
+A message carries tags, never a key or a value. Tags are not scoped: a bump of `any:invoice` in one tenant bumps that tag
+for every tenant, which costs misses and never shares a value.
 
 ## The tag bus
 
-`invalidate(tags)` bumps the tags in every configured cache of the process at once and publishes the bumps on the
-`TagBus`. Every bump the bus delivers is applied the same way, also the echo of the process's own bumps, which costs a
-miss and nothing else. A delivery opens a configured cache the process has not used yet, so its shared store hears it.
+The caches also listen on the older `TagBus`. `@spinajs/authn-cache`, `@spinajs/authz-cache` and `@spinajs/tenancy-cache`
+publish on it, and `@spinajs/cache-orm` does for writes. `invalidate()` does not use it.
 
 | Bus | When it is the bus |
 | --- | --- |
-| `InProcessTagBus` | No other package ranks a bus higher. One process only: other replicas keep their entries until they end. |
+| `InProcessTagBus` | No other package ranks a bus higher. One process only. |
 | `RedisTagBus` of `@spinajs/cache-redis` | `cache.bus` names it. A bump published while a process is disconnected is lost; after it reconnects, the process drops what its caches hold in memory. |
 | A bus of another package | It is registered under `TagBus` and its package called `preferTagBus('<Class>', rank)` with a rank above 0. |
 | Any registered bus | `cache.bus` names it. A name nobody registered fails the first cache call with `InvalidOption`. |
-
-A bus message carries tags and the stamps of their bumps, never a key or a value, and a bus never re-stamps a bump.
-Tags are not scoped: a bump of `any:invoice` in one tenant bumps that tag for every tenant, which costs misses and
-never shares a value. A failed publish is logged; the local bumps stand. A bus that may have lost deliveries reports a gap
-(`TagBus.onGap`); the caches of the process then drop what they hold in memory (`clearLocal`). Disposing the container ends the subscription.
 
 ## Tiered store
 

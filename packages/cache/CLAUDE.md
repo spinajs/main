@@ -9,7 +9,7 @@ serves an old value, or another tenant's, without any error.
 From `packages/cache`, one file or one test; none needs a live service:
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
-- `test/support/processes.ts` runs several "processes": child containers on one bus and one shared tier.
+- `test/support/processes.ts` runs several "processes": child containers on one wire and one shared tier.
 - Fake `Date` only (`toFake: ['Date']`): a faked `setImmediate` hangs `drain()`. Set `ttlJitter: 0`, or TTLs are random.
 
 ## Invariants
@@ -30,6 +30,12 @@ From `packages/cache`, one file or one test; none needs a live service:
   caller that comes after an invalidation gets the value from before it. `set` and `delete` make a running one forgotten.
 - **A store failure is a miss; misuse throws.** Check options and run `encodeValue()` before
   `GuardedStore.call()`, or a wrong value or setting disappears as a miss.
+- **`CacheService` is a `BusMember`**, so it runs before the first message goes out: a process that only publishes must
+  drop the tags in a shared store too, when no other process is there to do it.
+- **`CacheService` keeps hearing the message bus after its `dispose()`**, until the bus ends: a request finished during the
+  shutdown must drop its tags in a shared store.
+- **`CacheService` hears the message bus and the `TagBus`, and nothing may travel on both**: it would drop a tag twice,
+  the second time after the value was cached again.
 - **A bump's stamp is unique in the process, and no `TagBus` changes it**:
   `authn-cache`, `authz-cache` and `tenancy-cache` recognise their own bumps by it.
 - **No key, tag, tenant or unlisted cache name becomes a metric label**: each would be a new time series.
