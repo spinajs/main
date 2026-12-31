@@ -20,7 +20,7 @@ A replacement class must be imported, so that its decorator runs, before the con
 | Expiration strategy | `SessionExpirationProvider`, singleton, by class name from `authn.session.expiration.service` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | `@Injectable(SessionExpirationProvider)` on your class, then name it in config. |
 | Connection binding | ORM connection name `session-provider-connection` | none | any configured connection | `db.Aliases`, or a connection with that `Name`. |
 | Table migrations | `@Migration('session-provider-connection')`, registered in DI at import | the four [shipped migrations](02-session-table-and-migrations.md#the-migrations) | | Add your own migration on the same connection name, with a later timestamp. |
-| Log output | logger category `db-session-store` (`@Logger`) | the application's log rules | | Add a `logger.rules` entry for `db-session-store`. |
+| Log output | logger category `db-session-store` (`@Logger`) | the application's log rules | | Add a `logger.rules` entry for `db-session-store`, and for `session-store` (damaged rows). |
 
 ### Session store: subclass `DbSessionStore`
 
@@ -29,7 +29,7 @@ Subclass when the storage stays `user_sessions` but one behaviour changes. The m
 | Member | Override to |
 | --- | --- |
 | `cleanupExpired(): Promise<number>` | change what the sweep deletes, or report it elsewhere. |
-| `toSession(row, lenient)` | build the `ISession` differently, for example from extra columns. Keep returning `null` for a row without a readable `Subject`. |
+| `toSession(row)` | build the `ISession` differently, for example from extra columns. Call `super.toSession(row)` and pass its `null` on; it gives a damaged row an `Expiration` that has passed, keep that. |
 | `matching(subject, includeImpersonations)` | change which sessions `listBySubject()` answers. `deleteBySubject()` does not use it: override that method to end more sessions. |
 | `resolve()` / `dispose()` | start or stop extra work. Call `super` to keep the sweep timer. |
 | `CleanupInterval` | fix the sweep period in code instead of config; `0` starts no timer. |
@@ -204,12 +204,13 @@ Import the module that declares it from your application, so `@Migration()` regi
 
 ### Log output
 
-`DbSessionStore` logs under the category `db-session-store`: one `info` line per timed sweep that deleted rows, an `error` line when one fails, and a `warn` line for each row with undecodable `Data` a listing reads and for each session [treated as expired because a column is unreadable](01-db-session-store.md#unreadable-expiration).
+`DbSessionStore` logs under the category `db-session-store`: one `info` line per timed sweep that deleted rows and an `error` line when one fails. The `warn` line for each read of a [damaged row](01-db-session-store.md#restore-restoresessionid) comes from `StoredSessionReader`, under the category `session-store`.
 
 ```ts
 logger: {
   rules: [
     { name: 'db-session-store', level: 'warn', target: 'Console' },
+    { name: 'session-store', level: 'warn', target: 'Console' },
   ],
 },
 ```

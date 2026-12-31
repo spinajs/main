@@ -6971,13 +6971,13 @@
   },
   "packages/session-provider-db/test/session-provider.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 5
+      "count": 3
     }
   },
   "packages/session-provider-dynamodb/test/session.test.ts": {

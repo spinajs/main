@@ -27,7 +27,7 @@ export class DbSessionScopes implements QueryScope {
     return this.where('Expiration', '<=', now);
   }
 
-  /** Pending sessions without an expiration, which count as expired. The store reads a NULL or unknown State as pending. */
+  /** Sessions without an expiration whose State is not `active`: they count as expired. */
   public pendingForever<B extends IWhereBuilder<DbSession> & DbSessionScopes>(this: B): B {
     return this.whereNull('Expiration').where(function () {
       this.whereNull('State').orWhere('State', '!=', 'active');

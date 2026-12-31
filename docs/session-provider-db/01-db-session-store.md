@@ -20,13 +20,13 @@
 ### Restore, `restore(sessionId)`
 
 1. It reads the row by `SessionId` from the primary connection, with a flag that tells a `NULL` `Expiration` from an unreadable one. No row returns `null`.
-2. `toSession()` reads `Subject`, `Impersonator` and `State` from their columns. A row without a readable `Subject` returns `null`.
-3. It decodes `Data` (a `Buffer` is read as UTF-8 text first). A row whose `Data` does not decode throws.
-4. An expired session returns `null`. The row stays until the sweep deletes it. An [unreadable `Expiration`](#unreadable-expiration) counts as passed, and so does an [unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`](#unreadable-impersonatorid-or-externalkey).
+2. `toSession()` hands the columns to `StoredSessionReader` of `@spinajs/authn-session`. A row without a readable `Subject` returns `null`.
+3. A row with another column that cannot be read is a [damaged row](../authn-session/05-writing-a-session-store.md#damaged-rows): it counts as expired, and one warning names the subject and the fields. That covers `Data` that does not decode, a `NULL` or unknown `State`, an [unreadable `Expiration`](#unreadable-expiration) or `CreatedAt`, and an [unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`](#unreadable-impersonatorid-or-externalkey).
+4. An expired session returns `null`. The row stays until the sweep deletes it.
 
 ### Touch, `touch(session, only?)`
 
-1. It reads the stored row the same way as `restore`, and `Data` also as the server's text. `touch` returns `false` without writing when there is no row, the row has no readable `Subject`, its `State` or `ImpersonatorId` differs from the session passed in, or it is expired (an unreadable `Creation` or `Expiration` counts as expired). A row whose `Data` does not decode throws, as in `restore`.
+1. It reads the stored row the same way as `restore`, and `Data` also as the server's text. `touch` returns `false` without writing when there is no row, the row has no readable `Subject`, its `State` or `ImpersonatorId` differs from the session passed in, or it is expired, which includes a damaged row.
 2. `SessionProvider.applyRenewedExpiration()` renews a session built from that row, with `Data` from the view. With `only`, it takes that one entry from the view and keeps every other entry as stored; `SessionIssuer` always names the entry it writes. The view's `Expiration` and `Creation` never move the session's end. To set an expiration on purpose, `save` the session; to end it, revoke it. A `pending` session is never extended: its row keeps the expiration it was issued with, whatever `Expiration` the view carries (later, earlier, absent or not a valid `DateTime`). To end a pending session early, delete it (`SessionIssuer.revoke`).
 3. One `UPDATE` writes `Data`, and the renewed `Expiration` only for an `active` session, where `SessionId` matches, the stored `State` equals `session.State`, the stored `ImpersonatorId` equals the principal key of `session.Impersonator` (`NULL` when it has none), and the stored `Expiration` is `NULL` or in the future. The read takes no lock: this condition makes a delete, a `State` change or an expiry since the read write nothing. The stored `Data` must also still be the text that was read, compared exactly, case and trailing spaces included.
 4. When no row was updated, another write came first, so it starts again from step 1. It returns `false` when the row may no longer be renewed or when the entry `only` changed meanwhile (that write counts as the later one). `session.Expiration` then keeps its value in the first case and takes the stored one in the second. After ten lost writes in a row it throws `SessionWriteConflict` of `@spinajs/authn-session`, and nothing is stored: `SessionIssuer.set()` passes the error on, and `restore()` skips the renewal.
@@ -43,12 +43,12 @@ It ends the sessions whose `Subject` equals the subject's principal key, plus th
 
 ### List, `listBySubject(subject, opts)`
 
-`matching()` reads the rows of the subject, chosen as in a revocation, and the live sessions among them are returned. A row whose `Data` does not decode keeps the owner its columns give and an empty `Data`; a warning is logged.
+`matching()` reads the rows of the subject, chosen as in a revocation, and the live sessions among them are returned. A damaged row counts as expired and is left out; a warning is logged.
 
 ### Expired-session sweep, `cleanupExpired()`
 
 1. It selects up to `authn.session.db.cleanupBatch` keys with `Expiration <= now`, oldest first, and deletes them with `DELETE ... WHERE SessionId IN (...) AND Expiration <= now`, so a row renewed meanwhile is not deleted. It repeats until a round selects fewer keys than the batch size.
-2. A second pass does the same for pending rows without an expiration: `Expiration IS NULL AND (State IS NULL OR State != 'active')`. `isExpired()` counts such a row as expired, and a `NULL` or unknown `State` reads as `pending`. Each pass is its own query, so both read through the `Expiration` index; one `OR` of the two conditions would scan the whole index.
+2. A second pass does the same for pending rows without an expiration: `Expiration IS NULL AND (State IS NULL OR State != 'active')`. The store counts such a row as expired. Each pass is its own query, so both read through the `Expiration` index; one `OR` of the two conditions would scan the whole index.
 3. It returns the number of deleted rows. The timer logs a positive count at `info` level; a thrown error is logged at `error` level and the next tick tries again.
 
 With `authn.session.db.cleanupInterval: 0` the store starts no timer: run the sweep [from a scheduled job of your own](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md).
@@ -129,14 +129,14 @@ this.Config = _.merge(this.Config, {
 | `truncate()` | public | Deletes every row through `DbSession.truncate()`. |
 | `cleanupExpired()` | public | Deletes expired rows and pending rows without an expiration; returns the count. |
 | `resolve()` / `dispose()` | public | Start and stop the sweep timer. |
-| `toSession(row, lenient?)` | protected | Row to `ISession`. Override to read extra columns. |
+| `toSession(row)` | protected | Row to `ISession`. Override to read extra columns. |
 | `matching(subject, includeImpersonations?)` | protected | Sessions of a subject for `listBySubject()`, expired included. |
-| `CleanupInterval`, `CleanupBatch`, `CleanupTimer`, `Log` | protected | Sweep period, sweep batch size, timer handle, `db-session-store` logger. |
+| `CleanupInterval`, `CleanupBatch`, `CleanupTimer`, `Log`, `Reader` | protected | Sweep period, sweep batch size, timer handle, `db-session-store` logger, the injected `StoredSessionReader`. |
 
 ## Important behaviour
 
-- `restore()` throws when one row's `Data` does not decode. A `SyntaxError` or `TypeError` keeps its class but carries a fixed message, `A session of <subject key> has Data that does not decode`: the parser's own would quote the stored `Data`. The decoder's `InvalidArgument`, which names only a type, is thrown unchanged. `listBySubject()` does not: it logs a warning and treats that row's `Data` as empty. The revocations do not read `Data`, so one bad row cannot block them.
-- A stored `State` other than exactly `active` reads back as `pending` (fail closed). A row without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
+- A damaged row signs nobody in and is never an error: `restore()` answers `null`, `touch()` answers `false` and leaves the row as it is, `listBySubject()` leaves it out. A read logs at most one warning for it, never with the session id or a stored value. `touch()` logs none for a row its query does not select, such as one with a damaged `State` or `ImpersonatorId`: it does not match the session passed in. `deleteBySubject()` deletes it.
+- A stored `State` other than exactly `active` or `pending` makes the session count as expired (fail closed). A row without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
 - `touch()` never extends a row that is expired, deleted, or stored in another `State`, a `NULL` `State` included. A forged `active` view of a `pending` row returns `false` and changes nothing.
 - `touch()` writes `Data` even when it returns `false` because the expiration did not change.
 - `touch(session)` without `only` writes all `Data` of the session passed in, over any value stored since it was read.
