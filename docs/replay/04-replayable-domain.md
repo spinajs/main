@@ -17,13 +17,13 @@ A computation becomes replayable when four parts exist: the state it reads is tr
 | --- | --- | --- | --- | --- |
 | `RecordingSource` | `RecordingSource`, one per domain | none | none | `@Injectable(RecordingSource)` on a subclass; set `domain`, implement `load(id)`. |
 | `Replayer` | `Replayer`, one per domain | none | none | `@Injectable(Replayer)` on a subclass; set `domain`, implement `replay(recording, view, signal, budget)`. |
-| `StateSource` | `StateSource`, one per process | none | none | `@Injectable(StateSource)` on a subclass; implement `view(at, window, budget, signal)` for every entity any domain reads. |
+| `StateSource` | `StateSource`, one for all domains | none | `HistoryStateSource` of `@spinajs/replay-orm` | `@Injectable(StateSource)` on a subclass; implement `view(at, window, budget, signal)` for every entity any domain reads. |
 | `ArtifactSource` | resolved by the replayer | none | none | A subclass with `kind` and `load(hash)`, for a computation that ran on a versioned artifact (a compiled policy, a rule set). |
 
 ## Important behaviour
 
-- One `StateSource` serves every domain of the process: a second one makes every replay fail with `InvalidOperation`.
-- `@spinajs/replay-orm` registers `HistoryStateSource` as that one when its index is imported: an application that installs it writes no `StateSource` of its own (the package does step 4, "Rebuild the state") and makes each model readable with `registerReplayState`.
+- One `StateSource` serves every domain of the process. When several are registered, the one registered last is used: import `@spinajs/replay-orm`, and `@spinajs/authz-replay`, which imports it, before your own source ([why](03-replay-service.md#services-and-extension-points)).
+- `@spinajs/replay-orm` registers `HistoryStateSource` when its index is imported: an application that installs it needs no `StateSource` of its own (the package does step 4, "Rebuild the state") and makes each model readable with `registerReplayState`.
 - A model the state source reads must be tracked before the instants you want to replay: [coverage](../orm-history/05-coverage.md) starts at the boot that tracks it, and every earlier instant is a gap.
 - Writes the history does not see (raw SQL, builders without a model) show as gaps, never as a wrong state.
 - The recorded and the replayed outcome compare as JSON. Store the outcome in a form that reads back the same: a database that returns a boolean column as `1` turns every replay `divergent` unless the source converts it.

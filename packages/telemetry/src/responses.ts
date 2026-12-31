@@ -1,5 +1,5 @@
 import * as express from 'express';
-import { Response, HTTP_STATUS_CODE } from '@spinajs/http';
+import { Response } from '@spinajs/http';
 
 import { Metrics } from './metrics.js';
 
@@ -19,14 +19,4 @@ export class PrometheusResponse extends Response {
     res.contentType(this.metrics.contentType());
     res.end(result);
   }
-}
-
-/**
- * HTTP 503. Needed because `Response.execute` overwrites any `StatusCode` given
- * through `IResponseOptions` with the class's own `_errorCode`, so
- * `new Ok( body, { StatusCode: 503 } )` silently returns 200.
- */
-export class ServiceUnavailable<T = any> extends Response<T> {
-  protected _errorCode = HTTP_STATUS_CODE.SERVICE_UNAVAILABLE;
-  protected _template = 'serverError.pug';
 }
