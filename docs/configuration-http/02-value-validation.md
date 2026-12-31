@@ -93,7 +93,7 @@ import { Autoinject } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { DataValidator } from '@spinajs/validation';
-import { DbConfig } from '@spinajs/configuration-db-source';
+import { DbConfig, SHARED_SCOPE } from '@spinajs/configuration-db-source';
 import { SchemaCompileError, UpdateConfigDto, validateEntryValue } from '@spinajs/configuration-http';
 
 /** POST /configuration-check/:slug answers whether a PATCH with the same body would pass validation. */
@@ -109,7 +109,7 @@ export class ConfigurationCheckController extends BaseController {
   @Access('configuration:update')
   public async check(@CurrentPrincipal() caller: Principal, @Param() slug: string, @Body() data: UpdateConfigDto) {
     const service = authz();
-    const entry = await service.runAs(SYSTEM, 'configuration-check:load', async () => DbConfig.where('Slug', slug).first());
+    const entry = await service.runAs(SYSTEM, 'configuration-check:load', async () => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first());
     if (!entry || !(await service.can(caller, 'configuration:update', { type: 'configuration', id: String(entry.Id) }, entry))) {
       throw new ResourceNotFound(`configuration entry ${slug} not found`);
     }

@@ -46,7 +46,7 @@ Keys of one entry in `email.connections`. The `email` schema of `@spinajs/email`
 | `email.connections[].port` | `number` | `nodemailer` default (`587`, or `465` when `ssl` is `true`) | integer `1` to `65535` | SMTP port. |
 | `email.connections[].ssl` | `boolean` | `nodemailer` default (`true` for port `465`, else `false`) | `true`, `false` | Passed as `secure`. `true` opens TLS at connect (port 465). `false` connects in plain text and upgrades with `STARTTLS` when the server offers it; without the offer the login goes in plain text. Set `options.requireTLS: true` to refuse that. |
 | `email.connections[].user` | `string` | none | any | SMTP user, passed as `auth.user`. |
-| `email.connections[].password` | `string` | none | any | SMTP password, passed as `auth.pass`. Set it together with `user`: one without the other fails the login. |
+| `email.connections[].password` | `string` | none | not beginning like `name://` | SMTP password, passed as `auth.pass`. Set it together with `user`: one without the other fails the login. |
 | `email.connections[].options` | `object` | none | any `nodemailer` SMTP transport option | Merged over the options above; see [Raw nodemailer options](#raw-nodemailer-options). |
 | `email.connections[].defaults.mailFrom` | `string` | none | email address | Sender used when `IEmail.from` is empty. |
 | `email.connections[].templates.defaults` | `object` | none | any | Values added to every template model; see [Sending mail](02-sending-mail.md). |

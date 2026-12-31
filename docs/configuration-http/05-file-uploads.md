@@ -176,7 +176,7 @@ import type { Principal } from '@spinajs/authz';
 import { Autoinject } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
-import { DbConfig } from '@spinajs/configuration-db-source';
+import { DbConfig, SHARED_SCOPE } from '@spinajs/configuration-db-source';
 import { ConfigFileUploads } from '@spinajs/configuration-http';
 
 @Connection('default')
@@ -200,7 +200,7 @@ export class ConfigurationFilesController extends BaseController {
   @Access('configuration:update')
   public async upload(@CurrentPrincipal() caller: Principal, @Param() slug: string, @File() file: IUploadedFile) {
     const service = authz();
-    const entry = await service.runAs(SYSTEM, 'configuration-files:load', async () => DbConfig.where('Slug', slug).first());
+    const entry = await service.runAs(SYSTEM, 'configuration-files:load', async () => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first());
     const ref = { type: 'configuration', id: String(entry?.Id) };
     if (!entry || !(await service.can(caller, 'configuration:update', ref, entry))) {
       // accept() has not run, so the temp file is still ours to remove
@@ -231,7 +231,7 @@ export class ConfigurationFilesController extends BaseController {
   @Access('configuration:update')
   public async restore(@CurrentPrincipal() caller: Principal, @Param() slug: string, @Param() version: number) {
     const service = authz();
-    const entry = await service.runAs(SYSTEM, 'configuration-files:load', async () => DbConfig.where('Slug', slug).first());
+    const entry = await service.runAs(SYSTEM, 'configuration-files:load', async () => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first());
     const previous = await ConfigFileVersion.where({ Id: version, Slug: slug }).first();
     if (!entry || !previous || !(await service.can(caller, 'configuration:update', { type: 'configuration', id: String(entry.Id) }, entry))) {
       throw new ResourceNotFound(`configuration file version ${version} of ${slug} not found`);

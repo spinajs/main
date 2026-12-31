@@ -31,6 +31,13 @@ describe('config extractors', () => {
     const receivers = loaded.sourceFiles.find((f) => f.fileName.endsWith('config-receivers.ts'))!;
     expect(extractConfigUsages(ctx, receivers).map((u) => u.path)).to.deep.equal(['basic.sub', 'basic.maybe']);
   });
+  it('reads a path given as a constant, and leaves out one it cannot read without a note', () => {
+    const unit = fixtureProgram('unit');
+    const unitCtx = createContext(unit, 'unit', 'test/fixtures/unit');
+    const usages = extractConfigUsages(unitCtx, unit.sourceFiles.find((f) => f.fileName.endsWith('/config-constants.ts'))!);
+    expect(usages.map((u) => u.path)).to.deep.equal(['constants.domain', 'constants.ttl', 'constants.inline', 'constants.nested.size']);
+    expect(unitCtx.diagnostics).to.deep.equal([]);
+  });
   describe('a schema with parts that are not plain literals', () => {
     const unit = fixtureProgram('unit');
     const unitCtx = createContext(unit, 'unit', 'test/fixtures/unit');

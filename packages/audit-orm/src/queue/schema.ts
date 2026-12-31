@@ -13,7 +13,7 @@ export interface AuditQueueSection {
 
 const KEY_ID = { type: 'string', minLength: 1, maxLength: 64 };
 // An HMAC key; a short one would be guessable from one signed message.
-const SECRET = { type: 'string', minLength: 16 };
+const SECRET = { type: 'string', minLength: 16, not: { pattern: '^[a-zA-Z0-9-]+://' } };
 // propertyNames, not additionalProperties: the configuration's removeAdditional would drop a misspelt key silently, and a
 // dropped `verify` turns signature checks off.
 const closed = (properties: Record<string, unknown>, required: string[] = []): Record<string, unknown> => ({ type: 'object', propertyNames: { enum: Object.keys(properties) }, properties, required });

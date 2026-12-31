@@ -2,17 +2,16 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger, Perf } from '@spinajs/log-common';
 import type { Log } from '@spinajs/log-common';
-import { CACHE_METRICS, CacheService, cache, cacheSettings } from '@spinajs/cache';
+import { CACHE_METRICS, CacheService } from '@spinajs/cache';
 import type { Cache } from '@spinajs/cache';
 import { BaseController, DataTransformer, IdempotencyScopePart, Response, RouteMiddleware, routeChainName } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome } from '@spinajs/http';
 import { withTimeout } from '@spinajs/util';
 import { ResponseCacheKeyPart, principalIn, responseCacheKey } from './key.js';
 import { resolveResponseCacheOptions } from './options.js';
-import type { ResolvedResponseCacheOptions, ResponseCacheOptions, ResponseCacheStore } from './options.js';
+import type { ResolvedResponseCacheOptions, ResponseCacheOptions } from './options.js';
 import { ResponseReads } from './reads.js';
 import type { ReadRefusal } from './reads.js';
 import { CachedResponse } from './response.js';
@@ -47,11 +46,14 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
   @Autoinject(AsyncLocalStorage)
   protected Storage!: AsyncLocalStorage<IActionLocalStoregeContext>;
 
-  @Autoinject(Array.chainOf(IdempotencyScopePart))
+  @Autoinject(Array.ofType(IdempotencyScopePart))
   protected ScopeParts!: IdempotencyScopePart[];
 
-  @Autoinject(Array.chainOf(ResponseCacheKeyPart))
+  @Autoinject(Array.ofType(ResponseCacheKeyPart))
   protected KeyParts!: ResponseCacheKeyPart[];
+
+  @Autoinject(CacheService)
+  protected Caches!: CacheService;
 
   @Logger('cache')
   protected Log!: Log;
@@ -61,9 +63,6 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
 
   @Autoinject(ResponseCacheRules)
   protected Rules!: ResponseCacheRules;
-
-  /** The option `store` this class implements. */
-  protected abstract readonly Store: ResponseCacheStore;
 
   /** `http:<ROUTE TYPE> <mounted path>` */
   protected namespace = '';
@@ -88,17 +87,13 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
   public async onRegister(route: IRoute, path: string, controller: IController): Promise<void> {
     const at = `${String(route.Type).toUpperCase()} ${path}`;
     // checked here too: @Middleware(ResponseCacheMiddleware, options) mounts it with options nobody checked
-    this.options = resolveResponseCacheOptions(this.given, at);
-    const { store = 'body' } = this.options;
-    if (store !== this.Store) {
-      throw new InvalidArgument(`${at}: ${this.constructor.name} keeps store '${this.Store}', not '${store}': @ResponseCache mounts the right middleware`);
-    }
+    this.options = resolveResponseCacheOptions(this.given);
     this.Rules.checkRoute(this, route, at, controller, this.options);
-    const service = await this.Container.resolve(CacheService);
-    cacheSettings(service.config, this.options.cache);
+    // checked here: cache() refuses an unknown name only at the first request
+    this.Caches.settings(this.options.cache);
     this.routeMethod = String(route.Type).toUpperCase();
     this.namespace = routeChainName(route, path);
-    this.replies = cache(this.options.cache, this.Container);
+    this.replies = this.Caches.cache(this.options.cache);
   }
 
   public override documentation(): IRouteMiddlewareDoc {
@@ -115,7 +110,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
       const refusal = this.Rules.refusalToServe(this, mounted, this.options.scope);
       this.servable = refusal === undefined;
       if (refusal !== undefined) {
-        this.write((log) => log.error({ route: this.namespace, refusal }, 'Response cache of ${route} never answers from the store: ${refusal}'));
+        this.Log.error({ route: this.namespace, refusal }, 'Response cache of ${route} never answers from the store: ${refusal}');
       }
     }
     return this.servable;
@@ -136,7 +131,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
       const key = responseCacheKey({ namespace: this.namespace, scope: this.options.scope, vary: this.options.vary }, req, storage, this.ScopeParts, this.KeyParts);
       return key ?? this.uncached(withoutPrincipal(storage));
     } catch (error) {
-      this.write((log) => log.warn({ error, route: this.namespace }, 'Response cache of ${route}: the key could not be computed, the request runs uncached'));
+      this.Log.warn({ error, route: this.namespace }, 'Response cache of ${route}: the key could not be computed, the request runs uncached');
       return undefined;
     }
   }
@@ -185,7 +180,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
     if (res.req.method !== this.routeMethod) return undefined;
     const { reply, error } = outcome;
     if (reply?.status !== 304) return CachedResponse.toStore(outcome, res, this.options.scope);
-    // Express made the 304 of the action's 2xx reply and dropped its Content-Type; the action's own 304 keeps that status here
+    // Express made the 304 of the action's 2xx reply and dropped its Content-Type
     const sent: unknown = res.locals.response;
     if (!(sent instanceof Response)) return undefined;
     const type = sent.headers.find(({ Name }) => Name.toLowerCase() === 'content-type')?.Value;
@@ -200,7 +195,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
     if (last === undefined || now - last >= FAILURE_LOG_INTERVAL_MS) {
       this.failedAt.set(what, now);
       // what and outcome are this class's own texts, written into the template so the logger does not quote them
-      this.write((log) => log.warn({ error, route: this.namespace, what }, `Response cache of \${route}: ${what} ${outcome}`));
+      this.Log.warn({ error, route: this.namespace, what }, `Response cache of \${route}: ${what} ${outcome}`);
     }
   }
 
@@ -214,16 +209,7 @@ export abstract class CachedRouteMiddleware extends RouteMiddleware {
 
   /** One warning per reason and route. */
   protected uncached(reason: string): undefined {
-    this.write((log) => log.warnOnce(`response cache of ${this.namespace}: ${reason}`, { route: this.namespace, reason }, 'Response cache of ${route}: ${reason}'));
+    this.Log.warnOnce(`response cache of ${this.namespace}: ${reason}`, { route: this.namespace, reason }, 'Response cache of ${route}: ${reason}');
     return undefined;
-  }
-
-  /** `@Logger` throws at each read when the configuration names an unknown target. */
-  private write(line: (log: Log) => void): void {
-    try {
-      line(this.Log);
-    } catch {
-      // A logger that cannot write must not fail the request.
-    }
   }
 }

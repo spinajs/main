@@ -15,8 +15,6 @@ import { ResponseCacheWaits } from './waits.js';
 @Injectable()
 @NewInstance()
 export class ResponseCacheMiddleware extends CachedRouteMiddleware {
-  protected override readonly Store = 'body';
-
   // apart from Timeout: a store answers in milliseconds, a route in seconds
   @Config('cache.http.waitTimeout')
   protected WaitTimeout!: number;

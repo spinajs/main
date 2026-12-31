@@ -50,6 +50,7 @@ The first sync is not automatic. Until it runs, the store holds no synced entrie
 - Every list write changes `listVersion`; other processes reload within `lists.refreshSeconds`. `block` and `allow` changes apply from then on.
 - `block-mx` changes act through the cached `dns` verdict. A domain checked before the entry was added (or before the first sync) keeps its `resolves` verdict until `dns.ttl.positive` (24 h by default) runs out. A domain refused with `disposable_mx` stays refused for up to `dns.ttl.negative` (1 h by default) after its entry is removed.
 - `email-verification:sync` runs in the `spinajs` CLI process, which must import the store package. See [The store package in the CLI process](05-cli.md#the-store-package-in-the-cli-process).
+- A sync does not check that the store still holds the list. When entries were lost (unlisted, evicted, deleted by hand), the source stays `unchanged` for as long as its server answers `304`. To force a full download, delete the meta value `sync:<source>:origin` from the store and sync again; that run does not apply `minKeepRatio`.
 - Changing a source's `kind` or `url` resets its sync state, so the next run re-downloads in full and removes the entries it wrote under the previous kind.
 - Renaming a source does not remove the entries of the old name. Remove them with `email-verification:unlist --kind <kind> --source <old> <domains>`.
 

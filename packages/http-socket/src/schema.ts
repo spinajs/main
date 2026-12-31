@@ -1,4 +1,5 @@
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { POSITIVE_DURATION_PATTERN } from '@spinajs/util';
 
 // setTimeout runs a longer delay after 1 ms
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -17,8 +18,7 @@ const neitherNullNorBoolean = (...keys: string[]) => ({
   allOf: keys.map((key) => ({ if: { properties: { [key]: { enum: [null, true, false] } }, required: [key] }, then: { properties: { [key]: false } } })),
 });
 
-// parseDuration's grammar (util/src/date.ts), units case-insensitive; the lookahead refuses a zero amount
-const DURATION = { type: 'string', pattern: '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
+const DURATION = { type: 'string', pattern: POSITIVE_DURATION_PATTERN };
 
 export const SOCKET_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/http-socket.configuration.schema.json',

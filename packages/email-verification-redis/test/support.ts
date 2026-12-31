@@ -1,45 +1,26 @@
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
-import { EmailVerificationStore } from '@spinajs/email-verification';
+import { Singleton } from '@spinajs/di';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 import '@spinajs/email-verification/register-schema';
-import type { Redis } from 'ioredis';
+import type { Redis, RedisOptions } from 'ioredis';
 import RedisMock from 'ioredis-mock';
-import { RedisEmailVerificationStore } from '../src/index.js';
+import { RedisEmailVerificationConnection } from '../src/index.js';
 
-export class RedisStoreTestConfiguration extends FrameworkConfiguration {
-  protected onLoad(): unknown {
-    return {
-      emailVerification: { enabled: true, store: 'RedisEmailVerificationStore', redis: {} },
-      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-    };
+export const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
+
+@Singleton()
+class MockRedisEmailVerificationConnection extends RedisEmailVerificationConnection {
+  protected createClient(_url: string | undefined, options: RedisOptions): Redis {
+    return new RedisMock(options);
   }
 }
 
-// ioredis-mock instances share one keyspace per host:port, so rawClient() sees the store's keys.
-(RedisEmailVerificationStore.prototype as unknown as { createClient: (this: RedisEmailVerificationStore) => Redis }).createClient = function () {
-  return new RedisMock((this as unknown as { clientOptions(): object }).clientOptions());
-};
+/** An app whose store talks to ioredis-mock. */
+export const mockApp = (): Promise<TestApp> =>
+  createTestApp({
+    config: { emailVerification: { enabled: true, store: 'RedisEmailVerificationStore' }, logger: SILENT },
+    register: (container) => container.register(MockRedisEmailVerificationConnection).as(RedisEmailVerificationConnection),
+  });
 
-const OWNED: unknown[] = [Configuration, RedisStoreTestConfiguration, EmailVerificationStore, RedisEmailVerificationStore];
-let registered = false;
-let current: RedisEmailVerificationStore | undefined;
-
-export async function disposeStore(): Promise<void> {
-  await current?.dispose();
-  current = undefined;
-  for (const t of OWNED) DI.uncache(t as never);
-}
-
-export async function bootStore(): Promise<RedisEmailVerificationStore> {
-  await disposeStore();
-  if (!registered) {
-    DI.register(RedisStoreTestConfiguration).as(Configuration);
-    registered = true;
-  }
-  await DI.resolve(Configuration);
-  current = await DI.resolve(RedisEmailVerificationStore);
-  return current;
-}
-
-let raw: Redis | undefined;
-export const rawClient = (): Redis => (raw ??= new RedisMock());
+/** ioredis-mock instances share one keyspace per host:port, so this client sees the keys of the store. */
+export const raw: Redis = new RedisMock();
