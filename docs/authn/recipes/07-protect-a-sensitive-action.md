@@ -51,7 +51,7 @@ export async function allowPayoutChange(principal: Principal, session: SessionHa
 ## How it works
 
 - `FreshAuthCheck` restores the session. A pending session, an ended one and an impersonation are never fresh. A login within `maxAgeSeconds` of `ctx.now` passes without looking at `reauth`. Otherwise `AuthnService.reauthenticate` verifies the password with an interactive strategy, for the session's own identity, and the success counts for this request only.
-- `stepUp` takes only an active, non-impersonated session. An `aal2` session succeeds as it is. Otherwise it counts the attempt in the `mfa` throttle, verifies a step the identity is enrolled in (or `recovery` for a recovery code), reads the identity status again, and reissues the session at `aal2` with its data kept.
+- `stepUp` takes only an active, non-impersonated session. It counts the attempt in the `mfa` throttle, verifies a step the identity is enrolled in (or `recovery` for a recovery code), reads the identity status again, and reissues the session at `aal2` with its data kept. A session already at `aal2` goes through the same checks.
 
 See [Fresh authentication](../09-fresh-authentication.md) and [Step-up of an active session](../01-authentication-flow.md#step-up-of-an-active-session-stepup).
 
