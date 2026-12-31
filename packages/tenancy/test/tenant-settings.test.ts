@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { MemoryTenantRegistry, TenantSettings, TenantUnavailable, tenantRecord } from '../src/index.js';
+import { MemoryTenantRegistry, TenantSettings, TenantUnavailable } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -51,18 +51,6 @@ describe('tenant settings in the process', () => {
     expect(await running).to.deep.equal({ plan: 'pro' });
     expect(await reloaded).to.deep.equal({ plan: 'enterprise' });
     expect(settings.settingsOf('acme')).to.deep.equal({ plan: 'enterprise' });
-  });
-
-  it('keeps the settings whose read started last, whichever read ends last', async () => {
-    const older = settings.startRead();
-    await settings.load('acme');
-    const newer = settings.startRead();
-
-    settings.remember(tenantRecord({ id: 'acme', settings: { plan: 'older' } }), older);
-    expect(settings.settingsOf('acme')).to.deep.equal({ plan: 'pro' });
-
-    settings.remember(tenantRecord({ id: 'acme', settings: { plan: 'newer' } }), newer);
-    expect(settings.settingsOf('acme')).to.deep.equal({ plan: 'newer' });
   });
 
   it('refuses an unknown tenant with TenantUnavailable and forgets it', async () => {

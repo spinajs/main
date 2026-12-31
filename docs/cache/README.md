@@ -70,8 +70,7 @@ equal readings mean no bump in between. `@spinajs/cache-http` stores its respons
 
 Values are stored with `node:v8`: `Date`, `Buffer`, `BigInt`, `Map` and `Set` come back as they were, and every read
 gets its own copy. A function, a symbol or an instance of a class (which would come back without its methods) is
-refused with `CacheValueNotSerializable`. Symbol keys of an object are left out without an error. Bytes that cannot be
-read back are a miss.
+refused with `CacheValueNotSerializable`. Bytes that cannot be read back are a miss.
 
 ## Keys
 
@@ -125,6 +124,9 @@ class TenantScope extends CacheScope {
 DI.register(TenantScope).as(CacheScope);
 ```
 
+Register a scope as a class, in the root container. A scope registered as a factory, or a `@NewInstance()` class, is
+not asked, so its segments are in no key.
+
 ## Failures
 
 A failing store is a miss: the error is logged on the logger `cache` and the value is computed and returned. A store
@@ -176,6 +178,6 @@ Durations are text such as `'5m'` or milliseconds. The other keys of an entry be
 
 The cache `default` exists without an entry; every other name must be listed under `cache.caches`. A name that is not
 listed throws `CacheConfigError` on use and is not kept, so a name built per call holds no memory afterwards. A name with
-`.`, `[` or `]` is refused at start. The list of caches is read once, when the first cache is used, in the
-configuration branch of that moment. `CacheService.settings(name)` gives the settings of a listed cache and throws for
-another name, without opening the store.
+`.`, `[` or `]` is refused at start. List every cache in the shared configuration, not in a configuration branch: an
+invalidation from outside the branch does not reach a cache that only the branch lists. `CacheService.settings(name)`
+gives the settings of a listed cache and throws for another name, without opening the store.

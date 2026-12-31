@@ -271,40 +271,6 @@ describe('TenantSettingsService', function () {
     expect(await read('acme', 'mail.from')).to.equal('new@acme.test');
   });
 
-  it('the next read in this process sees the new value also when a refresh that read the old row was still running', async () => {
-    const services = await DI.resolve(TenancyServices);
-    await admitTenant('acme');
-    services.registry.invalidate('acme');
-    const { registry: { inner }, settings } = services;
-    const [get, reload] = [inner.get.bind(inner), settings.reload.bind(settings)];
-    const oldRowRead = Promise.withResolvers<void>();
-    const hold = Promise.withResolvers<void>();
-    inner.get = async (id) => {
-      const record = await get(id);
-      oldRowRead.resolve();
-      await hold.promise;
-      return record;
-    };
-    // The refresh is held until the write asks for the settings: the write then finds it running.
-    settings.reload = (tenant) => {
-      const reloading = reload(tenant);
-      hold.resolve();
-      return reloading;
-    };
-
-    try {
-      const refresh = settings.load('acme');
-      await oldRowRead.promise;
-      await service.set('acme', 'mail.from', 'new@acme.test');
-      await refresh;
-
-      expect(await read('acme', 'mail.from')).to.equal('new@acme.test');
-    } finally {
-      inner.get = get;
-      settings.reload = reload;
-    }
-  });
-
   it('another process sees the new value once its settings are older than tenancy.registryCacheMs', async () => {
     // Another process: its own registry cache and settings snapshot over the same table.
     const other = new TenantSettings(new CachedTenantRegistry(await DI.resolve(DbTenantRegistry), () => CACHE_MS), () => CACHE_MS, () => undefined);

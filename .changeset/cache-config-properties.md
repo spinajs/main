@@ -16,4 +16,4 @@ service.settings('reports');
 service.maxTtlMs;
 ```
 
-The list of caches and `cache.maxTtl` are read once, when the service resolves. A cache name with `.`, `[` or `]` is refused at start. An `InvalidOption` that a store throws in `configure()` is now reported as a `CacheConfigError` instead of being read as a miss.
+`cache.maxTtl` is read once, when the service resolves. A cache name with `.`, `[` or `]` is refused at start. An `InvalidOption` that a store throws in `configure()` is now reported as a `CacheConfigError` instead of being read as a miss.

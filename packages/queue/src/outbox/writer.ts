@@ -1,6 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
-import { DbClock, FaultInjector, inRootContext } from '@spinajs/durable';
+import { DbClock, FaultInjector } from '@spinajs/durable';
 import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { ORM_CONNECTION, Orm, type OrmDriver } from '@spinajs/orm';
@@ -10,9 +10,6 @@ import { OutboxAmbiguousTransaction, OutboxConnectionNotCovered, OutboxMessageId
 import { newOutboxRow, OUTBOX_MESSAGE_ID_MAX } from './row.js';
 import { OutboxStore } from './store.js';
 import { outboxTargets, type OutboxTarget } from './targets.js';
-
-/** How old the database time offset may get before an emit has it read again; a process without a relay has nothing else that reads it. */
-const RESYNC_AFTER_MS = 60_000;
 
 interface OutboxConnections {
   targets: OutboxTarget[];
@@ -36,8 +33,6 @@ export class OutboxWriter {
   protected Faults: FaultInjector;
 
   protected config?: IQueueOutboxConfig;
-  protected synced?: Promise<number>;
-  protected syncedAt = 0;
 
   public get Config(): IQueueOutboxConfig {
     return (this.config ??= outboxConfig(this.Raw));
@@ -48,7 +43,7 @@ export class OutboxWriter {
     if (!this.Config.enabled) return;
     await this.allConnections();
     try {
-      await this.syncTime();
+      await this.databaseTime();
     } catch (error) {
       if (isCrash(error)) throw error;
       throw new InvalidOperation('queue.outbox: database time could not be read. @spinajs/durable reads it from the ORM connection "default", so an app that enables the outbox sets db.DefaultConnection', error);
@@ -67,9 +62,9 @@ export class OutboxWriter {
     if (messageId.length > OUTBOX_MESSAGE_ID_MAX) {
       throw new InvalidArgument(`queue.emit(): MessageId is ${messageId.length} characters long; the outbox holds at most ${OUTBOX_MESSAGE_ID_MAX}`);
     }
-    await this.syncTime();
+    const now = await this.databaseTime();
     const store = new OutboxStore(target.driver);
-    if (!(await store.insert(newOutboxRow(message, messageId, this.Time.now())))) {
+    if (!(await store.insert(newOutboxRow(message, messageId, now)))) {
       await this.duplicate(store, message, messageId);
     }
     await this.Faults.point('outbox.after-insert', { messageId, connection: target.connection });
@@ -107,28 +102,8 @@ export class OutboxWriter {
   }
 
   /** Rows carry database time, which the relay compares AvailableAt with. */
-  protected async syncTime(): Promise<void> {
-    const now = this.Time.now();
-    if (this.synced === undefined) {
-      this.syncedAt = now;
-      // a failed sync is tried again by the next emit, not remembered
-      this.synced = this.Time.sync().catch((error: unknown) => {
-        this.synced = undefined;
-        throw error;
-      });
-    } else if (now - this.syncedAt >= RESYNC_AFTER_MS) {
-      this.syncedAt = now;
-      this.resync();
-    }
-    await this.synced;
-  }
-
-  // Not awaited, and outside the emitter's context: the emit may run in a transaction on `default`, which a failed read
-  // would abort on Postgres. Until the read returns, rows carry the previous offset.
-  protected resync(): void {
-    inRootContext(() => {
-      this.Time.sync().catch((error: unknown) => this.Log.warn({ error }, 'The outbox could not read database time again; rows keep the previous offset'));
-    });
+  protected databaseTime(): Promise<number> {
+    return this.Time.fresh((error) => this.Log.warn({ error }, 'The outbox could not read database time again; rows keep the previous offset'));
   }
 
   // Per emit and through the connection router: the router may answer another driver for a name in each scope, and a

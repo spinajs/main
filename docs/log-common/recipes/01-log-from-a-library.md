@@ -16,7 +16,7 @@ Write a reusable package that logs and records timings, but leaves the choice of
 
 ## Steps
 
-1. Declare the dependencies. This is how the SpinaJS packages themselves do it (`@spinajs/orm-history`, `@spinajs/workflow`, `@spinajs/cache-orm` and others): `log-common` at run time, `log` only for tests. Use the same version as the app's other `@spinajs/*` packages.
+1. Declare the dependencies. This is how the SpinaJS packages themselves do it (`@spinajs/orm-history`, `@spinajs/cache-orm` and others): `log-common` at run time, `log` only for tests. Use the same version as the app's other `@spinajs/*` packages.
 
 ```json
 {

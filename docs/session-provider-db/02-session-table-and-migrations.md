@@ -100,6 +100,7 @@ this.Config = _.merge(this.Config, {
 ## Best practices
 
 - Bind `session-provider-connection` with `db.Aliases` to the application database unless sessions need a database of their own; one connection means one migration plan and one backup.
+- Run `npx spinajs migrate-status` before a deploy to see whether a session migration is still pending.
 - Query `user_sessions` through the store, not through `DbSession`: `Data` comes back as a string on one driver and as an object on another.
 
 ## Patterns and antipatterns
@@ -112,29 +113,6 @@ public Data: string;
 // Do: state only the column type and decode with decodeSessionData() from @spinajs/authn-session.
 @Column({ family: 'json' })
 public Data: string;
-```
-
-## Examples
-
-### Check that the session migrations are applied before a deploy
-
-```ts sample
-import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
-import { UserSessionDBSqlMigration_2022_06_28_01_20_00, UserSessionExpirationIndex_2026_10_21_00_00_00, UserSessionExternalKey_2026_10_21_00_01_00, UserSessionTenant_2026_12_04_00_00_00 } from '@spinajs/session-provider-db';
-
-const SHIPPED = [UserSessionDBSqlMigration_2022_06_28_01_20_00, UserSessionExpirationIndex_2026_10_21_00_00_00, UserSessionExternalKey_2026_10_21_00_01_00, UserSessionTenant_2026_12_04_00_00_00];
-
-export async function sessionSchemaIsCurrent(): Promise<boolean> {
-  const orm = await DI.resolve(Orm);
-  const connection = orm.Connections.get('session-provider-connection');
-  if (!connection) {
-    return false;
-  }
-
-  const applied = (await connection.select().from('spinajs_migration')) as Array<{ Migration: string }>;
-  return SHIPPED.every((migration) => applied.some((row) => row.Migration === migration.name));
-}
 ```
 
 ## Related
