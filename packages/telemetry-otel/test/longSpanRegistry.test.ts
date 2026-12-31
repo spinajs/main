@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { SpanStatusCode } from '@opentelemetry/api';
-import { DEFAULT_TRACING_OPTIONS, ensureTracing } from '@spinajs/tracing';
+import { DEFAULT_TRACING_OPTIONS, ensureTracing, tracingState } from '@spinajs/tracing';
 import { resetTracing } from '@spinajs/tracing/testing';
 import { OtelTracing } from '../src/tracing.js';
 import { LongSpanRegistry } from '../src/longSpanRegistry.js';
@@ -15,6 +15,7 @@ function makeRegistry(maxAgeMs = 60_000): { registry: LongSpanRegistry; exporter
   setField(tracing, 'log', silentLog);
   const exporter = new InMemorySpanExporter();
   setField(tracing, 'cfg', { get: (_path: string, fallback: unknown) => fallback });
+  setField(tracing, 'tracing', { ensure: tracingState });
   ensureTracing({ ...DEFAULT_TRACING_OPTIONS, serviceName: 'long-span-test' });
   tracing.start(new SimpleSpanProcessor(exporter));
 
