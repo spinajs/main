@@ -45,7 +45,6 @@ export interface HttpProviderOptions {
 }
 
 export interface OrmStoreOptions {
-  connection: string;
   cleanupIntervalMs: number;
 }
 

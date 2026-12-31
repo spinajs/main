@@ -170,21 +170,14 @@ export class StompQueueClient extends StompConnection {
       throw new InvalidArgument(`subscriptionId cannot be empty if using durable subscriptions`);
     }
 
-    const added = this.Subscriptions.add(channelOrMessage, channels, callback, { subscriptionId, durable });
-    try {
-      for (const desc of added) {
-        if (desc.active) {
-          this.Log.info({ channel: desc.channel }, 'Channel ${channel} already subscribed, handler added to the existing subscription');
-        } else if (this.Client?.connected) {
-          this.applySubscription(desc);
-        } else {
-          this.Log.info({ channel: desc.channel }, 'Channel ${channel} recorded, will subscribe once connected');
-        }
+    for (const desc of this.Subscriptions.add(channelOrMessage, channels, callback, { subscriptionId, durable })) {
+      if (desc.active) {
+        this.Log.info({ channel: desc.channel }, 'Channel ${channel} already subscribed, handler added to the existing subscription');
+      } else if (this.Client?.connected) {
+        this.applySubscription(desc);
+      } else {
+        this.Log.info({ channel: desc.channel }, 'Channel ${channel} recorded, will subscribe once connected');
       }
-    } catch (err) {
-      // the caller sees the subscribe fail, so the next connect must not start it
-      for (const desc of this.Subscriptions.drop(channelOrMessage, added)) desc.active?.unsubscribe();
-      throw err;
     }
   }
 
@@ -368,9 +361,7 @@ export class StompQueueClient extends StompConnection {
    * publish with exponential backoff ( the per-attempt timeout lives in publishWithReceipt ).
    */
   protected buildEmitPipeline(): ResiliencePipeline<void> {
-    const { emitRetries, emitRetryDelay } = this.TransportOptions;
-
-    return new ResiliencePipelineBuilder<void>().addRetry({ MaxRetryAttempts: emitRetries, Delay: emitRetryDelay, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true }).build();
+    return new ResiliencePipelineBuilder<void>().addRetry({ MaxRetryAttempts: this.TransportOptions.emitRetries, Delay: 200, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true }).build();
   }
 
   /**
