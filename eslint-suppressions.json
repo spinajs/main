@@ -1455,11 +1455,6 @@
       "count": 2
     }
   },
-  "packages/authz-queue/test/api.test.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/authz-queue/test/hook.test.ts": {
     "@typescript-eslint/no-this-alias": {
       "count": 1

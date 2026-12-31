@@ -8,50 +8,9 @@ Entries: `src/api.ts`.
 
 ```ts
 import type { Ceiling, PrincipalType } from "@spinajs/authz";
-export { QueueMessageHook } from "@spinajs/queue";
-export type { JobOptions } from "@spinajs/queue";
 export interface Initiator {
     readonly type: PrincipalType;
     readonly id: string;
     readonly ceiling?: Ceiling;
-}
-```
-
-## Re-exported from other packages
-
-```ts
-// JobOptions (@spinajs/queue)
-export interface JobOptions {
-    runAs?: "initiator" | "system";
-    /** Permissions the principal the job runs as must hold, any one of them, before `execute`; a `QueueMessageHook` ( authz-queue ) checks them. */
-    access?: string | readonly string[];
-    /** The resource `access` is checked on; default: the type-level resource of each permission ( `invoice:send` checks `{ type: 'invoice' }` ). */
-    resource?: (message: any) => {
-        type: string;
-        id?: string;
-    };
-    /**
-     * The tenant scope the handler runs in; a `QueueMessageHook` ( `@spinajs/tenancy/queue` ) applies it. 'carry' ( default ): the scope the
-     * emitter had, if any. 'required': a message that names no single tenant is not handled ( dead-lettered, reason 'tenant_required' ).
-     * 'none': the handler always runs with no scope.
-     */
-    tenancy?: "carry" | "required" | "none";
-}
-
-// QueueMessageHook (@spinajs/queue)
-/** Runs on every emit and around every handler of the messages its registration's `when` accepts (all when unset, see `IQueueMessageTarget`). */
-export declare abstract class QueueMessageHook {
-    /**
-     * Place in the chain: a lower order is further out in `aroundHandle` and runs later in `beforeEmit`, so the outermost hook
-     * writes last. Among hooks of one order, the first registered is further out.
-     */
-    readonly order: number;
-    abstract beforeEmit(message: IQueueMessage): void | Promise<void>;
-    abstract aroundHandle<T>(message: IQueueMessage, next: () => Promise<T>): Promise<T>;
-    /**
-     * In the outbox relay, before a stored message is published: false drops its row instead. A rejection counts as a
-     * failed publish, retried after the backoff.
-     */
-    beforeRelay(_message: IQueueMessage): Promise<boolean>;
 }
 ```
