@@ -6,7 +6,7 @@ import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from '
 import { configurationViolations, createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { DEFAULT_TRACING_OPTIONS, TRACING_CONFIGURATION_SCHEMA, ensureTracing, readTracingOptions, tracer, tracingState } from '../src/index.js';
+import { DEFAULT_TRACING_OPTIONS, TRACING_CONFIGURATION_SCHEMA, Tracing, ensureTracing, tracer, tracingState } from '../src/index.js';
 import type { SpanProcessorHub } from '../src/index.js';
 import { resetTracing, useInMemorySpans } from '../src/testing.js';
 
@@ -107,14 +107,33 @@ describe('TracingBootstrapper', function () {
     });
   });
 
-  describe('readTracingOptions', () => {
-    it('reads the schema defaults of an unconfigured app, as copies of DEFAULT_TRACING_OPTIONS', async () => {
+  describe('in a child container beside a running app', () => {
+    let root: TestApp;
+    let child: TestApp;
+
+    before(async () => {
+      await resetTracing();
+      root = await createTestApp({ config: { tracing: { enabled: false } } });
+      child = await createTestApp({ scope: 'child', config: { tracing: { serviceName: 'svc-child' } } });
+    });
+
+    after(async () => {
+      await child.dispose();
+      await root.dispose();
+      await resetTracing();
+    });
+
+    it('starts tracing from the configuration of the child', async () => {
+      expect(tracingState().owner).to.eq('spinajs');
+      expect((await child.resolve(Tracing)).Resource.attributes).to.include({ 'service.name': 'svc-child' });
+    });
+  });
+
+  describe('Tracing', () => {
+    it('names the service after the package.json of the working directory when tracing.serviceName is not set', async () => {
       const app = await createTestApp({ scope: 'child', bootstrap: false, schemas: [TRACING_CONFIGURATION_SCHEMA], config: {} });
       try {
-        const options = readTracingOptions(app.config);
-        expect(options).to.deep.include({ enabled: true, resourceAttributes: {}, sampler: { type: 'parent-ratio', ratio: 1 } });
-        options.sampler.ratio = 0;
-        expect(DEFAULT_TRACING_OPTIONS.sampler.ratio).to.eq(1);
+        expect((await app.resolve(Tracing)).Resource.attributes).to.deep.eq({ 'service.name': '@spinajs/tracing' });
       } finally {
         await app.dispose();
       }
@@ -128,9 +147,7 @@ describe('TracingBootstrapper', function () {
         config: { otel: { serviceName: 'legacy', resourceAttributes: { a: '1' } }, tracing: { resourceAttributes: { b: '2' } } },
       });
       try {
-        const options = readTracingOptions(app.config);
-        expect(options.serviceName).to.not.eq('legacy');
-        expect(options.resourceAttributes).to.deep.eq({ b: '2' });
+        expect((await app.resolve(Tracing)).Resource.attributes).to.deep.eq({ 'service.name': '@spinajs/tracing', b: '2' });
       } finally {
         await app.dispose();
       }

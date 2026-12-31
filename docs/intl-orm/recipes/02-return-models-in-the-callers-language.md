@@ -126,7 +126,7 @@ A catalogue endpoint lists products with their category, and each visitor reads 
    }
    ```
 
-3. Outside HTTP, open the store yourself. Resolve `AsyncLocalStorage` from DI and run the work in `store.run({ language })`; every select of a translated model inside is translated. To keep base values, set `AllowTranslate = false` on one builder, or `noTranslate: true` on the whole store.
+3. Outside HTTP, open the store yourself. Resolve `AsyncLocalStorage` from DI and run the work in `store.run({ language })`; every select of a translated model inside is translated. To keep base values, set `Context.intl = { translate: false }` on one builder, or `noTranslate: true` on the whole store.
 
    ```ts sample
    import { AsyncLocalStorage } from 'node:async_hooks';
@@ -166,7 +166,7 @@ A catalogue endpoint lists products with their category, and each visitor reads 
    // an admin export that needs the base-table names even during a German request
    export async function baseNames(): Promise<string[]> {
      const query = Product.where('Id', '>', 0);
-     query.AllowTranslate = false;
+     query.Context.intl = { translate: false };
 
      const products = await query;
      return products.map((p) => p.Name);
@@ -176,7 +176,7 @@ A catalogue endpoint lists products with their category, and each visitor reads 
 ## How it works
 
 - `translate(lang)` marks the builder as translated and adds an `IntlModelRelation` to it. After the products are hydrated, its middleware reads `intl_resources` once for all their keys, the model name and `lang`, calls `setLanguage(lang)` on each model and assigns the values. Populated relations get the same treatment on their own queries.
-- `IntlQueryMiddleware` runs before every select of a model that has a `@Translate()` column or a relation. It skips when the store sets `noTranslate`, the builder sets `AllowTranslate = false` or `translated`, or the language equals `intl.defaultLocale`.
+- `IntlQueryMiddleware` runs before every select of a model that has a `@Translate()` column or a relation. It skips when the store sets `noTranslate`, the builder's `Context.intl` sets `translate: false` or `translated`, or the language equals `intl.defaultLocale`.
 - A model without `@Translate()` columns still gets its populated relations translated: an `OrderLine` that populates `Product` returns translated product names.
 
 Details: [Query translation](../02-query-translation.md), [Automatic translation](../04-automatic-translation.md), [Request language](../../intl-http/01-request-language.md).
