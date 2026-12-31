@@ -56,11 +56,11 @@ import { cipherKeyRingFrom, randomToken } from '@spinajs/util/crypto';
 
 const oldKey = randomToken(32, 'hex');
 const ring = cipherKeyRingFrom({ secret: oldKey }, 'app.secrets.encryptionKey');
-const { enc, keyId } = ring.encrypt('project_secrets.ValueEnc|42|git', 'a-git-token');
+const { enc, keyId } = ring.encrypt('shop_credentials.ValueEnc|42|smtp', 'an-smtp-password');
 
 const rotated = cipherKeyRingFrom({ secret: randomToken(32, 'hex'), previous: [oldKey] }, 'app.secrets.encryptionKey');
-console.log(rotated.decrypt('project_secrets.ValueEnc|42|git', enc, keyId), keyId === rotated.currentKeyId);
-// a-git-token false
+console.log(rotated.decrypt('shop_credentials.ValueEnc|42|smtp', enc, keyId), keyId === rotated.currentKeyId);
+// an-smtp-password false
 ```
 
 [Keep a secret in a table](recipes/08-keep-a-secret-in-a-table.md) shows the columns, the service and the rotation.
