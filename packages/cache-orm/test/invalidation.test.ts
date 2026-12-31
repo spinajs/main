@@ -2,10 +2,12 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
+import { MessageBus } from '@spinajs/message-bus';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TRANSPORTS, bootCacheApp, heard, mainDriver, seed, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
+import { logRows } from './support/log.js';
 import { Customer, Invoice } from './support/models.js';
 
 chai.use(chaiAsPromised);
@@ -67,6 +69,22 @@ function writeInvalidation(transport: string): void {
     expect(ann.Name).to.eq('ann2');
     expect(lookups()).to.have.length(2);
   });
+
+  // Only a message on the connection of the write outlives the bus.
+  if (transport === 'DbMessageTransport') {
+    it('drops the entries of a write that commits after the message bus ended, and the log gets its rows', async () => {
+      await ofCustomer(1);
+      const before = (await logRows()).length;
+      await (await app.resolve(MessageBus)).dispose();
+      await mainDriver().transaction(async () => {
+        await Invoice.update({ Status: 'void' }).where('Id', 1);
+      });
+      const after: Invoice[] = await ofCustomer(1);
+
+      expect(after[0].Status).to.eq('void');
+      expect((await logRows()).slice(before).map((row) => row.tag)).to.deep.eq(['any:invoice', 'bulk:invoice']);
+    });
+  }
 
   it('publishes nothing inside a transaction until it commits', async () => {
     await mainDriver().transaction(async () => {

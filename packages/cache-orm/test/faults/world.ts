@@ -1,16 +1,16 @@
 import { isDeepStrictEqual } from 'node:util';
-import { DEFAULT_CACHE, MemoryCacheStore, NamedCache, TagBus, TieredCacheStore, stampBumps } from '@spinajs/cache';
+import { DEFAULT_CACHE, MemoryCacheStore, NamedCache, TieredCacheStore, stampBumps } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
-import { DI } from '@spinajs/di';
-import { MessageTransport } from '@spinajs/message-bus';
-import type { BusEnvelope } from '@spinajs/message-bus';
+import { DI, Injectable, Singleton } from '@spinajs/di';
+import { MessageBus, MessageTransport } from '@spinajs/message-bus';
+import type { BusChannel, BusEnvelope } from '@spinajs/message-bus';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { SimClock, SimCrash, SimFaults, SimRandom, SimReplicas, currentContext, runInContext } from '@spinajs/simulation';
 import type { FaultRule } from '@spinajs/simulation';
 import type { TestApp } from '@spinajs/testing';
-import { DbTagBus, SelectCachePlanner, statementKey } from '../../src/index.js';
-import { bootCacheApp, mainDriver, otherProcess, seed } from '../support/app.js';
+import { DbMessageTransport, SelectCachePlanner, statementKey } from '../../src/index.js';
+import { bootCacheApp, mainDriver, otherTransport, seed } from '../support/app.js';
 import { logRows } from '../support/log.js';
 import { Customer, Invoice } from '../support/models.js';
 
@@ -77,41 +77,37 @@ export class OutageStore extends MemoryCacheStore {
   }
 }
 
-/** DbTagBus whose delivery after the commit is a fault point: a crash there is a crash between commit and local apply. */
-export class FaultyDbTagBus extends DbTagBus {
-  public faults: SimFaults | undefined;
-
-  // deliver() is synchronous and nobody awaits it: a crash throws here, a delay defers the delivery, and a crash while
-  // parked delivers nothing.
-  protected override deliver(bumps: readonly TagBump[]): void {
-    const delayed = this.faults?.point('test.cache.deliver');
-    if (delayed === undefined) {
-      super.deliver(bumps);
-      return;
-    }
-    void delayed.then(
-      () => super.deliver(bumps),
-      () => undefined,
-    );
-  }
-
-  /** Outside a transaction the write and its log row are two statements: a crash here leaves no row to tail (BET8-C-R1). */
-  public override async publishIn(driver: OrmDriver, bumps: readonly TagBump[]): Promise<void> {
-    if (driver.Transactions.Current === undefined) await this.faults?.point('test.cache.append');
-    await super.publishIn(driver, bumps);
+/** DbMessageTransport whose delivery after the commit is a fault point: a crash there is a crash between commit and local apply. */
+@Singleton()
+@Injectable()
+export class FaultyDbTransport extends DbMessageTransport {
+  public override on(driver: OrmDriver): BusChannel {
+    const channel = super.on(driver);
+    return {
+      // Outside a transaction the write and its log row are two statements: a crash here leaves no row to tail (BET8-C-R1).
+      send: async (message) => {
+        if (driver.Transactions.Current === undefined) await FaultWorld.current?.faults.point('test.cache.append');
+        await channel.send(message);
+      },
+      // The write does not wait for a delayed delivery, and a crash while parked delivers nothing.
+      afterCommit: (work) =>
+        channel.afterCommit(async () => {
+          const delayed = FaultWorld.current?.faults.point('test.cache.deliver');
+          if (delayed === undefined) return work();
+          void delayed.then(work, () => undefined);
+        }),
+    };
   }
 }
 
 /** A pub/sub link to the replicas of the open world: a crash at publishing loses the message for each of them. */
 export class FaultyPubSub extends MessageTransport {
-  public static world: FaultWorld | undefined;
-
   public listen(): Promise<() => void> {
     return Promise.resolve(() => undefined);
   }
 
   public async send(message: BusEnvelope): Promise<void> {
-    const world = FaultyPubSub.world;
+    const world = FaultWorld.current;
     await world?.faults.point('test.cache.publish');
     world?.broadcast(stampBumps(message.tags));
   }
@@ -120,10 +116,10 @@ export class FaultyPubSub extends MessageTransport {
 /** An application whose writes go over the transport under test. */
 export const bootFaultApp = (transport: Transport, cache: Record<string, unknown> = {}, pubSub = FaultyPubSub): Promise<TestApp> =>
   bootCacheApp({
-    transport: transport === 'db' ? 'DbMessageTransport' : pubSub.name,
-    cache: { bus: transport === 'db' ? 'FaultyDbTagBus' : 'InProcessTagBus', ...cache },
+    transport: transport === 'db' ? FaultyDbTransport.name : pubSub.name,
+    cache,
     register: (container) => {
-      container.register(FaultyDbTagBus).as(TagBus);
+      container.register(FaultyDbTransport).as(MessageTransport);
       container.register(pubSub).as(MessageTransport);
     },
   });
@@ -152,13 +148,11 @@ export interface FaultWorldOptions {
   readonly client?: (lower: OutageStore) => CacheStore;
 }
 
-/** One process's cache: a NamedCache over a store of its own and, with DbTagBus, a tail of its own. */
+/** One process's cache: a NamedCache over a store of its own and, with the tag log, a tail of its own. */
 export class CacheReplica {
   public cache!: NamedCache;
 
-  public tail: DbTagBus | undefined;
-
-  private untail: (() => void) | undefined;
+  public tail: Promise<DbMessageTransport> | undefined;
 
   constructor(
     public readonly name: string,
@@ -169,14 +163,14 @@ export class CacheReplica {
     const host = this.world.host(this.world.storeFor());
     this.cache = this.world.cacheOver(host);
     if (this.world.options.transport !== 'db') return;
-    const tail = otherProcess();
-    this.untail = tail.subscribe((bumps) => this.world.applyTo(this, bumps));
-    this.tail = tail;
+    this.tail = otherTransport().then(async (tail) => {
+      await tail.listen(({ tags }) => this.world.applyTo(this, stampBumps(tags)));
+      return tail;
+    });
   }
 
   public stop(): void {
-    this.untail?.();
-    this.untail = undefined;
+    void this.tail?.then((tail) => tail.dispose());
     this.tail = undefined;
   }
 
@@ -192,6 +186,8 @@ export class CacheReplica {
 
 /** Replicas of one application in one process; writes go through the app's ORM and its write middleware. */
 export class FaultWorld {
+  public static current: FaultWorld | undefined;
+
   public readonly clock = new SimClock();
 
   public readonly replicas = new SimReplicas(this.clock);
@@ -222,10 +218,11 @@ export class FaultWorld {
       crash: (ctx) => this.replicas.crash(ctx),
       park: (ctx, ms) => this.replicas.park(ctx, ms),
     });
-    const bus = service.bus;
-    if (bus instanceof FaultyDbTagBus) bus.faults = this.faults;
-    this.stopBus = bus.subscribe((bumps) => this.fromWriter(bumps));
-    FaultyPubSub.world = this;
+    this.stopBus = service.Container.resolve(MessageBus).subscribe(
+      ({ tags }) => this.fromWriter(stampBumps(tags)),
+      () => undefined,
+    );
+    FaultWorld.current = this;
   }
 
   public replica(name: string): CacheReplica {
@@ -257,7 +254,7 @@ export class FaultWorld {
   public async poll(name: string): Promise<boolean> {
     const tail = this.replica(name).tail;
     if (tail === undefined || !this.reachable(name)) return false;
-    await tail.poll();
+    await (await tail).poll();
     await this.settle();
     return true;
   }
@@ -293,9 +290,7 @@ export class FaultWorld {
   public dispose(): void {
     this.stopBus();
     for (const member of this.members.values()) member.stop();
-    const bus = this.service.bus;
-    if (bus instanceof FaultyDbTagBus) bus.faults = undefined;
-    FaultyPubSub.world = undefined;
+    FaultWorld.current = undefined;
   }
 
   public storeFor(): CacheStore {
@@ -327,8 +322,9 @@ export class FaultWorld {
     }
   }
 
-  /** DbTagBus: the writer's own apply after its commit. */
+  /** Over the tag log: the writer's own apply after its commit. */
   private fromWriter(bumps: readonly TagBump[]): void {
+    if (this.options.transport !== 'db') return;
     const name = currentContext()?.replica;
     const member = name === undefined ? undefined : this.members.get(name);
     if (name !== undefined && member !== undefined && this.reachable(name)) this.applyTo(member, bumps);
@@ -421,7 +417,7 @@ export class SeedRun {
   /** Reads, with the shared tier up, of a replica whose incarnation began after a refused bump it never kept: the case of BET8-A-Q1 = B that is bounded. */
   public lateReads = 0;
 
-  /** DbTagBus: replicas that may lack a committed write until their next tail. */
+  /** Over the tag log: replicas that may lack a committed write until their next tail. */
   private readonly pending = new Set<string>();
 
   /** Pub/sub: some replica missed a message. */
@@ -560,7 +556,7 @@ export class SeedRun {
     await this.world.write('A', () => (inTransaction ? mainDriver().transaction(() => write(random)) : write(random)));
     const lost = this.world.replicas.isCrashed('A');
     for (const name of NAMES) if (name !== 'A' || lost) this.pending.add(name);
-    // DbTagBus loses nothing a tail cannot read back: only pub/sub falls back on the TTL, also in quiesce().
+    // The tag log loses nothing a tail cannot read back: only pub/sub falls back on the TTL, also in quiesce().
     if (this.world.options.transport === 'pubsub' && (lost || NAMES.some((name) => !this.world.reachable(name)))) this.missed = true;
   }
 

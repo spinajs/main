@@ -5,6 +5,7 @@ import sinon from 'sinon';
 import { CacheService, CacheStore, MemoryCacheStore } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { DI, Injectable, NewInstance } from '@spinajs/di';
+import { MessageBus } from '@spinajs/message-bus';
 import type { TestApp } from '@spinajs/testing';
 import { applyLater } from '../races/mutants.js';
 import { bootCacheApp, mainDriver } from '../support/app.js';
@@ -53,7 +54,7 @@ async function storesBumped(): Promise<number> {
 }
 
 for (const transport of ['db', 'pubsub'] as const) {
-  describe(`the writer's own cache, ${transport === 'db' ? 'DbTagBus' : 'pub/sub'}`, function () {
+  describe(`the writer's own cache, ${transport === 'db' ? 'tag log' : 'pub/sub'}`, function () {
     this.timeout(30_000);
 
     let app: TestApp;
@@ -100,8 +101,8 @@ for (const transport of ['db', 'pubsub'] as const) {
   });
 }
 
-// Its own app. The boot's migrations write, and that write's WriteTagPublisher resolves the service; the test drops that
-// instance, so the write under test is the first to need one.
+// Its own app. The boot's migrations write, and that write starts the bus and with it the service; the test drops both,
+// so the write under test is the first to need them.
 describe('a process that only writes', function () {
   this.timeout(30_000);
 
@@ -119,10 +120,12 @@ describe('a process that only writes', function () {
     sinon.restore();
   });
 
-  // P6, RCQ62-F5. Fails for a write path that finds the service with DI.get, which has nothing until someone resolved it.
+  // P6, RCQ62-F5. Fails for a bus that tells only the listeners that exist: a first write has to start the service.
   it('P6: a process that only writes bumps the store of every configured cache on its first write', async () => {
     await DI.get(CacheService)?.dispose();
+    await DI.get(MessageBus)?.dispose();
     DI.uncache(CacheService);
+    DI.uncache(MessageBus);
     expect(app.container.isResolved(CacheService), 'something resolved the CacheService before the first write').to.eq(false);
     const bump = sinon.spy(MemoryCacheStore.prototype, 'bump');
 

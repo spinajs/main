@@ -1,10 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
-import { CacheService } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
-import { CacheableModels, partitionTags } from '../src/index.js';
-import { bootCacheApp, mainDriver, seed } from './support/app.js';
+import { CacheableModels } from '../src/index.js';
+import { partitionTags } from '../src/write-tags.js';
+import { bootCacheApp, heard, mainDriver, seed } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
 const BLIND = ['any:invoice', 'bulk:invoice'];
@@ -14,17 +14,14 @@ describe('the tags of a write', function () {
 
   let app: TestApp;
   let seen: string[][];
-  let stop: () => void;
 
   beforeEach(async () => {
     app = await bootCacheApp();
     await seed();
-    seen = [];
-    stop = (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+    seen = await heard(app);
   });
 
   afterEach(async () => {
-    stop();
     await app.dispose();
   });
 

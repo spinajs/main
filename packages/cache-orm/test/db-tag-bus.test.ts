@@ -5,20 +5,20 @@ import sinon from 'sinon';
 import { CACHE_METRICS, CacheService, InProcessTagBus, stampBumps } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
 import type { TestApp } from '@spinajs/testing';
-import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbTagBus } from '../src/index.js';
-import { bootCacheApp, mainDriver, otherProcess, seed, statements } from './support/app.js';
+import { CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbMessageTransport, DbTagBus } from '../src/index.js';
+import { CACHE_TAG_LOG_TABLE } from '../src/tag-log.js';
+import { bootCacheApp, driverNamed, heard, mainDriver, otherProcess, seed, statements } from './support/app.js';
 import { logRows } from './support/log.js';
-import { Customer, Invoice, Note } from './support/models.js';
+import { Customer, Invoice, Note, Report } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-describe("DbTagBus: the log in the writer's transaction", function () {
+describe("the log in the writer's transaction", function () {
   this.timeout(30_000);
 
   let app: TestApp;
   let seen: string[][];
-  let stop: () => void;
 
   const busOf = async (): Promise<DbTagBus> => {
     const bus = (await app.resolve(CacheService)).bus;
@@ -29,20 +29,16 @@ describe("DbTagBus: the log in the writer's transaction", function () {
   beforeEach(async () => {
     app = await bootCacheApp();
     await seed();
-    seen = [];
-    stop = (await busOf()).subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+    seen = await heard(app);
   });
 
   afterEach(async () => {
-    stop();
     sinon.restore();
     await app.dispose();
   });
 
   it('is the bus whenever the package is installed, and cache.bus still names another', async () => {
     expect((await app.resolve(CacheService)).bus).to.be.instanceOf(DbTagBus);
-    stop();
-    stop = () => undefined;
     await app.dispose();
     app = await bootCacheApp({ cache: { bus: 'InProcessTagBus' } });
 
@@ -63,7 +59,24 @@ describe("DbTagBus: the log in the writer's transaction", function () {
     expect(seen).to.deep.eq([]);
   });
 
-  it('delivers a committed write here when transaction() resolves, from rows of its own origin', async () => {
+  it('appends in the log of the connection that wrote, so a rollback there takes the tags back', async () => {
+    const reports = driverNamed('reports');
+    const [main, before] = [(await logRows()).length, (await logRows(reports)).length];
+    await reports.transaction(() => Report.insert({ Id: 1, Title: 'x' }));
+    const committed = (await logRows(reports)).slice(before);
+
+    expect(committed.map((row) => row.tag)).to.include('any:report');
+    await expect(
+      reports.transaction(async () => {
+        await Report.insert({ Id: 2, Title: 'y' });
+        throw new Error('roll back');
+      }),
+    ).to.be.rejectedWith('roll back');
+    expect(await logRows(reports)).to.have.length(before + committed.length);
+    expect(await logRows()).to.have.length(main);
+  });
+
+  it('delivers a committed write here when transaction() resolves, and not again from its own rows', async () => {
     const sql = statements();
     const list = () => Invoice.where('customer_id', 1).cache({ ttl: '1m' });
     await list();
@@ -71,13 +84,12 @@ describe("DbTagBus: the log in the writer's transaction", function () {
     await mainDriver().transaction(async () => {
       await Invoice.update({ Status: 'void' }).where('Id', 1);
     });
-    const origin = (await busOf()).origin;
+    const rows = (await logRows()).slice(before);
 
     expect(seen).to.deep.eq([['any:invoice', 'bulk:invoice']]);
-    expect((await logRows()).slice(before).map((row) => [row.tag, row.origin])).to.deep.eq([
-      ['any:invoice', origin],
-      ['bulk:invoice', origin],
-    ]);
+    expect(rows.map((row) => row.tag)).to.deep.eq(['any:invoice', 'bulk:invoice']);
+    await (await app.resolve(DbMessageTransport)).poll();
+    expect(seen).to.have.length(1);
     await list();
     expect(sql.selects('customer_id')).to.have.length(2);
   });
@@ -105,7 +117,7 @@ describe("DbTagBus: the log in the writer's transaction", function () {
 
     expect(ann.Name).to.eq('x');
     expect(seen).to.deep.eq([['row:customer:1', 'any:customer']]);
-    expect(count.calledWithMatch(CACHE_METRICS.error, 1, { op: 'publish' })).to.eq(true);
+    expect(count.calledWith('messageBus.publishFailed', 1)).to.eq(true);
   });
 
   it('fails a transaction whose invalidations it cannot append, naming the tag log', async () => {
@@ -150,10 +162,10 @@ describe("DbTagBus: the log in the writer's transaction", function () {
   });
 
   it('stops its tail when the application is disposed, also after a cached read', async () => {
+    await app.dispose();
+    app = await bootCacheApp();
     await Invoice.where('customer_id', 1).cache({ ttl: '1m' });
     const bus = await busOf();
-    stop();
-    stop = () => undefined;
     expect(bus.Polling).to.eq(true);
     await app.dispose();
 

@@ -7,7 +7,7 @@ import { IgnoresTtlCache, RestampingClient, SwallowsFailedBumps } from './mutant
 import { FAULT_READS, FAULT_TTL_MS, FAULT_WRITES, FaultWorld, SeedRun, bootFaultApp, faultSeeds, resetFaultData } from './world.js';
 
 for (const transport of ['db', 'pubsub'] as const) {
-  describe(`an outage of the shared cache tier, ${transport === 'db' ? 'DbTagBus' : 'pub/sub'}`, function () {
+  describe(`an outage of the shared cache tier, ${transport === 'db' ? 'tag log' : 'pub/sub'}`, function () {
     this.timeout(0);
 
     let app: TestApp;

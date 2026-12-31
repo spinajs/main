@@ -1,6 +1,7 @@
 # The tag log
 
-With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus` names another one.
+With `@spinajs/cache-orm` installed the tags of a write travel through the table `cache_tag_log`, carried by
+`DbMessageTransport`, unless [`messageBus.transport`](../message-bus/02-transports.md#configuration) names another transport.
 
 - A write to a cacheable model's table **inside a transaction** appends its tags to `cache_tag_log` in that
   transaction: the invalidation commits or rolls back with the write, and a process that dies right after the commit
@@ -27,8 +28,8 @@ opens per tenant in schema mode. A write there is logged in its transaction like
 with the schemas of its base connection, so the row lands in the log of the base connection, and other processes read it
 there.
 
-A run-time connection to another database is not read or pruned: declare it in `db.Connections`, or set `cache.bus` to
-`InProcessTagBus` and `messageBus.transport` to a transport that does not depend on the connection, such as
+A run-time connection to another database is not read or pruned: declare it in `db.Connections`, or set
+`messageBus.transport` to a transport that does not depend on the connection, such as
 [`RedisMessageTransport`](../cache-redis/02-message-transport.md).
 
 ## The migration
@@ -46,8 +47,9 @@ Without the table from the start (the migration was not run), writes still succe
 caches; other processes keep their entries until the TTL, and a warning names the connection (the tail does not warn
 about a connection no cacheable model declares). When the table exists and
 the insert fails inside a transaction, the transaction fails with `CacheTagLogWriteFailed`, which names `cache_tag_log`:
-an invalidation never lets its write commit without it. Outside a transaction the write has committed already; the
-failure is counted (`cache.error`, `op: 'publish'`).
+let that error end the transaction. Do not catch it inside: on MySQL and SQLite the write would then commit, and the other
+processes would keep their entries until the TTL. Outside a transaction the write has committed already; the
+failure is counted (`messageBus.publishFailed`).
 
 A look-up of the table that fails, for example because PostgreSQL has no free connection when the process starts, does
 not count as a missing table. It has the effect of a failed insert, at a poll that of a failed poll, and the next write
@@ -103,7 +105,9 @@ transport package installed, name one in [`messageBus.transport`](../message-bus
 - Other processes hear a message at their next poll. `pollMs`, `lagWindowMs`, `batch` and the retention apply to it.
 - A message is written on `cache.orm.tagLog.connection`. Inside a transaction there it commits or rolls back with that
   transaction, and the listeners of this process hear it at once and again after the commit.
-- Inside a transaction on another connection the message is written at once, and a rollback there does not undo it.
+- Inside a transaction on another connection the message is written at once, and a rollback there does not undo it. To make
+  it a part of that transaction, publish with `publishThrough(transport.on(driver), tags)`, as the writes of cacheable models do. The
+  listeners of this process then hear it once, after the commit.
 - When a message cannot be written, `publish()` rejects, inside a transaction with `CacheTagLogWriteFailed`. Let that
   error through when the write must not commit without its message.
 - Without the table, or without an ORM, a message stays in its process.
@@ -128,13 +132,15 @@ Every write to a cacheable model's table inserts one row per tag (two to four fo
 writes to other tables insert nothing. An application that runs in one process can skip the insert:
 
 ```json
-{ "cache": { "bus": "InProcessTagBus" }, "messageBus": { "transport": "InProcessTransport" } }
+{ "messageBus": { "transport": "InProcessTransport" } }
 ```
+
+`cache.bus` does not change how writes travel.
 
 The tail costs every process, per poll and per connection it reads that has the log, one select of the rows past its cursor
 (more while full batches come back) and one select of its open gaps, in chunks of 500; a tail that started on an empty
 log has up to 10000 of them for `lagWindowMs`, so up to 20 more selects per poll. A missing log is remembered for one
 `pollMs`, so a connection it reads without one costs a table lookup on every poll.
 
-`DbMessageTransport` polls the same connections a second time, at the same cost. Both count the gaps they give up in
+`DbTagBus` polls the same connections a second time, at the same cost, also while nothing publishes on it. Both count the gaps they give up in
 `cache.orm.tagLog.gapExpired`.

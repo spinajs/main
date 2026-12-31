@@ -22,8 +22,7 @@ for every tenant, which costs misses and never shares a value.
 
 ## The tag bus
 
-The caches also listen on the older `TagBus`. `@spinajs/cache-orm` publishes its writes on it.
-`invalidate()` does not use it.
+The caches also listen on the older `TagBus`. No package of SpinaJS publishes on it any more.
 
 | Bus | When it is the bus |
 | --- | --- |

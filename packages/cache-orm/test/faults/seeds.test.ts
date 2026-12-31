@@ -38,7 +38,7 @@ async function firstFailure(service: CacheService, transport: Transport, mutatio
 describe('seeded runs fail on what no fault excuses', function () {
   this.timeout(0);
 
-  describe('DbTagBus', () => {
+  describe('tag log', () => {
     let app: TestApp;
     let service: CacheService;
 

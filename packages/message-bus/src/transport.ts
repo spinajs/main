@@ -7,6 +7,14 @@ export interface BusEnvelope {
   readonly tags: readonly string[];
 }
 
+/** One connection of a transport. A message sent on it belongs to the transaction that is open there. */
+export interface BusChannel {
+  send(message: BusEnvelope): Promise<void>;
+
+  /** Runs `work` after the commit, never after a rollback; at once without a transaction. */
+  afterCommit(work: () => Promise<void>): Promise<void>;
+}
+
 /** Carries messages to the other processes. The bus owns the retry, the echo and the end; a transport only sends and listens. */
 export abstract class MessageTransport extends AsyncService {
   abstract send(message: BusEnvelope): Promise<void>;

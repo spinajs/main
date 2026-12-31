@@ -72,7 +72,7 @@ async function oneTokenForTwoReaders(tier: OutageStore): Promise<boolean> {
 }
 
 for (const transport of ['db', 'pubsub'] as const) {
-  describe(`the shared tier's versions, ${transport === 'db' ? 'DbTagBus' : 'pub/sub'}`, function () {
+  describe(`the shared tier's versions, ${transport === 'db' ? 'tag log' : 'pub/sub'}`, function () {
     this.timeout(30_000);
 
     let app: TestApp;

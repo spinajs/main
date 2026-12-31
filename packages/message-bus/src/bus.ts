@@ -7,6 +7,7 @@ import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import { ListenerSet, onceAsync } from '@spinajs/util';
 import { InProcessTransport, MessageTransport } from './transport.js';
+import type { BusChannel } from './transport.js';
 
 export interface BusMessage {
   readonly tags: readonly string[];
@@ -79,6 +80,21 @@ export class MessageBus extends SyncService {
       throw error;
     } finally {
       await delivered;
+    }
+  }
+
+  /**
+   * Sends on the connection that made the change; the listeners of this process hear it once, after its commit. Works
+   * after dispose too: the message belongs to the transaction of the change, which may still commit during a shutdown.
+   */
+  public async publishThrough(channel: BusChannel, tags: readonly string[]): Promise<void> {
+    try {
+      await channel.send({ origin: this.id, tags });
+    } catch (error) {
+      Perf.count('messageBus.publishFailed', 1);
+      throw error;
+    } finally {
+      await channel.afterCommit(() => this.deliver({ tags }));
     }
   }
 

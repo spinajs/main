@@ -4,7 +4,7 @@ A cached read answers what the same read answers without the cache (`@spinajs/te
 checks it on every pull request). When something breaks, a stale answer can appear; this page states how long it
 can live. `packages/cache-orm/test/faults/` checks every row with `@spinajs/simulation`.
 
-| Fault | `DbTagBus` (the default) | in-process or pub/sub bus |
+| Fault | `DbMessageTransport` (the default) | in-process or pub/sub transport |
 |---|---|---|
 | A replica is cut off while a write commits | stale until that replica's next tail (`cache.orm.tagLog.pollMs`) | stale until the entry's TTL: the message is lost |
 | The writer dies after its commit, before it applied its own bumps (or published them) | stale on other replicas until their next tail; the restarted writer re-reads the log of the last lag window. A write outside a transaction appends its log row in a second statement: a writer that dies between the two leaves the other replicas stale until the entry's TTL | stale until the entry's TTL on every replica |
@@ -46,7 +46,7 @@ them fails the pull request that makes it.
   refresh of a stale entry: a refresh that correctly stores nothing leaves the test nothing to wait for. All three
   ways end in the cache's one write, which makes the cut.
 - A commit that the database made but whose answer was lost (the connection broke during `COMMIT`) is not injected. The
-  write fails for its caller, `DbTagBus` tells every other process, and the writer keeps its own old entries until their
+  write fails for its caller, the tag log tells every other process, and the writer keeps its own old entries until their
   TTL.
 - A shared tier restored to an earlier state (a failover to a lagging replica, an older snapshot) is not injected:
   no store of these suites can be restored. Its bound is `cache.maxTtl` after the write.

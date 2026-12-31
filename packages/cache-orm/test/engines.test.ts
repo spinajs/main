@@ -5,9 +5,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CacheService } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
-import { DbTagBus } from '../src/index.js';
+import { DbMessageTransport } from '../src/index.js';
 import { bootCacheApp, seed, sqlite, statements } from './support/app.js';
 import { Invoice } from './support/models.js';
 
@@ -84,12 +83,11 @@ describe('two engines on one database', function () {
       await list();
       expect(sql.selects('customer_id')).to.have.length(1);
 
-      const bus = (await app.resolve(CacheService)).bus;
-      if (!(bus instanceof DbTagBus)) throw new Error('the bus is not DbTagBus');
-      await bus.poll();
+      const transport = await app.resolve(DbMessageTransport);
+      await transport.poll();
       expect(runWriter(file)).to.be.above(0);
 
-      expect(await bus.poll()).to.be.above(0);
+      expect(await transport.poll()).to.be.above(0);
       const after: Invoice[] = await list();
       expect(after[0].Status).to.eq('paid');
       expect(sql.selects('customer_id')).to.have.length(2);
