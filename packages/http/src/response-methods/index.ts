@@ -13,6 +13,7 @@ export * from './ok.js';
 export * from './template.js';
 export * from './redirect.js';
 export * from './serverError.js';
+export * from './serviceUnavailable.js';
 export * from './unauthorized.js';
 export * from './conflict.js';
 export * from './notAllowed.js';
