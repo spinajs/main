@@ -1,11 +1,11 @@
 import { Schema } from '@spinajs/validation';
-import { bodyOf, codeField, mfaStepField } from '@spinajs/authn/schemas';
+import { bodyOf, codeField, mfaResponseField, mfaStepField } from '@spinajs/authn/schemas';
 
 import { AuthnInput } from './base.js';
 
 const stepField = { ...mfaStepField, description: 'one of the pending steps; default the first' } as const;
 
-@Schema(bodyOf(['code'], { code: codeField, step: stepField }, 'authn.MfaVerifyBody'))
+@Schema(bodyOf(['code'], { code: mfaResponseField, step: stepField }, 'authn.MfaVerifyBody'))
 export class AuthnMfaVerifyBody extends AuthnInput {
   public readonly code: string;
   public readonly step?: string;
@@ -16,7 +16,7 @@ export class AuthnMfaCodeBody extends AuthnInput {
   public readonly code: string;
 }
 
-@Schema(bodyOf(['code'], { code: codeField, step: { ...mfaStepField, description: "an enrolled step, or 'recovery'; default the first enrolled" } }, 'authn.MfaStepUpBody'))
+@Schema(bodyOf(['code'], { code: mfaResponseField, step: { ...mfaStepField, description: "an enrolled step, or 'recovery'; default the first enrolled" } }, 'authn.MfaStepUpBody'))
 export class AuthnMfaStepUpBody extends AuthnInput {
   public readonly code: string;
   public readonly step?: string;

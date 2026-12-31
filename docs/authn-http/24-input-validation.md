@@ -28,6 +28,7 @@ members inside a passkey `response`:
 - `isoInstantField`: `format: date-time`, at most 40 characters.
 - `identityRefField`: a string of at most 256 characters, or a closed `{ type, id }` (at most 64 and 256 characters).
 - `tokenIdField`: 64. `sessionHandleField`: 128. `mfaStepField`: 64.
+- `mfaResponseField`: 65536, the `code` of `POST /auth/mfa/verify` and `/auth/mfa/step-up`; the answer of a security key is JSON text.
 
 Route-specific caps:
 

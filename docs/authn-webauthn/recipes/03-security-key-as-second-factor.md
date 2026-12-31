@@ -167,7 +167,6 @@ See [Second factor](../04-second-factor.md) and [MFA policy and steps](../../aut
 
 - **Leaving `PasskeyStrategy` out.** Without a strategy for `webauthn` credentials, `POST /auth/passkeys/challenge` answers 404, and no browser can pass the step. Listing the strategy also lets a user with a discoverable passkey sign in with it directly.
 - **Step-up over HTTP.** `POST /auth/passkeys/challenge` gives an active session an anonymous login challenge, which `verify` refuses. `POST /auth/mfa/step-up` with `webauthn` needs a challenge from `WebAuthnMfaStep.challenge(identity)`, served by a route of your own.
-- **A long `code`.** `POST /auth/mfa/verify` takes a `code` of at most 1024 characters. A typical ES256 assertion fits; a large RS256 signature (Windows Hello) with a long `clientDataJSON` may not, and then the answer is the login failure. Test with the authenticators your users have.
 - **Enrolling a second key.** Each `confirmEnrolment` issues a new set of recovery codes and voids the old one, and so does confirming TOTP. Tell users to keep the latest set.
 - **Forcing a step nobody can enrol in.** `force` and `forceForRoles` force the first listed step, and a pending session cannot reach `/user/passkeys` or a route behind `Authenticated`. Do not force `webauthn` until your enrolment route accepts pending sessions, or list `totp` first.
 - **`disable` removes passkeys too.** `WebAuthnMfaStep.disable(identity)` removes every credential of the identity, its sign-in passkeys included, and the recovery codes.
