@@ -28,7 +28,8 @@ import '@spinajs/cache-redis';
 `cache.redis` is this package's own connection: the session and email-verification packages keep theirs. Every key
 except `url` and `keyPrefix` is an [ioredis option](https://github.com/redis/ioredis) (`host`, `port`, `password`,
 `db`, `tls`, `sentinels`, ...). A `url` must start with `redis://` or `rediss://`;
-for a Unix socket set `path`.
+for a Unix socket set `path`. A `password` that begins like `name://`, such as a reference whose
+[protocol](../configuration/05-config-var-protocols.md) nobody registered, stops the app at boot.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
