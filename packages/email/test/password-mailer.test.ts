@@ -108,6 +108,14 @@ describe('EmailPasswordMailer', () => {
     expect(m.redact).to.deep.equal([SECRET]);
   });
 
+  it('refuses a page it was given no link to, instead of mailing the bare secret', async () => {
+    const { mailer, sender } = mailerWith();
+    const err = await failure(mailer.send(aMail({ url: '/password-reset', link: '' })));
+    expect(err.message).to.contain('absolute URL');
+    expect(holds(dump(err), SECRET)).to.equal(false);
+    expect(sender.Captured).to.have.length(0);
+  });
+
   it('sends the configured template with from, lang, appName and subject from the configuration', async () => {
     const { mailer, sender } = mailerWith({
       connection: 'test',
