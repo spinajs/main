@@ -77,13 +77,6 @@ report and the moment the `ETag` is kept keeps nothing.
 `record()` waits for the store at most `cache.http.timeout`, then returns, and nothing is kept for that request.
 The versions of the named `tags` are read before the action runs, also bounded by `cache.http.timeout`.
 
-| Method of `ResponseReads` | What it reports |
-|---|---|
-| `record(read)` | What one read covers. Await it before the rows are read: it reads the versions of the tags first |
-| `selectStarted()` | A read began. One that no `record()` follows keeps nothing, unless the route names `tags` |
-| `fail()` | A read could not be described: nothing is kept, also when the route names `tags` |
-| `scopedByPrincipal()` | A read that gets no `record()` was filtered by who is asking: nothing is kept, also when the route names `tags` |
-
 ## Tags from the ORM
 
 With `import '@spinajs/cache-http/orm'` in the app entry, next to `import '@spinajs/cache-orm'`, a route marked

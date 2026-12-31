@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
-import { ResponseCacheKeys } from '../src/key.js';
+import { ResponseCacheKeys } from '../src/index.js';
 
 const storage: IActionLocalStoregeContext = { requestId: 'r1', responseStart: new Date(0), responseEnd: new Date(0), responseTime: 0, realIp: undefined };
 

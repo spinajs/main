@@ -92,7 +92,7 @@ takes what it reads as `@Query`, `@Param` or `@Header` arguments, as `options` d
 
 ## How it works
 
-- The response cache takes every class registered under `ResponseCacheKeyPart`, also one of a parent container,
+- `ResponseCacheKeys` takes every class registered under `ResponseCacheKeyPart`, also one of a parent container,
   calls `partOf()` with the request's store for each request, sorts the parts and hashes them into the key, so the order
   of registration does not matter.
 - `vary` names are read lower-cased from the request; a header sent twice counts as its list. On a `'shared'` or

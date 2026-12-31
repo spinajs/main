@@ -31,9 +31,7 @@ From `packages/cache-http`, one file or one test:
   key in `inFlight` does not hold the `CacheScope` segments.
 - **No `await` between the look at `inFlight` in `onAround()` and the `set` in `runOnce()`.** A store can answer many
   lookups at once, and each would run the action.
-- **A cache failure is a miss, never a failed request**, also when a `ResponseCacheKeyPart` throws. One exception: when
-  a rule for the logger `cache` names a target that cannot be built, each log call throws and fails its request
-  (`docs/log/02-configuration-and-rules.md`). Do not guard the log calls here; that belongs to the log package.
+- **A cache failure is a miss, never a failed request**, also when a `ResponseCacheKeyPart` throws.
 - **A stored value is untrusted.** It passes `CachedResponse.from()` or `storedValidator()` before it is sent: another application or
   version may have written it.
 - **Mounted middlewares are checked at the first request** (`refusalToServe()` of `ResponseCacheRules`), not at
