@@ -257,6 +257,21 @@ Many names that Node, a library or another SpinaJS function replaces are gone. `
 
 Read more: [`@spinajs/codemods`](codemods/README.md)
 
+### Queue client ids
+
+`<app.name>-<APP_ENV>-<connection name>` is now the client id of every STOMP connection and the connection name of every AMQP one, also for a subclass of the client. The default of `app.name` is `spinajs`, where 3.x used `no-app`. ActiveMQ keeps durable topic subscriptions under the client id, so a changed id leaves the waiting messages in the old subscription. When you consume a topic durably over STOMP and do not set `app.name`, or use a subclass, set `clientId` to the old id before the upgrade:
+
+```ts
+// config/queue.ts
+export default {
+  queue: {
+    connections: [{ service: 'StompQueueClient', name: 'activemq', host: 'ws://activemq:61614/ws', clientId: 'no-app-production-activemq' }],
+  },
+};
+```
+
+Read more: [Client id](queue-stomp-transport/05-client-id.md#upgrading-from-3x)
+
 ## Known limits in 4.0
 
 - **Derived validation reads types, not runtime code.** A model from a dependency package derives to an open object, which accepts undeclared fields. A nested class whose `@Schema` the compiler cannot evaluate accepts anything.

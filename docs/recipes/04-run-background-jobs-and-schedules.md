@@ -148,6 +148,7 @@ export async function invoiceStatus(jobId: string) {
 ```ts sample
 import '@spinajs/idempotency';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Event, Job, QueueEvent, QueueJob, QueueService } from '@spinajs/queue';
 
 @Job()
@@ -166,6 +167,8 @@ export class OrderPlaced extends QueueEvent {
 }
 
 export async function startWorkers(addPoints: (customerId: number) => Promise<void>, notifyWarehouse: (orderId: number) => Promise<void>) {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
 
   await queue.consume(RenderInvoice);
