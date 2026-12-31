@@ -84,6 +84,7 @@ Import the file in every thread before the bus is used.
 ## Important behaviour
 
 - **Call `gap` whenever messages may be lost,** for example after a reconnect. Without it a process keeps old values and nobody knows.
+- **A message of `DbMessageTransport` belongs to the transaction that is open on its connection,** `cache.orm.tagLog.connection`, also when the change itself is on another one. A rollback there takes the message back. When the message cannot be written, `publish` rejects; on PostgreSQL the transaction is lost then, and its commit throws although the caller caught the error, while SQLite commits it without the message. Publish after the commit to avoid both.
 - **The message may come back to its sender.** The bus drops it by `origin`.
 - **Ignore fields you do not know, and pass the message on as it is.** During a deployment an older and a newer version talk to each other.
 - **`send` and `listen` can be called without each other.** A process that only publishes never listens.
