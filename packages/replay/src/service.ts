@@ -1,4 +1,5 @@
-import { DI, Injectable, Singleton } from '@spinajs/di';
+import { Autoinject, Container, Injectable, Singleton } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 import { REPLAY_MAX_CHANGES_LIMIT, replayLimits, replayWindow } from './config.js';
@@ -18,24 +19,28 @@ interface DomainParts {
 
 /**
  * Loads a recording from the `RecordingSource` of its domain, hands the domain's `Replayer` the state at the
- * recording's instant through the process's `StateSource`, and applies the verdict rules to what it answers.
+ * recording's instant through the registered `StateSource`, and applies the verdict rules to what it answers.
  */
 @Singleton()
 @Injectable(ReplayService)
 export class DomainReplayService extends ReplayService {
+  @Autoinject(Container)
+  protected Container!: IContainer;
+
   private readonly running = new Map<string, number>();
 
   /**
    * @throws ReplayBusy when `concurrency` replays of the domain run in this process already
-   * @throws InvalidOperation when the domain has no `RecordingSource` or `Replayer`, or one of them twice, or the process not one `StateSource`; when `options.maxChanges` is not a positive integer
+   * @throws InvalidOperation when the domain has no `RecordingSource` or `Replayer`, or one of them twice; when no `StateSource` is registered; when `options.maxChanges` is not a positive integer
    * @throws InvalidConfiguration when the schema refused the `replay` section (`replayLimits`)
+   * @throws InvalidOperation before a `Configuration` is resolved
    */
   async replay(domain: string, id: string, options: ReplayRunOptions = {}): Promise<ReplayReport | undefined> {
     options.signal?.throwIfAborted();
     // NaN would switch the budget off: no count is ever greater than it.
     if (options.maxChanges !== undefined && !(Number.isInteger(options.maxChanges) && options.maxChanges >= 1)) throw new InvalidOperation(`replay: maxChanges must be a positive integer, not ${options.maxChanges}`);
-    const parts = await partsOf(domain);
-    const limits = replayLimits(domain);
+    const parts = await this.partsOf(domain);
+    const limits = replayLimits(domain, this.Container);
     const running = this.running.get(domain) ?? 0;
     if (running >= limits.concurrency) throw new ReplayBusy(domain, limits.concurrency);
     this.running.set(domain, running + 1);
@@ -47,6 +52,20 @@ export class DomainReplayService extends ReplayService {
       const release = (): void => void this.running.set(domain, (this.running.get(domain) ?? 1) - 1);
       void Promise.resolve(started[0]).then(release, release);
     }
+  }
+
+  private async partsOf(domain: string): Promise<DomainParts> {
+    // Typed as resolved, yet DI answers a promise when a registered part has a dependency that resolves asynchronously.
+    const [recordings, replayers, state] = await Promise.all([this.Container.resolve(Array.ofType(RecordingSource)), this.Container.resolve(Array.ofType(Replayer)), this.Container.resolveOptional(StateSource)]);
+    const own = { recordings: this.partOf(domain, recordings, 'RecordingSource'), replayer: this.partOf(domain, replayers, 'Replayer') };
+    if (state === undefined) throw new InvalidOperation('replay: no StateSource is registered in this process');
+    return { ...own, state };
+  }
+
+  private partOf<T extends { readonly domain: string }>(domain: string, registered: readonly T[], what: string): T {
+    const found = registered.filter((p) => p.domain === domain);
+    if (found.length === 1) return found[0];
+    throw new InvalidOperation(found.length === 0 ? `replay: no ${what} is registered for the domain ${domain}` : `replay: ${what} is registered ${found.length} times for the domain ${domain}; keep one`);
   }
 }
 
@@ -163,20 +182,4 @@ async function noted<T>(watch: Watched, read: () => Promise<T>): Promise<T> {
   } finally {
     watch.reading--;
   }
-}
-
-async function partsOf(domain: string): Promise<DomainParts> {
-  const scope = `for the domain ${domain}`;
-  // Typed as lists, yet DI answers a promise when a registered part has a dependency that resolves asynchronously.
-  const [recordings, replayers, states] = await Promise.all([DI.resolve(Array.ofType(RecordingSource)), DI.resolve(Array.ofType(Replayer)), DI.resolve(Array.ofType(StateSource))]);
-  return {
-    recordings: single(recordings.filter((s) => s instanceof RecordingSource && s.domain === domain), 'RecordingSource', scope),
-    replayer: single(replayers.filter((r) => r instanceof Replayer && r.domain === domain), 'Replayer', scope),
-    state: single(states.filter((s) => s instanceof StateSource), 'StateSource', 'in this process'),
-  };
-}
-
-function single<T>(found: readonly T[], what: string, scope: string): T {
-  if (found.length === 1) return found[0];
-  throw new InvalidOperation(found.length === 0 ? `replay: no ${what} is registered ${scope}` : `replay: ${what} is registered ${found.length} times ${scope}; keep one`);
 }
