@@ -66,7 +66,16 @@ export function sameInstant(a?: DateTime, b?: DateTime): boolean {
 }
 
 const UNIT_MS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
-const DURATION = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d|w)\s*$/i;
+// Both cases spelled out: a JSON schema `pattern` has no flags.
+const AMOUNT_AND_UNIT = '(\\d+(?:\\.\\d+)?)\\s*([mM][sS]|[sSmMhHdDwW])\\s*$';
+
+/** The text {@link parseDuration} reads, as a regular expression source for the `pattern` of a JSON schema. */
+export const DURATION_PATTERN = `^\\s*${AMOUNT_AND_UNIT}`;
+
+/** {@link DURATION_PATTERN} without a zero amount such as `0s` or `0.0h`. */
+export const POSITIVE_DURATION_PATTERN = `^\\s*(?=\\d*\\.?\\d*[1-9])${AMOUNT_AND_UNIT}`;
+
+const DURATION = new RegExp(DURATION_PATTERN);
 
 /**
  * A duration in milliseconds from a number ( taken as milliseconds ) or text such as `500ms`, `10s`, `5m`, `2h`, `30d`, `1w`.

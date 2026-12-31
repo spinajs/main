@@ -26,9 +26,9 @@ The tags are a message on the [message bus](../message-bus/README.md); `messageB
 other processes. With `DbMessageTransport`, the default while this package is the only one with a transport, the message
 is a part of the write's transaction ([The tag log](03-tag-log.md)). With any other transport it is sent after the commit.
 
-A message that cannot be sent is counted (`messageBus.publishFailed`), and tags that cannot be worked out are counted as
-`cache.error` with `op: 'publish'`. Neither fails the write, with one exception: a message that `DbMessageTransport`
-cannot write inside the write's transaction fails that transaction.
+A message that cannot be sent is counted (`messageBus.publishFailed`). Tags that cannot be worked out, and a message that
+`DbMessageTransport` cannot write, are counted as `cache.error` with `op: 'publish'`. None of them fails the write, with
+one exception: a message that `DbMessageTransport` cannot write inside the write's transaction fails that transaction.
 
 `Transactions.afterCommit()` callbacks run in the order they were queued, outside the transaction. A cached read in a callback you
 queued before the write runs before the write's bumps and may get the old entry: queue it after the write, or call

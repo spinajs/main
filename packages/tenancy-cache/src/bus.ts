@@ -2,7 +2,6 @@ import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { MessageBus } from '@spinajs/message-bus';
 import { InProcessTenantChangeBus, TenantChangeBus, isTenantId } from '@spinajs/tenancy';
 import type { TenantChange } from '@spinajs/tenancy';
-import { settleWithin } from '@spinajs/util';
 
 const TAG_PREFIX = 'tenancy:registry:';
 
@@ -32,33 +31,24 @@ export class TagBusTenantChangeBus extends InProcessTenantChangeBus {
   @Autoinject(MessageBus)
   protected Bus: MessageBus;
 
-  /** The longest wait of one publish: a cache that hangs must not hold a request. */
-  protected waitMs = 5000;
-
-  private leave?: () => void;
-
   /** Does not wait until the bus listens: its first gap makes up for what was missed until then. */
   public override async resolve(): Promise<void> {
-    this.leave = this.Bus.subscribe(
+    this.Bus.subscribe(
       ({ tags }) => this.receive(tags),
       () => this.deliver({}),
     );
     await super.resolve();
   }
 
-  public override async dispose(): Promise<void> {
-    this.leave?.();
-    await super.dispose();
-  }
-
-  /** A message that is refused or not answered does not fail the change: it is stored already. */
+  /** A refused message does not fail the change: it is stored already. */
   public override async publish(change: TenantChange): Promise<void> {
-    // At once: the message bus may first have to start its members.
+    // Not left to the message bus: it waits for its members first, and delivers nothing once it ended.
     await super.publish(change);
-    const sent = await settleWithin(this.Bus.publish([tenantChangeTag(change.tenant)]), this.waitMs);
-    if (sent.status === 'fulfilled') return;
-    const error = sent.status === 'rejected' ? sent.reason : new Error(`the message bus did not answer within ${this.waitMs} ms`);
-    this.Log.error({ error }, 'tenancy-cache: a tenant change may not have reached the other processes; they see it after tenancy.registryCacheMs');
+    try {
+      await this.Bus.publish([tenantChangeTag(change.tenant)]);
+    } catch (error) {
+      this.Log.error({ error }, 'tenancy-cache: a tenant change may not have reached the other processes; they see it after tenancy.registryCacheMs');
+    }
   }
 
   private receive(tags: readonly string[]): void {

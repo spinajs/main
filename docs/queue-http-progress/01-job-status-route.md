@@ -9,7 +9,7 @@
    1. it stores the route's authz domain in `req.storage.AuthzHttpRoute` (`root` by default);
    2. without `req.storage.Principal`, or with an unauthenticated principal, it answers 401;
    3. it checks `job:read` on the type `{ type: 'job' }`. A principal that holds `job:read` on no job at all gets 403. A conditional grant (`job:read` on `owner`) passes; the row check comes later.
-3. `JobsController.getStatus(jobId, req)` calls `authzOf(req)`: the root `AuthzService` for the `root` domain, else `AuthzDomains.service(domain)`.
+3. `JobsController.getStatus(jobId, req)` calls `authzOf(req)`, which answers `AuthzDomains.service(domain)` for that domain.
 4. It loads the row with `JobModel.select().where('JobId', jobId).first()` inside `authz.runAs(SYSTEM, 'job-status:load', ...)`, so the ORM's authz scope does not filter the lookup.
 5. `canRead(req, row)` calls `authz.can(principal, 'job:read', { type: 'job', id: String(row.Id) }, row)`. The resource id is the integer `Id`, not the `JobId` UUID, and the loaded row is the subject, so the `owner` relation is evaluated without a second load.
 6. An unknown `JobId` and a row the principal may not read both throw `ResourceNotFound`, which answers 404.
@@ -112,7 +112,7 @@ The route reads `JobModel` of `@spinajs/queue` (connection `queue`). It writes n
 | `attempt` | `number` | `Attempt` | always |
 | `maxAttempts` | `number` | `MaxAttempts` | always |
 | `createdAt` | `DateTime` | `CreatedAt` | always |
-| `finishedAt` | `DateTime` | `FinishedAt` | `status` is `success` or `dead` |
+| `finishedAt` | `DateTime \| null` | `FinishedAt` | always; `null` until `status` is `success` or `dead` |
 
 ### Status codes
 
@@ -135,11 +135,12 @@ The route reads `JobModel` of `@spinajs/queue` (connection `queue`). It writes n
 - An unknown job and a job of another user answer alike (404), so the route does not reveal which `JobId`s exist.
 - The owner check needs the job's initiator. A job emitted outside a request (no principal in the async context) has no `InitiatorType` and `InitiatorId`; only a principal with an unconditional `job:read` can read it.
 - `error` is hidden while a retried job is `executing` again, even though `LastError` still holds the previous failure.
-- `finishedAt` is set when the job ends as `success` or `dead`. A `retrying` job has none.
+- `finishedAt` is set when the job ends as `success` or `dead`. Until then, also for a `retrying` job, it is `null`.
 - `attempt` counts failed runs: it is `0` while the first run executes.
 - `progress` can lag up to `queue.progress.minDelta` percent or `queue.progress.minInterval` ms behind the job, because writes are throttled. A change of `phase` or `message`, and 100%, are always written.
 - `createdAt` and `finishedAt` are luxon `DateTime` on the server and ISO 8601 strings in the JSON body.
 - `result` returns whatever `execute()` returned, to every principal that may read the job. Keep secrets out of job results.
+- `error` is the message of the exception the job threw, for the same principals. Keep secrets out of those messages too.
 
 ## Best practices
 
@@ -183,7 +184,7 @@ public async export() {
 import type { IJobStatusResponse } from '@spinajs/queue-http-progress';
 
 // Dates arrive as ISO strings in JSON.
-export type JobStatusJson = Omit<IJobStatusResponse, 'createdAt' | 'finishedAt'> & { createdAt?: string; finishedAt?: string };
+export type JobStatusJson = Omit<IJobStatusResponse, 'createdAt' | 'finishedAt'> & { createdAt?: string; finishedAt?: string | null };
 
 const FINAL = ['success', 'error', 'dead'];
 

@@ -1,12 +1,3 @@
-const integer = (minimum: number, defaultValue: number) => ({ type: 'integer', minimum, default: defaultValue });
-
-const ttlPair = (positive: number, negative: number) => ({
-  type: 'object',
-  default: {},
-  additionalProperties: false,
-  properties: { positive: integer(0, positive), negative: integer(0, negative) },
-});
-
 const SOURCE_NAME = '^[a-z0-9][a-z0-9_.-]{0,62}$';
 // fetch rejects a bad header with a TypeError that quotes the value, so the schema refuses it first.
 const HEADER_NAME = "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$";
@@ -35,21 +26,21 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
       default: [{ service: 'ListVerifier' }, { service: 'DnsVerifier' }],
       items: { type: 'object', required: ['service'], properties: { service: { type: 'string', minLength: 1 } } },
     },
-    timeoutMs: integer(1, 3000),
+    timeoutMs: { type: 'integer', minimum: 1, default: 3000 },
     onError: { enum: ['allow', 'refuse'], default: 'allow' },
     refuseCode: { type: 'string', pattern: '^[a-z0-9][a-z0-9_.-]{0,58}$', default: 'email_domain_refused' },
     lru: {
       type: 'object',
       default: {},
       additionalProperties: false,
-      properties: { maxEntries: integer(0, 10000), ttlSeconds: integer(0, 300) },
+      properties: { maxEntries: { type: 'integer', minimum: 0, default: 10000 }, ttlSeconds: { type: 'integer', minimum: 0, default: 300 } },
     },
     lists: {
       type: 'object',
       default: {},
       additionalProperties: false,
       properties: {
-        refreshSeconds: integer(1, 30),
+        refreshSeconds: { type: 'integer', minimum: 1, default: 30 },
         minKeepRatio: { type: 'number', minimum: 0, maximum: 1, default: 0.5 },
         sources: {
           type: 'array',
@@ -75,9 +66,14 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
       additionalProperties: false,
       properties: {
         servers: { type: 'array', default: [], items: { type: 'string', minLength: 1 } },
-        timeoutMs: integer(1, 1500),
-        tries: integer(1, 2),
-        ttl: ttlPair(86400, 3600),
+        timeoutMs: { type: 'integer', minimum: 1, default: 1500 },
+        tries: { type: 'integer', minimum: 1, default: 2 },
+        ttl: {
+          type: 'object',
+          default: {},
+          additionalProperties: false,
+          properties: { positive: { type: 'integer', minimum: 0, default: 86400 }, negative: { type: 'integer', minimum: 0, default: 3600 } },
+        },
       },
     },
     rdap: {
@@ -86,11 +82,16 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
       additionalProperties: false,
       properties: {
         bootstrapUrl: { type: 'string', pattern: '^https://', default: 'https://data.iana.org/rdap/dns.json' },
-        requestTimeoutMs: integer(1, 2000),
-        minAgeDays: integer(0, 7),
-        maxLookups: integer(1, 4),
-        rateLimitedTtlSeconds: integer(0, 3600),
-        ttl: ttlPair(2592000, 3600),
+        requestTimeoutMs: { type: 'integer', minimum: 1, default: 2000 },
+        minAgeDays: { type: 'integer', minimum: 0, default: 7 },
+        maxLookups: { type: 'integer', minimum: 1, default: 4 },
+        rateLimitedTtlSeconds: { type: 'integer', minimum: 0, default: 3600 },
+        ttl: {
+          type: 'object',
+          default: {},
+          additionalProperties: false,
+          properties: { positive: { type: 'integer', minimum: 0, default: 2592000 }, negative: { type: 'integer', minimum: 0, default: 3600 } },
+        },
       },
     },
     http: {
@@ -118,7 +119,7 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
               resultPath: { type: 'string', minLength: 1 },
               refuseWhen: { type: 'array', minItems: 1, default: [true], items: { not: { anyOf: [{ type: 'object' }, { type: 'array' }] } } },
               reason: { type: 'string', pattern: '^[a-z0-9_]{1,64}$', default: 'refused_by_provider' },
-              ttlSeconds: integer(0, 86400),
+              ttlSeconds: { type: 'integer', minimum: 0, default: 86400 },
             },
           },
         },
@@ -129,15 +130,20 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
       default: {},
       additionalProperties: false,
       properties: {
-        connection: { type: 'string', minLength: 1, default: 'email-verification-connection' },
-        cleanupIntervalMs: integer(1000, 600000),
+        connection: { not: {}, description: "Removed in 4.0: name the connection in db.Aliases, { 'email-verification-connection': 'main' }." },
+        cleanupIntervalMs: { type: 'integer', minimum: 1000, default: 600000 },
       },
     },
     redis: {
       description: 'ioredis options, passed to the client as they are.',
       type: 'object',
       default: {},
-      properties: { keyPrefix: { type: 'string', default: 'ev:' }, password: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } } },
+      properties: {
+        // The patterns also refuse a secret that could not be read: it stays here as its `proto://` text.
+        url: { type: 'string', pattern: '^rediss?://', description: 'redis:// or rediss:// for TLS; what it names wins over the option of the same name' },
+        password: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } },
+        keyPrefix: { type: 'string', default: 'ev:' },
+      },
     },
     dynamodb: {
       type: 'object',

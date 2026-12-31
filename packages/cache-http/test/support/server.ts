@@ -101,17 +101,14 @@ export interface Answer {
 
 interface ServerOptions extends ServerConfig {
   register?: (c: IContainer) => void;
-  /** 'child' runs the server in a child of the root container. */
-  scope?: 'root' | 'child';
 }
 
 /** Boots the server in `before` and stops it in `after` of the enclosing describe; `runs` is cleared before each test. */
-export function useServer(controllers: readonly (typeof BaseController)[], { register, scope = 'root', ...config }: ServerOptions = {}) {
+export function useServer(controllers: readonly (typeof BaseController)[], { register, ...config }: ServerOptions = {}) {
   const server: { port: number; app?: TestApp } = { port: 0 };
 
   before(async () => {
     server.app = await createTestApp({
-      scope,
       config: configOf(config),
       register: (c) => {
         for (const type of controllers) c.register(type).as(BaseController);

@@ -2,10 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import type { RowChange } from '@spinajs/orm';
-import { capturedTags } from '../src/capture-bulk.js';
-import type { CapturedRows } from '../src/capture-bulk.js';
-import { CacheableModels } from '../src/index.js';
-import type { CacheableEntry } from '../src/index.js';
+import { CacheableModels, capturedTags } from '../src/index.js';
+import type { CacheableEntry, CapturedRows } from '../src/index.js';
 import { Customer, Invoice } from './support/models.js';
 
 const BLIND = ['any:invoice', 'bulk:invoice'];

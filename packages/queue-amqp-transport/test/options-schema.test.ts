@@ -81,7 +81,8 @@ describe('amqp transport - options schema', function () {
       reconnectDelay: 5000,
       receiptTimeout: 5000,
       retryDelay: 0,
-      options: { prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3 },
+      shutdownTimeout: 10_000,
+      options: { prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3, emitReconnectTimeout: 60_000, maxReconnectDelay: 60_000 },
     });
   });
 
@@ -100,7 +101,7 @@ describe('amqp transport - options schema', function () {
   });
 
   it('accepts the ends of each range', () => {
-    const low = { port: 1, reconnectDelay: 0, receiptTimeout: 1, retryDelay: 0, options: { prefetch: 0, emitRetries: 0, heartbeat: 0 } };
+    const low = { port: 1, reconnectDelay: 0, receiptTimeout: 1, retryDelay: 0, options: { prefetch: 0, emitRetries: 0, emitReconnectTimeout: 0, maxReconnectDelay: 1, heartbeat: 0 } };
     const high = { port: 65535, reconnectDelay: 2 ** 31 - 1, receiptTimeout: 2 ** 31 - 1, options: { prefetch: 65535, heartbeat: 65535 } };
     expect(clientOptions({ ...ENTRY, ...low })).to.deep.include({ ...low, options: { ...low.options, topicPrefix: '/topic/', vhost: '/' } });
     expect(clientOptions({ ...ENTRY, ...high })).to.include({ port: 65535, reconnectDelay: 2 ** 31 - 1, receiptTimeout: 2 ** 31 - 1 });
@@ -120,6 +121,8 @@ describe('amqp transport - options schema', function () {
     ['options.prefetch', { options: { prefetch: -1 } }],
     ['options.prefetch', { options: { prefetch: 65536 } }],
     ['options.emitRetries', { options: { emitRetries: -1 } }],
+    ['options.emitReconnectTimeout', { options: { emitReconnectTimeout: 2 ** 31 } }],
+    ['options.maxReconnectDelay', { options: { maxReconnectDelay: 0 } }],
     ['options.heartbeat', { options: { heartbeat: 65536 } }],
   ];
 
@@ -161,6 +164,7 @@ describe('amqp transport - options schema', function () {
       reconnectDelay: 1000,
       receiptTimeout: 1000,
       retryDelay: 1000,
+      shutdownTimeout: 1000,
       connectionTimeout: 1000,
       heartbeatIncoming: 0,
       heartbeatOutgoing: 0,
@@ -232,7 +236,8 @@ describe('amqp transport - options schema', function () {
       const client = keep(Connections.get('rabbit')!);
 
       expect(client.IsConnected).to.equal(true);
-      expect(client.Options).to.deep.include({ port, reconnectDelay: 5000, clientId: 'billing-development-rabbit' });
+      expect(client.Options).to.deep.include({ port, reconnectDelay: 5000 });
+      expect(client.ClientId).to.equal('billing-development-rabbit');
       expect(config.get('queue.connections.0.port')).to.equal(String(port));
     });
 
@@ -244,13 +249,19 @@ describe('amqp transport - options schema', function () {
       expect(unknownKeys()).to.deep.include({ path: 'queue.connections.0.reconectDelay', service: 'AmqpQueueClient', suggestion: 'reconnectDelay' });
     });
 
-    it('DI.resolve() of the client with a partial entry gets the same defaults', async () => {
+    it('DI.resolve() of the client with a checked entry gives one client for each name, closed with the container', async () => {
       const { port } = await broker();
       await configure();
-      const client = keep(await DI.resolve(AmqpQueueClient, [{ name: 'watcher', host: `amqp://127.0.0.1:${port}` }]));
+      const entry = () => checkOptions(AmqpQueueClient, { service: 'AmqpQueueClient', name: 'watcher', host: `amqp://127.0.0.1:${port}` });
+      const client = keep(await DI.resolve(AmqpQueueClient, [entry()]));
 
       expect(client.IsConnected).to.equal(true);
-      expect(client.Options.options).to.deep.equal({ prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3 });
+      expect(client.Options.options).to.deep.equal({ prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3, emitReconnectTimeout: 60_000, maxReconnectDelay: 60_000 });
+      expect(await DI.resolve(AmqpQueueClient, [entry()])).to.equal(client);
+
+      await DI.dispose();
+
+      expect(client.IsConnected).to.equal(false);
     });
 
     it('a null port and clientId give the defaults an absent one gives', async () => {
@@ -263,11 +274,7 @@ describe('amqp transport - options schema', function () {
 
       expect(plain.Target).to.include({ hostname: 'localhost', port: 5672 });
       expect(tls.Target).to.include({ hostname: 'rabbitmq.internal', port: 5671 });
-      expect(plain.ClientId).to.equal('regional');
-
-      const { port } = await broker();
-      const made = keep(await DI.resolve(AmqpQueueClient, [{ name: 'watcher', host: `amqp://127.0.0.1:${port}`, clientId: null }]));
-      expect(made.ClientId).to.equal('billing-development-watcher');
+      expect(plain.ClientId).to.equal('billing-development-regional');
     });
 
     it('two owners of one entry share one client, though each resolve checks a copy of its own', async () => {

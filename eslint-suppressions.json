@@ -2973,22 +2973,6 @@
       "count": 1
     }
   },
-  "packages/configuration-db-source/src/system.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/configuration-db-source/test/authz-poll.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 3
-    },
-    "promise/param-names": {
-      "count": 1
-    }
-  },
   "packages/configuration-db-source/test/codec.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
@@ -3029,9 +3013,6 @@
   "packages/configuration-http/src/uploads.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    },
-    "preserve-caught-error": {
-      "count": 2
     }
   },
   "packages/configuration-http/test/behaviour.test.ts": {
@@ -3047,7 +3028,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 36
+      "count": 35
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -3066,10 +3047,10 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/configuration/src/configuration.browser.ts": {
@@ -3225,25 +3206,6 @@
   },
   "packages/di/src/root.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/electron/src/electronRendererLogger.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 8
-    }
-  },
-  "packages/electron/src/ipc-calls.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 5
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 7
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 3
-    },
-    "no-unexpected-multiline": {
       "count": 1
     }
   },
@@ -4367,9 +4329,6 @@
     }
   },
   "packages/intl-http/src/index.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
@@ -4391,11 +4350,8 @@
     "@typescript-eslint/no-this-alias": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 6
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
@@ -6820,9 +6776,6 @@
       "count": 1
     },
     "promise/always-return": {
-      "count": 2
-    },
-    "promise/catch-or-return": {
       "count": 1
     }
   },
@@ -6837,11 +6790,6 @@
       "count": 3
     },
     "promise/param-names": {
-      "count": 8
-    }
-  },
-  "packages/queue-http-progress/src/controllers/JobsControllers.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
     }
   },
@@ -6850,7 +6798,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/queue-http-progress/test/status-route.test.ts": {
@@ -6881,10 +6829,10 @@
   },
   "packages/queue-sqs-transport/test/integration/sqs-transport.test.ts": {
     "@typescript-eslint/no-unsafe-call": {
-      "count": 6
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 30
+      "count": 22
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -6904,14 +6852,9 @@
       "count": 3
     }
   },
-  "packages/queue-stomp-transport/src/stomp-connection.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
   "packages/queue-stomp-transport/src/websocket.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/queue-stomp-transport/test/stomp-transport.unit.test.ts": {
@@ -7035,11 +6978,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 5
-    }
-  },
-  "packages/session-provider-dynamodb/test/fake-dynamo.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "packages/session-provider-dynamodb/test/session.test.ts": {
@@ -7358,11 +7296,6 @@
   "packages/telemetry/test/perf-sink.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 6
-    }
-  },
-  "packages/telemetry/test/service-token.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "packages/telemetry/test/support/app.ts": {

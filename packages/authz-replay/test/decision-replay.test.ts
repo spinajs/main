@@ -2,12 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
-import { ReplayBusy, ReplayInTransaction } from '@spinajs/authz';
+import { DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction } from '@spinajs/authz';
 import type { DecisionRecord, ReplayOptions, ReplayReport } from '@spinajs/authz';
 import { MemoryChangeLog, canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { CurrentItem, ObjectRef, TupleSubjectRef } from '@spinajs/authz-ir';
 import { AuthzDecisionLogEntry, DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
+import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import type { Orm } from '@spinajs/orm';
@@ -17,7 +18,7 @@ import type { ChangeReader } from '@spinajs/replay';
 import { MemoryChangeReader } from '@spinajs/replay/testing';
 import { useTestApp } from '@spinajs/testing';
 
-import { AuthzChangeReaders, AuthzDecisionReplay, RowContributors } from '../src/index.js';
+import { AuthzChangeReaders, RowContributors } from '../src/index.js';
 import { T, TEST_CONFIG, decisionOf, driverOf, irOf } from './support/db.js';
 import { TUPLE_ENTITY, Tuples, editor } from './support/tuples.js';
 import type { Tuple } from './support/tuples.js';
@@ -96,7 +97,7 @@ describe('AuthzDecisionReplay', function () {
   }
 
   async function replay(id: string, options: ReplayOptions = {}): Promise<ReplayReport> {
-    const report = await new AuthzDecisionReplay().replay(id, options);
+    const report = await DI.resolve(DecisionReplay).replay(id, options);
     if (report === undefined) throw new Error(`no record ${id}`);
     return report;
   }
@@ -105,7 +106,7 @@ describe('AuthzDecisionReplay', function () {
   async function freed(): Promise<void> {
     for (const deadline = Date.now() + 2_000; ; ) {
       try {
-        expect(await new AuthzDecisionReplay().replay(idOf(999))).to.equal(undefined);
+        expect(await DI.resolve(DecisionReplay).replay(idOf(999))).to.equal(undefined);
         return;
       } catch (e) {
         if (!(e instanceof ReplayBusy) || Date.now() > deadline) throw e;
@@ -146,7 +147,7 @@ describe('AuthzDecisionReplay', function () {
     expect(report).to.deep.include({ replay: 'unreplayable', currentPolicy: false, outcome: { recorded: 'allow', replayed: null }, tree: null, reads: [] });
     expect(report.missing).to.deep.equal([{ input: 'record', reason: `the record is not readable: authz_decision_log row ${id}: facts is not JSON` }]);
     expect(report.decision).to.deep.include({ id, modelVersions: {} });
-    expect(await new AuthzDecisionReplay().replay(idOf(999))).to.equal(undefined);
+    expect(await DI.resolve(DecisionReplay).replay(idOf(999))).to.equal(undefined);
     const long = 'x'.repeat(120);
     const cut = await logged(decisionOf({ id: idOf(12), allowed: false, principal: `user:${long}`, facts: { principal: { type: 'user', id: long } } }));
     expect((await replay(cut)).missing).to.deep.include({ input: 'record', key: 'principal', reason: 'the logged principal key was cut to its column width' });
@@ -162,13 +163,13 @@ describe('AuthzDecisionReplay', function () {
 
   it('refuses inside a transaction on the authz connection, and past replay.concurrency with the ReplayBusy of authz', async () => {
     const id = await logged(decisionOf({ id: idOf(6) }));
-    const refused = await driverOf(orm, 'authz').transaction(() => failure(new AuthzDecisionReplay().replay(id)));
+    const refused = await driverOf(orm, 'authz').transaction(() => failure(DI.resolve(DecisionReplay).replay(id)));
     expect(refused).to.be.instanceOf(ReplayInTransaction);
-    expect(await driverOf(orm, 'authz').transaction(() => failure(new AuthzDecisionReplay().replay(idOf(999))))).to.be.instanceOf(ReplayInTransaction);
+    expect(await driverOf(orm, 'authz').transaction(() => failure(DI.resolve(DecisionReplay).replay(idOf(999))))).to.be.instanceOf(ReplayInTransaction);
     // The generic path has no AuthzDecisionReplay in front, and the memory reader of this test refuses nothing.
     const generic = await driverOf(orm, 'authz').transaction(() => failure(DI.resolve(ReplayService).replay('authz', id)));
     expect(generic).to.be.instanceOf(ReplayInTransaction);
-    const replays = new AuthzDecisionReplay();
+    const replays = DI.resolve(DecisionReplay);
     const results = await Promise.allSettled([replays.replay(id), replays.replay(id)]);
     expect(results.filter((r) => r.status === 'fulfilled')).to.have.length(1);
     expect(results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason).to.be.instanceOf(ReplayBusy);
@@ -178,12 +179,12 @@ describe('AuthzDecisionReplay', function () {
     const id = await logged(decisionOf({ id: idOf(7) }));
     const caller = new AbortController();
     caller.abort(new Error('the caller left'));
-    expect(await failure(new AuthzDecisionReplay().replay(id, { signal: caller.signal }))).to.be.instanceOf(Error).with.property('message', 'the caller left');
+    expect(await failure(DI.resolve(DecisionReplay).replay(id, { signal: caller.signal }))).to.be.instanceOf(Error).with.property('message', 'the caller left');
     // Fix pass 7 (built R-01b): the service rejects at once while the evaluation still waits on its read.
     const held = gate();
     world.reader.beforeRead = held.wait;
     const during = new AbortController();
-    const pending = failure(new AuthzDecisionReplay().replay(id, { signal: during.signal }));
+    const pending = failure(DI.resolve(DecisionReplay).replay(id, { signal: during.signal }));
     await held.reached;
     during.abort(new Error('the caller left during the replay'));
     expect(await pending).to.be.instanceOf(Error).with.property('message', 'the caller left during the replay');
@@ -210,7 +211,7 @@ describe('AuthzDecisionReplay', function () {
     expect(report.limits).to.deep.include({ changes: 0, keys: 0 });
     expect(report.decision).to.deep.include({ id, domain: 'root' }).and.not.have.any.keys('facts', 'inputs');
     // Fix pass 7 (built R-01b): the service answered without the evaluation, which holds the one slot until it settles.
-    expect(await failure(new AuthzDecisionReplay().replay(id))).to.be.instanceOf(ReplayBusy);
+    expect(await failure(DI.resolve(DecisionReplay).replay(id))).to.be.instanceOf(ReplayBusy);
     let late = 0;
     world.reader.beforeRead = () => {
       late++;
@@ -235,6 +236,44 @@ describe('AuthzDecisionReplay', function () {
     expect(report).to.deep.include({ replay: 'unreplayable', outcome: { recorded: 'allow', replayed: null }, reads: [] });
     expect(report.missing).to.deep.equal([{ input: 'state', reason: 'the current rows cannot be read: authz_rebac_tuple is not filtered by tenant yet' }]);
     refusal = new TypeError('boom');
-    expect(await failure(new AuthzDecisionReplay().replay(id))).to.be.instanceOf(TypeError);
+    expect(await failure(DI.resolve(DecisionReplay).replay(id))).to.be.instanceOf(TypeError);
+  });
+});
+
+describe('AuthzDecisionReplay in an isolated child container', function () {
+  this.timeout(60_000);
+  const app = useTestApp(() => ({ config: TEST_CONFIG }));
+
+  class ChildHashes extends PolicyHashSource {
+    policyHash(): string {
+      return policyHash(irOf());
+    }
+  }
+
+  it('replays with the row parts, the change reader, the policy hash and the limits of that container', async () => {
+    Object.assign(world, { log: new MemoryChangeLog(), reader: new MemoryChangeReader().cover(TUPLE_ENTITY, ms(-2 * HOUR)), rows: new Map(), readers: 0 });
+    refusal = undefined;
+    await migrateTestDatabase(app().container);
+    await recordPolicyVersion(policyHash(irOf()), canonicalize(irOf()));
+    await tuples().add(editor('u1'), ms(-HOUR));
+    const record = decisionOf();
+    await new DbDecisionLog({ error: (e: unknown) => expect.fail(String(e)) }).write([record]);
+    await tuples().remove(editor('u1'), ms(HOUR / 2));
+
+    const child = app().container.child({ isolateSingletons: true });
+    try {
+      child.register(TestTuples).as(RowContributors);
+      child.register(MemoryReaders).as(AuthzChangeReaders);
+      child.register(ChildHashes).as(PolicyHashSource);
+      (await child.resolve(Configuration)).set('replay.domains.authz.maxChanges', 700);
+      const report = await (await child.resolve(DecisionReplay)).replay(record.id);
+      expect(report).to.deep.include({ replay: 'faithful', currentPolicy: true, outcome: { recorded: 'allow', replayed: 'allow' } });
+      expect(report?.reads).to.deep.include({ kind: 'tuple', key: 'doc:d1#editor@user:u1', origin: 'history', seq: 2 });
+      expect(report?.limits.maxChanges).to.equal(700);
+      expect(world.readers).to.equal(1);
+    } finally {
+      await child.dispose();
+    }
+    expect(await (await app().resolve(DecisionReplay)).replay(record.id)).to.deep.include({ replay: 'unreplayable', currentPolicy: false });
   });
 });

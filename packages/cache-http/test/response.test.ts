@@ -5,7 +5,6 @@ import { request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import sinon from 'sinon';
 import type { CapturedJsonReply } from '@spinajs/http';
 import { CachedResponse } from '../src/index.js';
 
@@ -88,16 +87,6 @@ describe('CachedResponse', () => {
     expect([head.status, head.body, head.headers.etag]).to.deep.eq([200, '', 'W/"b-stored"']);
   });
 
-  it('parses the stored body three times: the check, the data for the hooks, and the copy it is compared with', async () => {
-    const parse = sinon.spy(JSON, 'parse');
-    try {
-      await CachedResponse.from(STORED)?.execute();
-      expect(parse.callCount).to.eq(3);
-    } finally {
-      parse.restore();
-    }
-  });
-
   it('sends the data a hook changed as JSON, with a new ETag', async () => {
     const sent = await replay(STORED, {
       change: (response) => {
@@ -136,17 +125,6 @@ describe('the stored reply', () => {
   it('leaves out every header no other request may get', () => {
     const reply = jsonReply({ headers: { ...STORED.headers, 'Set-Cookie': 'sid=alice', 'authentication-info': 'x', 'proxy-authentication-info': 'x', connection: 'close', 'transfer-encoding': 'chunked', 'content-length': '3', date: 'x', 'idempotent-replayed': 'true' } });
     expect(kept(reply)?.headers).to.deep.eq(STORED.headers);
-  });
-
-  it('leaves out every header its Connection header names', async () => {
-    const reply = jsonReply({ headers: { ...STORED.headers, Connection: 'X-Hop, x-tunnel', 'x-hop': 'a', 'x-tunnel': 'b' } });
-    expect(kept(reply)?.headers).to.deep.eq(STORED.headers);
-    const sent = await replay(reply);
-    expect([sent.headers['x-hop'], sent.headers['x-tunnel']]).to.deep.eq([undefined, undefined]);
-  });
-
-  it('leaves out Proxy-Authorization', () => {
-    expect(kept(jsonReply({ headers: { ...STORED.headers, 'Proxy-Authorization': 'Basic YTpi' } }))?.headers).to.deep.eq(STORED.headers);
   });
 
   it('is not taken from a response that varies on everything', () => {

@@ -48,6 +48,7 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | `UnsupportedMediaType` | 415 | `unsupported-media-type.pug` | `UnsupportedMediaTypeException` | Thrown by `@RequestStream()` when a parser took the body, and for a body parser's 415 refusal, such as an unsupported charset. |
 | `TooManyRequests` | 429 | `too-many-requests.pug` | | Options (`ITooManyRequestsOptions`) also take `retryAfterSeconds`, sent as `Retry-After` (rounded up, see `retryAfterHeader` in [Header and cookie helpers](22-header-and-cookie-helpers.md)) when it is a finite number. |
 | `ServerError` | 500 | `serverError.pug` | `MethodNotImplemented`, `IOFail`, `UnexpectedServerError`, and every unmapped error | |
+| `ServiceUnavailable` | 503 | `service-unavailable.pug` | | Extends `Ok`: an action declared `Promise<Ok<T>>` may return it with the same body, such as a readiness report. |
 | `CodedHttpExceptionResponse` | the exception's `status` | none | `CodedHttpException` (defined in `@spinajs/exceptions`, re-exported by `@spinajs/http`) | Always a JSON [problem document](11-error-handling.md#problem-bodies) with `code` and, when set, `details`. Never a stack. See [Coded errors](11-error-handling.md#coded-errors). |
 | `Json` | 200 or `options.StatusCode` | none | | Always JSON. |
 | `RawJsonResponse` | the given status | none | | `new RawJsonResponse(status, data, options?)`. The JSON body exactly as given: no negotiation, no data transformer, no cookies. The CSRF, same-origin and rate limit guards refuse with it. |
@@ -68,7 +69,7 @@ The classes with a data argument take `(data, options?: IResponseOptions)`. The 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `StatusCode` | `HTTP_STATUS_CODE` | Overrides the class status. The enum has every standard 2xx, 3xx, 4xx and 5xx code except 418 (unused) and 510 (obsoleted), and the deprecated or unused 305 and 306, eg. `UNPROCESSABLE_CONTENT` 422 or `GONE` 410, so a number literal such as `422` also type-checks. |
-| `Headers` | `IResponseHeader[]`: `{ Name, Value }` | Response headers. An array as `Value` sends one header line per item. |
+| `Headers` | `IResponseHeader[]`: `{ Name, Value }` | Response headers. An array as `Value` sends one header line per item. A header replaces one of the same name that a middleware set on `res`, except `Vary`: its fields are joined to those already there, such as the `Origin` of [CORS](16-cors.md), each once and in one line. |
 | `Coockies` | `{ Name, Value, Options }[]`, `Options` is the `CookieOptions` of Express | Cookies; note the spelling. `Options.signed: true` signs with `http.cookie.secret`. |
 
 `IFileResponseOptions` (`FileResponse`, `ZipResponse`):
@@ -267,7 +268,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `Response` (abstract) | No token: created with `new` by actions and by the error handler | the classes above | `OrmNotFound` (`@spinajs/orm-http`), `PrometheusResponse` and `ServiceUnavailable` (`@spinajs/telemetry`), `OidcResponse` (`@spinajs/authn-oidc`) | Extend `Response` (or `BadRequestResponse` for an error), set `_errorCode` and `_template`, or override `execute()` for full control. |
+| `Response` (abstract) | No token: created with `new` by actions and by the error handler | the classes above | `OrmNotFound` (`@spinajs/orm-http`), `PrometheusResponse` (`@spinajs/telemetry`), `OidcResponse` (`@spinajs/authn-oidc`) | Extend `Response` (or `BadRequestResponse` for an error), set `_errorCode` and `_template`, or override `execute()` for full control. |
 | Error response for an exception | `'__http_error_map__'` | see the table | | `@HandleException`; see [Error handling](11-error-handling.md). |
 | `Templates` | `@spinajs/templates`, resolved by `HttpServer` | pug from `@spinajs/templates-pug` | | See [`@spinajs/templates`](../templates/README.md). |
 

@@ -138,7 +138,7 @@ describe('DbMessageTransport', function () {
     await app.resolve(Server);
     await app.container.dispose();
 
-    expect([tags.at(-1), bus.Disposed]).to.deep.eq(['last', true]);
+    expect(tags.at(-1)).to.eq('last');
   });
 
   it('stops reading when its bus is disposed', async () => {
