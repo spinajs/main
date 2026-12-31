@@ -14,7 +14,7 @@
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Logger(name, variables?)` | Class property | `name`: logger name. `variables`: passed to the `Log` factory as the second option | Defines a lazy getter on the prototype. The first read resolves the logger: an already resolved `Log` with that `Name`, else `DI.resolve(Log, [name, variables])`. All instances of the class share the logger. The first read after `Log.clearLoggers()` resolves it again; `DI.dispose()` alone keeps it, as it keeps `Log.Loggers`. |
+| `@Logger(name, variables?)` | Class property | `name`: logger name. `variables`: passed to the `Log` factory as the second option | Defines a lazy getter on the prototype. The first read resolves the logger: an already resolved `Log` with that `Name`, else `DI.resolve(Log, [name, variables])`. All instances of the class share the logger. While no `Log` is registered in the root container, a read gives a silent logger and the next read looks again. The first read after `Log.clearLoggers()` resolves it again; `DI.dispose()` alone keeps it, as it keeps `Log.Loggers`. |
 
 ## Tokens
 
@@ -180,7 +180,8 @@ Lines whose volume depends on input (one per refused request, per failed message
 - `child()` and `@Logger(name, variables)` pass `variables` as the second resolve option. The `@spinajs/log` factory uses them when it creates the logger; a cached logger of that name is returned as it is, without them. Use `addVariable()` on the returned logger in that case.
 - `child()` does not inherit level overrides, targets or rules from the parent. The child is a separate logger named `<parent>.<name>`; `@spinajs/log` rules match that full name.
 - `@Logger()` defines a non-configurable getter on the prototype. Assigning to the property throws a `TypeError` in a class (strict mode). Declare it as `protected Log!: Log;` with no initializer, and keep `useDefineForClassFields: false`, or the class field hides the getter.
-- Without a registered `Log`, a `@Logger()` read returns a bare `Log` instance whose level methods are undefined, so the first write throws a `TypeError`. There is no console fallback: register `@spinajs/log` (or your own `Log`) before code that logs runs.
+- Without a `Log` registered in the root container, a `@Logger()` property is a silent logger: every level method does nothing and `getLevel()` answers `SILENT_LEVEL`. There is no console fallback, and nothing is written later; a `warnOnce()` key used while silent counts as written. Once `@spinajs/log` (or your own `Log`) is registered there, the next read of the property gives the real logger. Read the property at each call; a silent logger kept in a variable stays silent.
+- `DI.resolve(Log, [name])` has no such fallback: without a registered `Log` it returns a bare instance whose level methods are undefined, so the first write throws a `TypeError`.
 - `@Logger()` resolves on first read, not at class definition. A logger read before `Configuration` is resolved is an `InternalLoggerProxy` when `@spinajs/log` is in use.
 - `timeStart()` and `timeEnd()` measure wall-clock time with `Date`; they do not log anything.
 - `Log.flushAll()` reaches only loggers in `Log.Loggers`. A custom `Log` that does not add itself is never flushed on shutdown.

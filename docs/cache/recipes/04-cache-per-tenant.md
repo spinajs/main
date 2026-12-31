@@ -63,7 +63,7 @@ See [Scope](../README.md#scope) for the full rules and [`@spinajs/tenancy-cache`
 ## Variations
 
 - **Invalidate one tenant only.** Tags are not scoped: `anyTag('tenant_setting')` above drops the value of every tenant, which costs misses and never shares a value. To drop only one tenant's values, add a tag of your own that holds the tenant, such as `` `tenant_setting@${tenantId}` ``, and invalidate that one.
-- **A scope of your own.** An app that keeps its tenant without `@spinajs/tenancy`, or that keys by another concern such as a locale, extends `CacheScope` and registers it in the root container: the `CacheService` reads the scopes of its own container on every cache call. A scope is resolved from the container, not per request, so it reads ambient state, not a field set by the last caller:
+- **A scope of your own.** An app that keeps its tenant without `@spinajs/tenancy`, or that keys by another concern such as a locale, extends `CacheScope` and registers it in the root container: the `CacheService` reads the scopes of its own container and of its ancestors on every cache call. A scope registered in a child container counts only when that child has a `CacheService` of its own (`child({ isolateSingletons: true })`). A scope is resolved from the container, not per request, so it reads ambient state, not a field set by the last caller:
 
   ```ts sample
   import { AsyncLocalStorage } from 'node:async_hooks';
