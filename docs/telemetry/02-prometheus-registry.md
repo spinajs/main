@@ -56,7 +56,7 @@ The `http_` prefix follows `telemetry.prefix`.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Metric registry | `Metrics`, `@Singleton()`, registered by `@Injectable()` at import of `@spinajs/telemetry-common`; consumers use `DI.get(Metrics) ?? DI.resolve(Metrics)` | `Metrics` (private prom-client registry) | none shipped | Subclass and `DI.register(MyMetrics).as(Metrics)` before anything resolves `Metrics`: the ORM, the socket server, the middleware and the perf sink all resolve it lazily, on first use |
+| Metric registry | `Metrics`, `@Singleton()`, registered by `@Injectable()` at import of `@spinajs/telemetry-common`; a class uses `@Autoinject(Metrics)`, a script `DI.resolve(Metrics)` | `Metrics` (private prom-client registry) | none shipped | Subclass and `DI.register(MyMetrics).as(Metrics)` before anything resolves `Metrics`: the ORM and the socket server resolve it on first use, the middleware and the perf sink when they are built |
 
 ### `Metrics`: share the process-wide default registry
 
@@ -91,7 +91,7 @@ A replacement shares state with every other user of the global registry: a secon
 ## Best practices
 
 - Keep the definitions in a constant and call `defineMetrics()` where you record, as `@spinajs/orm` and `@spinajs/http-socket` do.
-- Resolve with `DI.get(Metrics) ?? DI.resolve(Metrics)` and wrap the publish in `try`/`catch`, so a metrics failure never fails business code.
+- Inject it with `@Autoinject(Metrics)`; outside a class call `DI.resolve(Metrics)`, which returns the singleton. Wrap the publish in `try`/`catch`, so a metrics failure never fails business code.
 - Keep label values to fixed vocabularies: never ids, emails or raw URLs.
 - Name units in the metric name (`_ms`, `_seconds`, `_total`).
 
@@ -106,7 +106,7 @@ export function onOrder(channel: string) {
 
 // Do: ask for the metric when you record
 export function onOrder(channel: string) {
-  const { created_total } = (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics('orders', [ORDER_CREATED]);
+  const { created_total } = DI.resolve(Metrics).defineMetrics('orders', [ORDER_CREATED]);
   (created_total as Counter<string>).inc({ channel });
 }
 ```
@@ -128,7 +128,7 @@ const ORDER_METRICS: MetricDef[] = [
 
 function orderMetrics(): MetricMap | null {
   try {
-    return (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics('orders', ORDER_METRICS);
+    return DI.resolve(Metrics).defineMetrics('orders', ORDER_METRICS);
   } catch {
     return null;
   }
@@ -151,8 +151,7 @@ import { DI } from '@spinajs/di';
 import { Metrics } from '@spinajs/telemetry';
 
 export async function inFlightRequests(): Promise<number> {
-  const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
-  const line = (await metrics.render()).split('\n').find((l) => l.startsWith('http_requests_in_flight '));
+  const line = (await DI.resolve(Metrics).render()).split('\n').find((l) => l.startsWith('http_requests_in_flight '));
   return line ? Number(line.split(' ')[1]) : 0;
 }
 ```

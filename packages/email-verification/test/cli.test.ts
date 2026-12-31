@@ -10,6 +10,7 @@ import { ListDomains } from '../src/cli/ListDomains.js';
 import { SyncLists } from '../src/cli/SyncLists.js';
 import { UnlistDomains } from '../src/cli/UnlistDomains.js';
 import { DomainVerifier, EmailVerificationStore } from '../src/contracts.js';
+import { DomainLists } from '../src/lists.js';
 import { SafeFetch } from '../src/safe-fetch.js';
 import { EmailVerification } from '../src/service.js';
 import { MemoryEmailVerificationStore } from '../src/stores/memory.js';
@@ -20,14 +21,11 @@ import { boot, shutdown, stubFetch, text } from './support.js';
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-const TYPES = [DomainListSync, SafeFetch, ListVerifier, DomainVerifier, EmailVerificationStore, MemoryEmailVerificationStore, AllowDomains, BlockDomains, CheckEmail, ListDomains, SyncLists, UnlistDomains];
+const TYPES = [DomainListSync, SafeFetch, DomainLists, ListVerifier, DomainVerifier, EmailVerificationStore, MemoryEmailVerificationStore, AllowDomains, BlockDomains, CheckEmail, ListDomains, SyncLists, UnlistDomains];
 const OPTIONS = { verifiers: [{ service: 'ListVerifier' }], lists: { sources: [{ name: 'a', url: 'https://lists.example/a.txt', kind: 'block' }] } };
 // One boot per test, so every command of a test shares one memory store.
 const command = <T>(type: Class<T>) => DI.resolve(type) as Promise<T>;
-const entries = async () =>
-  (await (await DI.resolve(MemoryEmailVerificationStore)).loadLists())
-    .map((e) => `${e.kind}|${e.source}|${e.domain}`)
-    .sort();
+const entries = async () => (await (await DI.resolve(MemoryEmailVerificationStore)).loadLists()).map((e) => `${e.kind}|${e.source}|${e.domain}`).sort();
 
 describe('email-verification CLI', () => {
   let printed: string[];
@@ -79,7 +77,7 @@ describe('email-verification CLI', () => {
 
   it('check prints every verifier answer', async () => {
     await (await command(BlockDomains)).execute(['trash.com'], {});
-    await (await DI.resolve(ListVerifier)).reload();
+    await (await DI.resolve(DomainLists)).reload();
     await (await command(CheckEmail)).execute('a@trash.com');
     expect(printed.slice(1)).to.deep.eq(['domain trash.com', 'list refuse listed list:admin']);
   });

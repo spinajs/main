@@ -73,7 +73,7 @@ Register the model before the decisions you want to replay. The history starts a
 
 ## Reading the past
 
-Importing the package registers `HistoryStateSource`, the `StateSource` of the process. A replayer reads through the view it gets:
+Importing the package registers `HistoryStateSource`, the `StateSource` of the process. To use your own source instead, [import it after this package](../replay/03-replay-service.md#services-and-extension-points). A replayer reads through the view it gets:
 
 | Method | Answers |
 | --- | --- |
