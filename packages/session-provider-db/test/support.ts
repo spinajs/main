@@ -59,8 +59,7 @@ async function shutdown(): Promise<void> {
   }
 }
 
-/** A fresh in-memory database with every migration applied, and the store over it. A replica starts without tables. */
-export async function bootStore(session: Record<string, unknown> = {}, sessionReplicas: Partial<IDriverOptions>[] = []): Promise<DbSessionStore> {
+async function configure(session: Record<string, unknown>, sessionReplicas: Partial<IDriverOptions>[]): Promise<void> {
   await shutdown();
   if (!registered) {
     // The configuration loader reads every @spinajs package's config; without this it tries their CommonJS builds.
@@ -75,10 +74,21 @@ export async function bootStore(session: Record<string, unknown> = {}, sessionRe
   sessionOverrides = session;
   replicas = sessionReplicas;
   await DI.resolve(Configuration);
+}
+
+/** A fresh in-memory database with every migration applied, and the store over it. A replica starts without tables. */
+export async function bootStore(session: Record<string, unknown> = {}, sessionReplicas: Partial<IDriverOptions>[] = []): Promise<DbSessionStore> {
+  await configure(session, sessionReplicas);
   const { orm } = await migrateTestDatabase();
   const store = await DI.resolve(DbSessionStore);
   current = { orm, store };
   return store;
+}
+
+/** Only the store, as an application that never resolves the Orm itself; the database is not migrated. */
+export async function bootStoreAlone(): Promise<DbSessionStore> {
+  await configure({}, []);
+  return DI.resolve(DbSessionStore);
 }
 
 export const disposeStore = shutdown;

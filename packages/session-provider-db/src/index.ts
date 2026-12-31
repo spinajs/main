@@ -1,10 +1,10 @@
 import { SessionProvider, UserSession, belongsTo, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { Injectable } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
-import { InsertBehaviour, rowsAffected } from '@spinajs/orm';
+import { InsertBehaviour, Orm, rowsAffected } from '@spinajs/orm';
 import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
 import type { WhereFunction } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
@@ -57,6 +57,10 @@ const pendingWithoutExpiration: WhereFunction<DbSession> = function () {
 export class DbSessionStore extends SessionProvider {
   @Logger('db-session-store')
   protected Log: Log;
+
+  /** Never read: injecting it installs the model methods, and makes the container close this store before the connections. */
+  @Autoinject(Orm)
+  protected Orm: Orm;
 
   @Config('authn.session.db.cleanupInterval')
   protected CleanupInterval: number;

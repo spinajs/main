@@ -59,7 +59,7 @@ const config = {
 export default config;
 ```
 
-4. Create the table before the application starts. `npx spinajs migrate-up` applies the four shipped migrations with the rest of your migrations. Until it runs, `DI.resolve(Orm)` fails with `PendingMigrationsException`.
+4. Create the table before the application starts. `npx spinajs migrate-up` applies the four shipped migrations with the rest of your migrations. Until it runs, `DI.resolve(Orm)` and building the session store fail with `PendingMigrationsException`.
 
 ```sh
 npx spinajs migrate-up
