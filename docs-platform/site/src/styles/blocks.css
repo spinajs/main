@@ -1151,7 +1151,7 @@ nav + .dp-page-title h1 {
   margin: 0;
   padding: 0.875rem var(--dp-card-pad);
   border: var(--docs-border);
-  border-radius: var(--docs-radius);
+  border-radius: var(--docs-card-radius);
   background-color: var(--dp-card-bg, var(--docs-surface));
   transition: background-color 120ms;
 }
@@ -1382,6 +1382,38 @@ nav + .dp-page-title h1 {
   }
 }
 
+/* Packages that work together: their names are the title, and the card has no line. */
+.dp-card__names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  font: var(--docs-type-chip);
+}
+
+.dp-card__names > :not(.dp-chip) {
+  color: var(--docs-text-soft);
+}
+
+.dp-card__names > .dp-chip.dp-chip {
+  color: var(--docs-text);
+}
+
+.dp-cards--large:has(> .dp-card .dp-card__names) {
+  row-gap: 1.25rem;
+}
+
+.dp-cards--large > .dp-card:has(.dp-card__names) {
+  --dp-card-pad: 1.25rem;
+
+  gap: 0.625rem;
+  border: 0;
+
+  > .dp-card__text {
+    font: var(--docs-type-tab);
+  }
+}
+
 /* On a phone the small cards join into one list. */
 @media not (min-width: 50rem) {
   .dp-cards:not(.dp-cards--large) > .dp-card {
@@ -1456,7 +1488,7 @@ nav + .dp-page-title h1 {
   max-width: 100%;
   padding: 0.1875rem 0.5rem;
   border: var(--docs-border);
-  border-radius: var(--docs-radius);
+  border-radius: var(--docs-card-radius);
   color: var(--docs-text-muted);
   font: var(--docs-type-chip);
   letter-spacing: 0;
