@@ -23,5 +23,5 @@ Every read marks the active OpenTelemetry span, when there is one, with `spina.c
 loads no SDK.
 
 After `cache.breaker.failures` failures in a row (default 5) a cache's store is not called for
-`cache.breaker.resetAfter` (default `10s`); then one call at a time is tried until one succeeds. Bumps are sent to the
+`cache.breaker.resetAfter` (default `10s`); then one call per such period is tried until one succeeds. Bumps are sent to the
 store whatever its breaker says.

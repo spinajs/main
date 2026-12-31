@@ -61,10 +61,6 @@ export class MessageBus extends SyncService {
   private timer: NodeJS.Timeout | undefined;
   private disposed = false;
 
-  public get Disposed(): boolean {
-    return this.disposed;
-  }
-
   /**
    * Resolves once the listeners of this process handled the tags and the transport took them. Inside a transaction of the
    * transport the listeners hear them now and again after its commit: now, because the change may be committed already on

@@ -15,19 +15,19 @@
 
 1. When `session.Expiration` is `undefined`, `SessionProvider.applyInitialExpiration()` asks the configured `SessionExpirationProvider` for the initial expiration. A `pending` session without an expiration throws `InvalidOperation`: the issuer must set it from `authn.session.pendingTtlSeconds`.
 2. `DbSession.getOrNew({ SessionId })` loads the row or builds a new one.
-3. The store sets every column: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it.
+3. The store sets every column: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it. A row that already exists keeps its `CreatedAt`.
 4. `insert(InsertBehaviour.InsertOrUpdate)` writes the row as an upsert.
 
 ### Restore, `restore(sessionId)`
 
-1. `DbSession.query().where({ SessionId })` reads the row with a flag that tells a `NULL` `Expiration` from an unreadable one. No row returns `null`.
+1. It reads the row by `SessionId` from the primary connection, with a flag that tells a `NULL` `Expiration` from an unreadable one. No row returns `null`.
 2. `toSession()` reads `Subject`, `Impersonator` and `State` from their columns. A row without a readable `Subject` returns `null`.
 3. It decodes `Data` (a `Buffer` is read as UTF-8 text first). A row whose `Data` does not decode throws.
-4. An expired session returns `null`. The row stays until the sweep deletes it. An [unreadable `Expiration`](#unreadable-expiration) counts as passed, and so does an [unreadable `ImpersonatorId` or `ExternalKey`](#unreadable-impersonatorid-or-externalkey).
+4. An expired session returns `null`. The row stays until the sweep deletes it. An [unreadable `Expiration`](#unreadable-expiration) counts as passed, and so does an [unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`](#unreadable-impersonatorid-or-externalkey).
 
 ### Touch, `touch(session)`
 
-1. `DbSession.where({ SessionId }).first()` reads the stored row. `touch` returns `false` without writing when there is no row, the row has no readable `Subject`, its `State` differs from `session.State`, or it is expired (an unreadable `Creation` or `Expiration` counts as expired). A row whose `Data` does not decode throws, as in `restore`.
+1. It reads the stored row the same way as `restore`. `touch` returns `false` without writing when there is no row, the row has no readable `Subject`, its `State` differs from `session.State`, or it is expired (an unreadable `Creation` or `Expiration` counts as expired). A row whose `Data` does not decode throws, as in `restore`.
 2. `SessionProvider.applyRenewedExpiration()` renews a session built from that row, with `Data` from the view: the view's `Expiration` and `Creation` never move the session's end. To set an expiration on purpose, `save` the session; to end it, revoke it. A `pending` session is never extended: its row keeps the expiration it was issued with, whatever `Expiration` the view carries (later, earlier, absent or not a valid `DateTime`). To end a pending session early, delete it (`SessionIssuer.revoke`).
 3. One `UPDATE` writes `Data`, and the renewed `Expiration` only for an `active` session, where `SessionId` matches, the stored `State` equals `session.State`, the stored `ImpersonatorId` equals the principal key of `session.Impersonator` (`NULL` when it has none), and the stored `Expiration` is `NULL` or in the future. The read takes no lock: this condition makes a delete, a `State` change or an expiry since the read write nothing.
 4. When no row was updated, it returns `false`, and `session.Expiration` keeps the value it came with.
@@ -42,6 +42,8 @@
 5. A second `DELETE` by `Subject` (and `ImpersonatorId`) removes rows saved after step 1, for example a rotation that raced the revocation.
 
 `listBySubject(subject, opts)` uses the same `matching()` and returns the live sessions.
+
+`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns: they count the live rows they delete, then delete the rest. Both throw `InvalidArgument` for a value that is not text.
 
 ### Expired-session sweep, `cleanupExpired()`
 
@@ -120,6 +122,8 @@ this.Config = _.merge(this.Config, {
 | `delete(sessionId)` | public | `true` only when this call removed the row. |
 | `deleteBySubject(subject, opts?)` | public | Revokes a subject's sessions; returns the live count. |
 | `listBySubject(subject, opts?)` | public | The subject's live sessions. |
+| `deleteByExternalKey(externalKey)` | public | Ends the sessions of one IdP session (back-channel logout); returns the live count. |
+| `deleteByTenant(tenant)` | public | Ends the sessions bound to a tenant; returns the live count. |
 | `truncate()` | public | Deletes every row through `DbSession.truncate()`. |
 | `cleanupExpired()` | public | Deletes expired rows and pending rows without an expiration; returns the count. |
 | `resolve()` / `dispose()` | public | Start and stop the sweep timer. |
@@ -133,6 +137,7 @@ this.Config = _.merge(this.Config, {
 - A stored `State` other than exactly `active` reads back as `pending` (fail closed). A row without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
 - `touch()` never extends a row that is expired, deleted, or stored in another `State`, a `NULL` `State` included. A forged `active` view of a `pending` row returns `false` and changes nothing.
 - `touch()` writes `Data` even when it returns `false` because the expiration did not change.
+- The store decides from the primary connection: with [read replicas](../orm/24-read-replicas.md) on the session connection, `restore()`, `touch()`, `listBySubject()`, the revocations and the sweep never read a replica. A logout therefore counts from the next request, also while a replica is behind.
 - The store does not hash ids. It keys rows by whatever `SessionId` it gets; the issuer passes `sha256(rawId)`.
 - `user_sessions` has no foreign key to `users`, so deleting a user does not end the user's sessions; call `SessionIssuer.revokeAll()` first.
 - An active session with `Expiration` `NULL` never expires and the sweep never deletes it. A pending row with `Expiration` `NULL` counts as expired: `restore()` returns `null` and the sweep deletes it.

@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
+import { Injectable, NewInstance } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import type { Redis } from 'ioredis';
 import { RedisCacheConnection, RedisCacheStore, RedisTagBus } from '../src/index.js';
 import { versionKey } from '../src/keys.js';
-import { until } from './support.js';
+import { openStore, until } from './support.js';
 
 // Only a Redis provided for this suite: it runs SCRIPT FLUSH, which is server-wide.
 const URL = process.env.CACHE_REDIS_URL;
@@ -37,29 +38,32 @@ function meeting(parties: number): () => Promise<void> {
 }
 
 /** The wrong versions(): GET, then SET for a tag without a key, two commands; `bothRead` lets every caller GET first. */
+@NewInstance()
+@Injectable()
 class GetThenSetStore extends RedisCacheStore {
-  constructor(
-    private readonly link: RedisCacheConnection,
-    private readonly bothRead: () => Promise<void>,
-  ) {
-    super();
-    this.useConnection(link, MINUTE);
-  }
+  public bothRead: () => Promise<void>;
 
   public override async versions(tags: readonly string[]): Promise<readonly string[]> {
-    const keys = tags.map((tag) => versionKey(this.link.keyPrefix, tag));
-    const found = await this.link.client.mget(keys);
+    const keys = tags.map((tag) => versionKey(this.Connection.keyPrefix, tag));
+    const found = await this.Connection.client.mget(keys);
     await this.bothRead();
     return Promise.all(
       keys.map(async (key, i) => {
         const version = found.at(i);
         if (typeof version === 'string') return version;
         const token = randomUUID();
-        await this.link.client.set(key, token, 'PX', MINUTE);
+        await this.Connection.client.set(key, token, 'PX', MINUTE);
         return token;
       }),
     );
   }
+}
+
+async function getThenSet(app: TestApp, bothRead: () => Promise<void>): Promise<GetThenSetStore> {
+  const store = await app.resolve(GetThenSetStore);
+  await store.configure({ maxTtlMs: MINUTE });
+  store.bothRead = bothRead;
+  return store;
 }
 
 /** Two first readers of `tag`, one per store; whether they hold one token, and whether an entry of the first is valid for the second. */
@@ -92,8 +96,8 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
   });
 
   it('checks versions in the Lua read, keeps every byte, and loads the script again after SCRIPT FLUSH', async () => {
-    const store = new RedisCacheStore().useConnection(connection, MINUTE);
-    const elsewhere = new RedisCacheStore().useConnection(connection, MINUTE);
+    const store = await openStore(app!, MINUTE);
+    const elsewhere = await openStore(app!, MINUTE);
     const bytes = Array.from({ length: 256 }, (_, i) => i);
     await store.set('k', { value: Uint8Array.from(bytes), tags: ['a', 'b,c'], versions: await store.versions(['a', 'b,c']), storedAt: Date.now(), ttlMs: 10_000, swrMs: 0 });
     const read = await store.get('k');
@@ -106,7 +110,7 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
 
   // Fails for a fixed version of a missing key and for a counter that starts again (see store.test.ts).
   it('keeps a version for maxTtl after its last read or bump, and gives a tag whose key is gone a token it never had', async () => {
-    const store = new RedisCacheStore().useConnection(connection, MINUTE);
+    const store = await openStore(app!, MINUTE);
     const [first] = await store.versions(['t']);
     expect(await connection.client.pttl(versionKey(keyPrefix, 't'))).to.be.within(1, MINUTE);
     await store.bump([{ tag: 't', version: '1' }]);
@@ -118,8 +122,8 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
 
   // Fails for a store that reads a missing version key as a fixed version.
   it('reads an entry as invalid when the version key of one of its tags is gone (evicted, expired, flushed)', async () => {
-    const store = new RedisCacheStore().useConnection(connection, MINUTE);
-    const elsewhere = new RedisCacheStore().useConnection(connection, MINUTE);
+    const store = await openStore(app!, MINUTE);
+    const elsewhere = await openStore(app!, MINUTE);
     await store.set('gone', { value: new Uint8Array([1]), tags: ['g'], versions: await store.versions(['g']), storedAt: Date.now(), ttlMs: 10_000, swrMs: 0 });
     await elsewhere.bump([{ tag: 'g', version: 'x' }]);
     await connection.client.del(versionKey(keyPrefix, 'g'));
@@ -134,10 +138,10 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     try {
       const second = await other.resolve(RedisCacheConnection);
       expect(second.client).to.not.eq(connection.client);
-      const product = await firstReaders(new RedisCacheStore().useConnection(connection, MINUTE), new RedisCacheStore().useConnection(second, MINUTE), 'first-readers');
+      const product = await firstReaders(await openStore(app!, MINUTE), await openStore(other, MINUTE), 'first-readers');
       expect(product).to.deep.eq({ oneToken: true, sharedEntry: true });
       const bothRead = meeting(2);
-      const mutant = await firstReaders(new GetThenSetStore(connection, bothRead), new GetThenSetStore(second, bothRead), 'first-readers-mutant');
+      const mutant = await firstReaders(await getThenSet(app!, bothRead), await getThenSet(other, bothRead), 'first-readers-mutant');
       expect(mutant.oneToken).to.eq(false);
     } finally {
       await other.dispose();
@@ -145,7 +149,7 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
   });
 
   it('delivers bumps between two subscriber connections and reports a gap after a real reconnect', async () => {
-    const created = sinon.spy(connection, 'createSubscriber');
+    const created = sinon.spy(connection, 'duplicate');
     const a = new RedisTagBus().useConnection(connection);
     const b = new RedisTagBus().useConnection(connection);
     let aGaps = 0;
