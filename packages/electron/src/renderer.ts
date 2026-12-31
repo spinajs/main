@@ -1,12 +1,10 @@
 import { DI, IContainer } from '@spinajs/di';
 import { Log, LOG, LOG_IMPLEMENTATION } from '@spinajs/log-common';
-import { RendererOrmDriverBridge } from './electronRendererOrm.js';
 import { ElectronRendererLogger } from './electronRendererLogger.js';
 import './electronRendererConfiguration.js';
 
 export * from './electronEmail.js';
 export * from "./electronRendererIntl.js"
-export * from './electronRendererOrm.js';
 export * from './electronRendererConfiguration.js';
 export * from './electronRendererLogger.js';
 export * from './electronTemplates.js';
@@ -32,24 +30,6 @@ export interface IIpcRendererBridge {
      * @param args args to method invoked on service
      */
     callSync<T>(method: string, service: string, ...args: any[]): T;
-
-    /**
-     * Special case for calling methods on Orm connections. Call is made not 
-     * on service but on connection itself, and its identified by connection name.
-     * 
-     * We do this, because OrmDriver are not singleton and we are not tracking them in DI container.
-     * 
-     * @param connection orm connection name
-     * @param method method to call on connection
-     * @param args method args
-     */
-    callOnOrmConnection(connection: string, method: string, ...args: any[]): Promise<any>;
-
-    /**
-     * Calls an asynchronous method of the schema builder of an Orm connection in the main process:
-     * `connection.schema()[method](...args)`.
-     */
-    callOnOrmSchema<T>(connection: string, method: string, ...args: unknown[]): Promise<T>;
 }
 
 export interface IpcRenderer {
@@ -84,16 +64,3 @@ DI.register(logFactoryFunction).as(Log);
 // so we can resolve Log class
 // it should not be used in production code
 DI.register(ElectronRendererLogger).asToken(LOG_IMPLEMENTATION);
-
-/**
- * Register all services that are available in renderer process by default
- */
-
-// register fake drivers for various databases types
-DI.register(RendererOrmDriverBridge).as('orm-driver-sqlite');
-DI.register(RendererOrmDriverBridge).as('orm-driver-mysql');
-DI.register(RendererOrmDriverBridge).as('orm-driver-mssql');
-DI.register(RendererOrmDriverBridge).as('orm-driver-postgres');
-DI.register(RendererOrmDriverBridge).as('orm-driver-mysql-ssh');
-
-

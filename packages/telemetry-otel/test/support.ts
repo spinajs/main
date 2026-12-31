@@ -1,4 +1,5 @@
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { tracingState } from '@spinajs/tracing';
 
 import { OtelTracing } from '../src/tracing.js';
 
@@ -48,6 +49,7 @@ export function makeTracing(enabled = true, config: Record<string, unknown> = {}
   setField(tracing, 'endpoint', 'http://localhost:4318/v1/traces');
   setField(tracing, 'log', { ...silentLog, warn: (fields: Record<string, unknown>) => void warnings.push(fields) });
   setField(tracing, 'cfg', { get: (path: string, fallback?: unknown) => (path in config ? config[path] : fallback) });
+  setField(tracing, 'tracing', { ensure: tracingState });
   const exporter = new InMemorySpanExporter();
   tracing.start(new SimpleSpanProcessor(exporter));
   return { tracing, exporter, warnings };
