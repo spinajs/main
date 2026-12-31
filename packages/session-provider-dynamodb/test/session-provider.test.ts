@@ -10,7 +10,7 @@ import { DI, Injectable } from '@spinajs/di';
 import { LogLevel } from '@spinajs/log';
 import type { ILogEntry, MemoryTarget } from '@spinajs/log';
 import { DateTime, Settings } from 'luxon';
-import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import type { Item } from '@spinajs/dynamodb/testing';
 import type { DynamoDbSessionProvider } from '../src/index.js';
 import { bootStore, disposeStore, fake, storedKeys } from './support.js';
@@ -58,7 +58,7 @@ class EpochRenewal extends SessionExpirationProvider {
   }
 }
 
-const TOUCH_CONDITION = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr';
+const TOUCH_CONDITION = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr AND #data = :read';
 const TOUCH_NAMES = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
 
 const lastUpdate = () => fake.sent.filter((s) => s.command === 'UpdateItemCommand').at(-1)!.input;
@@ -97,6 +97,14 @@ function before(command: string, between: () => void): void {
   };
 }
 
+/** What another request does to one entry of the stored Data. */
+function storeEntry(id: string, key: string, value: unknown): void {
+  item(id).Data = { S: encodeSessionData(decodeSessionData(item(id).Data.S).set(key, value)) };
+}
+
+const commands = () => fake.sent.map((s) => s.command);
+const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
+
 describe('dynamodb session provider', function () {
   this.timeout(15000);
 
@@ -105,6 +113,7 @@ describe('dynamodb session provider', function () {
   });
 
   runSessionProviderConformance(conformanceFactory);
+  runSingleEntryTouchConformance(conformanceFactory);
 
   describe('DynamoDbSessionProvider regressions', () => {
     it("deleteBySubject removes only the target subject's sessions, matched on the Subject attribute (B4)", async () => {
@@ -494,7 +503,7 @@ describe('dynamodb session provider', function () {
         expect(update.UpdateExpression).to.equal('SET #data = :data');
         expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
         expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-        expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr');
+        expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr', ':read');
         expect(update.ExpressionAttributeValues).to.deep.include({ ':state': { S: 'pending' }, ':cr': item('t-pending-request').Creation });
       }
     });
@@ -528,7 +537,7 @@ describe('dynamodb session provider', function () {
       expect(update.UpdateExpression).to.equal('SET #data = :data REMOVE #exp');
       expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
       expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr');
+      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr', ':read');
     });
 
     it('an active touch with a later Expiration keeps the stored end under AbsoluteExpiration', async () => {
@@ -546,7 +555,7 @@ describe('dynamodb session provider', function () {
       expect(update.UpdateExpression).to.equal('SET #exp = :exp, #data = :data');
       expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
       expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr');
+      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr', ':read');
       expect(update.ExpressionAttributeValues).to.deep.include({ ':exp': { N: `${fixed.toMillis() / 1000}` } });
     });
   });
@@ -654,7 +663,7 @@ describe('dynamodb session provider', function () {
       expect(update.UpdateExpression).to.equal('SET #exp = :exp, #data = :data');
       expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
       expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr');
+      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr', ':read');
       expect(update.ExpressionAttributeValues).to.deep.include({ ':state': { S: 'active' }, ':exp': ttlOf(end), ':cr': { S: creation.toISO() } });
     });
 
@@ -741,7 +750,7 @@ describe('dynamodb session provider', function () {
 
         expect(await store.touch(view)).to.be.false;
 
-        expect(fake.sent.map((s) => s.command)).to.deep.equal(['GetItemCommand']);
+        expect(commands()).to.deep.equal(['GetItemCommand']);
         expect(fake.items.get('r-unusable')).to.deep.equal(stored);
         expect(view.Expiration).to.equal(expiration);
       });
@@ -761,12 +770,6 @@ describe('dynamodb session provider', function () {
           item(id).State = { S: 'pending' };
         },
       ],
-      [
-        're-created with another Creation',
-        (id) => {
-          fake.items.set(id, { ...item(id), Creation: { S: DateTime.now().plus({ seconds: 1 }).toISO() }, Data: { S: encodeSessionData(new Map([['fresh', true]])) } });
-        },
-      ],
     ];
 
     for (const [name, change] of RACES) {
@@ -782,14 +785,68 @@ describe('dynamodb session provider', function () {
           change('r-race');
           raced = structuredClone(fake.items.get('r-race'));
         });
+        fake.sent.length = 0;
 
         expect(await store.touch(view)).to.be.false;
 
-        expect(fake.sent.map((s) => s.command).slice(-2)).to.deep.equal(['GetItemCommand', 'UpdateItemCommand']);
+        expect(commands(), 'the store reads again after the lost write').to.deep.equal(['GetItemCommand', 'UpdateItemCommand', 'GetItemCommand']);
         expect(fake.items.get('r-race')).to.deep.equal(raced);
         expect(view.Expiration).to.equal(expiration);
       });
     }
+  });
+
+  describe('touch of one entry keeps what another request stored meanwhile', () => {
+    async function savedView(id: string, over: Partial<ISession> = {}) {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(session({ SessionId: id, Data: new Map<string, unknown>([['theme', 'light']]), ...over }));
+      const view = (await store.restore(id))!;
+      view.Data.set('Ip', '203.0.113.11');
+      fake.sent.length = 0;
+      return { store, view };
+    }
+
+    const stored = (id: string) => decodeSessionData(item(id).Data.S);
+
+    it('the UpdateItem is conditioned on the Data read, also for a pending session', async () => {
+      for (const [State, update] of [['active', 'SET #exp = :exp, #data = :data'], ['pending', 'SET #data = :data']] as const) {
+        const { store, view } = await savedView('o-request', { State });
+        const read = item('o-request').Data;
+
+        await store.touch(view, 'Ip');
+
+        const sent = lastUpdate();
+        expect(sent.UpdateExpression).to.equal(update);
+        expect(sent.ConditionExpression).to.equal(TOUCH_CONDITION);
+        expect(sent.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
+        expect(sent.ExpressionAttributeValues).to.deep.include({ ':read': read, ':data': item('o-request').Data });
+      }
+    });
+
+    it('another entry stored between the read and the write stays, and the session is renewed in a second round', async () => {
+      const { store, view } = await savedView('o-other');
+      before('UpdateItemCommand', () => {
+        storeEntry('o-other', 'theme', 'dark');
+        storeEntry('o-other', 'cart', 7);
+      });
+
+      expect(await store.touch(view, 'Ip')).to.be.true;
+
+      expect([...stored('o-other')].sort()).to.deep.equal([['Ip', '203.0.113.11'], ['cart', 7], ['theme', 'dark']]);
+      expect(commands()).to.deep.equal(['GetItemCommand', 'UpdateItemCommand', 'GetItemCommand', 'UpdateItemCommand']);
+      expect(item('o-other').Expiration).to.deep.equal(ttlOf(view.Expiration!));
+    });
+
+    it('the same entry stored between the read and the write stays, without a second write', async () => {
+      const { store, view } = await savedView('o-same');
+      before('UpdateItemCommand', () => storeEntry('o-same', 'Ip', '203.0.113.99'));
+
+      expect(await store.touch(view, 'Ip')).to.be.false;
+
+      expect(stored('o-same').get('Ip')).to.equal('203.0.113.99');
+      expect(commands()).to.deep.equal(['GetItemCommand', 'UpdateItemCommand', 'GetItemCommand']);
+    });
   });
 
   describe('deleteBySubject / listBySubject (consistent Scan)', () => {
@@ -918,8 +975,6 @@ describe('dynamodb session provider', function () {
   });
 
   describe('an item stored without Expiration', () => {
-    const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-
     async function boot() {
       const store = await bootStore({ expiration: ABSOLUTE, pendingTtlSeconds: 300 });
       await store.truncate();

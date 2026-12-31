@@ -10,7 +10,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { DynamoDbTables } from '@spinajs/dynamodb';
 import { InvalidOption } from '@spinajs/exceptions';
 import { Config } from '@spinajs/configuration';
-import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
+import { _check_arg, _is_string } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
@@ -159,74 +159,55 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /**
-   * Renews the STORED item, never the caller's view: a strongly consistent
-   * GetItem reads it, the strategy renews it with only the view's Data, and one
-   * conditional UpdateItem writes Expiration and Data (Data only for a pending
-   * session). The write needs the item to still exist, be live, be stored in
-   * the caller's State (SR-07) and keep the Creation it was renewed from.
+   * Renews the STORED item: a strongly consistent GetItem, then one conditional UpdateItem of Expiration and Data (Data
+   * only for a pending session). A write that finds the item changed reads again, see renewStored.
    */
-  public async touch(session: ISession): Promise<boolean> {
-    const read = await this.readLive(session.SessionId);
-    // The renewal reads Creation, so a stored one that is not an instant cannot be renewed.
-    if (!read || read.session.State !== session.State || !read.session.Creation.isValid) {
-      return false;
-    }
+  public async touch(session: ISession, only?: string): Promise<boolean> {
+    return this.renewStored(
+      session,
+      only,
+      () => this.readLive(session.SessionId),
+      (stored, next) => this.writeRenewed(stored.item, next),
+    );
+  }
 
-    const renewed = new UserSession({ ...read.session, Data: session.Data });
-    this.applyRenewedExpiration(renewed);
-
+  /** Writes only onto the live item that still has the State, Creation and Data of `read`. */
+  private async writeRenewed(read: AttributeMap, next: ISession): Promise<boolean> {
     const values: AttributeMap = {
-      ':state': { S: renewed.State },
+      ':state': read.State,
       ':now': { N: toTtl(DateTime.now()) },
-      ':data': { S: encodeSessionData(renewed.Data) },
-      ':cr': read.item.Creation,
+      ':data': { S: encodeSessionData(next.Data) },
+      ':cr': read.Creation,
+      ':read': read.Data,
     };
     const names: Record<string, string> = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
     let update = 'SET #data = :data REMOVE #exp';
-    if (renewed.State === 'pending') {
+    if (next.State === 'pending') {
       // A pending session keeps the expiration it was issued with (A09).
       update = 'SET #data = :data';
-    } else if (renewed.Expiration !== undefined) {
-      values[':exp'] = { N: expirationTtl(renewed.Expiration) };
+    } else if (next.Expiration !== undefined) {
+      values[':exp'] = { N: expirationTtl(next.Expiration) };
       update = 'SET #exp = :exp, #data = :data';
-    }
-
-    // The caller read these as readable; a rewrite since (an unreadable value the revocations cannot match) is not renewed.
-    let condition = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr';
-    if (session.Impersonator) {
-      names['#imp'] = 'ImpersonatorId';
-      values[':imp'] = { S: principalKey(session.Impersonator) };
-      condition += ' AND #imp = :imp';
-    }
-    if (session.ExternalKey !== undefined) {
-      names['#ext'] = 'ExternalKey';
-      values[':ext'] = { S: session.ExternalKey };
-      condition += ' AND #ext = :ext';
     }
 
     try {
       await this.DynamoDb.send(
         new UpdateItemCommand({
           TableName: this.Table,
-          Key: { SessionId: { S: session.SessionId } },
+          Key: { SessionId: read.SessionId },
           UpdateExpression: update,
-          ConditionExpression: condition,
+          ConditionExpression: 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr AND #data = :read',
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
         }),
       );
+      return true;
     } catch (err) {
       if (isConditionFailure(err)) {
         return false;
       }
       throw err;
     }
-
-    if (renewed.State === 'pending') {
-      return false;
-    }
-    session.Expiration = renewed.Expiration;
-    return !this.expirationEquals(read.session.Expiration, renewed.Expiration);
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -394,9 +375,5 @@ export class DynamoDbSessionProvider extends SessionProvider {
       return DateTime.fromMillis(0);
     }
     return DateTime.fromMillis(Math.round(n * 1000));
-  }
-
-  protected expirationEquals(a: DateTime | undefined, b: DateTime | undefined): boolean {
-    return sameInstant(a, b);
   }
 }
