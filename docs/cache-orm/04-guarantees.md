@@ -31,7 +31,7 @@ them fails the pull request that makes it.
 
 - Two processes that read a tag without a version at the same moment get one token: in one process two readers
   cannot interleave, so this suite proves the single-process case only. The race is proved for Redis by the server
-  suite of `@spinajs/cache-redis` (two connections) from `v4-ca-03b` on. It runs against a Redis named by
+  suite of `@spinajs/cache-redis` (two connections). It runs against a Redis named by
   `CACHE_REDIS_URL`: the workflow `cache-redis.yml` gives it a Redis service on every pull request that changes
   `packages/cache` or `packages/cache-redis`, and fails a run that skipped itself; anywhere else it is reported
   as pending.
