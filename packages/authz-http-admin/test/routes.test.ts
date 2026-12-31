@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { AuthzAdminFailure, AuthzAdminReader, AuthzDomains, AuthzService, AuthzWriteHandler, GLOBAL } from '@spinajs/authz';
-import type { AuthzAdminQuery, AuthzCommand, Principal } from '@spinajs/authz';
+import type { AuthzAdminQuery, AuthzCommand, AuthzCommandResult, Principal } from '@spinajs/authz';
 import { anonymousPrincipal, fixtureDsl, testHost, userPrincipal } from '@spinajs/authz-testing';
 import type { BehaviourHarness, BehaviourId, HarnessSession, World } from '@spinajs/authz-testing';
 import { IsAuthenticated } from '@spinajs/authz-http';
@@ -13,7 +13,7 @@ import { RbacAdminReader } from '../../authz-rbac/src/index.js';
 import { FrameworkLogger } from '@spinajs/log';
 
 import { AuthzAdminController } from '../src/controllers/AuthzAdminController.js';
-import { DOMAIN, adminHttpHarness, send } from './support/admin-http.js';
+import { DOMAIN, RouteErrorProbe, adminHttpHarness, send } from './support/admin-http.js';
 import type { RawRequest, RawResponse } from './support/admin-http.js';
 
 const { assignment, combine, ref, role } = fixtureDsl;
@@ -204,6 +204,35 @@ describe('authz-http-admin routes', function () {
       }
       expect(await assignments('?subject=user:carol')).to.deep.equal([]);
       expect((await call('GET', '/authz/links')).body.items).to.deep.equal([]);
+    });
+  });
+
+  describe('the error of a refused request', () => {
+    it('is a failure of the route for a refused command, whose answer keeps the results', async () => {
+      const refusals: [() => Promise<RawResponse>, number, string][] = [
+        [() => commands(bob, { commands: [grant('carol'), grant('carol', 'viewer', P2)] }), 403, 'forbidden'],
+        [() => call('POST', '/authz/assignments', bob, grantBody('superuser', P1)), 403, 'escalation'],
+        [() => call('DELETE', '/authz/assignments/nope', root), 404, 'not_found'],
+      ];
+      for (const [request, status, code] of refusals) {
+        const res = await request();
+        const { results } = res.body as { results: AuthzCommandResult[] };
+        expect(res.status, code).to.equal(status);
+        expect(results.at(-1), code).to.have.nested.property('error.code', code);
+        expect(RouteErrorProbe.error, code).to.be.instanceOf(AuthzAdminFailure).and.to.have.property('code', code);
+      }
+    });
+
+    it('is a failure of the route for a refused list', async () => {
+      const res = await call('GET', '/authz/assignments', carol);
+      expect(res.status).to.equal(403);
+      expect(res.body).to.have.nested.property('error.code', 'forbidden');
+      expect(RouteErrorProbe.error).to.be.instanceOf(AuthzAdminFailure).and.to.have.property('code', 'forbidden');
+    });
+
+    it('is absent for a request that succeeded', async () => {
+      expect((await commands(bob, { commands: [grant('carol')] })).status).to.equal(200);
+      expect(RouteErrorProbe.error).to.equal(undefined);
     });
   });
 
@@ -798,12 +827,8 @@ describe('authz-http-admin routes', function () {
       const cfg = testHost.config();
       const before = cfg.get<unknown>(['authz', 'http', 'admin', 'domain']);
       try {
-        const controller = (await DI.resolve(AuthzAdminController)) as unknown as { guarded(fn: (admin: unknown) => Promise<unknown>): Promise<unknown> };
-        const adminInUse = async () => {
-          let used: unknown;
-          await controller.guarded(async (admin) => (used = admin));
-          return used;
-        };
+        const controller = (await DI.resolve(AuthzAdminController)) as unknown as { adminOf(): Promise<unknown> };
+        const adminInUse = () => controller.adminOf();
         const domains = (await DI.resolve(AuthzDomains)) as AuthzDomains;
         expect(await adminInUse()).to.equal((await domains.service(DOMAIN)).admin());
         cfg.set(['authz', 'http', 'admin', 'domain'], 'root');

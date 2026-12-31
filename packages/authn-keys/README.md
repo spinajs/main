@@ -88,7 +88,7 @@ as `{"alg","kid","typ"}` and the claims in the caller's order, so the canvas
 C8 golden tickets come out byte for byte.
 
 A client that only signs imports it from `@spinajs/authn-keys/signer`, together
-with `assertionIssuer` and `thumbprint`. That entry loads neither the ORM nor
+with `assertionIssuer`, `thumbprint` and `signChallenge`. That entry loads neither the ORM nor
 the configuration.
 
 ## JWS client assertions (`keys-jws`)
