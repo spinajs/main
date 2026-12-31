@@ -2,11 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { MemoryCacheStore, cache } from '@spinajs/cache';
-import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Get, Middleware, Ok, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IReplyContext } from '@spinajs/http';
+import { sleep } from '@spinajs/util';
 import { ResponseCache } from '../src/index.js';
-import { collected, settle, unseenRead } from './support/reads.js';
+import { collected, unseenRead } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 let status = 'open';
@@ -103,7 +103,7 @@ class Bodies extends BaseController {
     await collected({ tags: ['row:invoice:1'] });
     run('slow');
     const seen = status;
-    await settle(300);
+    await sleep(300);
     return new Ok({ id: 1, status: seen });
   }
 
@@ -130,7 +130,7 @@ describe('ResponseCacheMiddleware with reported tags', function () {
   it('drops a stored reply when a tag its action reported is invalidated', async () => {
     await get('/bodies/invoices', { 'x-user': 'ann' });
     // a reply is stored after it was sent
-    await settle(100);
+    await sleep(100);
     await get('/bodies/invoices', { 'x-user': 'ann' });
     expect(runs.get('invoices')).to.eq(1);
 
@@ -142,7 +142,7 @@ describe('ResponseCacheMiddleware with reported tags', function () {
 
   it('answers a matching If-None-Match with 304 from the stored reply, without the action', async () => {
     const etag = String((await get('/bodies/invoices', { 'x-user': 'bea' })).headers.etag);
-    await settle(100);
+    await sleep(100);
     const same = await get('/bodies/invoices', { 'x-user': 'bea', 'if-none-match': etag });
     const other = await get('/bodies/invoices', { 'x-user': 'bea', 'if-none-match': 'W/"other"' });
     expect([same.status, same.headers.etag, other.status, other.body, runs.get('invoices')]).to.deep.eq([304, etag, 200, { id: 1, status: 'open' }, 1]);
@@ -156,7 +156,7 @@ describe('ResponseCacheMiddleware with reported tags', function () {
   it('never answers a body route before the action when a middleware rewrites its reply on the way out', async () => {
     const etag = String((await get('/bodies/filtered', { 'x-user': 'cid' })).headers.etag);
     // a reply is stored after it was sent
-    await settle(200);
+    await sleep(200);
     Narrowing.narrowed = true;
     const narrowed = await get('/bodies/filtered', { 'x-user': 'cid', 'if-none-match': etag });
     expect([narrowed.status, narrowed.body, runs.get('filtered')]).to.deep.eq([200, { id: 1 }, 1]);
@@ -174,24 +174,24 @@ describe('ResponseCacheMiddleware with reported tags', function () {
 
   it('stores nothing for a shared route that read rows filtered per caller', async () => {
     await get('/bodies/mine', { 'x-user': 'ann' });
-    await settle(100);
+    await sleep(100);
     await get('/bodies/mine', { 'x-user': 'bob' });
     expect(runs.get('mine')).to.eq(2);
   });
 
   it('stores under the named tags as before when the action reports nothing', async () => {
     await get('/bodies/named', { 'x-user': 'eve' });
-    await settle(100);
+    await sleep(100);
     await get('/bodies/named', { 'x-user': 'eve' });
     expect(runs.get('named')).to.eq(1);
   });
 
   it('stores the reply of a refresh under the reported tags, so the next request is a fresh hit', async () => {
     await get('/bodies/recent', { 'x-user': 'fay' });
-    await settle(400);
+    await sleep(400);
     // stale: this request runs the route again and fills the stale entry through its own lookup
     await get('/bodies/recent', { 'x-user': 'fay' });
-    await settle(100);
+    await sleep(100);
     await get('/bodies/recent', { 'x-user': 'fay' });
     expect(runs.get('recent')).to.eq(2);
   });
@@ -201,7 +201,7 @@ describe('ResponseCacheMiddleware with reported tags', function () {
     const stub = sinon.stub(MemoryCacheStore.prototype, 'versions');
     stub.callsFake(async function (this: MemoryCacheStore, tags: readonly string[]) {
       // the first is the lookup's, the second the reading a write is measured against, answered after the write below
-      if (++calls === 2) await settle(100);
+      if (++calls === 2) await sleep(100);
       return stub.wrappedMethod.call(this, tags);
     });
     try {
@@ -210,7 +210,7 @@ describe('ResponseCacheMiddleware with reported tags', function () {
         await invalidate(['settings']);
       };
       await get('/bodies/raced', { 'x-user': 'hal' });
-      await settle(300);
+      await sleep(300);
       const again = await get('/bodies/raced', { 'x-user': 'hal' });
       expect([again.body, runs.get('raced')]).to.deep.eq([{ id: 1, status: 'paid' }, 2]);
     } finally {
@@ -220,10 +220,10 @@ describe('ResponseCacheMiddleware with reported tags', function () {
 
   it('keeps the swr of a reply stored under reported tags: a request during the refresh gets the stale reply', async () => {
     await get('/bodies/slow', { 'x-user': 'ike' });
-    await settle(450);
+    await sleep(450);
     status = 'paid';
     const refreshing = get('/bodies/slow', { 'x-user': 'ike' });
-    await settle(50);
+    await sleep(50);
     const during = await get('/bodies/slow', { 'x-user': 'ike' });
     await refreshing;
     expect([during.body, runs.get('slow')]).to.deep.eq([{ id: 1, status: 'open' }, 2]);
@@ -233,7 +233,7 @@ describe('ResponseCacheMiddleware with reported tags', function () {
 describe('ResponseCacheMiddleware behind a server middleware that shapes the reply', function () {
   this.timeout(60000);
 
-  const { get } = useServer([Bodies], (c: IContainer) => void c.register(Envelope).as(ServerMiddleware));
+  const { get } = useServer([Bodies], { register: (c) => c.register(Envelope).as(ServerMiddleware) });
 
   beforeEach(() => {
     Envelope.narrowed = false;
@@ -241,7 +241,7 @@ describe('ResponseCacheMiddleware behind a server middleware that shapes the rep
 
   it('never answers before the action when a marked server middleware rewrites the reply', async () => {
     const etag = String((await get('/bodies/invoices', { 'x-user': 'gus' })).headers.etag);
-    await settle(200);
+    await sleep(200);
     Envelope.narrowed = true;
     const narrowed = await get('/bodies/invoices', { 'x-user': 'gus', 'if-none-match': etag });
     expect([narrowed.status, narrowed.body, runs.get('invoices')]).to.deep.eq([200, { id: 1 }, 1]);

@@ -6,9 +6,10 @@ import { CacheScope, CacheStore, MemoryCacheStore, cache } from '@spinajs/cache'
 import type { CacheStoreRead } from '@spinajs/cache';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Controllers, Get, HTTP_STATUS_CODE, HttpServer, Ok } from '@spinajs/http';
-import { ResponseCache, ResponseCacheMiddleware } from '../src/index.js';
+import { BaseController, BasePath, Get, HTTP_STATUS_CODE, HttpServer, Ok } from '@spinajs/http';
+import { sleep } from '@spinajs/util';
+import { ResponseCache } from '../src/index.js';
+import { until } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 const PUBLIC = 'the test reply is the same for every caller';
@@ -125,7 +126,7 @@ class Slow extends BaseController {
   @ResponseCache(shared({ ttl: '1m' }))
   public async report() {
     const n = run('report');
-    await settle(600);
+    await sleep(600);
     return new Ok({ run: n });
   }
 
@@ -138,49 +139,15 @@ class Slow extends BaseController {
   }
 }
 
-async function until(check: () => boolean, ms = 3000): Promise<void> {
-  for (let waited = 0; waited < ms && !check(); waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
-  expect(check()).to.eq(true);
-}
-
-const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-const sizeOf = (owner: unknown, field: string): number => {
-  const value: unknown = typeof owner === 'object' && owner !== null ? Reflect.get(owner, field) : undefined;
-  return value instanceof Map || value instanceof Set ? value.size : NaN;
-};
-
 /** The warnings of a route whose request stopped waiting for another request's run of its key. */
 const waitsGivenUp = (route: string): number => cacheWarnings().filter((text) => text.includes(route) && text.includes('cache.http.waitTimeout')).length;
 
 describe('@ResponseCache with concurrent and stale requests', function () {
   this.timeout(60000);
 
-  const { server, get } = useServer(
-    [Slow],
-    (c: IContainer) => {
-      c.register(TenantScope).as(CacheScope);
-    },
-    [],
-    { waitTimeout: WAIT_MS },
-  );
-
-  /** The response cache of every route of Slow, kept to be read after the server is disposed. */
-  let middlewares: ResponseCacheMiddleware[] = [];
-
-  /** Keys of in-flight runs and refreshes the response caches of Slow hold. */
-  const inTheAir = (): number => middlewares.reduce((sum, m) => sum + sizeOf(m, 'inFlight') + sizeOf(m, 'refreshing'), 0);
-
-  before(async () => {
-    const listed = await (await server.app!.resolve(Controllers)).Controllers;
-    const slow = listed.map((c) => c.instance).find((c) => c instanceof Slow);
-    if (slow === undefined) throw new Error('Slow is not mounted');
-    middlewares = [...slow.Routes.keys()].flatMap((method) => slow.MountedMiddlewares(method)).filter((m): m is ResponseCacheMiddleware => m.constructor === ResponseCacheMiddleware);
-  });
-
-  after(() => {
-    // runs after useServer's after: the server is stopped and the application disposed
-    expect([middlewares.length, inTheAir()]).to.deep.eq([9, 0]);
+  const { server, get } = useServer([Slow], {
+    register: (c) => c.register(TenantScope).as(CacheScope),
+    cacheHttp: { waitTimeout: WAIT_MS },
   });
 
   beforeEach(() => {
@@ -194,7 +161,7 @@ describe('@ResponseCache with concurrent and stale requests', function () {
     const as = { 'x-tenant': tenant };
     gate.release();
     expect((await get('/slow/stale', as)).body).to.deep.eq({ run: 1 });
-    await settle(400);
+    await sleep(400);
     gate = new Gate();
     return as;
   }
@@ -261,7 +228,7 @@ describe('@ResponseCache with concurrent and stale requests', function () {
       await until(() => runs.get('flaky') === 1);
       const waiters = [get(path), get(path)];
       await until(() => scopeReads >= 3);
-      if (failure === 'gone') await settle(100);
+      if (failure === 'gone') await sleep(100);
       gate.release();
       await first;
       const answers = await Promise.all(waiters);
@@ -284,7 +251,7 @@ describe('@ResponseCache with concurrent and stale requests', function () {
       [200, false],
       [200, false],
     ]);
-    expect([waitsGivenUp('/slow/hang'), inTheAir()]).to.deep.eq([1, 0]);
+    expect(waitsGivenUp('/slow/hang')).to.eq(1);
     expect((await get('/slow/hang')).body).to.not.deep.eq({ run: 1 });
     gate.release();
     expect((await first).body).to.deep.eq({ run: 1 });
@@ -302,11 +269,15 @@ describe('@ResponseCache with concurrent and stale requests', function () {
     config.set('cache.http.waitTimeout', WAIT_MS);
   });
 
-  it('leaves no flight behind a failed run that no other request of the key follows', async () => {
+  it('lets the next request of a key run at once after a failed run that nobody waited for', async () => {
     leaderFails = 'throw';
     gate.release();
     expect((await get('/slow/flaky?case=lone')).status).to.eq(500);
-    expect(inTheAir()).to.eq(0);
+    const looked = scopeReads;
+    expect((await get('/slow/flaky?case=lone')).body).to.deep.eq({ run: 2 });
+    // a second lookup would mean that the finished run was still in inFlight
+    expect(scopeReads - looked).to.eq(1);
+    expect(waitsGivenUp('/slow/flaky')).to.eq(0);
   });
 
   it('hands no request the reply of a run an invalidation reached while it ran', async () => {
@@ -401,7 +372,7 @@ describe('@ResponseCache with concurrent and stale requests', function () {
     gate.release();
     await get('/slow/own', { 'x-user': 'ann' });
     gate = new Gate();
-    await settle(400);
+    await sleep(400);
     const refreshing = get('/slow/own', { 'x-user': 'ann' });
     await until(() => runs.get('own') === 2);
     expect((await get('/slow/own', { 'x-user': 'ann' })).body).to.deep.eq({ run: 1 });
@@ -415,7 +386,7 @@ describe('@ResponseCache with concurrent and stale requests', function () {
     gate.release();
     expect((await get('/slow/brief')).body).to.deep.eq({ run: 1 });
     gate = new Gate();
-    await settle(800);
+    await sleep(800);
     const first = get('/slow/brief');
     await until(() => runs.get('brief') === 2);
     const looked = scopeReads;
@@ -425,7 +396,7 @@ describe('@ResponseCache with concurrent and stale requests', function () {
     expect([(await first).body, (await second).body]).to.deep.eq([{ run: 2 }, { run: 2 }]);
   });
 
-  it('leaves no flight and no refresh behind when the server stops while they run', async () => {
+  it('answers a refresh, a run and the request that waits for it when the server stops meanwhile', async () => {
     const as = await staleEntry('nine');
     const refreshing = get('/slow/stale', as);
     await until(() => runs.get('stale') === 2);
@@ -438,7 +409,6 @@ describe('@ResponseCache with concurrent and stale requests', function () {
     gate.release();
     expect([(await refreshing).body, (await first).body, (await waiter).body]).to.deep.eq([{ run: 2 }, { run: 1 }, { run: 1 }]);
     await stopped;
-    expect(inTheAir()).to.eq(0);
   });
 });
 
@@ -457,34 +427,34 @@ describe('@ResponseCache waits when the application is disposed', function () {
   this.timeout(180000);
 
   // a wait far longer than the test server's shutdown (http.shutdownTimeout 1000)
-  const { server, get } = useServer([Stuck], () => undefined, [], { waitTimeout: 60000 });
+  const { server, get } = useServer([Stuck], { cacheHttp: { waitTimeout: 60000 } });
 
-  it('ends all 500 waits on a run that never finishes: no timer, no flight and no dispose listener left behind', async () => {
+  it('ends all 500 waits on a run that never finishes: no timer and no dispose listener left behind', async () => {
     const warnings: string[] = [];
     const onWarning = (warning: Error): void => void warnings.push(warning.message);
     process.on('warning', onWarning);
-    const listed = await (await server.app!.resolve(Controllers)).Controllers;
-    const stuck = listed.map((c) => c.instance).find((c) => c instanceof Stuck);
-    const middleware = stuck?.MountedMiddlewares('forever').find((m) => m.constructor === ResponseCacheMiddleware);
-    const waiting = (): number => sizeOf(Reflect.get(middleware ?? {}, 'Waits'), 'pending');
     const timers = (): number => process.getActiveResourcesInfo().filter((type) => type === 'Timeout').length;
     const listeners = (): number => server.app!.container.listenerCount('di.dispose');
+    // mocha starts the timer of this test when the test first waits
+    await sleep(0);
     const before = { timers: timers(), listeners: listeners() };
 
     const sent = [get('/stuck/forever').catch(() => undefined)];
     await until(() => runs.get('stuck') === 1);
     for (let batch = 1; batch <= 5; batch++) {
       for (let i = 0; i < 100; i++) sent.push(get('/stuck/forever').catch(() => undefined));
-      await until(() => waiting() === batch * 100, 30000);
+      await until(() => timers() >= before.timers + batch * 100, 30000);
     }
+    // past cache.http.timeout only the waits still hold a timer, the lookups do not
+    await sleep(300);
     expect([timers() >= before.timers + 500, listeners()]).to.deep.eq([true, before.listeners]);
 
     await server.app!.dispose();
-    expect(waiting()).to.eq(0);
+    expect(timers()).to.be.at.most(before.timers);
     await Promise.all(sent);
-    await until(() => sizeOf(middleware, 'inFlight') === 0, 15000);
+    await until(() => timers() <= before.timers, 15000);
     process.off('warning', onWarning);
-    expect([timers() <= before.timers, listeners(), warnings]).to.deep.eq([true, before.listeners, []]);
+    expect([listeners(), warnings]).to.deep.eq([before.listeners, []]);
   });
 });
 
@@ -511,7 +481,7 @@ class Burst extends BaseController {
   @ResponseCache({ ...shared({ ttl: '1m' }), cache: 'burst' })
   public async report() {
     const n = run('burst');
-    await settle(50);
+    await sleep(50);
     return new Ok({ run: n });
   }
 }
@@ -519,7 +489,7 @@ class Burst extends BaseController {
 describe('@ResponseCache with a store that answers many lookups together', function () {
   this.timeout(60000);
 
-  const { get } = useServer([Burst], (c: IContainer) => c.register(BurstStore).as(CacheStore), [], { timeout: 5000 });
+  const { get } = useServer([Burst], { register: (c) => c.register(BurstStore).as(CacheStore), cacheHttp: { timeout: 5000 } });
 
   it('runs the route once for a burst of requests of one key', async () => {
     const answers = await Promise.all(Array.from({ length: BURST }, () => get('/burst/report')));

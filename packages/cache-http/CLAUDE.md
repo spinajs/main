@@ -9,12 +9,9 @@ another, or keeps an old reply after a write.
 From `packages/cache-http`, one file or one test:
 `npx mocha --no-config --extension ts --timeout 30000 --node-option experimental-specifier-resolution=node --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
-- No file needs a live service. Boot with `useServer()` from `test/support/server.ts`. Its configuration skips the
-  schema, so write the default of a new `cache.http` key there too, or it is `undefined`.
-- A reply is stored after it was sent. Wait with `eventually()` or `settle()` from `test/support/reads.ts` before you
-  expect a hit.
-- `stale.test.ts` reads the private fields `inFlight`, `refreshing`, `Waits` and `pending` by name and counts the routes
-  of its controller: rename or add one and its `after` hook fails.
+- No file needs a live service. Boot with `useServer()` from `test/support/server.ts`.
+- A reply is stored after it was sent. Before you expect a hit, wait with `until()` from `test/support/reads.ts`, or with
+  `sleep()` of `@spinajs/util` when nothing shows that it was stored.
 
 ## Invariants
 

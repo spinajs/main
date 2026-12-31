@@ -2,13 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { MemoryCacheStore, cache } from '@spinajs/cache';
-import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, CacheControl, Controllers, Get, Middleware, Ok, Policy, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, IReplyContext, IRoute, Request } from '@spinajs/http';
 import { Perf } from '@spinajs/log-common';
+import { sleep } from '@spinajs/util';
 import { ResponseCache, ResponseValidatorMiddleware } from '../src/index.js';
-import { collected, eventually, settle } from './support/reads.js';
+import { collected, until } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 /** The body of most routes below; a test changes it, then invalidates the tag a write through the ORM would bump. */
@@ -175,7 +175,7 @@ class ForSignedIn extends BaseController {
 describe('ResponseValidatorMiddleware', function () {
   this.timeout(60000);
 
-  const { server, get } = useServer([Tagged, GatedController], (c: IContainer) => void c.register(GlobalFieldGate).as(RouteMiddleware), ['GlobalFieldGate']);
+  const { server, get } = useServer([Tagged, GatedController], { register: (c) => c.register(GlobalFieldGate).as(RouteMiddleware), routeMiddlewares: ['GlobalFieldGate'] });
 
   beforeEach(() => {
     status = 'open';
@@ -211,7 +211,7 @@ describe('ResponseValidatorMiddleware', function () {
     expect(first.status).to.eq(200);
     expect(etag).to.match(/^W\/"[0-9a-f]+-/);
 
-    await eventually(() => spared('/tagged/invoices', 'ann', etag));
+    await until(() => spared('/tagged/invoices', 'ann', etag));
     const again = await get('/tagged/invoices', { 'x-user': 'ann', 'if-none-match': etag });
     expect([again.status, again.headers.etag, again.headers['cache-control']]).to.deep.eq([304, etag, 'max-age=60']);
     expect((await get('/tagged/invoices', { 'x-user': 'ann', 'if-none-match': etag, 'x-deny': '1' })).status).to.eq(403);
@@ -232,7 +232,7 @@ describe('ResponseValidatorMiddleware', function () {
 
   it('answers with the new body once a tag of the kept ETag is invalidated', async () => {
     const etag = await etagOf('/tagged/invoices', 'cid');
-    await eventually(() => spared('/tagged/invoices', 'cid', etag));
+    await until(() => spared('/tagged/invoices', 'cid', etag));
     status = 'paid';
     await invalidate(['any:invoice']);
     const after = await get('/tagged/invoices', { 'x-user': 'cid', 'if-none-match': etag });
@@ -243,7 +243,7 @@ describe('ResponseValidatorMiddleware', function () {
 
   it('answers before the action only an If-None-Match that names the kept ETag, as Express compares them', async () => {
     const etag = await etagOf('/tagged/invoices', 'dee');
-    await eventually(() => spared('/tagged/invoices', 'dee', etag));
+    await until(() => spared('/tagged/invoices', 'dee', etag));
     const answers: boolean[] = [];
     for (const ask of [etag.replace(/^W\//, ''), `"other", ${etag}`, '*', 'W/"other"']) answers.push(await spared('/tagged/invoices', 'dee', ask));
     answers.push(await spared('/tagged/invoices', 'dee', etag, { 'cache-control': 'no-cache' }));
@@ -253,13 +253,13 @@ describe('ResponseValidatorMiddleware', function () {
 
   it('keeps the ETag again from a 304 Express answered after the action, once the kept one ended (CH3-D8)', async () => {
     const etag = await etagOf('/tagged/brief', 'eve');
-    await eventually(() => spared('/tagged/brief', 'eve', etag));
-    await settle(400);
+    await until(() => spared('/tagged/brief', 'eve', etag));
+    await sleep(400);
     const before = runs.get('brief') ?? 0;
     const late = await get('/tagged/brief', { 'x-user': 'eve', 'if-none-match': etag });
 
     expect([late.status, late.headers.etag, runs.get('brief')]).to.deep.eq([304, etag, before + 1]);
-    await eventually(() => spared('/tagged/brief', 'eve', etag));
+    await until(() => spared('/tagged/brief', 'eve', etag));
   });
 
   it('never answers before the action where a filter shapes the reply per caller, wherever it is mounted', async () => {
@@ -267,7 +267,7 @@ describe('ResponseValidatorMiddleware', function () {
       FieldGate.narrowed = false;
       const etag = await etagOf(path, 'fay');
       // long enough for an entry kept after the response finished, had the validator kept one
-      await settle(200);
+      await sleep(200);
       const unchanged = await get(path, { 'x-user': 'fay', 'if-none-match': etag });
       FieldGate.narrowed = true;
       const narrowed = await get(path, { 'x-user': 'fay', 'if-none-match': etag });
@@ -279,19 +279,19 @@ describe('ResponseValidatorMiddleware', function () {
 
   it('still answers before the action on a route without such a filter', async () => {
     const etag = await etagOf('/tagged/invoices', 'gus');
-    await eventually(() => spared('/tagged/invoices', 'gus', etag));
+    await until(() => spared('/tagged/invoices', 'gus', etag));
   });
 
   it('keeps nothing for a route that names no tags and reports no read (CH3-D7)', async () => {
     const etag = await etagOf('/tagged/untagged', 'hal');
-    await settle(200);
+    await sleep(200);
 
     expect([await spared('/tagged/untagged', 'hal', etag), await spared('/tagged/untagged', 'hal', etag), runs.get('untagged')]).to.deep.eq([false, false, 3]);
   });
 
   it('keeps nothing when the action read rows filtered per caller, also under named tags, and says so once', async () => {
     const etag = await etagOf('/tagged/scoped', 'ivy');
-    await settle(200);
+    await sleep(200);
 
     expect([await spared('/tagged/scoped', 'ivy', etag), await spared('/tagged/scoped', 'ivy', etag)]).to.deep.eq([false, false]);
     expect(cacheWarnings().filter((text) => text.includes('/tagged/scoped') && text.includes('filtered by who is asking'))).to.have.length(1);
@@ -302,7 +302,7 @@ describe('ResponseValidatorMiddleware', function () {
     try {
       await etagOf('/tagged/scoped', 'kim');
       await etagOf('/tagged/untagged', 'kim');
-      await settle(200);
+      await sleep(200);
       const skips = count.getCalls().filter((call) => call.args[0] === 'cache.skip' && Reflect.get(Object(call.args[2]), 'layer') === 'http');
       expect(skips.map((call) => call.args[2])).to.deep.eq([
         { cache: 'default', layer: 'http', reason: 'principal' },
@@ -315,7 +315,7 @@ describe('ResponseValidatorMiddleware', function () {
 
   it('keeps the ETag under the tags the action reports, and drops it when one of them is invalidated', async () => {
     const etag = await etagOf('/tagged/reported', 'jay');
-    await eventually(() => spared('/tagged/reported', 'jay', etag));
+    await until(() => spared('/tagged/reported', 'jay', etag));
     await invalidate(['row:invoice:1']);
 
     expect(await spared('/tagged/reported', 'jay', etag)).to.eq(false);
@@ -323,13 +323,13 @@ describe('ResponseValidatorMiddleware', function () {
 
   it('drops a kept ETag that a run of the action contradicts', async () => {
     const first = await etagOf('/tagged/clock', 'kim');
-    await eventually(() => spared('/tagged/clock', 'kim', first));
+    await until(() => spared('/tagged/clock', 'kim', first));
     now = 2;
     const second = await etagOf('/tagged/clock', 'kim');
 
     expect(second).to.not.eq(first);
-    await eventually(async () => !(await spared('/tagged/clock', 'kim', first)));
-    await eventually(() => spared('/tagged/clock', 'kim', second));
+    await until(async () => !(await spared('/tagged/clock', 'kim', first)));
+    await until(() => spared('/tagged/clock', 'kim', second));
   });
 
   it('never answers before the action where a filter shapes the reply, also for an entry another replica kept', async () => {
@@ -357,7 +357,7 @@ describe('ResponseValidatorMiddleware', function () {
       if (late) {
         late = false;
         // a slow or reconnecting store answers the validator's first reading after the write below
-        await settle(100);
+        await sleep(100);
       }
       return stub.wrappedMethod.call(this, tags);
     });
@@ -367,7 +367,7 @@ describe('ResponseValidatorMiddleware', function () {
         await invalidate(['any:invoice']);
       };
       const etag = await etagOf('/tagged/raced', 'lou');
-      await settle(300);
+      await sleep(300);
       const after = await get('/tagged/raced', { 'x-user': 'lou', 'if-none-match': etag });
       expect([after.status, after.body, runs.get('raced')]).to.deep.eq([200, { id: 1, status: 'paid' }, 2]);
     } finally {
@@ -380,19 +380,19 @@ describe('ResponseValidatorMiddleware', function () {
 describe('ResponseValidatorMiddleware behind a server middleware that says no-store before the route', function () {
   this.timeout(60000);
 
-  const { get } = useServer([ForSignedIn], (c: IContainer) => void c.register(SignedIn).as(ServerMiddleware));
+  const { get } = useServer([ForSignedIn], { register: (c) => c.register(SignedIn).as(ServerMiddleware) });
 
   it('sends the 304 with the Cache-Control the route set on its reply', async () => {
     const as = { 'x-user': 'ann' };
     const first = await get('/signed-in/report', as);
-    await settle(100);
+    await sleep(100);
     const again = await get('/signed-in/report', { ...as, 'if-none-match': String(first.headers.etag) });
     expect([first.headers['cache-control'], again.status, again.headers['cache-control'], runs.get('report')]).to.deep.eq(['private, max-age=0', 304, 'private, max-age=0', 1]);
   });
 
   it('says on the 304 what the 200 says to the same caller: a visitor may keep the reply, a signed-in one not', async () => {
     const etag = String((await get('/signed-in/public')).headers.etag);
-    await settle(100);
+    await sleep(100);
     const as = { 'x-user': 'ann' };
     const said: unknown[] = [];
     for (const caller of [{}, as]) {
@@ -410,7 +410,7 @@ describe('ResponseValidatorMiddleware behind a server middleware that says no-st
   it('keeps nothing of a route that leaves the no-store on its reply', async () => {
     const as = { 'x-user': 'ann' };
     const first = await get('/signed-in/silent', as);
-    await settle(100);
+    await sleep(100);
     const again = await get('/signed-in/silent', { ...as, 'if-none-match': String(first.headers.etag) });
     expect([again.headers['cache-control'], runs.get('silent')]).to.deep.eq(['no-store', 2]);
   });

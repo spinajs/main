@@ -4,8 +4,10 @@ import { CacheStore, MemoryCacheStore, cache } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
+import { sleep } from '@spinajs/util';
 import { ResponseReads } from '../src/index.js';
 import type { CollectedRead } from '../src/index.js';
+import { HangingVersionsStore } from './support/stores.js';
 
 /** Fails the versions read while `failing`: a store that lost its connection for one call. */
 @NewInstance()
@@ -15,15 +17,6 @@ class FlakyVersionsStore extends MemoryCacheStore {
 
   public override versions(tags: readonly string[]): Promise<readonly string[]> {
     return FlakyVersionsStore.failing ? Promise.reject(new Error('store down')) : super.versions(tags);
-  }
-}
-
-/** Never answers a versions read: a Redis client queueing its commands while it reconnects. */
-@NewInstance()
-@Injectable(CacheStore)
-class HangingVersionsStore extends MemoryCacheStore {
-  public override versions(): Promise<readonly string[]> {
-    return new Promise(() => undefined);
   }
 }
 
@@ -75,7 +68,7 @@ describe('ResponseReads', () => {
     const first = readsOf();
     await first.record(read());
     await first.keep('s', { ttl: 1, swr: '1m' }, { n: 1 });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await sleep(20);
     const refresh = readsOf();
     await refresh.record(read());
     expect(await refresh.keep('s', { ttl: 1, swr: '1m' }, { n: 2 })).to.eq(undefined);
