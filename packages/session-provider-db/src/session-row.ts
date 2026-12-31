@@ -1,17 +1,4 @@
-/**
- * Presents whatever the driver hands back for `user_sessions.Data` in one of the
- * two shapes `decodeSessionData` understands - a JSON string, or an
- * already-parsed object graph.
- *
- * `Data` is a MySQL `json` column, so mysql2 parses it and the object passes
- * straight through; sqlite returns the stored text. Only a `Buffer` (a blob-ish
- * column, a driver in binary mode) is converted, to text: walked as an object
- * graph it would decode to an empty session.
- *
- * The write path stores the string from `encodeSessionData`, which a `json`
- * column accepts verbatim; `DbSession.Data` carries no `@Json()` decorator, or
- * the ORM would encode it twice.
- */
+/** `Data` as `decodeSessionData` reads it: text or a parsed object. A Buffer walked as an object would decode to an empty session. */
 export function sessionDataFromColumn(data: unknown): unknown {
   if (Buffer.isBuffer(data)) {
     return data.toString('utf8');
