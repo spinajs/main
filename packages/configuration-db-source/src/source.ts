@@ -117,11 +117,16 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     });
 
     const final: IConfigLike = {} as IConfigLike;
-    // A refused shared row would fail the boot after all sources ran, so it is dropped here; the order decides which of
-    // two rows valid only together is dropped. A branch row is checked with its branch.
-    _.sortBy(dbOptions, (entry) => entry.Id).forEach((entry) => {
+    const rows = _.sortBy(dbOptions, (entry) => entry.Id);
+    const checked = this.Configuration instanceof FrameworkConfiguration ? this.Configuration : undefined;
+    // A copy of each value: a row on a key inside another row's value must not change that value.
+    const shared = rows.filter((entry) => !isBranchRow(entry)).reduce<IConfigLike>((tree, entry) => _.set(tree, entry.Slug, _.cloneDeep(entry.Value)), {});
+    const valid = new Set(Object.keys(shared).filter((root) => !checked?.violationsAdded([root], shared[root]).length));
+    // A refused shared row would fail the boot after all sources ran, so it is dropped here. The rows of one root are checked
+    // together, as two may be valid only together, and one by one when that fails. A branch row is checked with its branch.
+    rows.forEach((entry) => {
       const branch = isBranchRow(entry);
-      const violations = !branch && this.Configuration instanceof FrameworkConfiguration ? this.Configuration.violationsAdded(entry.Slug, entry.Value, final) : [];
+      const violations = branch || valid.has(_.toPath(entry.Slug)[0]) ? [] : (checked?.violationsAdded(entry.Slug, entry.Value, final) ?? []);
       if (violations.length !== 0) {
         InternalLogger.error({ slug: entry.Slug, violation: violations.map((v) => `${v.path} ${v.message}`).join('; ') }, 'configuration row ${slug} refused: ${violation}', 'configuration-db-source');
         return;

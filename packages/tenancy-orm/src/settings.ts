@@ -108,11 +108,7 @@ export class TenantSettingsService {
     row.updated_at = DateTime.utc();
     await row.update();
     // The registry caches and the settings snapshots of every process would keep the old settings for tenancy.registryCacheMs.
-    await announce(id, async () => {
-      // The first load can join a refresh that read the row before this write; the second reads it again.
-      await loadTenantSettings(id);
-      await loadTenantSettings(id);
-    });
+    await announce(id, () => loadTenantSettings(id));
     return (await this.current(id)).toRecord();
   }
 

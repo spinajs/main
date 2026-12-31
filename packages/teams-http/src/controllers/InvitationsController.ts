@@ -1,13 +1,13 @@
 import type { Principal } from '@spinajs/authz';
 import { CurrentPrincipal, IsAuthenticated } from '@spinajs/authz-http';
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Ok, OnError, Policy, Post } from '@spinajs/http';
 import { InvitationService } from '@spinajs/teams';
 import '../schemas/provider.js';
 import { TeamsRateLimit } from '../rate-limits.js';
 
 import { NO_STORE } from '../http/answers.js';
-import { guarded } from '../http/errors.js';
+import { teamsErrorResponse } from '../http/errors.js';
 import { AcceptInvitationBody } from '../schemas/bodies.js';
 
 /**
@@ -16,6 +16,7 @@ import { AcceptInvitationBody } from '../schemas/bodies.js';
  * @tags Invitations
  */
 @BasePath('invitations')
+@OnError(Error, teamsErrorResponse, { stages: ['action'] })
 export class InvitationsController extends BaseController {
   @Autoinject(InvitationService)
   protected Invitations: InvitationService;
@@ -34,6 +35,6 @@ export class InvitationsController extends BaseController {
   @TeamsRateLimit('accept')
   @Policy(IsAuthenticated)
   public async accept(@CurrentPrincipal() caller: Principal, @Body() body: AcceptInvitationBody) {
-    return guarded(async () => new Ok(await this.Invitations.accept(caller, body.token), { Headers: [NO_STORE] }));
+    return new Ok(await this.Invitations.accept(caller, body.token), { Headers: [NO_STORE] });
   }
 }
