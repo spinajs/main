@@ -137,6 +137,8 @@ An instance id, a `dedupKey` and the names of workflows, steps and signals have 
 either end and no control characters; a signal name also has no `#` or `*`. A `principal` has at most 200 characters.
 
 `DuplicateWorkflowDefinition` fails `start()` and the boot of the worker when two classes declare one name and version.
+`InvalidArgument` fails both when two different `@Workflow` classes have one class name, also under different versions; see
+[Versioning](04-versioning.md).
 Inside `run()`, a durable call rejects with `WorkflowAborted` once the activation has lost its lease, was cancelled or
 shuts down. Let it through: the instance goes on elsewhere, or ends as it was asked to.
 

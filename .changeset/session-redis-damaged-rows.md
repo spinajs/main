@@ -2,7 +2,7 @@
 "@spinajs/session-provider-redis": major
 ---
 
-A stored session that cannot be read now counts as signed out. `RedisSessionStore.restore()` answers `null` for it, where it threw an error and the request failed. The store reads rows with `StoredSessionReader` of `@spinajs/authn-session`, so all stores treat a damaged row in the same way. This is released together with the change of `decodeSessionData()`: update both packages together.
+A stored session that cannot be read now counts as signed out. `RedisSessionStore.restore()` answers `null` for it, where it threw an error and the request failed. The store reads rows with `StoredSessionReader` of `@spinajs/authn-session`, so all stores treat a damaged row in the same way.
 
 - `Data` that does not decode, a missing or unreadable `Creation`, or a `State` other than `active` and `pending` ends the session. So does an `Expiration`, `Impersonator`, `ExternalKey` or `Tenant` that is present but cannot be read. A stored `null` in the last three means none.
 - `restore()` and `listBySubject()` no longer delete an expired or damaged session, and keep its id in the index sets. Redis removes expired keys at their TTL.

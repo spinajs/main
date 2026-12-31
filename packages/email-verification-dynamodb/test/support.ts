@@ -27,11 +27,10 @@ export async function disposeStore(): Promise<void> {
   app = undefined;
 }
 
-/** A store over a fresh fake table; `options` is merged over `emailVerification.dynamodb`, `prepare` sets the fake up before boot. */
-export async function bootStore(options: Record<string, unknown> = {}, prepare?: (fake: FakeDynamo) => void): Promise<DynamoDbEmailVerificationStore> {
+/** A store over a fresh fake table; `options` is merged over `emailVerification.dynamodb`. */
+export async function bootStore(options: Record<string, unknown> = {}): Promise<DynamoDbEmailVerificationStore> {
   await disposeStore();
   fake = new FakeDynamo('pk');
-  prepare?.(fake);
   app = await createTestApp({
     bootstrap: false,
     config: {

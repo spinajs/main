@@ -45,5 +45,6 @@ or in `exceptions`.
 
 - `isPlainObject` accepts class instances; prototype check: `isStrictPlainObject`; arrays too: `isObjectLike`.
 - `quote` JSON-quotes strings only. `compareStrings` is code-unit order, not locale.
+- `stableStringify` throws on a `bigint` and writes a `Date` like its text; a key or hash of mixed values: `stableEncode`.
 - `errorMessage` gives `[object Object]` for non-Error objects. `onceAsync` does not cache a rejection.
 - `truncate` counts the suffix. `decodeB64url` returns `null`, never throws.

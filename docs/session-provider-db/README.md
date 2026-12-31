@@ -16,7 +16,7 @@ Add one ORM driver, for example `@spinajs/orm-mysql`.
 
 | Feature | What it does |
 | --- | --- |
-| [Database session store](01-db-session-store.md) | `DbSessionStore`: selection by `authn.session.service`, save, restore, touch, revocation by subject, the expired-session sweep, its scheduled task in `@spinajs/session-provider-db/scheduler` |
+| [Database session store](01-db-session-store.md) | `DbSessionStore`: selection by `authn.session.service`, save, restore, touch, revocation by subject, the expired-session sweep |
 | [Session table and migrations](02-session-table-and-migrations.md) | The `user_sessions` table, the `DbSession` model, the `session-provider-connection` name and the four migrations |
 | [Extending the session store](03-extending-the-session-store.md) | Every extension point: the `SessionProvider` token, subclassing `DbSessionStore`, the expiration strategy, the connection binding, extra migrations, the log category |
 
@@ -29,7 +29,6 @@ Step-by-step guides for common tasks, from moving sessions into a SQL table to r
 ```ts sample
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
 import '@spinajs/orm-mysql';
 import { DbSessionStore } from '@spinajs/session-provider-db';
 import _ from 'lodash';
@@ -67,8 +66,7 @@ export class AppConfiguration extends FrameworkConfiguration {
 
 /** Number of devices a customer is signed in on, for the support panel. */
 export async function activeDeviceCount(userUuid: string): Promise<number> {
-  // resolves the Orm, which fails on pending migrations: run `npx spinajs migrate-up` first
-  await DI.resolve(Orm);
+  // fails on pending migrations: run `npx spinajs migrate-up` first
   const store = await DI.resolve(DbSessionStore);
   const sessions = await store.listBySubject({ type: 'user', id: userUuid });
   return sessions.length;

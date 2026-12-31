@@ -28,9 +28,9 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite or P
 - **A column that a revocation selects by goes into `unreadableRevocationColumn()`.** The revocation cannot match an
   unreadable value, so the session has to count as expired.
 - **The `UPDATE` of `touch()` repeats the checks on `State`, expiry and impersonator**, because the read takes no lock.
-  It renews the stored row, not the caller's view, and never writes the `Expiration` of a pending row. Such a check goes
-  into `renewableBy()`, which the read uses too: a row only the `UPDATE` refuses is read ten times and ends in an error.
-- **With `only`, that `UPDATE` compares `Data` with the text the same server returned**, through `castText()` and
+  It renews the stored row, not the caller's view, and never writes the `Expiration` of a pending row. The
+  read has the same condition: a row only the `UPDATE` refuses is read ten times and ends in an error.
+- **That `UPDATE` compares `Data` with the text the same server returned**, through `castText()` and
   `equalsExactly()`. Never compare with text encoded here: MySQL and PostgreSQL store JSON in a form of their own.
 - **A revocation ends with a `DELETE` by its condition alone**, without `live()`: it takes the damaged and expired rows and
   a row a rotation saved after the first `DELETE`.
@@ -45,6 +45,5 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite or P
   `02-session-table-and-migrations.md` and `recipes/01-keep-sessions-in-a-sql-database.md` list migrations and indexes.
 - **`toSession()`, `matching()`, `cleanupExpired()`, `resolve()` and `CleanupInterval`** are documented override points.
   An override of `resolve()` may leave `super` out, so it may only start the timer.
-- **`authn.session.db.sweep`**, the schedule name, is a key in `scheduler.schedules` of applications.
 - **`DbSessionStore` and `session-provider-connection`** are values in the configuration of applications and in
   `packages/create-spinajs/templates/full/src/config`.

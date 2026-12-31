@@ -1,4 +1,4 @@
-import { ConditionalCheckFailedException, DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, UpdateItemCommand, paginateScan } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, UpdateItemCommand, ScanCommand } from '@aws-sdk/client-dynamodb';
 import type { AttributeValue, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import { DateTime } from 'luxon';
 
@@ -35,6 +35,9 @@ function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | '
   return item.Tenant !== undefined && typeof item.Tenant.S !== 'string' ? 'Tenant' : undefined;
 }
 
+/** A function, not `?.S` inline, so toSession stays under the complexity limit. */
+const textOf = (value: AttributeValue | undefined): string | undefined => value?.S;
+
 /** Fractional seconds keep the millisecond precision the session round-trips. */
 const toTtl = (d: DateTime) => `${d.toMillis() / 1000}`;
 
@@ -47,7 +50,7 @@ const expirationTtl = (d: DateTime) => {
   return toTtl(d > now ? d : now);
 };
 
-const isConditionFailure = (err: unknown) => err instanceof ConditionalCheckFailedException;
+const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.name === 'ConditionalCheckFailedException';
 
 /**
  * Session store on DynamoDB, one item per session keyed by `SessionId`.
@@ -160,30 +163,22 @@ export class DynamoDbSessionProvider extends SessionProvider {
    * only for a pending session). A write that finds the item changed reads again, see renewStored.
    */
   public async touch(session: ISession, only?: string): Promise<boolean> {
-    const read = async () => {
-      const stored = await this.readLive(session.SessionId);
-      return stored && this.matchesView(stored.item, session) ? stored : null;
-    };
-
-    return this.renewStored(session, only, read, (stored, next) => this.writeRenewed(stored.item, next, only !== undefined));
-  }
-
-  /** What no later round can change in favour of the view. State as stored: toSession reads any other text as pending. */
-  private matchesView(item: AttributeMap, view: ISession): boolean {
-    return (
-      item.State?.S === view.State &&
-      (!view.Impersonator || item.ImpersonatorId?.S === principalKey(view.Impersonator)) &&
-      (view.ExternalKey === undefined || item.ExternalKey?.S === view.ExternalKey)
+    return this.renewStored(
+      session,
+      only,
+      () => this.readLive(session.SessionId),
+      (stored, next) => this.writeRenewed(stored.item, next),
     );
   }
 
-  /** Writes only onto the live item that still has the State, Creation, ImpersonatorId, ExternalKey and, with `sameData`, the Data of `read`. */
-  private async writeRenewed(read: AttributeMap, next: ISession, sameData: boolean): Promise<boolean> {
+  /** Writes only onto the live item that still has the State, Creation and Data of `read`. */
+  private async writeRenewed(read: AttributeMap, next: ISession): Promise<boolean> {
     const values: AttributeMap = {
       ':state': read.State,
       ':now': { N: toTtl(DateTime.now()) },
       ':data': { S: encodeSessionData(next.Data) },
       ':cr': read.Creation,
+      ':read': read.Data,
     };
     const names: Record<string, string> = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
     let update = 'SET #data = :data REMOVE #exp';
@@ -195,29 +190,13 @@ export class DynamoDbSessionProvider extends SessionProvider {
       update = 'SET #exp = :exp, #data = :data';
     }
 
-    let condition = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr';
-    if (read.ImpersonatorId) {
-      names['#imp'] = 'ImpersonatorId';
-      values[':imp'] = read.ImpersonatorId;
-      condition += ' AND #imp = :imp';
-    }
-    if (read.ExternalKey) {
-      names['#ext'] = 'ExternalKey';
-      values[':ext'] = read.ExternalKey;
-      condition += ' AND #ext = :ext';
-    }
-    if (sameData) {
-      values[':read'] = read.Data;
-      condition += ' AND #data = :read';
-    }
-
     try {
       await this.DynamoDb.send(
         new UpdateItemCommand({
           TableName: this.Table,
           Key: { SessionId: read.SessionId },
           UpdateExpression: update,
-          ConditionExpression: condition,
+          ConditionExpression: 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr AND #data = :read',
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
         }),
@@ -252,8 +231,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items carrying `externalKey`. */
-  public async deleteByExternalKey(externalKey: string): Promise<number> {
-    _check_arg(_is_string())(externalKey, 'externalKey');
+  public deleteByExternalKey(externalKey: string): Promise<number> {
     return this.deleteMatching('ExternalKey', externalKey, (s) => s.ExternalKey === externalKey);
   }
 
@@ -322,9 +300,19 @@ export class DynamoDbSessionProvider extends SessionProvider {
   /** Every page of a strongly consistent Scan. */
   protected async scan(input: IScanInput): Promise<AttributeMap[]> {
     const items: AttributeMap[] = [];
-    for await (const page of paginateScan({ client: this.DynamoDb }, { TableName: this.Table, ConsistentRead: true, ...input })) {
+    let start: AttributeMap | undefined;
+    do {
+      const page = await this.DynamoDb.send(
+        new ScanCommand({
+          TableName: this.Table,
+          ConsistentRead: true,
+          ExclusiveStartKey: start,
+          ...input,
+        }),
+      );
       items.push(...(page.Items ?? []));
-    }
+      start = page.LastEvaluatedKey;
+    } while (start);
 
     return items;
   }
@@ -361,8 +349,8 @@ export class DynamoDbSessionProvider extends SessionProvider {
       Creation: DateTime.fromISO(item.Creation?.S ?? ''),
       Expiration: this.expirationOf(item, subject),
       Data: data,
-      ExternalKey: this.textOf(item.ExternalKey),
-      Tenant: this.textOf(item.Tenant),
+      ExternalKey: textOf(item.ExternalKey),
+      Tenant: textOf(item.Tenant),
     });
   }
 
@@ -378,11 +366,6 @@ export class DynamoDbSessionProvider extends SessionProvider {
     }
     this.Log.warn(`A session of ${principalKey(subject)} has an ${attribute} the store cannot read; it is treated as expired`);
     return DateTime.fromMillis(0);
-  }
-
-  /** A method, not `?.S` inline, so toSession stays under the complexity limit. */
-  private textOf(value: AttributeValue | undefined): string | undefined {
-    return value?.S;
   }
 
   /** An Expiration that is not a number counts as already passed. */

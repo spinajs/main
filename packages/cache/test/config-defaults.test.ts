@@ -38,6 +38,11 @@ describe('cache config defaults', () => {
     expect(await configurationViolations({ schemas: [CACHE_CONFIGURATION_SCHEMA], config: { cache: { caches: { a: { consistency: 'loose' } }, breaker: { failures: 0 } } } })).to.have.members(['cache.caches.a.consistency', 'cache.breaker.failures']);
   });
 
+  it('refuses a cache name that cannot be a part of a configuration path', async () => {
+    expect(await configurationViolations({ schemas: [CACHE_CONFIGURATION_SCHEMA], config: { cache: { caches: { 'reports.daily': {} } } } })).to.not.be.empty;
+    expect(await configurationViolations({ schemas: [CACHE_CONFIGURATION_SCHEMA], config: { cache: { caches: { 'reports-of/acme': {} } } } })).to.be.empty;
+  });
+
   it('fills the defaults from the registration made at import', async () => {
     const app = await createTestApp({ config: {}, bootstrap: false });
     try {

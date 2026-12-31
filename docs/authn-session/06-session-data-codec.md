@@ -20,9 +20,10 @@
 | A non-null object | A MySQL `json` column, which `mysql2` hands back already parsed | Turned back into JSON text, then as a string |
 
 1. Tags are revived bottom-up, children before parents: `DateTime` first, then `Map`, `Set` and `Date`.
-2. Anything that is not stored session data throws `InvalidArgument`: text that is not JSON, a damaged tag, valid JSON of another shape such as `[]` or `{}`, and any other input (`null`, `undefined`, a number). The error names a type at most, never the content.
+2. A result that is not a `Map` (valid JSON of another shape) becomes an empty `Map`.
+3. Any other input (`null`, `undefined`, a number) throws `InvalidArgument('Cannot decode session data: ...')`.
 
-The object form is for JSON a driver parsed, not for live values: a `Map` or a `Buffer` you hand over throws.
+The object form is for JSON a driver parsed, not for live values: a `Map` you hand over decodes as an empty one.
 
 ## Services and extension points
 
@@ -34,7 +35,7 @@ The object form is for JSON a driver parsed, not for live values: a `Map` or a `
 ## Important behaviour
 
 - **Symmetric.** What `encodeSessionData` writes, `decodeSessionData` reads back with the same types, from either the string or the parsed object form.
-- **Fails loudly.** A missing or malformed payload throws instead of decoding as an empty map. Without its facts a session restores as `null`, so a broken column would sign every user out and nothing would say why. An error that leaves `restore` fails every request of that user, so a store reads its rows with [`StoredSessionReader`](05-writing-a-session-store.md#damaged-rows), which logs it and answers an expired session.
+- **Fails loudly.** A missing payload or text that is not JSON throws instead of decoding as an empty map. Without its facts a session restores as `null`, so a broken column would sign every user out and nothing would say why. An error that leaves `restore` fails every request of that user, so a store reads its rows with [`StoredSessionReader`](05-writing-a-session-store.md#damaged-rows), which logs it and answers an expired session.
 - **`__proto__` is data.** A payload with a literal `__proto__` key gets it as an own property on both paths; the result's prototype never changes.
 - **Plain JSON types only otherwise.** Class instances other than `Map`, `Set`, `Date` and `DateTime` come back as plain objects.
 - **Sessions stored by an older version.** It stored a JS `Date` as its ISO string. Such a session still loads, with a string for that value.
