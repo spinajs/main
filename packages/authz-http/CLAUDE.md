@@ -47,6 +47,7 @@ From `packages/authz-http`, one file or one test:
   `policies.ts`). A renamed decorator, middleware or moved argument needs both.
 - **The access descriptor and `extractorInfo` have a second reader**, `http-swagger/src/access.ts`, by
   `Symbol.for('authz:access...')`. `swaggerAccess()` must give the same value.
+- **`src/api.ts` is frozen**: ask first, then `npm run build` and `node scripts/api-snapshot.mjs --update` from the root.
 - **A new decorator that guards a route**: `access/unguarded.ts` and `GUARD_DECORATORS` in `eslint-plugin-authz`.
 - **`SlotAccessPolicy`**: `TelemetryAccessPolicy` extends it, and only its tests cover an endpoint that is off, names a
   policy or is skipped in development. Run `access-policy` and `off-switches` of `packages/telemetry` too.

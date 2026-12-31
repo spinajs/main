@@ -27,11 +27,13 @@ From `packages/authz-http-admin`, one file or one test:
 - **Request schemas are closed, except the two attribute bodies (`dto/attributes.ts`), and their ids start with
   `authz.`.** The validation package then does not coerce, so `"false"` cannot become `true`.
 - **A path parameter schema id is `authz.admin.param.<name>`.** `adminInputAnswer` takes the `field` of the 400 from it.
-- **Every route takes `@AdminDomain()` and passes it on.** `guarded()` without it works on the configured domain, so a
+- **Every route takes `@AdminDomain()` and passes it on.** `adminOf()` without it works on the configured domain, so a
   tenant's admin would write in another one, and no HTTP test notices.
 - **The routes that take `@Body()` keep it.** `@AdminBody()` is `wire: none`: documents and clients would lose the body.
 - **`@AdminDomain()` is resolved before the inputs** (`Priority` 10), so an unknown domain is refused before the input
   is checked.
+- **A refused command is thrown** (`resultsAnswer()`, `CommandsRefused`), never returned: only then the audit trail records
+  the request as failed.
 - **`inputFailure()` never quotes a value of the input**, only the names of fields.
 
 ## Where a change reaches further
@@ -50,12 +52,6 @@ From `packages/authz-http-admin`, one file or one test:
 
 They are being replaced. Do not copy or extend them; `using-http` has the rules:
 
-- The `catch` in `guarded()` that turns a failure into a reply: use `@OnError`, as the controller already does for its
-  arguments.
 - `@AdminQuery()`, `@AdminBody()` and their own coercion: add no fourth argument of this kind. New input goes through the
   arguments of `@spinajs/http`.
 - `schemas/document.ts` describes route arguments by hand: `http-swagger` reads the ones of `@spinajs/http` itself.
-
-## Stays as it is
-
-- A refused replay is answered in the action that takes the `idempotencyKey`, not by a general error handler.

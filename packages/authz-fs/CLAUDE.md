@@ -43,6 +43,7 @@ From `packages/authz-fs`, one file or one test: `npx mocha --no-config --extensi
 - `fsAncestors()`: `fsToIR()` states the same chain for `authz:verify`, and authz-replay covers rows with it.
 - A column or key format of `fs_acl`: a new migration, `FsAclRecord` and `packages/authz-replay/src/fs/contributor.ts`.
   That file also uses `fsAclConfig()`, `aclPathChain()`, `aclPathHash()` and `subjectOfKey()`.
+- `src/acl/store.ts` is frozen: ask first, then `npm run build` and `node scripts/api-snapshot.mjs --update` from the root.
 - A method of `FileAclStore`: application stores, `test/support/memory-acl-store.ts`, the contract in
   `test/support/acl-contract.ts` and the sample in docs 07.
 

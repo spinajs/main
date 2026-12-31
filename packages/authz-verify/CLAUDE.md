@@ -59,4 +59,5 @@ They break the rules of `shared-helpers` and `using-di`. The helpers come from `
 - `loading` in `smt/z3.ts`, state of the module: `onceAsync()`. Keep one Z3 for all searches, a start is slow.
 - `missing()` in `smt/z3.ts`: `importIfInstalled()`, as `cli` does.
 - The timer race of `within()` in `guard.ts`: `settleWithin()`. It never rejects, so throw a rejected result on.
-- `own()` in six files: `Object.hasOwn`. `UNSAFE` in `smt/caveats.ts`: `UNSAFE_KEYS`.
+- `own()` in five files: `Object.hasOwn`. The one in `assertions.ts` also refuses a key that is no string: keep that check.
+  `UNSAFE` in `smt/caveats.ts`: `UNSAFE_KEYS`.

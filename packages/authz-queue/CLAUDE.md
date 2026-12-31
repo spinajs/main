@@ -37,6 +37,7 @@ No live service is needed.
 
 - `Initiator`: `@spinajs/queue` keeps `InitiatorType` and `InitiatorId` in `queue_jobs`. They decide who owns a
   job, and a redelivery with another initiator is dropped.
+- `src/api.ts` is frozen: ask first, then `npm run build` and `node scripts/api-snapshot.mjs --update` from the root.
 - `InitiatorPrincipalFactory`: `UserInitiatorPrincipalFactory` in `packages/users/src/queue`. It also calls
   `reviveCeiling()` and builds a `StampedInitiatorPrincipalFactory` with `{ warn: false }`.
 - The import alone changes the bus of an application that only wants the hook: `authz.bus.service` has no default, and
