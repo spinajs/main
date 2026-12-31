@@ -183,7 +183,7 @@ The wiring in `RbacModel.init` is an imperative step, and it runs only in a doma
 ## Best practices
 
 - Outside HTTP (a job, a socket handler), call `authz().preload(principal)` before a burst of checks, so type-level checks and `filterNow` answer without IO.
-- Keep `assignmentsTtlSeconds` short on a multi-node app without `MessageBusChangeBus`; it bounds how long another node honours a revoked row.
+- Keep `assignmentsTtlSeconds` short on a multi-node app without `MessageBusChangeBus` of [`@spinajs/authz-cache`](../authz-cache/README.md); it bounds how long another node honours a revoked row.
 - Use `authz:explain <principal> <permission> [resource]` to see the roles, the reason and the trace of one decision ([CLI commands](13-cli-commands.md)).
 
 ## Examples

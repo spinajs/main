@@ -12,7 +12,7 @@ Store who holds which role, the subject set closure, share links and admin-writt
 
 - Packages: `@spinajs/authz`, `@spinajs/authz-rbac`, `@spinajs/orm` and an ORM driver such as `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`.
 - A connection in `db.Connections` ([ORM configuration](../../orm/README.md)).
-- For several nodes: `@spinajs/authz-cache` for the cross-node change bus, and `@spinajs/cache-orm` or `@spinajs/cache-redis` to carry its messages.
+- For several nodes: [`@spinajs/authz-cache`](../../authz-cache/README.md) for the cross-node change bus, and `@spinajs/cache-orm` or `@spinajs/cache-redis` to carry its messages.
 
 ## Steps
 

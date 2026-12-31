@@ -92,7 +92,7 @@ What a move costs. Every process that hears the change drops:
 
 Decisions on resources outside the moved subtrees stay. A bulk move of N rows is one message with N tags (one with `*` past 1000), so moving many rows with one statement or `reparent()` costs one publish; a loop of single-row updates costs one per statement.
 
-A rolled-back write publishes nothing, also one rolled back to a savepoint. Inside a caller's transaction each write publishes its own change after the outermost commit. With the default `InProcessChangeBus` only the writing process hears it; other processes need a cross-process bus.
+A rolled-back write publishes nothing, also one rolled back to a savepoint. Inside a caller's transaction each write publishes its own change after the outermost commit. With the default `InProcessChangeBus` only the writing process hears it; other processes need a cross-process bus, `MessageBusChangeBus` of [`@spinajs/authz-cache`](../authz-cache/README.md).
 
 A failed publish is logged (`authz-orm: publishing the move after a committed write failed`) and the write stands. Like a process that stops between the commit and the publish, it leaves the decisions it should have dropped cached until `authz.cache.ttlSeconds`, in the writing process too, as for an `AuthzAdmin` batch whose publish fails. A move does not boot the domain: before the domain's service has booted (a worker that moves rows and never checks access), the move publishes on the bus the boot would pick (`authz.bus.service`, else the last registered one). When `authz.bus.service` names no registered bus, each moving statement logs that error once, whatever the number of rows.
 

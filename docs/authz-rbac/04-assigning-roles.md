@@ -165,7 +165,7 @@ Config roles go to one principal each: a wildcard key such as `'service:*'` fail
 
 - **One identity per subject, role and scope.** Granting the same triple again updates tags, expiry and grantor and keeps the id, `created_at` and `source`.
 - **Batches are atomic.** A transfer grants the new holder first and revokes the old one in the same `execute` call; the guard checks each command against the batch's earlier writes.
-- **Caches follow writes.** A local commit invalidates at once. Other nodes hear of it only with a cross-node change bus (`authz.bus.service: 'MessageBusChangeBus'`); until then they serve cached assignments for up to `authz.rbac.cache.assignmentsTtlSeconds`.
+- **Caches follow writes.** A local commit invalidates at once. Other nodes hear of it only with a cross-node change bus (`authz.bus.service: 'MessageBusChangeBus'` of [`@spinajs/authz-cache`](../authz-cache/README.md)); until then they serve cached assignments for up to `authz.rbac.cache.assignmentsTtlSeconds`.
 - **Other nodes may still honour a revoked assignment** from their caches until they hear of the change or the entry expires. Declare destructive permissions `consistency: 'fresh'` ([How a check resolves](05-check-resolution.md#fresh-checks)).
 - **Set changes reach members.** A set grant tags `subject:<setKey>` and every live member (`*` past 1000 members), so their cached decisions drop.
 

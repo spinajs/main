@@ -125,7 +125,8 @@ The compiler finds these, except an override in a subclass of one of these store
 - `BlackHoleEmailTransport` as `service` of an entry in `email.connections`: write `BlackHoleEmailSender`. The old name stops the start with `Service BlackHoleEmailTransport is not registered in DI container`.
 - `DefaultConnection` in one entry of `db.Connections`: delete it. It had no effect and is ignored. The key `db.DefaultConnection` stays.
 - `emailVerification.orm.connection`: delete it and write its value as `db: { Aliases: { 'email-verification-connection': 'main' } }`. The old key stops the start with `emailVerification.orm.connection must NOT be valid`.
-- `QueueChangeBus` as `authz.bus.service`: write `MessageBusChangeBus` and import [`@spinajs/authz-cache`](../authz-cache/README.md) with a transport. The old name stops the boot of the authz domains with `authz.bus.service names "QueueChangeBus", but no ChangeBus class of that name is registered`. Delete `authz.bus.topic` and `queue.routing.AuthzChangeEvent`: nothing reads them and nothing reports them.
+- `QueueChangeBus` as `authz.bus.service`: write `MessageBusChangeBus` and import [`@spinajs/authz-cache`](../authz-cache/README.md) with `@spinajs/cache-redis` or `@spinajs/cache-orm` (and its migration), as in [Drop cached decisions on every process](../authz-cache/recipes/01-drop-cached-decisions-on-every-process.md). The old name stops the boot of the authz domains with `authz.bus.service names "QueueChangeBus", but no ChangeBus class of that name is registered`.
+- `authz.bus.topic` and `queue.routing.AuthzChangeEvent`: delete them and set the bus as above. An old key stops the start with `authz.bus.topic must NOT be valid` or `queue.routing.AuthzChangeEvent must NOT be valid`.
 - No `authz.bus.service`, `@spinajs/authz-queue` imported and more than one process: nothing stops the start, but a change of access now stays in its process. Set the bus as above.
 
 ## Related
