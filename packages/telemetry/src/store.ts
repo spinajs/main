@@ -1,6 +1,5 @@
-import { AsyncService, DI, Injectable, Singleton } from '@spinajs/di';
+import { AsyncService, Injectable, Singleton } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { Configuration } from '@spinajs/configuration-common';
 
 import { RequestStats } from './requestStats.js';
 import { Timeline } from './timeline.js';
@@ -31,6 +30,9 @@ export class TelemetryStore extends AsyncService {
 
   @Config('telemetry.routes.maxEntries')
   protected RoutesMaxEntries!: number;
+
+  @Config('telemetry.routes.enabled')
+  protected RoutesOn!: boolean;
 
   /**
    * Whether per-route stats are recorded. Read on the hot path, so it must stay
@@ -72,8 +74,7 @@ export class TelemetryStore extends AsyncService {
     this.RouteStats = new RouteStats(this.RoutesMaxEntries, this.ApdexThresholdMs);
 
     // RoutesEnabled is a hot-path field, not a @Config getter, so read it here.
-    const cfg = DI.get(Configuration);
-    if (cfg) this.RoutesEnabled = cfg.get<boolean>('telemetry.routes.enabled');
+    this.RoutesEnabled = this.RoutesOn;
   }
 
   /**
