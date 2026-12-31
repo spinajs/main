@@ -38,15 +38,17 @@ export default {
 };
 ```
 
-2. Add an enrolment route. The `/user/mfa` routes enrol TOTP only, and `/user/passkeys` issues no recovery codes, so call `WebAuthnMfaStep` from your own controller. `beginEnrolment` gives the creation options as JSON; `confirmEnrolment` takes `{ challengeId, response, name? }` as JSON and returns the recovery codes once.
+2. Add an enrolment route. The `/user/mfa` routes enrol TOTP only, and `/user/passkeys` issues no recovery codes, so write your own controller. `WebAuthnMfaStep.beginEnrolment` gives the creation options as JSON, also for keys that cannot hold a passkey. `PasskeyService.register` stores the key; it runs the `authn.passkey.register` [action hooks](../06-action-hooks.md) and writes the audit entry `passkey.register`, as `/user/passkeys` does. `WebAuthnMfaStep.regenerateRecoveryCodes` then returns the recovery codes once.
 
 ```ts sample
 import '@spinajs/authn-http';
-import { Authenticated, FreshAuth, Identity, NoImpersonationPolicy, NoTokenAuthPolicy } from '@spinajs/authn-http';
-import type { AuthnIdentity } from '@spinajs/authn-http';
-import { WebAuthnInvalidResponse, WebAuthnMfaStep } from '@spinajs/authn-webauthn';
+import { Authenticated, ClientContext, FreshAuth, Identity, NoImpersonationPolicy, NoTokenAuthPolicy } from '@spinajs/authn-http';
+import type { AuthnClientContext, AuthnIdentity } from '@spinajs/authn-http';
+import { PasskeyService } from '@spinajs/authn/contracts';
+import { WebAuthnMfaStep } from '@spinajs/authn-webauthn';
 import { Autoinject } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
+import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
+import { BadRequestResponse, BaseController, BasePath, Body, ForbiddenResponse, Ok, Policy, Post } from '@spinajs/http';
 import { Schema } from '@spinajs/validation';
 
 @Schema({
@@ -75,6 +77,9 @@ export class SecurityKeysController extends BaseController {
   @Autoinject(WebAuthnMfaStep)
   protected Step: WebAuthnMfaStep;
 
+  @Autoinject(PasskeyService)
+  protected Passkeys: PasskeyService;
+
   /** POST /user/security-keys/options: a login within authn.freshAuth.maxAgeSeconds, or `reauthPassword` in the body. */
   @Post('options')
   @Policy(FreshAuth)
@@ -85,15 +90,18 @@ export class SecurityKeysController extends BaseController {
 
   /** POST /user/security-keys: the challenge is bound to the caller and expires, so it needs no second fresh-auth check. */
   @Post('/')
-  public async confirm(@Identity() who: AuthnIdentity, @Body() body: SecurityKeyRegistration) {
+  public async confirm(@Identity() who: AuthnIdentity, @ClientContext() client: AuthnClientContext, @Body() body: SecurityKeyRegistration) {
+    const { challengeId, response, name } = body;
+    const ctx = { ip: client.ip, userAgent: client.userAgent, session: client.session?.handle, now: new Date(), purpose: 'request' as const };
     try {
-      const { challengeId, response, name } = body;
-      const { recoveryCodes } = await this.Step.confirmEnrolment(who.identity, JSON.stringify({ challengeId, response, name }));
-      return new Ok({ recoveryCodes: recoveryCodes ?? [] });
+      const result = await this.Passkeys.register(who.identity, { challengeId, response, name }, ctx);
+      if (!result.ok) return new BadRequestResponse({ error: result.code });
     } catch (err) {
-      if (err instanceof WebAuthnInvalidResponse) return new BadRequestResponse({ error: 'invalid_response' });
+      // A hook of authn.passkey.register refused, or failed.
+      if (err instanceof ActionRefused || err instanceof ActionHookFailed) return new ForbiddenResponse({ error: 'action_refused' });
       throw err;
     }
+    return new Ok({ recoveryCodes: await this.Step.regenerateRecoveryCodes(who.identity) });
   }
 }
 ```
@@ -167,7 +175,7 @@ See [Second factor](../04-second-factor.md) and [MFA policy and steps](../../aut
 
 - **Leaving `PasskeyStrategy` out.** Without a strategy for `webauthn` credentials, `POST /auth/passkeys/challenge` answers 404, and no browser can pass the step. Listing the strategy also lets a user with a discoverable passkey sign in with it directly.
 - **Step-up over HTTP.** `POST /auth/passkeys/challenge` gives an active session an anonymous login challenge, which `verify` refuses. `POST /auth/mfa/step-up` with `webauthn` needs a challenge from `WebAuthnMfaStep.challenge(identity)`, served by a route of your own.
-- **Enrolling a second key.** Each `confirmEnrolment` issues a new set of recovery codes and voids the old one, and so does confirming TOTP. Tell users to keep the latest set.
+- **Enrolling a second key.** This route issues a new set of recovery codes for each key and voids the old one, and so does confirming TOTP. Tell users to keep the latest set.
 - **Forcing a step nobody can enrol in.** `force` and `forceForRoles` force the first listed step, and a pending session cannot reach `/user/passkeys` or a route behind `Authenticated`. Do not force `webauthn` until your enrolment route accepts pending sessions, or list `totp` first.
 - **`disable` removes passkeys too.** `WebAuthnMfaStep.disable(identity)` removes every credential of the identity, its sign-in passkeys included, and the recovery codes.
 

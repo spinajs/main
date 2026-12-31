@@ -11,7 +11,7 @@ The `MfaStep` contract passes strings, so the step speaks JSON:
 | `challenge(id)` | | `{ challengeId, options }`: request options allowing only the identity's credentials |
 | `verify(id, response)` | `JSON.stringify({ challengeId, response })` for a challenge of `challenge(id)` | `true` once per challenge |
 
-`confirmEnrolment` throws `WebAuthnInvalidResponse` for a response that does not register a new credential of the identity. `verify` answers `false` for a used or expired challenge, another identity's challenge, an unknown credential, a wrong origin, a counter that did not grow, or a recovery code.
+`confirmEnrolment` throws `WebAuthnInvalidResponse` for a response that does not register a new credential of the identity. In a route of your own register the key with `PasskeyService.register`: it takes the same challenge, runs the `authn.passkey.register` hooks and writes the audit entry; see [the recipe](recipes/03-security-key-as-second-factor.md). `verify` answers `false` for a used or expired challenge, another identity's challenge, an unknown credential, a wrong origin, a counter that did not grow, or a recovery code.
 
 Over HTTP, a pending session asks `POST /auth/passkeys/challenge` for its challenge and sends the JSON above as the code of `POST /auth/mfa/verify` with step `webauthn`.
 
