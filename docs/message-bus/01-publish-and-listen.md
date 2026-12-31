@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `publish(tags)` calls the listeners of this process at once.
+1. `publish(tags)` calls the listeners of this process, the first time after the [members](#services-that-must-hear-the-first-message) started.
 2. It sends the tags to the other processes through the [transport](02-transports.md). It does not wait for the listeners first, so a slow one does not hold the message back.
 3. It resolves when both are done: the transport took the message and the listeners of this process settled.
 4. In every other process the bus calls the listeners with the same tags. A process never hears its own message a second time from the transport.
@@ -33,6 +33,39 @@ When the transport cannot listen, the bus logs the error and tries again every 5
 A database transport stores the message in the transaction in scope, so the other processes hear it after the commit, and not at all after a rollback. The listeners of this process then hear it **twice**: at once, and again after the commit. The second time removes what was read in between and is old after the commit.
 
 A listener must accept the same message twice. Work that must happen once, such as sending an e-mail, belongs in [`@spinajs/queue`](../queue/README.md).
+
+## Services that must hear the first message
+
+A process may publish without using the service that has to hear it, such as a command-line tool that changes a price and never reads one. Extend `BusMember` and register it under that key: the bus starts every member before it delivers the first message that this process publishes.
+
+```ts sample
+import { Autoinject, Injectable, Singleton } from '@spinajs/di';
+import { BusMember, MessageBus } from '@spinajs/message-bus';
+
+export abstract class SharedPriceStore {
+  public abstract remove(tags: readonly string[]): Promise<void>;
+}
+
+@Singleton()
+@Injectable(BusMember)
+export class SharedPrices extends BusMember {
+  @Autoinject(MessageBus)
+  protected Bus: MessageBus;
+
+  @Autoinject(SharedPriceStore)
+  protected Store: SharedPriceStore;
+
+  public override async resolve(): Promise<void> {
+    // The store is shared by all processes, so a gap leaves nothing old in it.
+    this.Bus.subscribe(({ tags }) => this.Store.remove(tags), () => undefined);
+    await super.resolve();
+  }
+}
+```
+
+- A member that does not start is logged, and tried again with the next message.
+- The members start together. While one fails or hangs, the others may miss the messages published meanwhile.
+- A member must not publish while it starts: `publish` waits for the members.
 
 ## Important behaviour
 
