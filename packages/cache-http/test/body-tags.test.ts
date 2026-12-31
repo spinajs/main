@@ -5,9 +5,9 @@ import { MemoryCacheStore, cache } from '@spinajs/cache';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Get, Middleware, Ok, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IReplyContext } from '@spinajs/http';
-import { CachedResponse, ResponseCache } from '../src/index.js';
-import { collected, eventually, settle, unseenRead } from './support/reads.js';
-import { run, runs, useServer } from './support/server.js';
+import { ResponseCache } from '../src/index.js';
+import { collected, settle, unseenRead } from './support/reads.js';
+import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
 let status = 'open';
 
@@ -18,17 +18,6 @@ const reply = (name: string): Ok => {
   run(name);
   return new Ok({ id: 1, status });
 };
-
-/** Has no onAfter, so a body route with it keeps the 304 before the action; onFinish alone must not end it either. */
-class NoOnAfter extends RouteMiddleware {
-  public onBefore(): void {
-    run('before');
-  }
-
-  public onFinish(): void {
-    run('finished');
-  }
-}
 
 /** While `narrowed` the caller has lost `status`. */
 class Narrowing extends RouteMiddleware {
@@ -62,7 +51,6 @@ class Envelope extends ServerMiddleware {
 class Bodies extends BaseController {
   @Get('invoices')
   @ResponseCache({ ttl: '1m' })
-  @Middleware(NoOnAfter)
   public async invoices() {
     await collected({ tags: ['row:invoice:1'] });
     return reply('invoices');
@@ -152,26 +140,22 @@ describe('ResponseCacheMiddleware with reported tags', function () {
     expect([after.body, runs.get('invoices')]).to.deep.eq([{ id: 1, status: 'paid' }, 2]);
   });
 
-  it('answers 304 from the validator in front of the stored reply', async () => {
+  it('answers a matching If-None-Match with 304 from the stored reply, without the action', async () => {
     const etag = String((await get('/bodies/invoices', { 'x-user': 'bea' })).headers.etag);
-    // without the validator the body store answers: CachedResponse keeps the stored ETag and Express turns it into a 304
-    const replays = sinon.spy(CachedResponse.prototype, 'execute');
-    try {
-      await eventually(async () => {
-        const [ran, replayed] = [runs.get('invoices'), replays.callCount];
-        const answer = await get('/bodies/invoices', { 'x-user': 'bea', 'if-none-match': etag });
-        return answer.status === 304 && runs.get('invoices') === ran && replays.callCount === replayed;
-      });
-    } finally {
-      replays.restore();
-    }
-    // NoOnAfter is mounted and both its hooks ran: a middleware without onAfter leaves the early 304 on
-    expect([(runs.get('before') ?? 0) > 1, (runs.get('finished') ?? 0) > 0]).to.deep.eq([true, true]);
+    await settle(100);
+    const same = await get('/bodies/invoices', { 'x-user': 'bea', 'if-none-match': etag });
+    const other = await get('/bodies/invoices', { 'x-user': 'bea', 'if-none-match': 'W/"other"' });
+    expect([same.status, same.headers.etag, other.status, other.body, runs.get('invoices')]).to.deep.eq([304, etag, 200, { id: 1, status: 'open' }, 1]);
+  });
+
+  it('names a reason to run uncached once per route', async () => {
+    for (let i = 0; i < 2; i++) await get('/bodies/named');
+    expect(cacheWarnings().filter((text) => text.includes('/bodies/named') && text.includes('without req.storage.Principal'))).to.have.length(1);
   });
 
   it('never answers a body route before the action when a middleware rewrites its reply on the way out', async () => {
     const etag = String((await get('/bodies/filtered', { 'x-user': 'cid' })).headers.etag);
-    // long enough for an entry kept after the response finished, had the validator kept one
+    // a reply is stored after it was sent
     await settle(200);
     Narrowing.narrowed = true;
     const narrowed = await get('/bodies/filtered', { 'x-user': 'cid', 'if-none-match': etag });
@@ -189,9 +173,9 @@ describe('ResponseCacheMiddleware with reported tags', function () {
   });
 
   it('stores nothing for a shared route that read rows filtered per caller', async () => {
-    await get('/bodies/mine');
+    await get('/bodies/mine', { 'x-user': 'ann' });
     await settle(100);
-    await get('/bodies/mine');
+    await get('/bodies/mine', { 'x-user': 'bob' });
     expect(runs.get('mine')).to.eq(2);
   });
 
@@ -213,14 +197,11 @@ describe('ResponseCacheMiddleware with reported tags', function () {
   });
 
   it('stores no body for rows a write replaced while the action ran, also when the first reading of a named tag answers late', async () => {
-    let late = true;
+    let calls = 0;
     const stub = sinon.stub(MemoryCacheStore.prototype, 'versions');
     stub.callsFake(async function (this: MemoryCacheStore, tags: readonly string[]) {
-      if (late) {
-        late = false;
-        // the validator's first reading, answered after the write below
-        await settle(100);
-      }
+      // the first is the lookup's, the second the reading a write is measured against, answered after the write below
+      if (++calls === 2) await settle(100);
       return stub.wrappedMethod.call(this, tags);
     });
     try {
