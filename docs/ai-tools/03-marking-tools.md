@@ -35,7 +35,7 @@ What a mark states depends on where it sits:
 
 - A mark exists once its module is imported. A module that nothing imports declares no tool.
 - The package checks the name and nothing else about the options. It does not check `access`, call the method or look for the route.
-- One tool name belongs to one class in a process. The same name on a second class throws `InvalidArgument` at import. This includes a subclass that marks an overridden method: give the override its own name.
+- One tool name belongs to one class or one function tool in a process. The same name on a second one throws `InvalidArgument` at import. This includes a subclass that marks an overridden method: give the override its own name.
 - The same name on two members of one class is not refused at import; a reader sees two marks.
 - A module loaded twice in one process, for example from `src/` and from `lib/` of one package, declares its tools on two classes. The second import throws, because the names are taken.
 - A second `aiToolForRoute` for the same controller and handler replaces the options of the first. It does not replace a mark of `@AiTool`: both stay.

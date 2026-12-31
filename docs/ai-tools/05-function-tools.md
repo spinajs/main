@@ -26,6 +26,7 @@ The options are `AiFunctionToolOptions<A, R>`: the [options of a mark](02-tool-o
 - A tool exists once its module is imported. Export it from a module the app loads.
 - One name means one tool per process. A module that is loaded twice throws on the second load.
 - `DI.clearRegistry()` and `DI.clear()` drop the map with every entry in it: see [Values and value maps](../di/09-values-and-value-maps.md).
+- `dispose()` of a [test app](../testing/01-create-test-app.md) in root scope removes a tool whose module was first imported while the app was live. Import the module at the top of the test file.
 
 ## Examples
 

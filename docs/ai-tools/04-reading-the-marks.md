@@ -28,7 +28,7 @@ A `method` mark is a route tool when its member is a mounted route, and a servic
 - A subclass returns an inherited mark under a name that the map gives to the base class. To list each mark once, walk the map and take the marks of that name from its class, as the second example does.
 - A value of the map is a class or a function tool. Narrow a value with `isConstructor` of `@spinajs/di` before you pass it to `aiToolMarksOf`.
 - `DI.clearRegistry()` and `DI.clear()` drop the map. `DI.clearCache()` and `DI.dispose()` keep it. `aiToolMarksOf` reads the marks of a class in both cases.
-- `dispose()` of a test app in root scope puts the map back as it was when the app was created ([createTestApp](../testing/01-create-test-app.md)). Marks made at import stay. A mark made while the app was live leaves the map and stays on its class.
+- `dispose()` of a test app in root scope puts the map back as it was when the app was created ([createTestApp](../testing/01-create-test-app.md)). Marks made before that stay. A mark made while the app was live leaves the map and stays on its class.
 - A mark made on a base class after a subclass got a mark of its own is not inherited by that subclass. This concerns `aiToolForRoute` for a base controller that is called after a subclass was marked.
 
 ## Examples

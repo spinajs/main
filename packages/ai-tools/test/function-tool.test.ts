@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI, isConstructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 
-import { AI_TOOL_TARGETS, defineAiTool } from '../src/index.js';
+import { AI_TOOL_TARGETS, AiTool, defineAiTool } from '../src/index.js';
 import type { AiFunctionToolOptions } from '../src/index.js';
 
 class VatRateDto {
@@ -53,9 +53,18 @@ describe('defineAiTool', () => {
   });
 
   it('refuses a name another tool has and keeps the first tool', () => {
+    class TaxOffices {
+      @AiTool({ name: 'tax.offices.list', effect: 'read', access: { permission: 'tax:read' } })
+      public list(): string[] {
+        return [];
+      }
+    }
+
     expect(() => defineAiTool({ name: 'tax.rate', effect: 'read', access: { permission: 'tax:read' }, run: () => 0 })).to.throw(InvalidArgument, "tool name 'tax.rate' is already declared");
+    expect(() => defineAiTool({ name: 'tax.offices.list', effect: 'read', access: { permission: 'tax:read' }, run: () => [] })).to.throw(InvalidArgument, "tool name 'tax.offices.list' is already declared");
 
     expect(DI.get(AI_TOOL_TARGETS)?.get('tax.rate')).to.equal(vatRate);
+    expect(DI.get(AI_TOOL_TARGETS)?.get('tax.offices.list')).to.equal(TaxOffices);
   });
 
   it('checks only the name: access is required by the type', () => {
