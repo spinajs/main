@@ -6,7 +6,7 @@
 
 ### Reads
 
-1. `AbacModel.init` refuses a left-over `authz.<model>.connection` key, then builds its stores: the ones passed in `stores`, else those `authz.<model>.stores` names (`storesFromConfig`).
+1. `AbacModel.init` checks its configuration section, then builds its stores: the ones passed in `stores`, else those `authz.<model>.stores` names (`storesFromConfig`).
 2. `DbPolicyStore.load()` reads through `PolicyRecord`, and a model loads its policies at domain boot. The store is built with `new`, not by DI, so it cannot inject the `Orm`: `AbacModel.init` resolves the `Orm` from the domain's container when one of its stores is a `DbPolicyStore`, so the CLI and the app get it with the boot. That boot fails while a migration is pending. Code that reads a `DbPolicyStore` outside the model before the `Orm` resolved fails with the `AuthzConfigError` below.
 3. It reads every `PolicyRecord` row, sorts them by id in code-unit order and maps each with `recordToPolicy` (source `'db'`).
 4. `version()` hashes the same rows (SHA-256, first 16 hex characters), so it changes with every write, also one made by another process.
@@ -57,9 +57,9 @@ sequenceDiagram
 | `authz.abac.stores` | `string[]` | `['ConfigPolicyStore']` | `ConfigPolicyStore`, `DbPolicyStore` | Stores `new AbacModel()` builds when no `stores` option is passed. |
 | `authz.abac.policies` | `Policy[]` | `[]` | policy objects | Policies `ConfigPolicyStore` reads. |
 | `authz.abac.cache.policiesCheckSeconds` | `number` | `60` | 0 or more | How soon a policy changed past this process's change bus takes effect. Each check reads every row once (`version()`). |
-| `authz.abac.connection` | none | none | none | Not read. The schema accepts it only so `AbacModel.init` can fail with an `AuthzConfigError` naming `db.Aliases.authz`. |
+| `authz.abac.connection` | none | none | none | Removed: the schema refuses it (`InvalidConfiguration`). Name the connection in `db.Aliases.authz`. |
 
-A model with another name reads the same keys under `authz.<name>`, checked and defaulted by the same schema, and fails on `connection` too ([Policy stores](05-policy-stores.md#configuration)).
+A model with another name reads the same keys under `authz.<name>`, checked and defaulted by the same schema, and refuses `connection` too ([Policy stores](05-policy-stores.md#configuration)).
 
 ```ts sample
 const config = {
