@@ -50,7 +50,7 @@ Overridable members:
 | Member | Visibility | Use it to |
 | --- | --- | --- |
 | `resolve()`, `dispose()` | public | Add boot or shutdown steps; call `super` |
-| `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling |
+| `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling. An override of `touch` passes `only` on: `super.touch(session, only)` |
 | `createClient()` | protected | Build the connection |
 | `sessionKey()`, `indexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
 | `toSession()`, `instant()` | protected | Read another stored shape; keep returning `null` for a value without a readable `Subject` |
