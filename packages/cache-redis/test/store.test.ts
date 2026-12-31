@@ -9,7 +9,6 @@ import type { RedisCacheStore } from '../src/index.js';
 import { entryKey, versionKey } from '../src/keys.js';
 import { mockApp, openStore } from './support.js';
 
-
 // A DEL of a version key stands in for everything that makes Redis lose one: an eviction, the key's expiry, a flush.
 describe('RedisCacheStore (ioredis-mock)', () => {
   let app: TestApp;
