@@ -21,8 +21,8 @@ From `packages/cache`, one file or one test; none needs a live service:
 - **A lifetime counts from that reading, not from the write** (`save()`). `cache.maxTtl` bounds what a lost bump leaves
   stale, and `MemoryCacheStore` and `RefusedBumps` forget after it.
 - **Bumps go around the breaker, and a refused bump blocks the store until it was sent.** A skipped bump leaves entries
-  valid for every process on that store. `GuardedStore` holds this rule for the store of a cache and for a lower tier:
-  call a store that can fail through it, never directly.
+  valid for every process on that store. `GuardedStore` opens the store and holds this rule, also for a bump that came
+  while the store could not be opened: call a store that can fail through it, never directly.
 - **`bump` of `TieredCacheStore` clears the upper tier before and after the lower one, `delete` after it**, and a read
   copies up only while `epoch` did not move and the upper tier still holds what it held, with the entry's own `storedAt`.
   Otherwise the upper tier keeps what was removed.
@@ -36,8 +36,8 @@ From `packages/cache`, one file or one test; none needs a live service:
 
 ## Where a change reaches further
 
-- **`cacheKey`, `scopeSegments`, `hashKey`**: every stored key changes and shared stores miss once. `hash-key.test.ts`
-  locks the format; `docs/tenancy-cache/README.md` prints a key.
+- **`CacheKeys` and `hashKey`**: every stored key changes and shared stores miss once. `hash-key.test.ts` locks the
+  format of `hashKey`; `docs/tenancy-cache/README.md` prints a key.
 - **A member of `CacheStore`, `CacheEntry` or `TagBus`**: `cache-redis` (`entry.ts` is a stored format), `DbTagBus` of
   `cache-orm`, and stores and buses of applications. Give a new member a default.
 - **Methods of `NamedCache` and `CacheService`**: `cache-orm/test/faults` and `test/races` override them by name. The

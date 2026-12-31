@@ -3,8 +3,9 @@ import 'mocha';
 import sinon from 'sinon';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheConfigError, CacheScope, MemoryCacheStore, REFUSED_BUMPS_CAP, TieredCacheStore, cache } from '../src/index.js';
+import { CacheConfigError, CacheScope, MemoryCacheStore, TieredCacheStore, cache } from '../src/index.js';
 import type { CacheEntry, CacheSettings, CacheStoreRead, CacheStoreReadOptions, TagBump } from '../src/index.js';
+import { REFUSED_BUMPS_CAP } from '../src/refused-bumps.js';
 import { gate } from './support/gate.js';
 import { SharedTier, drain, startProcess, wire } from './support/processes.js';
 

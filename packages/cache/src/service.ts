@@ -11,7 +11,7 @@ import type { CacheConsistency, CacheLookup, CacheOptions, CacheReadOptions, Cac
 import { CacheConfigError } from './errors.js';
 import { CACHE_METRICS } from './metrics.js';
 import { NamedCache } from './named-cache.js';
-import type { CacheHost, OpenedStore } from './named-cache.js';
+import type { CacheHost } from './named-cache.js';
 
 /** One entry of cache.caches as the schema fills it; the other keys belong to its store. */
 interface CacheEntryConfig {
@@ -98,12 +98,12 @@ export class CacheService extends AsyncService implements CacheHost {
     };
   }
 
-  public async openStore(name: string): Promise<OpenedStore> {
+  public async openStore(name: string): Promise<CacheStore> {
     const settings = this.settings(name);
     try {
       const store = await resolveNamedService(this.Container, `cache.caches.${name}.store`, CacheStore);
       await store.configure(settings, this.Container);
-      return { store, settings };
+      return store;
     } catch (error) {
       // A wrong name is a mistake to report, not an outage to read as a miss.
       throw error instanceof InvalidOption ? new CacheConfigError(`cache '${name}': ${error.message}`, error) : error;
