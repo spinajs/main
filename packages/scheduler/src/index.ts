@@ -27,7 +27,6 @@ export * from './registry/definitions.js';
 export * from './registry/ScheduleRegistry.js';
 export * from './schemas/scheduler.configuration.js';
 export * from './store/DefinitionSync.js';
-export * from './store/replica.js';
 export * from './store/LeaseStore.js';
 export * from './store/keys.js';
 export * from './store/ScheduleInstances.js';

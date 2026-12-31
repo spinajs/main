@@ -53,19 +53,10 @@ const expirationTtl = (d: DateTime) => {
 const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.name === 'ConditionalCheckFailedException';
 
 /**
- * DynamoDB-backed session store (AWS SDK v3), one item per session keyed by
- * `SessionId`.
+ * Session store on DynamoDB, one item per session keyed by `SessionId`.
  *
- * Item attributes: `Subject`, `ImpersonatorId` (principal keys), `State`,
- * `Creation` (ISO), `Expiration` (epoch seconds, the TTL attribute), `Data` (the
- * session codec), `ExternalKey` (only on rows of an IdP session), `Tenant`
- * (only on rows bound to a tenant).
- *
- * deleteBySubject / listBySubject / deleteByExternalKey / deleteByTenant run a
- * strongly consistent Scan filtered on Subject / ImpersonatorId / ExternalKey /
- * Tenant: a GSI
- * would answer only eventually consistent reads, and the table is keyed by
- * SessionId alone. Liveness is always judged with `isExpired` in Node.
+ * Lookups by subject, external key or tenant are strongly consistent scans: a global secondary index answers only
+ * eventually consistent reads. TTL deletes late, so `isExpired` decides whether a session lives.
  */
 @Injectable(SessionProvider)
 export class DynamoDbSessionProvider extends SessionProvider {
@@ -259,8 +250,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items carrying `externalKey`. */
-  public async deleteByExternalKey(externalKey: string): Promise<number> {
-    _check_arg(_is_string())(externalKey, 'externalKey');
+  public deleteByExternalKey(externalKey: string): Promise<number> {
     return this.deleteMatching('ExternalKey', externalKey, (s) => s.ExternalKey === externalKey);
   }
 

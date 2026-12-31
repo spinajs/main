@@ -23,8 +23,9 @@
 4. One `MULTI` writes:
    - `SET session:<SessionId>` with the [stored JSON](#session-key);
    - `PEXPIREAT` at `Expiration`, or `PERSIST` for a session that never expires;
+   - `SREM` of the dead ids;
    - `SADD` to `session:subject:<principalKey>` and, for a session that has one, to the set of its `Impersonator`, `ExternalKey` and `Tenant` (see [Schema](#schema));
-   - `SREM` from the sets of the previous row that the new row is no longer in (a changed `Subject`, for example), and `SREM` of the dead ids.
+   - `SREM` from the sets of the previous row that the new row is no longer in (a changed `Subject`, for example).
 5. A failed command in the `MULTI` throws its error.
 
 ### Restore, `restore(sessionId)`
@@ -78,7 +79,7 @@ sequenceDiagram
 
 ### Revocation by IdP session or tenant, `deleteByExternalKey(key)`, `deleteByTenant(tenant)`
 
-Both work as `deleteBySubject` over one set, `session:external:<key>` or `session:tenant:<tenant>`, and return the number of live sessions they removed. Both reject a value that is not text with `InvalidArgument`.
+Both work as `deleteBySubject` over one set, `session:external:<key>` or `session:tenant:<tenant>`, and return the number of live sessions they removed. `deleteByTenant` rejects a value that is not text with `InvalidArgument`.
 
 ### Listing, `listBySubject(subject, opts)`
 
@@ -175,7 +176,7 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 - **`touch` never extends a pending row,** nor a row that turned `pending` after the caller read it: the stored `State` must equal `session.State`. A pending touch writes `Data` only and keeps the stored expiration and the key's TTL, even when the view carries no `Expiration`, a later one or an earlier one.
 - **`save` is an upsert without a compare.** It overwrites whatever the key holds. Only `touch` is guarded.
 - **Revocation catches races.** `deleteBySubject` repeats until a pass finds nothing new, so a rotation that saves a new id during a ban is ended too.
-- **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time a listing or a revocation reads that set. A `save` also removes ids whose row is gone, out of 10 random members of each set it writes to. So a set in use holds little more than its live sessions, and one that grew large under an older version shrinks with every login. Nothing scans the sets in the background: a set that gets no new session keeps its dead ids until it is read.
+- **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time a listing or a revocation reads that set. A `save` also removes ids whose row is gone, out of 10 random members of each set it writes to. So a set in use holds little more than its live sessions, and one that grew large under an older version shrinks with every login. Nothing scans the sets in the background: a set that gets no new session keeps its dead ids until it is read. That is the rule for `session:external:<key>`: no later login writes to it, so its last ids stay until a back-channel logout reads it.
 - **One bad row does not break revocation.** In lookups, `save`, `delete` and `touch`, an unparseable value is skipped with a warning, and undecodable `Data` reads as an empty map with the row's own `Subject` kept and a warning that names the subject. No warning names the session id: it is the storage key of a bearer credential.
 - **`restore` is strict.** A value that is not JSON, or `Data` that does not decode, throws out of `restore`, and so out of the issuer's restore. The error keeps its class (`SyntaxError`, `TypeError`, or the decoder's `InvalidArgument`) but carries a fixed message: the parser's own would quote the stored value.
 - **A Redis outage fails requests, not the boot.** `resolve()` sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).

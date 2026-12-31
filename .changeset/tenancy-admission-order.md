@@ -2,4 +2,4 @@
 "@spinajs/tenancy": patch
 ---
 
-An admission no longer puts older settings of a tenant back. `admitTenant()` could read the tenant before a write of its settings and end after `loadTenantSettings()` had loaded the new ones; the process then answered the old settings until the next read, up to `tenancy.registryCacheMs` later. The settings whose read started last are kept now, whichever read ends last. The same holds for `forEachTenant()`: settings loaded after its run started are not replaced by the ones it listed before.
+`forEachTenant()` reads the settings of each tenant right before its turn. It used to take them from the list, which a long run can read minutes earlier: a tenant that changed a setting in the meantime ran with the old value, and the process kept it. This costs one read by id per tenant, cached like every other; a tenant whose record cannot be read counts as failed. `admitTenant()` keeps the settings it read before it asks `TenantAccess`, so a slow access check no longer puts old settings over newer ones.

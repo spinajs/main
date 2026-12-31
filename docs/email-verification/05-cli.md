@@ -33,7 +33,7 @@ export default {
 };
 ```
 
-The commands write log lines only when a config module imports `@spinajs/log`, as above. Without it, `sync` prints that a source was `refused`, but not why.
+The commands write log lines only when a config module imports `@spinajs/log`, as above; install it first. Without the import, `sync` prints that a source was `refused`, but not why.
 
 Run the CLI with the same `--app` and `--env` as the app, so it reads the same config. A config module that fails to import is logged and counts as empty, so a missing store package shows as the store failing to resolve. A module in a directory of your app's `system.dirs.cli` that imports the store package works as well, because the CLI imports every file there before it runs a command; it does not help the app itself.
 

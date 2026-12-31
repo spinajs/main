@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import '@spinajs/log';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { useTestApp } from '@spinajs/testing';
+import { createTestApp, useTestApp } from '@spinajs/testing';
 
 import { DomainReplayService, RecordingSource, RecordingUnreadable, ReplayBudgetExceeded, ReplayBusy, ReplayHistory, ReplayService, Replayer, StateSource } from '../src/index.js';
 import type { ChangePage, ChangeReader, KeyState, Recording, ReplayBudget, ReplayChange, ReplayMissing, ReplayOutcome, ReplayWindow, StateView } from '../src/index.js';
@@ -75,7 +75,6 @@ class State extends StateSource {
     return { at, keys, select: () => Promise.resolve({ rows: [], gaps: [] }) };
   }
 }
-class SecondState extends State {}
 
 // Reads key k of the view: the recorded outcome when its state is known, else unknown with the gap.
 const readsK: Step = async (r, view) => {
@@ -436,8 +435,41 @@ describe('DomainReplayService', function () {
     expect(await failure(s.replay('billing', 'b1'))).to.be.instanceOf(InvalidOperation).with.property('message', 'replay: no RecordingSource is registered for the domain billing');
     app().container.register(SecondPricingReplayer).as(Replayer);
     expect(await failure(s.replay('pricing', 'r1'))).to.be.instanceOf(InvalidOperation).with.property('message', 'replay: Replayer is registered 2 times for the domain pricing; keep one');
-    app().container.register(SecondState).as(StateSource);
-    expect(await failure(s.replay('quotes', 'q1'))).to.be.instanceOf(InvalidOperation).with.property('message', 'replay: StateSource is registered 2 times in this process; keep one');
+  });
+
+  it('reads the state through the StateSource registered last, and refuses a replay without one', async () => {
+    const s = await service();
+    await s.replay('pricing', 'r1');
+    const views: Date[] = [];
+    class ApplicationState extends State {
+      view(at: Date, window: ReplayWindow, budget: ReplayBudget, signal: AbortSignal): StateView {
+        views.push(at);
+        return super.view(at, window, budget, signal);
+      }
+    }
+    app().container.register(ApplicationState).as(StateSource);
+    expect((await s.replay('pricing', 'r1'))?.replay).to.equal('faithful');
+    expect(views).to.deep.equal([T]);
+    app().container.unregister(ApplicationState);
+    app().container.unregister(State);
+    expect(await failure(s.replay('pricing', 'r1'))).to.be.instanceOf(InvalidOperation).with.property('message', 'replay: no StateSource is registered in this process');
+  });
+});
+
+describe('DomainReplayService in an isolated child container', function () {
+  this.timeout(60000);
+
+  beforeEach(reset);
+
+  it('replays with the parts and the limits of that container', async () => {
+    const app = await createTestApp({ scope: 'child', config: { logger: SILENT, replay: { domains: { pricing: { maxKeys: 700 } } } }, register: parts });
+    try {
+      const s = await app.resolve(ReplayService);
+      expect((await s.replay('pricing', 'r1'))?.replay).to.equal('faithful');
+      expect(world.budgets).to.deep.equal([{ maxChanges: 50_000, maxKeys: 700 }]);
+    } finally {
+      await app.dispose();
+    }
   });
 });
 

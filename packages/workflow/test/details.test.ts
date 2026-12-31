@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { ResourceDuplicated } from '@spinajs/exceptions';
 import { isWorkflowStatus, Workflow, WORKFLOW_STATUSES, WorkflowDefinition, WorkflowNotRetryable, WorkflowService, type WorkflowContext } from '../src/index.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
@@ -43,11 +43,11 @@ describe('WorkflowService.details and retry refusals', () => {
     expect(await service.details('nope')).to.equal(undefined);
   });
 
-  it('refuses to retry an instance that is not failed with WorkflowNotRetryable, still an InvalidOperation', async () => {
+  it('refuses to retry an instance that is not failed with WorkflowNotRetryable, a state conflict', async () => {
     const { id } = await service.start('dt-approve', null);
     const err = await rejects(service.retry(id));
     expect(err).to.be.instanceOf(WorkflowNotRetryable);
-    expect(err).to.be.instanceOf(InvalidOperation);
+    expect(err).to.be.instanceOf(ResourceDuplicated);
   });
 
   it('lists every status once, and isWorkflowStatus tells a status from any other string', () => {
