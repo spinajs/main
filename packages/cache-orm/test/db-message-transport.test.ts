@@ -5,8 +5,7 @@ import { MessageBus, MessageTransport } from '@spinajs/message-bus';
 import { ProcessBus } from '@spinajs/message-bus/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheTagLogWriteFailed, DbMessageTransport } from '../src/index.js';
-import { CACHE_TAG_LOG_TABLE } from '../src/tag-log.js';
+import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, DbMessageTransport } from '../src/index.js';
 import { SILENT_LOGGER, bootCacheApp, driverNamed, mainDriver, otherTransport } from './support/app.js';
 import { logRows } from './support/log.js';
 
