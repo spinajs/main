@@ -64,7 +64,7 @@ Each entry of `queue.connections` that uses this transport:
 | `queue.connections[].heartbeatIncoming` | `number` (ms) | `4000` | `>= 0`; `0` turns it off | Heartbeat the client expects from the broker. |
 | `queue.connections[].heartbeatOutgoing` | `number` (ms) | `4000` | `>= 0`; `0` turns it off | Heartbeat the client sends. |
 | `queue.connections[].connectionTimeout` | `number` (ms) | `10000` | `>= 0`; `0` turns it off | Close a socket whose STOMP connect has not finished in time. At boot this rejects `resolve()`. |
-| `queue.connections[].receiptTimeout` | `number` (ms) | `options.receiptTimeout`, else `5000` | `> 0` | Wait for a broker receipt: per publish, see [Publishing](02-publishing-messages.md), and for the disconnect in `dispose()`. |
+| `queue.connections[].receiptTimeout` | `number` (ms) | `options.receiptTimeout`, else `5000` | `> 0` | Wait for the broker receipt of one publish; see [Publishing](02-publishing-messages.md). |
 | `queue.connections[].shutdownTimeout` | `number` (ms) | `10000` | integer `0`..`2147483647` | How long `dispose()` waits for running handlers; `0` does not wait. See [Dispose](#dispose). |
 | `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base delay of the job retry backoff; see [Consuming](03-consuming-retries-and-dead-letters.md). |
 | `queue.connections[].debug` | `boolean` | `false` | | Log `stompjs` frames at `debug` instead of `trace`. |
@@ -73,7 +73,6 @@ Each entry of `queue.connections` that uses this transport:
 | `queue.connections[].defaultQueueDeadLetterChannel` | `string` | `undefined` | STOMP destination | Dead-letter channel when the route has none. |
 | `queue.connections[].options` | `object` | `{}` | any `stompjs` `StompConfig` key, plus the keys below | Spread into the `stompjs` config, so it overrides every value above. A `webSocketFactory` function is wrapped, not replaced; see step 3. |
 | `queue.connections[].options.emitRetries` | `number` | `3` | integer `>= 0` | Publish retries after the first attempt; see [Publishing](02-publishing-messages.md). |
-| `queue.connections[].options.emitRetryDelay` | `number` (ms) | `200` | integer `0`..`2147483647` | Delay before the first publish retry, doubled for each further one up to `30000`; see [Publishing](02-publishing-messages.md). |
 | `queue.connections[].options.emitReconnectTimeout` | `number` (ms) | `60000` | `>= 0`; `0` waits without a limit | How long a publish attempt that finds the connection down waits for the reconnect; see [Publishing](02-publishing-messages.md). |
 | `queue.connections[].options.maxReconnectDelay` | `number` (ms) | `60000` | `> 0` | Upper bound of the wait between two reconnect attempts. A value below `reconnectDelay` is raised to `reconnectDelay`. |
 | `queue.connections[].options.prefetch` | `number` | `1` | integer `>= 1` | `activemq.prefetchSize` of every subscription on the connection; see [Consuming](03-consuming-retries-and-dead-letters.md). |
@@ -182,11 +181,11 @@ export const config = {
 1. It takes no new message: one that still arrives is left to the broker, which delivers it again.
 2. When handlers are running it waits, at most `shutdownTimeout` ms, until each has ended and its message is acked, or its retry copy or dead letter is published. A running handler can still emit on the same connection; another connection that has no running handler is closed by then, and an emit to it fails. When the connection drops during the wait, the client dials once more; if that fails, an emit rejects. With `shutdownTimeout: 0` it does not wait.
 3. It rejects every `emit()` that waits for the connection, every pending `whenReady()` and a `resolve()` that has not connected yet with `UnexpectedServerError`, and forgets every subscription. Durable subscriptions stay on the broker.
-4. It sends `DISCONNECT` and waits, at most `receiptTimeout` ms, until the broker has confirmed it and the socket is closed. After that time it closes the socket itself.
+4. It sends `DISCONNECT` and waits until the broker has confirmed it and the socket is closed. When the broker is silent, the heartbeats close the socket: after about 8 s with the defaults, up to 30 s more when the network is gone too. With heartbeats off, `dispose()` waits for the broker.
 
 The broker delivers the messages of handlers that did not end in time again; a warning says how many there are. Such a handler keeps running, and its ack is not sent. A handler that awaits `dispose()` of its own connection, eg. through `DI.dispose()`, waits for itself until the limit.
 
-`DefaultQueueService.dispose()` calls it for every connection, all at the same time. The time adds to `http.shutdownTimeout`. When the broker does not confirm the disconnect, `receiptTimeout` comes on top. Keep the sum of the three below the time after which your platform kills the process (by default 10 s for `docker stop`, 30 s for Kubernetes), or lower `shutdownTimeout`.
+`DefaultQueueService.dispose()` calls it for every connection, all at the same time. The time adds to `http.shutdownTimeout`. Keep the sum of the two below the time after which your platform kills the process (by default 10 s for `docker stop`, 30 s for Kubernetes), or lower `shutdownTimeout`.
 
 The container disposes in reverse order of resolution, and `consume()` of a job resolves the `Orm`. A worker that runs jobs resolves the `Orm` before the `QueueService`, so that the database is still there while the last jobs end.
 
