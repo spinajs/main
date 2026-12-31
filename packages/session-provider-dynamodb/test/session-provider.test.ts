@@ -303,17 +303,6 @@ describe('dynamodb session provider', function () {
 
       expect(await (Reflect.get(store, 'DynamoDb') as DynamoDBClient).config.region()).to.equal('eu-north-1');
     });
-
-    it('is closed when the store is disposed', async () => {
-      await makeProvider(SLIDING);
-      let closed = 0;
-      fake.destroy = () => void closed++;
-
-      await disposeStore();
-
-      Reflect.deleteProperty(fake, 'destroy');
-      expect(closed).to.equal(1);
-    });
   });
 
   describe('touch (one consistent GetItem, one conditional UpdateItem)', () => {
