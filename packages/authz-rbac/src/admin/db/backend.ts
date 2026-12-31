@@ -122,9 +122,9 @@ export class DbAuthzAdminBackend extends AuthzAdminBackend {
     }, options);
   }
 
-  async bumpVersion(domain: string, tx: AuthzTx): Promise<number> {
+  async bumpVersion(domain: string, tx: AuthzTx): Promise<void> {
     checkDomain(domain);
-    return bumpVersion(tx, domain, 'DbAuthzAdminBackend.bumpVersion');
+    await bumpVersion(tx, domain, 'DbAuthzAdminBackend.bumpVersion');
   }
 
   /** Inside a transaction, the read runs on its driver, after the domain's row lock. */
