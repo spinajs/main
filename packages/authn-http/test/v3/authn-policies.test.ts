@@ -588,6 +588,12 @@ describe('3.0 authn policies and route args', function () {
         expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts: { mfaAt: secondsAgo(400), authenticatedAt: secondsAgo(400) } }))).to.eq('pass');
       });
 
+      it('a route age above the configured one takes the right password of a stale login while the second factor is within it', async () => {
+        const facts = { mfaAt: secondsAgo(400), authenticatedAt: secondsAgo(700) };
+        expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts, body: { reauthPassword: ALICE_PASSWORD } }))).to.eq('pass');
+        expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts, body: { reauthPassword: BOB_PASSWORD } }))).to.eq('401 E_AUTH_FAILED');
+      });
+
       it('an identity enrolled in no step keeps the password rule', async () => {
         await s.step.disable(alice);
         expect(await run(resolve(FreshAuth), await requestOf('session'))).to.eq('pass');

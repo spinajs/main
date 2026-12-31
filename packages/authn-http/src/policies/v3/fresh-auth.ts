@@ -99,10 +99,8 @@ export async function freshAuthOf(container: IContainer, client: AuthnClientCont
   if (typeof password !== 'string' || password === '') throw refused('fresh_auth_required', 'this route needs a recent login or the password');
   const credentials = await reauthCredentials(container, client, session, password);
   if (!credentials) throw authnFailed();
-  // FreshAuthCheck.check passes a session that is fresh under its own, longer maxAge without verifying the password; a
-  // stricter route age therefore verifies through the core re-authentication itself.
-  const ok = maxAge >= check.maxAgeSeconds ? await check.check(session.handle, ctx, credentials) : await (await container.resolve(AuthnService)).reauthenticate(session.handle, credentials, ctx);
-  if (!ok) throw authnFailed();
+  // Not FreshAuthCheck.check: it applies the configured age, not the one of the route.
+  if (!(await (await container.resolve(AuthnService)).reauthenticate(session.handle, credentials, ctx))) throw authnFailed();
   return credentials;
 }
 

@@ -40,7 +40,7 @@ They decide **who** may call, not **what** the caller may do. Permissions belong
 
 `FreshAuth` takes the password with `takeReauthPassword(req)`: it removes `reauthPassword` from a plain-object `req.body` and drops `req.rawBody` before the route runs, so the password never reaches the action, a model or a request log.
 
-With a `maxAgeSeconds` stricter than `authn.freshAuth.maxAgeSeconds`, the password is verified through `AuthnService.reauthenticate()`; otherwise through `FreshAuthCheck.check()` of `@spinajs/authn`.
+`maxAgeSeconds` decides for the login and for the second factor. The password is verified through `AuthnService.reauthenticate()` of `@spinajs/authn`.
 
 An inline `reauthPassword` counts for that request only. [`POST /auth/reauth`](08-login-logout-and-mfa-routes.md#post-authreauth) refreshes the session's `authenticatedAt` instead, so the following requests pass step 5.
 
