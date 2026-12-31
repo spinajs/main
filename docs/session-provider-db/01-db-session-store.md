@@ -8,7 +8,7 @@
 
 1. Importing `@spinajs/session-provider-db` runs `@Injectable(SessionProvider)` on `DbSessionStore`. It is registered under the `SessionProvider` token and as itself.
 2. `DefaultSessionIssuer` (from `@spinajs/authn-session`) declares `@AutoinjectService('authn.session', SessionProvider) Store`. When the issuer is built, the DI container reads `authn.session.service` and picks the registered `SessionProvider` whose class name equals that value.
-3. The container builds `DbSessionStore` once (singleton). The store injects the `Orm`, so building it also starts the `Orm`: with [pending migrations](02-session-table-and-migrations.md#connection) the start of the application fails, not the first request. See [Running migrations](../orm/31-running-migrations.md). Then `DbSessionStore.resolve()` starts a timer that calls `cleanupExpired()` every `authn.session.db.cleanupInterval` milliseconds. The timer is `unref()`-ed, so it never keeps the process alive.
+3. The container builds `DbSessionStore` once (singleton). The store injects the `Orm`, so building it also starts the `Orm`: with [pending migrations](02-session-table-and-migrations.md#connection) the start of the application fails, not the first request. See [Running migrations](../orm/31-running-migrations.md). Then `DbSessionStore.resolve()` starts a timer that calls `cleanupExpired()` every `authn.session.db.cleanupInterval` milliseconds; `0` starts no timer. The timer is `unref()`-ed, so it never keeps the process alive.
 4. `DbSessionStore.dispose()` stops the timer. The container disposes the store before the `Orm`, so no sweep starts on a closed connection.
 
 ### Save, `save(session)`
@@ -51,6 +51,8 @@ It ends the sessions whose `Subject` equals the subject's principal key, plus th
 2. A second pass does the same for pending rows without an expiration: `Expiration IS NULL AND (State IS NULL OR State != 'active')`. `isExpired()` counts such a row as expired, and a `NULL` or unknown `State` reads as `pending`. Each pass is its own query, so both read through the `Expiration` index; one `OR` of the two conditions would scan the whole index.
 3. It returns the number of deleted rows. The timer logs a positive count at `info` level; a thrown error is logged at `error` level and the next tick tries again.
 
+With `authn.session.db.cleanupInterval: 0` the store starts no timer: run the sweep [from a scheduled job of your own](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md).
+
 ```mermaid
 sequenceDiagram
   participant Issuer as DefaultSessionIssuer
@@ -74,7 +76,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.session.service` | `string` | `MemorySessionStore` (from `@spinajs/authn-session`) | class name of a registered `SessionProvider` | Set to `DbSessionStore` to use this store. |
-| `authn.session.db.cleanupInterval` | `integer` | `600000` | 1 to 2147483647 milliseconds | Period of the expired-session sweep. |
+| `authn.session.db.cleanupInterval` | `integer` | `600000` | 0 to 2147483647 milliseconds | Period of the expired-session sweep in each instance. `0` starts no timer. |
 | `authn.session.db.cleanupBatch` | `integer` | `500` | positive integer | Rows selected and deleted per statement by the sweep. |
 | `authn.session.expiration.service` | `string` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration`, or a custom class name | Strategy the store calls in `save()` and `touch()`. Owned by `@spinajs/authn-session`. |
 | `authn.session.expiration.ttl` | `number` | `30` | minutes | Idle lifetime for the shipped strategies. |
@@ -145,7 +147,7 @@ this.Config = _.merge(this.Config, {
 - The count of a revocation comes from SQL. A damaged row, such as one with an unreadable `Expiration`, is deleted with the others, but can be counted as live.
 - An `Expiration` that holds no readable datetime counts as passed: see [Unreadable `Expiration`](#unreadable-expiration).
 - `cleanupExpired()` holds at most `cleanupBatch` keys at a time and reads them through the `user_sessions_expiration_idx` index, so a large backlog costs neither memory nor a table scan, and no single `DELETE` locks the table for long.
-- Each `DbSessionStore` instance runs its own sweep. With several application instances, each sweeps the same table; the deletes are conditional on `Expiration`, so the overlap is harmless.
+- Each `DbSessionStore` instance runs its own sweep, unless `authn.session.db.cleanupInterval` is `0`. With several application instances, each sweeps the same table; the deletes are conditional on `Expiration`, so the overlap is harmless.
 
 ### Unreadable `Expiration`
 
@@ -186,7 +188,7 @@ SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'b
 ## Best practices
 
 - Revoke through `SessionIssuer.revokeAll()`, not `DbSessionStore.deleteBySubject()`: the issuer converts the `except` handle to the storage key.
-- Call `cleanupExpired()` from a maintenance job when the application runs with long or no sweep intervals.
+- With `authn.session.db.cleanupInterval: 0`, call `cleanupExpired()` from a [scheduled job](recipes/02-sweep-expired-sessions-from-a-scheduled-job.md) or a maintenance job.
 
 ## Patterns and antipatterns
 

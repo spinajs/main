@@ -38,6 +38,6 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite, no 
 - **A new column** also needs a field of `ISession` in `authn-session` and in the Redis and DynamoDB stores. Docs page
   `02-session-table-and-migrations.md` and `recipes/01-keep-sessions-in-a-sql-database.md` list migrations and indexes.
 - **`toSession()`, `matching()`, `cleanupExpired()`, `resolve()` and `CleanupInterval`** are documented override points.
-  Recipe 02 leaves `resolve()` out, so it may only start the timer.
+  An override of `resolve()` may leave `super` out, so it may only start the timer.
 - **`DbSessionStore` and `session-provider-connection`** are values in the configuration of applications and in
   `packages/create-spinajs/templates/full/src/config`.
