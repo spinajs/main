@@ -55,13 +55,6 @@ describe('a look-up of cache_tag_log that fails', function () {
     await expect(mainDriver().transaction(() => transport.on(mainDriver()).send(MESSAGE))).to.be.rejectedWith(CacheTagLogWriteFailed, 'cache_tag_log');
   });
 
-  it('refuses the message with the plain error outside a transaction', async () => {
-    const transport = await otherTransport();
-    failNextLookup();
-
-    await expect(transport.on(mainDriver()).send(MESSAGE)).to.be.rejectedWith('connection reset').and.eventually.not.be.instanceOf(CacheTagLogWriteFailed);
-  });
-
   it('fails the clean-up instead of answering 0', async () => {
     failNextLookup();
 

@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI } from '@spinajs/di';
+import { DI, IContainer, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 import Stomp from '@stomp/stompjs';
@@ -31,6 +31,12 @@ class Probe extends StompQueueClient {
   public open(): Stomp.IStompSocket {
     return this.createWebSocket();
   }
+}
+
+/** Built by a container, without a connection. */
+@PerInstanceCheck()
+class Offline extends Probe {
+  public async resolve(): Promise<void> {}
 }
 
 function options(host: string): IQueueConnectionOptions {
@@ -159,10 +165,25 @@ describe('stomp transport - websocket factory', () => {
       expect((failures[0] as Error).message).to.equal('the websocket factory returned no socket');
     });
 
-    it('opens with the default factory when the registry holds none under the token', () => {
-      DI.unregister(STOMP_WEBSOCKET.key, createStompWebSocket);
-      expect(DI.check(STOMP_WEBSOCKET)).to.equal(false);
+    it('opens with the factory of the container that built the client', async () => {
+      const opened: IContainer[] = [];
+      const ofChild: StompWebSocketFactory = (container) => {
+        opened.push(container);
+        return stubSocket();
+      };
+      const child = DI.child({ isolateSingletons: true });
+      DI.register(recording).asToken(STOMP_WEBSOCKET);
+      child.register(ofChild).asToken(STOMP_WEBSOCKET);
 
+      const probe = await child.resolve(Offline, [options(HOST)]);
+      probe.open();
+
+      expect(opened).to.deep.equal([child]);
+      expect(hosts).to.deep.equal([]);
+      await child.dispose();
+    });
+
+    it('opens a `ws` socket with the default factory', () => {
       const socket = new Probe(options('ws://127.0.0.1:1/stomp')).open();
       // `ws` reports closing a socket that is still connecting as an error event: unheard, it is an uncaught exception
       socket.onerror = () => undefined;

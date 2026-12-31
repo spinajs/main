@@ -54,6 +54,7 @@ Define a job, consume it in a worker, emit it from the app. With the shipped con
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, JobProgressCallback, QueueJob, QueueService } from '@spinajs/queue';
 
 @Job()
@@ -68,6 +69,8 @@ export class GenerateInvoicePdf extends QueueJob {
 
 // worker process
 export async function startWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(GenerateInvoicePdf);
 }

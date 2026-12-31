@@ -12,7 +12,7 @@
 6. After the parent query hydrates its models, `IntlModelMiddleware.afterHydration(models)`:
    1. collects the first primary key column of each model; with none, returns `[]`;
    2. adds `whereIn('ResourceId', keys)`, `where('Resource', descriptor.Name)` and `where('Lang', lang)` to the relation query;
-   3. adds an inner middleware that, for each model, copies `Value` into the property named by `Column` and calls `setLanguage(lang)` when the model is marked `@Translatable()`;
+   3. adds an inner middleware that, for each model, calls `applyTranslations(model, rows)`: it calls `setLanguage(lang)` when the model is marked `@Translatable()`, copies each `Value` into the property named by `Column` and makes it the baseline of that column, so a loaded text is not saved as an edit;
    4. awaits the relation query.
 7. `IntlModelRelation.translate()` is empty, so the internal query is never translated itself.
 
@@ -32,6 +32,7 @@ Constructor and members:
 | `IntlModelRelation.translate(lang)` | no | Empty. |
 | `IntlModelMiddleware(lang, relationQuery, modelDescriptor, owner)` | extend, keep the signature | Stored as protected `_lang`, `_relationQuery`, `_description`, `_owner`. |
 | `IntlModelMiddleware.afterHydration(models)` | yes | Loads and assigns translations as in step 6. |
+| `IntlModelMiddleware.applyTranslations(model, rows)` | call it | Protected. Shows `IntlResource` rows on one model, a later row over an earlier one for the same column. Assigning the texts yourself makes them edits, which a later `update()` can write over the default-language text. |
 
 ### `IntlModelRelation`: custom implementation with a fallback language
 
@@ -55,20 +56,15 @@ export class FallbackIntlModelMiddleware extends IntlModelMiddleware {
 
     const query = IntlResource.where('Resource', this._description.Name).whereIn('ResourceId', ids).whereIn('Lang', [FALLBACK_LANG, this._lang]);
     // keep IntlQueryMiddleware off the lookup itself
-    query.AllowTranslate = false;
+    query.Context.intl = { translate: false };
     const rows = await query;
 
-    for (const lang of [FALLBACK_LANG, this._lang]) {
-      for (const row of rows.filter((r) => r.Lang === lang)) {
-        const model = models.find((m) => (m as any)[pk] === row.ResourceId);
-        if (model) {
-          (model as any)[row.Column] = row.Value;
-        }
-      }
-    }
-
-    for (const m of models) {
-      if ('setLanguage' in m && typeof m.setLanguage === 'function') m.setLanguage(this._lang);
+    const inOrder = [FALLBACK_LANG, this._lang].flatMap((lang) => rows.filter((r) => r.Lang === lang));
+    for (const model of models) {
+      this.applyTranslations(
+        model,
+        inOrder.filter((r) => r.ResourceId === (model as any)[pk]),
+      );
     }
     return models;
   }
@@ -98,13 +94,12 @@ export function useFallbackTranslations(): void {
 - `IntlModelRelation` lives in the parent builder's relation list. It adds no join and no column to the parent `SELECT`.
 - The lookup filters on `descriptor.Name`, the class name, which must match the `Resource` written by [`TranslationHook`](01-translatable-models.md#saving-update-save-and-archive).
 - The stock middleware compares `ResourceId === primaryKey` strictly. Integer keys only.
-- For a `BelongsTo` owner and for any other owner, the stock middleware writes the same properties; the branch on `BelongsToRelation` has no effect.
-- `afterHydration()` adds its `where` clauses to the shared relation query. The relation is `@NewInstance()`, so each `translate()` call gets a fresh query.
+- `afterHydration()` runs a clone of the relation query, so a cloned select that shares the middleware can run too.
 
 ## Best practices
 
 - Keep the `_compiled` guard in an overridden `compile()`. `toDB()` compiles a builder more than once, and without the guard the middleware is added twice.
-- Set `AllowTranslate = false` on any model query you run from inside the middleware, so [`IntlQueryMiddleware`](04-automatic-translation.md) does not try to translate it.
+- Set `Context.intl = { translate: false }` on any model query you run from inside the middleware, so [`IntlQueryMiddleware`](04-automatic-translation.md) does not try to translate it.
 - Register the replacement once, at startup. `@NewInstance()` means every later `translate()` picks it up without uncaching.
 
 ## Related

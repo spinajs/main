@@ -13,7 +13,6 @@ Every cache counts through `Perf`, so the numbers reach every registered `PerfSi
 | `cache.invalidate` | counter, by tags | `cache`, `layer` | `invalidate(tags)` |
 | `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`); `@spinajs/cache-orm` adds [its own](#the-query-cache-of-the-orm) |
 | `messageBus.publishFailed` | counter | none | the transport refused a message, for example of `invalidate(tags)`. `@spinajs/message-bus` counts it |
-| `messageBus.unreadable` | counter | none | `@spinajs/cache-redis` dropped [a message it cannot read](../cache-redis/02-message-transport.md#important-behaviour) |
 | `cache.orm.tagLog.gapExpired` | counter, by gaps | `connection` | the tail of `@spinajs/cache-orm` gave up a sequence that [did not commit in time](../cache-orm/03-tag-log.md#late-commits) |
 | `cache.compute` | span (ms) | `cache`, `layer` | the computation of `wrap` |
 
@@ -38,7 +37,7 @@ store whatever its breaker says.
 | `capture` | deciding whether a bulk write can be captured | the write drops every entry of its table |
 | `poll` | reading the tag log | the next poll reads it again |
 | `publish` | working out the tags of a write | the write drops every entry of its table |
-| `publish` | finding the transport for the tags of a write | the entries it should drop stay until they end |
+| `publish` | finding the transport for the tags of a write, or sending them | the entries it should drop stay until they end |
 | `port` | another package replaced the result cache of the ORM; counted for each select that wants the cache | every statement runs without a cache |
 
 Its `cache.skip` has four values of `reason` too: `transaction` for a statement with its own `.cache()`

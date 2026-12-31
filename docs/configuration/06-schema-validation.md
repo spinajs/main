@@ -85,8 +85,8 @@ export const MAILER_SCHEMA = {
 | Property | Type | Meaning |
 | --- | --- | --- |
 | `message` | `string` | `Invalid configuration: <path> <message> ( schema <name> ); ...` |
-| `violations` | `ConfigurationViolation[]` | `{ path, schema, message }` per bad value. `path` is the full config path (`mailer.retryCount`), with JSON Pointer escapes decoded; for `required` and `additionalProperties` it names the key. `schema` is the `$id`, else the `$configurationModule`. |
-| `validationExceptions` | `ErrorObject[] \| undefined` | The raw Ajv errors. Not set when an [options schema](#options-schemas) refuses an entry. |
+| `violations` | `ConfigurationViolation[]` | `{ path, schema, message }` per bad value. `path` is the full config path (`mailer.retryCount`), with JSON Pointer escapes decoded; for `required` and `additionalProperties` it names the key. `schema` is the `$id`, else the `$configurationModule`; for a value a [protocol](05-config-var-protocols.md) could not load, it is the protocol (`vault://`). |
+| `validationExceptions` | `ErrorObject[] \| undefined` | The raw Ajv errors. Not set when an [options schema](#options-schemas) refuses an entry, or a protocol could not load a value. |
 
 Register a schema in one of three ways:
 

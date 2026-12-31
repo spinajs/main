@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { CacheService, CacheStore, MemoryCacheStore } from '@spinajs/cache';
-import type { TagBump } from '@spinajs/cache';
 import { DI, Injectable, NewInstance } from '@spinajs/di';
 import { MessageBus } from '@spinajs/message-bus';
 import type { TestApp } from '@spinajs/testing';
@@ -17,9 +16,9 @@ import { FAULT_TTL_MS, bootFaultApp, resetFaultData } from './world.js';
 @NewInstance()
 @Injectable(CacheStore)
 class LateBumpStore extends MemoryCacheStore {
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+  public override async bump(tags: readonly string[]): Promise<void> {
     await new Promise<void>((resolve) => setImmediate(resolve));
-    await super.bump(bumps);
+    await super.bump(tags);
   }
 }
 

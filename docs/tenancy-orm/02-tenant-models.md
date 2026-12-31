@@ -27,7 +27,7 @@ share one table and a tenant column tells the rows apart.
    (`TenantRequired` otherwise); other
    statements get no tenant predicate, but an update that writes the tenant column, or sets a key that is no declared
    column of the model, still throws `InvalidOperation`.
-9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert.
+9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert. `getOrCreate(null, data)` looks the row up before that: when the unique key of the model includes the tenant column, `data` has to name the tenant, also inside a tenant scope, or the call throws `InvalidArgument`. On MySQL a tenant column that is part of the primary key is not reported as missing: always pass it.
 10. `TenantJoinMiddleware` (a `QueryMiddleware`, `order = 80`, registered with `when: forQueries({ methods: [SELECT] })`)
    is asked for every table a select joins, each time its SQL is built. For a tenant table, joined through its tenant
    model or by its name, it adds
@@ -386,8 +386,9 @@ collation treats as the tenant column is not caught there.
 - A model instance gets the tenant column set before the ORM converts it, so it holds the tenant id after the insert and reads clean. A plain object (`Model.insert({...})`) gets the column from the middleware and is not changed.
 - `relation.update()` and `relation.sync()` of a one-to-many list write a new member that carries a key value as an
   upsert, so on a tenant target model they throw `NotSupported` for it inside a tenant. A new member without a key is a
-  plain insert and a changed loaded one an update; both are written. A many-to-many list inserts an unsaved member as an
-  upsert.
+  plain insert and a changed loaded one an update; both are written. A many-to-many list writes every new
+  member as a plain insert, unless its key names a stored row: that row is only linked. Inside a tenant this lookup sees
+  the rows of that tenant; a member whose key is not among them is inserted, and the insert fails when the key is taken.
 - A many-to-many list's `update()` and `sync()` write the link of a saved member as a plain insert on the junction
   model, so a tenant junction model gets the tenant column from the middleware: inside a tenant the link is written for
   that tenant, also when the member is linked only in another tenant (that tenant's row is left as it is). Junction data

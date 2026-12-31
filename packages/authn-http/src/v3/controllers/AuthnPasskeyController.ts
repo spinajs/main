@@ -1,6 +1,6 @@
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, NotFound, Ok, Param, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, NotFound, Ok, Param, Policy, Post, ServiceUnavailable } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
 import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, SessionIssuer, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
@@ -20,7 +20,7 @@ import { failedLogin, throttledLogin, uniformFailure } from '../../validation/lo
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { passkeyChallengeThrottled } from '../../password/fields.js';
-import { NO_STORE, ServiceUnavailableResponse, badRequest, instant, refusedByHook } from '../responses.js';
+import { NO_STORE, badRequest, instant, refusedByHook } from '../responses.js';
 import { completeLogin, contextOf } from '../routes.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
@@ -106,7 +106,7 @@ export class AuthnPasskeyController extends BaseController {
         this.storeFullLogged = true;
         this._log.warn('passkey challenge store is full (authn.webauthn.challenges.maxRows); anonymous challenges are refused until rows expire');
       }
-      return new ServiceUnavailableResponse({ error: 'challenge_store_full', message: 'try again later' }, { Headers: [NO_STORE, { Name: 'Retry-After', Value: '30' }] });
+      return new ServiceUnavailable({ error: 'challenge_store_full', message: 'try again later' }, { Headers: [NO_STORE, { Name: 'Retry-After', Value: '30' }] });
     }
   }
 

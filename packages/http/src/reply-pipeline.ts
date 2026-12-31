@@ -648,8 +648,8 @@ function keepHeadersSetByHooks(res: express.Response, written: readonly string[]
   const headers = response.headers;
   if (headers.length > 0) {
     for (const name of written) {
-      // res.cookie() appends, so the response's own cookies never overwrite a hook's
-      if (name === 'set-cookie' || !headers.some((h) => h.Name.toLowerCase() === name)) {
+      // the response's own cookies are appended and its own Vary is joined, so neither overwrites a hook's
+      if (name === 'set-cookie' || name === 'vary' || !headers.some((h) => h.Name.toLowerCase() === name)) {
         continue;
       }
       const value = res.getHeader(name);

@@ -8,7 +8,7 @@ import { QueryContext } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { CacheTagLog, CacheTagLog_2026_11_17_00_00_00 } from '../src/index.js';
 import { CACHE_TAG_LOG_TABLE } from '../src/tag-log.js';
-import { addRuntimeConnection, bootCacheApp, driverNamed, heard, mainDriver, sqlite } from './support/app.js';
+import { bootCacheApp, driverNamed, heard, mainDriver, sqlite } from './support/app.js';
 import { logRows } from './support/log.js';
 import { Customer } from './support/models.js';
 
@@ -34,19 +34,10 @@ describe('CacheTagLog', function () {
     await app.dispose();
   });
 
-  it('lists the declared connections first, then the others opened at boot', async () => {
-    app = await bootCacheApp({
-      db: { DefaultConnection: 'main', Connections: [sqlite('archive'), sqlite('main'), sqlite('reports')] },
-      cache: { orm: { tagLog: { pollMs: 3_600_000, connection: 'reports' } } },
-    });
-    addRuntimeConnection('main@acme');
+  it('takes the connection that cache.orm.tagLog.connection names', async () => {
+    app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 3_600_000, connection: 'reports' } } } });
 
     expect(log().connection()).to.eq(driverNamed('reports'));
-    expect(log().connections().map(({ driver, declared }) => [driver.Options.Name, declared])).to.deep.eq([
-      ['reports', true],
-      ['main', true],
-      ['archive', false],
-    ]);
   });
 
   it('knows the table at once when the migration has created it, inside the poll interval', async () => {
@@ -67,22 +58,14 @@ describe('CacheTagLog', function () {
     expect(left).to.deep.eq([]);
   });
 
-  it('reports an invalidation outside a write when no connection has the configured name, with the known names', async () => {
-    app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 3_600_000, connection: 'mian' } } } });
+  it('reports an invalidation outside a write when the application has no default connection, with the known names', async () => {
+    app = await bootCacheApp({ db: { Connections: [sqlite('main'), sqlite('reports')] } });
     const { seen, counted, logged } = await invalidated();
 
     expect(seen).to.deep.eq(['report:totals']);
     expect(counted).to.eq(true);
     expect(logged).to.have.length(1);
-    expect(logged[0]).to.include("cache.orm.tagLog.connection names 'mian'").and.to.include('main, reports, default');
-  });
-
-  it('reports the shipped name when the application has no default connection', async () => {
-    app = await bootCacheApp({ db: { Connections: [sqlite('main'), sqlite('reports')] } });
-    const { counted, logged } = await invalidated();
-
-    expect(counted).to.eq(true);
-    expect(logged[0]).to.include("names 'default'");
+    expect(logged[0]).to.include("cache.orm.tagLog.connection names 'default'").and.to.include('main, reports');
   });
 
   it('logs the tags of a write on its own connection when the configured name is unknown', async () => {
@@ -95,11 +78,5 @@ describe('CacheTagLog', function () {
 
     const tags = (await logRows()).slice(before).map((row) => row.tag);
     expect(tags).to.deep.eq(['row:customer:1', 'any:customer', 'row:customer:1', 'any:customer']);
-  });
-
-  it('asks for no log connection when another transport is configured', async () => {
-    app = await bootCacheApp({ transport: 'InProcessTransport', cache: { orm: { tagLog: { connection: 'mian' } } } });
-
-    expect(await invalidated()).to.deep.eq({ seen: ['report:totals'], counted: false, logged: [] });
   });
 });

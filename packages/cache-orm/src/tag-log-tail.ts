@@ -18,7 +18,7 @@ const MAX_ROUNDS = 10;
 /** Takes rows in the order they were read, those of this process included. */
 export type TagLogReceiver = (rows: readonly TagLogRow[]) => void;
 
-/** Reads the log of every connection once per `cache.orm.tagLog.pollMs`. Every reader has its own, with its own cursors. */
+/** Reads the log of every connection once per `cache.orm.tagLog.pollMs`. */
 @NewInstance()
 export class TagLogTail {
   @Autoinject(CacheTagLog)

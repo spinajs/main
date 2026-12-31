@@ -35,6 +35,7 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | `parseIsoInstant(text, { dateOnly? })` | Strict ISO 8601 instant: `YYYY-MM-DDThh:mm[:ss[.fraction]]` with `Z` or `±hh:mm`. A time needs a zone, and every field must be in range, so `2026-02-30`, `24:00` and `:60` give `undefined` instead of rolling over. `dateOnly: true` also reads `YYYY-MM-DD` as UTC midnight. Fractions past milliseconds are truncated. The options type is `ParseIsoInstantOptions` |
 | `sameInstant(a?, b?)` | `true` when two optional Luxon `DateTime`s are the same moment; two absent values are equal, an absent and a present one are not |
 | `parseDuration(value, field = 'duration')` | Milliseconds from a number (taken as milliseconds) or text such as `500ms`, `10s`, `5m`, `1.5h`, `30d`, `1w`, in any case (`5M` is five minutes); a negative or non-finite number, or other text, throws `InvalidArgument` naming `field` |
+| `DURATION_PATTERN`, `POSITIVE_DURATION_PATTERN` | The text `parseDuration` reads, for the `pattern` of a string key in a configuration schema: `{ type: 'string', pattern: DURATION_PATTERN }`. The positive one refuses a zero amount such as `0s` |
 
 ### Maybe-async values
 

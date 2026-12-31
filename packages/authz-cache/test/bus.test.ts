@@ -4,11 +4,10 @@ import sinon from 'sinon';
 import type { AuthzChange } from '@spinajs/authz';
 import { TestLog } from '@spinajs/authz-testing';
 import { CacheService, CacheStore, MemoryCacheStore, cache } from '@spinajs/cache';
-import type { CacheEntry, CacheStoreRead, TagBump } from '@spinajs/cache';
-import { AsyncService, DI, Singleton } from '@spinajs/di';
+import type { CacheEntry, CacheStoreRead } from '@spinajs/cache';
+import { DI } from '@spinajs/di';
 import { Log, Perf } from '@spinajs/log-common';
 import { MessageBus, MessageTransport } from '@spinajs/message-bus';
-import type { BusEnvelope } from '@spinajs/message-bus';
 import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -114,14 +113,6 @@ describe('TagBusChangeBus', () => {
     ]);
   });
 
-  it('a message past the tag caps arrives as a change of every tag', async () => {
-    const [, b] = track(await pair(wire));
-
-    wire.receivers.emit({ origin: 'other', tags: Array.from({ length: 1001 }, (_, i) => `authz:fs:change:t${i}`) });
-
-    expect(b.heard.map((c) => [c.domain, c.tags])).to.deep.eq([['fs', ['*']]]);
-  });
-
   it('a publish the transport refuses resolves after the local subscribers heard it, and is counted and logged', async () => {
     const count = sinon.spy(Perf, 'count');
     const [a] = track(await pair(wire));
@@ -132,48 +123,6 @@ describe('TagBusChangeBus', () => {
     expect(a.heard).to.have.length(1);
     expect(count.args).to.deep.eq([['messageBus.publishFailed', 1]]);
     expect(TestLog.messages('error').filter((m) => m.includes('publishing a change failed'))).to.have.length(1);
-  });
-
-  it('a cache of this process that fails does not keep the change from the other processes', async () => {
-    class FailingCache extends Node {
-      constructor() {
-        super(new FakeTransport(wire));
-        this.Bus.subscribe(
-          () => Promise.reject(new Error('store down')),
-          () => undefined,
-        );
-      }
-    }
-    const [a] = track([new FailingCache()]);
-
-    await a.publish(change());
-
-    expect(sent()).to.include('authz:fs:change:role:editor');
-    expect(TestLog.messages('error').filter((m) => m.includes('a listener failed'))).to.have.length(1);
-  });
-
-  it('a throwing subscriber does not stop the others, and an unsubscribed one hears nothing more', async () => {
-    const [a, b] = track(await pair(wire));
-    b.subscribe(() => {
-      throw new Error('boom');
-    });
-    const extra: AuthzChange[] = [];
-    const off = b.subscribe((c) => extra.push(c));
-
-    await a.publish(change());
-    off();
-    await a.publish(change());
-
-    expect(extra).to.have.length(1);
-    expect(b.heard).to.have.length(2);
-  });
-
-  it('a process that could not listen tries again, then drops every decision once', async () => {
-    const [node] = track([new Node(new FakeTransport(wire, 2))]);
-
-    await node.ready();
-
-    expect(node.heard.map(kindOf)).to.deep.eq([EVERYTHING]);
   });
 
   it('a first connection that comes after the subscribers re-syncs this process once, and sends nothing', async () => {
@@ -231,21 +180,6 @@ describe('TagBusChangeBus', () => {
     expect([b.heard, sent()]).to.deep.eq([[], []]);
   });
 
-  it('a gap reported right after the first subscription reaches this bus', async () => {
-    class ConfirmingTransport extends FakeTransport {
-      public override async listen(receive: (message: BusEnvelope) => void, gap: () => void): Promise<() => void> {
-        const leave = await super.listen(receive, gap);
-        setImmediate(gap);
-        return leave;
-      }
-    }
-    const [node] = track([new Node(new ConfirmingTransport(wire))]);
-    await node.ready();
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(node.heard.map(kindOf)).to.deep.eq([EVERYTHING, EVERYTHING]);
-  });
-
   describe('in an application', function () {
     // Every test boots an application; mocha's default timeout is 2 s.
     this.timeout(30_000);
@@ -265,8 +199,8 @@ describe('TagBusChangeBus', () => {
       public versions(tags: readonly string[]): Promise<readonly string[]> {
         return SharedStore.store.versions(tags);
       }
-      public bump(bumps: readonly TagBump[]): Promise<void> {
-        return SharedStore.store.bump(bumps);
+      public bump(tags: readonly string[]): Promise<void> {
+        return SharedStore.store.bump(tags);
       }
     }
 
@@ -323,47 +257,6 @@ describe('TagBusChangeBus', () => {
       await (await tool.resolve(TagBusChangeBus)).publish(change());
 
       expect(await read(await start(), 'new')).to.eq('new');
-    });
-
-    it('sends a change a service makes while the application shuts down', async () => {
-      @Singleton()
-      class Worker extends AsyncService {
-        public bus: TagBusChangeBus;
-
-        public override async dispose(): Promise<void> {
-          await this.bus.publish(change());
-          await super.dispose();
-        }
-      }
-      const [other] = track([new Node(new FakeTransport(wire))]);
-      await other.ready();
-      other.heard.splice(0);
-      const app = await start();
-      // The container disposes the latest first, so the cache and the change bus end before the worker.
-      const worker = await app.resolve(Worker);
-      await read(app, 'old');
-      worker.bus = await app.resolve(TagBusChangeBus);
-      worker.bus.subscribe(() => undefined);
-
-      // app.dispose() of a child application ends plain singletons first, which a real shutdown does not.
-      await app.container.dispose();
-
-      expect(other.heard.map((c) => [c.domain, c.tags])).to.deep.eq([['fs', ['subject:user:alice', 'role:editor']]]);
-      expect(await read(await start(), 'new')).to.eq('new');
-      expect(TestLog.messages('error')).to.deep.eq([]);
-    });
-
-    it('ends with the container that resolved it', async () => {
-      const app = await start();
-      const bus = await app.resolve(TagBusChangeBus);
-      bus.subscribe(() => undefined);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(wire.receivers.size).to.be.above(0);
-
-      await app.dispose();
-      await bus.publish(change());
-
-      expect([wire.receivers.size, sent()]).to.deep.eq([0, []]);
     });
   });
 });

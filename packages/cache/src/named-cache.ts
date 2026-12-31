@@ -3,9 +3,9 @@ import { Autoinject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Perf } from '@spinajs/log-common';
 import { once, parseDuration } from '@spinajs/util';
-import { CacheCodec } from './codec.js';
+import { decodeValue, encodeValue } from './codec.js';
 import { Cache } from './contracts.js';
-import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, TagBump } from './contracts.js';
+import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore } from './contracts.js';
 import { GuardedStore } from './guarded-store.js';
 import { CacheKeys } from './keys.js';
 import { CACHE_METRICS } from './metrics.js';
@@ -49,9 +49,6 @@ export class NamedCache extends Cache {
   @Autoinject()
   protected Keys: CacheKeys;
 
-  @Autoinject()
-  protected Codec: CacheCodec;
-
   @Config('cache.ttlJitter')
   protected TtlJitter: number;
 
@@ -71,7 +68,7 @@ export class NamedCache extends Cache {
   }
 
   public async get<T>(key: string, options: CacheReadOptions = {}): Promise<T | undefined> {
-    const storeKey = await this.key(key, options);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return undefined;
     const found = await this.read<T>(storeKey, options);
     return this.outcome(found !== undefined && !found.stale ? found : undefined, options, [])?.value;
@@ -79,18 +76,17 @@ export class NamedCache extends Cache {
 
   public async set<T>(key: string, value: T, options: CacheOptions): Promise<void> {
     const life = this.lifetime(options);
-    const bytes = this.Codec.encode(value);
-    const storeKey = await this.key(key, options);
+    const bytes = encodeValue(value);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return;
     const reading = await this.versionsOf(options.tags ?? [], options);
-    // After the versions, so a computation that began while they were read does not store over this value either.
     this.flights.forget(storeKey);
     if (reading !== undefined) await this.save(storeKey, bytes, reading, life, options);
   }
 
   public async wrap<T>(key: string, options: CacheOptions, compute: () => Promise<T>): Promise<T> {
     const life = this.lifetime(options);
-    const storeKey = await this.key(key, options);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return compute();
     const found = this.outcome(await this.read<T>(storeKey, options), options, options.tags ?? []);
     if (found === undefined) return this.computeOnce(storeKey, options, life, compute);
@@ -100,7 +96,7 @@ export class NamedCache extends Cache {
 
   public async lookup<T>(key: string, options: CacheOptions): Promise<CacheLookup<T>> {
     const life = this.lifetime(options);
-    const storeKey = await this.key(key, options);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return { hit: false, fill: async () => undefined };
     const tags = options.tags ?? [];
     const found = this.outcome(await this.read<T>(storeKey, options), options, tags);
@@ -108,14 +104,14 @@ export class NamedCache extends Cache {
     const reading = await this.versionsOf(tags, options);
     // Claims nothing: the stale entry stays, and whoever calls fill() stores under the versions read here.
     const fill = async (value: T): Promise<void> => {
-      const bytes = this.Codec.encode(value);
+      const bytes = encodeValue(value);
       if (reading !== undefined) await this.save(storeKey, bytes, reading, life, options);
     };
     return found === undefined ? { hit: false, fill } : { ...found, fill };
   }
 
   public async delete(key: string, options: CacheReadOptions = {}): Promise<void> {
-    const storeKey = await this.key(key, options);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return;
     this.flights.forget(storeKey);
     await this.remove(storeKey, options);
@@ -131,8 +127,8 @@ export class NamedCache extends Cache {
   }
 
   /** Bumps the tags in this cache's store, which it opens when this process has not used the cache yet; open breaker or not. Never throws. */
-  public async applyBumps(bumps: readonly TagBump[]): Promise<void> {
-    if (bumps.length > 0) await this.store().bump(bumps, this.labels({}));
+  public async applyBumps(tags: readonly string[]): Promise<void> {
+    if (tags.length > 0) await this.store().bump(tags, this.labels({}));
   }
 
   /** Drops what this cache's store holds in this process's memory, once the store is open. Never throws. */
@@ -140,8 +136,8 @@ export class NamedCache extends Cache {
     await this.store().clearLocal();
   }
 
-  private async key(key: string, options: CacheReadOptions): Promise<string | null> {
-    const storeKey = await this.Keys.storeKey(this.name, key);
+  private key(key: string, options: CacheReadOptions): string | null {
+    const storeKey = this.Keys.storeKey(this.name, key);
     if (storeKey === null) this.count(CACHE_METRICS.skip, options, { reason: 'scope' });
     return storeKey;
   }
@@ -163,7 +159,7 @@ export class NamedCache extends Cache {
     const age = Date.now() - found.entry.storedAt;
     if (age >= found.entry.ttlMs + found.entry.swrMs) return undefined;
     try {
-      return { hit: true, value: this.Codec.decode<T>(found.entry.value), stale: age >= found.entry.ttlMs };
+      return { hit: true, value: decodeValue<T>(found.entry.value), stale: age >= found.entry.ttlMs };
     } catch (error) {
       this.store().failed('decode', this.labels(options), error);
       await this.remove(storeKey, options);
@@ -182,7 +178,7 @@ export class NamedCache extends Cache {
   /** `reading` was taken before compute(), so a bump during the computation leaves the stored entry invalid. */
   private async produce<T>(storeKey: string, options: CacheOptions, life: Lifetime, compute: () => Promise<T>, reading: Reading | undefined, newest = (): boolean => true): Promise<Produced<T>> {
     const value = await Perf.measure(CACHE_METRICS.compute, compute, { labels: this.labels(options) });
-    const bytes = this.Codec.encode(value);
+    const bytes = encodeValue(value);
     // Only the key's running computation stores: an older one most often read versions a bump has moved since, and its entry would displace a valid one.
     if (reading !== undefined && newest()) await this.save(storeKey, bytes, reading, life, options);
     return { value, bytes };
@@ -194,7 +190,7 @@ export class NamedCache extends Cache {
     // Without versions nobody can tell whether a running computation began before a bump.
     if (reading === undefined) return (await this.produce(storeKey, options, life, compute, undefined)).value;
     const running = this.flights.running(storeKey, this.readingKey(reading));
-    if (running !== undefined) return this.Codec.decode<T>((await running).bytes);
+    if (running !== undefined) return decodeValue<T>((await running).bytes);
     return (await this.launch(storeKey, options, life, compute, reading)).value;
   }
 

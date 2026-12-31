@@ -6,12 +6,16 @@ alive after a logout or a ban, or signs everybody out.
 
 ## Test
 
-From `packages/session-provider-redis`, one file or one test (none needs a live Redis):
+From `packages/session-provider-redis`, one file or one test:
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
 - `bootStore()` in `test/support.ts` puts `ioredis-mock` behind every `RedisSessionStore`. All mock clients share one
   keyspace: call `truncate()` first. For what real `ioredis` throws, subclass the store over `FakeRedis`, as
   `test/ioredis-errors.test.ts` does.
+- `test/redis-server.test.ts` needs a real Redis and **skips** without `SESSION_REDIS_URL`; no other file needs one. It
+  keeps to a key prefix of its own. The `redis` service of the root `docker-compose.yml` (profile `test`) serves
+  `redis://127.0.0.1:16379/14`; `.github/workflows/session-provider-redis.yml` runs the suite on every change here and in
+  `authn-session`.
 
 ## Invariants
 
