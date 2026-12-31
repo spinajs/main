@@ -7,7 +7,8 @@ import type { Request } from '@spinajs/http';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
 import { testHost } from '@spinajs/authz-testing';
 
-import { Access, CurrentPrincipal, extractorInfo, fromBody, fromModel, fromParam, fromQuery } from '../src/index.js';
+import { Access, CurrentPrincipal, fromBody, fromModel, fromParam, fromQuery, typedExtractor } from '../src/index.js';
+import { UnloadedModel } from '../src/access/extractors.js';
 import { startApp, stopApp } from './support/app.js';
 import type { TestApp } from './support/app.js';
 import { createDomain } from './support/domain.js';
@@ -28,13 +29,13 @@ describe('resource extractors', () => {
     expect(await fromParam('id', 'file')(req({ params: { id: 5 } }))).to.deep.eq({ type: 'file', id: '5' });
     const byUuid = fromParam('uuid', 'user', { by: 'Uuid' });
     expect(await byUuid(req({ params: { uuid: 'u-1' } }))).to.deep.eq({ type: 'user', id: 'u-1' });
-    expect(extractorInfo(byUuid)).to.deep.eq({ type: 'user', from: 'param', name: 'uuid', by: 'Uuid' });
+    expect(byUuid.info).to.deep.eq({ type: 'user', from: 'param', name: 'uuid', by: 'Uuid' });
   });
 
   it('fromBody reads a dotted path of the body', async () => {
     const e = fromBody('project.id', 'project');
     expect(await e(req({ body: { project: { id: 'p1' } } }))).to.deep.eq({ type: 'project', id: 'p1' });
-    expect(extractorInfo(e)).to.deep.include({ type: 'project', from: 'body', name: 'project.id' });
+    expect(e.info).to.deep.include({ type: 'project', from: 'body', name: 'project.id' });
   });
 
   it('fromBody walks own properties and array indexes only, and reads numbers as text', async () => {
@@ -58,12 +59,19 @@ describe('resource extractors', () => {
 
   it('fromModel yields an unloaded instance holding the parameter as its primary key', async () => {
     const e = fromModel(Document, 'doc');
-    const instance = (await e(req({ params: { doc: 'd1' } }))) as Document;
+    const { instance } = (await e(req({ params: { doc: 'd1' } }))) as UnloadedModel;
 
     expect(instance).to.be.instanceOf(Document);
     expect(instance.PrimaryKeyValue).to.eq('d1');
-    expect(extractorInfo(e)).to.deep.include({ from: 'model', name: 'doc', model: Document });
-    expect(extractorInfo(e)).to.not.have.property('type');
+    expect(e.info).to.deep.include({ from: 'model', name: 'doc', model: Document });
+    expect(e.info).to.not.have.property('type');
+  });
+
+  it('typedExtractor leaves the function it is given alone', () => {
+    const own = () => ({ type: 'file' });
+
+    expect([typedExtractor('file', own).info, typedExtractor('fs', own).info]).to.deep.eq([{ type: 'file' }, { type: 'fs' }]);
+    expect(own).to.not.have.property('info');
   });
 });
 

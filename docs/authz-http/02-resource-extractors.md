@@ -4,11 +4,11 @@ A resource extractor tells `@Access` which object the request works on: `{ type:
 
 ## How it works
 
-1. `@Access(permission, { resource })` stores the extractor in the rule. The shipped builders also attach an `ExtractorInfo` (`type`, `from`, `name`, `by`, `model`) to the function.
-2. At boot, `AccessContributor` reads the declared type (`extractorType()`) and has the domain check that the permission applies to that type. A custom extractor without `typedExtractor`, and `fromModel`, declare no type; their permission is checked without one.
+1. `@Access(permission, { resource })` stores the extractor in the rule. The function of a shipped builder also has an `info` property, an `ExtractorInfo` (`type`, `from`, `name`, `by`, `model`).
+2. At boot, `AccessContributor` reads the declared type (`info.type`) and has the domain check that the permission applies to that type. A custom extractor without `typedExtractor`, and `fromModel`, declare no type; their permission is checked without one.
 3. Per request, `AccessPolicy` calls `resource(req)` after the principal checks and awaits it.
 4. A `null` or `undefined` result throws `InvalidArgument` (400, `fieldName: 'resource'`). The shipped builders throw `InvalidArgument` (400) themselves when the value is missing.
-5. A `fromModel` result is an unloaded model instance. `AccessPolicy.refOf()` asks the domain's `ResourceAdapter`s for the first one whose `accepts(instance)` is true and checks the ref its `refOf(instance)` gives. No adapter: `AuthzConfigError` (500).
+5. A `fromModel` result wraps an unloaded model instance. `AccessPolicy.refOf()` asks the domain's `ResourceAdapter`s for the first one whose `accepts(instance)` is true and checks the ref its `refOf(instance)` gives. No adapter: `AuthzConfigError` (500).
 6. Any other result goes to `authz.check()` as the resource.
 7. On a conditional allow for a ref with an id, unless the rule says `conditional: 'action'`, `AccessPolicy.load()` asks the first adapter of the domain that has `load()` and serves the ref's type for the row, then checks again with `subject: row`. No such adapter, or no row: the decision becomes a deny with reason `unknown_resource` (403); that 403 carries no `decisionId`, since the engine logged the conditional allow, not this deny. A type-level ref loads nothing and keeps its residual. The row is loaded once per request, whatever the number of permissions.
 
@@ -19,21 +19,16 @@ A resource extractor tells `@Access` which object the request works on: `{ type:
 | `fromParam(param, type, { by? })` | `req.params[param]` | `{ type, id }` | `type` | the value is missing, empty or not a string or finite number |
 | `fromBody(path, type)` | a dotted path of `req.body`, own properties only (`'project.id'`) | `{ type, id }` | `type` | same |
 | `fromQuery(param, type)` | `req.query[param]` | `{ type, id }` | `type` | same |
-| `fromModel(model, param)` | `req.params[param]` | an unloaded `model` instance with `PrimaryKeyValue` set | none (the ORM adapter knows it) | same |
+| `fromModel(model, param)` | `req.params[param]` | a wrapper `{ instance }`: a `model` with only `PrimaryKeyValue` set | none (the ORM adapter knows it) | same |
 | `typedExtractor(type, fn)` | whatever `fn` reads | what `fn` returns | `type` | `fn` returns `null` or `undefined` |
 
 - A number becomes its string: `fromParam('id', 'invoice')` on `/invoices/42` gives `{ type: 'invoice', id: '42' }`.
 - `by` in `fromParam` names the field of the resource the value identifies (e.g. `Uuid`). The ref still carries the value as `id`; `by` only shows in the OpenAPI document.
 - `fromModel` needs an adapter that accepts the model, e.g. authz-orm's adapter for an `@AccessResource` model ([`@spinajs/authz-orm`](../authz-orm/README.md)).
 
-`ResourceExtractor` is `(req: Request) => ResourceRef | object | Promise<ResourceRef | object>`. Return a `ResourceRef`, `GLOBAL` from `@spinajs/authz`, or an object an adapter of the domain recognises.
+A `ResourceExtractor` is called as `(req: Request) => ResourceRef | object | Promise<ResourceRef | object>`. Return a `ResourceRef`, `GLOBAL` from `@spinajs/authz`, or an object an adapter of the domain recognises.
 
-Helpers for code that reads extractors (boot checks, OpenAPI):
-
-| Export | Returns |
-| --- | --- |
-| `extractorInfo(extractor)` | the `ExtractorInfo` a shipped builder or `typedExtractor` attached, or `undefined` |
-| `extractorType(extractor)` | the declared `ResourceType`, or `undefined` for a custom extractor and `fromModel` |
+Code that reads extractors (boot checks, OpenAPI) uses `extractor.info`: the `ExtractorInfo` of a shipped builder or `typedExtractor`, `undefined` on a function of your own. `info.type` is the declared `ResourceType`; `fromModel` has none.
 
 ## Services and extension points
 
