@@ -63,9 +63,15 @@ export class DbTagBus extends TransactionalTagBus {
     return this.polling;
   }
 
-  /** An invalidation outside a write, logged on cache.orm.tagLog.connection. */
+  /** An invalidation outside a write, logged on cache.orm.tagLog.connection; rejects when no connection has that name. */
   public async publish(bumps: readonly TagBump[]): Promise<void> {
-    const driver = this.TagLog.connection();
+    let driver: OrmDriver | undefined;
+    try {
+      driver = this.TagLog.connection();
+    } catch (error) {
+      this.deliver(bumps);
+      throw error;
+    }
     if (driver === undefined) {
       this.deliver(bumps);
       return;

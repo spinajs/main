@@ -15,6 +15,10 @@ With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus
 - `cache().invalidate(tags)` outside a write is logged on `cache.orm.tagLog.connection` (default `default`). Inside a
   transaction on another connection it is not part of that transaction: it is logged and applied at once, and a
   rollback does not undo it.
+- `cache.orm.tagLog.connection` must name a connection of the ORM. The shipped `default` exists only when
+  `db.DefaultConnection` is set. With another name an invalidation outside a write reaches this process only: it is
+  counted (`cache.error`, `op: 'publish'`) and a warning lists the known names. Reads work, and so do writes, which log
+  their tags on their own connection. An application without an ORM needs no name.
 
 ## Connections added at run time
 
