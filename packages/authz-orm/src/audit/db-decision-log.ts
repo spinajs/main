@@ -1,6 +1,8 @@
-import { AuthzConfigError, DecisionLog, SYSTEM, engineLog, parseResourceKey, resourceKey, runWithPrincipal, thrownError } from '@spinajs/authz';
-import type { AuthzLog, DecisionRecord } from '@spinajs/authz';
+import { AuthzConfigError, DecisionLog, SYSTEM, parseResourceKey, resourceKey, runWithPrincipal } from '@spinajs/authz';
+import type { DecisionRecord } from '@spinajs/authz';
 import { Autoinject, Singleton } from '@spinajs/di';
+import { toError } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
 import { Orm, modelDriver } from '@spinajs/orm';
 import { tryStringify } from '@spinajs/util';
 import { DateTime } from 'luxon';
@@ -25,13 +27,8 @@ export class DbDecisionLog extends DecisionLog {
   @Autoinject(Orm)
   protected Orm: Orm;
 
-  private log: Pick<AuthzLog, 'error'> | undefined;
-
-  /** `log` is for tests; DI constructs the class without arguments. */
-  constructor(log?: Pick<AuthzLog, 'error'>) {
-    super();
-    this.log = log;
-  }
+  @Logger('authz-decision-log')
+  protected Log: Log;
 
   async write(records: DecisionRecord[]): Promise<void> {
     if (records.length === 0) return;
@@ -44,7 +41,7 @@ export class DbDecisionLog extends DecisionLog {
         }),
       );
     } catch (e) {
-      (this.log ??= engineLog('authz-decision-log')).error({ error: thrownError(e), count: records.length, table: DECISION_LOG_TABLE }, 'authz decision log: writing ${count} record(s) to ${table} failed, they are dropped');
+      this.Log.error({ error: toError(e), count: records.length, table: DECISION_LOG_TABLE }, 'authz decision log: writing ${count} record(s) to ${table} failed, they are dropped');
     }
   }
 }

@@ -1,4 +1,4 @@
-import { thrownError } from '@spinajs/authz';
+import { toError } from '@spinajs/exceptions';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { ormLog } from '../host.js';
@@ -9,7 +9,7 @@ export async function afterCommit(driver: OrmDriver, step: string, fn: () => Pro
     try {
       await fn();
     } catch (e) {
-      ormLog().error({ error: thrownError(e), step }, 'authz-orm: ${step} after a committed write failed');
+      ormLog().error({ error: toError(e), step }, 'authz-orm: ${step} after a committed write failed');
     }
   });
 }

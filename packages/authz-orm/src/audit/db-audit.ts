@@ -1,6 +1,7 @@
-import { DecisionAudit, SYSTEM, engineLog, resourceKey, runWithPrincipal, thrownError } from '@spinajs/authz';
-import type { AuthzLog } from '@spinajs/authz';
+import { DecisionAudit, SYSTEM, resourceKey, runWithPrincipal } from '@spinajs/authz';
 import { Autoinject, Singleton } from '@spinajs/di';
+import { toError } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
 import { Orm, modelDriver } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
@@ -26,20 +27,11 @@ export class DbDecisionAudit extends DecisionAudit {
   @Autoinject(Orm)
   protected Orm: Orm;
 
-  private log: Pick<AuthzLog, 'error' | 'warn'> | undefined;
-
-  /** `log` is for tests; DI constructs the class without arguments. */
-  constructor(log?: Pick<AuthzLog, 'error' | 'warn'>) {
-    super();
-    this.log = log;
-  }
+  @Logger('authz-audit')
+  protected Log: Log;
 
   record(e: AuditRecord): Promise<void> {
-    return this.write(e).catch((err: unknown) => this.logger().error({ error: thrownError(err), entryKind: e?.kind, table: AUDIT_TABLE }, 'authz audit: writing a ${entryKind} entry to ${table} failed, the entry is dropped'));
-  }
-
-  private logger(): Pick<AuthzLog, 'error' | 'warn'> {
-    return (this.log ??= engineLog('authz-audit'));
+    return this.write(e).catch((err: unknown) => this.Log.error({ error: toError(err), entryKind: e?.kind, table: AUDIT_TABLE }, 'authz audit: writing a ${entryKind} entry to ${table} failed, the entry is dropped'));
   }
 
   private async write(e: AuditRecord): Promise<void> {
@@ -65,7 +57,7 @@ export class DbDecisionAudit extends DecisionAudit {
     try {
       return JSON.stringify(value) ?? null;
     } catch (err) {
-      this.logger().warn({ error: thrownError(err), entryKind: e.kind }, 'authz audit: the trace of a ${entryKind} entry is not JSON, stored without it');
+      this.Log.warn({ error: toError(err), entryKind: e.kind }, 'authz audit: the trace of a ${entryKind} entry is not JSON, stored without it');
       return null;
     }
   }

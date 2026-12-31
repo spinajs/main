@@ -1,10 +1,11 @@
 import { AccessDenied, AuthzConfigError, FALSE, authz, authzStorage, currentPrincipal } from '@spinajs/authz';
 import type { AccessPlan, AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log-common';
 import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, forQueries, queryOf, supportsRowLocks } from '@spinajs/orm';
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
-import { auditUnscoped, ormDomain, ormLog } from '../host.js';
+import { auditUnscoped, ormDomain } from '../host.js';
 import { RECURSIVE_QUERY, SUB_QUERY_ROWS } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
@@ -160,6 +161,9 @@ export interface ListRun {
 export class AccessListMiddleware extends QueryMiddleware {
   public order = 100;
 
+  @Logger('authz-orm')
+  protected Log: Log;
+
   private readonly syncChecks = new WeakMap<QueryBuilder, SyncCheck>();
 
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
@@ -240,7 +244,7 @@ export class AccessListMiddleware extends QueryMiddleware {
     const model = nameOf(check.statement.Model);
     const permission = run.marks.accessible;
     if (!check.byPlan || permission === undefined) throw new AuthzConfigError(`authz-orm: .within() left ${model} rows behind in sync() of ${owner}.${sync.relation}; a sync() is never partial`);
-    ormLog().warn({ owner, relation: sync.relation, model, permission, left }, 'authz-orm: sync() of ${owner}.${relation} under ${permission} left ${left} ${model} rows behind; refused with AccessDenied and rolled back');
+    this.Log.warn({ owner, relation: sync.relation, model, permission, left }, 'authz-orm: sync() of ${owner}.${relation} under ${permission} left ${left} ${model} rows behind; refused with AccessDenied and rolled back');
     throw new AccessDenied(denied(run.domain, run.principal, permission, run.entry.type, { code: 'no_access' }));
   }
 

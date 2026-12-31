@@ -5,7 +5,6 @@ import { DecisionReplay, GLOBAL } from '@spinajs/authz';
 import type { ChangeKind } from '@spinajs/authz';
 import { GLOBAL_OBJECT, GLOBAL_TYPE, HistoricalTupleSource, StoreUnreadable, canonicalize, policyHash, replayDecision } from '@spinajs/authz-ir';
 import type { ObjectRef, TupleSubjectRef } from '@spinajs/authz-ir';
-import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { AUTHZ_ASSIGNMENT_TABLE, AssignmentRecord, DbAssignmentStore } from '@spinajs/authz-rbac';
 import type { AssignmentSubject } from '@spinajs/authz-rbac';
@@ -18,6 +17,7 @@ import { useTestApp } from '@spinajs/testing';
 import { TrailChangeReaders, rowKeyState, trailReplay } from '../../src/index.js';
 import type { KindLayout } from '../../src/index.js';
 import { AssignmentRowContributor } from '../../src/rbac/index.js';
+import { logDecisions } from '../support/log-decisions.js';
 import { DIALECTS, WINDOW, configOf, cover, frozen, inTx, recordOf, rolesIR, trailDeps, user } from '../support/rbac.js';
 
 const G1_MEMBERS: AssignmentSubject = { set: { role: 'member', scope: { type: 'group', id: 'g1' } } };
@@ -202,9 +202,7 @@ for (const dialect of DIALECTS) {
         const grant = await assign(user('eve'), 'editor', { type: 'project', id: 'd1' });
         clock.tick(4 * WINDOW);
         const record = await recordOf(ir, 'eve', 'project:edit', 'd1', true);
-        const errors: unknown[] = [];
-        await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([record]);
-        expect(errors).to.deep.equal([]);
+        await logDecisions([record]);
         clock.tick(4 * WINDOW);
         await inTx((tx) => store.revoke(grant.id, user('root'), tx));
         const report = await DI.resolve(DecisionReplay).replay(record.id);

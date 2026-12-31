@@ -5,10 +5,11 @@ import sinon from 'sinon';
 import { AuthzCacheTags, authzStorage, runWithPrincipal } from '@spinajs/authz';
 import type { AccessPlan, AuthzService, Principal } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
+import { DI } from '@spinajs/di';
+import { Log } from '@spinajs/log-common';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { IWhereBuilder, ModelBase, PrincipalRead } from '@spinajs/orm';
 
-import { ormLog } from '../../src/host.js';
 import { AccessResource, PlanTermCompiler } from '../../src/index.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
 import { TestDb } from '../support/db.js';
@@ -163,7 +164,7 @@ describe('.accessible() describes what its filter read', function () {
 
   it('leaves a run uncached, logging nothing, when the changes do not reach the cache or there is no renderer', async () => {
     // Every filtered run is described, so a warning here would reach every app that lists without a result cache.
-    const warned = sinon.stub(ormLog(), 'warnOnce');
+    const warned = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warnOnce');
     tags.on = false;
     const run = async (): Promise<PrincipalRead | undefined> => {
       const query = sel(Task.query().accessible('task:read'));

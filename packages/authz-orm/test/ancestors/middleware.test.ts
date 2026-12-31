@@ -8,10 +8,10 @@ import { RecordingAudit, RecordingChangeBus, testHost } from '@spinajs/authz-tes
 import { InsertBehaviour, InsertQueryBuilder, OrmDriver, SelectQueryBuilder, WriteObserver, createQuery, writeStatementOf } from '@spinajs/orm';
 import type { ModelBase, QueryBuilder, WriteStatement } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
+import { Log } from '@spinajs/log-common';
 
 import { AncestorObserver } from '../../src/ancestors/middleware.js';
 import { ColumnChangeObserver } from '../../src/changelog/column-hook.js';
-import { ormLog } from '../../src/host.js';
 import { expectedRows, storedRows } from '../../src/ancestors/full.js';
 import type { AncestorRow } from '../../src/ancestors/table.js';
 import { AccessResource, Parent, registerParentSource } from '../../src/index.js';
@@ -313,7 +313,7 @@ describe('AncestorObserver', function () {
       });
 
       it('warns once per model about inserts without ids, naming the commands that find and repair the rows', async () => {
-        const warn = sinon.stub(ormLog(), 'warn');
+        const warn = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warn');
         try {
           await createQuery(Task, InsertQueryBuilder).query.values([{ title: 'a', project_id: 'p1' }, { title: 'b', project_id: 'p2' }]);
           await createQuery(Task, InsertQueryBuilder).query.values([{ title: 'c', project_id: 'p1' }, { title: 'd', project_id: 'p2' }]);

@@ -178,6 +178,7 @@ describe('changelog horizon', function () {
       });
 
       it('before the migration, lost() warns once, inserts nothing and leaves the write alone', async () => {
+        await Log.clearLoggers();
         const error = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'error');
         const warn = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warn');
         await db.raw(`DROP TABLE "${LOST_TABLE}"`, [], dialect);
@@ -370,6 +371,7 @@ describe('changelog horizon', function () {
 
       it('a boot that finds no horizon table warns once and does not fail', async () => {
         await db.raw(`DROP TABLE "${HORIZON_TABLE}"`, [], dialect);
+        await Log.clearLoggers();
         const warn = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warn');
         const fresh = new DbChangeLog();
         fresh.track('assignment');

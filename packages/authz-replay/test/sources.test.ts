@@ -5,7 +5,7 @@ import '@spinajs/orm-sqlite';
 import { AuthzConfigError } from '@spinajs/authz';
 import type { DecisionRecord } from '@spinajs/authz';
 import { canonicalize, policyHash } from '@spinajs/authz-ir';
-import { AuthzDecisionLogEntry, DECISION_LOG_TABLE, DbDecisionLog } from '@spinajs/authz-orm/audit';
+import { AuthzDecisionLogEntry, DECISION_LOG_TABLE } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { QueryMiddleware } from '@spinajs/orm';
 import type { Orm, QueryBuilder } from '@spinajs/orm';
@@ -15,6 +15,7 @@ import { useTestApp } from '@spinajs/testing';
 
 import { AUTHZ_POLICY_ARTIFACT, AuthzStateCoverage_2026_11_25_01_00_01, DecisionRecording, DecisionRecordingSource, PolicyArtifactSource } from '../src/index.js';
 import { T, TEST_CONFIG, decisionOf, driverOf, irOf } from './support/db.js';
+import { logDecisions } from './support/log-decisions.js';
 
 const failure = (p: Promise<unknown>): Promise<unknown> => p.then(() => undefined, (e: unknown) => e);
 
@@ -28,9 +29,7 @@ describe('the recordings and artifacts of authz', function () {
   });
 
   async function write(record: DecisionRecord): Promise<string> {
-    const errors: unknown[] = [];
-    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([record]);
-    expect(errors).to.deep.equal([]);
+    await logDecisions([record]);
     return record.id;
   }
 

@@ -6,7 +6,7 @@ import { DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction } fro
 import type { DecisionRecord, ReplayOptions, ReplayReport } from '@spinajs/authz';
 import { MemoryChangeLog, canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { CurrentItem, ObjectRef, TupleSubjectRef } from '@spinajs/authz-ir';
-import { AuthzDecisionLogEntry, DbDecisionLog } from '@spinajs/authz-orm/audit';
+import { AuthzDecisionLogEntry } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -20,6 +20,7 @@ import { useTestApp } from '@spinajs/testing';
 
 import { AuthzChangeReaders, RowContributors } from '../src/index.js';
 import { T, TEST_CONFIG, decisionOf, driverOf, irOf } from './support/db.js';
+import { logDecisions } from './support/log-decisions.js';
 import { TUPLE_ENTITY, Tuples, editor } from './support/tuples.js';
 import type { Tuple } from './support/tuples.js';
 
@@ -90,9 +91,7 @@ describe('AuthzDecisionReplay', function () {
   });
 
   async function logged(record: DecisionRecord): Promise<string> {
-    const errors: unknown[] = [];
-    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([record]);
-    expect(errors).to.deep.equal([]);
+    await logDecisions([record]);
     return record.id;
   }
 
@@ -257,7 +256,7 @@ describe('AuthzDecisionReplay in an isolated child container', function () {
     await recordPolicyVersion(policyHash(irOf()), canonicalize(irOf()));
     await tuples().add(editor('u1'), ms(-HOUR));
     const record = decisionOf();
-    await new DbDecisionLog({ error: (e: unknown) => expect.fail(String(e)) }).write([record]);
+    await logDecisions([record]);
     await tuples().remove(editor('u1'), ms(HOUR / 2));
 
     const child = app().container.child({ isolateSingletons: true });
