@@ -107,7 +107,7 @@ when the numbering starts again at 1, they deliver nothing until it passes that 
 | `lagWindowMs` | 30000 | how long a skipped sequence is read again; a new tail starts after the rows created this long before it |
 | `batch` | 1000 | rows read per select, up to 10 selects per poll |
 | `retentionHours` | 24 | rows older than this are deleted by `CacheTagLog.prune()` |
-| `connection` | `default` | the connection that logs an invalidation made outside a write; with an unknown name such an invalidation is counted, warned about and stays in the process |
+| `connection` | `default` | the connection that logs an invalidation made outside a write |
 
 ## Cost
 
