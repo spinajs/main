@@ -1,0 +1,45 @@
+import type { IdentityRef } from './credentials.js';
+
+/** The tokens an OAuth provider issued to one identity, as `ProviderTokenStore` keeps them (plan 2, K3). */
+export interface ProviderTokenRecord {
+  readonly identity: IdentityRef;
+  /** The `authn.oidc.providers` key, never the strategy name. */
+  readonly provider: string;
+  /** The external subject the tokens were issued for; a use checks it is still linked to `identity`. */
+  readonly subject: string;
+  readonly accessToken: string | null;
+  readonly accessTokenExpiresAt: Date | null;
+  readonly refreshToken: string | null;
+  readonly scopes: readonly string[];
+  readonly revokedAt: Date | null;
+  readonly revokedReason: string | null;
+  readonly updatedAt: Date;
+  /** Raised by every write; `saveIf` compares it. */
+  readonly version: number;
+}
+
+export type ProviderTokenWrite = Omit<ProviderTokenRecord, 'revokedAt' | 'revokedReason' | 'updatedAt' | 'version'>;
+
+/** One row per (identity, provider). Implementations encrypt both tokens at rest. DbProviderTokenStore in authn-orm. */
+export abstract class ProviderTokenStore {
+  /** Inserts or replaces the row and clears a revocation. */
+  abstract save(record: ProviderTokenWrite): Promise<ProviderTokenRecord>;
+  /** Replaces the row only while it still has `version`; null when another writer came first or the row is gone. */
+  abstract saveIf(record: ProviderTokenWrite, version: number): Promise<ProviderTokenRecord | null>;
+  /**
+   * A token the store cannot decrypt (its key left `previous`, or the row was changed) reads as `null`, so the record is
+   * no usable grant: a use asks for consent again, and `save` and `remove` still work on the row.
+   */
+  abstract get(identity: IdentityRef, provider: string): Promise<ProviderTokenRecord | null>;
+  /** Without `provider`: every provider of the identity. Returns how many rows went. */
+  abstract remove(identity: IdentityRef, provider?: string): Promise<number>;
+  /**
+   * Keeps the row (so a use can say why) but drops both tokens, only while the row still has `version`. False when
+   * another writer came first or the row is gone: the caller read a stale row and must read again.
+   */
+  abstract markRevoked(identity: IdentityRef, provider: string, reason: string, version: number): Promise<boolean>;
+  /** Drops the access token and its expiry, only while the row still has `version`; the refresh token stays. False as for `markRevoked`. */
+  abstract dropAccessToken(identity: IdentityRef, provider: string, version: number): Promise<boolean>;
+}
+
+export const PROVIDER_TOKEN_EVENT_TYPES = Object.freeze(['provider-token.store', 'provider-token.use', 'provider-token.refresh', 'provider-token.revoke', 'provider-token.remove', 'provider-token.consent', 'provider-token.obo'] as const);

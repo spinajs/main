@@ -65,6 +65,7 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `AuthnThrottle` | Backoff per key | `MemoryAuthnThrottle` (core); `DbAuthnThrottle` (authn-orm) | [Throttling](05-throttling.md) |
 | `AuthnEventListener` | Receives every authentication event | None in the core; `AuthnAuditRecorder` (audit-authn), which records events in the `security` trail; the listeners `QueueAuthnEventListener` (users), `SseSessionEndListener` (authz-http) and `WebhookAuthnEventListener` (authn-http) | [Audit events](06-audit-events.md) |
 | `IdentityLinkStore` | External subjects of an identity | `DbIdentityLinkStore` (authn-orm) | [Account linking](10-account-linking.md) |
+| `ProviderTokenStore` | The OAuth tokens a provider issued to an identity, one row per identity and provider, encrypted at rest | `DbProviderTokenStore` (authn-orm) | [Stored provider tokens](#stored-provider-tokens) |
 | `SecretStore` | Single-use secrets: reset, invite, key challenge | `DbSecretStore` (authn-orm) | [`@spinajs/authn-orm`](../authn-orm/README.md) |
 | `NonceStore` | Single-use values until they expire: an OIDC `state` | `MemoryNonceStore` (core, `@spinajs/authn/nonces`, not registered); `DbNonceStore` (authn-orm) | [Nonce store](../authn-orm/04-nonce-store.md) |
 | `MfaEnrolmentService` | The owner's enrolment in one MFA step and its admin reset, behind the `/user/mfa` routes | `TotpService` (authn-totp) | [`@spinajs/authn-totp`](../authn-totp/README.md) |
@@ -79,6 +80,30 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 The contract files describe the obligations of each method. Read them before you implement one: for example `SessionIssuer.revoke` resolves `true` only for the call that ended the session.
 
 An action hook's refusal is part of some results: `PasswordRefusal` and `PasswordSetResult` have `{ status: 'refused', code }`, and `KeyRegisterResult` has `{ ok: false, code: 'refused', refusal }`. A caller of `PasswordService` or `KeyRegistry` handles that member; see [Action hooks](14-action-hooks.md#refused-results-in-the-contracts).
+
+### Stored provider tokens
+
+`ProviderTokenStore` keeps the access and refresh tokens an OAuth provider issued to one identity, so the app can call the provider's API for that user later. A `ProviderTokenRecord` holds the `authn.oidc.providers` key (never the strategy name), the external subject the tokens were issued for, both tokens, the access token's expiry, the granted scopes, the revocation and a `version` that every write raises. Implementations encrypt both tokens under `authn.providerTokens.encryptionKey`.
+
+| Method | Obligation |
+| --- | --- |
+| `save(record)` | Inserts or replaces the row and clears a revocation |
+| `saveIf(record, version)` | Replaces the row only while it still has `version`; `null` when another writer came first or the row is gone |
+| `get(identity, provider)` | The row, or `null`. A token the store cannot decrypt (its key left `previous`, or the row was changed) reads as `null`, so the record is no usable grant: a use asks for consent again, and `save` and `remove` still work on the row |
+| `remove(identity, provider?)` | Deletes the row, or every row of the identity without `provider`; answers how many went |
+| `markRevoked(identity, provider, reason, version)` | Keeps the row so a use can say why, but drops both tokens, only while the row still has `version`. `false` when another writer came first or the row is gone: the caller read a stale row and reads again |
+| `dropAccessToken(identity, provider, version)` | Drops the access token and its expiry, only while the row still has `version`; the refresh token stays. `false` as for `markRevoked` |
+
+Delete stored tokens through `removeProviderTokens`: it removes the rows and publishes one `provider-token.remove` event when any went, with `data: { provider, removed }` (`provider` is `'*'` for every provider) and never a token. Nothing is published when no row went.
+
+```ts sample
+import { removeProviderTokens } from '@spinajs/authn';
+import type { AuthnAuditor, IdentityRef, PrincipalRef, ProviderTokenStore } from '@spinajs/authn';
+
+export async function forgetProviderTokens(store: ProviderTokenStore, audit: AuthnAuditor, identity: IdentityRef, admin: PrincipalRef): Promise<number> {
+  return removeProviderTokens({ store, audit }, { now: new Date() }, { identity, reason: 'users.ban', actor: admin });
+}
+```
 
 ## Package set per app type
 

@@ -23,3 +23,4 @@ export * from './failure.js';
 export * from './nonce.js';
 export * from './passkeys.js';
 export * from './credential-bus.js';
+export * from './provider-token.js';

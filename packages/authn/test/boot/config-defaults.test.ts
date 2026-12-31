@@ -60,6 +60,7 @@ describe('authn configuration defaults', () => {
       http: {},
       session: { expiration: { maxLifetime: 480 } },
       webhooks: [],
+      providerTokens: {},
     });
   });
 
