@@ -34,7 +34,7 @@
 
 ### Revocation, `deleteBySubject(subject, opts)`
 
-It selects the rows whose `Subject` equals the subject's principal key, plus those whose `ImpersonatorId` does when `includeImpersonations` is `true`, without the row keyed `opts.except`. It reads no row:
+It ends the sessions whose `Subject` equals the subject's principal key, plus those whose `ImpersonatorId` does when `includeImpersonations` is `true`, without the row keyed `opts.except`. It does so with two statements and without reading them:
 
 1. The first `DELETE` removes the live ones: `Expiration` in the future, or `NULL` on an `active` row. The returned count is the number of rows it removed.
 2. The second `DELETE` removes the rest: the expired rows, which are not counted, and rows saved since step 1, for example by a rotation that raced the revocation.

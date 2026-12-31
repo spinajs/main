@@ -104,6 +104,7 @@ The transform does not mark these. The compiler finds them.
 | `DefaultMigrationService.applied()` | `status(units)` |
 | `IdentityMap.has()`, `Size`, `clear()` | `get(model, pk) !== undefined`; a new map |
 | `SubjectSet.IsEmpty`, `SingleRelation.Orm` | The lists of the set; inject `Orm` |
+| An override of `matching()` of `DbSessionStore` that ends more sessions | Override [`deleteBySubject()`](../session-provider-db/03-extending-the-session-store.md#session-store-subclass-dbsessionstore). The compiler does not find this one: `matching()` still exists, but only `listBySubject()` calls it |
 
 ## Names in configuration files
 
