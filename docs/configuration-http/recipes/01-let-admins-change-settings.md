@@ -114,7 +114,7 @@ Content-Type: application/json
 ## How it works
 
 - At startup `@spinajs/configuration-db-source` writes one row per exposed option into the `configuration` table, with `Type`, `Meta`, `Group`, `Label` and `Watch` from `exposeOptions`.
-- `PATCH /configuration/:slug` loads the row, checks the caller's `configuration:read` and `configuration:update` on it, then calls `validateEntryValue()`: the base schema of the `Type`, the `Meta` bounds on top, and `{ $ref: '<slug>' }` when `DataValidator` has a schema with that `$id`. See [Value validation](../02-value-validation.md) and [Value schemas](../03-value-schemas.md).
+- `PATCH /configuration/:slug` loads the row, checks the caller's `configuration:read` and `configuration:update` on it, then calls `ConfigEntryValidator.check()`: the base schema of the `Type`, the `Meta` bounds on top, and `{ $ref: '<slug>' }` when `DataValidator` has a schema with that `$id`. See [Value validation](../02-value-validation.md) and [Value schemas](../03-value-schemas.md).
 - The write goes to the database only. The db-source watch poll (every 3 minutes by default) reads the rows whose `Watch` column is set (seeded from `watch: true` when the row is inserted) and sets the new value in the live configuration, where `@Config` properties read it. See [Watching options](../../configuration-db-source/03-watching-options.md).
 
 The full route reference, with status codes and the response fields, is on [Configuration API](../01-configuration-api.md).
@@ -123,7 +123,7 @@ The full route reference, with status codes and the response fields, is on [Conf
 
 - **Error messages.** For the common ajv keywords the `400` names the broken constraint (`Value/hour must be <= 23`, `Value must be integer`) whatever `validation.messages` says ([the list](../02-value-validation.md#error-messages)). With `validation: { messages: true }` any other rule's own ajv message replaces `must pass "<keyword>" keyword validation`.
 - **Change the default and the watch flag too.** The body takes `Default` (validated like `Value`) and `Watch` next to `Value`: `{ "Value": 200, "Default": 100 }`. Either needs `configuration:manage` on the row, which `admin.configuration` grants; without it the request answers `403`.
-- **A "check before save" button.** Call `validateEntryValue()` from your own route to get the answer `PATCH` would give without writing; the [Value validation](../02-value-validation.md#custom-routes-over-the-validation-helpers) page has a full controller.
+- **A "check before save" button.** Inject `ConfigEntryValidator` into your own route and call `check()` to get the answer `PATCH` would give without writing; the [Value validation](../02-value-validation.md#custom-routes-over-the-validation-helpers) page has a full controller.
 - **Show the rules in a form.** `valueSchema(type, meta)` returns the JSON schema the server applies, ready for a client-side form validator.
 - **Faster pick-up.** Register `__config_watch_interval__` before `Orm` resolves: `DI.register({ value: 30_000 }).asValue('__config_watch_interval__')`.
 

@@ -1,0 +1,14 @@
+html
+    head
+        link(rel="icon", type="image/x-icon", href="/_static/favicon.ico")
+
+        title  #{__("Service unavailable")}
+        
+        link(href="/_static/style.css",rel="stylesheet")
+    body    
+        div(class="container")
+            div(class="item")
+                div(class="entry")
+                    h1 503 - #{__("Service unavailable")}
+                    if detail || message || title
+                        div #{__(detail || message || title)}

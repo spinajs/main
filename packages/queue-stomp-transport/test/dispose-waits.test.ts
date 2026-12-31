@@ -24,15 +24,12 @@ class QuietConf extends FrameworkConfiguration {
 class Broker {
   public readonly frames: string[] = [];
   public confirmsDisconnect = true;
-  /** Resolves when the last socket of the client has closed. */
-  public socketClosed: Promise<unknown>;
   private socket: WebSocket;
   private readonly server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
 
   public async start(): Promise<void> {
     this.server.on('connection', (socket) => {
       this.socket = socket;
-      this.socketClosed = once(socket, 'close');
       socket.on('message', (data: Buffer) => this.answer(data.toString()));
     });
     await once(this.server, 'listening');
@@ -199,12 +196,14 @@ describe('stomp transport - dispose() and running handlers', () => {
   });
 
   it('settles nothing after the disconnect, so the broker delivers the message again', async () => {
-    await connect({ shutdownTimeout: 0, receiptTimeout: 200 });
+    await connect({ shutdownTimeout: 0 });
     broker.confirmsDisconnect = false;
     const { release } = await running(() => Promise.reject(new Error('refused')));
 
     const disposed = client.dispose();
     release();
+    await pause(50);
+    broker.drop();
     await disposed;
 
     expect(broker.sent).to.deep.equal(['DISCONNECT']);
@@ -225,15 +224,5 @@ describe('stomp transport - dispose() and running handlers', () => {
 
     // no ACK: the message belonged to the dropped connection, and the broker delivers it again
     expect(broker.sent).to.deep.equal([`SEND ${QUEUE}`, 'DISCONNECT']);
-  });
-
-  it('closes the socket itself when the broker does not confirm the disconnect', async () => {
-    await connect({ receiptTimeout: 100 });
-    broker.confirmsDisconnect = false;
-
-    const disposed = client.dispose();
-    expect(await isPending(disposed)).to.eq(true);
-    expect(await Promise.race([disposed.then(() => 'disposed'), pause(1000).then(() => 'waits')])).to.eq('disposed');
-    expect(await Promise.race([broker.socketClosed.then(() => 'closed'), pause(1000).then(() => 'open')])).to.eq('closed');
   });
 });

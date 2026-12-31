@@ -6,9 +6,9 @@
 
 1. `HttpServer` resolves the `ServerMiddleware` list, which contains `TelemetryMiddleware` (`Order = 2`, next to `RequestId` and `AccessLog`).
 2. For each request, `onBefore(ctx)`:
-   1. calls `ensureMetrics()`. The first call resolves `Metrics` and defines `<prefix>_requests_total`, `<prefix>_request_duration_ms` and `<prefix>_requests_in_flight`;
+   1. calls `ensureMetrics()`. The first call defines `<prefix>_requests_total`, `<prefix>_request_duration_ms` and `<prefix>_requests_in_flight`;
    2. increments the in-flight gauge;
-   3. stores `process.hrtime.bigint()` in `req.storage`. A step that throws is logged, and the request goes on unmeasured.
+   3. stores `process.hrtime.bigint()` in `req.storage.telemetry.startedAt`. It is no field of the request's log lines. A step that throws is logged, and the request goes on unmeasured.
 3. Once the response finished, or the client went away, `onFinish(ctx)` runs for a request `onBefore` started:
    1. decrements the in-flight gauge;
    2. with `ctx.aborted` (the client went away) it stops: nothing else is recorded, because no response was sent;
@@ -39,7 +39,7 @@
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `telemetry.http.enabled` | `boolean` | `true` | `true`, `false` | `false`: `onBefore` returns at once, so the three series are never defined and the request statistics stay empty |
+| `telemetry.http.enabled` | `boolean` | `true` | `true`, `false` | `false`: the middleware is not mounted, so the three series are never defined and the request statistics stay empty |
 | `telemetry.prefix` | `string` | `'http'` | a Prometheus name prefix: `^[a-zA-Z_:][a-zA-Z0-9_:]*$` | Prefix of the three series |
 | `telemetry.buckets` | `number[]` | `[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]` | ascending ms values | Histogram buckets |
 
@@ -63,7 +63,7 @@ export default {
 
 ## Important behaviour
 
-- `telemetry.http.enabled` is read in every `onBefore`; a subclass that keeps or wraps the base `onBefore` follows it too. The `/telemetry/stats`, `timeline` and `routes` endpoints still answer, with zero counts; turn them off with `telemetry.endpoints.<endpoint>.enabled`.
+- `telemetry.http.enabled` is read once, in `isEnabled()`, when `HttpServer` mounts the middleware; `Configuration.set()` at run time no longer switches it. A subclass follows it too. With `false` the `/telemetry/stats`, `timeline` and `routes` endpoints still answer, with zero counts; turn them off with `telemetry.endpoints.<endpoint>.enabled`.
 - The label set is read in `onFinish`, not in `onBefore`: a server middleware learns the matched route only once routing ran, and handlers may change the status.
 - Every step is inside `try`/`catch`. A failing metric or store logs a `warn` on the `telemetry` logger and never breaks the request.
 - The gauge is balanced exactly once per request, finished or aborted (`onFinish` runs once).
@@ -106,8 +106,7 @@ import { DI } from '@spinajs/di';
 import { Metrics } from '@spinajs/telemetry';
 
 export async function servedCount(route: string): Promise<number> {
-  const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
-  const text = await metrics.render();
+  const text = await DI.resolve(Metrics).render();
 
   return text
     .split('\n')

@@ -8,6 +8,7 @@ import { Logger, Log } from '@spinajs/log';
 import { FIELD_NAME_PATTERN } from '../headers.js';
 import { HTTP_STATUS_CODE, Response, ServerMiddleware } from '../interfaces.js';
 import type { IController, IMiddlewareContext, IReplyContext, IRoute } from '../interfaces.js';
+import { _setHeaders } from '../responses.js';
 import { RouteIndex } from '../route-index.js';
 
 const ALLOWED_METHODS = 'GET,HEAD,PUT,PATCH,POST,DELETE';
@@ -144,9 +145,7 @@ class PreflightResponse extends Response<null> {
 
   public execute(_req: express.Request, res: express.Response): Promise<void> {
     res.statusCode = this.statusCode;
-    for (const header of this.headers) {
-      res.setHeader(header.Name, header.Value);
-    }
+    _setHeaders(res, { Headers: [...this.headers] });
     res.setHeader('Content-Length', '0');
     res.end();
     return Promise.resolve();

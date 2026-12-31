@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { GLOBAL } from '@spinajs/authz';
+import { DecisionReplay, GLOBAL } from '@spinajs/authz';
 import type { ChangeKind } from '@spinajs/authz';
 import { GLOBAL_OBJECT, GLOBAL_TYPE, HistoricalTupleSource, StoreUnreadable, canonicalize, policyHash, replayDecision } from '@spinajs/authz-ir';
 import type { ObjectRef, TupleSubjectRef } from '@spinajs/authz-ir';
@@ -9,12 +9,13 @@ import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { AUTHZ_ASSIGNMENT_TABLE, AssignmentRecord, DbAssignmentStore } from '@spinajs/authz-rbac';
 import type { AssignmentSubject } from '@spinajs/authz-rbac';
+import { DI } from '@spinajs/di';
 import { modelDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { historyOf } from '@spinajs/orm-history';
 import { useTestApp } from '@spinajs/testing';
 
-import { AuthzDecisionReplay, TrailChangeReaders, rowKeyState, trailReplay } from '../../src/index.js';
+import { TrailChangeReaders, rowKeyState, trailReplay } from '../../src/index.js';
 import type { KindLayout } from '../../src/index.js';
 import { AssignmentRowContributor } from '../../src/rbac/index.js';
 import { DIALECTS, WINDOW, configOf, cover, frozen, inTx, recordOf, rolesIR, trailDeps, user } from '../support/rbac.js';
@@ -206,7 +207,7 @@ for (const dialect of DIALECTS) {
         expect(errors).to.deep.equal([]);
         clock.tick(4 * WINDOW);
         await inTx((tx) => store.revoke(grant.id, user('root'), tx));
-        const report = await new AuthzDecisionReplay().replay(record.id);
+        const report = await DI.resolve(DecisionReplay).replay(record.id);
         expect(report).to.deep.include({ replay: 'faithful', evidence: 'outcome', outcome: { recorded: 'allow', replayed: 'allow' } });
         expect(report?.reads.map((r) => [r.kind, r.key, r.origin])).to.deep.include(['assignment', grant.id, 'history']);
       }));

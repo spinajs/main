@@ -16,7 +16,7 @@ A discount approval reads a salesman's limit, answers yes or no, and the limit c
 
 ## Steps
 
-1. Track the state the decision reads with `registerReplayState(Model, options)`. It calls `registerHistory` of `@spinajs/orm-history` and makes the model's table readable by replay. Importing `@spinajs/replay-orm` also registers `HistoryStateSource`, the one `StateSource` of the process.
+1. Track the state the decision reads with `registerReplayState(Model, options)`. It calls `registerHistory` of `@spinajs/orm-history` and makes the model's table readable by replay. Importing `@spinajs/replay-orm` also registers `HistoryStateSource`, the `StateSource` of the process.
 2. Record each decision: its input, its answer, the instant after it read its state, and how long it read.
 3. Add a `RecordingSource` for the domain: `load(id)` turns a stored decision into a `Recording`.
 4. Add a `Replayer` for the domain: it runs the same rule against the `StateView` it gets, which holds the state at the recording's instant.
@@ -121,7 +121,7 @@ What the report says:
 
 ## How it works
 
-- `DomainReplayService` finds the `RecordingSource` and the `Replayer` whose `domain` is `'discount'`, and the process's one `StateSource`. It resolves them on every call, so they can be registered any time before the first replay.
+- `DomainReplayService` finds the `RecordingSource` and the `Replayer` whose `domain` is `'discount'`, and the `StateSource` registered last. It resolves them on every call, so they can be registered any time before the first replay.
 - It builds a window around the recording's instant from `durationMs`, `replay.clockSkewMs` and `replay.commitLagMs`, and asks `HistoryStateSource` for a view at that instant.
 - `view.keys` reads the current row and its history, undoes the changes after the instant, and answers a `KeyState`: the value then, or `known: false` with the reason it cannot be proven.
 - `verdictOf` compares your recorded `outcome` with the replayed one as JSON values and applies the [verdict rules](../03-replay-service.md#verdict-rules-verdictofrecorded-outcome).
