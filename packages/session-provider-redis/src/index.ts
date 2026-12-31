@@ -78,7 +78,11 @@ export class RedisSessionStore extends SessionProvider {
 
   public async resolve() {
     this.Client = this.createClient();
-    this.Client.on('error', (err: Error) => this.Log.error(err, 'Redis connection error'));
+    this.Client.on('error', (err: Error) => {
+      // ioredis puts the arguments of a failed command on its error, AUTH included; the waiting commands reject with this same object.
+      Reflect.deleteProperty(err, 'command');
+      this.Log.error(err, 'Redis connection error');
+    });
   }
 
   public async dispose() {
