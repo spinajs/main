@@ -2,7 +2,7 @@ import type { PrincipalRef } from '@spinajs/authz';
 import { PlanTermCompiler } from '@spinajs/authz-orm/plan';
 import type { PlanRow, RlsRow } from '@spinajs/authz-orm/plan';
 import { Injectable, Singleton } from '@spinajs/di';
-import { Wrapper, outer } from '@spinajs/orm';
+import { outer } from '@spinajs/orm';
 import type { ISelectQueryBuilder, IWhereBuilder } from '@spinajs/orm';
 
 import { parsePrincipalSubjectKey, subjectKeyTag } from '../model/sets/keys.js';
@@ -40,13 +40,18 @@ function fitting(row: PlanRow, name: string, principals: readonly PrincipalRef[]
 function relation(where: Where, row: PlanRow, name: string, principals: readonly PrincipalRef[]): void {
   const { column, typeColumn } = row.relation(name)!;
   if (typeColumn === undefined) {
-    where.whereIn(Wrapper.Text(column), [...new Set(principals.map((p) => p.id))]);
+    row.idIn(
+      where,
+      column,
+      principals.map((p) => p.id),
+    );
     return;
   }
   where.where(function () {
     for (const p of principals) {
       this.orWhere(function () {
-        this.where(typeColumn, p.type).where(Wrapper.Text(column), '=', p.id);
+        this.where(typeColumn, p.type);
+        row.idIn(this, column, [p.id]);
       });
     }
   });

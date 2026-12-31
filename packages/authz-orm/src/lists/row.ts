@@ -1,5 +1,6 @@
-import { Wrapper } from '@spinajs/orm';
-import type { OrmDriver } from '@spinajs/orm';
+import type { Constructor } from '@spinajs/di';
+import { Wrapper, columnKind, extractModelDescriptor, findColumn, lookupValue } from '@spinajs/orm';
+import type { ModelBase, OrmDriver } from '@spinajs/orm';
 
 import { AncestorRecord } from '../ancestors/record.js';
 import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from '../ancestors/table.js';
@@ -9,7 +10,7 @@ import { namedRelation } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 
 /** The row of `query` as plan terms see it; their sub-queries run on the query's connection. */
-export function planRow(query: { readonly Driver: OrmDriver }, entry: ResourceEntry): PlanRow {
+export function planRow(query: { readonly Driver: OrmDriver; readonly Model?: Constructor<ModelBase> }, entry: ResourceEntry): PlanRow {
   const driver = query.Driver;
   const relation = (name: string): { column: string; typeColumn?: string } | undefined => {
     const columns: { column: string; typeColumn?: string } | undefined = name === 'owner' ? entry.owner : name === 'self' ? entry.self : namedRelation(entry, name);
@@ -28,7 +29,7 @@ export function planRow(query: { readonly Driver: OrmDriver }, entry: ResourceEn
     }
     return authzDatabase;
   };
-  return Object.freeze({
+  return Object.freeze<PlanRow>({
     type: entry.type,
     id: Wrapper.Text(entry.idColumn),
     relation,
@@ -39,6 +40,15 @@ export function planRow(query: { readonly Driver: OrmDriver }, entry: ResourceEn
       const database = databaseOfAuthz();
       if (database !== undefined) select.database(database);
       return select;
+    },
+    idIn: (where, column, ids) => {
+      const unique = [...new Set(ids)];
+      const descriptor = extractModelDescriptor(query.Model);
+      const c = findColumn(descriptor?.Columns, column);
+      // An index on the column serves the typed condition only; the cast keeps the comparison exact. A declared
+      // converter would rewrite the ids of the typed one.
+      if (c !== undefined && columnKind(c) !== 'other' && !descriptor?.Converters.has(c.Name)) where.whereIn(column, unique.map((id) => lookupValue(c, id)).filter((v) => v !== undefined));
+      where.whereIn(Wrapper.Text(column), unique);
     },
   });
 }

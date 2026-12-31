@@ -20,20 +20,22 @@ describe('relation.owner / relation.self / relation.column terms', function () {
   this.timeout(60000);
   let db: TestDb;
   let pg = false;
+  let my = false;
 
   before(async () => {
     pg = await TestDb.postgresReachable();
-    db = await TestDb.open({ postgres: pg });
+    my = await TestDb.mysqlReachable();
+    db = await TestDb.open({ postgres: pg, mysql: my });
   });
 
   after(async () => {
     await db?.close();
   });
 
-  for (const dialect of ['sqlite', 'postgres'] as const satisfies readonly Dialect[]) {
+  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const satisfies readonly Dialect[]) {
     describe(dialect, () => {
       before(function () {
-        if (dialect === 'postgres' && !pg) this.skip();
+        if ((dialect === 'postgres' && !pg) || (dialect === 'mysql' && !my)) this.skip();
       });
 
       afterEach(async () => {
@@ -72,6 +74,26 @@ describe('relation.owner / relation.self / relation.column terms', function () {
         const owner = new RelationOwnerTerm();
         expect(await ids(Task, owner, { principals: [p('user', '1'), p('user', 'x'), p('agent', '2')] })).to.deep.equal(['a']);
         expect(await ids(Task, owner, { principals: [p('agent', '2')] })).to.deep.equal([]);
+      });
+
+      it('an integer owner column gets a typed condition beside the cast', async () => {
+        const Task = (await db.define(
+          {
+            name: 'Task',
+            columns: { owner_id: 'INTEGER' },
+            decorate: (c, proto) => {
+              AccessResource('task')(c);
+              Owner()(proto, 'owner_id');
+            },
+          },
+          dialect,
+        )) as Resource;
+        const query = db.driver(dialect).select().from(db.table(Task));
+        new RelationOwnerTerm().apply({ principals: [p('user', '1'), p('user', '01'), p('user', 'x')] }, query, planRow(Task.query(), entryOf(Task)!));
+        const { expression, bindings } = query.toDB();
+
+        expect(expression).to.match(/WHERE [`"]owner_id[`"] IN \(\?\) AND CAST\([`"]owner_id[`"] AS \w+\) IN \(\?,\?,\?\)$/);
+        expect(bindings).to.deep.equal([1, '1', '01', 'x']);
       });
 
       it('relation.owner with a type column: type and id', async () => {
