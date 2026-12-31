@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UNSAFE_KEYS, parseIsoInstant } from '@spinajs/util';
+import { parseIsoInstant } from '@spinajs/util';
 
 import { ConditionCompiler, ConditionFunction } from './contracts.js';
 import type { Condition } from './contracts.js';
@@ -11,6 +11,7 @@ import type { DecisionRequest } from '../contracts/decision.js';
 import type { EvaluationContext } from '../contracts/model.js';
 import { ResourceAdapter, ScopeResolver } from '../contracts/adapter.js';
 import type { Principal, ResourceRef } from '../contracts/principal.js';
+import { MISSING, literalOf, readOwn } from '../contracts/ref-value.js';
 import { GLOBAL, resourceKey } from '../contracts/resource.js';
 import { cacheSafeRef } from '../engine/cache-key.js';
 import { defaultAttribute, evaluateResidual } from '../engine/evaluate.js';
@@ -38,7 +39,6 @@ export interface CompiledCondition {
 }
 
 const NEEDS_SUBJECT = Symbol('needs-subject');
-const MISSING = Symbol('missing');
 type Resolved = unknown | typeof NEEDS_SUBJECT | typeof MISSING;
 
 
@@ -262,11 +262,10 @@ class Run {
       // defaultAttribute, not the adapter's reader (the context does not expose it): a getter on the
       // prototype reads as missing, so the function is UNKNOWN, never wrongly true.
       if (this.req.subject !== undefined) {
-        const v = defaultAttribute(this.req.subject, path.join('.'));
-        return v === undefined ? MISSING : valueOf(v);
+        return literalOf(defaultAttribute(this.req.subject, path.join('.')));
       }
       const own = await this.ownAttribute({ root: 'resource', path, text });
-      return own === MISSING ? NEEDS_SUBJECT : valueOf(own);
+      return own === MISSING ? NEEDS_SUBJECT : literalOf(own);
     }
     const path: ConditionPath = parts[0] === 'scope' ? { root: 'scope', scopeType: parts[1], path: parts.slice(2), text } : { root: parts[0] as ConditionPath['root'], path: parts.slice(1), text };
     return this.read(path, 'value');
@@ -295,7 +294,7 @@ class Run {
         if (scoped === NEEDS_SUBJECT) return NEEDS_SUBJECT;
         raw = scoped;
         if (side === 'value') {
-          const v = valueOf(raw);
+          const v = literalOf(raw);
           if (v === MISSING) throw new Error(`scope ref ${JSON.stringify(path.text)} is not a scalar or a literal list`);
           return v;
         }
@@ -304,8 +303,7 @@ class Run {
       default:
         throw new AuthzConfigError(`${JSON.stringify(path.text)} cannot be read here`);
     }
-    if (side === 'value') return raw === MISSING ? MISSING : valueOf(raw);
-    return raw;
+    return side === 'value' ? literalOf(raw) : raw;
   }
 
   private async scopeValue(path: ConditionPath): Promise<unknown | typeof NEEDS_SUBJECT> {
@@ -340,42 +338,8 @@ class Run {
     this.resourceAttributes ??= this.ctx.attributes(res);
     const attrs = await this.resourceAttributes;
     if (attrs === null) return MISSING;
-    const v = readOwn(attrs, attr.path);
-    return v === undefined ? MISSING : v;
+    return readOwn(attrs, attr.path);
   }
-}
-
-function readOwn(from: unknown, path: readonly string[]): unknown {
-  try {
-    let v = from;
-    for (const segment of path) {
-      if (UNSAFE_KEYS.has(segment) || v === null || typeof v !== 'object' || !Object.hasOwn(v, segment)) return MISSING;
-      v = (v as Record<string, unknown>)[segment];
-    }
-    return v === undefined ? MISSING : v;
-  } catch {
-    return MISSING;
-  }
-}
-
-/** bindRefs' leaf rule for a ref's value. */
-function valueOf(v: unknown): Value | typeof MISSING {
-  if (typeof v === 'string' || typeof v === 'boolean') return v;
-  if (typeof v === 'number') return Number.isFinite(v) ? v : MISSING;
-  if (v instanceof Date) {
-    const t = Date.prototype.getTime.call(v);
-    return Number.isNaN(t) ? MISSING : new Date(t).toISOString();
-  }
-  if (Array.isArray(v)) {
-    const out: (string | number)[] = [];
-    for (let i = 0; i < v.length; i++) {
-      const x: unknown = v[i];
-      if (!(i in v) || !(typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x)))) return MISSING;
-      out.push(x);
-    }
-    return Object.freeze(out);
-  }
-  return MISSING;
 }
 
 /** The spelling a `Date` is compared in. After year 9999 that one starts with a sign and sorts first, so such a text stays as it is. */
