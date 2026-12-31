@@ -68,7 +68,12 @@ describe('host helpers', () => {
     it('takes the Host header from any other peer', () => {
       expect(requestHost(request('203.0.113.7', forwarded), proxies)).to.eq('upstream.internal');
       expect(requestHost(request('10.0.0.5', forwarded), { hops: 0 })).to.eq('upstream.internal');
-      expect(requestHost({ headers: forwarded }, { hops: 1 })).to.eq('upstream.internal');
+    });
+
+    it('trusts a Unix socket peer, which has no address, by a hop count and never by a list', () => {
+      expect(requestHost({ headers: forwarded }, { hops: 1 })).to.eq('shop.acme.example');
+      expect(requestHost({ headers: forwarded }, { hops: 0 })).to.eq('upstream.internal');
+      expect(requestHost({ headers: forwarded }, proxies)).to.eq('upstream.internal');
     });
 
     it('falls back to the Host header when a trusted peer sends no forwarded host', () => {

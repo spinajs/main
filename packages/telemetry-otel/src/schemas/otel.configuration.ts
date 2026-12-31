@@ -7,7 +7,7 @@ export const OTEL_CONFIGURATION_SCHEMA = {
   properties: {
     enabled: { type: 'boolean', default: false, description: 'Attach the OTLP span processor to the tracing hub of @spinajs/tracing' },
     // The OTLP exporters send every scheme but http: as HTTPS to the URL's host and port.
-    endpoint: { type: 'string', pattern: '^https?://', default: 'https://otel.highlight.io:4318/v1/traces', description: 'Full OTLP/HTTP traces URL (http: or https:), path included' },
+    endpoint: { type: 'string', pattern: '^https?://', description: 'Full OTLP/HTTP traces URL (http: or https:), path included; not set: the OTEL_EXPORTER_OTLP_* variables, then localhost' },
     longSpan: {
       type: 'object',
       default: {},

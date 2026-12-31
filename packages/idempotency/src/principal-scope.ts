@@ -1,4 +1,4 @@
-import { principalAuthority, principalKey, principalRestrictions } from '@spinajs/principal';
+import { principalAuthority, principalKey } from '@spinajs/principal';
 import type { Principal } from '@spinajs/principal';
 
 /**
@@ -6,7 +6,7 @@ import type { Principal } from '@spinajs/principal';
  * (scoped token, signing key, role switch, share link), a delegation, an impersonation, a link bearer or companions.
  */
 export function isRestrictedPrincipal(principal: Principal): boolean {
-  return principal.type === 'link' || principalRestrictions(principal).length > 0;
+  return principal.type === 'link' || principalAuthority(principal, principalKey).slice(1).some(Boolean);
 }
 
 /** A scope every holder of one credential shares: no principal, an unauthenticated one, or a share link without a signed-in companion. */

@@ -48,14 +48,10 @@ export class CacheService extends BusMember implements CacheHost {
   /** cache.maxTtl when this service resolved. A later value does not count: open stores forget versions after this one. */
   public maxTtlMs: number;
 
-  // Read once: an invalidation outside a configuration branch must also reach a cache that only the branch lists.
-  private entries: Readonly<Record<string, CacheEntryConfig>>;
-
   private readonly caches = new Map<string, NamedCache>();
 
   public async resolve(): Promise<void> {
     this.maxTtlMs = parseDuration(this.MaxTtl, 'cache.maxTtl');
-    this.entries = this.Configured;
     // Never left: a request that is finished during the shutdown must still drop its tags in a shared store.
     this.Messages.subscribe(
       ({ tags }) => this.apply(tags),
@@ -71,8 +67,8 @@ export class CacheService extends BusMember implements CacheHost {
   /** The settings of the cache `name`; throws CacheConfigError for a name that cache.caches does not list. */
   public settings(name: string): CacheSettings {
     // Own keys only: a name such as 'constructor' must not find a member of Object.prototype.
-    if (!Object.hasOwn(this.entries, name)) throw new CacheConfigError(`cache '${name}' is not configured; add it under cache.caches.${name}`);
-    const entry = this.entries[name];
+    if (!Object.hasOwn(this.Configured, name)) throw new CacheConfigError(`cache '${name}' is not configured; add it under cache.caches.${name}`);
+    const entry = this.Configured[name];
     return {
       name,
       store: entry.store,
@@ -107,13 +103,7 @@ export class CacheService extends BusMember implements CacheHost {
     try {
       await this.Messages.publish([...new Set(tags)]);
     } catch (error) {
-      // An application without its bootstrappers may end the bus before the server.
-      if (this.Messages.Disposed) await this.apply(tags);
-      try {
-        this.Log.warn({ error, tags: tags.length }, `cache: publishing ${tags.length} tags failed; other processes keep their entries until they end`);
-      } catch {
-        // A logger that cannot write must not make this an error of the caller.
-      }
+      this.Log.warn({ error, tags: tags.length }, `cache: publishing ${tags.length} tags failed; other processes keep their entries until they end`);
     }
   }
 
@@ -123,7 +113,7 @@ export class CacheService extends BusMember implements CacheHost {
     // A transport may join messages, so one tag can come many times.
     const distinct = [...new Set(tags)];
     // A shared store must hear a process that only writes, so the caches it opened are not enough.
-    await Promise.all(Object.keys(this.entries).map((name) => this.named(name).applyBumps(distinct)));
+    await Promise.all(Object.keys(this.Configured).map((name) => this.named(name).applyBumps(distinct)));
   }
 
   /** Drops what every cache holds in this process's memory: messages of the bus may have been lost. */
@@ -134,7 +124,7 @@ export class CacheService extends BusMember implements CacheHost {
   private named(name: string): NamedCache {
     let named = this.caches.get(name);
     if (named === undefined) {
-      const listed = Object.hasOwn(this.entries, name);
+      const listed = Object.hasOwn(this.Configured, name);
       named = this.Container.resolve(NamedCache, [name, this, listed ? name : 'unconfigured']);
       // An unlisted name throws on first use; kept, a name built per request would grow this map for good.
       if (listed) this.caches.set(name, named);

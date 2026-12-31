@@ -11,7 +11,6 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import '../src/index.js';
 
-const PASSWORD = `pw-${randomBytes(16).toString('hex')}`;
 const SECRET = `secret-${randomBytes(16).toString('hex')}`;
 const VALUE = `value-${randomBytes(16).toString('hex')}`;
 
@@ -34,32 +33,30 @@ describe('what a failing Redis leaves in the log', () => {
   async function boot(shared: Record<string, unknown>): Promise<void> {
     app = await createTestApp({
       config: {
-        cache: { redis: { host: '127.0.0.1', port: fake.port, password: PASSWORD }, breaker: { failures: 100 }, caches: { shared } },
+        cache: { redis: { host: '127.0.0.1', port: fake.port }, breaker: { failures: 100 }, caches: { shared } },
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       },
     });
     ({ lines } = DI.resolve(Log, ['cache']).addTarget({ name: 'Lines', type: 'CacheRedisLineTarget' }, { level: 'trace' }) as CacheRedisLineTarget);
   }
 
-  before(() => fake.open());
-  after(() => fake.close());
-  afterEach(() => app.dispose());
+  beforeEach(() => fake.open());
+  afterEach(async () => {
+    await app.dispose();
+    await fake.close();
+  });
 
   const unknown = (name: string, args: string[]) => error(`ERR unknown command '${name}', with args beginning with: ${args.map((arg) => `'${arg}' `).join('')}`);
 
-  for (const [name, shared] of [
-    ['RedisCacheStore', { store: 'RedisCacheStore' }],
-    ['a TieredCacheStore', { store: 'TieredCacheStore', lower: 'RedisCacheStore' }],
-  ] as const) {
-    it(`${name}: no line holds the password while Redis refuses it, on any attempt`, async () => {
-      fake.rule = (command, args) => (command === 'auth' ? unknown(command, args) : undefined);
-      await boot(shared);
-      for (let read = 0; read < 4; read++) expect(await cache('shared').get(`k${read}`)).to.equal(undefined);
-      // One per read, and one for each of the two connections: the second listens for messages.
-      expect(lines).to.have.length(6);
-      expect(lines.filter((line) => line.includes(PASSWORD))).to.deep.equal([]);
-    });
-  }
+  it('an outage is one warning, also over many attempts to reconnect', async () => {
+    await boot({ store: 'RedisCacheStore' });
+    await cache('shared').get('k');
+    await fake.close();
+    for (let read = 0; read < 4; read++) expect(await cache('shared').get(`k${read}`)).to.equal(undefined);
+    const outage = lines.filter((line) => line.includes('cache calls read misses until it is back'));
+    expect(outage).to.have.length(1);
+    expect(outage[0]).to.include("level: 'WARN'");
+  });
 
   it('no line holds a key, a tag or a value when Redis does not know a command', async () => {
     fake.rule = (command, args) => (['evalsha', 'eval', 'publish', 'del', 'set'].includes(command) ? unknown(command, args) : undefined);

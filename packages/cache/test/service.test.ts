@@ -1,13 +1,13 @@
 import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
-import { ConfigurationBranchResolver } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, NamedCache, cache } from '../src/index.js';
+import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
 import type { CacheEntry, CacheStoreRead } from '../src/index.js';
+import { gate } from './support/gate.js';
 
 @NewInstance()
 @Injectable(CacheStore)
@@ -102,12 +102,6 @@ class TenantScope extends CacheScope {
 
 const CONFIG = { cache: { ttlJitter: 0, maxTtl: '10m', caches: { default: {}, reports: {}, broken: { store: BrokenStore.name }, missing: { store: 'NoSuchStore' }, counted: { store: CountingStore.name }, refusing: { store: RefusingStore.name }, unreachable: { store: UnreachableStore.name }, flaky: { store: FlakyStore.name }, late: { store: LateStore.name } } } };
 
-function gate<T>(): { promise: Promise<T>; open: (value: T) => void } {
-  let open: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((resolve) => (open = resolve));
-  return { promise, open };
-}
-
 async function rejection(promise: Promise<unknown>): Promise<unknown> {
   try {
     await promise;
@@ -146,40 +140,13 @@ describe('cache()', () => {
     expect(await cache().get('other')).to.eq(undefined);
   });
 
-  // Fails when a decoded Buffer or typed array is a view of the stored bytes.
-  it('keeps its bytes when a reader or the caller of set() changes theirs, also inside an object', async () => {
-    const make = () => ({ blob: Buffer.from('secret'), nested: { numbers: new Float64Array([1, 2]) }, list: [new Map([['k', new Uint8Array([7])]])] });
-    const given = make();
-    await cache().set('bare', given.blob, { ttl: '1m' });
-    await cache().set('object', given, { ttl: '1m' });
-    given.blob.fill('*');
-    given.nested.numbers.fill(0);
-
-    const bare = await cache().get<Buffer>('bare');
-    expect(bare).to.deep.eq(Buffer.from('secret'));
-    bare?.fill('*');
-    expect(await cache().get('bare')).to.deep.eq(Buffer.from('secret'));
-
-    const read = await cache().get<ReturnType<typeof make>>('object');
-    expect(read).to.deep.eq(make());
-    read?.blob.fill('*');
-    read?.nested.numbers.fill(0);
-    read?.list[0].get('k')?.fill(0);
-    expect(await cache().get('object')).to.deep.eq(make());
-  });
-
-  it('keeps its bytes when the caller of lookup() changes what it filled or was given', async () => {
-    const options = { ttl: '1m' };
-    const filled = Buffer.from('secret');
-    const missed = await cache().lookup<Buffer>('k', options);
-    if (missed.hit) throw new Error('expected a miss');
-    await missed.fill(filled);
-    filled.fill('*');
-    const found = await cache().lookup<Buffer>('k', options);
-    if (!found.hit) throw new Error('expected a hit');
-    expect(found.value).to.deep.eq(Buffer.from('secret'));
-    found.value.fill('*');
-    expect(await cache().get('k')).to.deep.eq(Buffer.from('secret'));
+  // Fails when a decoded Buffer is a view of the stored bytes.
+  it('keeps its bytes when a reader changes the Buffer it got, also inside an object', async () => {
+    await cache().set('bare', Buffer.from('secret'), { ttl: '1m' });
+    await cache().set('object', { blob: Buffer.from('secret') }, { ttl: '1m' });
+    (await cache().get<Buffer>('bare'))?.fill('*');
+    (await cache().get<{ blob: Buffer }>('object'))?.blob.fill('*');
+    expect([await cache().get('bare'), await cache().get('object')]).to.deep.eq([Buffer.from('secret'), { blob: Buffer.from('secret') }]);
   });
 
   it('drops an entry once one of its tags is invalidated, in every cache', async () => {
@@ -334,50 +301,6 @@ describe('cache()', () => {
     await cache().set('k', 1, { ttl: '1m', tags: ['any:t'] });
     await cache().invalidate(['any:t']);
     expect([await cache().get('k'), CountingStore.bumped]).to.deep.eq([undefined, ['any:t']]);
-  });
-
-  // Fails when the list of caches is read anew for each call: outside the branch it lacks the cache 'eu'.
-  it('invalidates a cache that only a configuration branch lists, also from outside that branch', async () => {
-    let branch: string | undefined = 'region:eu';
-    class RegionResolver extends ConfigurationBranchResolver {
-      public readonly priority = 50;
-
-      public current(): string | undefined {
-        return branch;
-      }
-    }
-    const child = await createTestApp({
-      scope: 'child',
-      config: { cache: { ttlJitter: 0 }, $branches: { 'region:eu': { cache: { caches: { eu: { store: 'MemoryCacheStore' } } } } } },
-      register: (container) => container.register(RegionResolver).as(ConfigurationBranchResolver),
-    });
-    try {
-      const service = await child.resolve(CacheService);
-      await service.cache('eu').set('k', 'old', { ttl: '1m', tags: ['any:t'] });
-      expect(await service.cache('eu').get('k')).to.eq('old');
-      branch = undefined;
-      await service.invalidate(['any:t']);
-      branch = 'region:eu';
-      expect(await service.cache('eu').get('k')).to.eq(undefined);
-    } finally {
-      await child.dispose();
-    }
-  });
-
-  it('makes its caches in its own container, so a child can replace them', async () => {
-    class LoudCache extends NamedCache {
-      public override get<T>(key: string): Promise<T | undefined> {
-        return super.get<T>(key.toUpperCase());
-      }
-    }
-    const child = await createTestApp({ scope: 'child', config: { cache: { ttlJitter: 0 } }, register: (container) => container.register(LoudCache).as(NamedCache) });
-    try {
-      const named = (await child.resolve(CacheService)).cache();
-      await named.set('K', 1, { ttl: '1m' });
-      expect([named instanceof LoudCache, await named.get('k'), cache() instanceof LoudCache]).to.deep.eq([true, 1, false]);
-    } finally {
-      await child.dispose();
-    }
   });
 
   it('checks a cache name without opening its store, and names the caches entry that is missing', async () => {

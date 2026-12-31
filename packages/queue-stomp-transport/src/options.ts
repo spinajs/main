@@ -1,4 +1,5 @@
-import type { IQueueConnectionOptions } from '@spinajs/queue';
+import { QUEUE_CONNECTION_KEYS, type IQueueConnectionOptions } from '@spinajs/queue';
+import { MAX_TIMER_MS } from '@spinajs/util';
 import type Stomp from '@stomp/stompjs';
 
 /** The transport keys of a connection's `options`, which also takes every `stompjs` `StompConfig` key. */
@@ -21,22 +22,21 @@ export interface IStompConnectionOptions extends IQueueConnectionOptions {
   heartbeatOutgoing: number;
   connectionTimeout: number;
   retryDelay: number;
+  shutdownTimeout: number;
   debug: boolean;
   options: IStompTransportOptions;
 }
 
-// setTimeout fires at once past 2^31 - 1 ms
-const MAX_TIMER_MS = 2 ** 31 - 1;
 const interval = { type: 'integer', minimum: 0, maximum: MAX_TIMER_MS };
 const timeout = { type: 'integer', minimum: 1, maximum: MAX_TIMER_MS };
 const optionalText = { type: 'string' };
 
-/** What `StompConnection` reads of an entry. */
+/** What `QueueClient` and `StompConnection` read of an entry. */
 export const CONNECTION_OPTIONS_SCHEMA = {
   type: 'object',
   required: ['name', 'host'],
   properties: {
-    name: { type: 'string', minLength: 1 },
+    ...QUEUE_CONNECTION_KEYS,
     host: { type: 'string', minLength: 1, description: 'WebSocket URL of the broker' },
     login: optionalText,
     password: optionalText,
@@ -47,6 +47,7 @@ export const CONNECTION_OPTIONS_SCHEMA = {
     heartbeatIncoming: { ...interval, default: 4000, description: '0 turns it off' },
     heartbeatOutgoing: { ...interval, default: 4000, description: '0 turns it off' },
     connectionTimeout: { ...interval, default: 10000, description: '0 turns it off' },
+    receiptTimeout: { ...timeout, description: 'Unset: options.receiptTimeout' },
     debug: { type: 'boolean', default: false, description: 'Logs stompjs frames at debug instead of trace' },
 
     // keys of IQueueConnectionOptions this transport does not use
@@ -59,6 +60,7 @@ export const CONNECTION_OPTIONS_SCHEMA = {
       properties: {
         clientIdSuffix: { ...optionalText, description: 'Unset: the environment variable QUEUE_INSTANCE_ID' },
         maxReconnectDelay: { ...timeout, default: 60000, description: 'A value below reconnectDelay counts as reconnectDelay' },
+        receiptTimeout: { ...timeout, default: 5000 },
 
         // stompjs keys; the first four win over the entry's own, so they have no default here
         reconnectDelay: interval,
@@ -76,21 +78,14 @@ export const CONNECTION_OPTIONS_SCHEMA = {
   },
 };
 
-/** What `StompQueueClient` and `QueueClient` read on top of it. */
+/** What `StompQueueClient` reads on top of it. */
 export const MESSAGING_OPTIONS_SCHEMA = {
   type: 'object',
   properties: {
-    defaultQueueChannel: optionalText,
-    defaultTopicChannel: optionalText,
-    defaultQueueDeadLetterChannel: optionalText,
-    retryDelay: { type: 'integer', minimum: 0, default: 0, description: 'Base delay of job retries; publish retries use 200 when it is 0' },
-    receiptTimeout: { ...timeout, description: 'Unset: options.receiptTimeout' },
-
     options: {
       type: 'object',
       default: {},
       properties: {
-        receiptTimeout: { ...timeout, default: 5000 },
         emitReconnectTimeout: { ...interval, default: 60000, description: '0 waits without a limit' },
         emitRetries: { type: 'integer', minimum: 0, default: 3 },
         prefetch: { type: 'integer', minimum: 1, default: 1 },

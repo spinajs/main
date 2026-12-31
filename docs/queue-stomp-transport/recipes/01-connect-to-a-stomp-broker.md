@@ -80,11 +80,11 @@ APP_ENV=production QUEUE_INSTANCE_ID=worker-1 node dist/index.js
 
 ## How it works
 
-- Importing the package registers `StompQueueClient` under `QueueClient` and a factory under `StompQueueClient`. `@AutoinjectService('queue.connections', QueueClient)` matches `service: 'StompQueueClient'`, and the factory builds the client id, creates the client and awaits `resolve()`.
+- Importing the package registers `StompQueueClient` under `QueueClient`. `@AutoinjectService('queue.connections', QueueClient)` matches `service: 'StompQueueClient'`, and the container creates the client and awaits `resolve()`.
 - `resolve()` checks `host` before it dials, builds the `stompjs` client with `login`, `passcode` (from `password`) and `client-id` in the `CONNECT` headers, and opens one socket per connect attempt through the factory registered under `STOMP_WEBSOCKET`.
 - The first connect fails fast: a refused login (`ERROR` frame), a socket error or `connectionTimeout` rejects `resolve()`, and the boot fails with `UnexpectedServerError`. Reconnects start only after one successful connect; see [Keep working through broker restarts](02-keep-working-through-broker-restarts.md).
 
-The full flow and every key: [STOMP connection](../01-stomp-connection.md). How the client id is built: [Client factory and client id](../05-client-factory-and-client-id.md).
+The full flow and every key: [STOMP connection](../01-stomp-connection.md). How the client id is built: [Client id](../05-client-id.md).
 
 ## Variations
 
@@ -100,12 +100,12 @@ The full flow and every key: [STOMP connection](../01-stomp-connection.md). How 
 - **Plain `ws://` outside a trusted network.** `login` and `passcode` travel in the `CONNECT` frame; use `wss://`.
 - **Replicas without `QUEUE_INSTANCE_ID`.** On ActiveMQ every replica after the first fails at boot; the error says to set `QUEUE_INSTANCE_ID` or `options.clientIdSuffix`. Keep the id stable across restarts: ActiveMQ keys durable subscriptions by client id.
 - **A broker that is down at boot stops the app.** `QueueService` does not resolve. Start the broker first, or set a `connectionTimeout` that fits your network.
-- **Resolving the client yourself.** `DI.resolve(StompQueueClient, [entry])` runs the factory again and opens a second connection with the same client id. Use `QueueService.get(name)`.
+- **Resolving the client yourself.** `DI.resolve(StompQueueClient, [entry])` does not check the entry or fill in its defaults, and gives back the client the container already holds for that `name`. Use `QueueService.get(name)`.
 - **An `async` WebSocket factory.** It must return the socket, not a promise; a promise rejects `resolve()` with `InvalidArgument`.
 
 ## See also
 
 - [STOMP connection](../01-stomp-connection.md)
-- [Client factory and client id](../05-client-factory-and-client-id.md)
+- [Client id](../05-client-id.md)
 - [Credential providers](../04-credential-providers.md)
 - [Run a background job and track its progress](../../queue/recipes/01-run-a-background-job.md)

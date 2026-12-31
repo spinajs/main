@@ -16,7 +16,7 @@ Each replica keeps its cache in its own memory, which is the fastest read there 
 ## Steps
 
 1. Import `@spinajs/cache-redis` in the entry file of every process. It registers `RedisMessageTransport`.
-2. Configure the connection. With `@spinajs/cache-orm` installed too, also set `messageBus.transport` to `RedisMessageTransport`: two packages then offer a transport, and without the name the application does not start.
+2. Configure the connection. With `@spinajs/cache-orm` installed too, also set `messageBus.transport` to `RedisMessageTransport`: two packages then offer a transport, and the application does not start until one is named.
 
 ```json
 {

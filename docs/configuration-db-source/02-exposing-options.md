@@ -12,12 +12,11 @@ Use it for settings an operator changes at runtime: sender addresses, limits, fe
 
    The sweep reads every `__configuration_property__` entry with `expose: true`:
    1. `normalizeFileEntryOptions()` checks each entry; a `type: 'file'` entry without `meta.file.fs` throws. See [File entries](05-file-entries-and-validators.md).
-   2. In an app that guards the table, the sweep waits once for the domain's `AuthzService` before it writes anything. See [Running under authz](06-running-under-authz.md).
-   3. For each entry in parallel, `DbConfigValueConverter.toDB()` turns `defaultValue` into canonical text for `exposeOptions.type`.
-   4. `DbConfig.insert(row, InsertBehaviour.InsertOrIgnore)` writes the row. An existing `Slug` is left untouched.
-   5. `syncMetadata()` reads the row back and rewrites `Group`, `Label`, `Description`, `Meta`, `Type` and `Required` when any differs from the code. `Value`, `Default` and `Watch` are written by the insert only, so an existing row keeps them.
-   6. The watch timer starts. It polls the rows whose `Watch` column is set, see [Watching options](03-watching-options.md).
-   7. Database errors are logged as `Failed to persist exposed config options to db`, not thrown. The bootstrapper then asks the database again whether the table exists; when it does not, late registrations are skipped again (step 5) and the next ready event sweeps once more.
+   2. For each entry in parallel, `DbConfigValueConverter.toDB()` turns `defaultValue` into canonical text for `exposeOptions.type`.
+   3. `DbConfig.insert(row, InsertBehaviour.InsertOrIgnore)` writes the row, as `SYSTEM` like every query here ([Running under authz](06-running-under-authz.md)). An existing `Slug` is left untouched.
+   4. `syncMetadata()` reads the row back and rewrites `Group`, `Label`, `Description`, `Meta`, `Type` and `Required` when any differs from the code. `Value`, `Default` and `Watch` are written by the insert only, so an existing row keeps them.
+   5. The watch timer starts. It polls the rows whose `Watch` column is set, see [Watching options](03-watching-options.md).
+   6. Database errors are logged as `Failed to persist exposed config options to db`, not thrown. The bootstrapper then asks the database again whether the table exists; when it does not, late registrations are skipped again (step 5) and the next ready event sweeps once more.
 4. **After the sweep**, every new `__configuration_property__` registration (a lazily imported service, a plugin) runs `syncConfigOption()`:
    1. `normalizeFileEntryOptions()` runs synchronously, so a misdeclared file entry throws out of the `@Config` decorator or `DI.register()` call.
    2. The row is inserted and its metadata synced as in step 3.
@@ -122,7 +121,7 @@ export async function senderOf(channel: string): Promise<string> {
 - **The table gates everything.** Nothing is written until a `di.resolved.Orm` or an `orm.migrated` signal, or a `bootstrap()` that finds the `Orm` already resolved, finds the `configuration` table.
 - **One sweep per `bootstrap()`.** The first `di.resolved.Orm`, `orm.migrated` or `bootstrap()` check that finds the table sweeps; later ones wait for that sweep and write nothing, unless it failed on a table that does not exist.
 - **Code never overwrites an admin's value.** `InsertOrIgnore` keeps an existing row; the metadata sync touches every column except `Value`, `Default`, `Watch` and `Exposed`.
-- **The unique index makes it idempotent.** `InsertOrIgnore` relies on `configuration_unique_slug`. A custom table without it gets a duplicate row per restart.
+- **The unique index makes it idempotent.** `InsertOrIgnore` relies on `configuration_unique_slug_scope` on (`Slug`, `Scope`). A custom table without it gets a duplicate row per restart.
 - **`Default` and `Watch` are written once.** A `defaultValue` or `watch` flag changed in code in a later release reaches only rows inserted from then on. An existing row keeps its `Default` and `Watch`, whether an admin changed them or not; update the row in a migration to change them.
 - **Column limits apply.** A `Slug` longer than 64 characters or a `Group` longer than 32 fails the insert on strict databases; the error is logged, not thrown.
 - **Missing `type` fails the insert.** `Type` is `NOT NULL`; the insert error is logged and the option keeps its `defaultValue`.
