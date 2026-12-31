@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { errorCode } from '@spinajs/exceptions';
+import { errorMessage } from '@spinajs/exceptions';
 import { safeDecodeURIComponent } from './string.js';
 
 // Some collectors take the API key as a path segment; a long or encoded segment is masked rather than guessed at.
@@ -47,10 +47,9 @@ export function loggableEndpoint(endpoint: string): string {
 /**
  * An error's class and message for a log line next to `loggableEndpoint(endpoint)`: the exporter's messages can repeat
  * the endpoint as configured, so every echo of it, whole or cut short, and every secret part of it is redacted.
- * The error's code stands in for an empty message, which Node gives when every address of a host refused.
  */
 export function loggableReason(error: unknown, endpoint: string): string {
-  const message = error instanceof Error ? `${error.name}: ${error.message || (errorCode(error) ?? '')}` : String(error);
+  const message = error instanceof Error ? `${error.name}: ${errorMessage(error)}` : String(error);
   if (endpoint === '') return message;
   const url = parsed(endpoint);
   const safe = loggableEndpoint(endpoint);

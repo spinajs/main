@@ -21,16 +21,13 @@
       "path": "../dynamodb/tsconfig.build.json"
     },
     {
-      "path": "../log/tsconfig.build.json"
+      "path": "../log-common/tsconfig.build.json"
     },
     {
       "path": "../exceptions/tsconfig.build.json"
     },
     {
       "path": "../email-verification/tsconfig.build.json"
-    },
-    {
-      "path": "../util/tsconfig.build.json"
     }
   ]
 }

@@ -1,15 +1,14 @@
-import { BaseController, BasePath, Body, Get, Ok, OnError, Param, Patch, Query, ServerError } from '@spinajs/http';
+import { BaseController, BasePath, Body, Get, Ok, OnError, Param, Patch, Query } from '@spinajs/http';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { SYSTEM, authz } from '@spinajs/authz';
 import type { Permission, Principal } from '@spinajs/authz';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { Autoinject } from '@spinajs/di';
-import { DataValidator, ValidationFailed } from '@spinajs/validation';
+import { ValidationFailed } from '@spinajs/validation';
 import { DbConfig } from '@spinajs/configuration-db-source';
 import '@spinajs/authz-orm';
-import { Log, Logger } from '@spinajs/log';
 import { UpdateConfigDto } from '../dto/update-config-dto.js';
-import { SchemaCompileError, validateEntryValue } from '../validation.js';
+import { ConfigEntryValidator } from '../validation.js';
 import { formatBodyErrors } from '../error-messages.js';
 import { ConfigurationUpdateRefused } from '../errors.js';
 import { updateEntry } from '../write.js';
@@ -57,10 +56,7 @@ function entryRef(entry: DbConfig) {
 @BasePath('configuration')
 export class ConfigurationController extends BaseController {
   @Autoinject()
-  protected Validator!: DataValidator;
-
-  @Logger('configuration-http')
-  protected Log!: Log;
+  protected EntryValidator!: ConfigEntryValidator;
 
   /**
    * List configuration entries
@@ -112,7 +108,7 @@ export class ConfigurationController extends BaseController {
    * @response 401 Unauthorized — valid session required
    * @response 403 Forbidden — configuration:update permission required, or configuration:manage for a body with Default or Watch
    * @response 404 Configuration entry not found
-   * @response 500 Registered schema for this slug cannot be compiled
+   * @response 500 Problem document with `code` `configuration.invalid_schema`: the registered schema for this slug cannot be compiled
    */
   @Patch(':slug')
   @Access('configuration:update', { fields: 'filter' })
@@ -124,23 +120,16 @@ export class ConfigurationController extends BaseController {
       await authz().assert(caller, 'configuration:manage', entryRef(entry), entry);
     }
 
-    try {
-      const valueError = validateEntryValue(this.Validator, entry, 'Value', data.Value);
-      if (valueError) {
-        throw new ConfigurationUpdateRefused('configuration.invalid_value', valueError);
-      }
+    const valueError = this.EntryValidator.check(entry, 'Value', data.Value);
+    if (valueError) {
+      throw new ConfigurationUpdateRefused('configuration.invalid_value', valueError);
+    }
 
-      if (data.Default !== undefined) {
-        const defaultError = validateEntryValue(this.Validator, entry, 'Default', data.Default);
-        if (defaultError) {
-          throw new ConfigurationUpdateRefused('configuration.invalid_value', defaultError);
-        }
+    if (data.Default !== undefined) {
+      const defaultError = this.EntryValidator.check(entry, 'Default', data.Default);
+      if (defaultError) {
+        throw new ConfigurationUpdateRefused('configuration.invalid_value', defaultError);
       }
-    } catch (err) {
-      if (err instanceof SchemaCompileError) {
-        return this.schemaCompileError(err);
-      }
-      throw err;
     }
 
     // Assign the raw, validated value(s). The DbConfigValueConverter does all the
@@ -157,19 +146,6 @@ export class ConfigurationController extends BaseController {
     await updateEntry(entry);
 
     return new Ok(present(entry));
-  }
-
-  /**
-   * `DataValidator.hasSchema` compiles the schema lazily via ajv. A schema that
-   * only passed the meta-schema check at startup ( see `@spinajs/validation` )
-   * can still fail strict-mode compilation here, e.g. an unregistered `x-*`
-   * keyword or format - logged and reported instead of falling back to
-   * type-only validation, which would silently skip the constraints the admin
-   * registered for this slug.
-   */
-  private schemaCompileError(err: SchemaCompileError): ServerError {
-    this.Log.error({ error: err }, 'Configuration schema compilation failed');
-    return new ServerError({ error: { message: `configuration schema '${err.Slug}' is invalid` } });
   }
 
   /** The shared entry by slug, loaded as SYSTEM, once `caller` holds each permission on it; otherwise 404, so slugs are not probed. */
