@@ -32,13 +32,9 @@ try {
 
   // The copy button fetches the page's raw Markdown, which connect-src must allow.
   const copy = page.locator("button.markdown-copy").first();
-  const idleLabel = await copy.textContent();
   await copy.click();
-  await page.waitForFunction(
-    `document.querySelector("button.markdown-copy")?.textContent !== ${JSON.stringify(idleLabel)}`,
-  );
-  const label = await copy.textContent();
-  if (label !== "Copied") throw new Error(`copy Markdown button shows "${label ?? ""}"`);
+  // Not waitForFunction: it evaluates its code inside the page, where the CSP forbids eval.
+  await copy.and(page.getByText("Copied", { exact: true })).waitFor();
   console.log("copy Markdown button: Copied");
 
   // Loads Pagefind's module and WASM under the page's CSP, the path the search box takes.
