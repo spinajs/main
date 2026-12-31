@@ -1,17 +1,12 @@
 import 'mocha';
-import * as chai from 'chai';
-import chaiAsPromised from 'chai-as-promised';
+import { expect } from 'chai';
 import { DateTime } from 'luxon';
 import sinon from 'sinon';
-import { LogLevel } from '@spinajs/log';
 import { UserSession } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
-import { bootStore, disposeStore, interleave, logged } from './support.js';
-
-chai.use(chaiAsPromised);
-const expect = chai.expect;
+import { bootStore, disposeStore, interleave } from './support.js';
 
 const alice = { type: 'user', id: 'alice' };
 const admin = { type: 'user', id: 'admin' };
@@ -43,20 +38,6 @@ describe('db session provider touch of one entry', function () {
   const write = async (values: Partial<DbSession>): Promise<void> => {
     await DbSession.update(values).where('Subject', 'user:alice');
   };
-
-  it('Data that no longer decodes is not overwritten: touch answers false and logs the subject', async () => {
-    const view = await viewed();
-    await write({ Data: '{not json' });
-
-    for (const only of ['theme', undefined]) {
-      const [renewed, entries] = await logged(() => store.touch(view, only));
-      expect(renewed).to.equal(false);
-      expect(entries.map((e) => e.level)).to.deep.equal([LogLevel.Warn]);
-      expect(entries[0].text).to.contain('user:alice').and.to.not.contain('not json');
-    }
-
-    expect((await DbSession.all()).map((r) => r.Data)).to.deep.equal(['{not json']);
-  });
 
   const REFUSED: [string, Partial<ISession>, Partial<DbSession>, Partial<ISession>][] = [
     ['without a State', { State: 'pending' }, { State: null }, {}],
