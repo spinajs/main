@@ -2,6 +2,7 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { FrameworkConfiguration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
@@ -109,16 +110,15 @@ export interface Answer {
 /**
  * Boots the server in `before` and stops it in `after` of the enclosing describe; `runs` is cleared before each test.
  * `routeMiddlewares` are names of RouteMiddleware registrations for `http.routes.middlewares`; `overrides` replaces
- * keys of `cache.http`; `scope` 'child' runs the server in a child of the root container.
+ * keys of `cache.http`.
  */
-export function useServer(controllers: readonly (typeof BaseController)[], register: (c: IContainer) => void = () => undefined, routeMiddlewares: readonly string[] = [], overrides: Readonly<Record<string, number>> = {}, scope: 'root' | 'child' = 'root') {
+export function useServer(controllers: readonly (typeof BaseController)[], register: (c: IContainer) => void = () => undefined, routeMiddlewares: readonly string[] = [], overrides: Readonly<Record<string, number>> = {}) {
   const server: { port: number; app?: TestApp } = { port: 0 };
 
   before(async () => {
     globalRouteMiddlewares = routeMiddlewares;
     cacheHttp = overrides;
     server.app = await createTestApp({
-      scope,
       configuration: CacheHttpConfiguration,
       register: (c) => {
         for (const type of controllers) c.register(type).as(BaseController);
@@ -136,7 +136,7 @@ export function useServer(controllers: readonly (typeof BaseController)[], regis
   });
 
   after(async () => {
-    await server.app?.container.get(HttpServer)?.stop();
+    await DI.get(HttpServer)?.stop();
     await server.app?.dispose();
   });
 

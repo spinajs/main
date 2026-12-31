@@ -68,6 +68,9 @@ export class RegionKeyPart extends ResponseCacheKeyPart {
 }
 ```
 
+Register a `ResponseCacheKeyPart`, an `IdempotencyScopePart` or a `CacheScope` as a class, in the root container. One
+registered as a factory, or a `@NewInstance()` class, is not asked, so its part is not in the key.
+
 The principal is `req.storage.Principal`, which `@spinajs/authz-http` resolves. On a per-principal route a request
 runs uncached, and the route logs one warning for each of these reasons:
 

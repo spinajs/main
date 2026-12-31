@@ -11,8 +11,8 @@ import { CacheScope } from './contracts.js';
 @PerChildInstance()
 export class CacheKeys {
   // Read for every key, so a scope registered after the first use of a cache counts too.
-  @LazyInject(Array.chainOf(CacheScope))
-  protected Scopes: Promise<CacheScope[]>;
+  @LazyInject(Array.ofType(CacheScope))
+  protected Scopes: CacheScope[];
 
   /**
    * The key of an entry in its store: the cache, the segments of every scope, then `key`. null when a scope says not to
@@ -20,18 +20,19 @@ export class CacheKeys {
    * another's. An empty part is written '%', which encodeURIComponent never produces: left empty it would put a '//'
    * inside the prefix.
    */
-  public async storeKey(cache: string, key: string): Promise<string | null> {
-    const segments = await this.segments();
+  public storeKey(cache: string, key: string): string | null {
+    const segments = this.segments();
     if (segments === null) return null;
     return `${[cache, ...segments].map((part) => (part === '' ? '%' : encodeURIComponent(part))).join('/')}//${key}`;
   }
 
   /**
    * Each scope as its class name, its count and its own segments, so that no two answers give one key, also between
-   * processes that register different scopes. Ordered by class name, not by registration.
+   * processes that register different scopes. Ordered by class name (the container keeps one class per name), not by
+   * registration.
    */
-  private async segments(): Promise<readonly string[] | null> {
-    const scopes = [...(await this.Scopes)].sort((a, b) => compareStrings(a.constructor.name, b.constructor.name));
+  private segments(): readonly string[] | null {
+    const scopes = [...this.Scopes].sort((a, b) => compareStrings(a.constructor.name, b.constructor.name));
     const segments: string[] = [];
     for (const scope of scopes) {
       const own = scope.segments();

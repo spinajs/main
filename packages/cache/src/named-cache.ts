@@ -68,7 +68,7 @@ export class NamedCache extends Cache {
   }
 
   public async get<T>(key: string, options: CacheReadOptions = {}): Promise<T | undefined> {
-    const storeKey = await this.key(key, options);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return undefined;
     const found = await this.read<T>(storeKey, options);
     return this.outcome(found !== undefined && !found.stale ? found : undefined, options, [])?.value;
@@ -77,7 +77,7 @@ export class NamedCache extends Cache {
   public async set<T>(key: string, value: T, options: CacheOptions): Promise<void> {
     const life = this.lifetime(options);
     const bytes = encodeValue(value);
-    const storeKey = await this.key(key, options);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return;
     const reading = await this.versionsOf(options.tags ?? [], options);
     // After the versions, so a computation that began while they were read does not store over this value either.
@@ -87,7 +87,7 @@ export class NamedCache extends Cache {
 
   public async wrap<T>(key: string, options: CacheOptions, compute: () => Promise<T>): Promise<T> {
     const life = this.lifetime(options);
-    const storeKey = await this.key(key, options);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return compute();
     const found = this.outcome(await this.read<T>(storeKey, options), options, options.tags ?? []);
     if (found === undefined) return this.computeOnce(storeKey, options, life, compute);
@@ -97,7 +97,7 @@ export class NamedCache extends Cache {
 
   public async lookup<T>(key: string, options: CacheOptions): Promise<CacheLookup<T>> {
     const life = this.lifetime(options);
-    const storeKey = await this.key(key, options);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return { hit: false, fill: async () => undefined };
     const tags = options.tags ?? [];
     const found = this.outcome(await this.read<T>(storeKey, options), options, tags);
@@ -112,7 +112,7 @@ export class NamedCache extends Cache {
   }
 
   public async delete(key: string, options: CacheReadOptions = {}): Promise<void> {
-    const storeKey = await this.key(key, options);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return;
     this.flights.forget(storeKey);
     await this.remove(storeKey, options);
@@ -137,8 +137,8 @@ export class NamedCache extends Cache {
     await this.store().clearLocal();
   }
 
-  private async key(key: string, options: CacheReadOptions): Promise<string | null> {
-    const storeKey = await this.Keys.storeKey(this.name, key);
+  private key(key: string, options: CacheReadOptions): string | null {
+    const storeKey = this.Keys.storeKey(this.name, key);
     if (storeKey === null) this.count(CACHE_METRICS.skip, options, { reason: 'scope' });
     return storeKey;
   }
