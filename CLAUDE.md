@@ -56,6 +56,8 @@ package, read the skill first. These are all of them, in `.claude/skills/`:
 - `using-orm`: models, migrations, relations, builder methods, query filters, transactions, SQL that differs per engine.
 - `using-cache`: a value, query result or reply kept for later, its keys and tags, a change that other processes must hear.
 - `using-queue`: background work, events, jobs, retries, schedules, a message sent with a transaction.
+- `using-authz`: a permission, role, policy, `@Access`, a list of allowed rows, an admin command, sharing, a protected job or
+  file.
 - `using-testing`: any test: booting a container or server, fakes, a test database, a request, a manifest.
 - `update-docs`: pages in `docs/<package>/`, new or after a code change.
 - `release-docs`: the docs before a minor or major release.
