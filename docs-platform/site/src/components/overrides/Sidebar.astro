@@ -146,7 +146,13 @@ const owner = currentSidebar(entry)?.package;
   }
 
   @media (min-width: 50rem) {
+    .sidebar-pane {
+      overflow-x: hidden;
+    }
+
+    /* Starlight keeps room for a scrollbar, which would take it from the names. With this width it takes the padding instead. */
     .sidebar-content {
+      width: calc(var(--sl-sidebar-width) - 1px);
       padding: 2rem 1.25rem 2.5rem 2rem;
     }
 
