@@ -3,6 +3,7 @@ import type { ITransactionOptions, OrmDriver } from '@spinajs/orm';
 import { Orm } from '@spinajs/orm';
 import { AuthzAdminBackend, AuthzAdminFailure, AuthzConfigError } from '@spinajs/authz';
 import type { AuthzTx, RememberedBatch } from '@spinajs/authz';
+import { errorMessage } from '@spinajs/exceptions';
 
 import { recordDriver, requireTransaction } from '../../stores/context.js';
 import { VersionRecord, recordValues, toDateTime } from '../../stores/records.js';
@@ -23,7 +24,6 @@ interface EntryKey {
   readonly idem_key: string;
 }
 
-const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const length = (s: string): number => [...s].length;
 
 /** Domains whose authz_version row is known to exist, per connection. */
@@ -74,7 +74,7 @@ async function readTable<T>(driver: OrmDriver, table: string, migration: string,
     if (exists === true) throw e;
     const where = `${table} on connection ${JSON.stringify(driver.Options.Name)}`;
     const what = exists === false ? `table ${where} does not exist; migration ${migration} of @spinajs/authz-rbac creates it` : `cannot read ${where} (has migration ${migration} of @spinajs/authz-rbac run?)`;
-    throw new AuthzConfigError(`DbAuthzAdminBackend: ${what}: ${describe(e)}`, { cause: e });
+    throw new AuthzConfigError(`DbAuthzAdminBackend: ${what}: ${errorMessage(e)}`, { cause: e });
   }
 }
 

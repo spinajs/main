@@ -1,21 +1,20 @@
-import { Bootstrapper, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { CONFIGURATION_CONTAINER_KEY, Configuration } from '@spinajs/configuration';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
-import { AUTHZ_CONFIGURATION_SCHEMA, AuthzConfigError, GLOBAL, SYSTEM } from '@spinajs/authz';
+import { AUTHZ_CONFIGURATION_SCHEMA, GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand, Principal, ResourceRef } from '@spinajs/authz';
 import { CredentialAdminRule, credentialAdminRuleRegistered, runCredentialAdmin } from '@spinajs/authn/hooks';
 import { ActionRefused, Hooks } from '@spinajs/hooks';
 import type { AuthnFacts, CredentialAdminAction, IdentityRef } from '@spinajs/authn/contracts';
 
-import { AuthzCredentialAdminRule, AuthzTargetGuard, CREDENTIAL_ADMIN_PERMISSION_KEY, CredentialAdminConfigBootstrapper, USERS_ACCESS_CONFIGURATION_SCHEMA, USERS_CREDENTIAL_ADMIN_CONFIGURATION_SCHEMA, UserPrincipalFactory } from '../src/index.js';
+import { AuthzCredentialAdminRule, AuthzTargetGuard, CREDENTIAL_ADMIN_PERMISSION_KEY, USERS_ACCESS_CONFIGURATION_SCHEMA, USERS_CREDENTIAL_ADMIN_CONFIGURATION_SCHEMA, UserPrincipalFactory } from '../src/index.js';
 import { rootAdmin } from './support/authz-host.js';
 import { bootChild, disposeChildren, violationPaths } from './support/child-config.js';
 import { bootUsersDb, registerUsersTestHost, seedUser, setIdentityFlags } from './support/users-db.js';
-import { setPastSchema } from './support/set-past-schema.js';
 
 chai.use(chaiAsPromised);
 
@@ -258,16 +257,6 @@ describe('AuthzCredentialAdminRule (users DB, root authz host)', function () {
 
       await expect(new AuthzCredentialAdminRule({ targets }).allowed(actor, await user('member'), 'password-reset')).to.be.rejectedWith('identity store down');
     });
-
-    it('rejects an authz.credentials.permission that is not a permission name, set past the schema', async () => {
-      const actor = await signedIn(await user('useradmin'));
-      const target = await user('member');
-
-      for (const bad of ['', 5, ['users:credentials'], null]) {
-        setPastSchema(await DI.resolve(Configuration), 'authz.credentials.permission', bad);
-        await expect(new AuthzCredentialAdminRule().allowed(actor, target, 'password-reset'), JSON.stringify(bad)).to.be.rejectedWith(AuthzConfigError, /authz\.credentials\.permission/);
-      }
-    });
   });
 
   describe('authz.credentials.permission', () => {
@@ -335,7 +324,7 @@ describe('authz.credentials configuration (users)', () => {
     expect((guard as unknown as Record<string, unknown>).AccessDomain).to.eq('tenant');
   });
 
-  it('is registered again by a Bootstrapper, after DI.clearCache()', () => {
-    expect(DI.RootContainer.getRegisteredTypes(Bootstrapper)).to.include(CredentialAdminConfigBootstrapper);
+  it('is registered at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(USERS_CREDENTIAL_ADMIN_CONFIGURATION_SCHEMA);
   });
 });

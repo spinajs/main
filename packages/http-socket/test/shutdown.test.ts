@@ -5,6 +5,7 @@ import type { Socket } from 'node:net';
 import { io as ioClient, Socket as ClientSocket } from 'socket.io-client';
 import { Adapter, BroadcastOptions } from 'socket.io-adapter';
 import { DI, Injectable } from '@spinajs/di';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { HttpServer, LifecycleState } from '@spinajs/http';
 import { EventFrame, PROTOCOL_VERSION, SYSTEM_EVENTS, ShutdownNotice, WIRE_EVENTS } from '@spinajs/http-socket-common';
 import { BaseSocketController } from '../src/controller.js';
@@ -14,7 +15,7 @@ import { SocketHub } from '../src/hub.js';
 import { IdempotencyStore, MemoryIdempotencyStore } from '@spinajs/idempotency';
 import type { IdempotencyClaim, IdempotencyClaimOptions, StoredReply } from '@spinajs/idempotency';
 import { ISocketCommandContext, STAGE_ORDER, SocketMiddleware } from '../src/interfaces.js';
-import { SHUTDOWN_FLUSH_MS, assertShutdownConfig, shutdownOverrun } from '../src/limits.js';
+import { SHUTDOWN_FLUSH_MS, shutdownOverrun } from '../src/limits.js';
 import { ITestServer, command, connect, connected, delay, errorOf, nextEvent, open, refusalOf, resultOf, startServer, waitFor } from './harness.js';
 import { logText } from './log-text.js';
 import { rawStream } from './stream-client.js';
@@ -542,20 +543,6 @@ describe('socket graceful shutdown', function () {
     expect(t.server.Io).to.be.null;
   });
 
-  it('refuses a drainMs or shutdownRetryAfterMs it cannot use', () => {
-    expect(() => assertShutdownConfig({ drainMs: 0, shutdownRetryAfterMs: 1 })).not.to.throw();
-
-    for (const bad of [
-      { drainMs: -1, shutdownRetryAfterMs: 1 },
-      { drainMs: Number.NaN, shutdownRetryAfterMs: 1 },
-      { drainMs: 2 ** 31, shutdownRetryAfterMs: 1 },
-      { drainMs: 0, shutdownRetryAfterMs: 0 },
-      { drainMs: 0, shutdownRetryAfterMs: Number.POSITIVE_INFINITY },
-    ]) {
-      expect(() => assertShutdownConfig(bad), JSON.stringify(bad)).to.throw(RangeError);
-    }
-  });
-
   it('warns when the http server would cut the drain short', () => {
     expect(shutdownOverrun(5_000, 10_000)).to.be.null;
     expect(shutdownOverrun(8_000, 10_000)).to.deep.equal({ drainMs: 8_000, graceMs: 3 * SHUTDOWN_FLUSH_MS, shutdownTimeoutMs: 10_000 });
@@ -574,11 +561,11 @@ describe('socket graceful shutdown', function () {
       );
 
     expect(await failure({ drainMs: 2 ** 31 }))
-      .to.be.instanceOf(RangeError)
+      .to.be.instanceOf(InvalidConfiguration)
       .with.property('message')
       .that.includes('http.socket.drainMs');
     expect(await failure({ shutdownRetryAfterMs: 0 }))
-      .to.be.instanceOf(RangeError)
+      .to.be.instanceOf(InvalidConfiguration)
       .with.property('message')
       .that.includes('http.socket.shutdownRetryAfterMs');
   });

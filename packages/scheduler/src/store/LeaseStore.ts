@@ -1,13 +1,13 @@
 import { Injectable, NewInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import type { IWhereBuilder } from '@spinajs/orm';
+import { PROCESS_REPLICA_ID } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { isTerminalStatus, type RunStatus } from '../contract.js';
 import { ScheduleModel } from '../models/ScheduleModel.js';
 import { RunModel } from '../models/RunModel.js';
-import { defined } from '../models/converters.js';
+import { omitUndefined } from '@spinajs/util';
 import { GLOBAL_TENANT, runScheduleKey, scheduleRow, type ScheduleRef } from './keys.js';
-import { defaultReplicaId } from './replica.js';
 
 export interface OccurrenceInput {
   name: string;
@@ -54,10 +54,10 @@ const occurrenceRow = (o: OccurrenceInput) => scheduleRow({ name: o.name, tenant
 @NewInstance()
 @Injectable()
 export class LeaseStore {
-  @Config('scheduler.leaseTtl', { defaultValue: 60_000 })
+  @Config('scheduler.leaseTtl')
   public LeaseTtl: number;
 
-  constructor(public readonly ReplicaId: string = defaultReplicaId()) {}
+  constructor(public readonly ReplicaId: string = PROCESS_REPLICA_ID) {}
 
   /** Takes the schedule lease and advances NextRunAt in one statement, so a won occurrence is never fired twice. */
   public async tryClaimOccurrence(o: OccurrenceInput): Promise<boolean> {
@@ -174,7 +174,7 @@ export class LeaseStore {
     now: number,
     patch: RunProgressPatch = {},
   ): Promise<{ ok: boolean; cancelRequested: boolean }> {
-    const r = await RunModel.update({ ...defined(patch), LeaseUntil: now + this.LeaseTtl, UpdatedAt: now })
+    const r = await RunModel.update({ ...omitUndefined(patch), LeaseUntil: now + this.LeaseTtl, UpdatedAt: now })
       .where('Id', runId)
       .where('LeaseOwner', this.ReplicaId)
       .where('Attempt', attempt)

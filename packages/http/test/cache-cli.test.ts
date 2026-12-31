@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { Cli } from '@spinajs/cli';
 import { publishedFs } from '@spinajs/fs';
-import { createTestApp } from '@spinajs/testing';
+import { createTestApp, testManifest, withManifest } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { dir, TestConfiguration } from './common.js';
 
@@ -32,8 +32,8 @@ describe('http:controllers:cache run by the CLI', function () {
   it('writes the cache when nothing resolved fsService before the CLI', async () => {
     const cache = cacheDir;
     class CliConfiguration extends TestConfiguration {
-      public async resolve(): Promise<void> {
-        await super.resolve();
+      public async load(): Promise<void> {
+        await super.load();
         this.set(['system', 'dirs', 'cli'], [dir('./../src/cli')]);
         this.set(['system', 'dirs', 'controllers'], [dir('./controllers2')]);
         this.set(
@@ -46,6 +46,8 @@ describe('http:controllers:cache run by the CLI', function () {
     app = await createTestApp({
       configuration: CliConfiguration,
       register: (c) => {
+        // The controller listing is cached per process and keyed by the manifest: one of its own makes it scan controllers2.
+        withManifest(testManifest(), 'off')(c);
         c.register(() => ['node', 'script.js', 'http:controllers:cache']).as('__cli_argv_provider__');
       },
     });

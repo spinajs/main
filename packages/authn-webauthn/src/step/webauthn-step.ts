@@ -9,7 +9,6 @@ import { isPlainObject } from '@spinajs/util';
 import { WebAuthnCredentialExists, WebAuthnCredentialStore } from '../contracts.js';
 import { WebAuthnChallengeStore, newChallenge, takeChallenge } from '../challenge.js';
 import { assertionJson, assertionOptions, registrationJson, registrationOptions, verifiedAssertion, verifiedRegistration } from '../ceremony.js';
-import { assertWebAuthnOptions } from '../options.js';
 import type { WebAuthnOptions } from '../options.js';
 import { NAME_MAX } from '../store/checks.js';
 import { WebAuthnInvalidResponse, WebAuthnNotEnrolled } from './errors.js';
@@ -173,7 +172,7 @@ export class WebAuthnMfaStep extends MfaStep {
     const credentials = this.given.credentials ?? this.Credentials;
     const challenges = this.given.challenges ?? this.Challenges;
     if (!credentials || !challenges) throw new InvalidOperation('WebAuthnMfaStep: no WebAuthnCredentialStore or WebAuthnChallengeStore is registered; import "@spinajs/authn-webauthn/db" or register both');
-    const options = assertWebAuthnOptions(this.given.options ?? this.WebAuthnConfig);
+    const options = this.given.options ?? this.WebAuthnConfig;
     const identities = this.given.identities !== undefined ? this.given.identities : (this.IdentityStore ?? null);
     this.resolved = { credentials, challenges, recoveryCodes: this.given.recoveryCodes ?? this.RecoveryCodes ?? null, options, identities };
     return this.resolved;

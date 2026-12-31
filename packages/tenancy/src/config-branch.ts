@@ -6,7 +6,7 @@ import { Log, Logger } from '@spinajs/log-common';
 import { BoundedMap, isPathPrefix, isPlainObject } from '@spinajs/util';
 import { MAX_TENANTS } from './bounded.js';
 import { TenantSettingsUnavailable } from './errors.js';
-import { TENANCY_DEFAULTS } from './schema.js';
+import './schema.js';
 import { currentTenant } from './scope.js';
 import { TenancyServices } from './services.js';
 import { CLOSED_CONFIGURATION_ROOTS, overridablePaths, overridesOf } from './settings.js';
@@ -63,7 +63,7 @@ export class TenantBranchProvider extends ConfigurationBranchProvider {
   private configuration: Configuration | undefined;
 
   // Read at attach: valuesOf runs inside Configuration.get and must not read the configuration itself.
-  private settingsTtlMs: number = TENANCY_DEFAULTS.registryCacheMs;
+  private settingsTtlMs = 0;
 
   // By settings object: the configuration checks a map once, so a tenant answers the same map while its settings stay.
   private overrides = new WeakMap<object, ReadonlyMap<string, unknown>>();
@@ -72,9 +72,9 @@ export class TenantBranchProvider extends ConfigurationBranchProvider {
   private reported = new BoundedMap<string, string>(MAX_TENANTS);
 
   public attach(configuration: Configuration): void {
-    this.paths = overridablePaths(configuration.get<unknown>('tenancy.config.overridable'));
+    this.paths = overridablePaths(configuration.get<string[]>('tenancy.config.overridable'));
     this.rootSet = new Set(this.paths.map((path) => path[0]));
-    this.settingsTtlMs = configuration.get<number>('tenancy.registryCacheMs', TENANCY_DEFAULTS.registryCacheMs);
+    this.settingsTtlMs = configuration.get<number>('tenancy.registryCacheMs');
     this.configuration = configuration;
     this.overrides = new WeakMap();
     this.reported = new BoundedMap(MAX_TENANTS);

@@ -18,6 +18,8 @@ import { OidcLogin } from '../src/login.js';
 import { CoreOidcAccountLinks, OidcAccountLinks } from '../src/links.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 
 const ORIGIN = 'https://app.example.test';
 
@@ -107,6 +109,10 @@ const statusOf = (r: AuthenticationResult) => (r.status === 'failure' ? `failure
 
 describe('authn-oidc under the core service', function () {
   this.timeout(30000);
+  // DataValidator, which the controller takes, is a singleton: it reads the root container's Configuration.
+  let root: TestApp;
+  before(async () => (root = await createTestApp({ bootstrap: false, config: {} })));
+  after(() => root.dispose());
   const opened: IContainer[] = [];
   const open = async (...a: Parameters<typeof core>) => {
     const c = await core(...a);

@@ -1,6 +1,10 @@
 import { AuthzAdminFailure } from '@spinajs/authz';
 import type { AuthzAdminError, Principal } from '@spinajs/authz';
+import { adminErrorStatus } from '@spinajs/authz-http';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
+import { withProblemFields } from '@spinajs/http';
+
+const HOOK_CODE = 'hook:';
 
 /**
  * The caller as the actor of AuthzAdmin commands and account guard checks: an authenticated user principal. Anything
@@ -15,25 +19,24 @@ export function userActor(principal: Principal | null | undefined): Principal {
   return principal;
 }
 
-/** The AdminGuard refusals: the caller may not make this change. */
-const FORBIDDEN_CODES: ReadonlySet<string> = new Set(['escalation', 'protected_role', 'forbidden', 'self_lockout', 'last_holder']);
-
-/** The caller named a role that cannot be held there. */
-const INVALID_CODES: ReadonlySet<string> = new Set(['unknown_role', 'not_assignable', 'wrong_scope_type']);
-
-/** The HTTP exception for an AuthzAdmin refusal, or undefined when the code is not one the routes answer. */
+/**
+ * The exception http answers with the status `adminErrorStatus` gives the code, an action hook's refusal with the fields of
+ * `asActionRefusal`; undefined for a code that stays the failure it is, a server error: `hook_error`, and `not_found` and
+ * `conflict`, which a grant or a revoke at GLOBAL never gets from a rule.
+ */
 export function refusalOf(error: AuthzAdminError, field = 'Role'): Error | undefined {
   const cause = new AuthzAdminFailure(error.code, error.message, error.field);
 
-  if (FORBIDDEN_CODES.has(error.code)) {
-    return new Forbidden(error.message, cause);
+  switch (adminErrorStatus(error.code)) {
+    case 400:
+      return new InvalidArgument(`Role refused: ${error.message}`, field, error.code, cause);
+    case 403: {
+      const refused = new Forbidden(error.message, cause);
+      return error.code.startsWith(HOOK_CODE) ? withProblemFields(refused, { error: 'action_refused', code: error.code.slice(HOOK_CODE.length) }) : refused;
+    }
+    default:
+      return undefined;
   }
-
-  if (INVALID_CODES.has(error.code)) {
-    return new InvalidArgument(`Role refused: ${error.message}`, field, error.code, cause);
-  }
-
-  return undefined;
 }
 
 /** Runs `work`, turning a thrown AuthzAdmin refusal into its HTTP exception; anything else is rethrown. */

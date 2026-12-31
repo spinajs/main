@@ -1,12 +1,11 @@
 import { Autoinject, Injectable } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, isDevOrTestEnv } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
-import { isLenientAuthnEnv } from '@spinajs/authn/env';
 import '../register-schema.js';
 import '@spinajs/authn-session/register-schema';
-import { CsrfGuard, HTTP_STATUS_CODE, CSRF_REFUSED_BODY, RawJsonResponse, ServerMiddleware, parseAllowedOrigins, parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
+import { CsrfGuard, HTTP_STATUS_CODE, CSRF_REFUSED_BODY, RawJsonResponse, ServerMiddleware, parseAllowedOrigins, parseOrigin, requestOrigin } from '@spinajs/http';
 import type { OriginRefusal, ProxyTrust, Request, Response } from '@spinajs/http';
-import { SESSION_COOKIE_BASE_NAME, appEnvOf, sessionCookieSameSite } from '@spinajs/authn-session';
+import { appEnvOf, sessionCookieSameSite } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { Log, Logger } from '@spinajs/log';
 
@@ -29,7 +28,7 @@ export interface SameSiteNoneCheck {
  * off or lists no allowed origin.
  */
 export function assertSameSiteNoneProtected(check: SameSiteNoneCheck): void {
-  if (check.sameSite !== 'none' || isLenientAuthnEnv(check.env)) return;
+  if (check.sameSite !== 'none' || isDevOrTestEnv(check.env)) return;
   if (!check.csrfEnabled || check.allowedOrigins.size === 0) {
     throw new InvalidOption(
       'authn.session.cookie.sameSite is none, so browsers send the session cookie on cross-site requests: keep the CSRF guard on (http.csrf.enabled) and list the cross-site origins that use the session in http.csrf.allowedOrigins, or use SameSite strict or lax',
@@ -74,16 +73,16 @@ function warnRefused(log: Log, origin: string | undefined, fetchSite: unknown, o
 @Injectable(ServerMiddleware)
 export class CsrfOriginGuard extends CsrfGuard {
   @Config('authn.http.csrf.enabled')
-  protected DeprecatedEnabled: unknown;
+  protected DeprecatedEnabled: boolean;
 
   @Config('authn.http.csrf.allowedOrigins')
-  protected DeprecatedAllowedOrigins: readonly string[] | null;
+  protected DeprecatedAllowedOrigins: readonly string[];
 
   @Config('authn.http.csrf.unauthenticatedRoutes')
   protected DeprecatedUnauthenticatedRoutes: readonly string[] | undefined;
 
   @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig;
+  protected SessionCookie: ISessionCookieConfig & { name: string };
 
   // An injected Configuration: appEnvOf reads its Env for the SR-16 rule, which @Config cannot express.
   @Autoinject(Configuration)
@@ -93,7 +92,7 @@ export class CsrfOriginGuard extends CsrfGuard {
   protected Log!: Log;
 
   protected enabled(): boolean {
-    return super.enabled() && this.DeprecatedEnabled !== false;
+    return super.enabled() && this.DeprecatedEnabled;
   }
 
   protected allowedOrigins(): ReadonlySet<string> {
@@ -103,12 +102,8 @@ export class CsrfOriginGuard extends CsrfGuard {
   protected ambientCookies(): readonly string[] {
     // authn-session adds the __Host- prefix only when its `hostPrefix` setting resolves on (`auto` is off in
     // development and test), so either form can be the session cookie.
-    const base = this.SessionCookie?.name ?? SESSION_COOKIE_BASE_NAME;
+    const base = this.SessionCookie.name;
     return [...super.ambientCookies(), base, `__Host-${base}`];
-  }
-
-  protected ownOrigin(req: Request): string | undefined {
-    return ownOrigin(req, requestProxyTrust(req));
   }
 
   protected refuse(_reason: OriginRefusal, req: Request): Response {
@@ -117,7 +112,7 @@ export class CsrfOriginGuard extends CsrfGuard {
   }
 
   public async resolve(): Promise<void> {
-    assertSameSiteNoneProtected({ sameSite: sessionCookieSameSite(this.SessionCookie ?? {}), csrfEnabled: this.enabled(), allowedOrigins: this.allowedOrigins(), env: appEnvOf(this.Configuration) });
+    assertSameSiteNoneProtected({ sameSite: sessionCookieSameSite(this.SessionCookie), csrfEnabled: this.enabled(), allowedOrigins: this.allowedOrigins(), env: appEnvOf(this.Configuration) });
     await super.resolve();
   }
 
@@ -129,8 +124,8 @@ export class CsrfOriginGuard extends CsrfGuard {
 
   private warnDeprecated(): void {
     const used = [
-      this.DeprecatedEnabled === false ? 'enabled' : undefined,
-      (this.DeprecatedAllowedOrigins ?? []).length > 0 ? 'allowedOrigins' : undefined,
+      this.DeprecatedEnabled ? undefined : 'enabled',
+      this.DeprecatedAllowedOrigins.length > 0 ? 'allowedOrigins' : undefined,
       this.DeprecatedUnauthenticatedRoutes !== undefined ? 'unauthenticatedRoutes' : undefined,
     ].filter((k) => k !== undefined);
     if (used.length === 0) return;

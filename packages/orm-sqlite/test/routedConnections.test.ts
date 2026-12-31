@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { ConnectionRouter, executeSql, Orm, OrmConnectionMissing, sql } from '@spinajs/orm';
@@ -6,10 +7,8 @@ import type { Builder, ModelBase, OrmDriver } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import _ from 'lodash';
 import { SqliteOrmDriver } from '../src/index.js';
 import { TEST_MIGRATION_TABLE_NAME } from './common.js';
-import { mergeArrays } from './util.js';
 import { bootUow, UowOrder, UowOrderItem, UowTag } from './uowFixture.js';
 import { UowMigration_2026_07_26_00_00_00 } from './migrations/UowMigration_2026_07_26_00_00_00.js';
 
@@ -18,23 +17,18 @@ chai.use(chaiAsPromised);
 
 /** Two in-memory databases: a row is where its statement ran, nowhere else. */
 class TwoDatabases extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          MigrationCheck: 'off',
-          Connections: [
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: TEST_MIGRATION_TABLE_NAME } },
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-b' },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        MigrationCheck: 'off',
+        Connections: [
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: TEST_MIGRATION_TABLE_NAME } },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-b' },
+        ],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 

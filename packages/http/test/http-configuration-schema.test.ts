@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import Ajv from 'ajv';
 
-import { HttpConfigBootstrapper } from '../src/bootstrap.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -27,15 +26,35 @@ describe('http configuration schema', () => {
     });
   });
 
+  describe('cookie.secret', () => {
+    it('refuses a value whose protocol is not registered, in any case', async () => {
+      for (const secret of ['aws-secrets://prod/cookie-secret', 'AWS-Secrets://prod/cookie-secret']) {
+        expect(await bad({ cookie: { secret } }), secret).to.deep.eq(['http.cookie.secret']);
+      }
+    });
+
+    it('accepts a secret that holds :// further on', async () => {
+      expect(await bad({ cookie: { secret: 'a+b/c=://d' } })).to.deep.eq([]);
+    });
+  });
+
+  describe('cookie.options', () => {
+    it('keeps the other defaults when the app sets one option', async () => {
+      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { http: { cookie: { options: { sameSite: 'lax' } } } } });
+      expect(configuration.get('http.cookie.options')).to.deep.eq({ maxAge: 900000, httpOnly: true, sameSite: 'lax' });
+    });
+  });
+
   describe('static.order', () => {
     it('defaults to 4.5', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
       expect(configuration.get('http.static.order')).to.eq(4.5);
     });
 
-    it('accepts a number and Infinity, refuses anything else', async () => {
+    it('accepts a finite number, refuses anything else', async () => {
       expect(await bad({ static: { order: 4.5 } })).to.deep.eq([]);
-      expect(await bad({ static: { order: Infinity } })).to.deep.eq([]);
+      // the helper passes the config through JSON, where Infinity is null; '1e999' is coerced to it
+      expect(await bad({ static: { order: '1e999' } })).to.include('http.static.order');
       expect(await bad({ static: { order: 'late' } })).to.include('http.static.order');
     });
   });
@@ -128,7 +147,10 @@ describe('http configuration schema', () => {
 
   describe('throttle', () => {
     it('names the bad rule field', async () => {
-      expect(await bad({ throttle: { rules: [{ path: '/a', limit: 0, windowSeconds: 60 }] } })).to.include('http.throttle.rules.0.limit');
+      expect(await bad({ throttle: { rules: [{ path: '/a', limit: -1, windowSeconds: 60 }] } })).to.include('http.throttle.rules.0.limit');
+      expect(await bad({ throttle: { rules: [{ path: '/a', limit: 0, windowSeconds: 60 }] } }), 'limit 0 closes the path').to.deep.eq([]);
+      expect(await bad({ throttle: { rules: [{ path: '/a', limit: 5, windowSeconds: 0 }] } })).to.include('http.throttle.rules.0.windowSeconds');
+      expect(await bad({ throttle: { rules: [{ path: '/a', limit: 5, windowSeconds: 60, headers: 'yes' }] } })).to.include('http.throttle.rules.0.headers');
       expect(await bad({ throttle: { rules: [{ path: '/a', limit: 5, windowSeconds: 1.5 }] } })).to.include('http.throttle.rules.0.windowSeconds');
       expect(await bad({ throttle: { rules: [{ path: '', limit: 5, windowSeconds: 60 }] } })).to.include('http.throttle.rules.0.path');
       for (const ipv6Prefix of [15, 129, 64.5]) expect(await bad({ throttle: { ipv6Prefix } }), String(ipv6Prefix)).to.include('http.throttle.ipv6Prefix');
@@ -158,17 +180,13 @@ describe('http configuration schema', () => {
   });
 
   it('reports every violation, not the first', async () => {
-    const found = await bad({ trustProxy: -1, cors: { origins: ['nope'] }, throttle: { rules: [{ path: '/a', limit: 0, windowSeconds: 60 }] } });
+    const found = await bad({ trustProxy: -1, cors: { origins: ['nope'] }, throttle: { rules: [{ path: '/a', limit: -1, windowSeconds: 60 }] } });
     expect(found).to.include.members(['http.trustProxy', 'http.cors.origins.0', 'http.throttle.rules.0.limit']);
   });
 });
 
-describe('HttpConfigBootstrapper', () => {
-  afterEach(disposeTestApps);
-
-  it('registers the http schema under __configurationSchema__', async () => {
-    await createTestApp({ bootstrap: false, config: {} });
-    new HttpConfigBootstrapper().bootstrap();
+describe('http configuration schema registration', () => {
+  it('registers the schema when the module loads', () => {
     const schemas = (DI.get(Array.ofType('__configurationSchema__' as never)) as unknown[] | null) ?? [];
     expect(schemas).to.include(HTTP_CONFIGURATION_SCHEMA);
   });

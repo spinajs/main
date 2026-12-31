@@ -182,14 +182,13 @@ for (const note of await notes.list()) {
 ## How it works
 
 1. Importing `@spinajs/electron` in main registers `ElectronPathVariables` as a config variable named `electron-path`. `SqliteOrmDriver.connect()` passes `Filename` through `format()`, which replaces `${electron-path:userData}` with `app.getPath('userData')`. See [Electron path variables](../06-electron-path-variables.md).
-2. `resolveMigrationTool()` boots the `Orm` with the migration check off and returns an `OrmMigrator`. `migrate()` applies the pending migrations under a run lock and runs their `data()` seeds. The `Orm` it booted is the one every later `DI.resolve(Orm)` and model call uses. See [Migrations](../../orm/10-migrations.md#deploying-migrations).
+2. `resolveMigrationTool()` boots the `Orm` with the migration check off and returns an `OrmMigrator`. `migrate()` applies the pending migrations under a run lock and runs their `data()` seeds. The `Orm` it booted is the one every later `DI.resolve(Orm)` and model call uses. See [Running migrations](../../orm/31-running-migrations.md#deploying-migrations).
 3. On every later launch `migrate()` finds nothing pending; a new version of the app ships a new migration class and the same call applies it.
 4. The renderer's `call('list', 'NotesService', [])` reaches `NotesService.list()` in main, as `SYSTEM` when the app boots authz. Model queries run only in main, where the real SQLite driver is. See [Main process IPC bridge](../01-main-process-bridge.md#async-service-call-call).
 
 ## Variations
 
 - **Several writes as one unit.** Run them in a transaction inside the facade method; the renderer cannot hold a transaction over IPC. See [Run writes in a transaction](../../orm/recipes/04-run-writes-in-a-transaction.md).
-- **Read-only SQL from the renderer.** The renderer ORM bridge forwards `executeOnDb(sql, params, QueryContext.Select)` to the main connection. Allow it in the preload with `callOnOrmConnection` limited to `notes: ['executeOnDb']` only for trusted windows: the main side runs any statement it gets, writes included. See [Renderer ORM bridge](../05-renderer-orm.md).
 - **A portable install.** Point `Filename` at `${electron-path:cwd}/data/notes.sqlite` to keep the database next to the executable. The install folder is often read-only; check that it is writable before you choose this.
 - **More about the driver.** Foreign keys, read handles, transactional DDL and error classes are in [Set up a SQLite database file](../../orm-sqlite/recipes/01-set-up-a-database-file.md).
 
@@ -197,7 +196,7 @@ for (const note of await notes.list()) {
 
 - **`npx spinajs migrate-up` on this config.** The CLI runs in plain Node, where `electron-path` is not registered. `format()` replaces an unknown variable with an empty string, so `Filename` becomes `/notes.sqlite`. Migrate from inside the app, as in step 3, or give the CLI a config with a plain path.
 - **Resolving the `Orm` before the migration.** Anything that resolves the `Orm` first (a service with `@Autoinject() Orm`, a model query) boots it with the migration check on: the boot fails with `PendingMigrationsException`, and `resolveMigrationTool()` refuses an `Orm` that did boot. Call `bootDatabase()` first.
-- **Model queries in the renderer.** The renderer `Orm` uses `RendererOrmDriverBridge`, whose `execute()` returns the driver, not rows. A model query in the renderer resolves with that driver instead of rows. Keep model code in main.
+- **Model queries in the renderer.** The renderer has no `Orm` and no database driver. Keep model code in main and call it through a service.
 - **Returning models.** A `Note` is a class instance with ORM state; return plain objects, as `toNote()` does.
 - **`sqlite3` built for Node, not Electron.** The native module must match Electron's ABI, or the driver fails to load when `@spinajs/orm-sqlite` is imported.
 - **Two copies of the app.** Both open the same file. Use Electron's `app.requestSingleInstanceLock()` when only one copy should run.
@@ -205,7 +204,6 @@ for (const note of await notes.list()) {
 ## See also
 
 - [Electron path variables](../06-electron-path-variables.md)
-- [Renderer ORM bridge](../05-renderer-orm.md)
 - [Migrations](../../orm/10-migrations.md)
 - [Map a table to a model and query it](../../orm/recipes/01-model-a-table-and-query-it.md)
 - [Set up a SQLite database file](../../orm-sqlite/recipes/01-set-up-a-database-file.md)

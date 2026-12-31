@@ -4,17 +4,17 @@
 
 ## How it works
 
-1. **Resolve.** `FileTarget.resolve()` merges options, lowest first: `LOG_FILE_DEFAULTS`, the `logger.file` config, the target's `options`. It throws `InvalidOption` when `path` is missing.
+1. **Resolve.** `FileTarget.resolve()` merges the target's `options` over the `logger.file` config, whose defaults the schema fills. It throws `InvalidOption` when `path` is missing.
 2. **Async init.** It starts `init()` and keeps the promise in `Ready`:
    1. `getFs(options.fs)` and `getFs(options.archiveFs)` (default: the same provider); a provider that does not resolve fails init;
    2. `mkdir` of the active log's directory, and of `archivePath` when set;
    3. builds the `ILogArchiveContext` and resolves a `LogArchiveService`, which starts the rotation strategy.
-   A failed init sets `HasError` and `Error` and logs to the `LogFileTarget` logger (first failure only).
+   A failed init sets `HasError` and `Error` and logs to the `LogFileTarget` logger (first failure only). A retry that succeeds clears both.
 3. **Queue.** It creates a `BatchQueue<string>` with `maxBatch = maxBufferSize`, `maxQueue = maxQueueSize`, a `flushInterval` timer (`unref()`'d) and `onFlush = append`.
 4. **Write.** `write(entry)` returns at once when disabled or disposed. Otherwise it calls `formatEntry(entry)` (layout for `FileTarget`, JSON for `JsonFileTarget`) and enqueues the line. When the buffer reaches `maxBufferSize`, `write()` awaits the flush.
-5. **Append.** `append(batch)` awaits `Ready`; when init failed before an fs provider resolved, it runs `init()` again and, if that fails too, puts the batch back. Then it takes the write lock, recomputes the active path and calls `fs.append(path, lines.join(EOL) + EOL)`. On failure it logs the error and puts the batch back at the front of the queue.
+5. **Append.** `append(batch)` awaits `Ready`; when init failed before an fs provider resolved, it runs `init()` again and, if that fails too, puts the batch back. Then it takes the write lock, recomputes the active path and calls `fs.append(path, lines.join(EOL) + EOL)`. On failure it puts the batch back at the front of the queue and logs the error, once until an append succeeds again.
 6. **Overflow.** Past `maxQueueSize` the oldest lines are dropped, and one warning per overflow episode goes to the `LogFileTarget` logger.
-7. **Dispose.** `dispose()` stops accepting writes, flushes the queue and stops the archive service.
+7. **Dispose.** `dispose()` stops accepting writes, flushes the queue, waits for a running init and stops the archive service. When this last append fails, an error on the `LogFileTarget` logger says how many lines were not written.
 
 ```mermaid
 sequenceDiagram
@@ -58,8 +58,7 @@ sequenceDiagram
 
 `layout` (flat, on the definition) sets the line format of `FileTarget`; `JsonFileTarget` ignores it.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 module.exports = {
   fs: {
     providers: [{ service: 'fsNative', name: 'app-logs', basePath: '/var/log/shop' }],
@@ -71,7 +70,8 @@ module.exports = {
         name: 'App',
         type: 'FileTarget',
         layout: '${utcdatetime} ${level} ${message} (${logger})',
-        options: { fs: 'app-logs', path: 'app_${date:yyyy_MM_dd}.log', archivePath: 'archive', maxArchiveFiles: 14 },
+        // one archive per day, the last 14 kept
+        options: { fs: 'app-logs', path: 'app.log', archivePath: 'archive', archiveStrategy: 'CronLogArchiveStrategy', rotate: '0 0 0 * * *', maxArchiveFiles: 14 },
       },
       { name: 'Events', type: 'JsonFileTarget', options: { fs: 'app-logs', path: 'events/events.ndjson' } },
     ],
@@ -97,10 +97,10 @@ Overridable members of `FileTarget`: `formatEntry(entry)` (one line per entry), 
 ## Important behaviour
 
 - **`${logger}` in `path` is the target name**, not the logger name: one file target serves every logger routed to it.
-- **Only the first file target is shared.** DI caches the first `FileTarget` instance it builds; every other `FileTarget` definition gets a new instance each time a logger resolves it. N loggers routed to it make N writers, each with its own buffer, flush timer and archive service, appending to the same file.
-- **Init is retried while the fs provider is missing.** When the provider does not resolve at init (eg. `fsService` has not booted), every flush runs `init()` again; lines stay queued, up to `maxQueueSize`, until it succeeds. Other init failures (a failed `mkdir`, a bad rotation setting) are not retried.
+- **One writer per target `name`.** Every logger routed to a definition shares one instance: one buffer, one flush timer, one archive service. A second definition with a `name` already in use returns the first instance and its options, so give each file target its own `name`.
+- **Init is retried while the fs provider is missing.** When the provider does not resolve at init (eg. `fsService` has not booted), every flush runs `init()` again; lines stay queued, up to `maxQueueSize`, until it succeeds. The `spinajs` bin does not boot `fsService`: see [Running the CLI](../cli/01-running-the-cli.md#important-behaviour). Other init failures (a failed `mkdir`, a bad rotation setting) are not retried: lines are still appended, but the file is never rotated.
 - The target logs its own errors to the `LogFileTarget` logger, so that logger may route back to the same target.
-- A date-based `path` switches files on the next append, and the archive context's `activePath` follows it.
+- A date-based `path` switches files on the next append, and the archive context's `activePath` follows it. The file of an earlier date is not archived and never deleted. For one file per day with retention, use a fixed `path` and [rotate it every night](06-file-rotation-and-retention.md#configuration).
 - `write()` resolves even when appends fail (self-healing): `RetryingTarget` and `FallbackGroupTarget` do not see file failures as rejections.
 - Lines dropped on overflow are strings, so they never reach `OnDropped`.
 - The flush timer is `unref()`'d: it never keeps the process alive. Buffered lines are lost on a hard exit unless you flush; see [Bootstrap, flushing and shutdown](14-bootstrap-flushing-and-shutdown.md).

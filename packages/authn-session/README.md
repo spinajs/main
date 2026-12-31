@@ -1,6 +1,7 @@
 # `@spinajs/authn-session`
 
-Session issuing, stores and codecs for SpinaJS authentication.
+Session issuing, stores and codecs for SpinaJS authentication. `@spinajs/authn-session/testing` has
+`runSessionProviderConformance()`, the mocha suite that checks a session store you write.
 
 ## Your own session class
 

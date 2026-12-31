@@ -10,7 +10,7 @@ An order is saved and an `OrderPlaced` event is emitted. If the transaction roll
 
 ## What you need
 
-- Packages: `@spinajs/queue`, `@spinajs/orm` with a SQLite, PostgreSQL or MySQL driver. SQL Server is not supported yet.
+- Packages: `@spinajs/queue`, `@spinajs/orm` with a SQLite, PostgreSQL, MySQL or SQL Server driver ([Supported databases](../10-outbox.md#supported-databases)).
 - `db.DefaultConnection` set: outbox times are read from that database's clock.
 - The queue migrations applied; with the outbox on, the `queue_outbox` table is created on every connection in `queue.outbox.connections`.
 
@@ -21,8 +21,7 @@ An order is saved and an `OrderPlaced` event is emitted. If the transaction roll
 3. Let the relay run. Every process that resolves `QueueService` runs one by default; it publishes right after each commit and every `tick` ms.
 4. Make consumers tolerate duplicates: the relay publishes at least once.
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   db: { DefaultConnection: 'orders' },
   queue: {

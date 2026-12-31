@@ -3,6 +3,7 @@
  * afterwards). Connection settings come from ORM_TEST_MYSQL_* (see README).
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm, QueryContext } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -24,15 +25,15 @@ const DATABASE = `tl02b9_${randomUUID().slice(0, 8)}`;
 const CONNECTION = 'upsert-guard';
 
 class UpsertGuardConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-    this.Config.db = {
-      ...(this.Config.db as object),
-      Migration: { Startup: false },
-      StrictTableCheck: false,
-      DefaultConnection: CONNECTION,
-      Connections: [{ Driver: 'orm-driver-mysql', Name: CONNECTION, ...SERVER, Database: DATABASE }],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        Migration: { Startup: false },
+        StrictTableCheck: false,
+        DefaultConnection: CONNECTION,
+        Connections: [{ Driver: 'orm-driver-mysql', Name: CONNECTION, ...SERVER, Database: DATABASE }],
+      },
     };
   }
 }

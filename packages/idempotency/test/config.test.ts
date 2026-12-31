@@ -2,7 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import assert from 'node:assert/strict';
 import { Configuration } from '@spinajs/configuration';
-import { IdempotencyService } from '../src/index.js';
+import { DI } from '@spinajs/di';
+import { IDEMPOTENCY_CONFIGURATION_SCHEMA, IdempotencyService } from '../src/index.js';
 import { bootIdempotencyApp } from './support/app.js';
 
 describe('idempotency configuration', function () {
@@ -15,6 +16,10 @@ describe('idempotency configuration', function () {
     } finally {
       await app.dispose();
     }
+  });
+
+  it('registers the schema at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(IDEMPOTENCY_CONFIGURATION_SCHEMA);
   });
 
   it('takes a lease in milliseconds as well as a duration', async () => {

@@ -13,13 +13,12 @@ import { resolveChain } from '../host/di.js';
 import { adminActor, adminContainer } from './context.js';
 import type { AdminCallContext } from './context.js';
 import { ScopeForgetter, WritableScopeAttributeStore } from './ports.js';
-import { isObject } from '../engine/internal/util.js';
-
-const name = (v: unknown): string => (isObject(v) && typeof v.constructor === 'function' ? v.constructor.name : String(v));
+import { isObjectLike } from '@spinajs/util';
+import { constructorName } from '../describe.js';
 
 function nodeOf(scope: unknown): ResourceRef {
-  if (isObject(scope) && scope.type === GLOBAL.type) throw new AuthzAdminFailure('conflict', 'GLOBAL cannot be forgotten', 'scope');
-  if (!isObject(scope) || typeof scope.type !== 'string' || scope.type === '' || typeof scope.id !== 'string' || scope.id === '') throw new AuthzAdminFailure('conflict', 'scope.forget needs one node: a resource ref with a type and an id', 'scope');
+  if (isObjectLike(scope) && scope.type === GLOBAL.type) throw new AuthzAdminFailure('conflict', 'GLOBAL cannot be forgotten', 'scope');
+  if (!isObjectLike(scope) || typeof scope.type !== 'string' || scope.type === '' || typeof scope.id !== 'string' || scope.id === '') throw new AuthzAdminFailure('conflict', 'scope.forget needs one node: a resource ref with a type and an id', 'scope');
   return { type: scope.type, id: scope.id };
 }
 
@@ -34,10 +33,10 @@ async function forgetNode(container: IContainer, scope: ResourceRef, ctx: AdminC
 
   const forgetters = await resolveChain(container, ScopeForgetter);
   for (const f of forgetters) {
-    if (!isObject(f) || typeof f.forget !== 'function') throw new AuthzConfigError(`${where}: ${name(f)} is not a ScopeForgetter`);
+    if (!isObjectLike(f) || typeof f.forget !== 'function') throw new AuthzConfigError(`${where}: ${constructorName(f)} is not a ScopeForgetter`);
     const out: unknown = await f.forget(scope, ctx, tx);
-    if (!isObject(out) || typeof out.affected !== 'number' || !Number.isInteger(out.affected) || out.affected < 0 || !Array.isArray(out.tags) || !out.tags.every((t) => typeof t === 'string') || !Array.isArray(out.events) || !out.events.every((e) => isObject(e) && typeof e.type === 'string' && isObject(e.data))) {
-      throw new AuthzConfigError(`${where}: ${name(f)}.forget() must return { affected, tags: string[], events: { type, data }[] }`);
+    if (!isObjectLike(out) || typeof out.affected !== 'number' || !Number.isInteger(out.affected) || out.affected < 0 || !Array.isArray(out.tags) || !out.tags.every((t) => typeof t === 'string') || !Array.isArray(out.events) || !out.events.every((e) => isObjectLike(e) && typeof e.type === 'string' && isObjectLike(e.data))) {
+      throw new AuthzConfigError(`${where}: ${constructorName(f)}.forget() must return { affected, tags: string[], events: { type, data }[] }`);
     }
     affected += out.affected;
     for (const t of out.tags as string[]) tags.add(t);

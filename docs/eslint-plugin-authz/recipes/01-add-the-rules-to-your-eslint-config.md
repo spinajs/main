@@ -91,7 +91,7 @@ Each rule reads one file. `spinajs doctor` of `@spinajs/compiler` checks the sam
 
 ## Variations
 
-- **Raise job checks to errors now.** Add `rules: { '@spinajs/authz/require-handler-access': 'error' }` in an entry after the recommended one, instead of `--max-warnings 0`.
+- **Raise job checks to errors.** Add `rules: { '@spinajs/authz/require-handler-access': 'error' }` in an entry after the recommended one, instead of `--max-warnings 0`.
 - **Several tsconfig projects.** `projectService: true` finds the nearest `tsconfig.json` per file. Use `parserOptions.project` with a list of files when your layout needs it.
 - **Coming from `.eslintrc`.** `plugin:@spinajs/authz/recommended` does not resolve. Move to `eslint.config.mjs`; a full config is in [Flat config setup](../01-flat-config-setup.md#examples).
 

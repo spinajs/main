@@ -1,8 +1,9 @@
 import * as express from 'express';
 import type { ResolvedIdempotentOptions } from './idempotency/options.js';
-import { Constructor, AsyncService, Class, DI, isPromise } from '@spinajs/di';
+import { Constructor, AsyncService, Class, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
+import { isPromise } from '@spinajs/util';
 import { fs, IFileInfo } from '@spinajs/fs';
 import type formidable from 'formidable';
 import { loadXmlBuilder } from './lazy-modules.js';
@@ -102,23 +103,23 @@ export interface IHttpServerConfiguration {
    * Per-path body size limits, applied just before the body parsers. The first prefix match wins; other paths keep the
    * limits of `bodyParsers` ( 5mb JSON by default ).
    */
-  bodyLimits?: IBodyLimitRule[];
+  bodyLimits: IBodyLimitRule[];
 
   /**
    * Options of the built-in body and cookie parser server middlewares
    */
-  bodyParsers?: IBodyParsersConfiguration;
+  bodyParsers: IBodyParsersConfiguration;
 
   /**
    * Static files folder. Feel free to override this per app
    */
   Static: IHttpStaticFileConfiguration[];
 
-  static?: {
+  static: {
     /** false: the StaticFiles middleware serves no `Static` entry. Default true. */
-    enabled?: boolean;
-    /** The `Order` of the StaticFiles server middleware. Default 4.5; `Infinity` mounts it after all of them. */
-    order?: number;
+    enabled: boolean;
+    /** The `Order` of the StaticFiles server middleware. Default 4.5; a number above every other `Order` mounts it last. */
+    order: number;
   };
 
   /**
@@ -133,10 +134,10 @@ export interface IHttpServerConfiguration {
    * are force-closed. Idle keep-alive sockets are released immediately; only
    * genuinely in-flight requests use this window. Default 10000.
    */
-  shutdownTimeout?: number;
+  shutdownTimeout: number;
 
   /** ETags Express puts on the replies it sends; default `'express'`. */
-  etag?: HttpEtag;
+  etag: HttpEtag;
 }
 
 /**
@@ -146,7 +147,7 @@ export interface IHttpStaticFileConfiguration {
   /**
    * virtual prefix in url eg. http://localhost:3000/static/images/kitten.jpg; default `/static`
    */
-  Route?: string;
+  Route: string;
 
   /**
    * full path to folder with static content
@@ -340,6 +341,7 @@ export interface IActionLocalStoregeContext {
    * W3C span id identifying this service's span within the trace.
    */
   spanId?: string;
+  /** When `HttpServer` took the request, before every middleware. */
   responseStart: Date;
   responseEnd: Date;
   responseTime: number;
@@ -628,19 +630,7 @@ export enum RouteType {
    */
   HEAD = 'head',
 
-  /**
-   * FILE method - spine special route type. Internall its simple GET method, but informs that specified route returns binary file
-   */
-  FILE = 'file',
-
   UNKNOWN = 'unknown',
-}
-
-export enum UuidVersion {
-  v1,
-  v3,
-  v4,
-  v5,
 }
 
 /**
@@ -762,10 +752,6 @@ export enum ParameterType {
    * Other custom arguments
    */
   Other = 'Other',
-}
-
-export interface IFormOptions {
-  multiples: boolean;
 }
 
 export interface IFormOptions {
@@ -899,17 +885,6 @@ export interface IRouteCall {
   Payload: any;
 }
 
-export interface ICookieOptions {
-  maxAge?: number | undefined;
-  signed?: boolean | undefined;
-  expires?: Date | undefined;
-  httpOnly?: boolean | undefined;
-  path?: string | undefined;
-  domain?: string | undefined;
-  secure?: boolean | undefined;
-  sameSite?: boolean | 'lax' | 'strict' | 'none' | undefined;
-}
-
 export interface IRoute {
   /**
    * url path eg. /foo/bar/:id
@@ -917,13 +892,7 @@ export interface IRoute {
   Path: string | undefined;
 
   /**
-   * HTTP request method, used internally. Not visible to others.
-   */
-  InternalType: RouteType;
-
-  /**
-   * SPINAJS API method type, mostly same as HTTP type, but can be non standard type eg. FILE
-   * This type is visible outside in api discovery.
+   * HTTP method of the route, `unknown` until a method decorator sets it
    */
   Type: RouteType;
 
@@ -995,7 +964,7 @@ export interface IController {
   /**
    * Base path for all controller routes eg. my/custom/path/
    *
-   * It can be defined via `@BasePath` decorator, defaults to controller name without `Controller` part.
+   * It can be defined via `@BasePath` decorator, defaults to the lower-cased class name ( `UsersController` → `userscontroller` ).
    */
   BasePath: string;
 }
@@ -1163,7 +1132,7 @@ export abstract class RouteMiddleware extends HttpMiddleware {
 /**
  * A middleware of every request, mounted by `HttpServer` before static files and routing, in ascending `Order` (ties in
  * DI registration order). Its `onAfter` and `onFinish` run after the route's, in the exact reverse of the order it was
- * entered in. `onBefore` and `onAround` get no route; `onAfter` and `onFinish` get it when the request matched one.
+ * entered in. {@link IMiddlewareContext} says which route each hook gets.
  * Static files and replies an action wrote to `res` itself get `onFinish` only.
  */
 export abstract class ServerMiddleware extends HttpMiddleware {
@@ -1332,7 +1301,7 @@ export interface IControllerDescriptor {
   /**
    * Absolute path of the source file that declared the controller, captured
    * from the V8 stack frame the first time a route decorator runs on the
-   * class. Used by ControllersCache when a controller is registered through
+   * class. Used by DefaultControllerCache when a controller is registered through
    * DI rather than the directory scan, so JSDoc / parameter-name extraction
    * still has a real file to parse.
    */
@@ -1357,8 +1326,6 @@ export abstract class DataTransformer<T = any, U = any> {
 
   public abstract get Type(): string;
 }
-
-export type RouteCallback = (req: express.Request, res: express.Response, next: express.NextFunction) => (req: express.Request, res: express.Response) => void;
 
 export interface IFileResponseOptions {
   /**

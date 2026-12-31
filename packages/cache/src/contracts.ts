@@ -1,5 +1,8 @@
 import type { IContainer } from '@spinajs/di';
 
+/** The cache that exists without an entry under cache.caches: the schema fills it. */
+export const DEFAULT_CACHE = 'default';
+
 export type CacheLayer = 'app' | 'orm' | 'http';
 export type CacheConsistency = 'eventual' | 'strict';
 
@@ -83,12 +86,6 @@ export interface CacheEntry {
   readonly swrMs: number;
 }
 
-export interface TagBump {
-  readonly tag: string;
-  /** The stamp of the bump (stampBumps); stores do not compare it. */
-  readonly version: string;
-}
-
 export interface CacheStoreReadOptions {
   readonly consistency?: CacheConsistency;
 }
@@ -129,8 +126,8 @@ export abstract class CacheStore {
   /** Current versions in the order of `tags`, a new token for a tag without one; never empty, never containing '|'. */
   abstract versions(tags: readonly string[]): Promise<readonly string[]>;
 
-  /** Gives every tag a new token; applying a bump twice only costs a miss. */
-  abstract bump(bumps: readonly TagBump[]): Promise<void>;
+  /** Every version of these tags read before is no longer valid; applying a bump twice only costs a miss. */
+  abstract bump(tags: readonly string[]): Promise<void>;
 
   /** Called once, right after the store is created for a cache. */
   public async configure(_settings: CacheSettings, _container: IContainer): Promise<void> {}

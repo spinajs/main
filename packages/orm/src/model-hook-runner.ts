@@ -10,7 +10,6 @@ import { ModelHook } from './model-hooks.js';
 import type { ModelBulkContext, ModelBulkOperation, ModelHookEvent, ModelHookSource, ModelHookTarget, ModelRowContext, ModelRowEvent, ModelRowHook, ModelRowOperation } from './model-hooks.js';
 import { hasDeclaredHooks, hookTypesOf, methodHooksOf } from './model-hook-registry.js';
 import type { MethodHook } from './model-hook-registry.js';
-import { snapshotValue } from './snapshot.js';
 
 const EVENTS: Readonly<Record<ModelRowOperation, readonly [ModelRowEvent | undefined, ModelRowEvent]>> = {
   insert: ['beforeInsert', 'afterInsert'],
@@ -135,8 +134,7 @@ export class RowHooks {
   /** Only the held columns of `instance` count as stored: another change its statement did not write stays one. */
   public settleHeld(instance: ModelBase): void {
     for (const column of this.heldBaselines.get(instance)?.keys() ?? []) {
-      const converter = instance.ModelDescriptor?.Columns.find((c) => c.Name === column)?.Converter;
-      instance.Snapshot?.Columns.set(column, snapshotValue(Reflect.get(instance, column), converter));
+      instance.snapshotColumn(column, Reflect.get(instance, column));
     }
   }
 
@@ -229,15 +227,15 @@ export async function withRowHooks<R>(hooks: RowHooks | undefined, driver: OrmDr
 
 /**
  * The baseline of `instance` after its UPDATE, and whether that wrote the row: `undefined` when the driver gave no count.
- * A row the statement did not reach keeps every change, as after an `OptimisticLockError`.
+ * A row the statement did not reach keeps every change, as after an `OptimisticLockError`; `restoreStamp` takes back its `@UpdatedAt`.
  * `unwritten` says the statement left out a change that is not held: a relation key set to undefined stays one.
  */
-export function settleUpdate(hooks: RowHooks | undefined, instance: ModelBase, result: unknown, unwritten: boolean): boolean | undefined {
+export function settleUpdate(hooks: RowHooks | undefined, instance: ModelBase, result: unknown, unwritten: boolean, restoreStamp?: () => void): boolean | undefined {
   const count = rowCount(result);
   if (count !== 0) {
     if (unwritten) hooks?.settleHeld(instance);
     else instance.takeSnapshot();
-  }
+  } else restoreStamp?.();
   hooks?.confirmWrite(instance, result);
   return count === undefined ? undefined : count > 0;
 }

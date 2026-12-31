@@ -2,9 +2,8 @@
  * Defining your own global variable.
  *
  * Extend `ConfigVariable` and register it with `@Injectable(ConfigVariable)`.
- * On the first format() call every registered ConfigVariable is resolved from
- * the DI container and cached, so your variable becomes usable as `${name}`
- * everywhere — including inside configuration files.
+ * format() resolves every registered ConfigVariable from the DI container, so
+ * your variable becomes usable as `${name}` in every layout.
  *
  * REGISTRATION IS REQUIRED AND MUST USE THE BASE TYPE:
  *   - `@Injectable(ConfigVariable)` registers the class under the
@@ -13,8 +12,7 @@
  *     register the class only as itself and `${appname}` would expand to ''.
  *   - The decorator runs when this module is imported. In a SpinaJS app the
  *     framework loads your modules for you; standalone you must import the file
- *     (a side-effect import is enough) BEFORE the first format() call, because
- *     format() caches the variable set on first use.
+ *     (a side-effect import is enough) before a format() call can use it.
  *
  * Run:
  *   npx ts-node examples/04-custom-variable.ts

@@ -7,8 +7,10 @@ import { Clock, FaultInjector, NonRetryableError } from '@spinajs/durable';
 import type { FakeClock } from '@spinajs/durable/testing';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { ReplayGate } from '../src/gate.js';
-import { branchId, NonDeterminismError, resolveWorkflowConfig, type ActivationContext, type Op, type StepRow, WorkflowAborted, WorkflowFailure, WorkflowStepFailed } from '../src/index.js';
-import { activation } from './support/activation.js';
+import { branchId, NonDeterminismError, WorkflowAborted, WorkflowFailure, WorkflowStepFailed } from '../src/index.js';
+import type { ActivationContext, Op } from '../src/context.js';
+import type { StepRow } from '../src/journal.js';
+import { activation, WORKFLOW_DEFAULTS } from './support/activation.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { TestCrash, TestFaults } from './support/faults.js';
 import { eventsOf, expireLease, instance, pick, rejects, seedEvent, seedInstance, seedStep, stepsOf, T0, takeOver } from './support/rows.js';
@@ -322,10 +324,10 @@ describe('ActivationContext: steps and replay', () => {
 
   it('a NonDeterminismError in one branch settles the other branches at once, without a stall timer', async () => {
     const code = (renamed: boolean) => (ctx: ActivationContext) => Promise.all([ctx.step('a', () => 'a').then(() => ctx.step(renamed ? 'c2' : 'c', () => 'c')), ctx.step('b', () => pause(50).then(() => 'b'))]);
-    const first = await activation('c1', { timers: undefined });
+    const first = await activation('c1');
     await code(false)(first.ctx);
     await first.release();
-    const replay = await activation('c1', { timers: undefined });
+    const replay = await activation('c1');
     expect(await rejects(code(true)(replay.ctx))).to.be.instanceOf(NonDeterminismError);
     const t0 = Date.now();
     await replay.release();
@@ -349,10 +351,10 @@ describe('ActivationContext: steps and replay', () => {
           }),
         ctx.step('d', () => pause(30).then(() => 'd')),
       ]);
-    const first = await activation('c1', { timers: undefined });
+    const first = await activation('c1');
     await rejects(code(60, 5)(first.ctx));
     await first.release();
-    const replay = await activation('c1', { timers: undefined });
+    const replay = await activation('c1');
     expect(await rejects(code(5, 60)(replay.ctx))).to.be.instanceOf(WorkflowFailure);
     const t0 = Date.now();
     await replay.release();
@@ -539,7 +541,7 @@ describe('ActivationContext: steps and replay', () => {
   });
 
   it('a value over workflow.maxStepResultBytes fails the step for good', async () => {
-    const h = await activation('c1', { config: resolveWorkflowConfig({ maxStepResultBytes: 10 }) });
+    const h = await activation('c1', { config: { ...WORKFLOW_DEFAULTS, maxStepResultBytes: 10 } });
     const err = (await rejects(h.ctx.step('big', () => 'x'.repeat(50)))) as WorkflowStepFailed;
     await h.release();
     expect([err.errorName, err.error.message]).to.deep.equal(['WorkflowStepResultTooLarge', "step 'big' returned 52 bytes of JSON, over workflow.maxStepResultBytes (10)"]);

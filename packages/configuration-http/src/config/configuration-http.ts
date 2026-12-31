@@ -1,24 +1,9 @@
-import { join, normalize, resolve } from 'path';
-
-function dir(path: string) {
-  return resolve(
-    normalize(
-      join(
-        process.env.WORKSPACE_ROOT_PATH ?? process.cwd(),
-        'node_modules',
-        '@spinajs',
-        'configuration-http',
-        'lib',
-        path,
-      ),
-    ),
-  );
-}
+import { packageLibDirs } from '@spinajs/util';
 
 const configurationHttp = {
   system: {
     dirs: {
-      controllers: [dir('controllers')],
+      controllers: packageLibDirs('configuration-http', 'controllers'),
     },
   },
   authz: {

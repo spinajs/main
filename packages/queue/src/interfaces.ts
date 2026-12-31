@@ -4,6 +4,7 @@ import { DateTime } from 'luxon';
 import _ from 'lodash';
 import { Log, Logger } from '@spinajs/log';
 import { Config } from '@spinajs/configuration';
+import { InvalidArgument } from '@spinajs/exceptions';
 import type { IQueueOutboxConfig } from './outbox/config.js';
 
 export enum QueueMessageType {
@@ -87,7 +88,7 @@ export abstract class QueueService extends AsyncService {
 
   protected getConnectionsForMessage(event: IQueueMessage | Constructor<QueueMessage>): string[] {
     const eventName = ((event as IQueueMessage).Name ?? (event as Constructor<QueueMessage>).name);
-    const option: string | IMessageRoutingOption | string[] | IMessageRoutingOption[] = ((this.Configuration.routing ?? {}) as any)[eventName] ?? this.Configuration.default;
+    const option: string | IMessageRoutingOption | string[] | IMessageRoutingOption[] = (this.Configuration.routing as any)[eventName] ?? this.Configuration.default;
 
     if (_.isString(option)) {
       return [this.Configuration.default];
@@ -169,6 +170,12 @@ export abstract class QueueMessage implements IQueueMessage {
   public hydrate(payload: any) {
     Object.assign(this, payload);
 
+    // a message that travelled as JSON brings an ISO string
+    const createdAt: unknown = this.CreatedAt;
+    if (typeof createdAt === 'string') {
+      this.CreatedAt = DateTime.fromISO(createdAt);
+    }
+
     if (this.Headers) {
       this.Headers = { ...this.Headers };
     }
@@ -205,12 +212,6 @@ export abstract class QueueEvent extends QueueMessage {
 }
 
 /**
- * Jobs are executed only once even if multiple listeners waiting for it. usually used for single method call
- * or time consuming tasks, that need to checked for result and tracked
- *
- * Job results are preserved
- */
-/**
  * Optional richer progress metadata a job may report alongside the numeric
  * percentage - persisted to the job model and exposed by queue-http-progress.
  */
@@ -242,6 +243,12 @@ export interface IJobFailureContext {
   jobId: string;
 }
 
+/**
+ * One listener gets a job, even if several wait for it. Delivery is at least once, so `execute()` can run again.
+ * Usually used for single method call or time consuming tasks, that need to checked for result and tracked
+ *
+ * Job results are preserved
+ */
 export abstract class QueueJob extends QueueMessage implements IQueueJob {
   public JobId: string;
 
@@ -254,6 +261,7 @@ export abstract class QueueJob extends QueueMessage implements IQueueJob {
     super();
 
     this.Type = QueueMessageType.Job;
+    this.Persistent = true;
   }
 
   public abstract execute(progress: JobProgressCallback): Promise<unknown>;
@@ -296,10 +304,27 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
   @Config('queue.default')
   protected DefaultConnection: string;
 
-  protected readonly WarnedInvalidMaxRetries = new Set<string>();
+  @Config('app.name')
+  protected AppName: string;
+
+  @Config('process.env.APP_ENV')
+  protected AppEnv: string;
+
+  /** Set by a transport as the first step of its `dispose()`. */
+  protected Disposing = false;
+
+  private clientId: string | undefined;
 
   public get Name(): string {
     return this.Options.name;
+  }
+
+  /**
+   * The name this connection gives the broker: `clientId` of the entry, else `<app.name>-<APP_ENV>-<name>`.
+   * Read once: a late socket event still logs it when the container and its configuration are gone.
+   */
+  public get ClientId(): string {
+    return (this.clientId ??= this.buildClientId());
   }
 
   public get ServiceName() {
@@ -310,8 +335,13 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     super();
   }
 
+  /** A disposed client is not handed out again: the container builds a new one for its name. */
   public __checkInstance__(creationOptions: any): boolean {
-    return this.Options.name === creationOptions[0].name;
+    return !this.Disposing && this.Options.name === creationOptions[0].name;
+  }
+
+  protected buildClientId(): string {
+    return this.Options.clientId ?? `${this.AppName}-${this.AppEnv}-${this.Options.name}`;
   }
 
   /**
@@ -356,50 +386,12 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
    * @returns the dead-letter channel, or undefined if none is configured
    */
   public getDeadLetterChannelForMessage(event: IQueueMessage | Constructor<QueueMessage>): string | undefined {
-    const eName = this.messageName(event);
-    const rOption = this.Routing?.[eName];
-
-    // a single route option may carry its own dead-letter channel
-    if (rOption && !_.isString(rOption) && !_.isArray(rOption) && rOption.deadLetterChannel) {
-      return rOption.deadLetterChannel;
-    }
-
-    // multiple routes - use the first one of this connection that declares a dead-letter channel
-    if (_.isArray(rOption)) {
-      const withDlq = this.ownRouteItems(rOption).find((x) => !_.isString(x) && x.deadLetterChannel) as IMessageRoutingOption | undefined;
-      if (withDlq) {
-        return withDlq.deadLetterChannel;
-      }
-    }
-
-    return this.Options.defaultQueueDeadLetterChannel;
+    return this.getRouteOption(event, 'deadLetterChannel') || this.Options.defaultQueueDeadLetterChannel;
   }
 
-  /**
-   * Routing-level default retry count for a job, or undefined when none is configured.
-   * Invalid values are ignored with a warning: this runs inside the transports' failure handlers,
-   * where a throw would go unhandled.
-   */
+  /** Routing-level default retry count for a job, or undefined when none is configured. */
   public getMaxRetriesForMessage(event: IQueueMessage | Constructor<QueueMessage>): number | undefined {
-    const eName = this.messageName(event);
-    const rOption = this.Routing?.[eName];
-    const entries: (string | IMessageRoutingOption | undefined)[] = _.isArray(rOption) ? this.ownRouteItems(rOption) : [rOption];
-
-    const declared = entries.find((x) => x && !_.isString(x) && x.maxRetries !== undefined) as IMessageRoutingOption | undefined;
-    if (!declared) {
-      return undefined;
-    }
-
-    const value = declared.maxRetries;
-    if (!Number.isInteger(value) || (value as number) < 0) {
-      if (!this.WarnedInvalidMaxRetries.has(eName)) {
-        this.WarnedInvalidMaxRetries.add(eName);
-        this.Log.warn({ eventName: eName, maxRetries: JSON.stringify(value) }, 'Routing for ${eventName} has invalid maxRetries ${maxRetries}, ignoring ( expected a non-negative integer )');
-      }
-      return undefined;
-    }
-
-    return value;
+    return this.getRouteOption(event, 'maxRetries');
   }
 
   /** The first own routing entry of the message that declares `key`. */
@@ -417,16 +409,24 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
    * Gets event channel from routing table or default if non is set
    *
    * @param event - event to check
+   * @throws InvalidArgument when the route names no channel and the connection has no default for this message type
    */
   public getChannelForMessage(event: IQueueMessage | Constructor<QueueMessage>): string[] {
     const options = Reflect.getMetadata('queue:options', event);
     const eName = this.messageName(event);
     const isJob = (event as IQueueMessage).Type ? (event as IQueueMessage).Type === QueueMessageType.Job : options ? options.type === 'job' : false;
+    const defaultChannel = (): string => {
+      const channel = isJob ? this.Options.defaultQueueChannel : this.Options.defaultTopicChannel;
+      if (!channel) {
+        throw new InvalidArgument(`No channel for ${eName} on connection ${this.Options.name}: set the channel of its queue.routing entry, or ${isJob ? 'defaultQueueChannel' : 'defaultTopicChannel'} of the connection`);
+      }
+      return channel;
+    };
     const rOption = this.Routing?.[eName];
 
     if (!rOption) {
       this.Log.warn({ eventName: eName }, 'No routing for event ${eventName} found, using default channel');
-      return [isJob ? this.Options.defaultQueueChannel! : this.Options.defaultTopicChannel!];
+      return [defaultChannel()];
     }
 
     if (_.isString(rOption)) {
@@ -434,18 +434,10 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     }
 
     if (_.isArray(rOption)) {
-      return _.uniq(
-        this.ownRouteItems(rOption).map((x): string => {
-          if (_.isString(x)) {
-            return x;
-          }
-
-          return x.channel ?? (isJob ? this.Options.defaultQueueChannel! : this.Options.defaultTopicChannel!);
-        }),
-      );
+      return _.uniq(this.ownRouteItems(rOption).map((x) => (_.isString(x) ? x : x.channel) || defaultChannel()));
     }
 
-    return [rOption.channel ?? (isJob ? this.Options.defaultQueueChannel! : this.Options.defaultTopicChannel!)];
+    return [rOption.channel || defaultChannel()];
   }
 
   /**
@@ -484,54 +476,55 @@ export interface IQueueConfiguration {
    *
    * Message can be router in multiple destinations
    */
-  routing?: IQueueMessageRoutingOptions;
+  routing: IQueueMessageRoutingOptions;
   connections: IQueueConnectionOptions[];
 
   /**
    * Skip re-executing a job whose {@link JobModel} is already in a terminal state
    * ( `success` or `dead` ). Messaging is at-least-once, so duplicates happen on
-   * consumer crash and on broker failover - dedup keeps jobs idempotent.
+   * consumer crash and on broker failover - dedup keeps jobs idempotent. A repeating job
+   * ( `ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat` ) is never skipped: its repeats share one JobId.
    *
    * Defaults to `true`.
    */
-  deduplicate?: boolean;
+  deduplicate: boolean;
 
   /**
    * Suppress duplicate deliveries of an event per named subscription ( `subscriptionId` ), keyed by MessageId, through
-   * `@spinajs/idempotency`. Off by default in 4.x; `deduplicate: false` turns it off too. Handling stays at-least-once:
+   * `@spinajs/idempotency`. Off by default; `deduplicate: false` turns it off too. Handling stays at-least-once:
    * see docs/queue/12-event-deduplication.md.
    */
-  deduplicateEvents?: boolean;
+  deduplicateEvents: boolean;
 
   /** How long a handled event's MessageId is remembered. Default '7d'. */
-  deduplicateTtl?: string | number;
+  deduplicateTtl: string | number;
 
   /**
    * Automatic cleanup of old tracked jobs ( {@link JobModel} rows ) so the table doesn't
    * grow unbounded. Disabled by default - opt in to avoid silently deleting data.
    */
-  retention?: IQueueRetentionOptions;
+  retention: IQueueRetentionOptions;
 
-  /** Transactional outbox; off by default in 4.x. See docs/queue/10-outbox.md. */
-  outbox?: Partial<IQueueOutboxConfig>;
+  /** Transactional outbox; off by default. See docs/queue/10-outbox.md. */
+  outbox: IQueueOutboxConfig;
 
   /**
    * Throttling of job progress persistence, so a chatty job that reports progress
    * frequently doesn't hammer the DB with a write per callback.
    */
-  progress?: IQueueProgressOptions;
+  progress: IQueueProgressOptions;
 }
 
 export interface IQueueProgressOptions {
   /**
    * Minimum progress delta ( % ) between throttled DB writes. Default `5`.
    */
-  minDelta?: number;
+  minDelta: number;
 
   /**
    * Minimum time ( ms ) between throttled DB writes. Default `1000`.
    */
-  minInterval?: number;
+  minInterval: number;
 }
 
 export interface IQueueRetentionOptions {
@@ -544,7 +537,7 @@ export interface IQueueRetentionOptions {
   /**
    * Turn the periodic purge on. Default `false`.
    */
-  enabled?: boolean;
+  enabled: boolean;
 
   /**
    * Age in milliseconds after which a purged job is deleted ( based on CreatedAt ).
@@ -559,7 +552,7 @@ export interface IQueueRetentionOptions {
   /**
    * How often ( ms ) to run the purge. Default 1 hour.
    */
-  interval?: number;
+  interval: number;
 }
 
 /**
@@ -693,6 +686,12 @@ export interface IQueueConnectionOptions {
   retryDelay?: number;
 
   /**
+   * How long ( ms ) `dispose()` waits for handlers that are still running before it closes the connection. The broker
+   * delivers the messages of those that take longer again. Default 10000, as `http.shutdownTimeout`; 0 does not wait.
+   */
+  shutdownTimeout?: number;
+
+  /**
    * Optional DI service name resolving to an {@link IQueueCredentialsProvider}.
    * When set, the transport asks it for credentials right before each ( re )connect,
    * allowing rotating secrets / token based authentication.
@@ -708,28 +707,29 @@ export interface IQueueCredentialsProvider {
   getCredentials(options: IQueueConnectionOptions): Promise<{ login?: string; passcode?: string }>;
 }
 
+/** Options of the static `emit()`, copied over the message: a field written out as `undefined` replaces its value too. */
 export interface IMessageOptions {
-  Persistent: boolean;
+  Persistent?: boolean;
 
-  Priority: number;
+  Priority?: number;
 
   /**
    * The time in milliseconds that a message will wait before being scheduled to be delivered by the broker
    */
-  ScheduleDelay: number;
+  ScheduleDelay?: number;
 
   /**
    * The time in milliseconds to wait after the start time to wait before scheduling the message again
    */
-  SchedulePeriod: number;
+  SchedulePeriod?: number;
 
   /**
    * The number of times to repeat scheduling a message for delivery
    */
-  ScheduleRepeat: number;
+  ScheduleRepeat?: number;
 
   /**
    * Use a Cron entry to set the schedule
    */
-  ScheduleCron: string;
+  ScheduleCron?: string;
 }

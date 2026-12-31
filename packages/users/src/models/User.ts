@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { _update, ModelBase, Primary, Connection, Model, CreatedAt, SoftDelete, HasMany, Hidden, DateTime as DT, QueryScope, Sortable, ISelectQueryBuilder, IWhereBuilder, MetadataRelation, IDehydrateOptions, ModelDataWithRelationData } from '@spinajs/orm';
+import { ModelBase, Primary, Connection, Model, CreatedAt, SoftDelete, HasMany, Hidden, DateTime as DT, QueryScope, Sortable, ISelectQueryBuilder, IWhereBuilder, MetadataRelation, IDehydrateOptions, ModelDataWithRelationData } from '@spinajs/orm';
 import { UserMetadataBase } from './UserMetadata.js';
 import { globalRoleHoldersQuery, globalRolesOf } from '../role-assignments.js';
 import { MetadataNotPopulated } from '../exceptions.js';

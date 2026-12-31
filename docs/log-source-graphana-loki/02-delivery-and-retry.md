@@ -11,7 +11,7 @@ The Loki target never blocks or throws into the code that logs. It buffers entri
 3. A flush starts when the buffer reaches `bufferSize`, on every `interval` tick, on `forceFlush()` and on `dispose()`. Only one flush runs at a time; a second call returns the running flush. Entries written during a flush wait for the next one.
 4. The flush hands the whole buffer to `send(batch)`, which posts it through `RetryPipeline`. The pipeline retries transient failures (table below), up to 5 retries.
 5. Success: `HasError` becomes `false`, `Error` becomes `null`, the overflow warning re-arms, and a trace message reports the count.
-6. Transient failure after the last retry: `HasError` becomes `true`, `Error` holds an `Error` with the failure's `name`, `message`, `code` and HTTP `status` (not the axios error, whose request carries the host and the `Authorization` header), the same is logged, and `Queue.requeueFront(batch)` puts the batch back at the front. The cap applies again, so a long outage drops the oldest entries.
+6. Transient failure after the last retry: `HasError` becomes `true`, `Error` holds an `Error` with the failure's `name`, `message`, `code` and HTTP `status` (not the axios error, whose request carries the host and the `Authorization` header), the same is logged, and `Queue.requeueFront(batch)` puts the batch back at the front. The cap applies again, so a long outage drops the oldest entries. After `dispose()` the batch is dropped as in step 7 instead.
 7. Permanent failure: `HasError` becomes `true`, `Error` and the logged error are as in step 6, every entry of the batch goes to `OnDropped(entry)`, and the batch is dropped. It is **not** retried.
 
 ```mermaid
@@ -23,7 +23,7 @@ sequenceDiagram
   participant Fallback as OnDropped (fallback)
   Queue->>Target: send(batch)
   Target->>Retry: execute(post)
-  loop up to 6 attempts while isRetryableLokiError
+  loop up to 6 attempts while the failure is transient
     Retry->>Loki: POST /loki/api/v1/push
     Loki-->>Retry: 503 + Retry-After
   end
@@ -36,15 +36,17 @@ sequenceDiagram
 
 ### Which failures are retried
 
-`isRetryableLokiError(error)` decides. The same function decides between requeue and drop after the retries.
+`isRetryableHttpStatus(status)` of [`@spinajs/util`](../util/17-http-and-network-helpers.md) decides. The same function decides between requeue and drop after the retries.
 
 | Failure | Retried | When retries run out |
 | --- | --- | --- |
 | No HTTP response: `ECONNREFUSED`, `ETIMEDOUT`, `ECONNRESET`, `EAI_AGAIN`, the axios `timeout` | yes | batch requeued |
 | HTTP `429`, `502`, `503`, `504` | yes | batch requeued |
-| HTTP `400`, `401`, `403`, `404`, `500` and every other status | no | batch dropped, sent to `OnDropped` |
+| HTTP `400`, `401`, `403`, `404`, `413`, `500` and every other status | no | batch dropped, sent to `OnDropped` |
 
 ### Retry schedule
+
+`RetryPipeline` is `httpPushRetry()` of [`@spinajs/util`](../util/17-http-and-network-helpers.md), the policy the OTLP target uses too.
 
 | Setting | Value |
 | --- | --- |
@@ -55,16 +57,16 @@ sequenceDiagram
 | `Retry-After` header | when present, its delay replaces the computed one, capped at the `5 s` delay cap |
 | Attempt timeout | `options.timeout` (default `1000` ms) per HTTP request |
 
-`retryAfterMs(error)` reads `Retry-After` as delta-seconds (`5`, `"5"`) or as an HTTP date, and returns milliseconds (never negative). It returns `undefined` when the header is missing or unreadable.
+`Retry-After` is read as delta-seconds (`5`, `"5"`) or as an HTTP date. A missing or unreadable header leaves the computed delay.
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `logger.targets[].options.interval` | `number` (ms) | `3000` | `> 0` | Periodic flush tick. The timer is `unref()`'d and does not keep the process alive. |
+| `logger.targets[].options.interval` | `number` (ms) | `3000` | `>= 1` | Periodic flush tick. The timer is `unref()`'d and does not keep the process alive. |
 | `logger.targets[].options.bufferSize` | `number` | `10` | `>= 1` | Buffer size that triggers a flush at once. |
 | `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= bufferSize` | Cap on buffered plus requeued entries. Beyond it the oldest are dropped. |
-| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `> 0` | Timeout of one HTTP attempt. |
+| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `>= 0`; `0` waits without a limit | Timeout of one HTTP attempt. |
 
 The retry schedule is fixed in `resolve()`. Change it by subclassing, see [Custom retry policy](03-extending-the-loki-target.md#retry-policy-custom-implementation).
 
@@ -73,13 +75,12 @@ The retry schedule is fixed in `resolve()`. Change it by subclassing, see [Custo
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Drop hook `OnDropped` | Public field of the target instance, `null` by default | none: dropped entries are discarded | `FallbackGroupTarget` (`@spinajs/log`) wires it to the next target's `write()` | Wrap the target in `FallbackGroupTarget`, or assign `target.OnDropped` yourself. |
-| Retry pipeline `RetryPipeline` | Protected field, built in `resolve()`, one per target instance | `ResiliencePipelineBuilder<void>().addRetry(...)` as in the table above | none shipped | Subclass, call `super.resolve()`, assign a new pipeline. See [Extending the Loki target](03-extending-the-loki-target.md#retry-policy-custom-implementation). |
-| Error classification | Exported functions `isRetryableLokiError`, `retryAfterMs` | as documented above | none | Reuse them in a custom pipeline; override `send()` to change the requeue-or-drop decision. |
+| Retry pipeline `RetryPipeline` | Protected field, built in `resolve()`, one per target instance | `httpPushRetry()`, as in the table above | none shipped | Subclass, call `super.resolve()`, assign a new pipeline; override `send()` to change the requeue-or-drop decision. See [Extending the Loki target](03-extending-the-loki-target.md#retry-policy-custom-implementation). |
 | Batch queue `Queue` | Protected `BatchQueue<ILogEntry>` field, built in `resolve()` | `BatchQueue` from `@spinajs/log-common` | none | Read `Queue.size` in a subclass; `forceFlush()` and `dispose()` drive it. |
 
 ### Drop hook: custom implementation
 
-Set `OnDropped` when you want the entries Loki gave up on, without a second target. The hook receives each entry dropped by overflow and each entry of a batch that failed permanently. Set it after the target is resolved; `FallbackGroupTarget` overwrites it when it wraps the target.
+Set `OnDropped` when you want the entries Loki gave up on, without a second target. The hook receives each entry dropped by overflow and each entry of a batch that failed permanently or after `dispose()`. Set it after the target is resolved; `FallbackGroupTarget` overwrites it when it wraps the target.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -119,6 +120,7 @@ export function attachPaymentsLoki() {
 ## Important behaviour
 
 - `send()` resolves on every push failure, so `forceFlush()`, `log.flush()` and `dispose()` do not reject because Loki is down.
+- There is no limit on the size of a request. A flush sends the whole buffer in one push: usually `bufferSize` entries, after an outage up to `maxBufferSize`. A proxy or a Loki that refuses the body with `413` or `400` makes the target drop the whole batch, so set `maxBufferSize` to what the receiver accepts in one request.
 - Retries run inside one flush. With the defaults a fully failing flush takes up to about 25 s (6 attempts of 1 s plus delays capped at 5 s). New entries buffer meanwhile, up to `maxBufferSize`.
 - A `Retry-After` delay is capped at `5 s`, so `Retry-After: 3600` waits 5 s per retry.
 - HTTP `500` is permanent: the batch is dropped, not retried.
@@ -126,8 +128,8 @@ export function attachPaymentsLoki() {
 - A requeued batch keeps its original `n_timestamp` values and goes out with the next flush.
 - The overflow warning fires once per episode and re-arms after the next successful push.
 - `HasError` and `Error` describe the last flush only; one successful push clears them.
-- The flush timer is `unref()`'d. Entries still buffered when the process ends are lost unless something flushes: the `beforeExit` hook of `@spinajs/log` runs `Log.flushAll()` on a clean exit only.
-- `dispose()` stops the timer and flushes once; later `write()` calls are ignored by the stopped queue.
+- The flush timer is `unref()`'d. Entries still buffered when the process ends are lost unless something flushes: the `beforeExit` hook of `@spinajs/log` runs `Log.flushAll()` on a clean exit only. It waits for the push in flight, so while Loki is down a process ends after one round of retries.
+- `dispose()` stops the timer, waits for a running flush and flushes once more, so with Loki down it can take two times the retry budget. Later `write()` calls are ignored by the stopped queue. A batch that fails from then on, even with a transient error, is not put back into the stopped queue: every entry goes to `OnDropped`, so a fallback target gets it.
 
 ## Best practices
 
@@ -153,8 +155,7 @@ process.exit(1);
 
 ### Spill undelivered entries to a local NDJSON file
 
-```ts sample
-// config/logger.js
+```ts sample title="src/config/logger.ts"
 export default {
   logger: {
     targets: [
@@ -178,7 +179,7 @@ export default {
 };
 ```
 
-`FallbackGroupTarget` sets the Loki target's `OnDropped` to `Spill.write()`. Overflowed entries and batches rejected with a permanent error land in the file. Batches that only failed transiently stay in the Loki buffer and are not written to the file.
+`FallbackGroupTarget` sets the Loki target's `OnDropped` to `Spill.write()`. Overflowed entries and batches rejected with a permanent error land in the file. Batches that only failed transiently stay in the Loki buffer and are written to the file only when the container is disposed before Loki is back.
 
 ### Drain Loki before a worker exits
 

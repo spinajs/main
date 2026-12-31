@@ -137,9 +137,10 @@ export class MigrateStatusCommand extends CliCommand {
   protected explainInterrupted(interrupted: IMigrationStatusEntry[]): void {
     console.log('');
     console.log('An INTERRUPTED migration was started and never finished - the process running it was killed before it could');
-    console.log('record either outcome. Nothing blocks: the next migrate-up RE-RUNS it from the top, and how much of the first');
-    console.log('attempt is already in the database was never recorded. Establish that before the next run, then either let it');
-    console.log('re-run or record what really happened:');
+    console.log('record either outcome, or it lost the migration lock and may still be working. Make sure that it is gone.');
+    console.log('Nothing blocks: the next migrate-up RE-RUNS it from the top, and how much of the first attempt is already');
+    console.log('in the database was never recorded. Establish that before the next run, then either let it re-run or record');
+    console.log('what really happened:');
 
     for (const i of interrupted) {
       console.log('');

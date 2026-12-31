@@ -1,7 +1,7 @@
 import { Injectable, Singleton, AsyncService, Autoinject } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
-import { Span, SpanStatusCode, Attributes, trace, context, ROOT_CONTEXT } from '@opentelemetry/api';
+import { Span, SpanStatusCode, Attributes, trace, context, isSpanContextValid, ROOT_CONTEXT } from '@opentelemetry/api';
 import { markSpanErrorType } from '@spinajs/tracing';
 import { OtelTracing } from './tracing.js';
 
@@ -29,10 +29,10 @@ export class LongSpanRegistry extends AsyncService {
   @Autoinject(OtelTracing)
   protected tracing!: OtelTracing;
 
-  @Config('otel.longSpan.maxAgeMs', { defaultValue: 30 * 60_000 })
+  @Config('otel.longSpan.maxAgeMs')
   protected maxAgeMs!: number;
 
-  @Config('otel.longSpan.sweepIntervalMs', { defaultValue: 60_000 })
+  @Config('otel.longSpan.sweepIntervalMs')
   protected sweepIntervalMs!: number;
 
   private readonly spans = new Map<string, IOpenSpan>();
@@ -102,7 +102,8 @@ export class LongSpanRegistry extends AsyncService {
   /**
    * Run `fn` inside a short span, parented into the open long span for `key`
    * when there is one (giving kiosk round-trips a place in the transaction
-   * waterfall), standalone otherwise. Errors are recorded by class, without their message, and re-thrown.
+   * waterfall), standalone otherwise. The span is active while `fn` runs, so its
+   * queries and calls are children of the step. Errors are recorded by class, without their message, and re-thrown.
    */
   public async childSpan<T>(key: string | undefined, name: string, attrs: Attributes, fn: () => Promise<T>): Promise<T> {
     let span: Span | undefined;
@@ -114,7 +115,8 @@ export class LongSpanRegistry extends AsyncService {
       this.log.warn({ error: err, spanName: name }, 'long-span childSpan(${spanName}) failed to start');
     }
     try {
-      const result = await fn();
+      // While the export is off the span is a no-op one; active, it would cut the spans inside `fn` off the caller's trace.
+      const result = span && isSpanContextValid(span.spanContext()) ? await context.with(trace.setSpan(context.active(), span), fn) : await fn();
       span?.setStatus({ code: SpanStatusCode.OK });
       return result;
     } catch (err) {

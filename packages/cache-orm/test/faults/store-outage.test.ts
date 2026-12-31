@@ -1,14 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { CacheService, TagBus } from '@spinajs/cache';
+import { CacheService } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
-import { bootCacheApp } from '../support/app.js';
 import { IgnoresTtlCache, RestampingClient, SwallowsFailedBumps } from './mutants.js';
-import { FAULT_READS, FAULT_TTL_MS, FAULT_WRITES, FaultWorld, FaultyDbTagBus, FaultyInProcessTagBus, SeedRun, faultSeeds, resetFaultData } from './world.js';
+import { FAULT_READS, FAULT_TTL_MS, FAULT_WRITES, FaultWorld, SeedRun, bootFaultApp, faultSeeds, resetFaultData } from './world.js';
 
 for (const transport of ['db', 'pubsub'] as const) {
-  describe(`an outage of the shared cache tier, ${transport === 'db' ? 'DbTagBus' : 'pub/sub'}`, function () {
+  describe(`an outage of the shared cache tier, ${transport === 'db' ? 'tag log' : 'pub/sub'}`, function () {
     this.timeout(0);
 
     let app: TestApp;
@@ -22,13 +21,7 @@ for (const transport of ['db', 'pubsub'] as const) {
     };
 
     before(async () => {
-      app = await bootCacheApp({
-        cache: { bus: transport === 'db' ? 'FaultyDbTagBus' : 'FaultyInProcessTagBus', orm: { tagLog: { pollMs: 3_600_000 } } },
-        register: (container) => {
-          container.register(FaultyDbTagBus).as(TagBus);
-          container.register(FaultyInProcessTagBus).as(TagBus);
-        },
-      });
+      app = await bootFaultApp(transport);
       service = await app.resolve(CacheService);
     });
 
@@ -131,7 +124,7 @@ for (const transport of ['db', 'pubsub'] as const) {
     });
 
     it('P10 on M9: the copy of the restarted replica outlives the TTL in a cache that ignores it', async () => {
-      const current = new FaultWorld(service, { transport, tiering: 'tiered', seed: 4, rules: [], cache: (name, host) => new IgnoresTtlCache(name, host) });
+      const current = new FaultWorld(service, { transport, tiering: 'tiered', seed: 4, rules: [], cache: IgnoresTtlCache });
       world = current;
       const outcome = await restartedDuringOutage(current);
 

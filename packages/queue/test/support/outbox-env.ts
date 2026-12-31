@@ -8,7 +8,7 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/orm-sqlite';
 import '@spinajs/log';
 import { resetTracing } from '@spinajs/tracing/testing';
-import { Event, hydrateOutboxMessage, IQueueMessage, Job, OUTBOX_TABLE, OutboxRow, QueueClient, QueueEvent, QueueJob, QueueMessage, QueueService, toOutboxRow, type IQueueOutboxConfig } from '../../src/index.js';
+import { Event, hydrateOutboxMessage, IQueueMessage, Job, OUTBOX_TABLE, OutboxRow, QueueClient, QueueEvent, QueueJob, QueueMessage, QueueService, toOutboxRow, type IQueueOutboxBackoff, type IQueueOutboxConfig } from '../../src/index.js';
 import { MemoryQueueClient } from '../../src/testing/index.js';
 
 export const T0 = Date.parse('2026-11-16T10:00:00.000Z');
@@ -108,8 +108,11 @@ export class RecordingFaults extends FaultInjector {
   }
 }
 
+/** `queue.outbox` as a configuration file sets it: the schema fills what is left out. */
+export type OutboxSettings = Partial<Omit<IQueueOutboxConfig, 'backoff'>> & { backoff?: Partial<IQueueOutboxBackoff> };
+
 export interface OutboxEnvOptions {
-  outbox?: Partial<IQueueOutboxConfig>;
+  outbox?: OutboxSettings;
   /** `queue.outbox` values as a configuration file can carry them and the type cannot (null, a boolean); laid over `outbox`. */
   rawOutbox?: Record<string, unknown>;
   routing?: Record<string, unknown>;

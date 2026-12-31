@@ -6,7 +6,8 @@ import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@sp
 import { Orm } from '@spinajs/orm';
 import type { IContainer } from '@spinajs/di';
 import type { DateTime } from 'luxon';
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { hmacSha256, timingSafeEqualStr } from '@spinajs/util/crypto';
 
 import { AdminLinkStore } from '../admin/ports.js';
 import type { ListResult, Page } from '../admin/ports.js';
@@ -231,9 +232,7 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
 
   /** Defence in depth: the row was found by this hash; the keyed hash is what makes the indexed lookup timing-safe. */
   protected hashesEqual(stored: string, computed: string): boolean {
-    const a = Buffer.from(stored, 'utf8');
-    const b = Buffer.from(computed, 'utf8');
-    return a.length === b.length && timingSafeEqual(a, b);
+    return timingSafeEqualStr(stored, computed);
   }
 
   /** Read on every use, so the store can be resolved before the secret is configured. */
@@ -256,7 +255,7 @@ function isLookupToken(token: unknown): token is string {
 
 /** The `token_hash` column of a link whose token is `token` (seed rows with it, never store the token). */
 export function linkTokenHash(secret: string, token: string): string {
-  return `${HASH_VERSION}:${createHmac('sha256', secret).update(token, 'utf8').digest('hex')}`;
+  return `${HASH_VERSION}:${hmacSha256(secret, token)}`;
 }
 
 function linkSubject(id: string): PrincipalRef {

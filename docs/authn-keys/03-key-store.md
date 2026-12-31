@@ -17,7 +17,7 @@
 
 A row becomes a frozen `KeyRecord`: `jwk` is parsed from JSON, `scope` from JSON with its `expiresAt` back to a `Date`, `created_by` from `<type>:<id>`, and every datetime to a `Date`. An `expires_at` or `revoked_at` that holds no readable datetime becomes an invalid `Date`, so the key is not usable: see [Unreadable `expires_at` or `revoked_at`](#unreadable-expires_at-or-revoked_at).
 
-`OrmKeyStore` injects `Orm`. The CLI resolves only the command it runs; an `authn:key-*` command injects `KeyRegistry`, which injects the `KeyStore`, so resolving the command boots the ORM and binds the `AuthnKey` model. A `KeyStore` of your own that queries models injects the `Orm` too. The boot fails while a migration is pending or failed, so run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) first.
+`OrmKeyStore` injects `Orm`. The CLI resolves only the command it runs; an `authn:key-*` command injects `KeyRegistry`, which injects the `KeyStore`, so resolving the command boots the ORM and binds the `AuthnKey` model. A `KeyStore` of your own that queries models injects the `Orm` too. The boot fails while a migration is pending or failed, so run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) first.
 
 `MemoryKeyStore` keeps the same contract in a `Map`. It stores frozen copies, so a caller cannot change a stored record.
 
@@ -116,7 +116,7 @@ Repair a revocation with a real instant, the same statement on every driver: `UP
 
 ## Best practices
 
-- Apply the migration with the rest of your ORM migrations: [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) in the deploy step (the app and the CLI commands refuse to boot until it is applied). The model and the migration use the `default` connection, which `db.DefaultConnection` provides.
+- Apply the migration with the rest of your ORM migrations: [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) in the deploy step (the app and the CLI commands refuse to boot until it is applied). The model and the migration use the `default` connection, which `db.DefaultConnection` provides.
 - Keep `authn_key` on the same database for every app instance. A revocation must reach every verifier.
 
 ## Patterns and antipatterns

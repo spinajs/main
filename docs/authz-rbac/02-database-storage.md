@@ -59,7 +59,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `db.Aliases.authz` | `string` | `'default'` | a connection name | The connection of every authz table and migration. The package config sets the default; the app's value wins. |
+| `db.Aliases.authz` | `string` | `'default'` | a connection name | The connection of every authz table and migration. The package config of `@spinajs/authz-orm` sets the default; the app's value wins. |
 | `authz.rbac.stores.assignments` | `string[]` | `['DbAssignmentStore']` | registered store class names | The assignment store. |
 | `authz.rbac.stores.membership` | `string[]` | `['DbMembershipStore']` when the assignment store is `DbAssignmentStore`, else `[]` | registered store class names | The closure of subject sets. |
 | `authz.rbac.stores.rules` | `string[]` | `['ConfigRuleStore']` | `ConfigRuleStore`, `DbRuleStore` | Add `DbRuleStore` for rules written through `AuthzAdmin`. |
@@ -282,7 +282,7 @@ policy and show no rows).
 | `AuthzAdminIdempotency_2026_10_02_00_01_00` | `authz` | Creates `authz_admin_idempotency`. |
 | `AuthzRbacBinaryIds_2026_11_26_00_00_00` | `authz` | On MySQL, gives the id columns a binary collation; elsewhere nothing. |
 
-Apply them with [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations); the app and the CLI commands refuse to boot while they are pending.
+Apply them with [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations); the app and the CLI commands refuse to boot while they are pending.
 
 The first two migrations create tables only; none reads, copies or alters another table. Roles are granted as assignments (`AuthzAdmin.assign`, or `authz:assign` from the [CLI](13-cli-commands.md)).
 
@@ -351,7 +351,7 @@ export class ExpiringAssignmentStore extends DbAssignmentStore {
 
 - **One connection per table set.** A write whose `AuthzTx` runs on another connection than the record is refused, so data never lands where reads do not look.
 - **Lazy ORM.** The records exist only after the `Orm` boots. Import `@spinajs/authz-rbac` before the `Orm` resolves, so it binds the records.
-- **First deploy.** `migrate-up` does not boot authz, so it runs on an empty database with the default stores. A domain booted before the tables exist (a process without an http server boots authz itself, see [configuration-db-source](../configuration-db-source/README.md)) fails, and a later boot after `migrate-up` succeeds: a failed boot caches nothing.
+- **First deploy.** `migrate-up` does not boot authz, so it runs on an empty database with the default stores. A domain booted before the tables exist (for example a worker that resolves `AuthzService` before `migrate-up` ran) fails, and a later boot after `migrate-up` succeeds: a failed boot caches nothing.
 - **Post-boot migrations.** A migration that creates the authz tables after the ORM booted (a test that migrates by hand, with `db.MigrationCheck: 'off'`) needs `db.StrictTableCheck: false` and then `orm.reloadTableInfo({ strict: true })` before the stores read.
 - **Two clocks.** Store reads judge expiry by `AuthzClock`; `.accessible()` lists judge it by the database's now ([List filter term](01-list-filter-term.md)).
 - **Bulk revokes in statements of at most 500 rows.** `revokeWhere`, `revokeSubjects` and `forgetScope` of `DbAssignmentStore`, and `forgetScope` of `DbRuleStore` (the rules of the scope and their `authz_rule_subject` rows), delete the rows they found in statements of at most 500 rows, one after another in the caller's transaction, never side by side. The store does not undo the statements before a failure itself: the transaction rolls back when the call throws, as `AuthzAdmin`'s does; a caller that catches the error and commits keeps the rows the earlier statements deleted, without the version bump and the changelog entries. With row history on `authz_assignment` or `authz_rule` (`registerHistory(AssignmentRecord)` or `registerHistory(RuleRecord)` of [`@spinajs/orm-history`](../orm-history/01-tracking-models.md)) each statement is one capture of its rows; with `db.WriteCapture.MaxRows` (default `0`, no limit) below 500 the stores cut their deletes to that size, so the capture never refuses a revoke or a forgotten scope for its size.

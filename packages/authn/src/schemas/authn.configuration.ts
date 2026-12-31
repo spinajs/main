@@ -5,17 +5,18 @@ interface BackoffParams {
 }
 
 function backoff(defaults?: BackoffParams) {
+  const key = (name: keyof BackoffParams, minimum: number) => ({ type: 'integer', minimum, ...(defaults ? { default: defaults[name] } : {}) });
   return {
     type: 'object',
     description: 'After `free` counted attempts on a key, attempt n + 1 waits min(baseDelayMs × 2^(n − free), maxDelayMs) after attempt n. Never a lock (H31).',
     propertyNames: { enum: ['free', 'baseDelayMs', 'maxDelayMs'] },
     properties: {
-      free: { type: 'integer', minimum: 0 },
-      baseDelayMs: { type: 'integer', minimum: 0 },
-      maxDelayMs: { type: 'integer', minimum: 1 },
+      free: key('free', 0),
+      baseDelayMs: key('baseDelayMs', 1),
+      maxDelayMs: key('maxDelayMs', 1),
     },
     required: ['free', 'baseDelayMs', 'maxDelayMs'],
-    ...(defaults ? { default: defaults } : {}),
+    ...(defaults ? { default: {} } : {}),
   };
 }
 
@@ -56,6 +57,10 @@ const named = {
 };
 
 const stringList = { type: 'array', items: { type: 'string', minLength: 1 } };
+
+// A range name of http's RealIp, an IPv4 address or CIDR, or what looks like IPv6: parseTrustProxy judges the IPv6 address.
+const TRUSTED_PROXY_PATTERN =
+  '^\\s*(loopback|linklocal|uniquelocal|((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)(/(3[0-2]|[012]?\\d))?|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(/(12[0-8]|1[01]\\d|0?\\d?\\d))?)\\s*$';
 
 // authn.local, jwt and mfa.totp, and the rest of session, token, keys and http, are fragment schemas of the packages that own them.
 export const AUTHN_CONFIGURATION_SCHEMA = {
@@ -104,7 +109,7 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
       default: {},
       propertyNames: { enum: ['service', 'login', 'mfa', 'reset', 'reauth', 'register', 'resetAfterSeconds', 'global', 'maxRows', 'memory', 'ipv6Prefix'] },
       properties: {
-        service: { type: 'string', minLength: 1 },
+        service: { type: 'string', minLength: 1, description: 'Unset: the only registered throttle, or the only one besides MemoryAuthnThrottle.' },
         login: flow({ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }, { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }),
         mfa: flow({ free: 3, baseDelayMs: 1000, maxDelayMs: 300000 }, { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }),
         reset: flow({ free: 1, baseDelayMs: 60000, maxDelayMs: 3600000 }, { free: 5, baseDelayMs: 10000, maxDelayMs: 900000 }),
@@ -215,6 +220,7 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
     },
     webhooks: {
       type: 'array',
+      default: [],
       description: 'Outbound webhooks of authn-http (WebhookAuthnEventListener): each target receives the audit events whose type is in `types` (all when absent), signed in Spinajs-Signature.',
       items: {
         type: 'object',
@@ -242,10 +248,10 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
         // Not a type union: with coerceTypes, 0 (trust no proxy) would become null (fall back).
         trustProxy: {
           anyOf: [
-            { type: 'array', items: { type: 'string', minLength: 1 } },
+            { type: 'array', items: { type: 'string', pattern: TRUSTED_PROXY_PATTERN } },
             { type: 'integer', minimum: 0, nullable: true },
           ],
-          description: 'Trusted proxy CIDRs or a hop count; null falls back to http.trustProxy. With @spinajs/authn-http it feeds RealIp, so @RateLimit and http.throttle count the same client. true coerces to 1 hop and false to 0, never to trust-all.',
+          description: 'Trusted proxy addresses, CIDRs and the names loopback, linklocal and uniquelocal, or a hop count; null falls back to http.trustProxy. With @spinajs/authn-http it feeds RealIp, so @RateLimit and http.throttle count the same client. true coerces to 1 hop and false to 0, never to trust-all.',
         },
       },
     },

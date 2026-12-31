@@ -26,7 +26,7 @@ interface RouterLike {
 type RouteMethods = Record<string, ((...handlers: Express.RequestHandler[]) => unknown) | undefined>;
 
 /** `http:<METHOD> <mounted path>`: the `path` middlewares get for a route. */
-export const routeChainName = (route: IRoute, path: string): string => `http:${String(route.Type).toUpperCase()} ${path}`;
+export const routeChainName = (route: Pick<IRoute, 'Type'>, path: string): string => `http:${String(route.Type).toUpperCase()} ${path}`;
 
 const NOOP: Express.RequestHandler = (_req, _res, next) => next();
 
@@ -217,7 +217,7 @@ export class RouteIndex {
   public matchAll(method: string, path: string): IRouteMatch[] {
     const serving = this.root ? all(servingRoutes(this.root.stack, method, path)) : [];
     const known = serving.map((route) => this.routes.get(route));
-    return known.every((m) => m !== undefined) ? (known as IRouteMatch[]) : [];
+    return known.every((m) => m !== undefined) ? known : [];
   }
 
   /** Every mounted route the index knows, in router order. */

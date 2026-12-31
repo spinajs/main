@@ -15,7 +15,7 @@ import { FilterC } from './controllers/Filter.js';
 import { SortedWithSecret, sortModel } from './controllers/SortInclude.js';
 import { Sorted } from './models/Sorted.js';
 import './../src/route-arg.js';
-import { FilterableLogicalOperators } from './../src/index.js';
+import { FilterableLogicalOperators, IFilterRequest } from './../src/index.js';
 // dto-relation e2e fixtures: tables + seed rows for the CampaignController routes
 import './migrations/DtoRelation_2026_07_23_00_00_00.js';
 import './migrations/LikeRow_2026_11_03_00_00_00.js';
@@ -96,51 +96,31 @@ describe('Http orm tests', function () {
     // in src/model.ts and FilterModelRouteArg); the controller receives the
     // parsed envelope object.
     it('Should filter route-args works', async () => {
-      const spy = DI.get(FilterC)!.testFilter as sinon.SinonSpy;
+      const spy = DI.get(FilterC)!.testFilter as sinon.SinonSpy<[IFilterRequest], unknown>;
       await req().get('filter/testFilter?filter={"op":"and","filters":[{"Column": "Number", "Operator": "eq","Value": 1}]}').set('Accept', 'application/json');
 
-      expect(spy.args[0][0]).to.be.an('object');
-      expect(spy.args[0][0].filters).to.be.an('array');
-      expect(spy.args[0][0].filters.length).to.eq(1);
-      expect(spy.args[0][0].filters[0].Column).to.eq('Number');
-      expect(spy.args[0][0].filters[0].Operator).to.eq('eq');
-      expect(spy.args[0][0].filters[0].Value).to.eq(1);
+      expect(spy.args[0][0].filters).to.deep.eq([{ Column: 'Number', Operator: 'eq', Value: 1 }]);
     });
 
     it('Should custom filter route-args works', async () => {
-      const spy = DI.get(FilterC)!.testCustomFilter as sinon.SinonSpy;
+      const spy = DI.get(FilterC)!.testCustomFilter as sinon.SinonSpy<[IFilterRequest], unknown>;
       await req().get('filter/testCustomFilter?filter={"op":"and","filters":[{"Column": "Foo", "Operator": "eq","Value": 1}]}').set('Accept', 'application/json');
 
-      expect(spy.args[0][0]).to.be.an('object');
-      expect(spy.args[0][0].filters).to.be.an('array');
-      expect(spy.args[0][0].filters.length).to.eq(1);
-      expect(spy.args[0][0].filters[0].Column).to.eq('Foo');
-      expect(spy.args[0][0].filters[0].Operator).to.eq('eq');
-      expect(spy.args[0][0].filters[0].Value).to.eq(1);
+      expect(spy.args[0][0].filters).to.deep.eq([{ Column: 'Foo', Operator: 'eq', Value: 1 }]);
     });
 
     it('Should relation one-to-many filter route-args works', async () => {
-      const spy = DI.get(FilterC)!.testRelationFilterOneToMany as sinon.SinonSpy;
+      const spy = DI.get(FilterC)!.testRelationFilterOneToMany as sinon.SinonSpy<[IFilterRequest], unknown>;
       await req().get('filter/testRelationFilterOneToMany?filter={"op":"and","filters":[{"Column": "Text", "Operator": "eq","Value": "foo"}]}').set('Accept', 'application/json');
 
-      expect(spy.args[0][0]).to.be.an('object');
-      expect(spy.args[0][0].filters).to.be.an('array');
-      expect(spy.args[0][0].filters.length).to.eq(1);
-      expect(spy.args[0][0].filters[0].Column).to.eq('Text');
-      expect(spy.args[0][0].filters[0].Operator).to.eq('eq');
-      expect(spy.args[0][0].filters[0].Value).to.eq('foo');
+      expect(spy.args[0][0].filters).to.deep.eq([{ Column: 'Text', Operator: 'eq', Value: 'foo' }]);
     });
 
     it('Should relation one-to-one filter route-args works', async () => {
-      const spy = DI.get(FilterC)!.testRelationFilterOneToOne as sinon.SinonSpy;
+      const spy = DI.get(FilterC)!.testRelationFilterOneToOne as sinon.SinonSpy<[IFilterRequest], unknown>;
       await req().get('filter/testRelationFilterOneToOne?filter={"op":"and","filters":[{"Column": "Text", "Operator": "eq","Value": "bar"}]}').set('Accept', 'application/json');
 
-      expect(spy.args[0][0]).to.be.an('object');
-      expect(spy.args[0][0].filters).to.be.an('array');
-      expect(spy.args[0][0].filters.length).to.eq(1);
-      expect(spy.args[0][0].filters[0].Column).to.eq('Text');
-      expect(spy.args[0][0].filters[0].Operator).to.eq('eq');
-      expect(spy.args[0][0].filters[0].Value).to.eq('bar');
+      expect(spy.args[0][0].filters).to.deep.eq([{ Column: 'Text', Operator: 'eq', Value: 'bar' }]);
     });
 
     describe('like operators match the filter value literally', function () {
@@ -194,7 +174,7 @@ describe('Http orm tests', function () {
     });
 
     it('simple query', async () => {
-      const spy = DI.get(Simple)!.testGet as sinon.SinonSpy;
+      const spy = DI.get(Simple)!.testGet as sinon.SinonSpy<[Test], unknown>;
 
       await req().get('simple/1').set('Accept', 'application/json');
 
@@ -203,7 +183,7 @@ describe('Http orm tests', function () {
     });
 
     it('resolves the model through an explicit paramField', async () => {
-      const spy = DI.get(Simple)!.testNameMismatch as sinon.SinonSpy;
+      const spy = DI.get(Simple)!.testNameMismatch as sinon.SinonSpy<[Test], unknown>;
 
       await req().get('simple/mismatch/1').set('Accept', 'application/json');
 
@@ -217,17 +197,17 @@ describe('Http orm tests', function () {
 
     it('simple query with include', async () =>{
 
-      const spy = DI.get(Simple)!.testInclude as sinon.SinonSpy;
+      const spy = DI.get(Simple)!.testInclude as sinon.SinonSpy<[Test], unknown>;
       
       await req().get('simple/testinclude/1?include=["Belongs"]').set('Accept', 'application/json');
       expect(spy.args[0][0].constructor.name).to.eq('Test');
-      expect(spy.args[0][0].Belongs.Value.Text).to.eq('belongs 1');
+      expect(spy.args[0][0].Belongs.Value?.Text).to.eq('belongs 1');
       expect(spy.args[0][0].Text).to.equal('witaj');
     });
 
     it('simple query with parent model', async () =>{ 
 
-      const spy = DI.get(Simple)!.testWithParent as sinon.SinonSpy;
+      const spy = DI.get(Simple)!.testWithParent as sinon.SinonSpy<[Test], unknown>;
       
       await req().get('simple/testWithParent/1/1').set('Accept', 'application/json');
       expect(spy.args[0][0].constructor.name).to.eq('Test');
@@ -242,7 +222,7 @@ describe('Http orm tests', function () {
 
 
     it('should hydrate data to model', async () => {
-      const spy = DI.get(Simple)!.testHydrate as sinon.SinonSpy;
+      const spy = DI.get(Simple)!.testHydrate as sinon.SinonSpy<[Test], unknown>;
       await req()
         .post('simple/testHydrate')
         .send({
@@ -285,7 +265,7 @@ describe('Http orm tests', function () {
     });
 
     it('@AsModel(field) reads the named body field', async () => {
-      const spy = DI.get(Simple)!.testAsModelField as sinon.SinonSpy;
+      const spy = DI.get(Simple)!.testAsModelField as sinon.SinonSpy<[Test, Test], unknown>;
       await req()
         .post('simple/testAsModelField')
         .send({ left: { Text: 'l' }, right: { Text: 'r' } })
@@ -434,7 +414,7 @@ describe('Http orm tests', function () {
     // NOTE: dehydrate() intentionally omits relation FK columns (see
     // StandardModelDehydrator), so the persisted FK is asserted by reloading
     // the row through the ORM - the DB is the source of truth here.
-    const reloadAuthorFk = async () => ((await (Campaign as any).where({ Id: 3 }).firstOrFail()) as any).author as number;
+    const reloadAuthorFk = async () => (await Campaign.where({ Id: 3 }).firstOrFail()).author;
 
     it('resolves the relation from the request body and persists the translated FK', async () => {
       const result = await req()

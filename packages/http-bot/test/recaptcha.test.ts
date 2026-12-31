@@ -3,13 +3,13 @@ import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { checkOptions, Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { Class } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
 import { BotVerifier, BotVerifierRegistry } from '@spinajs/http';
 import type { BotCheckInput } from '@spinajs/http';
 
 import { RECAPTCHA_SITEVERIFY_URL, RecaptchaV2Verifier, RecaptchaV3Verifier } from '../src/index.js';
+import type { IRecaptchaOptions, IRecaptchaV3Options } from '../src/index.js';
 import { BOT_HTTP_MAX_BODY_BYTES } from '../src/fetch.js';
 
 chai.use(chaiAsPromised);
@@ -35,12 +35,14 @@ function withLog<T extends object>(verifier: T): { verifier: T; log: ILogStub } 
   return { verifier, log };
 }
 
-function v3(options: Record<string, unknown> = {}) {
-  return withLog(new RecaptchaV3Verifier({ service: 'RecaptchaV3Verifier', name: 'recaptcha-v3', secret: SECRET, ...options } as any));
+function v3(options: Partial<IRecaptchaV3Options> = {}) {
+  const entry = { service: 'RecaptchaV3Verifier', name: 'recaptcha-v3', secret: SECRET, ...options };
+  return withLog(new RecaptchaV3Verifier(checkOptions(RecaptchaV3Verifier, entry as Required<IRecaptchaV3Options>)));
 }
 
-function v2(options: Record<string, unknown> = {}) {
-  return withLog(new RecaptchaV2Verifier({ service: 'RecaptchaV2Verifier', name: 'recaptcha-v2', secret: SECRET, ...options } as any));
+function v2(options: Partial<IRecaptchaOptions> = {}) {
+  const entry = { service: 'RecaptchaV2Verifier', name: 'recaptcha-v2', secret: SECRET, ...options };
+  return withLog(new RecaptchaV2Verifier(checkOptions(RecaptchaV2Verifier, entry as Required<IRecaptchaOptions>)));
 }
 
 function json(body: unknown, init: ResponseInit = {}): Response {
@@ -202,15 +204,6 @@ describe('http-bot: reCAPTCHA verifiers', () => {
   });
 
   describe('configuration', () => {
-    it('refuses an empty secret', () => {
-      expect(() => new RecaptchaV3Verifier({ service: 'RecaptchaV3Verifier', name: 'r', secret: '' })).to.throw(InvalidOption, 'secret');
-      expect(() => new RecaptchaV2Verifier({ service: 'RecaptchaV2Verifier', name: 'r' } as any)).to.throw(InvalidOption, 'secret');
-    });
-
-    it('refuses an endpoint that is not https', () => {
-      expect(() => new RecaptchaV3Verifier({ service: 'RecaptchaV3Verifier', name: 'r', secret: SECRET, endpoint: 'http://www.google.com/recaptcha/api/siteverify' })).to.throw(InvalidOption, 'https');
-    });
-
     it('takes its name from the config entry', () => {
       expect(v3().verifier.Name).to.eq('recaptcha-v3');
       expect(v3().verifier.ServiceName).to.eq('recaptcha-v3');

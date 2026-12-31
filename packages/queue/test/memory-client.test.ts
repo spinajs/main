@@ -1,7 +1,7 @@
 import { DI } from '@spinajs/di';
 import * as chai from 'chai';
 import { DateTime } from 'luxon';
-import { IQueueMessage, QueueHeaders, QueueMessageType } from '../src/index.js';
+import { Event, IQueueMessage, QueueEvent, QueueHeaders, QueueMessageType, QueueService } from '../src/index.js';
 import type { IQueueJob } from '../src/index.js';
 import { MemoryBroker, MemoryQueueClient } from '../src/testing/index.js';
 import { bootClient, brokerName, OTHER_TOPIC, RETRIED_EVENT } from './support/memory-harness.js';
@@ -15,6 +15,9 @@ function message(type: QueueMessageType, extra: Partial<IQueueMessage> = {}): IQ
 function retriedJob(extra: Partial<IQueueJob> = {}): IQueueJob {
   return { ...message(QueueMessageType.Job, { MessageId: 'm-1' }), RetryCount: 1, ...extra };
 }
+
+@Event()
+class MemoryDated extends QueueEvent {}
 
 describe('MemoryQueueClient', function () {
   this.timeout(15000);
@@ -38,8 +41,7 @@ describe('MemoryQueueClient', function () {
       await a.emit(message(QueueMessageType.Event));
 
       expect(heard).to.deep.equal(['a:MemoryPing', 'b:MemoryPing']);
-      expect(a.Emitted).to.have.length(1);
-      expect(a.published).to.equal(a.Emitted);
+      expect(a.published).to.have.length(1);
       MemoryBroker.drop(broker);
     });
 
@@ -52,7 +54,7 @@ describe('MemoryQueueClient', function () {
       await client.emit(message(QueueMessageType.Job));
       expect(heard).to.have.length(0);
 
-      await client.deliver(client.Emitted[0]);
+      await client.deliver(client.published[0]);
       expect(heard).to.have.length(1);
     });
   });
@@ -162,6 +164,21 @@ describe('MemoryQueueClient', function () {
       await client.deliverAll();
       await client.deliverAll();
       expect(heard).to.deep.equal(['ok', 'flaky', 'flaky']);
+    });
+
+    it('hands a consumer the CreatedAt of the emit as a DateTime', async () => {
+      const client = await bootClient({ broker: brokerName('created-at'), deferred: true });
+      const queue = await DI.resolve(QueueService);
+      const heard: MemoryDated[] = [];
+      await queue.consume(MemoryDated, async (e: MemoryDated) => void heard.push(e));
+      const createdAt = DateTime.now();
+
+      await MemoryDated.emit({ CreatedAt: createdAt });
+      await client.deliverAll();
+
+      expect(heard).to.have.length(1);
+      expect(DateTime.isDateTime(heard[0].CreatedAt)).to.equal(true);
+      expect(heard[0].CreatedAt.toMillis()).to.equal(createdAt.toMillis());
     });
 
     it('drops a failed event by default', async () => {

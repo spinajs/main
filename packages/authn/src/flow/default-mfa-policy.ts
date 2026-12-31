@@ -74,15 +74,15 @@ export class DefaultMfaPolicy extends ConfiguredMfaPolicy {
   protected Methods: string[];
 
   public get force(): boolean {
-    return this.Force === true;
+    return this.Force;
   }
 
   public get methods(): readonly string[] {
-    return this.Methods ?? ['password'];
+    return this.Methods;
   }
 
   public get forceForRoles(): readonly string[] {
-    return this.ForceForRoles ?? [];
+    return this.ForceForRoles;
   }
 
   public async resolve(): Promise<void> {

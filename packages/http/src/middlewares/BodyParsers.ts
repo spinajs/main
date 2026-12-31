@@ -9,6 +9,7 @@ import { createBodyLimitMiddleware } from '../body-limits.js';
 import type { IBodyLimitRule } from '../body-limits.js';
 import { bodyParserRefusal } from '../body-parser-errors.js';
 import { shippedHandlerName } from '../default-middlewares.js';
+import { named } from '../guards.js';
 import { loggableUrl } from '../reply-pipeline.js';
 import { effectiveParserOptions, jsonParser, textParser, urlencodedParser } from '../body-parser-options.js';
 import type {
@@ -65,18 +66,13 @@ export function limitsBeforeMiddlewares(list: readonly unknown[] | undefined): b
   return handlersOf(list).some((handler) => shippedHandlerName(handler) === undefined);
 }
 
-const named = (handler: express.RequestHandler, name: string): express.RequestHandler => {
-  Object.defineProperty(handler, 'name', { value: name });
-  return handler;
-};
-
 abstract class BuiltInParser<O extends { enabled?: boolean }> extends ServerMiddleware {
   protected abstract readonly Kind: BodyParserKind;
 
-  @Config('http.bodyParsers', { defaultValue: {} })
+  @Config('http.bodyParsers')
   protected ParsersConfig!: IBodyParsersConfiguration;
 
-  @Config('http.middlewares', { defaultValue: [] })
+  @Config('http.middlewares')
   protected RawMiddlewares!: unknown[];
 
   @Logger('http')
@@ -183,13 +179,13 @@ export class CookieParserMiddleware extends BuiltInParser<CookieParserOptions> {
  */
 @Injectable(ServerMiddleware)
 export class BodyLimits extends ServerMiddleware {
-  @Config('http.bodyLimits', { defaultValue: [] })
+  @Config('http.bodyLimits')
   protected Rules!: IBodyLimitRule[];
 
-  @Config('http.bodyParsers', { defaultValue: {} })
+  @Config('http.bodyParsers')
   protected ParsersConfig!: IBodyParsersConfiguration;
 
-  @Config('http.middlewares', { defaultValue: [] })
+  @Config('http.middlewares')
   protected RawMiddlewares!: unknown[];
 
   @Logger('http')
@@ -201,11 +197,11 @@ export class BodyLimits extends ServerMiddleware {
   }
 
   public isEnabled(): boolean {
-    return (this.Rules ?? []).length > 0 && !limitsBeforeMiddlewares(this.RawMiddlewares);
+    return this.Rules.length > 0 && !limitsBeforeMiddlewares(this.RawMiddlewares);
   }
 
   public handler(): express.RequestHandler | null {
-    const limits = createBodyLimitMiddleware(this.Rules ?? [], {
+    const limits = createBodyLimitMiddleware(this.Rules, {
       parsers: this.ParsersConfig,
       onReadEarly: (req) =>
         this.Log.warn(

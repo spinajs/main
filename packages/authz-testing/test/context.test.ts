@@ -3,6 +3,7 @@ import 'mocha';
 
 import { ConditionCompiler, GLOBAL, NativeFilter, PermissionRegistry, ResourceAdapter, ScopeResolver } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
+import { registerConfigurationSchema } from '@spinajs/configuration';
 
 import { FakeAdapter, FakeRelationResolver, FakeScopeResolver, ManualClock, fakeEvaluationContext, fakeModelInitContext } from '../src/index.js';
 
@@ -130,6 +131,19 @@ describe('fakeEvaluationContext', () => {
 });
 
 describe('fakeModelInitContext', () => {
+  it('reads the schema defaults of what its config leaves out', () => {
+    const schema = {
+      $id: 'authz-testing/fake-model-init-context.schema.json',
+      $configurationModule: 'authz.shelf',
+      type: 'object',
+      properties: { limit: { type: 'object', default: {}, properties: { rows: { type: 'integer', default: 5 }, depth: { type: 'integer', default: 2 } } } },
+    };
+    registerConfigurationSchema(schema);
+    const ctx = fakeModelInitContext({ model: 'shelf', config: { limit: { rows: 9 } } });
+    expect(ctx.config('limit')).to.deep.eq({ rows: 9, depth: 2 });
+    expect(fakeModelInitContext({ model: 'shelf' }).config('limit.rows')).to.eq(5);
+  });
+
   it('records permissions, native filters and relations, and reads config by dotted path', () => {
     class N extends NativeFilter {
       readonly op = 'native:x.y' as const;

@@ -120,7 +120,7 @@ export async function adminCapabilities(api: Api): Promise<AdminCapabilities> {
 
 ## Variations
 
-- **Hide one field and keep the rest.** `{ permission: 'users:read', hide: ['Email'] }` gives every field except `Email`; it equals `fields: { read: ['*', '!Email'], write: ['*', '!Email'] }`.
+- **Hide one field and keep the rest.** `{ permission: 'users:read', fields: { hide: ['Email'] } }` gives every field except `Email` on every read route of `/users`, `GET /users/profile/:login` included; it equals `fields: { read: ['*', '!Email'], write: ['*', '!Email'] }`.
 - **Ask about one row.** `{ object: { type: 'users', id: uuid }, permission: 'users:update' }` answers for that user, for a "self" or other conditional grant.
 - **Protect a break-glass account.** Register your own credential admin rule that refuses it: [`CredentialAdminRule`: protect a break-glass account](../11-host-services.md#credentialadminrule-protect-a-break-glass-account).
 - **Change the guard's rules.** Extend or replace `AccountGuard` and `AccountStanding`: [Account guard](../08-account-guard.md).
@@ -128,7 +128,7 @@ export async function adminCapabilities(api: Api): Promise<AdminCapabilities> {
 
 ## Pitfalls
 
-- **A field set cuts the answer, not the filter.** A support agent who may not read `Email` can still send `filter` with `Email eq <address>` and learn whether the account exists. When staff must not probe addresses, do not give them `GET /users`; serve them a route of your own.
+- **A field set limits the filter and the sort of the list too.** A support agent who may not read `Email` gets `400` for a filter or an `order` on it. The search of [the admin user screen](01-build-an-admin-user-screen.md) names `Email` and `user:niceName`: for a role that does not read them, search by `Login` only (`seeEmail` of step 4 tells the client). To let staff filter by role or by nice name, add `Role` or `Metadata.Value` to the read fields.
 - **One plain grant undoes the field set.** The fields of unconditional grants are unioned: a person holding `support` and any role with a plain `users:read` (users' `admin.users`, `users:*`) reads every field.
 - **Ban and delete share a permission.** `users:delete` covers ban, deactivate, delete and restore; there is no finer grant. Give it only to people trusted with all four.
 - **`users:delete` alone answers `403 forbidden`.** The credential admin rule wants `users:credentials` too.

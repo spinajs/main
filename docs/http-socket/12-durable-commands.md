@@ -76,7 +76,7 @@ http: {
 },
 ```
 
-A bad `idempotency` value makes `SocketServer.resolve()` throw `RangeError`.
+A bad `idempotency` value fails the boot with `InvalidConfiguration`, naming the bad key (`http.socket.idempotency.ttlMs`).
 
 ## Services and extension points
 

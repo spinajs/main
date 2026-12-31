@@ -1,3 +1,4 @@
+import { _concurrent } from '@spinajs/util';
 import { AuthzAdminFailure, AuthzConfigError, GLOBAL, compilePermissionGlob, optionalAdminService, resourceKey } from '@spinajs/authz';
 import type { AdminContext, AuthzService, Permission, ResourceRef } from '@spinajs/authz';
 
@@ -107,20 +108,6 @@ const READ_CONCURRENCY = 8;
 /** A page verifies each of its principals with one fresh inspect, so a larger page is refused. */
 export const MAX_HOLDERS_PAGE = 100;
 
-async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) {
-        const i = next++;
-        out[i] = await fn(items[i]);
-      }
-    }),
-  );
-  return out;
-}
-
 export async function listHolders(q: HoldersQuery, ctx: AdminContext): Promise<{ items: readonly Holder[]; total: number; next?: string }> {
   const model = ctx.authz.models().find((m): m is RbacModel => m instanceof RbacModel);
   if (!model) throw new AuthzConfigError(`Authz domain ${JSON.stringify(ctx.domain)}: a holders query needs an RbacModel among the domain's models`);
@@ -149,7 +136,7 @@ export async function listHolders(q: HoldersQuery, ctx: AdminContext): Promise<{
   };
   for (const [i, scope] of path.entries()) {
     const qualifying = i === 0 ? roleSets.self : roleSets.ancestors;
-    const reads = await mapLimit([...qualifying], READ_CONCURRENCY, (role) => store.find({ scope, role, at: ctx.now }));
+    const reads = await _concurrent((role: string) => store.find({ scope, role, at: ctx.now }), READ_CONCURRENCY)([...qualifying]);
     for (const { items } of reads) for (const a of items) if (mayGrantAt(roles, permissions, a, q.scope, path)) add(a.subject, { role: a.role, scope: a.scope, assignment: a.id });
   }
 
@@ -158,7 +145,7 @@ export async function listHolders(q: HoldersQuery, ctx: AdminContext): Promise<{
     if (!membership) throw new AuthzAdminFailure('invalid_query', 'expandSets needs a MembershipStore in this domain', 'expandSets');
     const sets = [...found.values()].filter((h) => isSetSubject(h.subject));
     // membersOf is the transitive closure, so members of nested sets are listed directly.
-    const members = await mapLimit(sets, MEMBERS_CONCURRENCY, (h) => membership.membersOf(subjectKeyOf(h.subject), ctx.now));
+    const members = await _concurrent((h: (typeof sets)[number]) => membership.membersOf(subjectKeyOf(h.subject), ctx.now), MEMBERS_CONCURRENCY)(sets);
     sets.forEach(({ subject, via }, i) => {
       if (!isSetSubject(subject)) return;
       for (const key of members[i]) {

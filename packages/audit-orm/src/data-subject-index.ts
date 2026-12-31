@@ -1,4 +1,4 @@
-import { Migration, OrmMigration } from '@spinajs/orm';
+import { OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { AUDIT_EVENT_TABLE } from './migration.js';
 
@@ -24,6 +24,3 @@ export class AuditDataSubjectIndexMigration extends OrmMigration {
     await connection.index().table(name).name(`${name}_data_subject`).drop();
   }
 }
-
-@Migration('default')
-export class AuditEventDataSubject_2026_12_15_00_00_00 extends AuditDataSubjectIndexMigration {}

@@ -7,7 +7,7 @@ import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 
-import { AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AuthzQueueConfigBootstrapper, AuthzQueueHook, StampedInitiatorPrincipalFactory } from '../src/index.js';
+import { AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AuthzQueueHook, StampedInitiatorPrincipalFactory } from '../src/index.js';
 import { AuthzQueueTrackingHook } from '../src/job/index.js';
 import { setPastSchema } from './support/set-past-schema.js';
 
@@ -65,9 +65,9 @@ describe('authz-queue configuration through @Config', () => {
       for (const domain of ['', 'nowhere']) {
         const child = await boot({});
         setPastSchema(await child.resolve(Configuration), 'authz.queue.domain', domain);
-        // DI caches the hook in root; a fresh one reads this child's domain.
+        // DI builds and caches the hook in root, so it has to be bound to the child to read its domain.
         DI.uncache(AuthzQueueHook);
-        const hook = (await child.resolve(AuthzQueueHook)) as unknown as { service(): Promise<unknown> };
+        const hook = bindConfiguration(await child.resolve(AuthzQueueHook), child) as unknown as { service(): Promise<unknown> };
         const failure = await hook.service().then(
           () => undefined,
           (e: unknown) => e,
@@ -112,12 +112,6 @@ describe('authz-queue configuration through @Config', () => {
       expect(await warnings(bindConfiguration(new StampedInitiatorPrincipalFactory(), loud))).to.equal(1);
     });
 
-    it('a value the schema never saw keeps the warning', async () => {
-      const child = await boot({});
-      setPastSchema(await child.resolve(Configuration), 'authz.queue.stampedInitiatorWarning', 'no');
-      expect(await warnings(bindConfiguration(new StampedInitiatorPrincipalFactory(), child))).to.equal(1);
-    });
-
     it('the constructor option warn decides without reading the config', async () => {
       const throwing = { get: () => expect.fail('config was read') } as unknown as IContainer;
       expect(await warnings(bindConfiguration(new StampedInitiatorPrincipalFactory({ warn: false }), throwing))).to.equal(0);
@@ -139,16 +133,7 @@ describe('authz-queue configuration through @Config', () => {
     });
   });
 
-  it('the bootstrapper registers both schemas', () => {
-    const KEY = '__configurationSchema__';
-    const had = DI.RootContainer.Cache.has(KEY);
-    new AuthzQueueConfigBootstrapper().bootstrap();
-    try {
-      expect(DI.RootContainer.Cache.get(KEY)).to.include.members([AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA]);
-    } finally {
-      const list = DI.RootContainer.Cache.get(KEY) as unknown[];
-      for (const schema of [AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA]) list.splice(list.indexOf(schema), 1);
-      if (!had && list.length === 0) DI.uncache(KEY);
-    }
+  it('registers both schemas at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include.members([AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA]);
   });
 });

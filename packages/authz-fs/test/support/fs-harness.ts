@@ -15,6 +15,7 @@ import type { IProviderConfiguration, fs } from '@spinajs/fs';
 import { fsS3 } from '@spinajs/fs-s3';
 import type { DateTime } from 'luxon';
 
+import shipped from '../../src/config/db.js';
 import { AuthzFsMiddleware, FileAclStore } from '../../src/index.js';
 import { installQuietLog } from './log.js';
 import { MemoryFileAclStore } from './memory-acl-store.js';
@@ -187,6 +188,12 @@ class RootChanges {
   }
 }
 
+/** The `authz.fsAcl` defaults the package config ships, under the world's keys: the host's configuration runs no schema. */
+function shipFsAclDefaults(host: HostSetup): void {
+  const acl = host.world.config?.fsAcl;
+  host.setConfig(['authz', 'fsAcl'], { ...structuredClone(shipped.authz.fsAcl), ...(isRecord(acl) ? acl : {}) });
+}
+
 /** World entries of `authz.fs` without a domain are checked in the test domain, where the world's models live. */
 function pointAtTestDomain(host: HostSetup): void {
   const entries = host.world.config?.fs;
@@ -303,6 +310,7 @@ export function fsHarness(opts: FsHarnessOptions = {}): BehaviourHarness {
     facets: opts.rbac ? ['fs', 'rbac'] : ['fs'],
     register(host) {
       pointAtTestDomain(host);
+      shipFsAclDefaults(host);
       if (kind === 's3') host.setConfig(['fs', 's3', 'config'], S3_CLIENT_CONFIG);
       if (opts.rbac) registerRbac(host);
     },

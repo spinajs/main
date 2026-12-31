@@ -1,4 +1,4 @@
-import { quote } from '@spinajs/util';
+import { quote, isObjectLike } from '@spinajs/util';
 import { AuthzConfigError } from '../../contracts/errors.js';
 import type { Combinator, NativeFilter } from '../../contracts/model.js';
 import type { RelationResolver, ResourceAdapter, ScopeAttributeSchema, ScopeAttributeStore, ScopeResolver } from '../../contracts/adapter.js';
@@ -12,7 +12,6 @@ import { ENGINE_DEFAULTS } from '../defaults.js';
 import { compileRoutes } from '../routes.js';
 import type { RouteTable } from '../routes.js';
 import { FieldCombiner } from '../fields.js';
-import { isObject } from '../internal/util.js';
 import type { AuthorizerOptions, Engine, EngineConfig } from '../types.js';
 import { declaresPrincipalInArgs } from './misc.js';
 
@@ -26,7 +25,7 @@ export function combinatorsOf(where: string, custom: readonly Combinator[] | und
   for (const c of BUILTIN_COMBINATORS) combinators.set(c.name, c);
   for (const c of custom ?? []) {
     // Duck-typed: a combinator from a second copy of this package (two installed versions) fails instanceof.
-    if (!isObject(c) || typeof c.combine !== 'function' || typeof c.name !== 'string' || c.name === '') throw new AuthzConfigError(`${where}: a custom combinator needs a non-empty name and a combine() method`);
+    if (!isObjectLike(c) || typeof c.combine !== 'function' || typeof c.name !== 'string' || c.name === '') throw new AuthzConfigError(`${where}: a custom combinator needs a non-empty name and a combine() method`);
     if (combinators.has(c.name)) throw new AuthzConfigError(`${where}: combinator ${quote(c.name)} is ${BUILTIN_COMBINATORS.some((b) => b.name === c.name) ? 'a built-in' : 'registered twice'}`);
     combinators.set(c.name, c);
   }
@@ -38,13 +37,13 @@ export function tapsOf(where: string, taps: readonly DecisionTap[] | undefined):
   const list: unknown = taps;
   if (!Array.isArray(list)) throw new AuthzConfigError(`${where}: taps must be an array`);
   // Duck-typed like combinators: a tap from a second copy of this package fails instanceof.
-  for (const t of list as readonly unknown[]) if (!isObject(t) || typeof t.onDecision !== 'function') throw new AuthzConfigError(`${where}: a decision tap needs an onDecision() method`);
+  for (const t of list as readonly unknown[]) if (!isObjectLike(t) || typeof t.onDecision !== 'function') throw new AuthzConfigError(`${where}: a decision tap needs an onDecision() method`);
   return Object.freeze([...taps]);
 }
 
 export function decisionCacheOf(where: string, cache: unknown): DecisionCache | undefined {
   // Duck-typed like combinators: a cache from a second copy of this package fails instanceof.
-  if (cache !== undefined && (!isObject(cache) || typeof cache.get !== 'function' || typeof cache.set !== 'function' || typeof cache.invalidate !== 'function')) throw new AuthzConfigError(`${where}: cache must be a DecisionCache with get(), set() and invalidate()`);
+  if (cache !== undefined && (!isObjectLike(cache) || typeof cache.get !== 'function' || typeof cache.set !== 'function' || typeof cache.invalidate !== 'function')) throw new AuthzConfigError(`${where}: cache must be a DecisionCache with get(), set() and invalidate()`);
   return cache as DecisionCache | undefined;
 }
 
@@ -100,7 +99,7 @@ function indexRelations(where: string, relations: readonly RelationResolver[]): 
 
 export function scopeAttributesOf(where: string, options: AuthorizerOptions['scopeAttributes']): Pick<Engine, 'attributeDefaults' | 'attributeStore'> {
   const scopeAttributes: unknown = options === undefined ? {} : options;
-  if (!isObject(scopeAttributes)) throw new AuthzConfigError(`${where}: scopeAttributes must be an object`);
+  if (!isObjectLike(scopeAttributes)) throw new AuthzConfigError(`${where}: scopeAttributes must be an object`);
   let attributeDefaults: Engine['attributeDefaults'];
   try {
     attributeDefaults = schemaIndex(scopeAttributes.schemas as readonly ScopeAttributeSchema[] | undefined);
@@ -109,7 +108,7 @@ export function scopeAttributesOf(where: string, options: AuthorizerOptions['sco
   }
   const store = scopeAttributes.store;
   // Duck-typed like combinators: a store from a second copy of this package fails instanceof.
-  if (store !== undefined && (!isObject(store) || typeof store.get !== 'function')) throw new AuthzConfigError(`${where}: scopeAttributes.store must be a ScopeAttributeStore with a get() method`);
+  if (store !== undefined && (!isObjectLike(store) || typeof store.get !== 'function')) throw new AuthzConfigError(`${where}: scopeAttributes.store must be a ScopeAttributeStore with a get() method`);
   return { attributeDefaults, attributeStore: store as ScopeAttributeStore | undefined };
 }
 

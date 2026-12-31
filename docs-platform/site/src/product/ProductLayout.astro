@@ -1,0 +1,101 @@
+---
+/** The frame of a product page: plain Astro without Starlight, always light. A dark band has `data-theme="dark"`. */
+import '../theme/theme.css';
+import '../styles/blocks.css';
+import { Font } from 'astro:assets';
+import Footer from './Footer.astro';
+import TopBar from './TopBar.astro';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const url = new URL(Astro.url.pathname, Astro.site).href;
+---
+
+<!doctype html>
+<html lang="en" class="product">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={url} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en" />
+    <meta property="og:site_name" content="SpinaJS" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta name="twitter:card" content="summary" />
+    <Font cssVariable="--docs-font" preload />
+    <Font cssVariable="--docs-font-mono" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <TopBar />
+    {/* Without `data-pagefind-body`, so the search of the docs leaves the page out. */}
+    <main id="content" tabindex="-1"><slot /></main>
+    <Footer />
+  </body>
+</html>
+
+<style is:global>
+  /* What Starlight's reset does on the other pages. In a layer, so that every rule of a part wins. */
+  @layer reset {
+    *,
+    ::before,
+    ::after {
+      box-sizing: border-box;
+      margin: 0;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    body {
+      background-color: var(--docs-bg);
+      color: var(--docs-text);
+      font: var(--docs-type-body);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    :is(p, h1, h2, h3, code) {
+      overflow-wrap: break-word;
+    }
+
+    code {
+      font-family: var(--docs-font-mono);
+    }
+  }
+</style>
+
+<style>
+  .skip {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 3;
+    padding: 0.75rem 1.25rem;
+    background-color: var(--docs-inverse-bg);
+    color: var(--docs-inverse-text);
+  }
+
+  .skip:not(:focus) {
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  main:focus {
+    outline: none;
+  }
+</style>

@@ -2,39 +2,45 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheService } from '@spinajs/cache';
-import { SelectQueryBuilder } from '@spinajs/orm';
+import { MessageBus } from '@spinajs/message-bus';
+import { QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { TAG_BUSES, bootCacheApp, mainDriver, seed, statements } from './support/app.js';
+import { TRANSPORTS, bootCacheApp, heard, mainDriver, seed, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
+import { logRows } from './support/log.js';
 import { Customer, Invoice } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-for (const bus of TAG_BUSES) {
-  describe(`write invalidation on ${bus}`, function () {
+/** An after hook at the default order that fails once an update of the invoices has run. */
+class FailAfterUpdate extends QueryMiddleware {
+  public afterQueryExecution(query: QueryBuilder): void {
+    if (query instanceof UpdateQueryBuilder && query.Table === 'invoice') throw new Error('an after hook failed');
+  }
+}
+
+for (const transport of TRANSPORTS) {
+  describe(`write invalidation on ${transport}`, function () {
     this.timeout(30_000);
-    writeInvalidation(bus);
+    writeInvalidation(transport);
   });
 }
 
-function writeInvalidation(bus: string): void {
+function writeInvalidation(transport: string): void {
   let app: TestApp;
   let sql: StatementSpy;
   let seen: string[][];
-  let stop: () => void;
 
   beforeEach(async () => {
-    app = await bootCacheApp({ cache: { bus } });
+    app = await bootCacheApp({ transport });
     await seed();
     sql = statements();
-    seen = [];
-    stop = (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+    seen = await heard(app);
   });
 
   afterEach(async () => {
-    stop();
     sinon.restore();
     await app.dispose();
   });
@@ -72,6 +78,22 @@ function writeInvalidation(bus: string): void {
     expect(lookups()).to.have.length(2);
   });
 
+  // Only a message on the connection of the write outlives the bus.
+  if (transport === 'DbMessageTransport') {
+    it('drops the entries of a write that commits after the message bus ended, and the log gets its rows', async () => {
+      await ofCustomer(1);
+      const before = (await logRows()).length;
+      await (await app.resolve(MessageBus)).dispose();
+      await mainDriver().transaction(async () => {
+        await Invoice.update({ Status: 'void' }).where('Id', 1);
+      });
+      const after: Invoice[] = await ofCustomer(1);
+
+      expect(after[0].Status).to.eq('void');
+      expect((await logRows()).slice(before).map((row) => row.tag)).to.deep.eq(['any:invoice', 'bulk:invoice']);
+    });
+  }
+
   it('publishes nothing inside a transaction until it commits', async () => {
     await mainDriver().transaction(async () => {
       await Customer.update({ Name: 'x' }).where('Id', 1);
@@ -89,6 +111,17 @@ function writeInvalidation(bus: string): void {
     await Customer.where('Id', 1).cache({ ttl: '1m' });
 
     expect(primary.callCount).to.eq(1);
+  });
+
+  it('drops the entries of a write that stands although a later after hook of it failed', async () => {
+    await app.dispose();
+    app = await bootCacheApp({ transport, register: (container) => container.register(FailAfterUpdate).as(QueryMiddleware) });
+    await seed();
+    await ofCustomer(1);
+    await expect(Invoice.update({ Status: 'void' }).where('Id', 1)).to.be.rejectedWith('an after hook failed');
+    const after: Invoice[] = await ofCustomer(1);
+
+    expect(after[0].Status).to.eq('void');
   });
 
   it('publishes nothing for a transaction that rolls back, and keeps the entry', async () => {

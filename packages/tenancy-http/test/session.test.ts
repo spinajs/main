@@ -10,7 +10,7 @@ import { fsService } from '@spinajs/fs';
 import { BaseController, BasePath, Controllers, Get, HttpServer, Ok, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext } from '@spinajs/http';
 import type { AuthnFacts, Principal } from '@spinajs/principal';
-import { TenantUnavailable, currentTenant, runInTenant } from '@spinajs/tenancy';
+import { TENANCY_CONFIGURATION_SCHEMA, TenantUnavailable, currentTenant, runInTenant } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { AllTenants, NoTenant, TenantMiddleware, TenantRefused, assertCredentialTenant } from '../src/index.js';
@@ -39,7 +39,7 @@ const outcome = (work: Promise<void>): Promise<string> =>
     (err: unknown) => (err instanceof TenantRefused ? `refused ${err.status}` : `unexpected ${String(err)}`),
   );
 
-const SESSION = { service: 'MemorySessionStore', allowMemoryStore: true, expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300 };
+const SESSION = { service: 'MemorySessionStore', allowMemoryStore: true, expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300, touchThresholdSeconds: 60 };
 const alice = { type: 'user', id: 'alice' };
 const signedIn = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
 
@@ -260,8 +260,8 @@ class SessionRoutes extends BaseController {
 }
 
 const serverConfiguration = class SessionTenancyConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const provider = (name: string) => ({ service: 'fsNative', name, basePath: tmpdir() });
     this.Config = {
       system: { dirs: { controllers: [] } },
@@ -274,6 +274,8 @@ const serverConfiguration = class SessionTenancyConfiguration extends FrameworkC
       tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1'] } },
       authn: { session: SESSION },
     };
+    // The tree is replaced after the boot check: fill the tenancy defaults as that check does.
+    this.validateModule(TENANCY_CONFIGURATION_SCHEMA);
   }
 };
 

@@ -100,5 +100,5 @@ export async function archiveDirsMatch(): Promise<boolean> {
 ## Related
 
 - [`fs-path://` values](01-fs-path-values.md): parsing and failure modes.
-- [Replacing or extending the protocol](02-replacing-or-extending-the-protocol.md): change parsing instead of the provider.
+- [Extending the protocol](02-replacing-or-extending-the-protocol.md): change parsing instead of the provider.
 - [`@spinajs/fs`](../fs/README.md): providers, `fsService`, `FsBootstrapper` and `getFs()`.

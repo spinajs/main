@@ -24,8 +24,7 @@ import { trackConnection } from './metrics.js';
 import './host.js';
 import './authn-source.js';
 import { outcomeUnknownAfter } from './context.js';
-import { assertIdempotencyConfig } from './idempotency.js';
-import { SHUTDOWN_FLUSH_MS, SHUTDOWN_OVERRUN, assertShutdownConfig, shutdownOverrun } from './limits.js';
+import { SHUTDOWN_FLUSH_MS, SHUTDOWN_OVERRUN, shutdownOverrun, within } from './limits.js';
 
 /** socket.io hands `data` to the client as the `connect_error` payload. */
 function refusal(wire: SocketError): Error & { data: SocketError } {
@@ -46,20 +45,6 @@ function transportsClosed(transports: Array<Socket['conn']>, ms: number): Promis
     open.map((conn) => new Promise<void>((resolve) => conn.once('close', () => resolve()))),
     ms,
   );
-}
-
-/** True once every promise settled; false when `ms` passes first. */
-function within(work: Array<Promise<unknown>>, ms: number): Promise<boolean> {
-  if (work.length === 0) {
-    return Promise.resolve(true);
-  }
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), ms);
-  });
-
-  return Promise.race([Promise.all(work).then(() => true), timeout]).finally(() => clearTimeout(timer));
 }
 
 const HOST_EVENTS = ['request', 'upgrade', 'close', 'listening'] as const;
@@ -96,8 +81,8 @@ export class SocketServer extends AsyncService {
   @Config('http.socket')
   protected Options: ISocketServerConfig;
 
-  /** `@spinajs/http`'s shutdown watchdog, with its default */
-  @Config('http.shutdownTimeout', { defaultValue: 10_000 })
+  /** `@spinajs/http`'s shutdown watchdog */
+  @Config('http.shutdownTimeout')
   protected HttpShutdownTimeout: number;
 
   @Autoinject(Container)
@@ -162,8 +147,6 @@ export class SocketServer extends AsyncService {
     await super.resolve();
     // RealIp.resolve() parses the trust, so a bad entry still fails the start
     this.ClientAddress = await this.Container.resolve(RealIp);
-    assertIdempotencyConfig(this.Options.idempotency);
-    assertShutdownConfig(this.Options);
     const overrun = shutdownOverrun(this.Options.drainMs, this.HttpShutdownTimeout);
     if (overrun) {
       this.Log.warn(overrun, SHUTDOWN_OVERRUN);
@@ -309,9 +292,7 @@ export class SocketServer extends AsyncService {
       },
     };
 
-    if (o.transports) {
-      options.transports = [...o.transports];
-    }
+    options.transports = [...o.transports];
 
     if (o.cors.origins.length > 0) {
       options.cors = { origin: [...o.cors.origins], credentials: true };
@@ -321,7 +302,7 @@ export class SocketServer extends AsyncService {
       options.adapter = o.adapter as ServerOptions['adapter'];
     }
 
-    if ((o.recovery?.maxDisconnectionMs ?? 0) > 0) {
+    if (o.recovery.maxDisconnectionMs > 0) {
       options.connectionStateRecovery = { maxDisconnectionDuration: o.recovery.maxDisconnectionMs, skipMiddlewares: true };
     }
 

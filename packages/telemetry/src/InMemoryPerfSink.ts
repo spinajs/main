@@ -42,10 +42,10 @@ export interface IPerfSnapshot {
 @Singleton()
 @Injectable(PerfSink)
 export class InMemoryPerfSink extends PerfSink {
-  @Config('telemetry.perf.enabled', { defaultValue: true })
+  @Config('telemetry.perf.enabled')
   protected Enabled!: boolean;
 
-  @Config('telemetry.perf.maxNames', { defaultValue: 200 })
+  @Config('telemetry.perf.maxNames')
   protected MaxNames!: number;
 
   private spans = new Map<string, { count: number; totalMs: number; maxMs: number }>();
@@ -95,7 +95,7 @@ export class InMemoryPerfSink extends PerfSink {
    * total retained-name count is what `maxNames` bounds.
    */
   private track(_name: string): boolean {
-    if (this.spans.size + this.events.size >= (this.MaxNames ?? 200)) {
+    if (this.spans.size + this.events.size >= this.MaxNames) {
       this.truncated = true;
       return false;
     }

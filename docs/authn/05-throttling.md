@@ -53,7 +53,7 @@ A login to your own account cannot clear failures spent on other accounts.
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.throttle.service` | `string` | unset | A registered `AuthnThrottle` class name | The throttle to use; see [Choosing the throttle](#choosing-the-throttle) |
-| `authn.throttle.login.account` | `BackoffParams` | `{ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }` | `free` ≥ 0, `baseDelayMs` ≥ 0, `maxDelayMs` ≥ 1 | Per login name |
+| `authn.throttle.login.account` | `BackoffParams` | `{ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }` | `free` ≥ 0, `baseDelayMs` ≥ 1, `maxDelayMs` ≥ 1 | Per login name |
 | `authn.throttle.login.ip` | `BackoffParams` | `{ free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | Per client IP |
 | `authn.throttle.mfa.account` | `BackoffParams` | `{ free: 3, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | Per identity, second factor |
 | `authn.throttle.mfa.ip` | `BackoffParams` | `{ free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | Per IP, second factor |
@@ -70,6 +70,8 @@ A login to your own account cannot clear failures spent on other accounts.
 | `authn.throttle.memory.fullRetrySeconds` | `integer` | `60` | 1 to 3600 | `Retry-After` of a full table with no delay to wait for |
 | `authn.throttle.memory.holdOffMs` | `integer` | `1000` | 0 to 60000 | Pause before the next scan of a nearly full table |
 
+A field you leave out of a key keeps its default: `login: { ip: { free: 50 } }` changes `free` alone. `authn.throttle.global` and `authn.throttle.reauth.ip` have no defaults: set all three fields.
+
 ```ts
 authn: {
   throttle: {
@@ -81,7 +83,7 @@ authn: {
 }
 ```
 
-An unknown key under `authn.throttle` or `authn.throttle.memory` fails the boot. `MemoryAuthnThrottle` reads the configuration once, at first use.
+An unknown key under `authn.throttle` or `authn.throttle.memory` fails the boot. So does a `baseDelayMs` of `0`, `null` or `false`, which would switch the delay off; to allow more attempts without a wait, raise `free`. `MemoryAuthnThrottle` reads the configuration once, at first use.
 
 ## Services and extension points
 

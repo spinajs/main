@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm, QueryContext } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -8,11 +9,10 @@ import '@spinajs/log';
 import { execSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as net from 'node:net';
-import _ from 'lodash';
 import 'mocha';
 import pg from 'pg';
 
-import { PostgresOrmDriver, pgEscapeIdentifier, toPositionalParameters } from '../../src/index.js';
+import { PostgresOrmDriver, pgEscapeIdentifier, toDriverStatement } from '../../src/index.js';
 import { PGLITE, PGLITE_DRIVER, pgliteDriver, pgliteSkip, secondSessionError } from './pglite-mode.js';
 
 export const PG = {
@@ -122,24 +122,19 @@ class PgIntegrationConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  protected onLoad(): IConfigLike {
     const { schema, options } = current;
 
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'error', target: 'Empty' }],
-        },
-        db: {
-          Migration: { Startup: false },
-          Connections: [suiteConnection(schema, options)],
-        },
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'error', target: 'Empty' }],
       },
-      (target: any, source: any) => (_.isArray(target) ? target.concat(source) : undefined),
-    );
+      db: {
+        Migration: { Startup: false },
+        Connections: [suiteConnection(schema, options)],
+      },
+    };
   }
 }
 
@@ -188,7 +183,7 @@ export async function openSuite(ctx: Mocha.Context, options: IPgSuiteOptions): P
         ? Promise.reject<T>(secondSessionError())
         : withClient(PG.Database, async (c) => {
             await c.query(`SET search_path TO ${pgEscapeIdentifier(schema)}`);
-            const { rows }: { rows: unknown } = await c.query(toPositionalParameters(sql), params as any[]);
+            const { rows }: { rows: unknown } = await c.query(toDriverStatement(sql, params), params as any[]);
             return rows as T;
           }),
     reset: async (...tables: string[]) => {

@@ -1,36 +1,26 @@
 /* eslint-disable security/detect-object-injection */
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
-import { InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
+import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
-import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
+import { SqlLimitQueryCompiler, SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { POSTGRES_NOW_SQL } from './clock.js';
 import { policiesExist } from './catalog.js';
 
 @NewInstance()
 export class PostgresTableExistsCompiler implements TableExistsCompiler {
-  constructor(protected builder: TableExistsQueryBuilder) {
-    if (builder === null) {
-      throw new Error('table exists query builder cannot be null');
-    }
-  }
+  constructor(protected builder: TableExistsQueryBuilder) {}
 
   public compile(): ICompilerOutput {
     // `Database` on this builder plays the role a schema plays in postgres: one server
     // database holds many schemas, and a connection cannot ask about another database at
     // all. Unqualified checks go against current_schema() — the head of search_path —
     // which is where an unqualified CREATE TABLE would land the table.
-    if (this.builder.Database) {
-      return {
-        bindings: [this.builder.Table, this.builder.Database],
-        expression: `SELECT table_name FROM information_schema.tables WHERE table_name = ? AND table_schema = ? LIMIT 1`,
-      };
-    }
-
+    const { Table: table, Database: schema } = this.builder;
     return {
-      bindings: [this.builder.Table],
-      expression: `SELECT table_name FROM information_schema.tables WHERE table_name = ? AND table_schema = current_schema() LIMIT 1`,
+      bindings: schema ? [table, schema] : [table],
+      expression: `SELECT table_name FROM information_schema.tables WHERE table_name = ? AND table_schema = ${schema ? '?' : 'current_schema()'} LIMIT 1`,
     };
   }
 }
@@ -63,107 +53,20 @@ export class PostgresTablesInCompiler implements TablesInCompiler {
   }
 }
 
-/**
- * LIMIT / OFFSET the postgres way. The shared compiler emits MySQL's
- * `LIMIT 18446744073709551615` for an offset without a limit — a literal larger than
- * BIGINT, which postgres rejects outright. Postgres accepts a bare OFFSET, so the
- * workaround is simply dropped.
- */
 @NewInstance()
-export class PostgresLimitQueryCompiler extends LimitQueryCompiler {
-  protected _builder: LimitBuilder<unknown>;
-
-  constructor(builder: LimitBuilder<unknown>) {
-    super();
-
-    if (!builder) {
-      throw new Error('builder cannot be null or undefined');
-    }
-
-    this._builder = builder;
-  }
-
-  public compile(): ICompilerOutput {
-    const limits = this._builder.getLimits();
-    const bindings = [];
-    let stmt = '';
-
-    if ((limits.limit ?? 0) > 0) {
-      stmt += ` LIMIT ?`;
-      bindings.push(limits.limit);
-    }
-
-    if ((limits.offset ?? 0) > 0) {
-      stmt += ` OFFSET ?`;
-      bindings.push(limits.offset);
-    }
-
-    return {
-      bindings,
-      expression: stmt,
-    };
-  }
-}
-
-/**
- * Upsert, spelled `ON CONFLICT (...) DO UPDATE`. MySQL's `ON DUPLICATE KEY UPDATE` and its
- * `VALUES(col)` reference are both rejected by postgres; the row that failed to insert is
- * reachable as `EXCLUDED` instead, which — like VALUES(col) — applies each conflicting
- * row's own values in a multi row upsert and needs no bindings.
- */
-@NewInstance()
-export class PostgresOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
-  constructor(builder: OnDuplicateQueryBuilder) {
-    super(builder);
-  }
-
-  public compile() {
-    if (this._builder.getColumn().length === 0) {
-      throw new OrmException(`no unique or primary key columns defined in table ${this._builder.getParent().Table}`);
-    }
-
-    const conflictTarget = this._builder
-      .getColumn()
-      .map((c: string) => this.Quoter.quote(c))
-      .join(',');
-
-    const { guard, columns: updates } = this.guardedColumns();
-    const q = (c: string) => this.Quoter.quote(c);
-    const parent = this._builder.getParent();
-    const table = q(parent.TableAlias ?? parent.Table);
-
-    const columns = updates
-      .map((c: string | RawQuery): string => {
-        if (!_.isString(c)) {
-          return c.Query;
-        }
-        return guard === undefined ? `${q(c)} = EXCLUDED.${q(c)}` : `${q(c)} = CASE WHEN ${table}.${q(guard)} = EXCLUDED.${q(guard)} THEN EXCLUDED.${q(c)} ELSE ${table}.${q(c)} END`;
-      })
-      .join(',');
-
-    const bindings = _.flatMap(updates, (c: string | RawQuery): any[] => {
-      return _.isString(c) ? [] : c.Bindings ?? [];
-    });
-
-    const returning = this._builder.getReturning();
-    const returningExpression = returning.length === 0 ? '' : ` RETURNING ${returning[0] === '*' ? '*' : returning.map((c: string) => this.Quoter.quote(c)).join(',')}`;
-    const action = updates.length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns}`;
-
-    return {
-      bindings,
-      expression: `ON CONFLICT (${conflictTarget}) ${action}${returningExpression}`,
-    };
+export class PostgresLimitQueryCompiler extends SqlLimitQueryCompiler {
+  protected offsetWithoutLimit(): string {
+    return '';
   }
 }
 
 @NewInstance()
-@Inject(Container)
 export class PostgresInsertQueryCompiler extends SqlInsertQueryCompiler {
-  constructor(container: IContainer, builder: InsertQueryBuilder) {
-    super(container, builder);
-  }
-
   public compile() {
+    if (this._builder.Replace) {
+      throw new NotSupported(`insert into ${this._builder.Table} with orReplace() is not supported on PostgreSQL, which has no statement that replaces a row: use onDuplicate().update() (InsertBehaviour.InsertOrUpdate)`);
+    }
+
     const into = this.into();
     const columns = this.columns();
     const values = this.values();
@@ -193,19 +96,6 @@ export class PostgresInsertQueryCompiler extends SqlInsertQueryCompiler {
    */
   protected ignore(): string {
     return this._builder.Ignore && !this._builder.Update ? ' ON CONFLICT DO NOTHING' : '';
-  }
-
-  /**
-   * RETURNING on a plain INSERT. Skipped when an upsert clause is present — the ON CONFLICT
-   * compiler emits its own RETURNING and two would be invalid SQL.
-   */
-  protected returning() {
-    if (this._builder.Update || this._builder.Returning.length === 0) {
-      return '';
-    }
-
-    const cols = this._builder.Returning[0] === '*' ? ['*'] : this._builder.Returning.map((c: string) => this.Quoter.quote(c));
-    return ` RETURNING ${cols.join(',')}`;
   }
 
   protected into() {
@@ -359,10 +249,6 @@ export class PostgresAlterColumnQueryCompiler extends SqlAlterColumnQueryCompile
   @Logger('ORM')
   protected Log: Log;
 
-  protected _columnDefinition(): ICompilerOutput {
-    return this.container.resolve<ColumnQueryCompiler>(ColumnQueryCompiler, [this.builder]).compile();
-  }
-
   protected _add(definition: string): string | null {
     if (this.builder.AfterColumn) {
       // AFTER is MySQL-only; postgres appends columns at the end and offers no placement
@@ -446,8 +332,7 @@ export class PostgresDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
  * one database for its lifetime, and the same prefix position names a SCHEMA — so qualifying
  * with the database name produced `"galaxy"."table"` lookups that resolved to a schema that
  * does not exist, while the tables sat in `public` (wherever an unqualified CREATE TABLE lands,
- * per search_path). Unqualified references are exactly right here; if schema support is ever
- * modelled, it enters through a dedicated option, not through `Database`.
+ * per search_path). Unqualified references are exactly right here.
  *
  * Any other name is refused: dropped, it sent the statement to the search_path table of the
  * same name, so a caller who named another schema read or wrote this one.
@@ -475,13 +360,8 @@ export class PostgresTableAliasCompiler implements TableAliasCompiler {
 }
 
 @NewInstance()
-@Inject(Container)
 export class PostgresCreateViewCompiler extends SqlCreateViewQueryCompiler {
   protected Engine = 'postgres';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
 
   protected _replace(): string {
     return this.builder.Replace ? 'OR REPLACE' : '';
@@ -623,17 +503,5 @@ export class PostgresSessionSettingsCompiler extends SessionSettingsQueryCompile
       expression: `SELECT ${settings.map(() => 'set_config(?, ?, true)').join(', ')}`,
       bindings: settings.flat(),
     };
-  }
-}
-
-/** The shared compiler writes MySQL `CREATE TABLE ... LIKE`; postgres spells it `LIKE ... INCLUDING ALL` inside the column list, which no compiler here writes yet. */
-@NewInstance()
-export class PostgresTableCloneQueryCompiler extends TableCloneQueryCompiler {
-  constructor(protected builder: CloneTableQueryBuilder) {
-    super();
-  }
-
-  public compile(): ICompilerOutput[] {
-    throw new MethodNotImplemented('table clone is not supported on postgres');
   }
 }

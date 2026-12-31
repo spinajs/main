@@ -7,6 +7,7 @@ import type { Policy } from '../../contracts.js';
 import { UniqueViolation, modelDriver } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import { DateTime } from 'luxon';
+import { compareStrings } from '@spinajs/util';
 
 import { PolicyStore } from '../../contracts.js';
 import { loadPolicy } from '../policies.js';
@@ -84,7 +85,7 @@ export class DbPolicyStore extends PolicyStore {
   /** Every row, in code-unit order of the ids: neither the order nor the version depends on a collation. */
   private async records(): Promise<PolicyRecord[]> {
     const rows = await hydrateRecords(PolicyRecord.query());
-    return rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return rows.sort((a, b) => compareStrings(a.id, b.id));
   }
 }
 

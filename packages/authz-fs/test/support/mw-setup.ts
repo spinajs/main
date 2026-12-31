@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 import type { Principal } from '@spinajs/authz';
 import { userPrincipal } from '@spinajs/authz-testing';
+import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { fsNative } from '@spinajs/fs';
 import type { IFsLocalOptions } from '@spinajs/fs';
@@ -11,7 +13,7 @@ import { renderTemplate } from '@spinajs/log-common';
 
 import { AuthzFsMiddleware } from '../../src/index.js';
 import type { AuthzFsMiddlewareOptions } from '../../src/index.js';
-import { configuredChild } from '../helpers.js';
+import { FakeConfiguration, configuredChild } from '../helpers.js';
 import { FakeAuthz } from './fake-authz.js';
 import { installQuietLog } from './log.js';
 import { MemoryFileAclStore } from './memory-acl-store.js';
@@ -81,11 +83,16 @@ export function useMiddleware(entries: Record<string, unknown>, extra: () => Par
     },
   } as MwSetup;
 
-  before(() => {
+  before(async () => {
     undoLog = installQuietLog();
+    // The fs actions read their middleware timeout from the root Configuration.
+    DI.register(FakeConfiguration).as(Configuration);
+    (await DI.resolve(Configuration)).set(['fs', 'middlewareTimeoutMs'], 30_000);
   });
 
   after(() => {
+    for (const type of [Configuration, FakeConfiguration]) DI.uncache(type);
+    DI.unregister(FakeConfiguration);
     undoLog?.();
   });
 

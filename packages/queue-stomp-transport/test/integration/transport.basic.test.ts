@@ -1,6 +1,7 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { StompQueueClient } from '../../src/connection.js';
+import { connectionOptions } from '../support/connection.js';
 import { requireBroker, retryConnect, STOMP_LOGIN, STOMP_PASSWORD, STOMP_URL, waitFor } from './support/env.js';
 import _ from 'lodash';
 import { join, normalize, resolve } from 'path';
@@ -72,7 +73,7 @@ const qList: StompQueueClient[] = [];
 
 async function q(extra: Record<string, unknown> = {}) {
   const q = await retryConnect(() => DI.resolve(StompQueueClient, [
-    {
+    connectionOptions({
       host: STOMP_URL,
       login: STOMP_LOGIN,
       password: STOMP_PASSWORD,
@@ -81,7 +82,7 @@ async function q(extra: Record<string, unknown> = {}) {
       defaultQueueChannel: TestJobChannelName,
       defaultTopicChannel: TestEventChannelName,
       ...extra,
-    },
+    }),
   ]));
 
   qList.push(q);
@@ -120,18 +121,18 @@ describe('stomp queue transport test', function () {
 
   it('Should throw when cannot connect to server', async () => {
     const p = DI.resolve(StompQueueClient, [
-      {
+      connectionOptions({
         host: 'ws://localhost:61615/ws',
         name: 'test-id',
         debug: true,
-      },
+      }),
     ]);
 
     await expect(p).to.be.rejected;
   });
 
   it('Should reject bad credentials', async () => {
-    const p = DI.resolve(StompQueueClient, [{ host: STOMP_URL, login: STOMP_LOGIN, password: 'wrong', name: `bad-creds-${Date.now()}` }]);
+    const p = DI.resolve(StompQueueClient, [connectionOptions({ host: STOMP_URL, login: STOMP_LOGIN, password: 'wrong', name: `bad-creds-${Date.now()}` })]);
 
     await expect(p).to.be.rejectedWith(/Cannot connect/);
   });

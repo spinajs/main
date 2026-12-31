@@ -6,11 +6,12 @@ import { join, posix } from 'path';
 import { Writable } from 'stream';
 import { finished } from 'stream/promises';
 import { FileInfo, FileType } from 'basic-ftp';
+import { checkOptions } from '@spinajs/configuration';
 import { IOFail } from '@spinajs/exceptions';
 import { fs, fsNative, fsWrapper } from '@spinajs/fs';
 
 import './common.js';
-import { fsFTP } from '../src/index.js';
+import { fsFTP, IFtpConfig } from '../src/index.js';
 
 const quiet = new Proxy({}, { get: (_t, key) => (key === 'then' ? undefined : () => undefined) });
 
@@ -116,10 +117,10 @@ describe('fsFTP – copy and move onto the same file', () => {
   });
   afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
-  function provider(name: string, options: { host?: string; user?: string; on?: FtpServer } = {}): fsFTP {
+  function provider(name: string, options: { host?: string; port?: number; user?: string; on?: FtpServer } = {}): fsFTP {
     const temp = new fsNative({ name: 'temp', basePath: sandbox });
     Object.defineProperty(temp, 'Logger', { value: quiet });
-    const p = new fsFTP({ name, host: options.host ?? 'ftp.example.test', port: 21, user: options.user ?? 'u', password: 'p', logVerbose: false });
+    const p = new fsFTP(checkOptions(fsFTP, { name, host: options.host ?? 'ftp.example.test', port: options.port, user: options.user ?? 'u', password: 'p' } as IFtpConfig));
     Object.defineProperty(p, 'Logger', { value: quiet });
     Object.defineProperty(p, 'TempFs', { value: temp });
     Object.defineProperty(p, 'FtpClient', { value: new FakeFtp(options.on ?? server) });
@@ -140,6 +141,12 @@ describe('fsFTP – copy and move onto the same file', () => {
 
     expect(server.files.get('/a.txt')?.toString()).to.equal('only copy');
     expect(server.commands).to.deep.equal([]);
+  });
+
+  it('refuses a move onto the same path when only one entry names the default port', async () => {
+    await expect(provider('one').move('a.txt', 'a.txt', provider('two', { port: 21 }))).to.be.rejectedWith(IOFail, 'same file');
+
+    expect(server.files.get('/a.txt')?.toString()).to.equal('only copy');
   });
 
   it('refuses a move onto the same file through another account that shares the root', async () => {

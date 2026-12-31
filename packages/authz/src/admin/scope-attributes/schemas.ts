@@ -3,22 +3,13 @@ import type { IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import AjvModule from 'ajv';
 import type { ErrorObject, Options, ValidateFunction } from 'ajv';
-import { isPlainObject, isStrictPlainObject } from '@spinajs/util';
-
+import { isPlainObject, isStrictPlainObject, quote as q } from '@spinajs/util';
+import { describeError } from '../../describe.js';
 import { AuthzConfigError } from '../../contracts/errors.js';
 import type { ScopeAttributeSchema } from '../../contracts/adapter.js';
 import type { ResourceType } from '../../contracts/principal.js';
 import { AuthzContributor, collectContributions } from '../../host/contributor.js';
 import type { AuthzContribution } from '../../host/contributor.js';
-
-const q = (v: unknown): string => {
-  try {
-    return JSON.stringify(v) ?? String(v);
-  } catch {
-    return Object.prototype.toString.call(v);
-  }
-};
-const describeError = (e: unknown): string => (e instanceof Error ? e.message : q(e));
 
 /**
  * Schemas are JSON schemas for ajv 8 in strict mode: an unknown keyword or any `format` makes them fail to
@@ -32,13 +23,12 @@ const describeError = (e: unknown): string => (e instanceof Error ? e.message : 
 @Injectable(AuthzContributor)
 export class ConfigScopeAttributeSchemas extends AuthzContributor {
   @Config('authz.scopes.attributes')
-  protected Attributes: Readonly<Record<string, { readonly schema: object; readonly defaults?: Readonly<Record<string, unknown>> }>> | null | undefined;
+  protected Attributes: Readonly<Record<string, { readonly schema: object; readonly defaults: Readonly<Record<string, unknown>> }>> | null | undefined;
 
   async contribute(_domain: string): Promise<AuthzContribution> {
     const section = this.Attributes;
     if (section === undefined || section === null) return {};
-    // defaults is a schema default; a Configuration that skips the schema can leave it out.
-    return { scopeAttributeSchemas: Object.entries(section).map(([scopeType, { schema, defaults = {} }]) => ({ scopeType, schema, defaults })) };
+    return { scopeAttributeSchemas: Object.entries(section).map(([scopeType, { schema, defaults }]) => ({ scopeType, schema, defaults })) };
   }
 }
 

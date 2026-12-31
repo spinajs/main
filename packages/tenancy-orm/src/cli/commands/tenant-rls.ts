@@ -2,13 +2,12 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { CliCommand, Command, Option } from '@spinajs/cli';
-import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
 import { IOFail, InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { resolveMigrationTool } from '@spinajs/orm';
 import type { Orm } from '@spinajs/orm';
 
 import { generateTenantRls, tenantRlsMigrationSource, tenantRlsTables } from '../../rls.js';
+import { tenancySetting } from '../../schema.js';
 import type { TenantRlsOptions, TenantRlsOutput, TenantRlsTable } from '../../rls.js';
 
 interface TenantRlsCommandOptions {
@@ -19,8 +18,7 @@ interface TenantRlsCommandOptions {
 const stamp = (d: Date): string => d.toISOString().slice(0, 19).replace(/[-:T]/g, '_');
 
 function configuredBypassRole(): string | undefined {
-  const value = DI.get(Configuration)?.get<unknown>(['tenancy', 'orm', 'rlsBypassRole']);
-  return typeof value === 'string' && value !== '' ? value : undefined;
+  return tenancySetting<string | undefined>(['tenancy', 'orm', 'rlsBypassRole']);
 }
 
 function byConnection(tables: readonly TenantRlsTable[]): Map<string, TenantRlsTable[]> {

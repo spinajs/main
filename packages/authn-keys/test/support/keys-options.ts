@@ -23,5 +23,5 @@ export const keysOptionsFor = (over: KeysOverrides = {}): KeysOptions =>
     challenge: { ...TEST_KEYS_CONFIG.challenge, ...over.challenge },
     assertion: { ...TEST_KEYS_CONFIG.assertion, ...over.assertion },
     httpSignature: { ...TEST_KEYS_CONFIG.httpSignature, ...over.httpSignature },
-    ...(over.cache !== undefined ? { cache: over.cache } : {}),
+    cache: over.cache ?? TEST_KEYS_CONFIG.cache,
   });

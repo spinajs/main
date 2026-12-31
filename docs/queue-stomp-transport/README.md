@@ -15,10 +15,10 @@ npm install @spinajs/queue-stomp-transport
 | Feature | What it does |
 | --- | --- |
 | [STOMP connection](01-stomp-connection.md) | Connection config, how `service: 'StompQueueClient'` selects the client, the first connect at boot, heartbeats, reconnect, readiness, raw `stompjs` options, dispose |
-| [Publishing messages](02-publishing-messages.md) | `emit()`: routing to channels, STOMP headers and ActiveMQ scheduling, broker receipts, the publish retry pipeline, buffering while disconnected |
+| [Publishing messages](02-publishing-messages.md) | `emit()`: routing to channels, STOMP headers and ActiveMQ scheduling, broker receipts, the publish retry pipeline, waiting while disconnected |
 | [Consuming, retries and dead letters](03-consuming-retries-and-dead-letters.md) | `subscribe()` and `unsubscribe()`, acks and prefetch, durable subscriptions, replay after reconnect, job retries with backoff, dead-letter routing |
 | [Credential providers](04-credential-providers.md) | `credentialProvider`: a named DI service asked for `login` and `passcode` before every connect, for rotating secrets and tokens |
-| [Client factory and client id](05-client-factory-and-client-id.md) | The factory registered for `StompQueueClient`: how it builds the STOMP `client-id`, why it skips the instance cache, how to replace it |
+| [Client id](05-client-id.md) | How the STOMP `client-id` is built, how to change it, and what to do with durable topic subscriptions before an upgrade from 3.x |
 | [Extending the STOMP client](06-extending-the-stomp-client.md) | DI registration under `QueueClient`, subclassing `StompQueueClient`, every protected hook, selecting the subclass per connection |
 
 ## Recipes
@@ -27,11 +27,12 @@ Step-by-step guides for common tasks, from connecting over WebSocket with TLS to
 
 ## Quick start
 
-Import the package once so `StompQueueClient` and its factory register themselves, add a connection with `service: 'StompQueueClient'`, then emit and consume through `QueueService`.
+Import the package once so `StompQueueClient` registers itself, add a connection with `service: 'StompQueueClient'`, then emit and consume through `QueueService`.
 
 ```ts sample
 import '@spinajs/queue-stomp-transport';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, QueueJob, QueueService } from '@spinajs/queue';
 
 @Job()
@@ -67,6 +68,8 @@ export const config = {
 
 // worker process
 export async function startInvoiceWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(GenerateInvoice);
 }
@@ -92,6 +95,6 @@ npm run test:integration
 - [`@spinajs/queue`](../queue/README.md): `QueueService`, `QueueClient`, `QueueEvent`, `QueueJob`, the `queue.*` configuration and job tracking this transport plugs into.
 - [`@spinajs/queue-amqp-transport`](../queue-amqp-transport/README.md): the AMQP 0-9-1 (RabbitMQ) transport with the same `QueueClient` contract.
 - [`@spinajs/queue-sqs-transport`](../queue-sqs-transport/README.md): the Amazon SQS transport.
-- [`@spinajs/di`](../di/README.md): the container `StompQueueClient` and its factory are registered in; `@PerInstanceCheck()` and factories.
+- [`@spinajs/di`](../di/README.md): the container `StompQueueClient` is registered in; `@PerInstanceCheck()`.
 - [`@spinajs/configuration`](../configuration/README.md): `@AutoinjectService`, which builds one client per `queue.connections` entry.
 - [`@spinajs/util`](../util/README.md): `ResiliencePipelineBuilder`, the retry strategy around each publish.

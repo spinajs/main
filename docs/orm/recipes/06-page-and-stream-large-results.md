@@ -79,7 +79,7 @@ An order list with thousands of rows needs stable pages for the UI, and a nightl
 
 - `paginate()` orders by `orderBy` plus the primary key and reads `limit` rows past the cursor: `WHERE (CreatedAt < ?) OR (CreatedAt = ? AND Id > ?)`. Its cost does not grow with the page number, and rows inserted between requests do not shift the pages.
 - A cursor is base64url JSON of the order values of the row it was made from, plus a hash of the order. A cursor made for another `orderBy`, or one that does not decode, throws `InvalidCursor`, which `@spinajs/http` answers with 400.
-- `stream()` reads from a server-side cursor where the driver has one (PostgreSQL, MySQL, MSSQL, SQLite in WAL mode with read handles). Elsewhere, and always inside a transaction, it pages by keyset like `paginate()`, which is why the export has an `orderBy('Id')`.
+- `stream()` reads from a server-side cursor where the driver has one (PostgreSQL, PGlite, MySQL, MSSQL, SQLite in WAL mode with read handles). Elsewhere, and always inside a transaction, it pages by keyset like `paginate()`, which is why the export has an `orderBy('Id')`.
 - Leaving the loop early (`break`, `return`, a throw) releases the cursor and the pooled connection.
 
 Details: [Keyset pagination](../21-keyset-pagination.md), [Streams](../20-streams.md).

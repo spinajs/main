@@ -9,6 +9,7 @@ import './../src/index.js';
 import '@spinajs/templates-pug';
 import { dir, TestConfiguration } from './common.js';
 import { fsS3 } from './../src/index.js';
+import { newProvider } from './backends.js';
 import { existsSync, statSync } from 'fs';
 import { extname } from 'path';
 import { expect } from 'chai';
@@ -308,7 +309,7 @@ describe('fs s3 exclusive upload', function () {
     });
     sinon.stub(fs.prototype as unknown as { doHash(path: string, algo?: string): Promise<string> }, 'doHash').resolves('h');
 
-    const s3 = new fsS3({ name: 's3-exclusive', bucket: 'b' } as never);
+    const s3 = newProvider({ name: 's3-exclusive', bucket: 'b' });
     Object.defineProperty(s3, 'S3', { value: client });
     Object.defineProperty(s3, 'Logger', { value: { warn: () => undefined } });
 

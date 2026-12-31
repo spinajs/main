@@ -1,16 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import _ from 'lodash';
 import { Builder, ModelBase, ModelHook, Orm, OrmDriver, QueryContext } from '@spinajs/orm';
 import type { ModelRowContext } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { TEST_MIGRATION_TABLE_NAME } from './common.js';
-import { mergeArrays } from './util.js';
 import { bootUow, captureStatements, rows, UowOrder, UowOrderItem } from './uowFixture.js';
 
 const expect = chai.expect;
@@ -27,29 +26,23 @@ class SharedServerConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        db: {
-          // In-memory database: the tables come from migrations().up() or test DDL after the Orm boots.
-          StrictTableCheck: false,
-          MigrationCheck: 'off',
-          Connections: [
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', SharedServer: 'memory', Migration: { Table: TEST_MIGRATION_TABLE_NAME } },
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-shared', SharedServer: 'memory' },
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-alone' },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+      db: {
+        // In-memory database: the tables come from migrations().up() or test DDL after the Orm boots.
+        StrictTableCheck: false,
+        MigrationCheck: 'off',
+        Connections: [
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', SharedServer: 'memory', Migration: { Table: TEST_MIGRATION_TABLE_NAME } },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-shared', SharedServer: 'memory' },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-alone' },
+        ],
+      },
+    };
   }
 }
 

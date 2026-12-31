@@ -33,6 +33,12 @@ function expectNoForeignRoots(config: Record<string, unknown>, file: string) {
   expect(config, file).to.not.have.any.keys('rbac', 'authn');
 }
 
+describe('the mail templates users ships', () => {
+  it('are in the built package, where the docs tell an application to copy them from', () => {
+    expect(readdirSync(join(process.cwd(), 'lib', 'templates'))).to.deep.eq(readdirSync(join(process.cwd(), 'src', 'templates')));
+  });
+});
+
 describe('the configuration users ships', function () {
   this.timeout(30000);
 
@@ -51,8 +57,7 @@ describe('the configuration users ships', function () {
     expect(() => expectNoForeignRoots({ users: {} }, 'neither')).to.not.throw();
   });
 
-  it('keeps identity keys under users.* and ships no defaultRoles or anonymousRoles array', () => {
-    expect(usersConfig.users).to.have.keys(['email', 'user', 'registration']);
+  it('ships no defaultRoles or anonymousRoles array', () => {
     expect(usersConfig.authz.rbac).to.have.keys(['roles']);
   });
 

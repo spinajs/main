@@ -2,19 +2,19 @@
 import { PostgresSqlExpressions } from './expressions.js';
 import { PostgresClockQueryCompiler } from './clock.js';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
-import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, ClockQueryCompiler, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, Transactions, TransactionAborted, TableCloneQueryCompiler, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CatalogReader } from '@spinajs/orm';
+import { InvalidArgument, someCause } from '@spinajs/exceptions';
+import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, DatetimeValueConverter, ClockQueryCompiler, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, Transactions, TransactionAborted, OrmException, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CatalogReader, WriteOutcomeUnknown } from '@spinajs/orm';
 import { PostgresTransactions } from './transactions.js';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
-import { SqlDriver, SqlTruncateTableQueryCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
+import { SqlDriver, SqlOnConflictQueryCompiler, SqlTruncateTableQueryCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler } from '@spinajs/orm-sql';
 import pg from 'pg';
 import Cursor from 'pg-cursor';
-import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresCreatePolicyCompiler, PostgresDropPolicyCompiler, PostgresRowSecurityCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
+import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresCreatePolicyCompiler, PostgresDropPolicyCompiler, PostgresRowSecurityCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler } from './compilers.js';
 import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresSessionSettingStatement, PostgresRoleMembershipStatement, PostgresPolicyExistsStatement, PostgresLiteralQuoter, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
 import { hasSearchPathList, searchPathOf, type IPostgresDriverOptions } from './search-path.js';
 import { mapPostgresError } from './errors.js';
-import { PostgresDatetimeValueConverter, PostgresJsonValueConverter } from './converters.js';
+import { PostgresDatetimeValueConverter } from './converters.js';
 import { normalizePostgresPlan } from './explain.js';
 import type { IDriverOptions, QueryPlan } from '@spinajs/orm';
 import { PostgresMigrationLock } from './migration-lock.js';
@@ -65,16 +65,6 @@ function answeredByServer(err: unknown): boolean {
   const severity = err instanceof Error && 'severity' in err ? err.severity : undefined;
   if (typeof severity !== 'string' || severity === 'FATAL' || severity === 'PANIC') return false;
   return err instanceof pg.DatabaseError || (err instanceof Error && 'code' in err && typeof err.code === 'string');
-}
-
-/**
- * Rewrites every `?` in a statement into `$1..$n` positional parameters, unbounded — it does
- * not know how many bindings actually exist. `executeOnDb` never calls this directly; it goes
- * through `toDriverStatement`, which stops at the number of bindings instead.
- */
-export function toPositionalParameters(stmt: string): string {
-  let i = 0;
-  return stmt.replace(/\?/g, () => `$${++i}`);
 }
 
 /**
@@ -213,8 +203,6 @@ export class PostgresOrmDriver extends SqlDriver {
   };
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    // Reads and writes are both retried: `Lifecycle.withReconnect` only re-runs on transport
-    // failures, where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
     return this.Transactions.withSessionSettings(() => this.Lifecycle.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
@@ -223,28 +211,8 @@ export class PostgresOrmDriver extends SqlDriver {
     return normalizePostgresPlan(await this.runExplain('EXPLAIN (FORMAT JSON)', sql, bindings, rawSql));
   }
 
-  public isRetryableError(err: unknown): boolean {
-    // Inside a transaction the connection carried uncommitted state. Reconnecting and
-    // replaying one statement would silently apply it OUTSIDE the transaction.
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    if (super.isRetryableError(err)) {
-      return true;
-    }
-
-    let current: any = err;
-    let depth = 0;
-    while (current && depth < 5) {
-      if (typeof current.code === 'string' && PG_RETRYABLE_CODES.has(current.code)) {
-        return true;
-      }
-      current = current.inner ?? current.cause;
-      depth++;
-    }
-
-    return false;
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => typeof e.code === 'string' && PG_RETRYABLE_CODES.has(e.code));
   }
 
   private async queryInTransaction(tx: IPostgresTransactionContext, sql: string, params: unknown[]): Promise<pg.QueryResult> {
@@ -256,27 +224,30 @@ export class PostgresOrmDriver extends SqlDriver {
     }
   }
 
-  private async queryOnPooledClient(sql: string, params: unknown[]): Promise<pg.QueryResult> {
+  private async queryOnPooledClient(stmt: string, params: unknown[], context: QueryContext): Promise<pg.QueryResult> {
     const client = await this.acquireClient();
-    let abandoned = false;
+    let destroy = false;
 
     try {
-      return await client.query(sql, params);
+      return await client.query(toDriverStatement(stmt, params), params);
     } catch (err) {
       // Without the server's answer (pg's query_timeout) the statement may still run on this session: pooled, the next caller would queue behind it.
-      abandoned = !(err instanceof pg.DatabaseError);
+      const abandoned = !(err instanceof pg.DatabaseError);
       if (abandoned) {
         void this.cancelAbandoned(client);
       }
+      const answered = answeredByServer(err);
+      destroy = abandoned || !answered;
+      if (!answered && !this.isRead(stmt, context)) {
+        throw new WriteOutcomeUnknown(this.ErrorContext, stmt, params, err);
+      }
       throw err;
     } finally {
-      client.release(abandoned);
+      client.release(destroy);
     }
   }
 
   protected async _executeOnDbOnce(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    const finalQuery = toDriverStatement(stmt, params);
-
     // The context comes from the base driver; only this driver's `_begin` ever populates
     // it, and it always puts a PoolClient in. An ended transaction's context is none.
     const txContext = this.Transactions.Current as IPostgresTransactionContext | undefined;
@@ -287,9 +258,9 @@ export class PostgresOrmDriver extends SqlDriver {
       if (txContext?.connection) {
         // A transaction owns its client for its whole lifetime — statements must never
         // land on another pooled connection.
-        result = await this.queryInTransaction(txContext, finalQuery, params);
+        result = await this.queryInTransaction(txContext, toDriverStatement(stmt, params), params);
       } else {
-        result = await this.queryOnPooledClient(finalQuery, params);
+        result = await this.queryOnPooledClient(stmt, params, context);
       }
 
       switch (context) {
@@ -312,16 +283,9 @@ export class PostgresOrmDriver extends SqlDriver {
           return result.rows;
       }
     } catch (err) {
-      const mapped = mapPostgresError(
-        err,
-        {
-          Host: this.Options.Host,
-          User: this.Options.User,
-          Name: this.Options.Name,
-        },
-        stmt,
-        params,
-      );
+      if (err instanceof WriteOutcomeUnknown) throw err;
+
+      const mapped = mapPostgresError(err, this.ErrorContext, stmt, params);
       if (txContext) txContext.failure ??= mapped;
       throw mapped;
     }
@@ -329,7 +293,7 @@ export class PostgresOrmDriver extends SqlDriver {
 
   public async *executeStreamOnDb(stmt: string, params: unknown[], options: { batchSize: number }): AsyncGenerator<unknown> {
     const bound = this.toDriverParams(params);
-    const mapError = (err: unknown) => mapPostgresError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params);
+    const mapError = (err: unknown) => mapPostgresError(err, this.ErrorContext, stmt, params);
     // pg hands its own parsers to a cursor that has none, but only through an internal; the pool's parsers read timestamp as UTC
     const cursor = new Cursor<unknown>(toDriverStatement(stmt, bound), bound, { types: UTC_TYPES });
     const client = await this.Lifecycle.withReconnect(async () => {
@@ -387,7 +351,7 @@ export class PostgresOrmDriver extends SqlDriver {
    * @returns undefined when there is nothing to cancel: the socket is closed, the client has no key, or the option is off
    */
   protected cancelAbandoned(client: pg.PoolClient): Promise<void> | undefined {
-    const enabled = (this.Options.Options as Record<string, unknown> | undefined)?.CancelAbandonedStatements !== false;
+    const enabled = (this.Options.Options as IPostgresDriverOptions | undefined)?.CancelAbandonedStatements !== false;
     if (!enabled || !(client instanceof CancellableClient)) {
       return undefined;
     }
@@ -414,7 +378,7 @@ export class PostgresOrmDriver extends SqlDriver {
   private async acquireClient(): Promise<pg.PoolClient> {
     if (!this.Pool) {
       // A failed reconnect leaves no pool; 08003 ( connection does not exist ) lets Lifecycle.withReconnect retry.
-      throw Object.assign(new Error('postgres pool is not connected'), { code: '08003' });
+      throw Object.assign(new OrmException(`connection ${this.Options.Name} is not connected`), { code: '08003' });
     }
 
     const acquireStart = process.hrtime.bigint();
@@ -435,6 +399,7 @@ export class PostgresOrmDriver extends SqlDriver {
       // pg-cursor submits to a real pg client; PGlite's pool adapter is not one, and PgliteOrmDriver brings its own cursor
       streaming: this.Pool instanceof pg.Pool,
       upsertGuard: true,
+      upsertConflict: 'target',
       sessionSettings: true,
       tableIndexes: true,
       tableForeignKeys: true,
@@ -463,7 +428,7 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Container.register(PostgresPolicyExistsStatement).as(PolicyExistsStatement);
     this.Container.register(PostgresSqlExpressions).as(SqlExpressions);
     this.Container.register(PostgresIndexQueryCompiler).as(IndexQueryCompiler);
-    this.Container.register(PostgresOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
+    this.Container.register(SqlOnConflictQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(PostgresInsertQueryCompiler).as(InsertQueryCompiler);
     this.Container.register(PostgresColumnQueryCompiler).as(ColumnQueryCompiler);
     this.Container.register(PostgresAlterColumnQueryCompiler).as(AlterColumnQueryCompiler);
@@ -479,7 +444,6 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Container.register(PostgresSessionSettingsCompiler).as(SessionSettingsQueryCompiler);
     this.Container.register(PostgresLiteralQuoter).as(LiteralQuoter);
     this.Container.register(PostgresDatetimeValueConverter).as(DatetimeValueConverter);
-    this.Container.register(PostgresJsonValueConverter).as(JsonValueConverter);
     this.Container.register(PostgresClockQueryCompiler).as(ClockQueryCompiler);
     this.Container.register(PostgresJoinStatement).as(JoinStatement);
     this.Container.register(PostgresDateTimeWrapper).as(DateTimeWrapper);
@@ -490,11 +454,6 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Container.register(SqlDropDatabaseQueryCompiler).as(DropDatabaseCompiler);
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
     this.Container.register(SqlAlterTableQueryCompiler).as(AlterTableQueryCompiler);
-    this.Container.register(PostgresTableCloneQueryCompiler).as(TableCloneQueryCompiler);
-
-    // No native scheduler in this engine, and nothing is simulated in its place.
-    this.Container.register(UnsupportedEventQueryCompiler).as(EventQueryCompiler);
-    this.Container.register(UnsupportedDropEventQueryCompiler).as(DropEventQueryCompiler);
 
     this.Container.register(PostgresMigrationLock).as(MigrationLock);
     this.Container.register(PostgresSchemaOperations).as(SchemaOperations);
@@ -545,16 +504,12 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   public async connect(): Promise<OrmDriver> {
-    // A reconnect replaces the pool; the dead one still holds its sockets and timers.
-    const previous = this.Pool;
-    this.Pool = null as any;
-    await previous?.end().catch(() => undefined);
-
-    this.Pool = new pg.Pool(this.poolConfig());
+    const before = this.Pool;
+    const pool = new pg.Pool(this.poolConfig());
 
     // An idle client's connection can die between checkouts; without a listener pg emits
     // 'error' on the pool and an unhandled 'error' event kills the process.
-    this.Pool.on('error', (err) => {
+    pool.on('error', (err) => {
       this.Log?.warn({ error: err, connection: this.Options.Name }, 'postgres pool connection error for ${connection}');
     });
 
@@ -562,7 +517,7 @@ export class PostgresOrmDriver extends SqlDriver {
     // listener is in place before the probe below, so no connection misses it.
     const path = searchPathOf(this.Options);
     const listed = hasSearchPathList(this.Options);
-    this.Pool.on('connect', (c) => {
+    pool.on('connect', (c) => {
       // The pool listens for errors only while a client is idle. A checked-out client whose
       // socket dies emits 'error' too, and unhandled that kills the process; the statement in
       // flight already rejects with the same error.
@@ -581,16 +536,32 @@ export class PostgresOrmDriver extends SqlDriver {
     });
 
     try {
-      const client = await this.Pool.connect();
+      const client = await pool.connect();
       client.release();
 
-      this.Lifecycle.setState(ConnectionState.Connected);
-      return this;
+      // disconnect() leaves null here, also over the undefined of a first connect(); nothing would close the pool opened here
+      if (!this.Pool && this.Pool !== before) throw new OrmException(`connection ${this.Options.Name} was disconnected while it connected`);
     } catch (err) {
-      await this.Pool.end().catch(() => undefined);
-      this.Pool = null as any;
+      await pool.end().catch(() => undefined);
       throw err;
     }
+
+    const previous = this.Pool;
+    this.Pool = pool;
+    if (previous) this.retirePool(previous);
+    this.Lifecycle.setState(ConnectionState.Connected);
+
+    return this;
+  }
+
+  /** Ends a replaced pool once nobody waits for a client of it: `end()` waits for the clients in use, but never serves the callers in the queue. */
+  private retirePool(pool: pg.Pool): void {
+    if (pool.waitingCount > 0) {
+      setTimeout(() => this.retirePool(pool), 1000).unref();
+      return;
+    }
+
+    pool.end().catch(() => undefined);
   }
 
   /**
@@ -624,10 +595,10 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Lifecycle.stopHealthCheck();
     this.Lifecycle.setState(ConnectionState.Disconnected);
 
-    if (this.Pool) {
-      await this.Pool.end();
-      this.Pool = null as any;
-    }
+    // cleared before the wait for the clients in use, so that a connect() under way sees it
+    const pool = this.Pool;
+    this.Pool = null as any;
+    await pool?.end();
 
     return this;
   }
@@ -647,16 +618,8 @@ export class PostgresOrmDriver extends SqlDriver {
     return { ...options, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), ...path } };
   }
 
-  /**
-   * Pulls the pooled client out of a transaction context. The base class only ever hands
-   * us contexts this driver's own `_begin` produced.
-   */
-  private txConnection(ctx: ITransactionContext): pg.PoolClient {
-    return (ctx as IPostgresTransactionContext).connection;
-  }
-
   protected async _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
-    const connection = await this.Pool.connect();
+    const connection = await this.acquireClient();
 
     try {
       await connection.query('BEGIN');
@@ -706,11 +669,11 @@ export class PostgresOrmDriver extends SqlDriver {
   // savepoint names cannot be bound parameters, so they are inlined through this driver's
   // own identifier escaper rather than passed as `?`
   protected async _savepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    await this.txConnection(ctx).query(`SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    await (ctx as IPostgresTransactionContext).connection.query(`SAVEPOINT ${pgEscapeIdentifier(name)}`);
   }
 
   protected async _releaseSavepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    await this.txConnection(ctx).query(`RELEASE SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    await (ctx as IPostgresTransactionContext).connection.query(`RELEASE SAVEPOINT ${pgEscapeIdentifier(name)}`);
   }
 
   protected async _rollbackToSavepoint(ctx: ITransactionContext, name: string): Promise<void> {

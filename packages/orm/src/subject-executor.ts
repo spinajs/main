@@ -1,23 +1,19 @@
 /* eslint-disable prettier/prettier */
 import { DateTime } from 'luxon';
 import _ from 'lodash';
-import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, UpdateQueryBuilder } from './builders.js';
 import type { QueryBuilder } from './builders.js';
 import { columnToDb, hydratedKey } from './column-values.js';
-import { extractModelDescriptor } from './descriptor.js';
 import { junctionRow, settleJunction } from './junction-rows.js';
 import { rowHooks, settleUpdate } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 import type { OrmDriver } from './driver.js';
-import { ORM_CONNECTION } from './tokens.js';
 import { OrmException } from './exceptions.js';
 import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
-import type { ModelBase } from './model.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
-import { assertUpdateKey, insertValues, missingKeyColumns, updateValues } from './relation-keys.js';
+import { assertLinkKeys, assertUpdateKey, insertValues, linkKeyOf, missingKeyColumns, updateValues } from './relation-keys.js';
 import { quoterOf } from './quoting.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
@@ -47,13 +43,12 @@ export class SubjectExecutor {
   constructor(protected options: ISaveOptions, protected root?: OrmDriver) {}
 
   protected query<T extends QueryBuilder>(model: Class<any>, builder: Class<T>) {
-    const own = DI.resolve(ORM_CONNECTION, [extractModelDescriptor(model)?.Connection, model]);
-    return createQuery(model, builder, true, this.root && own !== this.root ? this.root : undefined);
+    return createQuery(model, builder, true, this.driverOf(model));
   }
 
   /** The connection `query()` writes `model` through. */
   protected driverOf(model: Class<any>): OrmDriver {
-    const own = modelDriver(model as typeof ModelBase);
+    const own = modelDriver(model);
     return this.root && own !== this.root ? this.root : own;
   }
 
@@ -284,10 +279,8 @@ export class SubjectExecutor {
   /**
    * Writes a generated key onto the model.
    *
-   * Uses `setPkValue` — the primary-keys helper that assigns the key columns and nothing else —
-   * rather than the `PrimaryKeyValue` setter, whose `RelationType.One` branch also writes the
-   * new key onto the owner's `SingleRelation` wrapper, which persists nothing. The executor
-   * resolves foreign keys itself and does not want that side effect.
+   * Uses `setPkValue`, which assigns the key columns and nothing else, rather than the `PrimaryKeyValue` setter, which
+   * also writes the key onto the has-many members: the executor resolves foreign keys itself.
    *
    * A key the caller already supplied ( uuid / assigned strategies ) is never overwritten. A key the
    * database generated arrives in the driver's form and goes onto the model in the form a read gives.
@@ -346,9 +339,9 @@ export class SubjectExecutor {
       return;
     }
 
-    this.assertJunctionOwnerKey(delta, 'insert', this.junctionColumns(delta).sourceColumn);
     const columns = this.junctionColumns(delta);
-    const links = delta.Added.map((target) => ({ ownerKey: delta.Owner.PrimaryKeyValue, targetKey: target.PrimaryKeyValue, junction: delta.Junctions.get(target) }));
+    const ownerKey = this.junctionOwnerKey(delta, 'insert', columns.sourceColumn);
+    const links = delta.Added.map((target) => ({ ownerKey, targetKey: linkKeyOf(delta.Descriptor, delta.Owner, target), junction: delta.Junctions.get(target) }));
     const rows = links.map((link) => junctionRow(delta.JunctionDescriptor, columns, link));
 
     // `values()` takes the union of the rows' columns and binds undefined where a row lacks one,
@@ -396,10 +389,6 @@ export class SubjectExecutor {
 
       const pk = junction.PrimaryKeyValue;
       const keyed = junctionKeys.length !== 0 && missingKeyColumns(junction, junctionKeys).length === 0;
-      if (!keyed) {
-        this.assertJunctionOwnerKey(delta, 'update', sourceColumn);
-      }
-
       const { query } = this.query(delta.Descriptor.JunctionModel!, UpdateQueryBuilder);
       const update = query.update(values);
 
@@ -407,7 +396,7 @@ export class SubjectExecutor {
         wherePk(update, delta.JunctionDescriptor, pk);
         query.Context.writeHints = modelWriteHints(junction, changed);
       } else {
-        update.where(sourceColumn, delta.Owner.PrimaryKeyValue).where(targetColumn, target.PrimaryKeyValue);
+        update.where(sourceColumn, this.junctionOwnerKey(delta, 'update', sourceColumn)).where(targetColumn, linkKeyOf(delta.Descriptor, delta.Owner, target));
       }
 
       await update;
@@ -417,13 +406,14 @@ export class SubjectExecutor {
     }
   }
 
-  /** Refuses a junction statement keyed by an owner without its key: `<source> IS NULL` reaches every link of no owner. */
-  protected assertJunctionOwnerKey(delta: IJunctionDelta, write: string, sourceColumn: string): void {
-    const keys = pkColumns(delta.Owner.ModelDescriptor!);
-    // Only a single-column owner key is checked: junction writes bind the owner's key to the one source column.
-    if (keys.length === 0 || (keys.length === 1 && missingKeyColumns(delta.Owner, keys).length !== 0)) {
+  /** The owner's join value, refused when it is missing: `<source> IS NULL` reaches every link of no owner. */
+  protected junctionOwnerKey(delta: IJunctionDelta, write: string, sourceColumn: string): unknown {
+    const key: unknown = Reflect.get(delta.Owner, delta.Descriptor.PrimaryKey);
+    if (key === null || key === undefined) {
       throw new OrmException(`${write} of relation ${delta.Descriptor.Name} of ${delta.Owner.constructor.name} needs the owner's key value (${sourceColumn})`);
     }
+
+    return key;
   }
 
   protected async deleteJunctionRows(delta: IJunctionDelta, result: ISaveResult): Promise<void> {
@@ -433,8 +423,8 @@ export class SubjectExecutor {
 
     const sourceColumn = delta.Descriptor.JunctionModelSourceModelFKey_Name!;
     const targetColumn = delta.Descriptor.JunctionModelTargetModelFKey_Name!;
-    const ownerKey = delta.Owner.PrimaryKeyValue;
-    this.assertJunctionOwnerKey(delta, 'delete', sourceColumn);
+    const ownerKey = this.junctionOwnerKey(delta, 'delete', sourceColumn);
+    assertLinkKeys(delta.Descriptor, delta.Owner, delta.RemovedKeys);
 
     for (const batch of this.chunked(delta.RemovedKeys)) {
       const { query } = this.query(delta.Descriptor.JunctionModel!, DeleteQueryBuilder);
@@ -493,6 +483,7 @@ export class SubjectExecutor {
       const update = query.update(payload);
       query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
       whereAnyPk(update, delta.TargetDescriptor, batch);
+      update.whereIn(delta.Descriptor.ForeignKey, delta.OwnerKeys);
       await update;
 
       if (policy === OrphanPolicy.Nullify) {
@@ -505,10 +496,10 @@ export class SubjectExecutor {
 
   protected async deleteOrphans(delta: IOrphanDelta, result: ISaveResult): Promise<void> {
     for (const batch of this.chunked(delta.PrimaryKeys)) {
-      const { query } = this.query(delta.Descriptor.TargetModel, DeleteQueryBuilder);
+      const { query } = this.query(delta.Descriptor.TargetModel, DeleteQueryBuilder<unknown>);
       query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
-      whereAnyPk(query as DeleteQueryBuilder<unknown>, delta.TargetDescriptor, batch);
-      await query;
+      whereAnyPk(query, delta.TargetDescriptor, batch);
+      await query.whereIn(delta.Descriptor.ForeignKey, delta.OwnerKeys);
 
       result.Deleted += batch.length;
     }
@@ -517,15 +508,11 @@ export class SubjectExecutor {
   /** Rows per batched statement. */
   protected get chunkSize(): number {
     const chunk = this.options.chunk ?? DEFAULT_SAVE_CHUNK;
-    return chunk > 0 ? chunk : DEFAULT_SAVE_CHUNK;
+    return chunk >= 1 ? chunk : DEFAULT_SAVE_CHUNK;
   }
 
   /** Splits `items` into runs of at most `chunkSize`. */
   protected chunked<T>(items: T[]): T[][] {
-    const out: T[][] = [];
-    for (let i = 0; i < items.length; i += this.chunkSize) {
-      out.push(items.slice(i, i + this.chunkSize));
-    }
-    return out;
+    return _.chunk(items, this.chunkSize);
   }
 }

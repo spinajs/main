@@ -8,6 +8,7 @@ Entries: `src/contracts.ts`.
 
 ```ts
 import { AsyncService } from "@spinajs/di";
+import { Exception } from "@spinajs/exceptions";
 import "./register-schema.js";
 import type { IdentityRef, SessionHandle } from "@spinajs/authn/contracts";
 import { DateTime } from "luxon";
@@ -42,6 +43,9 @@ export declare abstract class SessionExpirationProvider {
     abstract initial(session: ISession): DateTime | undefined;
     abstract renew(session: ISession): DateTime | undefined;
 }
+/** `SessionProvider.touch` gave up: other writes of the session came first each time. Nothing was stored. */
+export declare class SessionWriteConflict extends Exception {
+}
 /** Storage only: SessionIssuer hashes ids; a store keys rows by whatever SessionId it gets. */
 export declare abstract class SessionProvider<T extends ISession = ISession> extends AsyncService {
     /** Shared by every store so expiration means the same everywhere. */
@@ -54,8 +58,11 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
      * Renews the STORED row through applyRenewedExpiration: the caller's view supplies only `Data` (and the key and
      * `State` it is matched on); its `Expiration` and `Creation` are never read. A pending session is never extended;
      * true when the stored expiration changed.
+     *
+     * With `only` the view, which must hold that entry, supplies nothing else: the store puts the entry into the `Data` it
+     * holds, so a value another request stored since the caller read the session stays. A store that ignores `only` loses it.
      */
-    abstract touch(session: ISession): Promise<boolean>;
+    abstract touch(session: ISession, only?: string): Promise<boolean>;
     /** True only when this call removed the row: one atomic store operation, so parallel deletes of one key yield one true. */
     abstract delete(sessionId: string): Promise<boolean>;
     /**
@@ -85,6 +92,19 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     }): Promise<void>;
     protected applyInitialExpiration(s: ISession): void;
     protected applyRenewedExpiration(s: ISession): void;
+    /** What touch writes for the row `stored`; null when that row may not be renewed for this view. */
+    protected renewalOf(stored: ISession | null, view: ISession, only?: string): ISession | null;
+    /**
+     * touch for a store whose read and write are two steps. `read` answers null when the row is gone, cannot be read, or
+     * would be refused by `write` for another reason than a change since. `write` writes only when the row still is what
+     * `read` answered and says whether it did; a lost write reads again. With `only` it ends once that entry changed since
+     * the first read: the other write of it counts as the later one.
+     *
+     * @throws SessionWriteConflict when another write came first ten times in a row
+     */
+    protected renewStored<R extends {
+        session: ISession;
+    }>(view: ISession, only: string | undefined, read: () => Promise<R | null>, write: (stored: R, next: ISession) => Promise<boolean>): Promise<boolean>;
     /**
      * Public so SessionIssuer judges a row the way its store does. An unreadable Creation or Expiration counts as passed.
      * Only an active row may lack an Expiration: a pending one without it is expired, since one MFA code would turn it into
@@ -97,6 +117,7 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
 const PASSED = DateTime.fromMillis(0, {
     zone: "utc"
 });
+const RENEWAL_ROUNDS = 10;
 ```
 
 ## src/register-schema.ts

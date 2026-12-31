@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import { isValidDate } from '@spinajs/util';
+import { randomToken } from '@spinajs/util/crypto';
 import { PasskeyChallengesFull } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
@@ -26,8 +27,6 @@ export abstract class WebAuthnChallengeStore {
   abstract take(id: string, now: Date): Promise<WebAuthnChallenge | null>;
 }
 
-const validDate = (d: unknown): d is Date => d instanceof Date && Number.isFinite(d.getTime());
-
 /** In-process store for tests and single-process apps. */
 export class MemoryWebAuthnChallengeStore extends WebAuthnChallengeStore {
   private readonly rows = new Map<string, WebAuthnChallenge>();
@@ -40,7 +39,7 @@ export class MemoryWebAuthnChallengeStore extends WebAuthnChallengeStore {
   }
 
   async take(id: string, now: Date): Promise<WebAuthnChallenge | null> {
-    if (typeof id !== 'string' || !validDate(now)) return null;
+    if (typeof id !== 'string' || !isValidDate(now)) return null;
     const row = this.rows.get(id);
     if (!row) return null;
     this.rows.delete(id);
@@ -55,8 +54,8 @@ export class MemoryWebAuthnChallengeStore extends WebAuthnChallengeStore {
 /** A fresh challenge of `purpose`, live for `ttlSeconds` from `now`. */
 export function newChallenge(purpose: WebAuthnCeremony, now: Date, ttlSeconds: number, identity?: IdentityRef): WebAuthnChallenge {
   return {
-    id: randomBytes(16).toString('base64url'),
-    challenge: randomBytes(32).toString('base64url'),
+    id: randomToken(16),
+    challenge: randomToken(32),
     purpose,
     ...(identity ? { identity: { type: identity.type, id: identity.id } } : {}),
     expiresAt: new Date(now.getTime() + ttlSeconds * 1000),

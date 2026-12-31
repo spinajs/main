@@ -52,7 +52,7 @@ On `erased`, for every trail of `trailNames()` (the built-in `default`, `history
    erased ([Erasure](04-erasure.md)), the rule `forgetAudit` applies: the person's rows remain, so only step 2 runs, and
    the rerun forgets the rest;
 2. `forgetSubjects(<table>, keys)` blanks the events of every row the erasure blanked, deleted or blanked outward, one
-   call per table, with the keys of `report.steps` (`captureKeyText` text, as the history trail stores them). This
+   call per table, with the keys of `report.steps` (`idText()` text, as the history trail stores them). This
    covers the rows the resolver does not stamp and the events the erasure itself wrote. Rows a `nullify` step unlinked
    are left: they are other people's rows that pointed at a deleted one.
 

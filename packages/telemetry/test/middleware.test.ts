@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import type { IFinishContext, IMiddlewareContext } from '@spinajs/http';
+import { scalarContext } from '@spinajs/log';
 
 import { TelemetryMiddleware, TelemetryStore } from './../src/index.js';
 
@@ -52,8 +53,17 @@ describe('TelemetryMiddleware — onBefore / onFinish', () => {
 
     mw.onBefore(context(req, fakeRes()));
 
-    expect(typeof req.storage.__telemetryStart).to.eq('bigint');
+    expect(typeof req.storage.telemetry.startedAt).to.eq('bigint');
     expect(spies.gaugeInc.calledOnce).to.eq(true);
+  });
+
+  it('adds no field to the log lines of the request', () => {
+    const { mw } = makeMiddleware();
+    const ctx = context(fakeReq({ storage: { requestId: 'r1' } }), fakeRes());
+
+    mw.onBefore(ctx);
+
+    expect(scalarContext({ ...ctx.storage })).to.deep.eq({ requestId: 'r1' });
   });
 
   it('records nothing until the request finishes', () => {

@@ -27,7 +27,7 @@ Query parameters follow one `?` and are joined with `&`. The id ends at the firs
 7. It builds `GetSecretValueCommand` input: `VersionId` and `VersionStage` as given, or `VersionStage: 'AWSCURRENT'` when neither is set.
 8. `TtlCache.resolve()` returns a cached value for the same id and version, or sends the command. The raw result is `SecretString`, or `SecretBinary` as a `Buffer`.
 9. With `#json.path`, `extractValue()` parses the value (string or UTF-8 binary) as JSON and returns the key. Without it, a string is returned as is, a binary secret as base64, a missing value as `''`.
-10. A failed fetch goes to `resolveFallback()`. With no fallback the error is rethrown; `FrameworkConfiguration` logs it and keeps the raw `aws-secrets://...` string.
+10. A failed fetch goes to `resolveFallback()`. With no fallback the error is rethrown; `FrameworkConfiguration` logs it and refuses the load with `InvalidConfiguration`.
 
 ```mermaid
 sequenceDiagram
@@ -53,8 +53,8 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `aws.secretsManager` | object | `{}` | `SecretsManagerClientConfig` keys | Passed to `new SecretsManagerClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
-| `aws.secretsManager.cacheTtl` | number (ms) | `300000` (`DEFAULT_CACHE_TTL`) | any number; `<= 0` disables caching | How long a fetched secret is reused. Removed before the client is built. See [Caching](04-caching.md). |
+| `aws.secretsManager` | object | `{ cacheTtl: 300000 }` | `SecretsManagerClientConfig` keys | Passed to `new SecretsManagerClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
+| `aws.secretsManager.cacheTtl` | number (ms) | `300000` | any number; `<= 0` disables caching | How long a fetched secret is reused. Checked by `AWS_SECRETS_MANAGER_CONFIGURATION_SCHEMA`. Removed before the client is built. See [Caching](04-caching.md). |
 | `aws.secretsManager.logger` | - | - | - | Ignored: the client always logs through `createSdkLogger('AwsSecretsManagerVarProtocol')` into `InternalLogger`. |
 
 ```ts
@@ -71,7 +71,7 @@ aws: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AwsSecretsManagerVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsSecretsManagerVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsSecretsManagerVarProtocol)`; see [Replacing and extending](05-replacing-and-extending-the-aws-protocols.md) |
+| `AwsSecretsManagerVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsSecretsManagerVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsSecretsManagerVarProtocol)`; see [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md) |
 | `SecretsManagerClient` | not in DI; `protected Client` field | built on the first `getVar()` from `aws.secretsManager` | any client you assign | Assign `this.Client` in a subclass constructor |
 | `TtlCache` | not in DI; `protected cache` field | `new TtlCache()` | any `TtlCache` | Override the field in a subclass; see [Caching](04-caching.md) |
 
@@ -81,7 +81,7 @@ aws: {
 - `SecretBinary` comes back as a base64 string, because the config layer cannot hold a `Buffer`. With `#json.path` the binary payload is parsed as UTF-8 JSON first.
 - A missing secret value (neither string nor binary) becomes `''`, so no config key stays `undefined`.
 - A `#json.path` that names a missing key returns `''`. Array items are reachable by index: `#hosts.0`.
-- A value that is not valid JSON makes `#json.path` throw `Cannot extract '<path>': value is not valid JSON (...)`. `?default=` and `?optional=true` cover this error like a failed fetch.
+- A value that is not valid JSON makes `#json.path` throw `Cannot extract '<path>': value is not valid JSON`. `?default=` and `?optional=true` cover this error like a failed fetch.
 - The cache key is id plus `versionStage` plus `versionId`. All `#json.path` reads of one secret share one fetch.
 - `my-secret` and `my-secret?versionStage=AWSCURRENT` use different cache keys and fetch twice, although AWS returns the same version.
 - `versionId` and `versionStage` together are both sent; AWS decides whether they match.
@@ -91,6 +91,7 @@ aws: {
 ## Best practices
 
 - Store one JSON secret per resource (`prod/db/credentials` with `username`, `password`, `host`) and read keys with `#`. One fetch serves all of them.
+- Use `#json.path` only on a secret that always holds JSON; read a plain-text secret without it.
 - Pin `?versionStage=AWSPREVIOUS` only for a controlled rollback; the default `AWSCURRENT` follows rotation.
 - Grant the runtime role `secretsmanager:GetSecretValue` on the secrets it reads, and `kms:Decrypt` when the secret uses a customer managed key.
 - Keep `aws.secretsManager` plain: literal region and options, no protocol strings.

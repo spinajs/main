@@ -48,7 +48,7 @@ export default {
 | `FileInfoMiddleware` | singleton | none | When the route sets `fileInfo: true`, sets `Info` from `FileInfoService.getInfo()` (`@spinajs/fs`): content MIME type, width, height, ... Logs a warning and does nothing when `FileInfoService` is not available. |
 | `FileValidationMiddleware` | `@NewInstance()` | `FileValidationRules` | Checks size, type, proportions and resolution; fetches `Info` itself when a rule needs it. Throws `ValidationFailed` (400). |
 | `ZipFileTransformer` | singleton | none | Zips the file inside `file.Provider`, deletes the original, sets `BaseName`, `Name` (`<name>.zip`), `Size`, `Type: 'application/zip'` and `Data: { OriginalName, OriginalSize }`. |
-| `UnzipFileTransformer` | singleton | none | Unzips the file inside `file.Provider`, deletes the archive, sets `BaseName`, `Size`, `Type: 'unknown'` and `Data`. |
+| `UnzipFileTransformer` | singleton | none | Unzips the file into a new directory of `file.Provider`, deletes the archive, sets `BaseName` (the directory), `Size`, `Type: 'unknown'` and `Data`. |
 
 `FileValidationRules`:
 

@@ -20,16 +20,13 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "rimraf": "./node_modules/rimraf/bin.js",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "test": "ts-mocha -p tsconfig.json --exit \"test/**/*.test.ts\"",
     "coverage": "c8 npm run test",
     "mutation": "stryker run stryker.config.json",
     "format": "prettier --write \"src/**/*.ts\"",
-    "lint": "cd ../.. && npm run lint -- packages/workflow",
-    "preversion": "npm run lint",
-    "version": "npm run format && git add -A src"
+    "lint": "cd ../.. && npm run lint -- packages/workflow"
   },
   "files": [
     "lib/**/*"
@@ -56,15 +53,16 @@
     "@spinajs/di": "3.0.23",
     "@spinajs/durable": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
+    "@spinajs/log": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "@spinajs/orm": "3.0.23",
     "@spinajs/queue": "3.0.23",
     "@spinajs/reflection": "3.0.23",
     "@spinajs/tracing": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "uuid": "^9.0.0"
   },
   "devDependencies": {
-    "@spinajs/log": "3.0.23",
     "@spinajs/orm-mysql": "3.0.23",
     "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",

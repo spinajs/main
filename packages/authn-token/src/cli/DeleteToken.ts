@@ -4,13 +4,14 @@ import { Autoinject } from '@spinajs/di';
 import { CLI_ACTOR, TokenService, cliContext } from '@spinajs/authn/contracts';
 import type { AuthnContext, PrincipalRef } from '@spinajs/authn/contracts';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { hasMethod } from '../service/has-method.js';
 
 
 interface TokenRevoker {
   revokeById(id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean>;
 }
 
-const revokesById = (s: unknown): s is TokenRevoker => typeof (s as Partial<TokenRevoker> | null)?.revokeById === 'function';
+const revokesById = hasMethod<TokenRevoker>('revokeById');
 
 @Command('authn:token-delete', 'Revokes an API token, whoever owns it')
 @Argument('uuid', true, 'token uuid')

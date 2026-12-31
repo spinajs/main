@@ -1,16 +1,13 @@
-import { OrmException, TableKeyOperations } from '@spinajs/orm';
+import { TableKeyOperations } from '@spinajs/orm';
+import { isObjectLike } from '@spinajs/util';
 import type { MsSqlOrmDriver } from './index.js';
 import { msSqlEscapeIdentifier } from './statements.js';
 
 const FILTERED_INDEXES = "SELECT i.name AS name FROM sys.indexes i WHERE i.object_id = OBJECT_ID(QUOTENAME(?) + '.' + QUOTENAME(?)) AND i.has_filter = 1";
 const UNIQUE_CONSTRAINT = "SELECT 1 AS found FROM sys.key_constraints WHERE name = ? AND parent_object_id = OBJECT_ID(QUOTENAME(?) + '.' + QUOTENAME(?)) AND type = 'UQ'";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
 function namesOf(rows: unknown): string[] {
-  return Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row.name === 'string' ? [row.name] : [])) : [];
+  return Array.isArray(rows) ? rows.flatMap((row: unknown) => (isObjectLike(row) && typeof row.name === 'string' ? [row.name] : [])) : [];
 }
 
 export class MsSqlTableKeyOperations extends TableKeyOperations {
@@ -21,10 +18,7 @@ export class MsSqlTableKeyOperations extends TableKeyOperations {
 
     await this.driver.transaction(async (tx) => {
       const filtered = new Set(namesOf(await tx.schema().raw(FILTERED_INDEXES, [schema, table])));
-      const keys = (await this.driver.schema().tableIndexes(table)).filter((i) => i.unique && !i.primary && i.inexact !== true && i.columns.length === columns.length && i.columns.every((c, n) => c === columns[n]) && !filtered.has(i.name));
-      if (keys.length === 0) {
-        throw new OrmException(`table ${table} has no unique key over (${columns.join(', ')})`);
-      }
+      const keys = await this.uniqueKeysOver(table, columns, filtered);
 
       // Named in the schema the keys were read from: an unqualified name resolves in the login's default schema.
       const target = `${msSqlEscapeIdentifier(schema)}.${msSqlEscapeIdentifier(table)}`;

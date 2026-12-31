@@ -115,6 +115,7 @@ DI.register(StrictDateTimeHydrator).as('DateTimeHydrator');
 
 - With a hydrator, the **raw** value is validated, not the hydrated one. A schema on the type must describe the input format.
 - A subclass of a hydrated class inherits the parent's hydrator unless it declares its own `@Hydrator`.
+- A hydrator also runs for an absent value: `hydrate()` then gets `undefined` or `null`. Return `undefined`, or throw when the argument must be there.
 - Hydrators are resolved per argument per request, from the root container. A singleton hydrator is built once.
 - `DateTimeHydrator` treats every numeric string as Unix **seconds**: `?from=20260101` is a date in 1970.
 - `DateTimeHydrator` answers 400 for a value that does not parse. An absent argument the manifest declares optional is `undefined`; without a manifest, or for a required argument, it is an invalid `DateTime`: check `isValid` there.

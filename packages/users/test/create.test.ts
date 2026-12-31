@@ -1,12 +1,10 @@
-import { Bootstrapper, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService } from '@spinajs/queue';
 import { EmailSend } from '@spinajs/email';
 import { AuthzConfigError, AuthzService, DefaultAuthzAdmin, SYSTEM } from '@spinajs/authz';
@@ -15,22 +13,16 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import { Log } from '@spinajs/log';
 import { Connection, DeleteQueryBuilder, InsertQueryBuilder, Model, QueryMiddleware, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, QueryBuilder, WriteStatement } from '@spinajs/orm';
-import { join, normalize, resolve } from 'path';
 
 import { RBAC_USER_MODEL, User, UserCreated, UserCreatedIncomplete, USER_COMMON_METADATA } from '../src/index.js';
 import { create } from '../src/actions.js';
-import { TestConfiguration } from './common.test.js';
-import { globalRolesOf, registerAuthzHost, rootAuthz } from './support/authz-host.js';
+import { globalRolesOf, rootAuthz } from './support/authz-host.js';
 import { TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
 import { testHasher } from './support/hasher.js';
 import { ThrowingAfterHook, withHook } from './hooks/support.js';
-import { setPastSchema } from './support/set-past-schema.js';
+import { bootUsersDb, registerUsersTestHost } from './support/users-db.js';
 
 chai.use(chaiAsPromised);
-
-function dir(path: string) {
-  return resolve(normalize(join(process.cwd(), 'test', path)));
-}
 
 async function rejection(p: Promise<unknown>): Promise<Error> {
   const err = await p.then(
@@ -81,22 +73,13 @@ describe('create(user, roles?)', function () {
 
   let emit: sinon.SinonStub;
 
-  before(() => {
-    DI.register(TestConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    registerAuthzHost();
-  });
+  before(registerUsersTestHost);
 
   beforeEach(async () => {
     emit = sinon.stub(DefaultQueueService.prototype, 'emit').returns(Promise.resolve(undefined));
     resetPasswordCalls();
 
-    for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
-      await b.bootstrap();
-    }
-
-    await DI.resolve(Configuration, [null, null, [dir('./config')]]);
-    await migrateTestDatabase();
+    await bootUsersDb();
   });
 
   afterEach(() => {
@@ -123,14 +106,6 @@ describe('create(user, roles?)', function () {
       DI.get(Configuration)!.set('authz.rbac.defaultRoles', undefined);
 
       const { User: u } = await create({ Email: 'bare@spinajs.pl', Login: 'bare', Password: 'passw0rd123' });
-
-      expect(await globalRolesOf(u.Uuid)).to.deep.eq([]);
-    });
-
-    it('grants no roles for a defaultRoles string set at runtime past the schema, never one-letter roles', async () => {
-      setPastSchema(DI.get(Configuration)!, 'authz.rbac.defaultRoles', 'user');
-
-      const { User: u } = await create({ Email: 'string@spinajs.pl', Login: 'string', Password: 'passw0rd123' });
 
       expect(await globalRolesOf(u.Uuid)).to.deep.eq([]);
     });
@@ -171,7 +146,7 @@ describe('create(user, roles?)', function () {
       const { User: u } = await create({ Email: 'pw@spinajs.pl', Login: 'pw', Password: 'passw0rd123' });
 
       expect(passwordCalls).to.have.lengthOf(1);
-      expect(passwordCalls[0]).to.deep.include({ method: 'set', id: { type: 'user', id: u.Uuid }, password: 'passw0rd123', actor: { type: SYSTEM.type, id: SYSTEM.id } });
+      expect(passwordCalls[0]).to.deep.include({ method: 'set', id: { type: 'user', id: u.Uuid }, password: 'passw0rd123', actor: { type: SYSTEM.type, id: SYSTEM.id }, newIdentity: true });
       expect(await testHasher.verify((await User.query().whereLogin('pw').firstOrFail()).Password, 'passw0rd123')).to.eq(true);
     });
 

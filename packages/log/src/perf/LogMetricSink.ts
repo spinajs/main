@@ -9,6 +9,8 @@ const SPAN = "${metricName}: ${duration}ms" + STATEMENT_SUFFIX;
 const COUNTER = "${metricName}=${value}";
 const ROLLUP = "perf rollup${?requestId} [${requestId}]${/requestId}: ${summary}";
 
+type PerfLogLevel = "warn" | "error" | "info" | "debug" | "trace";
+
 /**
  * Default {@link PerfSink}: renders perf measurements as structured log entries
  * through the normal targets/filters/rules pipeline, on a dedicated `perf`
@@ -22,22 +24,22 @@ export class LogMetricSink extends PerfSink {
   @Logger("perf")
   protected Log!: Log;
 
-  @Config("logger.perf.enabled", { defaultValue: true })
+  @Config("logger.perf.enabled")
   protected Enabled!: boolean;
 
-  @Config("logger.perf.thresholds", { defaultValue: { "orm.query": 200, "http.request": 1000, default: 0 } })
-  protected Thresholds!: Record<string, number>;
+  @Config("logger.perf.thresholds")
+  protected Thresholds!: Record<string, number> & { default: number };
 
-  @Config("logger.perf.overThresholdLevel", { defaultValue: "warn" })
-  protected OverLevel!: "warn" | "error" | "info" | "debug" | "trace";
+  @Config("logger.perf.overThresholdLevel")
+  protected OverLevel!: PerfLogLevel;
 
-  @Config("logger.perf.underThresholdLevel", { defaultValue: "trace" })
-  protected UnderLevel!: "warn" | "error" | "info" | "debug" | "trace";
+  @Config("logger.perf.underThresholdLevel")
+  protected UnderLevel!: PerfLogLevel;
 
-  @Config("logger.perf.logCounters", { defaultValue: false })
+  @Config("logger.perf.logCounters")
   protected LogCounters!: boolean;
 
-  @Config("logger.perf.sqlMaxLength", { defaultValue: 2000 })
+  @Config("logger.perf.sqlMaxLength")
   protected SqlMaxLength!: number;
 
   /**
@@ -54,17 +56,16 @@ export class LogMetricSink extends PerfSink {
    * and the measurements themselves are never affected - they still reach every
    * other sink and the per-request rollup. This only controls per-span log lines.
    */
-  @Config("logger.perf.logUnderThreshold", { defaultValue: false })
+  @Config("logger.perf.logUnderThreshold")
   protected LogUnderThreshold!: boolean | string[];
 
   private logsUnderThreshold(name: string): boolean {
-    const setting = this.LogUnderThreshold ?? false;
-    return Array.isArray(setting) ? setting.includes(name) : setting === true;
+    const setting = this.LogUnderThreshold;
+    return Array.isArray(setting) ? setting.includes(name) : setting;
   }
 
   private thresholdFor(name: string): number {
-    const t = this.Thresholds ?? {};
-    return t[name] ?? t.default ?? 0;
+    return this.Thresholds[name] ?? this.Thresholds.default;
   }
 
   /**
@@ -84,7 +85,7 @@ export class LogMetricSink extends PerfSink {
     }
 
     const flattened = sql.replace(/\s+/g, " ").trim();
-    const max = this.SqlMaxLength ?? 2000;
+    const max = this.SqlMaxLength;
     return flattened.length > max ? `${flattened.slice(0, max)}...` : flattened;
   }
 
@@ -141,23 +142,7 @@ export class LogMetricSink extends PerfSink {
    * object as a printf argument, so passing fields last would silently drop
    * them. See the `warn(fields, message?)` overload on the `Log` base class.
    */
-  private emitAt(level: string, template: string, fields: Record<string, unknown>): void {
-    switch (level) {
-      case "error":
-        this.Log.error(fields, template);
-        break;
-      case "warn":
-        this.Log.warn(fields, template);
-        break;
-      case "info":
-        this.Log.info(fields, template);
-        break;
-      case "debug":
-        this.Log.debug(fields, template);
-        break;
-      default:
-        this.Log.trace(fields, template);
-        break;
-    }
+  private emitAt(level: PerfLogLevel, template: string, fields: Record<string, unknown>): void {
+    this.Log[level](fields, template);
   }
 }

@@ -1,25 +1,13 @@
 import { AuthzConfigError, DecisionLog, SYSTEM, engineLog, parseResourceKey, resourceKey, runWithPrincipal, thrownError } from '@spinajs/authz';
 import type { AuthzLog, DecisionRecord } from '@spinajs/authz';
 import { Singleton } from '@spinajs/di';
+import { tryStringify } from '@spinajs/util';
 import { DateTime } from 'luxon';
 
 import { AuthzDecisionLogEntry, DECISION_LOG_TABLE } from './decision-log-model.js';
-
-// A value longer than its column fails the whole insert on some databases, and the batch would be lost.
-const fit = (s: string, max: number): string => {
-  const chars = Array.from(s);
-  return chars.length <= max ? s : chars.slice(0, max).join('');
-};
+import { fit } from './fit.js';
 
 const WIDTHS = { principal: 100, actor: 100, resource: 255 } as const;
-
-const json = (v: unknown): string | null => {
-  try {
-    return JSON.stringify(v) ?? null;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * Writes each batch of decision records to `authz_decision_log` (migrations `AuthzDecisionLog_2026_11_04_00_00_00`,
@@ -66,10 +54,10 @@ function rowOf(r: DecisionRecord): Partial<AuthzDecisionLogEntry> {
     reason: r.reason === undefined ? null : fit(r.reason, 255),
     cached: r.cached,
     policy_hash: fit(r.policyHash, 128),
-    model_versions: json(r.modelVersions),
+    model_versions: tryStringify(r.modelVersions) ?? null,
     inputs_hash: r.inputsHash,
-    inputs: r.inputs === undefined ? null : json(r.inputs),
-    facts: r.facts === undefined ? null : json(r.facts),
+    inputs: r.inputs === undefined ? null : (tryStringify(r.inputs) ?? null),
+    facts: r.facts === undefined ? null : (tryStringify(r.facts) ?? null),
     // An integer column: rounded up, so the window it widens never shrinks.
     duration_ms: r.durationMs === undefined ? null : Math.ceil(r.durationMs),
     tenant: r.tenant === undefined ? null : fit(r.tenant, 64),
@@ -80,7 +68,7 @@ function rowOf(r: DecisionRecord): Partial<AuthzDecisionLogEntry> {
 
 type Truncated = 'principal' | 'actor' | 'resource';
 
-const flag = (v: unknown): boolean => v === true || v === 1;
+export const flag = (v: unknown): boolean => v === true || v === 1;
 
 function parsed(row: AuthzDecisionLogEntry, column: 'model_versions' | 'inputs' | 'facts'): unknown {
   const text = row[column];

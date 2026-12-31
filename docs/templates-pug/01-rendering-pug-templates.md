@@ -12,7 +12,7 @@
    - `pug.compileFile(path, options)` compiles the file with the `templates.pug` options. A missing file or a pug syntax error throws pug's own error.
 5. `resolveLanguage()` picks the language: the `language` argument, else the language in the async context, else `intl.defaultLocale`. See [Translation helpers](02-translation-helpers.md).
 6. `PugRenderer.buildContext()` merges the model and the translation helpers into a new object; the delegate renders it to a string.
-7. `renderToFile()` creates the parent folder of `filePath` when missing and writes the result with `fs.writeFileSync`, overwriting an existing file.
+7. `renderToFile()` creates the parent folder of `filePath` when missing and writes the result, overwriting an existing file.
 8. `Templates` measures every call as a `template.render` (`render`, `renderToFile`) or `template.compile` (`compile`, `compileToFile`) perf span labelled `engine: pug`. With `options.redact`, a failed render rethrows an error whose message has those values replaced by `[redacted]`.
 
 ```mermaid
@@ -40,14 +40,13 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `templates.pug` | `pug.Options` | unset (pug defaults) | Any [pug option](https://pugjs.org/api/reference.html#options): `basedir`, `doctype`, `filters`, `globals`, `compileDebug`, `self`, `plugins`, ... | Passed to every `pug.compileFile()` call. `filename` is set by pug from the path |
+| `templates.pug` | `pug.Options` | `{}` (pug defaults) | Any [pug option](https://pugjs.org/api/reference.html#options): `basedir`, `doctype`, `filters`, `globals`, `compileDebug`, `self`, `plugins`, ... | Passed to every `pug.compileFile()` call. `filename` is set by pug from the path |
 | `templates.cache.mode` | `'cache' \| 'revalidate' \| 'always'` | unset: `always` when `configuration.isDevelopment` is `true`, else `cache` | `cache`, `revalidate`, `always` | Owned by [`@spinajs/templates`](../templates/README.md). `cache` compiles once per template; `revalidate` stats the source on every render and recompiles when its mtime and size (or remote version) change; `always` recompiles on every render |
 | `configuration.isDevelopment` | `boolean` | `false` | | Picks the cache mode when `templates.cache.mode` is unset |
 
-The package ships no config file, so `templates.pug` is unset until you set it.
+The package ships no config file. `PUG_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of the common keys at boot (`basedir`, `doctype`, `pretty`, `filters`, `self`, `debug`, `compileDebug`, `globals`, `cache`, `inlineRuntimeFunctions`, `plugins`) and fails the boot with `InvalidConfiguration` on a wrong one; other keys pass unchecked, and with no section `templates.pug` reads as `{}`.
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 import { join } from 'path';
 
 export default {
@@ -72,8 +71,8 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `.pug` engine | `TemplateRenderer` (plus `PugRenderer` itself), singleton; registered by `@Injectable(TemplateRenderer)` when the package is imported; injected into `Templates` as `Array.ofType(TemplateRenderer)` | `PugRenderer` | None shipped | Subclass and swap it: see [Customizing `PugRenderer`](03-customizing-pug-renderer.md). Add more pug engines: see [Additional pug engines](04-additional-pug-engines.md) |
-| Pug compiler options | config key `templates.pug`, read on every compile | unset | | Set the key; or override `compile()` to compute options per template |
+| `.pug` engine | `TemplateRenderer` (plus `PugRenderer` itself), singleton; registered by `@Injectable(TemplateRenderer)` when the package is imported; injected into `Templates` as `Array.ofType(TemplateRenderer)` | `PugRenderer` | None shipped | Subclass and swap it: see [Extending the renderer](03-customizing-pug-renderer.md). Add more pug engines: see [Additional pug engines](04-additional-pug-engines.md) |
+| Pug compiler options | config key `templates.pug`, read on every compile | `{}` | | Set the key; or override `compile()` to compute options per template |
 
 ## Important behaviour
 
@@ -82,10 +81,9 @@ export default {
 - **Includes in remote templates.** A template from a remote `fs://` provider compiles from a temp copy, so its relative `include` and `extends` resolve against the temp folder and fail. Keep layouts and partials on a local provider, or use absolute includes with `templates.pug.basedir` set to a local folder. Local `fs://` providers compile the real file, so relative includes work.
 - **Partials are not watched.** The cache key and the `revalidate` change token cover the entry template only. Editing an included or extended file does not trigger a recompile in `cache` or `revalidate` mode.
 - **Do not set `templates.pug.cache`.** Pug then keeps its own cache by file name, and `revalidate` and `always` keep getting the old compile.
-- **The model is copied, not mutated.** `buildContext()` merges it into a fresh object with lodash `merge`. Top-level getters and prototype methods of a class instance are lost; nested objects are passed by reference. Wrap a class instance: `{ invoice }`, not `invoice`.
+- **The model is copied, not mutated.** `buildContext()` merges it into a fresh object with lodash `merge`. Top-level getters and prototype methods of a class instance are lost. Nested plain objects and arrays are copied too, nested class instances are passed by reference. Wrap a class instance: `{ invoice }`, not `invoice`.
 - **Helper names win.** A model key named `__`, `__n`, `__l` or `__h` is overwritten by the translation helper.
 - **`IRenderOptions.onProgress` is ignored.** `PugRenderer` never reports progress; `redact` still works because `Templates` applies it.
-- **Output is written synchronously.** `renderToFile()` uses `fs.writeFileSync`, which blocks the event loop for large files.
 - **Remote templates in `always` mode** are downloaded again on every render.
 
 ## Best practices
@@ -145,8 +143,8 @@ async function writeInvoiceHtml(invoiceNo: string, lines: InvoiceLine[], custome
 }
 ```
 
-```pug
-//- invoice.pug on the billing-templates provider
+```pug title="invoice.pug"
+//- On the billing-templates provider
 h1= __('invoice.title') + ' ' + invoiceNo
 table
   each line in lines
@@ -192,6 +190,6 @@ async function renderResetMail(resetUrl: string, language: string): Promise<stri
 ## Related
 
 - [Translation helpers](02-translation-helpers.md): the functions merged into every model.
-- [Customizing `PugRenderer`](03-customizing-pug-renderer.md): change the context or the compile step.
+- [Extending the renderer](03-customizing-pug-renderer.md): change the context or the compile step.
 - [`@spinajs/templates`](../templates/README.md): `Templates`, cache modes, `IRenderOptions`.
 - [`@spinajs/fs`](../fs/README.md): providers behind `fs://` URIs.

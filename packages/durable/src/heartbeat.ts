@@ -47,10 +47,8 @@ export class Heartbeat {
     this.stopped = true;
     if (this.handle !== undefined) this.o.timers.clearInterval(this.handle);
     if (this.lost) return;
-    const ac = new AbortController();
     const remaining = Math.max(0, Math.min(maxWaitMs, this.lastOk + this.o.leaseTtlMs - this.o.now()));
-    await Promise.race([this.inflight, this.o.timers.sleep(remaining, ac.signal)]);
-    ac.abort();
+    await this.o.timers.settleWithin(this.inflight, remaining);
   }
 
   /** Renews now, after any beat in flight; rejects with this beat's own error only. */

@@ -17,8 +17,7 @@ Send a stored file as a download or show it in the browser, with byte ranges, `E
 
 1. Add the provider in a config file of the app:
 
-```ts
-// src/config/files.ts
+```ts title="src/config/files.ts"
 import { join } from 'node:path';
 
 export default {
@@ -128,18 +127,18 @@ The full table of requests and answers: [File responses](../10-responses.md#file
 
 - **Delete after sending.** `deleteAfterDownload: true` removes a generated file once it was sent (after any answer, a 206 or 304 too).
 - **Zip on the fly.** `new ZipResponse({ provider: 'invoices', path: '2026-0042.pdf' })` zips the file and sends `2026-0042.pdf.zip` as an attachment; the archive is deleted afterwards.
-- **Data as a JSON download.** `new JsonFileResponse(data, 'export.json')` writes `data` to the `fs-temp` provider and sends it; configure a provider named `fs-temp`.
+- **Data as a JSON download.** `new JsonFileResponse(data, 'export.json')` sends `data` as a JSON attachment, whole and from memory. Write a large export to a provider and send it with `FileResponse` instead.
 - **A page.** `new TemplateResponse('invoice.pug', model)` renders a template from the `__fs_http_templates__` provider ([Responses](../10-responses.md#response-classes)).
 - **Strong or no ETags for JSON.** `http.etag` (`'weak'`, `'strong'`, `false`) decides the `ETag` of replies sent with `res.send`; file answers keep the weak one ([ETag and 304](../10-responses.md#etag-and-304)).
 - **Cache rules per route.** `@Middleware(CacheControl, 300, { private: true })` sets `Cache-Control` on successful replies and `no-store` on errors.
 
 ## Pitfalls
 
-- Put file headers in the `headers` option, not in `IResponseOptions.Headers`: the second stays on every answer, so a 404 would be cached as long as the file.
+- Put file headers in the `headers` option, not in `IResponseOptions.Headers`: the second also stays on a 416 or 500, which a cache would then keep as long as the file.
 - A remote provider (S3, FTP) downloads a temporary copy on every request; ranges then transfer the whole object first, and 304 never matches. Redirect to a presigned URL instead.
-- The compression middleware gzips a 206 of a compressible type, which range clients cannot use. Add `no-transform` to `Cache-Control` for ranged files.
+- The compression middleware gzips a 206 of a compressible type, which range clients cannot use. Add `no-transform` to `Cache-Control` for ranged files, or `@NoCompression()` to the route.
 - Validate path parameters with a `pattern`, as above, before they become a provider path.
-- An action that writes to `res` and returns nothing still reaches the response handler, which raises a 404 on the sent response. Return a `Response`.
+- Return a `Response` and do not write to `res` in the action. A direct write skips the `onAfter` hooks of the route middlewares.
 
 ## See also
 

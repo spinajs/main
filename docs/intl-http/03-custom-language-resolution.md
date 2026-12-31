@@ -1,13 +1,13 @@
 # Custom language resolution
 
-Change how the request language is chosen without replacing the shipped services: add a middleware that refines `req.storage.language`, add your own argument decorator that injects it, or read it from any service. To replace the shipped services instead, see [`IntlHttpMiddleware`](01-request-language.md#intlhttpmiddleware-custom-implementation) and [`LangArgument`](02-lang-route-argument.md#langargument-custom-implementation).
+Change how the request language is chosen without replacing the shipped services: add a middleware that refines `req.storage.language`, or read it from any service. To replace the shipped services instead, see [`IntlHttpMiddleware`](01-request-language.md#intlhttpmiddleware-custom-implementation) and [`LangArgument`](02-lang-route-argument.md#langargument-custom-implementation).
 
 ## How it works
 
 1. `IntlHttpMiddleware` (`Order = 1`) writes `req.storage.language`: the explicit choice from query, cookie or `x-<name>` header, else `intl.defaultLocale`.
 2. Every `ServerMiddleware` with a higher `Order` runs after it and can overwrite `req.storage.language`. `HttpServer` sorts the list once, when it resolves.
 3. The action runs inside `AsyncLocalStorage.run(req.storage, ...)`, so the last value written is what `guessLanguage()`, templates and `@spinajs/intl-orm` see.
-4. `@Lang()` does **not** see the overwrite: `LangArgument` re-reads the request. Use a custom argument (below) to inject the stored value.
+4. `@Lang()` injects the same value, and checks it against its allow-list.
 
 | Order | Middleware | Effect on `req.storage` |
 | --- | --- | --- |
@@ -20,7 +20,6 @@ Change how the request language is chosen without replacing the shipped services
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Refining middleware | `@Injectable(ServerMiddleware)`, singleton, collected as a list by `HttpServer` | none | any number, ordered by `Order` | Extend `ServerMiddleware`, set `Order` above `1`, write `req.storage.language` in `onBefore(ctx)`. Import the module before `HttpServer` resolves. |
-| Custom language argument | Your `RouteArgs` subclass registered with `@Injectable()` under its class name; singleton; resolved by name from the route parameter `Type` | `LangArgument` for `@Lang()` | any | Pair a `RouteArgs` subclass whose `SupportedType` returns its name with a decorator built from `Route(Parameter('<name>'))`. |
 | `IActionLocalStoregeContext.language` | interface field, added to `@spinajs/http` by `declare module` in this package | written by `IntlHttpMiddleware` | none | Import `@spinajs/intl-http` (or `import type`) to get the typed field on `req.storage`. |
 
 ### Refine the language with a second middleware
@@ -63,40 +62,6 @@ export class DomainLanguageMiddleware extends ServerMiddleware {
 }
 ```
 
-### Inject the stored language
-
-`@Lang()` ignores values written by other middlewares. This decorator injects `req.storage.language`, so actions see exactly what templates and `guessLanguage()` see.
-
-```ts sample
-import { Injectable } from '@spinajs/di';
-import { BasePath, BaseController, Get, Ok, Route, Parameter, RouteArgs, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
-import '@spinajs/intl-http';
-
-export function StoredLang() {
-  return Route(Parameter('StoredLangArgument'));
-}
-
-@Injectable()
-export class StoredLangArgument extends RouteArgs {
-  public get SupportedType() {
-    return 'StoredLangArgument';
-  }
-
-  public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request) {
-    return { CallData: callData, Args: req.storage.language };
-  }
-}
-
-@BasePath('catalog')
-export class CatalogController extends BaseController {
-  // On shop.example.de with DomainLanguageMiddleware: lang === 'de'
-  @Get()
-  public currentLanguage(@StoredLang() lang: string) {
-    return new Ok({ lang });
-  }
-}
-```
-
 ### Read the request language in a service
 
 Inside a request, `guessLanguage()` from `@spinajs/intl` returns `req.storage.language`. Outside a request (CLI, queue job) it returns `intl.defaultLocale`, or the language you pass.
@@ -131,7 +96,7 @@ export class InvoicesController extends BaseController {
 ## Important behaviour
 
 - **Equal `Order` values:** `RealIp` and `RequestId` in `@spinajs/http` also use `Order = 1`. Use `2` or higher to run reliably after `IntlHttpMiddleware`.
-- **Validation happens once:** only `IntlHttpMiddleware` checks the 2 to 5 character rule. A value your middleware writes is not validated; keep it to locales you have translations for.
+- **Validation happens once:** only `IntlHttpMiddleware` checks the 2 to 5 character rule. A value your middleware writes is not validated; keep it to locales you have translations for. An action with `@Lang([...])` answers `400` when the value is not in its list.
 - **Sorted once:** `HttpServer` sorts middlewares when it resolves. Changing `Order` later has no effect.
 - **No storage outside requests:** `req.storage` exists only for HTTP requests. `guessLanguage()` falls back to `intl.defaultLocale` elsewhere.
 - **Background work:** a promise started in the action and awaited later keeps the async context, so `guessLanguage()` still sees the request language. A job queued and run by a worker does not; pass the language with the job.
@@ -161,7 +126,7 @@ constructor() {
 ## Related
 
 - [Request language](01-request-language.md): the middleware these extensions build on.
-- [`@Lang()` route argument](02-lang-route-argument.md): the shipped argument and how to replace it.
-- [`@spinajs/http`](../http/README.md): `ServerMiddleware`, `RouteArgs`, `Route()` and `Parameter()`.
+- [`@Lang()` route argument](02-lang-route-argument.md): injects the stored language into an action.
+- [`@spinajs/http`](../http/README.md): `ServerMiddleware` and its `Order`.
 - [`@spinajs/intl`](../intl/README.md): `guessLanguage()`, `__translate()` and locale files.
 - [`@spinajs/di`](../di/README.md): `@Injectable`, `@Autoinject` and lists of implementations.

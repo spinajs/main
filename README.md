@@ -36,7 +36,8 @@ Spinajs apps send an anonymous usage event at most once a day: a hashed project 
 ## Documentation
 
 - [Getting started](docs/getting-started.md): create an app with `npm create spinajs`.
-- [What is new in 4.x](docs/whats-new-4.0.md): the manifest build, validation from types, generators, the typed client, and the path from `npm run build` to a deployed app.
+- [From build to a running app](docs/build-to-running-app.md): the manifest build, the manifest modes, the CI steps.
+- [What is new in 4.0](docs/whats-new-4.0.md): validation from types, generators, the typed client and the rest of the release.
 - [Documentation index](docs/README.md): every package, grouped by area.
 
 ## Static analysis

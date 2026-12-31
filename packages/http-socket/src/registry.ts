@@ -72,7 +72,7 @@ export class SocketHandlerRegistry {
     this.connectHooks = [];
     this.disconnectHooks = [];
 
-    const globals = (await DI.resolve(Array.ofType(SocketMiddleware))) as SocketMiddleware[];
+    const globals: SocketMiddleware[] = await DI.resolve(Array.ofType(SocketMiddleware));
     globals.forEach(refuseExecute);
     this.globals = [...globals].sort((a, b) => a.Order - b.Order);
     this.unknownChain = this.globals.filter(hasHooks);
@@ -84,7 +84,7 @@ export class SocketHandlerRegistry {
     const descriptors = new Map<IRegisteredHandler, ISocketControllerDescriptor>();
 
     for (const type of types) {
-      const controller = (await DI.resolve(type)) as BaseSocketController;
+      const controller = await DI.resolve<BaseSocketController>(type);
 
       if (!controller.Descriptor) {
         this.Log.warn({ controller: type.name }, 'Socket controller ${controller} has no socket decorators, skipped');
@@ -129,7 +129,7 @@ export class SocketHandlerRegistry {
   }
 
   protected reportUnguarded(): void {
-    const deny = this.Cfg.get<string>('http.socket.access.default', 'deny') !== 'allow';
+    const deny = this.Cfg.get<string>('http.socket.access.default') !== 'allow';
     for (const h of this.unguarded()) {
       const fields = { kind: h.descriptor.Kind, name: h.fullName, controller: h.controller.constructor.name };
       if (deny) {

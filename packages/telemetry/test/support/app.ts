@@ -11,8 +11,9 @@ import { PrincipalMiddleware } from '@spinajs/authz-http';
 import { ConfigRoleStore, MemoryAssignmentStore, RbacContributor, RbacModel } from '@spinajs/authz-rbac';
 import type { Assignment } from '@spinajs/authz-rbac';
 import { testHost } from '@spinajs/authz-testing';
+import { Configuration } from '@spinajs/configuration';
 
-import { testConfig } from '../common.js';
+import { TelemetryTestConfiguration } from '../common.js';
 
 chai.use(chaiHttp);
 
@@ -27,6 +28,34 @@ let running: { server: HttpServer; before: Set<unknown> } | undefined;
 // The responses register this map when http and authz-http load; a suite's DI.clearCache() drops it,
 // and every mapped error (401, 403, 400) then renders as a 500.
 const ERROR_MAP = DI.get<Map<string, Class<unknown>>>('__http_error_map__');
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Plain objects and arrays are copied; functions (middlewares) and class instances are kept.
+function plain(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(plain);
+  if (isRecord(value) && Object.getPrototypeOf(value) === Object.prototype) return Object.fromEntries(Object.keys(value).map((k) => [k, plain(value[k])]));
+  return value;
+}
+
+// No source: the manifest source would register its decision in the root container, which a suite registers itself.
+class TelemetrySchemaCheckedConfiguration extends TelemetryTestConfiguration {
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+}
+
+// testHost's in-memory configuration applies no schema defaults: it is seeded with the values the schemas default.
+async function schemaCheckedConfig(): Promise<Record<string, unknown>> {
+  const child = DI.RootContainer.child();
+  try {
+    child.register(TelemetrySchemaCheckedConfiguration).as(Configuration);
+    const checked = await child.resolve(Configuration);
+    return plain(checked.RootConfig) as Record<string, unknown>;
+  } finally {
+    await child.dispose();
+  }
+}
 
 /**
  * Boots an http server on a free port over testHost's in-memory configuration (so `hostHarness` can
@@ -43,7 +72,7 @@ export async function startApp(opts: { controllers?: Class<BaseController>[]; co
   const errorMap = DI.get<Map<string, Class<unknown>>>('__http_error_map__');
   for (const [name, type] of ERROR_MAP ?? []) if (!errorMap?.has(name)) DI.register(type).asMapValue('__http_error_map__', name);
   const cfg = await testHost.installHost();
-  cfg.set([], testConfig());
+  cfg.set([], await schemaCheckedConfig());
   cfg.set(['http', 'port'], 0);
   for (const [path, value] of Object.entries(opts.config ?? {})) cfg.set(path.split('.'), value);
   if (opts.rbac) {

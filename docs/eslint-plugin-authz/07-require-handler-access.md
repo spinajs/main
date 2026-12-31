@@ -1,6 +1,10 @@
 # The `require-handler-access` rule
 
-`@spinajs/authz/require-handler-access` reports a queue job that declares neither the permissions its principal must hold (`@Job({ access })`) nor why it needs none (`@SystemTask(reason)`). Rule type: `suggestion`. It reads the syntax tree only, so it needs no type information. `configs.recommended` sets it to `warn` in 4.x, as `spinajs doctor` warns with AUTHZ004 and AUTHZ009 ([AUTHZ004](../compiler/diagnostics/AUTHZ004.md), [AUTHZ009](../compiler/diagnostics/AUTHZ009.md)); 5.0 makes it an error.
+`@spinajs/authz/require-handler-access` reports a queue job that declares neither the permissions its principal must hold (`@Job({ access })`) nor why it needs none (`@SystemTask(reason)`). Rule type: `suggestion`. It reads the syntax tree only, so it needs no type information. `configs.recommended` sets it to `warn`. It is the edit-time twin of the job part of `spinajs doctor` AUTHZ004 ([AUTHZ004](../compiler/diagnostics/AUTHZ004.md)). Set it to `error` yourself when every job of the app declares its access:
+
+```js
+rules: { '@spinajs/authz/require-handler-access': 'error' }
+```
 
 **Why it matters.** A job runs later, often as a principal other than the user who emitted it. Without `access`, `@spinajs/authz-queue` has nothing to check before `execute()`, and a job without `runAs` runs as `UNATTENDED`, which every check denies. A `runAs: 'system'` job with neither `access` nor `@SystemTask(reason)` is refused (`system_task_missing`) and marked `dead`, unless `authz.queue.systemTask` is `'warn'` ([Job authorization](../authz-queue/01-job-authorization.md)). The rule reports both in the editor.
 
@@ -28,6 +32,7 @@ The rule has no options.
 
 - **Only an object literal is read.** `@Job(options)` with a variable is reported even when the variable holds `access`; write the options inline.
 - **`runAs: 'system'` alone does not count.** It says how the job runs, not why that is safe.
+- **A system job that has `access` passes without a reason.** `spinajs doctor` warns about it with [AUTHZ009](../compiler/diagnostics/AUTHZ009.md).
 - **`@SystemTask(reason)` alone silences the rule but changes no principal.** Without `runAs: 'system'` the job still runs as `UNATTENDED`.
 - **Only direct subclasses of `QueueJob` are found without `@Job`.** `class Export extends MyBaseJob {}` with no `@Job` is not checked; `spinajs doctor` follows inheritance.
 - **`QueueEvent` classes are not jobs** and are not checked. `spinajs doctor` (AUTHZ004) reports an event handler whose event class has no `@SystemTask(reason)`.

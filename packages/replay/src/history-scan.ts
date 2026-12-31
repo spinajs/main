@@ -1,3 +1,4 @@
+import { isNonNegativeInt } from '@spinajs/util';
 import type { ReplayChange } from './change.js';
 import type { ReplayBudget } from './contracts.js';
 import type { ReplayWindow } from './history.js';
@@ -232,15 +233,14 @@ const slot = (entity: string, key: string): string => `${entity}\u0000${key}`;
 
 const running = (): Error => new Error('ReplayHistory: a catchUp is running; await it before the next pass or read');
 
-const isCount = (v: number): boolean => Number.isSafeInteger(v) && v >= 0;
 const isSpan = (v: number): boolean => Number.isFinite(v) && v >= 0;
 
 // NaN never compares above a budget, and a negative `beforeMs` moves the scan's edge after T: both fail open.
 function checkLimits(at: Date, limits: ReplayHistoryLimits): void {
   const checks: [string, number, (v: number) => boolean, string][] = [
     ['at', at.getTime(), Number.isFinite, 'a valid date'],
-    ['maxChanges', limits.maxChanges, isCount, 'an integer of 0 or more'],
-    ['maxKeys', limits.maxKeys, isCount, 'an integer of 0 or more'],
+    ['maxChanges', limits.maxChanges, isNonNegativeInt, 'an integer of 0 or more'],
+    ['maxKeys', limits.maxKeys, isNonNegativeInt, 'an integer of 0 or more'],
     ['window.beforeMs', limits.window.beforeMs, isSpan, 'a finite number of 0 or more'],
     ['window.afterMs', limits.window.afterMs, isSpan, 'a finite number of 0 or more'],
     ['precisionMs', limits.precisionMs ?? 1, (v) => Number.isFinite(v) && v > 0, 'a finite number above 0'],

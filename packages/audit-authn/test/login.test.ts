@@ -9,6 +9,8 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 
+// No Bootstrapper runs here, and the @spinajs/authn root registers its schema only in one.
+import '@spinajs/authn/register-schema';
 import '../src/index.js';
 
 const OWNER: IdentityRef = { type: 'user', id: 'owner-strict' };

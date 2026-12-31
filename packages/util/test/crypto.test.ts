@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
 
-import { base32Decode, base32Encode, decodeB64url, decodeBase64Strict, encodeB64url, hmacSha256, parseKeyMaterial, processSecret, randomToken, sha256, signWebhook, taggedHash, timingSafeEqualDigest, timingSafeEqualStr } from '../src/crypto/index.js';
+import { base32Decode, base32Encode, decodeB64url, encodeB64url, hmacSha256, parseKeyMaterial, processSecret, randomToken, sha256, signWebhook, taggedHash, timingSafeEqualDigest, timingSafeEqualStr } from '../src/crypto/index.js';
 
 const hex = (b: Buffer | null) => (b === null ? null : b.toString('hex'));
 const utf8 = (b: Buffer | null) => (b === null ? null : b.toString('utf8'));
@@ -117,24 +117,6 @@ describe('crypto helpers', () => {
       for (const bad of [undefined, null, 42, Buffer.from('Zg')]) {
         expect(decodeB64url(bad)).to.be.null;
       }
-    });
-  });
-
-  describe('decodeBase64Strict', () => {
-    it('decodes canonical padded base64', () => {
-      expect(utf8(decodeBase64Strict(''))).to.equal('');
-      expect(utf8(decodeBase64Strict('Zg=='))).to.equal('f');
-      expect(utf8(decodeBase64Strict('Zm8='))).to.equal('fo');
-      expect(utf8(decodeBase64Strict('Zm9vYmFy'))).to.equal('foobar');
-      expect(hex(decodeBase64Strict('+/8='))).to.equal('fbff');
-    });
-
-    it('rejects unpadded, url-safe, stray-bit and malformed input', () => {
-      for (const bad of ['Zg', 'Zm8', 'Zg=', 'Zh==', 'Zm9=', '-_8=', 'Zg==Zg==', '=', '====', 'Zm 9v', 'Z===']) {
-        expect(decodeBase64Strict(bad), bad).to.be.null;
-      }
-      expect(decodeBase64Strict(undefined)).to.be.null;
-      expect(decodeBase64Strict(42)).to.be.null;
     });
   });
 

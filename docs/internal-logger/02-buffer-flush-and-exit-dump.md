@@ -10,7 +10,7 @@ The `InternalLogger` class is also a `Bootstrapper`. Its `bootstrap()` hands buf
    - resolved: it flushes the buffer now;
    - not resolved: it subscribes with `DI.once('di.resolved.Configuration', ...)` and flushes when the event fires.
 4. The flush takes every buffered entry in order, resolves `DI.resolve('__log__', [entry.Variables.logger])` and calls `write(entry)` on the result. Entries for which `__log__` resolves to nothing stay in the buffer.
-5. When `process.on` exists (Node), the first `bootstrap()` call on an instance registers a `process.on('beforeExit', ...)` listener.
+5. When `process.on` exists (Node), the first `bootstrap()` call in the process registers a `process.on('beforeExit', ...)` listener.
 6. On `beforeExit` the listener calls `dumpBuffer()`, which prints each remaining entry with `console.error`, `console.warn`, `console.log` or `console.debug`, coloured by level, and empties the buffer. The line layout is `${datetime} ${level} ${message} ${error:message} (<logger>)`, rendered by `format()` from `@spinajs/configuration-common`; `${datetime}` is the time the entry was buffered.
 7. `InternalLogger.flush()` empties the buffer on demand, without waiting for the exit: when `Configuration` is resolved it first delivers to `__log__` as step 4 does, then it calls `dumpBuffer()` on the instance whose `bootstrap()` ran last, the same console dump as step 6. Before any `bootstrap()` it does nothing. `@spinajs/configuration` calls it when its boot is refused, before the resolve rejects, so the violations are printed even when the app then calls `process.exit()`.
 
@@ -137,7 +137,7 @@ DI.unregister(InternalLogger);
 - `beforeExit` fires when the event loop empties. It does **not** fire on `process.exit()`, an uncaught exception or a signal, so the exit dump is skipped in those cases. Call `InternalLogger.flush()` before such an exit to print what is still buffered.
 - A refused `Configuration` boot flushes the buffer before the resolve rejects: every startup line buffered so far, the violations included, is printed then, ahead of anything the app's `catch` prints. A `beforeExit` listener of your own finds the buffer empty after that; override `dumpBuffer()` instead. A second resolve that succeeds later in the same process has no buffered startup lines left to deliver.
 - `${datetime}` in the exit dump is the time the entry was buffered, not the time of printing.
-- Calling `bootstrap()` again on the same instance does not add another `beforeExit` listener.
+- Calling `bootstrap()` again, on the same or another instance, does not add another `beforeExit` listener: the listener calls `dumpBuffer()` of the first bootstrapped instance.
 - In a browser (`process` undefined) no exit dump is registered; buffered entries are kept until the flush.
 
 ## Best practices

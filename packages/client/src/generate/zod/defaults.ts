@@ -1,12 +1,14 @@
-import { objectKey, valueCode } from './print.js';
-import { isJson, type Json, type SchemaGraph } from './refs.js';
+import { isJson, type Json } from '../json.js';
+import { objectKey } from '../ts-type.js';
+import { valueCode } from './print.js';
+import type { SchemaGraph } from './refs.js';
 
 const isObjectRoot = (schema: Json): boolean =>
   schema.type === 'object' || (Array.isArray(schema.type) && schema.type.includes('object')) || isJson(schema.properties) || Array.isArray(schema.allOf);
 
 /**
  * The `default` of each root property, for a form's initial values: `validation.useDefaults` fills the same ones on
- * an explicit `@Schema` (decision 16). Ajv applies `allOf` before `properties`, so a member's default wins.
+ * an explicit `@Schema`. Ajv applies `allOf` before `properties`, so a member's default wins.
  */
 export function defaultsOf(schema: unknown, owner: string, graph: SchemaGraph, seen = new Set<string>()): Map<string, unknown> | undefined {
   if (!isJson(schema) || !isObjectRoot(schema)) return undefined;

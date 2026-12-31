@@ -4,16 +4,16 @@
 
 ## How it works
 
-1. Importing `@spinajs/intl-orm` registers `IntlQueryExtension` under `SelectQueryExtension`, and `Orm.resolve()` installs its `translate` on `SelectQueryBuilder`. The import also declares `translate()`, `translated` and `AllowTranslate` on `ISelectQueryBuilder<T>` with `declare module '@spinajs/orm'`.
+1. Importing `@spinajs/intl-orm` registers `IntlQueryExtension` under `SelectQueryExtension`, and `Orm.resolve()` installs its `translate` on `SelectQueryBuilder`. The import also declares `translate()` on `ISelectQueryBuilder<T>`, and the member `intl` on the [builder's `Context`](../orm/30-query-middlewares.md#builder-context), with `declare module '@spinajs/orm'`.
 2. `query.translate(lang)` checks its target:
    - `query.Owner` is an `IntlModelRelation` (the internal query that reads `intl_resources`): returns the builder unchanged.
-   - `query.Model` is unset (`driver.select()` and other raw builders), or `query.translated` is already set: returns the builder unchanged.
-3. It sets `query.translated = true`, so [`IntlQueryMiddleware`](04-automatic-translation.md) and later `translate()` calls leave the builder alone.
+   - `query.Model` is unset (`driver.select()` and other raw builders), or `query.Context.intl.translated` is already set: returns the builder unchanged.
+3. It sets `translated: true` in `query.Context.intl`, so [`IntlQueryMiddleware`](04-automatic-translation.md) and later `translate()` calls leave the builder alone.
 4. For every relation already on the builder (`populate()` called earlier), it calls `relation.execute()` with a callback that calls `translate(lang)` on the relation query.
 5. When the model has at least one `@Translate` column, it resolves an [`IntlModelRelation`](03-translation-relation.md) from the builder's container, calls its `execute()` and appends it to the builder's relations. A model without `@Translate` columns gets no `intl_resources` query.
 6. It returns the builder.
 7. When the query runs, the driver compiles it; `IntlModelRelation.compile()` adds an `IntlModelMiddleware` to the builder.
-8. After hydration, `IntlModelMiddleware.afterHydration()` reads `intl_resources` for the hydrated primary keys, the model name and `lang`, assigns each `Value` to its `Column` and calls `setLanguage(lang)` on each model marked `@Translatable()`.
+8. After hydration, `IntlModelMiddleware.afterHydration()` reads `intl_resources` for the hydrated primary keys, the model name and `lang`, calls `setLanguage(lang)` on each model marked `@Translatable()` and assigns each `Value` to its `Column`. The assigned texts are the baseline of their columns, not edits.
 
 ```mermaid
 sequenceDiagram
@@ -30,7 +30,7 @@ sequenceDiagram
   Rel->>Q: attachMiddleware(new IntlModelMiddleware(...))
   Q->>MW: afterHydration(models)
   MW->>DB: SELECT intl_resources WHERE ResourceId IN (...) AND Resource AND Lang
-  MW->>Q: assign values, setLanguage(lang)
+  MW->>Q: setLanguage(lang), assign values
   Q-->>App: translated models
 ```
 
@@ -43,8 +43,7 @@ sequenceDiagram
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `ISelectQueryBuilder.translate(lang)` | `IntlQueryExtension` under `SelectQueryExtension`, installed by `Orm.resolve()` | `translateQuery` | none | Register a subclass of `IntlQueryExtension` with `@Injectable(SelectQueryExtension)`; it replaces the package's extension. |
-| `ISelectQueryBuilder.translated` | Not in DI: augmented builder property | set to `true` by `translate()` | none | Set it to `true` yourself to keep `IntlQueryMiddleware` off a builder. |
-| `ISelectQueryBuilder.AllowTranslate` | Not in DI: augmented builder property | `undefined` | none | Set it to `false` to keep `IntlQueryMiddleware` off a builder. |
+| `BuilderContext.intl` | Not in DI: member of `query.Context`, `{ translate?: boolean; translated?: true }` | `undefined`; `translate()` sets `translated` | none | `query.Context.intl = { translate: false }` keeps `IntlQueryMiddleware` off a builder. Replace the object, do not edit it: clones share it. |
 | `IntlModelRelation` | Class token, `@NewInstance()` | `IntlModelRelation` | none | See [Translation relation](03-translation-relation.md). |
 
 ### `translate()`: replace the extension
@@ -75,10 +74,11 @@ The general pattern, with its caveats, is in [Scopes and builder extensions](../
 - On a raw builder, or on the internal `intl_resources` query, `translate()` does nothing and returns the builder, so chaining still works but nothing is translated.
 - Only relations added before `translate()` are visited. Call `populate()` first.
 - The `intl_resources` query matches `ResourceId` with `===` against the first primary key column. A model whose key is not a number gets no values.
-- Every row of a model marked `@Translatable()` gets `setLanguage(lang)`. A model with `@Translate` columns and no mark gets its values but holds no language, and its `update()` writes them to the base table.
+- Every row of a model marked `@Translatable()` gets `setLanguage(lang)`. A model with `@Translate` columns and no mark gets its values but holds no language: `update()` writes an edit of such a column to the base table, and leaves a column alone that was not edited.
 - A row without a translation keeps its base-table value. There is no fallback language.
 - The `intl_resources` query runs once per translated builder, after the main query; it is not a join.
-- A `clone()` of a translated select is translated too: it carries the translation relation, `translated` and `AllowTranslate`. A second `translate()` on the clone, or the automatic translation, adds nothing, and a clone of a query that opted out with `AllowTranslate = false` stays untranslated. The clone keeps the source's language; to read another language, clone before `translate()`.
+- A `clone()` of a translated select is translated too: it carries the translation relation and the query's `Context`. A second `translate()` on the clone, or the automatic translation, adds nothing, and a clone of a query that opted out with `Context.intl = { translate: false }` stays untranslated. The clone keeps the source's language; to read another language, clone before `translate()`.
+- The opt-out holds for that query only: a relation of a translated query is translated anyway, also when its `populate()` callback opts out.
 
 ## Best practices
 
@@ -161,4 +161,4 @@ export async function activeProductsPerEntity(lang: string): Promise<Product[]> 
 - [Translation relation](03-translation-relation.md): the relation and middleware `translate()` installs.
 - [Automatic translation](04-automatic-translation.md): calls `translate()` for you from the request language.
 - [Translatable models](01-translatable-models.md): `@Translate()`, `setLanguage()` and per-entity `translate()`.
-- [Query builder](../orm/05-query-builder.md): `IQueryMiddleware` and the builder lifecycle.
+- [Query middlewares](../orm/30-query-middlewares.md): `IQueryMiddleware` and its hooks.

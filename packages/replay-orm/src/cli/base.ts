@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { CliCommand } from '@spinajs/cli';
 import { Autoinject, Container } from '@spinajs/di';
+import { errorMessage } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 import { OrmMigrationGuard, resolveMigrationTool } from '@spinajs/orm';
 import { ReplayBusy, ReplayService, replayLimits } from '@spinajs/replay';
@@ -32,7 +33,6 @@ function maxChangesOf(raw: string | undefined): ReplayRunOptions {
   return { maxChanges: n };
 }
 
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const named = (name: string, key: string | undefined): string => (key === undefined ? name : `${name} ${key}`);
 
 /**
@@ -92,7 +92,7 @@ export abstract class ReplayCliCommand extends CliCommand {
       else this.print(report);
       if (SEVERITY[report.replay] >= SEVERITY[failOn]) this.fail(`replay: the recording is ${report.replay} (--fail-on ${failOn})`);
     } catch (e) {
-      this.fail(messageOf(e));
+      this.fail(errorMessage(e));
     }
   }
 

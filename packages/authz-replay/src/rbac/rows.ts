@@ -7,9 +7,11 @@ import type { RuleDef } from '@spinajs/authz-rbac';
 import { JsonValueConverter } from '@spinajs/orm';
 import type { ModelBaseClass } from '@spinajs/orm';
 import { historyOf } from '@spinajs/orm-history';
+import { isPlainObject, isStringArray } from '@spinajs/util';
 import { ReplayBudgetExceeded, replayLimits } from '@spinajs/replay';
 
 import { AUTHZ_REPLAY_DOMAIN } from '../index.js';
+import { instantOf, isText } from '../row-values.js';
 
 export type RowImage = Readonly<Record<string, unknown>>;
 
@@ -24,9 +26,6 @@ export interface Grant {
 /** The fields `ruleCanMatch` reads of an `authz_rule` row image. */
 export type RuleMatch = Pick<RuleDef, 'kind' | 'resourceTypes' | 'permissions'>;
 
-const isRecord = (v: unknown): v is RowImage => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isText = (v: unknown): v is string => typeof v === 'string';
-const isStrings = (v: unknown): v is readonly string[] => Array.isArray(v) && v.every(isText);
 const isRuleKind = (v: unknown): v is RuleDef['kind'] => v === 'restrict' || v === 'cap' || v === 'threshold';
 
 /** The role an RBAC role relation holds (`role__editor` holds `editor`); undefined for any other name. */
@@ -42,19 +41,12 @@ export const scopeOf = (object: ObjectRef): ResourceRef => (object.type === GLOB
 /** A principal is `(type, id, '')`, a subject set `(scope type, scope id, role)`. */
 const subjectOf = (type: string, id: string, role: string): TupleSubjectRef => (role === '' ? { type, id } : { ...objectOf(type, id), relation: roleRelation(role) });
 
-// The history encoder writes a driver's Date as ISO text, and sqlite stores ISO text; a column the image lacks is not "no expiry".
-function instant(v: unknown): number | null | undefined {
-  if (v === null) return null;
-  const ms = typeof v === 'string' ? Date.parse(v) : Number.NaN;
-  return Number.isNaN(ms) ? undefined : ms;
-}
-
 /** The grant an `authz_assignment` row image holds, or undefined when a column it needs is missing or does not decode. */
 export function grantOf(image: unknown): Grant | undefined {
-  if (!isRecord(image)) return undefined;
+  if (!isPlainObject(image)) return undefined;
   const { role, scope_type, scope_id, subject_type, subject_id, subject_role } = image;
   if (!isText(role) || !isText(scope_type) || !isText(scope_id) || !isText(subject_type) || !isText(subject_id) || !isText(subject_role)) return undefined;
-  const expiresAt = instant(image.expires_at);
+  const expiresAt = instantOf(image.expires_at);
   return expiresAt === undefined ? undefined : { scope: objectOf(scope_type, scope_id), role, subject: subjectOf(subject_type, subject_id, subject_role), expiresAt };
 }
 
@@ -62,11 +54,11 @@ const json = new JsonValueConverter();
 
 /** `kind` is a column; `resourceTypes` and `permissions` sit in `definition`, a TEXT column: JSON text from every driver. */
 export function ruleOf(image: unknown): RuleMatch | undefined {
-  if (!isRecord(image) || !isRuleKind(image.kind)) return undefined;
+  if (!isPlainObject(image) || !isRuleKind(image.kind)) return undefined;
   const definition: unknown = json.fromDB(image.definition);
-  if (!isRecord(definition)) return undefined;
+  if (!isPlainObject(definition)) return undefined;
   const { resourceTypes, permissions } = definition;
-  if ((resourceTypes !== undefined && !isStrings(resourceTypes)) || (permissions !== undefined && !isStrings(permissions))) return undefined;
+  if ((resourceTypes !== undefined && !isStringArray(resourceTypes)) || (permissions !== undefined && !isStringArray(permissions))) return undefined;
   return { kind: image.kind, ...(resourceTypes === undefined ? {} : { resourceTypes }), ...(permissions === undefined ? {} : { permissions }) };
 }
 

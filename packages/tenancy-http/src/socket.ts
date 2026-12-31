@@ -7,7 +7,7 @@ import { SocketConnectionContext, SocketException } from '@spinajs/http-socket';
 import type { ISocketHandshake } from '@spinajs/http-socket';
 import { Log, Logger } from '@spinajs/log';
 import type { Principal } from '@spinajs/principal';
-import { TENANCY_DEFAULTS, TenantUnavailable, admitTenant, applyTenantScope, tenantScopeOf } from '@spinajs/tenancy';
+import { TenantUnavailable, admitTenant, applyTenantScope, tenantScopeOf } from '@spinajs/tenancy';
 import type { TenantResolver, TenantScope } from '@spinajs/tenancy';
 import { resolveTenant } from './admission.js';
 import { TenantSocketSweep, storedTenant } from './socket-sweep.js';
@@ -45,13 +45,13 @@ export class TenantSocketContext extends SocketConnectionContext {
   @Autoinject(Container)
   protected Container: IContainer;
 
-  @Config('tenancy.http.resolvers', { defaultValue: TENANCY_DEFAULTS.http.resolvers })
+  @Config('tenancy.http.resolvers')
   protected ResolverNames: readonly string[];
 
-  @Config('tenancy.http.header', { defaultValue: TENANCY_DEFAULTS.http.header })
+  @Config('tenancy.http.header')
   protected Header: string;
 
-  @Config('tenancy.http.unknownTenant', { defaultValue: TENANCY_DEFAULTS.http.unknownTenant })
+  @Config('tenancy.http.unknownTenant')
   protected UnknownTenant: number;
 
   private chain: Promise<TenantResolver[]> | undefined;

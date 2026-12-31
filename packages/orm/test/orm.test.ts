@@ -1,16 +1,19 @@
 /* eslint-disable prettier/prettier */
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { useTestApp } from '@spinajs/testing';
 import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import _ from 'lodash';
 import 'mocha';
-import { Orm, DropTableCompiler, OrmMigrationGuard } from '../src/index.js';
+import { BelongsTo, Connection, Model, ModelBase, Orm, DropTableCompiler, OrmException, OrmMigrationGuard, Primary, SingleRelation } from '../src/index.js';
 import { ConnectionConf, FakeSqliteDriver, FakeMysqlDriver, FakeDropTableCompiler, ormApp } from './misc.js';
 import "./../src/bootstrap.js";
 import * as sinon from 'sinon';
 import "@spinajs/log";
 
 const expect = chai.expect;
+chai.use(chaiAsPromised);
 
 async function db() {
   return await DI.resolve(Orm);
@@ -61,12 +64,48 @@ describe('Orm general', () => {
   });
 });
 
+describe('Orm boot that fails after connections opened', () => {
+  useTestApp(() => ormApp());
+
+  afterEach(() => {
+    sinon.restore();
+  });
+
+  it('disconnects the connections opened before the one that failed', async () => {
+    const disconnect = sinon.spy(FakeSqliteDriver.prototype, 'disconnect');
+    sinon.stub(FakeMysqlDriver.prototype, 'connect').rejects(new Error('the server is down'));
+
+    await expect(db()).to.be.rejectedWith(OrmException, 'Failed to connect to database for connection main_connection');
+
+    expect(disconnect.callCount, 'sqlite and SampleConnection1 were open').to.equal(2);
+  });
+
+  it('disconnects every connection when a relation names a model that is not registered', async () => {
+    const disconnect = sinon.spy(FakeSqliteDriver.prototype, 'disconnect');
+
+    @Connection('sqlite')
+    @Model('boot_fails_orphan')
+    class BootFailsOrphan extends ModelBase {
+      @Primary()
+      public Id: number;
+
+      @BelongsTo('ModelNobodyRegistered')
+      public Parent: SingleRelation<ModelBase>;
+    }
+
+    try {
+      await expect(db()).to.be.rejectedWith(OrmException, 'type ModelNobodyRegistered not found for relation Parent');
+      expect(disconnect.callCount).to.equal(2);
+    } finally {
+      DI.unregister(BootFailsOrphan);
+    }
+  });
+});
 
 class AliasConf extends ConnectionConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  protected onLoad(): IConfigLike {
     // ConnectionConf names no DefaultConnection, so 'default' is one of the missing targets.
-    (this.Config as { db: Record<string, unknown> }).db.Aliases = { reporting: 'sqlite', authz: 'default', broken: 'nope' };
+    return _.merge(super.onLoad(), { db: { Aliases: { reporting: 'sqlite', authz: 'default', broken: 'nope' } } });
   }
 }
 

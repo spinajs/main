@@ -6,8 +6,7 @@ A branch is a named set of configuration values that a unit of work reads over t
 
 Any source returns them under the root key `$branches`, beside its normal keys:
 
-```json
-// config/tenants.json
+```json title="config/tenants.json"
 {
   "$branches": {
     "tenant:acme": { "mail": { "from": "hello@acme.test" } },
@@ -30,7 +29,7 @@ Once per load, after the shared tree is checked, against the same module schemas
 
 A schema registered after boot (a module a directory scan or a CLI command imports) checks the branch values of its module again, and the next read checks a provider's values again; a branch it refuses is refused alone from then on, as at load. A schema that refuses the shared tree leaves the branches as they are (reads of its module throw anyway) until a change makes the module valid; that change checks them.
 
-A protocol value (`aws-secrets://...`) inside a branch is read once, at that check. One that is not ready then (`fs-path://`, which needs the fs service) stays lazy: every read inside the branch resolves it, and answers `null`, or the default the read gives, until it is ready. Such a value is served as the protocol gives it: the schemas were checked before it existed, so it is neither checked nor coerced.
+A protocol value (`aws-secrets://...`) inside a branch is read once, at that check. One that cannot be loaded refuses the whole load, as in the shared tree, not the branch alone. One that is not ready then (`fs-path://`, which needs the fs service) stays lazy: every read inside the branch resolves it, and answers `null`, or the default the read gives, until it is ready. Such a value is served as the protocol gives it: the schemas were checked before it existed, so it is neither checked nor coerced.
 
 ## Which branch a read uses
 
@@ -42,12 +41,14 @@ export class RegionBranchResolver extends ConfigurationBranchResolver {
   public readonly priority = 50;
   public current() {
     const region = regionStorage.getStore()?.region;
-    return region === undefined ? undefined : `region:${region}`;
+    return region === undefined ? undefined : `region:${region.toLowerCase()}`;
   }
 }
 ```
 
 `@spinajs/tenancy` registers one for tenants: [configuration overrides per tenant](../tenancy/08-configuration-overrides.md).
+
+Return a valid branch name, or `undefined` for no branch. Any other answer (`region:EU`) makes `activeBranches()` and every read of a root a branch sets throw `InvalidArgument`: the shared values would hide the mistake. So normalize the id, and refuse the request when it makes no valid name; `isBranchName(name)` checks one.
 
 Several resolvers can be registered; `Configuration.activeBranches()` lists their branches, the weakest first. A read:
 
@@ -97,6 +98,8 @@ export class CustomerBranchProvider extends ConfigurationBranchProvider {
 }
 ```
 
+- `attach` runs after every load, also after a reload that is then refused. Read your settings there, not in the constructor.
+- `valuesOf` must not call `Configuration.get`: it runs inside a read.
 - Inside one branch, a provider's values lie over the values the sources gave for that branch.
 - The configuration checks every map a provider answers, once per map, and drops a refused value for its path only, with one warning. Values of one root that pass alone but that the schemas refuse together (a rule across two keys) are all dropped, with one warning naming the root; the values under the provider's other roots are still served. While the configuration reloads, a map checked before keeps its checked values and a new map throws `InvalidOperation`.
 - `valuesOf` is called only for a branch the provider `provides` and a root its `roots()` lists. A provider fails closed by throwing from `valuesOf` when it should have values it has not loaded: the read throws.
@@ -106,3 +109,9 @@ export class CustomerBranchProvider extends ConfigurationBranchProvider {
 `FrameworkConfiguration.setBranch(branch, path, value)` checks one value and sets it in the branch's source values, removing the branch's paths below `path`; `InvalidConfiguration` (a refused value, or a key the schema does not declare) leaves the branch as it was. Setting the value the branch already holds does nothing. The database source's watch poll uses it.
 
 A name that is no branch name throws `InvalidArgument`. A value set in a branch that a load refused is kept, but reads of the roots the refused branch sets keep throwing until a reload accepts it.
+
+## Related
+
+- [Configuration branch contracts](../configuration-common/08-configuration-branches.md): the members of a resolver and a provider, and the pattern of a branch name.
+- [Serve region-specific values with branches](recipes/08-region-values-with-branches.md): a source, a resolver and a scope per request, step by step.
+- [Configuration overrides per tenant](../tenancy/08-configuration-overrides.md): the branches `@spinajs/tenancy` serves.

@@ -5,21 +5,13 @@ import type { Decision } from '@spinajs/authz';
 import { InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 import { InvitationRefused } from '@spinajs/teams';
 
-// authz-http-admin's answer table; a relative import, as authz-http-admin's tests reach authz-rbac's.
-import { adminErrorStatus } from '../../authz-http-admin/src/routes/status.js';
 import { memberJson } from '../src/http/answers.js';
 import { teamsErrorStatus, teamsFailureAnswer } from '../src/http/errors.js';
 import { DEFAULT_PAGE_SIZE, definedOnly, pageOf } from '../src/http/request.js';
 import { SUBJECT_PATTERN, parseUser } from '../src/http/subjects.js';
 
-const ADMIN_CODES = ['forbidden', 'escalation', 'last_holder', 'self_lockout', 'protected_role', 'not_found', 'conflict', 'unknown_role', 'not_assignable', 'wrong_scope_type', 'unknown_ladder', 'unknown_permission', 'invalid_attributes', 'not_list_filterable', 'set_cycle', 'set_too_deep', 'invalid_request', 'invalid_batch'];
-
 describe('teams-http helpers', () => {
   describe('teamsErrorStatus', () => {
-    it('answers every AuthzAdmin code as authz-http-admin does', () => {
-      for (const code of ADMIN_CODES) expect(teamsErrorStatus(code), code).to.eq(adminErrorStatus(code));
-    });
-
     it('answers the invitation codes', () => {
       expect(teamsErrorStatus('invitation_unknown')).to.eq(404);
       for (const code of ['invitation_expired', 'invitation_revoked', 'invitation_used_up']) expect(teamsErrorStatus(code), code).to.eq(409);

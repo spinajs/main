@@ -1,17 +1,16 @@
 import { Configuration, isProduction, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { DeleteQueryBuilder, createQuery } from '@spinajs/orm';
+import { DeleteQueryBuilder, createQuery, rowsAffected } from '@spinajs/orm';
 import { Log } from '@spinajs/log-common';
 import { currentTenant, isTenantId } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { tenantRouter } from '../placements.js';
+import { tenancySetting } from '../schema.js';
 import { TenantModels } from '../tenant-models.js';
 import { requireRow } from './record.js';
 import type { TenantDataModel } from './walker.js';
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * A deletion that stopped before `deleted`: going on would drop what is not the tenant's, leave something of it, or
@@ -30,16 +29,13 @@ export class TenantDeletionStopped extends InvalidOperation {
   }
 }
 
-/** What the code uses where the configuration says nothing (`tenancy.lifecycle`). */
-export const TENANCY_LIFECYCLE_DEFAULTS = { drainMs: 15 * 60_000 } as const;
-
 export const TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/tenancy-lifecycle.configuration.schema.json',
   $configurationModule: 'tenancy.lifecycle',
   description: 'Tenant lifecycle (tenancy.lifecycle.*)',
   type: 'object',
   properties: {
-    drainMs: { type: 'integer', minimum: 0 },
+    drainMs: { type: 'integer', minimum: 0, default: 900000 },
   },
 };
 
@@ -47,8 +43,7 @@ registerConfigurationSchemaAtImport(TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA);
 
 /** `tenancy.lifecycle.drainMs`: how long the longest unit of work of the application runs; read when a deletion needs it. */
 export function lifecycleDrainMs(): number {
-  const raw: unknown = DI.get(Configuration)?.get<unknown>(['tenancy', 'lifecycle', 'drainMs']);
-  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : TENANCY_LIFECYCLE_DEFAULTS.drainMs;
+  return tenancySetting<number>(['tenancy', 'lifecycle', 'drainMs']);
 }
 
 /** What a production process logs at its start when the drain is off; undefined otherwise. */
@@ -89,7 +84,7 @@ export async function deleteTenantRows(model: TenantDataModel, tenant: string): 
   const { query } = createQuery(model.model, DeleteQueryBuilder);
   query.where(entry.column, tenant);
   const result: unknown = await query;
-  return isRecord(result) && typeof result.RowsAffected === 'number' ? result.RowsAffected : 0;
+  return rowsAffected(result);
 }
 
 /** A deleted tenant keeps its id, slug and name; its domains are free again and its settings are gone. */

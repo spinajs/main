@@ -23,7 +23,7 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | `int`, `smallint`, `tinyint`, `bigint` | `INT`, `SMALLINT`, `TINYINT`, `BIGINT` | yes |
 | `bit` | `BIT` | yes |
 | `float`, `decimal`, `double` (`name, precision = 8, scale = 2`) | `FLOAT(8,2)`, `DECIMAL(8,2)`, `DOUBLE(8,2)` | `DECIMAL` only |
-| `string(name, length = 255)` | `VARCHAR(255)`; `NVARCHAR(255)` with `exact()` | yes (Unicode only as `NVARCHAR`) |
+| `string(name, length = 255)` | `NVARCHAR(255)`; `NVARCHAR(MAX)` for a length above 4000 | yes; a `MAX` column cannot be a key or in an index |
 | `text`, `tinytext`, `mediumtext`, `longtext` | `NVARCHAR(MAX)` | yes |
 | `date`, `time` | `DATE`, `TIME` | yes |
 | `dateTime`, `timestamp` | `DATETIMEOFFSET(3)` | yes |
@@ -42,8 +42,8 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | `unsigned()`, `comment()` | nothing: T-SQL has neither | yes |
 | `charset()` | throws `NotSupported('mssql has no CHARACTER SET for a column, use collation() instead')` | |
 | `collation(name)` | `COLLATE name`, unquoted; a name outside `[A-Za-z0-9_]` throws `InvalidArgument` | yes |
-| `exact()` | `COLLATE Latin1_General_100_BIN2`, unless `collation()` names one; a `string()` column becomes `NVARCHAR(n)`, since a binary collation on `VARCHAR` limits it to code page 1252 | yes; compares byte for byte. `=` still ignores trailing spaces: compare with `SqlExpressions.equalsExactly()` where they matter |
-| `default().value(v)` | `DEFAULT 'v'` for a string, `DEFAULT v` for a number | yes |
+| `exact()` | `COLLATE Latin1_General_100_BIN2`, unless `collation()` names one | yes; compares byte for byte. `=` still ignores trailing spaces: compare with `SqlExpressions.equalsExactly()` where they matter |
+| `default().value(v)` | `DEFAULT 'v'` for a string, `DEFAULT v` for a number. For a `boolean` or `bit` column pass `0` or `1`; `value()` takes no boolean | yes |
 | `default().date()`, `default().dateTime()` | `DEFAULT CAST(SYSUTCDATETIME() AS DATE)` (the UTC date), `DEFAULT SYSDATETIMEOFFSET()` | yes |
 | `default().raw(query)` | `DEFAULT <query>` | as written |
 
@@ -61,14 +61,14 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | ... `.collation(c)` | | `CREATE DATABASE [name] COLLATE c` |
 | ... `.ifNotExists()` | | `IF DB_ID('name') IS NULL EXEC('CREATE DATABASE [name]')` |
 | ... `.charset(c)` | | throws `NotSupported('mssql has no CHARACTER SET for a database, use collation() instead')` |
-| `schema().dropDatabase(name).ifExists()` | `MsSqlDropDatabaseQueryCompiler` | `DROP DATABASE IF EXISTS [name]` |
+| `schema().dropDatabase(name).ifExists()` | shared `SqlDropDatabaseQueryCompiler` | `DROP DATABASE IF EXISTS [name]` |
 | `schema().createView(name, v => v.as(...))` | `MsSqlCreateViewCompiler` | `CREATE VIEW [name] AS ...`, bindings inlined with `MsSqlLiteralQuoter` |
 | ... `.orReplace()` | | `CREATE OR ALTER VIEW` |
 | ... `.columns([...])`, `.checkOption()` | | `([a],[b])`, `WITH CHECK OPTION` |
 | ... `.ifNotExists()`, `.temporary()`, `.algorithm()`, `.security()`, `.checkOption('CASCADED' \| 'LOCAL')`, a `database()` prefix | | throw `MethodNotImplemented` |
 | `schema().dropView(name).ifExists()` | shared `SqlDropViewQueryCompiler` | `DROP VIEW IF EXISTS [name]` |
 | `schema().createEvent()`, `dropEvent()` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | throw `MethodNotImplemented('<Driver> has no native scheduled events')`, `<Driver>` being the connection's driver string |
-| `schema().cloneTable()` | `MsSqlTableCloneQueryCompiler` | throws `MethodNotImplemented('table clone is not supported on mssql')`, shallow or deep: T-SQL has no `CREATE TABLE ... LIKE`, and `SELECT ... INTO` would drop keys, constraints and defaults |
+| `schema().cloneTable()` | `UnsupportedTableCloneCompiler` | throws `MethodNotImplemented('<Driver> has no table clone')`, shallow or deep: T-SQL has no `CREATE TABLE ... LIKE`, and `SELECT ... INTO` would drop keys, constraints and defaults |
 
 `tableIndexes()` reads `sys.indexes` (heaps and included columns left out) and `tableForeignKeys()` reads `sys.foreign_keys`, both in `Options.Schema` (default `dbo`). The `schema` argument is the database, as `tableInfo()` reads it: without it, or with the connection's own `Database`, they read the connection's database; with another database of the server they read its views (`[<database>].sys.indexes`, ...); a database that does not exist gives `[]`.
 
@@ -81,14 +81,14 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | Alteration | T-SQL | Notes |
 | --- | --- | --- |
 | `t.dropColumn(c)` | `ALTER TABLE <table> DROP COLUMN [c]` | |
-| `t.string(c, 64).notNull()` (add) | `ALTER TABLE <table> ADD [c] VARCHAR(64) NOT NULL [PRIMARY KEY]` | `.after(col)` throws `NotSupported`: SQL Server always appends. |
-| `t.string(c, 64).modify()` | `ALTER TABLE <table> ALTER COLUMN [c] VARCHAR(64) NULL`; `NOT NULL` when `notNull()` | Type, collation and nullability only. `default()`, `autoIncrement()`, `primaryKey()` or `unique()` in a modify throw `NotSupported`: they are constraints of their own. |
+| `t.string(c, 64).notNull()` (add) | `ALTER TABLE <table> ADD [c] NVARCHAR(64) NOT NULL [PRIMARY KEY]` | `.after(col)` throws `NotSupported`: SQL Server always appends. |
+| `t.string(c, 64).modify()` | `ALTER TABLE <table> ALTER COLUMN [c] NVARCHAR(64) NULL`; `NOT NULL` when `notNull()` | Type, collation and nullability only. `default()`, `autoIncrement()`, `primaryKey()` or `unique()` in a modify throw `NotSupported`: they are constraints of their own. |
 | `t.string(old).rename(new)` | `EXEC sp_rename N'[schema].[table].[old]', N'new', N'COLUMN'` | |
 | `t.rename(new)` | `EXEC sp_rename N'[schema].[table]', N'new'` | Written last, so the statements before it find the table under its current name. |
 
 ## Services and extension points
 
-All in the driver's child container, registered by `MsSqlOrmDriver.resolve()`. The MSSQL classes are not exported; extend the shared class from `@spinajs/orm-sql` or implement the abstract token from `@spinajs/orm`.
+All in the driver's child container, registered by `MsSqlOrmDriver.resolve()`. Of the MSSQL classes only `MsSqlTableKeyOperations` and `MsSqlCatalogReader` are exported; for the others extend the shared class from `@spinajs/orm-sql` or implement the abstract token from `@spinajs/orm`.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
@@ -96,23 +96,23 @@ All in the driver's child container, registered by `MsSqlOrmDriver.resolve()`. T
 | `CREATE TABLE` | `TableQueryCompiler`, new instance | `MsSqlTableQueryCompiler` | `SqlTableQueryCompiler` (MySQL spelling) | Extend `SqlTableQueryCompiler`; override `compile()`, `_table()`, `_columns()` or `_foreignKeys()`. |
 | Column defaults | `DefaultValueBuilder`, new instance | `MsSqlDefaultValueBuilder` | `SqlDefaultValueBuilder` (`@spinajs/orm-sql`, `CURRENT_DATE()` is not T-SQL) | Extend `SqlDefaultValueBuilder`, decorate `@NewInstance()`, register `.as(DefaultValueBuilder)`. |
 | Table existence | `TableExistsCompiler`, new instance | `MsSqlTableExistsCompiler` | | Implement `TableExistsCompiler.compile()`; return a query that yields a row when the table exists. |
-| Databases | `CreateDatabaseCompiler`, `DropDatabaseCompiler`, new instance | `MsSqlCreateDatabaseQueryCompiler`, `MsSqlDropDatabaseQueryCompiler` | `SqlCreateDatabaseQueryCompiler`, `SqlDropDatabaseQueryCompiler` (MySQL spelling) | Extend the abstract token, implement `compile()`. |
+| Databases | `CreateDatabaseCompiler`, `DropDatabaseCompiler`, new instance | `MsSqlCreateDatabaseQueryCompiler`, shared `SqlDropDatabaseQueryCompiler` | `SqlCreateDatabaseQueryCompiler` (MySQL spelling) | Extend the abstract token, implement `compile()`. |
 | Views | `CreateViewCompiler`, new instance | `MsSqlCreateViewCompiler` | `SqlCreateViewQueryCompiler` | Extend `SqlCreateViewQueryCompiler`; override the hooks (`_replace()`, `_name()`, `_checkOption()`, ...). See [View compiler hooks](../orm-sql/06-view-compiler-hooks.md). |
 | Truncate | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` | | Register your own `.as(TruncateTableQueryCompiler)`. |
 | Scheduled events | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | | Implement with SQL Server Agent jobs, and override `supportedFeatures()` to return `events: true`. |
 | Table changes | `AlterTableQueryCompiler`, new instance | `MsSqlAlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` (`RENAME TO`) | Extend `SqlAlterTableQueryCompiler`; override `compile()`. The MSSQL class writes `DROP COLUMN`, both `sp_rename` calls and the `ALTER TABLE` prefix for each column change. |
 | Column changes | `AlterColumnQueryCompiler`, new instance | `MsSqlAlterColumnQueryCompiler` | `SqlAlterColumnQueryCompiler` (`MODIFY`, `RENAME COLUMN`, `AFTER`) | Extend `SqlAlterColumnQueryCompiler`; override `_add()` or `_modify()`. Its `_rename()` throws: the table compiler writes column renames. |
-| Table cloning | `TableCloneQueryCompiler` | `MsSqlTableCloneQueryCompiler` (throws `MethodNotImplemented`) | the shared `Sql*` class writes MySQL syntax | Implement the token in T-SQL and register it in its place. |
+| Table cloning | `TableCloneQueryCompiler` | `UnsupportedTableCloneCompiler` (throws `MethodNotImplemented`) | `SqlTableCloneQueryCompiler` writes MySQL syntax | Implement the token in T-SQL and register it in its place. |
 | Unique keys | `TableKeyOperations`, new instance, resolved with `[driver]` by `alterTable()` with a `dropUnique()` | `MsSqlTableKeyOperations` (exported): `ALTER TABLE ... DROP CONSTRAINT` for a unique constraint, `DROP INDEX ... ON` otherwise, filtered indexes left; the table is looked up and dropped in `tableSchemaName()` (`Options.Schema`, else dbo) | | Extend `MsSqlTableKeyOperations`, register `.as(TableKeyOperations)`. See [Drop a unique key the database named](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named). |
 
 ### Column definition: custom implementation
 
-Write Unicode strings, `BIT` booleans and `NVARCHAR(MAX)` for text and JSON. The MSSQL compiler is not exported, so this one extends the shared compiler and restates the T-SQL mappings it needs:
+Write `string()` columns as `VARCHAR`, as 3.x did: one byte per character, limited to the code page of the collation. A foreign key needs it when it points at a `VARCHAR` column of an older table. The MSSQL compiler is not exported, so this one extends the shared compiler and restates every T-SQL mapping; one left out falls back to the MySQL spelling:
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { ColumnQueryBuilder, ColumnQueryCompiler } from '@spinajs/orm';
-import { SqlColumnQueryCompiler } from '@spinajs/orm-sql';
+import { assertCharsetName, SqlColumnQueryCompiler } from '@spinajs/orm-sql';
 import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
 
 @NewInstance()
@@ -121,13 +121,17 @@ export class TsqlColumnQueryCompiler extends SqlColumnQueryCompiler {
     super(builder);
 
     this._statementsMappings.autoincrement = () => 'IDENTITY(1,1)';
-    this._statementsMappings.string = (column: ColumnQueryBuilder) => `NVARCHAR(${column.Args[0] ?? 255})`;
-    // extends the shared compiler, so the MSSQL text, json, boolean and collation spellings are restated
-    this._statementsMappings.text = () => 'NVARCHAR(MAX)';
-    this._statementsMappings.longtext = () => 'NVARCHAR(MAX)';
-    this._statementsMappings.json = () => 'NVARCHAR(MAX)';
+    this._statementsMappings.string = (column: ColumnQueryBuilder) => `VARCHAR(${column.Args[0] ?? 255})`;
+    for (const type of ['text', 'tinytext', 'mediumtext', 'longtext', 'json'] as const) {
+      this._statementsMappings[type] = () => 'NVARCHAR(MAX)';
+    }
+    this._statementsMappings.enum = () => 'NVARCHAR(255)';
+    this._statementsMappings.set = () => 'NVARCHAR(255)';
     this._statementsMappings.boolean = () => 'BIT';
-    this._statementsMappings.collation = (name: string) => `COLLATE ${name}`;
+    // TIMESTAMP is a row version in T-SQL, not a point in time
+    this._statementsMappings.dateTime = () => 'DATETIMEOFFSET(3)';
+    this._statementsMappings.timestamp = () => 'DATETIMEOFFSET(3)';
+    this._statementsMappings.collation = (name: string) => `COLLATE ${assertCharsetName(name, 'collation')}`;
     // T-SQL has no column comments; an empty entry is dropped from the definition
     this._statementsMappings.comment = () => '';
     this._statementsMappings.unsigned = () => '';
@@ -143,9 +147,9 @@ export class TsqlColumnQueryCompiler extends SqlColumnQueryCompiler {
   }
 }
 
-@Injectable('orm-driver-mssql-unicode')
+@Injectable('orm-driver-mssql-varchar')
 @NewInstance()
-export class UnicodeMsSqlDriver extends MsSqlOrmDriver {
+export class VarcharMsSqlDriver extends MsSqlOrmDriver {
   public resolve() {
     super.resolve();
     this.Container.register(TsqlColumnQueryCompiler).as(ColumnQueryCompiler);
@@ -189,6 +193,7 @@ Then `table.date('Day').default().date()` writes `[Day] DATE DEFAULT CAST(GETDAT
 - **`ALTER COLUMN` changes only type, collation and nullability.** Restate `notNull()`, or the column becomes nullable. SQL Server keeps defaults, identity and keys as constraints, and refuses to alter a column a `PRIMARY KEY` depends on; drop and re-create the constraint with raw statements. Dropping a column that has a default needs its default constraint dropped first.
 - **The `sp_rename` arguments are literals.** The new name is not bracketed, because brackets in it would become part of the name; a `database()` prefix calls `[database].sys.sp_rename`.
 - **`temporary()` on `createTable` throws** `NotSupported`. Create the table with a `#` name through a `RawQuery` instead.
+- **`string()` is `NVARCHAR`, two bytes per character.** A clustered key holds 900 bytes (450 characters) and another index 1700 (850); a longer value is refused when it is written. 3.x wrote `VARCHAR`: such a column stays as it is until a migration calls `modify()` on it, and characters it already stored as `?` are lost. SQL Server refuses a foreign key between a `VARCHAR` and an `NVARCHAR` column, so change the old column first. `ALTER COLUMN` also refuses to change the type of a column that has an index: drop the index, change the column, create the index again.
 - **`enum` and `set` columns do not enforce their values.** They are plain `NVARCHAR(255)` columns.
 - **`tableExists()` looks in `Options.Schema` when it is set.** It adds ` AND TABLE_SCHEMA=?`, as `tableInfo()` does, so it answers for the table the ORM's queries name (`[app].[t]`). Without a schema (or with an empty one) a table of that name in any schema of the database counts as existing.
 - **`CREATE DATABASE` is guarded with `EXEC`** because it must be alone in its batch; the name is escaped by doubling `'`.

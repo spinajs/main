@@ -17,7 +17,7 @@ interface JsonParameter {
 describe('Swagger @KeysetQuery()', function () {
   function listOperation(): { parameters: JsonParameter[] } {
     const page = { Index: 0, Type: 'KeysetQueryRouteArg', Name: 'page', RuntimeType: Object, Options: {} } as IRouteParameter;
-    const route = { Path: '', Type: RouteType.GET, InternalType: RouteType.GET, Method: 'list', Parameters: new Map([[0, page]]), Middlewares: [], Policies: [], Options: {}, Schema: null } as unknown as IRoute;
+    const route = { Path: '', Type: RouteType.GET, Method: 'list', Parameters: new Map([[0, page]]), Middlewares: [], Policies: [], Options: {}, Schema: null } as unknown as IRoute;
     const controller = { name: 'OrdersController', instance: { Descriptor: { BasePath: 'orders', Routes: new Map([['list', route]]), Policies: [] } } } as unknown as AddedController;
     const builder = new OpenApiBuilder({ enabled: true, title: 't', version: '1' });
     builder.addController(controller, { className: 'OrdersController', methods: { list: { params: {} } } });

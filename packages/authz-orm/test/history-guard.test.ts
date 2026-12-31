@@ -7,10 +7,10 @@ import type { AdminContext, AuthzEvent, AuthzTx, ResourceRef } from '@spinajs/au
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import type { Class, RegisterOptions } from '@spinajs/di';
-import { InsertBehaviour, InsertQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, createQuery, deleteChunked, insertChunked, purgeBatch } from '@spinajs/orm';
-import type { CaptureInterest, IWhereBuilder, ModelBase, OrmDriver, WriteStatement } from '@spinajs/orm';
+import { InsertBehaviour, InsertQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, createQuery } from '@spinajs/orm';
+import type { CaptureInterest, ModelBase, OrmDriver, WriteStatement } from '@spinajs/orm';
 
-import { ResourceHistoryGuard, UnrecordedResourceWrite, historyRequired } from '../src/history-guard.js';
+import { ResourceHistoryGuard, UnrecordedResourceWrite } from '../src/history-guard.js';
 import { AUTHZ_ORM_CONFIGURATION_SCHEMA, AccessResource, Owner, Parent, Relation, entryOf, registerAccessResource, reparent } from '../src/index.js';
 import { createAncestorTable, dropAncestorTable } from './support/ancestors.js';
 import { TestDb } from './support/db.js';
@@ -147,18 +147,9 @@ describe('ResourceHistoryGuard', function () {
   });
 
   it('declares authz.orm.requireHistory, off by default, in a section that keeps no undeclared key', () => {
-    // null stays in the type: the configuration would coerce it to false, and the guard must see it to refuse it.
-    expect(AUTHZ_ORM_CONFIGURATION_SCHEMA.properties.requireHistory).to.deep.equal({ type: ['boolean', 'null'], default: false });
+    // null stays in the type so that the configuration does not coerce it to false; the enum refuses it.
+    expect(AUTHZ_ORM_CONFIGURATION_SCHEMA.properties.requireHistory).to.deep.equal({ type: ['boolean', 'null'], enum: [true, false], default: false });
     expect(AUTHZ_ORM_CONFIGURATION_SCHEMA.additionalProperties).to.equal(false);
-  });
-
-  it('reads the key as off only while it is unset or false, and refuses a value that is not a boolean', () => {
-    expect(historyRequired(undefined)).to.equal(false);
-    expect(historyRequired(false)).to.equal(false);
-    expect(historyRequired(true)).to.equal(true);
-    for (const value of ['true', 1, null, {}]) {
-      expect(() => historyRequired(value)).to.throw(AuthzConfigError, 'authz-orm: authz.orm.requireHistory must be a boolean');
-    }
   });
 
   describe('sqlite', () => {
@@ -377,12 +368,6 @@ describe('ResourceHistoryGuard', function () {
       expect(await db.rows(Doc)).to.deep.equal([]);
     });
 
-    it('refuses every resource write while the key holds a value that is not a boolean', async () => {
-      testHost.config().set(FLAG, 'yes');
-      expect(await rejection(Doc.insert(D1))).to.be.instanceOf(AuthzConfigError).with.property('message', 'authz-orm: authz.orm.requireHistory must be a boolean');
-      expect(await db.rows(Doc)).to.deep.equal([]);
-    });
-
     const aliased = (): OrmDriver => db.orm.Connections.get(AUTHZ_CONNECTION) ?? expect.fail(`no connection alias ${AUTHZ_CONNECTION}`);
 
     /** Every way to write Doc's table past its model. Run in order on the row D1, each one changes the table. */
@@ -394,8 +379,8 @@ describe('ResourceHistoryGuard', function () {
       ['an update', () => driver.update().in(table).update({ id: 'd9' }).where('id', 'd1')],
       ['a delete', () => driver.del().from(table).where('id', 'd2')],
       ['a delete', () => aliased().del().from(table, 'x').where('id', 'd9')],
-      ['an insert', () => insertChunked(driver, table, [{ ...D1, id: 'd3' }])],
-      ['a delete', () => deleteChunked(driver, table, 'id', ['d3'])],
+      ['an insert', () => driver.insert().into(table).values([{ ...D1, id: 'd3' }])],
+      ['a delete', () => driver.del().from(table).whereIn('id', ['d3'])],
       ['a truncate', () => driver.truncate(table)],
       // What Doc.truncate() builds (orm/src/model.ts:1199): ModelBase types the static truncate() as void.
       ['a truncate', () => createQuery(DocClass, TruncateTableQueryBuilder, false).query],
@@ -422,11 +407,6 @@ describe('ResourceHistoryGuard', function () {
       const table = db.table(Doc);
       const writes = pastWrites(table, await db.define({ name: 'Note', columns: { title: 'TEXT' } }));
       expect(await sent(() => refusedPast(table, writes))).to.equal(0);
-      // Its one statement is the select of the keys to delete.
-      const purged = sent(async () => {
-        expect(await rejection(purgeBatch(driver, { table, key: 'id', where: function (this: IWhereBuilder<unknown>) { this.where('folder_id', 'f1'); } }))).to.be.instanceOf(UnrecordedResourceWrite).with.property('message', past('a delete', table, Doc, 'doc', RELATION_COLUMNS));
-      });
-      expect(await purged).to.equal(1);
       expect(await db.rows(Doc)).to.deep.equal([D1]);
     });
 
