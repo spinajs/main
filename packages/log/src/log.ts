@@ -250,17 +250,6 @@ export class FrameworkLogger extends Log {
     for (const r of this.Rules) {
       const wantedNames = Array.isArray(r.target) ? r.target : [r.target];
 
-      // Resolve the rule's target NAMES to definitions. Distinguish two cases:
-      //  - a named target exists but is `enabled: false` -> intentionally not
-      //    routed, skip it silently ( and do NOT instantiate it below ).
-      //  - a name matches NO defined target at all -> misconfig ( BUG 3 ), throw.
-      // So `namedButMissing` = wanted names with no matching def AT ALL; disabled
-      // matches DO count as "the name exists" and are simply not collected.
-      const namedButMissing = wantedNames.filter((n) => !this.Options.targets.some((t) => t.name === n));
-      if (namedButMissing.length > 0) {
-        throw new InvalidOption(`No target matching rule ${r.name} ( wanted target(s): ${namedButMissing.join(", ")} )`);
-      }
-
       // EXCLUDE disabled targets before dedupe/resolve so they are never built.
       const found = this.Options.targets.filter((t) => {
         return wantedNames.includes(t.name) && t.enabled !== false;
@@ -420,6 +409,12 @@ export class FrameworkLogger extends Log {
       // StrToLogLevel[maxLevel] === undefined and poison the window test.
       if (r.maxLevel !== undefined && !(r.maxLevel in StrToLogLevel)) {
         throw new InvalidOption(`Log rule ${r.name} has invalid maxLevel '${r.maxLevel}'`);
+      }
+      // Before the glob test, so the first logger refuses the rule and not only the loggers it is for. A disabled
+      // target counts as defined.
+      const missing = [r.target].flat().filter((n) => !this.Options.targets.some((t) => t.name === n));
+      if (missing.length > 0) {
+        throw new InvalidOption(`No target matching rule ${r.name} ( wanted target(s): ${missing.join(", ")} )`);
       }
       if (globFor(r.name).test(this.Name)) {
         matched.push(r);
