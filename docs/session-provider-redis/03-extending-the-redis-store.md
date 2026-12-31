@@ -106,7 +106,7 @@ export class PatientSessionConnection extends RedisSessionConnection {
 DI.register(PatientSessionConnection).as(RedisSessionConnection);
 ```
 
-In 3.x this hook was `createClient()` of the store. A subclass of `RedisSessionStore` that still has one compiles, but nothing calls it: move it.
+In 3.x this hook was `createClient()` of the store. The compiler reports an old `createClient()` only when it uses `this.RedisConfig`; any other still compiles, but nothing calls it: move it.
 
 `createClient()` returns a `Redis`; an ioredis `Cluster` does not fit, and the store's `MULTI` and `SCAN` calls do not work across Cluster slots.
 

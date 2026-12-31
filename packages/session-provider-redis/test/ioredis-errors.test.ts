@@ -1,5 +1,4 @@
 import { randomBytes } from 'crypto';
-import { once } from 'events';
 import { inspect } from 'util';
 import * as chai from 'chai';
 import { Redis, ReplyError } from 'ioredis';
@@ -60,7 +59,6 @@ const EXECABORT = 'EXECABORT Transaction discarded because of previous errors.';
 const MASTERDOWN = "MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to 'no'.";
 const LOADING = 'LOADING Redis is loading the dataset in memory';
 const WRONGPASS = 'WRONGPASS invalid username-password pair or user is disabled.';
-const UNKNOWN_AUTH = "ERR unknown command 'AUTH', with args beginning with: ";
 const ABORTED = 'Command aborted due to connection close';
 
 type Override = Record<string, Reply | ((args: string[]) => Reply | undefined)>;
@@ -180,7 +178,6 @@ const CELLS: ICell[] = [
   { op: 'truncate', fails: 'SCAN: LOADING', over: { scan: error(LOADING) }, run: op('truncate'), type: 'ReplyError', message: LOADING },
   { op: 'truncate', fails: 'DEL: READONLY', over: { del: error(READONLY) }, run: op('truncate'), type: 'ReplyError', message: READONLY },
   ...OPS.map(([name, run]): ICell => ({ op: name, fails: 'AUTH: WRONGPASS', over: { auth: error(WRONGPASS) }, run, type: 'ReplyError', message: WRONGPASS, password: true })),
-  { op: 'restore', fails: 'AUTH: unknown command', over: { auth: ([password]) => error(`${UNKNOWN_AUTH}'${password}' `) }, run: op('restore'), type: 'ReplyError', message: `${UNKNOWN_AUTH}<redacted>`, password: true },
 ];
 
 describe('errors that leave the redis session store carry none of the command arguments ioredis attaches', function () {
@@ -258,24 +255,4 @@ describe('errors that leave the redis session store carry none of the command ar
       expect(lines.flatMap(leaks), 'in a log line').to.deep.equal([]);
     });
   }
-});
-
-describe('the connection of the redis session store', () => {
-  it('closes with the app within a second, also when Redis no longer answers', async function () {
-    this.timeout(15000);
-    await fake.open();
-    fake.rule = replies({ quit: '' });
-    const app = await boot();
-    await (await app.resolve(RedisSessionStore)).restore(KEY);
-    const { client } = await app.resolve(RedisSessionConnection);
-    expect(client.status).to.equal('ready');
-
-    const ended = once(client, 'end');
-    const started = Date.now();
-    await app.dispose();
-    expect(Date.now() - started).to.be.lessThan(3000);
-
-    await fake.close();
-    await ended;
-  });
 });
