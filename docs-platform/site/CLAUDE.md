@@ -25,8 +25,8 @@ part is missing, add it to the file that owns it:
 | `src/styles/mermaid.css` | The box around a diagram |
 | `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order; `code-bar.ts` is a plugin of Expressive Code and loaded by `ec.config.mjs` |
 | `src/scripts/` | Code tabs, the ticks of a checklist, the boxes that scroll sideways, the filter, the list of packages, the search window and the 404 page |
-| `src/navigation/tabs.ts` | Which header tab a page belongs to, the landing page of each tab, and the scopes and hit labels of the search |
-| `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
+| `src/navigation/tabs.ts` | Which header tab a page belongs to, the landing page of each tab, and the scopes of the search |
+| `src/navigation/shell.ts` | What the header with its search window, the phone menu and the footer share: the tabs, the breadcrumb, what a hit shows of a page, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
 | `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. The areas of tools go last; the first three areas show eight rows, the others are `<details>`. The rows are `PackageRows.astro`, with the version once it is released. Not in the search, because each package page says the same and more |
 | `src/pages/404.astro` | The page for every address without a page, see "Search" |
 | `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
@@ -124,12 +124,16 @@ from a real one, and has the chip on its right. Change both together. Cards of a
 
 ## Search
 
-`overrides/Search.astro` is the window, `src/scripts/search.ts` its script. The field, the list with its arrow keys and the count are
-elements of Pagefind's component UI. Each build writes them to `/pagefind/pagefind-component-ui.js`, so no package has to be installed.
+`overrides/Search.astro` is the window, `SearchHit.astro` a row of it, `src/scripts/search.ts` its script. The field and the list of results with
+its arrow keys are elements of Pagefind's component UI. Each build writes them to `/pagefind/pagefind-component-ui.js`, so no package has to be installed.
 
-- `PageTitle.astro` gives a page its scope, its label and its place. A page without its spans is found only under "All".
+- `PageTitle.astro` gives a page its scope, its label and its place, from `searchHit` in `shell.ts`. Each page is in one scope, see `scopeOf`: "Packages" has only the
+  overview pages.
+- The results stand in groups, one per scope, the one with the best hit first. "All" shows four per group. Pagefind does not say the scope of a result before it
+  loads the page, so the script asks once for the pages of each scope, when the window opens for the first time.
+- Without a query the window shows the pages opened from it last, kept in the browser, and the first four rows of `## Start here` in `docs/README.md`.
 - Pagefind searches all metadata. New metadata needs a weight in `metaWeights` of `search.ts`: 0 when it is only for display.
-- A hit is the template in `Search.astro`. Its values are escaped, except `excerpt`, which Pagefind has escaped.
+- The script fills `SearchHit.astro` with text, except `excerpt`: that is HTML in which Pagefind has escaped the page.
 - `data-state` of the dialog says which message shows: `empty`, `found`, `none` or `failed`.
 - The 404 page makes a query from the address and shows up to three cards: `src/scripts/not-found.ts`. It takes only hits with a word of the address in
   their title or package name. The script fills the `Card` in the `<template>` of the page.
