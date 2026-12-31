@@ -2,8 +2,9 @@ import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 import { DI, IContainer } from '@spinajs/di';
-import { ConfigLayers, Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike } from '@spinajs/configuration';
+import { ConfigLayers, Configuration, ConfigurationSource, ConfigVarProtocol, FrameworkConfiguration, IConfigLike, InvalidConfiguration } from '@spinajs/configuration';
 import { InternalLogger } from '@spinajs/internal-logger';
+import { Orm, OrmDriver } from '@spinajs/orm';
 import { testHost } from '@spinajs/authz-testing';
 
 import { ConfiguratioDbSource, DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter } from '../src/index.js';
@@ -14,10 +15,31 @@ const FILE = {
   winSmtp: { host: 'file', password: 'file' },
   winLimits: { daily: 5 },
   winFree: { title: 'file' },
+  winRef: { smtp: 'account://prod' },
+  winEmpty: { smtp: null, tls: false },
 };
 
+class AccountProtocol extends ConfigVarProtocol {
+  public get Protocol() {
+    return 'account://';
+  }
+
+  public getVar(path: string): Promise<object> {
+    return Promise.resolve({ user: path, password: 'file' });
+  }
+}
+
+class FileWinsEntries extends ConfiguratioDbSource {
+  public async read(configuration: Configuration, driver: OrmDriver): Promise<IConfigLike> {
+    this.Configuration = configuration;
+    this.Connection = driver;
+    this.Options = { connection: 'default', table: 'configuration' };
+    return await this.LoadEntries();
+  }
+}
+
 class FileLikeSource extends ConfigurationSource {
-  constructor(private listed: string[]) {
+  constructor(private listed: string | string[]) {
     super();
   }
 
@@ -59,11 +81,12 @@ describe('configuration_db_source.fileWins', function () {
     await testHost.uninstallHost();
   });
 
-  async function boot(listed: string[], rows: ReturnType<typeof row>[]) {
+  async function boot(listed: string | string[], rows: ReturnType<typeof row>[]) {
     for (const r of rows) await asSystem(() => DbConfig.insert(r));
 
     const child = DI.child();
     children.push(child);
+    child.register(AccountProtocol).as(ConfigVarProtocol);
     child
       .register(
         class extends FrameworkConfiguration {
@@ -145,6 +168,60 @@ describe('configuration_db_source.fileWins', function () {
     expect(ignored()).to.deep.equal(['winLimits']);
   });
 
+  it('keeps an object a protocol answers for the reference of the file', async () => {
+    const { config, poll } = await boot(['winRef'], [row('winRef.smtp.password', 'panel')]);
+
+    expect(config.get('winRef.smtp')).to.deep.equal({ user: 'prod', password: 'file' });
+
+    await asSystem(() => DbConfig.insert(row('winRef.smtp.user', 'panel')));
+    await poll();
+
+    expect(config.get('winRef.smtp')).to.deep.equal({ user: 'prod', password: 'file' });
+  });
+
+  it('keeps a null or a scalar of the file when a row sets a key below it', async () => {
+    const { config, poll } = await boot(['winEmpty'], [row('winEmpty.smtp.host', 'panel'), row('winEmpty.tls.ca', 'panel')]);
+
+    expect(config.get('winEmpty')).to.deep.equal({ smtp: null, tls: false });
+
+    await poll();
+
+    expect(config.get('winEmpty')).to.deep.equal({ smtp: null, tls: false });
+  });
+
+  it('does not warn about a row nobody edited', async () => {
+    const { config, ignored } = await boot(['winSmtp'], [row('winSmtp.host', 'code', { Default: 'code' }), row('winSmtp.password', 'panel', { Default: 'code' })]);
+
+    expect(config.get('winSmtp.host')).to.equal('file');
+    expect(ignored()).to.deep.equal(['winSmtp.password']);
+  });
+
+  it('refuses a list that is no list by its schema', async () => {
+    const error = sinon.stub(InternalLogger, 'error');
+    let refused: unknown;
+    try {
+      await boot('winSmtp.host', [row('winSmtp.host', 'panel')]);
+    } catch (e) {
+      refused = e;
+    } finally {
+      error.restore();
+    }
+
+    expect(refused).to.be.instanceOf(InvalidConfiguration);
+    expect((refused as InvalidConfiguration).violations.map((v) => v.path)).to.deep.equal(['configuration_db_source.fileWins']);
+  });
+
+  it('asks any configuration that keeps origins while it loads', async () => {
+    const host = testHost.config();
+    host.set('configuration_db_source', { fileWins: ['winHost.a'] });
+    sinon.stub(host, 'originOf').callsFake((path) => (path.toString() === 'winHost,a' ? 'file' : undefined));
+    for (const slug of ['winHost.a', 'winHost.b']) await asSystem(() => DbConfig.insert(row(slug, 'panel')));
+
+    const entries = await (await DI.resolve(FileWinsEntries)).read(host, DI.get(Orm)!.Connections.get('sqlite')!);
+
+    expect(entries.winHost).to.deep.equal({ b: 'panel' });
+  });
+
   it('keeps out the row of a branch too', async () => {
     const { config, poll } = await boot(['winSmtp.host'], [row('winSmtp.host', 'eu', { Scope: 'region:eu' }), row('winFree.title', 'eu', { Scope: 'region:eu' })]);
     const setBranch = sinon.spy(config, 'setBranch');
@@ -158,17 +235,17 @@ describe('configuration_db_source.fileWins', function () {
 
   it('leaves the live value alone when a listed option is registered late', async () => {
     const host = testHost.config();
-    host.set('configuration_db_source', { fileWins: ['winLate.host'] });
-    host.set('winLate', { host: 'file', from: 'file' });
-    sinon.stub(host, 'originOf').returns('file');
+    host.set('configuration_db_source', { fileWins: ['winLate.host', 'winLate.port'] });
+    host.set('winLate', { host: 'file', from: 'file', port: 'package' });
+    sinon.stub(host, 'originOf').callsFake((path) => (path.toString() === 'winLate,port' ? 'default' : 'file'));
     const bootstrapper = new DbConfigSourceBotstrapper();
     const internals = bootstrapper as unknown as { Converter: DbConfigValueConverter; syncConfigOption(v: { path: string; options: Record<string, unknown> }): Promise<void> };
     internals.Converter = await DI.resolve(DbConfigValueConverter);
 
-    for (const path of ['winLate.host', 'winLate.from']) {
+    for (const path of ['winLate.host', 'winLate.from', 'winLate.port']) {
       await internals.syncConfigOption({ path, options: { expose: true, defaultValue: 'code', exposeOptions: { type: 'string', group: 'test' } } });
     }
 
-    expect(host.get('winLate')).to.deep.equal({ host: 'file', from: 'code' });
+    expect(host.get('winLate')).to.deep.equal({ host: 'file', from: 'code', port: 'code' });
   });
 });

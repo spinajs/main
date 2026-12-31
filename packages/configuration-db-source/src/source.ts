@@ -104,10 +104,10 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     // stored.
     dbOptions = wellScoped(dbOptions.filter((entry) => Boolean((entry as unknown as { Exposed: unknown }).Exposed)));
 
-    const checked = this.Configuration instanceof FrameworkConfiguration ? this.Configuration : undefined;
     dbOptions = dbOptions.filter((entry) => {
-      if (checked === undefined || !fileWins(checked, entry.Slug)) return true;
-      warnDropped(entry, 'configuration_db_source.fileWins lists it and a config file sets it');
+      if (!fileWins(this.Configuration, entry.Slug)) return true;
+      // The sweep inserts a row for every exposed option: only an edited one is worth a warning.
+      if (entry.Value !== entry.Default) warnDropped(entry, 'configuration_db_source.fileWins lists it and a config file sets it');
       return false;
     });
 
@@ -126,6 +126,7 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
     const final: IConfigLike = {} as IConfigLike;
     const rows = _.sortBy(dbOptions, (entry) => entry.Id);
+    const checked = this.Configuration instanceof FrameworkConfiguration ? this.Configuration : undefined;
     // A copy of each value: a row on a key inside another row's value must not change that value.
     const shared = rows.filter((entry) => !isBranchRow(entry)).reduce<IConfigLike>((tree, entry) => _.set(tree, entry.Slug, _.cloneDeep(entry.Value)), {});
     const valid = new Set(Object.keys(shared).filter((root) => !checked?.violationsAdded([root], shared[root]).length));

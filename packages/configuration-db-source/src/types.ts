@@ -18,6 +18,9 @@ export interface IConfigurationEntry {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   Value: any;
 
+  /** The default in code as stored text, written when the row was inserted. */
+  Default?: string | null;
+
   // top level name, it will be merged with config as this group name
   Group: string;
 

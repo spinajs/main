@@ -239,6 +239,8 @@ export async function settingRow(path: string) {
 }
 ```
 
+`fromFile` alone is no lock. With [`@spinajs/configuration-db-source`](../configuration-db-source/01-database-source.md#show-where-a-setting-comes-from) a file value stays only at the paths of `configuration_db_source.fileWins`, and that page shows how to label a setting.
+
 | Answer | Set by |
 | --- | --- |
 | `'default'` | a package config file, a `__configuration__` value, this package's defaults or a schema default |
