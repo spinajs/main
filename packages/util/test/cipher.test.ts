@@ -16,7 +16,7 @@ const MFA_ROWS = [
 ];
 const OTHER_KEY = 'fbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfb';
 const PATH = 'app.secrets.encryptionKey';
-const CONTEXT = 'engine_accounts.credential|42';
+const CONTEXT = 'mailboxes.password|42';
 const PLAIN = 'zażółć gęślą jaźń 🔑';
 
 /** Flips one bit of one base64url part of a `v1.<iv>.<tag>.<ct>` text. */
@@ -52,7 +52,7 @@ describe('cipher key ring', () => {
 
   it('refuses another context, a changed text and another key', () => {
     const { enc, keyId } = ring.encrypt(CONTEXT, PLAIN);
-    expect(() => ring.decrypt('engine_accounts.credential|43', enc, keyId)).to.throw(InvalidArgument, 'key and context');
+    expect(() => ring.decrypt('mailboxes.password|43', enc, keyId)).to.throw(InvalidArgument, 'key and context');
     for (const part of [1, 2, 3] as const) {
       expect(() => ring.decrypt(CONTEXT, tamper(enc, part), keyId), `part ${part}`).to.throw(InvalidArgument, 'key and context');
     }
@@ -65,7 +65,10 @@ describe('cipher key ring', () => {
     const { enc, keyId } = ring.encrypt(CONTEXT, PLAIN);
     const [, iv, tag, ct] = enc.split('.');
     const cut = (part: string, bytes: number) => Buffer.from(part, 'base64url').subarray(0, bytes).toString('base64url');
-    const bad: unknown[] = ['', 'v1', `v2.${iv}.${tag}.${ct}`, `v1.${iv}.${tag}`, `${enc}.x`, `v1.${cut(iv, 8)}.${tag}.${ct}`, `v1.${iv}.${cut(tag, 12)}.${ct}`, `v1.${iv}.${tag}.`, `v1.${iv}+.${tag}.${ct}`, 42, null, undefined];
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const unusedBitsSet = tag.slice(0, -1) + alphabet[alphabet.indexOf(tag.slice(-1)) + 1];
+    expect(Buffer.from(unusedBitsSet, 'base64url').toString('base64url')).to.equal(tag);
+    const bad: unknown[] = [`v1.${iv}.${unusedBitsSet}.${ct}`, '', 'v1', `v2.${iv}.${tag}.${ct}`, `v1.${iv}.${tag}`, `${enc}.x`, `v1.${cut(iv, 8)}.${tag}.${ct}`, `v1.${iv}.${cut(tag, 12)}.${ct}`, `v1.${iv}.${tag}.`, `v1.${iv}+.${tag}.${ct}`, 42, null, undefined];
     for (const text of bad) {
       expect(() => ring.decrypt(CONTEXT, text as string, keyId), inspect(text)).to.throw(InvalidArgument, 'v1.<iv>.<tag>.<ct>');
     }
