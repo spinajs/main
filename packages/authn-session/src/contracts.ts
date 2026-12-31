@@ -102,10 +102,7 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
   /** Live sessions only: expired rows are left out. Same matching as deleteBySubject. */
   public abstract listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<T[]>;
 
-  /**
-   * `externalKey` is sha256(provider + '\0' + sid), written by save when facts.external.sid is set. Counts live rows only.
-   * A store rejects a value that is not text with InvalidArgument.
-   */
+  /** `externalKey` is sha256(provider + '\0' + sid), written by save when facts.external.sid is set. Counts live rows only. */
   public abstract deleteByExternalKey(externalKey: string): Promise<number>;
 
   /**
