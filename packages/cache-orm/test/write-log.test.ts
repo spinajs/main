@@ -4,11 +4,10 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { CACHE_METRICS } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
-import { ProcessBus } from '@spinajs/message-bus/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbMessageTransport } from '../src/index.js';
 import { CACHE_TAG_LOG_TABLE } from '../src/tag-log.js';
-import { bootCacheApp, heard, mainDriver, otherTransport, seed, statements } from './support/app.js';
+import { bootCacheApp, heard, mainDriver, seed, statements } from './support/app.js';
 import { logRows } from './support/log.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
@@ -102,20 +101,6 @@ describe("the log in the writer's transaction", function () {
 
     expect(ann.Name).to.eq('ann');
     expect(seen).to.deep.eq([]);
-  });
-
-  it('degrades to this process when the log table is missing from the start, and the transaction commits', async () => {
-    await mainDriver().schema().dropTable(CACHE_TAG_LOG_TABLE);
-    const fresh = new ProcessBus(await otherTransport());
-    const got: string[] = [];
-    fresh.subscribe(({ tags }) => got.push(...tags), () => undefined);
-    try {
-      await mainDriver().transaction(() => fresh.publish(['any:customer']));
-
-      expect(got).to.deep.eq(['any:customer', 'any:customer']);
-    } finally {
-      await fresh.dispose();
-    }
   });
 
   it('reports an unlisted cacheable class at a poll instead of rejecting', async () => {

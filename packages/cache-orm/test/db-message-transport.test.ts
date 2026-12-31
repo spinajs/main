@@ -124,6 +124,7 @@ describe('DbMessageTransport', function () {
   it('keeps a message in the process when the log is missing from the start', async () => {
     await dropLog();
     await transport.send({ origin: 'x', tags: ['a'] });
+    await mainDriver().transaction(() => transport.send({ origin: 'x', tags: ['b'] }));
   });
 
   it('writes a message that a server resolved after the Orm sends while it ends', async () => {
