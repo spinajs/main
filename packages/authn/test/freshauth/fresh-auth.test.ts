@@ -128,6 +128,39 @@ describe('fresh auth', function () {
       assert.strictEqual(await fresh.check(s, late), false, 'and counts for that request only');
     });
 
+    describe('authn.freshAuth.requireMfa', () => {
+      const issueWith = (p: CoreParts, a: IdentityRef, mfaAt?: Date) => p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: T0, ...(mfaAt ? { mfaAt } : {}) });
+
+      it('off by default: an enrolled identity needs no recent second factor', async () => {
+        const { p, fresh, a } = await boot();
+        assert.strictEqual(p.configuration.get('authn.freshAuth.requireMfa'), false);
+        p.step.enrol(a);
+        const s = await issueWith(p, a);
+        assert.strictEqual(await fresh.check(s, ctx(T0, s)), true);
+      });
+
+      it('on: an identity enrolled in no step keeps the login-age rule', async () => {
+        const { p, fresh, a } = await boot({ requireMfa: true });
+        const s = await issueWith(p, a);
+        assert.strictEqual(await fresh.check(s, ctx(at(300 * SECOND), s)), true);
+        const late = ctx(at(301 * SECOND), s);
+        assert.strictEqual(await fresh.check(s, late), false);
+        assert.strictEqual(await fresh.check(s, late, pw(ALICE.password)), true);
+      });
+
+      it('on: an enrolled identity needs a step verified within maxAgeSeconds, which no password replaces', async () => {
+        const { p, fresh, a } = await boot({ requireMfa: true });
+        p.step.enrol(a);
+        const without = await issueWith(p, a);
+        assert.strictEqual(await fresh.check(without, ctx(T0, without)), false);
+        assert.strictEqual(await fresh.check(without, ctx(T0, without), pw(ALICE.password)), false);
+
+        const s = await issueWith(p, a, at(100 * SECOND));
+        assert.strictEqual(await fresh.check(s, ctx(at(400 * SECOND), s), pw(ALICE.password)), true);
+        assert.strictEqual(await fresh.check(s, ctx(at(400 * SECOND + 1), s), pw(ALICE.password)), false);
+      });
+    });
+
     it('refuses a pending or unknown session', async () => {
       const { p, fresh, a } = await boot();
       const pending = await issue(p, a, { pending: { steps: ['fake'] } });

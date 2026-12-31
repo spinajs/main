@@ -50,6 +50,7 @@ Every answer carries `Cache-Control: no-store`.
 | 400 | `invalid_field` | The body has a key the route does not take. |
 | 401 | login failure body | A wrong password, a wrong code, a missing or over-long code. `Retry-After` only when the `mfa` throttle refused the code. |
 | 403 | `fresh_auth_required` | A stale session without `reauthPassword`. |
+| 403 | `fresh_mfa_required` | Begin and recovery-codes under `authn.freshAuth.requireMfa`: the caller is enrolled in a step and answered none within `authn.freshAuth.maxAgeSeconds`. A password alone would otherwise give out a new second factor. |
 | 403 | `session_required`, `impersonating` | A token or key caller; an impersonation (a factor enrolled there would lock the owner out). |
 | 404 | `not_found` | The group is off. |
 | 409 | `mfa_enrolled`, `mfa_not_begun`, `mfa_not_enrolled` | Begin while enrolled; confirm without a begin; disable while not enrolled. |
@@ -63,6 +64,7 @@ Every answer carries `Cache-Control: no-store`.
 | `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | registered `MfaPolicy` name | Policy whose `steps()` the gate passes to `enabled()` and `GET /user/mfa` reads. |
 | `authn.mfa.policy.force`, `authn.mfa.policy.forceForRoles` | `boolean`, `string[]` | `false`, `[]` | | Force enrolment at login; such pending sessions may call begin and confirm. |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Freshness for begin, disable and recovery-codes. |
+| `authn.freshAuth.requireMfa` | `boolean` | `false` | | Begin and recovery-codes also need a recent second factor from an enrolled caller. |
 
 The MFA keys belong to [`@spinajs/authn`](../authn/04-mfa-policy-and-steps.md) and [`@spinajs/authn-totp`](../authn-totp/README.md).
 

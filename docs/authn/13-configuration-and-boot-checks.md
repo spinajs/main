@@ -31,6 +31,7 @@ Keys of the core. The full table of each feature is on its page.
 | `authn.throttle.*` | object | see page | | [Throttling](05-throttling.md#configuration) |
 | `authn.audit.*` | object | see page | | [Audit events](06-audit-events.md#configuration) |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | ≥ 1 | [Fresh authentication](09-fresh-authentication.md#configuration) |
+| `authn.freshAuth.requireMfa` | `boolean` | `false` | | [Fresh authentication](09-fresh-authentication.md#fresh-authentication-that-also-asks-for-the-second-factor) |
 | `authn.linking.jit`, `.byVerifiedEmail` | `boolean` | `false` | | [Account linking](10-account-linking.md#configuration) |
 | `authn.impersonation.*` | object | see page | | [Impersonation](11-impersonation-and-active-role.md#configuration) |
 

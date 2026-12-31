@@ -7,8 +7,9 @@ Sensitive actions (change a password, enrol MFA, create a token, start an impers
 `FreshAuthCheck.check(session, ctx, reauth?)`:
 
 1. Restores the session by its raw id. A handle without an id, a session that is gone, one that is not `active` (a pending session is not) and an impersonation all answer `false`. `reauth` is not tried.
-2. A session whose `facts.authenticatedAt` lies within `authn.freshAuth.maxAgeSeconds` before `ctx.now` answers `true`. `reauth` is not looked at.
-3. Otherwise, with `reauth` given, `AuthnService.reauthenticate(session, reauth, ctx)` decides: an interactive strategy verifies, the `reauth` throttle counts, and the identity must be the session's own. Without `reauth` the answer is `false`.
+2. With `authn.freshAuth.requireMfa` on, an identity enrolled in a step of `authn.mfa.steps` whose session has no [recent second factor](#a-recent-second-factor) answers `false`. `reauth` is not tried: a password does not replace the step.
+3. A session whose `facts.authenticatedAt` lies within `authn.freshAuth.maxAgeSeconds` before `ctx.now` answers `true`. `reauth` is not looked at.
+4. Otherwise, with `reauth` given, `AuthnService.reauthenticate(session, reauth, ctx)` decides: an interactive strategy verifies, the `reauth` throttle counts, and the identity must be the session's own. Without `reauth` the answer is `false`.
 
 `check` never throws for a bad session or bad credentials. A successful re-authentication counts for the current request only: it changes no fact and does not rotate the session id.
 
@@ -31,14 +32,23 @@ A route can make a re-authentication last: after `reauthenticate` succeeds, `Ses
 
 To pass, the user answers a step again through `AuthnService.stepUp` (`POST /auth/mfa/step-up`). An identity enrolled in no step cannot. `@spinajs/authn-http` wraps the test in the [`FreshMfa` route policy](../authn-http/05-policies.md#a-recent-second-factor).
 
+### Fresh authentication that also asks for the second factor
+
+`FreshAuthCheck` guards the framework's own sensitive routes: the active role switch, an impersonation, account linking, API tokens, keys, passkeys, credential and user administration. `FreshMfa` cannot be put on them. Set `authn.freshAuth.requireMfa` to `true` and they need both: a recent login or the password, and an MFA step verified within the same age.
+
+- An identity enrolled in no step keeps the login-age rule: it has nothing to answer with. To close that gap, [force the enrolment](recipes/03-require-a-second-factor.md).
+- `FreshAuthCheck.needsMfa(identity, facts, now, maxAgeSeconds?)` says whether the second factor is what is missing. Code that shows a dialog calls it before `check`, because `check` answers only `true` or `false`. The routes of `@spinajs/authn-http` answer 403 `fresh_mfa_required` for it and 403 `fresh_auth_required` for the password.
+- `TotpService` of `@spinajs/authn-totp` checks the login age itself and does not read the key. The enrolment routes of `@spinajs/authn-http` check it before they call the service; code of your own that calls the service asks `needsMfa` first.
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | ≥ 1 | A session authenticated this many seconds ago or less counts as fresh |
+| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuthCheck` also needs an MFA step verified within `maxAgeSeconds`, for an identity enrolled in one |
 
 ```ts
-authn: { freshAuth: { maxAgeSeconds: 300 } }
+authn: { freshAuth: { maxAgeSeconds: 300, requireMfa: true } }
 ```
 
 ## Services and extension points

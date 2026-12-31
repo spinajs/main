@@ -44,6 +44,7 @@ policy has that name.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `authn.freshAuth.maxAgeSeconds` | `300` | A session authenticated this many seconds ago or less counts as fresh. Minimum 1. |
+| `authn.freshAuth.requireMfa` | `false` | An identity enrolled in an MFA step also needs one verified within `maxAgeSeconds`; `reauth` does not replace it. `needsMfa()` says when that is what is missing. |
 
 ## Flow
 

@@ -76,7 +76,7 @@ function world(correctPassword = 'Correct-Pass-1'): World {
   const verified: string[] = [];
   const services = new Map<unknown, unknown>([
     [TokenService, tokens],
-    [FreshAuthCheck, { maxAgeSeconds: FRESH_MAX_AGE_SECONDS, check: async (_handle: unknown, _ctx: unknown, credentials: { password: string }) => (verified.push(credentials.password), credentials.password === correctPassword) }],
+    [FreshAuthCheck, { maxAgeSeconds: FRESH_MAX_AGE_SECONDS, needsMfa: async () => false, check: async (_handle: unknown, _ctx: unknown, credentials: { password: string }) => (verified.push(credentials.password), credentials.password === correctPassword) }],
     [IdentityStore, { display: async () => ({ email: 'alice@example.test' }) }],
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;

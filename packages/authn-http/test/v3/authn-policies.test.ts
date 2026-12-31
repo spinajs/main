@@ -566,6 +566,35 @@ describe('3.0 authn policies and route args', function () {
       });
     });
 
+    describe('authn.freshAuth.requireMfa', () => {
+      const setRequireMfa = (on: boolean) => s.child.get(Configuration)!.set('authn.freshAuth.requireMfa', on);
+      beforeEach(() => {
+        setRequireMfa(true);
+        s.step.enrol(alice);
+      });
+      afterEach(() => setRequireMfa(false));
+
+      it('an enrolled identity needs a recent second factor: 403 fresh_mfa_required, before any password is verified', async () => {
+        const verified = s.passwordStrategy.verifyCalls.length;
+        expect(await run(resolve(FreshAuth), await requestOf('session'))).to.eq('403 fresh_mfa_required');
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) }, body: { reauthPassword: ALICE_PASSWORD } }))).to.eq('403 fresh_mfa_required');
+        expect(s.passwordStrategy.verifyCalls).to.have.length(verified);
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { mfaAt: secondsAgo(200) } }))).to.eq('pass');
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { mfaAt: secondsAgo(200), authenticatedAt: secondsAgo(400) } }))).to.eq('403 fresh_auth_required');
+      });
+
+      it('the age of the route counts for both', async () => {
+        expect(await run(resolve(FreshAuth, [100]), await requestOf('session', { facts: { mfaAt: secondsAgo(200) } }))).to.eq('403 fresh_mfa_required');
+        expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts: { mfaAt: secondsAgo(400), authenticatedAt: secondsAgo(400) } }))).to.eq('pass');
+      });
+
+      it('an identity enrolled in no step keeps the password rule', async () => {
+        await s.step.disable(alice);
+        expect(await run(resolve(FreshAuth), await requestOf('session'))).to.eq('pass');
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) } }))).to.eq('403 fresh_auth_required');
+      });
+    });
+
     it('undefined maxAgeSeconds means authn.freshAuth.maxAgeSeconds (300 here)', async () => {
       expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(295) } }))).to.eq('pass');
       expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(305) } }))).to.eq('403 fresh_auth_required');

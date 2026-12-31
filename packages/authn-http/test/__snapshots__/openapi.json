@@ -1756,7 +1756,7 @@
             }
           },
           "403": {
-            "description": "fresh_auth_required, enrolment_closed, session_required, impersonating or action_refused (with `code`) when an action hook refuses",
+            "description": "fresh_auth_required, fresh_mfa_required, enrolment_closed, session_required, impersonating or action_refused (with `code`) when an action hook refuses",
             "content": {
               "application/json": {
                 "schema": {
@@ -2068,7 +2068,7 @@
             }
           },
           "403": {
-            "description": "fresh_auth_required, session_required, impersonating or action_refused (with `code`) when an action hook refuses",
+            "description": "fresh_auth_required, fresh_mfa_required, session_required, impersonating or action_refused (with `code`) when an action hook refuses",
             "content": {
               "application/json": {
                 "schema": {

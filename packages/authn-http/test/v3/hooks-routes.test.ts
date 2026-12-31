@@ -114,7 +114,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   const audit = { publish: async (e: AuthnEvent) => void events.push(e), publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void events.push(e) };
   const services = new Map<unknown, unknown>([
     [AuthnAudit, audit],
-    [FreshAuthCheck, { maxAgeSeconds: 300 }],
+    [FreshAuthCheck, { maxAgeSeconds: 300, needsMfa: async () => false }],
   ]);
   const container = {
     resolve: async (type: unknown) => {

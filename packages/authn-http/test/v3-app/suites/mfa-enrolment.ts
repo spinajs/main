@@ -11,7 +11,7 @@ import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spina
 import { TotpEnrolmentOn } from '../../../src/mfa/index.js';
 import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines } from '../app.js';
+import { clearLog, config, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { failMfaStore, laneEvents, laneMfaConfig, laneTotpServiceClass, n8bHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
@@ -182,6 +182,30 @@ export function mfaEnrolmentRoutesSuite(): void {
     expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
     return { provisioning, code, recoveryCodes: body<{ recoveryCodes: string[] }>(confirmed).recoveryCodes };
   };
+
+  describe('under authn.freshAuth.requireMfa', () => {
+    beforeEach(async () => {
+      await open();
+      config().set('authn.freshAuth.requireMfa', true);
+    });
+    afterEach(() => config().set('authn.freshAuth.requireMfa', false));
+
+    it('new recovery codes need a recent second factor, or a password alone would mint one; disable checks its own code', async () => {
+      const u = await user();
+      const c = await login(u);
+      const { code } = await enrolled(c);
+      expectRefused(await c.recoveryCodes({ reauthPassword: u.password }), 403, 'fresh_mfa_required');
+      await later(60, async () => {
+        expect((await c.send({ method: 'POST', path: '/auth/mfa/step-up', body: { code: code(60) } })).status).to.eq(200);
+        expect((await c.recoveryCodes()).status).to.eq(200);
+      });
+
+      const again = await user();
+      const d = await login(again);
+      const second = await enrolled(d);
+      await later(60, async () => expect((await d.disable(second.code(60))).status).to.eq(200));
+    });
+  });
 
   describe('on a fresh session', () => {
     beforeEach(() => open());
