@@ -7062,7 +7062,7 @@
   },
   "packages/teams/src/host.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/teams/src/invitations/mailer.ts": {
@@ -7639,7 +7639,7 @@
   },
   "packages/users/src/authn/target-guard.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
+      "count": 4
     },
     "@typescript-eslint/unbound-method": {
       "count": 1
