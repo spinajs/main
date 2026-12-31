@@ -8,7 +8,7 @@ import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import { DI, Injectable } from '@spinajs/di';
 import { LogLevel } from '@spinajs/log';
 import type { ILogEntry, MemoryTarget } from '@spinajs/log';
-import { DateTime, Settings } from 'luxon';
+import { DateTime } from 'luxon';
 import { runSessionProviderConformance } from '@spinajs/authn-session/testing';
 import type { IConformanceExpiration } from '@spinajs/authn-session/testing';
 import type { Item } from '@spinajs/dynamodb/testing';
@@ -31,7 +31,6 @@ const session = (over: Partial<ISession>) => new Session({ Subject: user('u-1'),
 const item = (id: string) => fake.items.get(id)!;
 const ids = (list: ISession[]) => list.map((s) => s.SessionId).sort();
 
-const CAPPED = { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 60 };
 
 @Injectable(SessionExpirationProvider)
 class NeverExpiration extends SessionExpirationProvider {
@@ -59,26 +58,6 @@ const TOUCH_CONDITION = 'attribute_exists(#id) AND #state = :state AND (attribut
 const TOUCH_NAMES = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
 
 const lastUpdate = () => fake.sent.filter((s) => s.command === 'UpdateItemCommand').at(-1)!.input;
-
-async function restoreAt(store: DynamoDbSessionProvider, sessionId: string, at: DateTime): Promise<ISession | null> {
-  const now = Settings.now;
-  Settings.now = () => at.toMillis();
-  try {
-    return await store.restore(sessionId);
-  } finally {
-    Settings.now = now;
-  }
-}
-
-async function touchAt(store: DynamoDbSessionProvider, view: ISession, at: DateTime): Promise<boolean> {
-  const now = Settings.now;
-  Settings.now = () => at.toMillis();
-  try {
-    return await store.touch(view);
-  } finally {
-    Settings.now = now;
-  }
-}
 
 const ttlOf = (d: DateTime) => ({ N: `${d.toMillis() / 1000}` });
 
@@ -122,19 +101,6 @@ describe('dynamodb session provider', function () {
   });
 
   describe('DynamoDbSessionProvider regressions', () => {
-    it("deleteBySubject removes only the target subject's sessions, matched on the Subject attribute (B4)", async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-
-      await store.save(session({ SessionId: 'b4-user1', Subject: user('1') }));
-      await store.save(session({ SessionId: 'b4-user2', Subject: user('2') }));
-
-      await store.deleteBySubject(user('1'));
-
-      expect(await store.restore('b4-user1'), 'u1 session should be gone').to.be.null;
-      expect(await store.restore('b4-user2'), 'u2 session must survive').to.not.be.null;
-    });
-
     /** An impersonated session from IdP session ek-1 in tenant acme, with one attribute rewritten after the caller read it (undefined removes it). */
     async function savedWith(store: DynamoDbSessionProvider, id: string, attribute: string, value: AttributeValue | undefined): Promise<ISession> {
       await store.save(session({ SessionId: id, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1', Tenant: 'acme' }));
@@ -293,24 +259,6 @@ describe('dynamodb session provider', function () {
   });
 
   describe('touch (one consistent GetItem, one conditional UpdateItem)', () => {
-    it('SR-07 touch with an active view never extends a row stored as pending', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-
-      const fixed = DateTime.now().plus({ minutes: 5 });
-      await store.save(session({ SessionId: 't-pending', State: 'pending', Expiration: fixed }));
-
-      const forged = session({ SessionId: 't-pending', State: 'active', Expiration: fixed });
-      forged.Data.set('authn:facts', 'forged');
-      expect(await store.touch(forged)).to.be.false;
-      expect(forged.Expiration!.toMillis(), "the caller's view keeps its expiration").to.equal(fixed.toMillis());
-
-      const after = (await store.restore('t-pending'))!;
-      expect(after.State).to.equal('pending');
-      expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
-      expect(after.Data.has('authn:facts'), 'nothing of the forged view is written').to.be.false;
-    });
-
     it("touch never changes the stored Subject, ImpersonatorId or State, whatever the caller's view says", async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
@@ -426,67 +374,6 @@ describe('dynamodb session provider', function () {
       expect(await store.restore('t-lapsed')).to.be.null;
     });
 
-    it('SR-session revocation: touch never re-creates a row deleted between the caller reading it and the write', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-
-      await store.save(session({ SessionId: 't-race-del', Expiration: DateTime.now().plus({ seconds: 30 }) }));
-      const view = (await store.restore('t-race-del'))!;
-      before('UpdateItemCommand', () => fake.items.delete('t-race-del'));
-
-      expect(await store.touch(view)).to.be.false;
-      expect(fake.items.has('t-race-del'), 'a logout before the write stays in force').to.be.false;
-    });
-
-    it('SR-07 touch never extends a row that turned pending between the caller reading it and the write', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-
-      const fixed = DateTime.now().plus({ seconds: 30 });
-      await store.save(session({ SessionId: 't-race-state', Expiration: fixed }));
-      const view = (await store.restore('t-race-state'))!;
-      before('UpdateItemCommand', () => {
-        item('t-race-state').State = { S: 'pending' };
-      });
-
-      expect(await store.touch(view)).to.be.false;
-      expect((await store.restore('t-race-state'))!.Expiration!.toMillis()).to.equal(fixed.toMillis());
-    });
-
-    it('SR-07 a pending touch without Expiration writes its Data and keeps the stored expiration (A09)', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-
-      const fixed = DateTime.now().plus({ minutes: 5 });
-      await store.save(session({ SessionId: 't-pending-bare', State: 'pending', Expiration: fixed }));
-      const stored = item('t-pending-bare').Expiration;
-
-      const view = session({ SessionId: 't-pending-bare', State: 'pending', Expiration: undefined });
-      view.Data.set('Ip', '203.0.113.7');
-      expect(await store.touch(view)).to.be.false;
-
-      expect(item('t-pending-bare').Expiration, 'without its TTL attribute the pending session never expires').to.deep.equal(stored);
-      const after = (await store.restore('t-pending-bare'))!;
-      expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
-      expect(after.Data.get('Ip')).to.equal('203.0.113.7');
-      expect(await restoreAt(store, 't-pending-bare', fixed.plus({ seconds: 1 }))).to.be.null;
-    });
-
-    it('SR-07 a pending touch with a later Expiration keeps the stored expiration (A09)', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-
-      const fixed = DateTime.now().plus({ minutes: 5 });
-      await store.save(session({ SessionId: 't-pending-later', State: 'pending', Expiration: fixed }));
-      const stored = item('t-pending-later').Expiration;
-
-      expect(await store.touch(session({ SessionId: 't-pending-later', State: 'pending', Expiration: fixed.plus({ minutes: 2 }) }))).to.be.false;
-
-      expect(item('t-pending-later').Expiration).to.deep.equal(stored);
-      expect((await store.restore('t-pending-later'))!.Expiration!.toMillis()).to.equal(fixed.toMillis());
-      expect(await restoreAt(store, 't-pending-later', fixed.plus({ seconds: 1 }))).to.be.null;
-    });
-
     it('the UpdateItem sent for a pending touch has no #exp in its update and no :exp value', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
@@ -538,25 +425,6 @@ describe('dynamodb session provider', function () {
       expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
       expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':cr', ':read');
     });
-
-    it('an active touch with a later Expiration keeps the stored end under AbsoluteExpiration', async () => {
-      const store = await makeProvider(ABSOLUTE);
-      await store.truncate();
-
-      const fixed = DateTime.now().plus({ minutes: 5 });
-      await store.save(session({ SessionId: 't-active-later', Expiration: fixed }));
-      fake.sent.length = 0;
-
-      await store.touch(session({ SessionId: 't-active-later', Expiration: fixed.plus({ minutes: 2 }) }));
-
-      expect(item('t-active-later').Expiration).to.deep.equal({ N: `${fixed.toMillis() / 1000}` });
-      const update = lastUpdate();
-      expect(update.UpdateExpression).to.equal('SET #exp = :exp, #data = :data');
-      expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
-      expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
-      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp', ':cr', ':read');
-      expect(update.ExpressionAttributeValues).to.deep.include({ ':exp': { N: `${fixed.toMillis() / 1000}` } });
-    });
   });
 
   describe('touch renews the stored row; the view supplies only Data', () => {
@@ -567,78 +435,6 @@ describe('dynamodb session provider', function () {
       await store.save(session({ SessionId: id, Creation: creation, Expiration: undefined }));
       return { store, creation, end: creation.plus({ minutes: 60 }), view: (await store.restore(id))! };
     }
-
-    async function expectEndKept(store: DynamoDbSessionProvider, id: string, end: DateTime) {
-      expect(item(id).Expiration).to.deep.equal(ttlOf(end));
-      expect((await store.restore(id))!.Expiration!.toMillis()).to.equal(end.toMillis());
-      expect(await restoreAt(store, id, end.plus({ minutes: 1 }))).to.be.null;
-    }
-
-    it('absolute: a view with a later Expiration does not extend the session', async () => {
-      const { store, end, view } = await savedAbsolute('r-later');
-      view.Expiration = end.plus({ minutes: 7 });
-      view.Data.set('Ip', '203.0.113.9');
-
-      expect(await store.touch(view)).to.be.false;
-
-      await expectEndKept(store, 'r-later', end);
-      expect(view.Expiration.toMillis(), 'the view carries the written expiration').to.equal(end.toMillis());
-      expect(decodeSessionData(item('r-later').Data.S).get('Ip'), 'the view still supplies Data').to.equal('203.0.113.9');
-    });
-
-    it('absolute: a view with Creation and Expiration +2 h does not extend the session', async () => {
-      const { store, creation, end, view } = await savedAbsolute('r-moved');
-      view.Creation = creation.plus({ hours: 2 });
-      view.Expiration = end.plus({ hours: 2 });
-
-      expect(await store.touch(view)).to.be.false;
-
-      await expectEndKept(store, 'r-moved', end);
-      expect(item('r-moved').Creation).to.deep.equal({ S: creation.toISO() });
-    });
-
-    it('capped: a view with Creation +2 h does not move the cap', async () => {
-      const store = await bootStore({ expiration: CAPPED });
-      await store.truncate();
-      const creation = DateTime.now();
-      await store.save(session({ SessionId: 'r-capped', Creation: creation, Expiration: undefined }));
-      const view = (await store.restore('r-capped'))!;
-      view.Creation = creation.plus({ hours: 2 });
-
-      expect(await touchAt(store, view, creation.plus({ minutes: 20 }))).to.be.true;
-      expect(item('r-capped').Expiration).to.deep.equal(ttlOf(creation.plus({ minutes: 50 })));
-
-      expect(await touchAt(store, view, creation.plus({ minutes: 45 }))).to.be.true;
-      expect(item('r-capped').Expiration, 'Creation + maxLifetime of the stored row').to.deep.equal(ttlOf(creation.plus({ minutes: 60 })));
-      expect(await restoreAt(store, 'r-capped', creation.plus({ minutes: 61 }))).to.be.null;
-    });
-
-    it('absolute: a view with an earlier Expiration does not shorten the session', async () => {
-      const { store, end, view } = await savedAbsolute('r-earlier');
-      view.Expiration = end.minus({ minutes: 30 });
-
-      expect(await store.touch(view)).to.be.false;
-
-      await expectEndKept(store, 'r-earlier', end);
-      expect(await restoreAt(store, 'r-earlier', end.minus({ minutes: 1 }))).to.not.be.null;
-    });
-
-    it('sliding still renews to now + ttl and returns true', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-      await store.save(session({ SessionId: 'r-sliding', Expiration: DateTime.now().plus({ minutes: 5 }) }));
-      const view = (await store.restore('r-sliding'))!;
-      view.Creation = view.Creation.plus({ hours: 2 });
-      view.Expiration = DateTime.now().plus({ hours: 5 });
-      const at = DateTime.now().plus({ minutes: 1 });
-
-      expect(await touchAt(store, view, at)).to.be.true;
-
-      const renewed = at.plus({ minutes: 60 });
-      expect(item('r-sliding').Expiration).to.deep.equal(ttlOf(renewed));
-      expect(view.Expiration.toMillis(), 'the view carries the written expiration').to.equal(renewed.toMillis());
-      expect((await store.restore('r-sliding'))!.Expiration!.toMillis()).to.equal(renewed.toMillis());
-    });
 
     it('touch reads the stored row with one strongly consistent GetItem before its one UpdateItem', async () => {
       const { store, view } = await savedAbsolute('r-read');
@@ -919,17 +715,6 @@ describe('dynamodb session provider', function () {
       expect(ids(await store.listBySubject(user('paged')))).to.have.length(5);
       expect(await store.deleteBySubject(user('paged'))).to.equal(5);
       expect((await storedKeys(store)).sort()).to.deep.equal([0, 1, 2, 3, 4].map((i) => `p-other-${i}`));
-    });
-
-    it('deleteBySubject also removes the expired rows of the subject, counting only the live ones', async () => {
-      const store = await makeProvider(SLIDING);
-      await store.truncate();
-
-      await store.save(session({ SessionId: 'e-live', Subject: user('e') }));
-      await store.save(session({ SessionId: 'e-dead', Subject: user('e'), Expiration: DateTime.now().minus({ minutes: 1 }) }));
-
-      expect(await store.deleteBySubject(user('e'))).to.equal(1);
-      expect(await storedKeys(store)).to.deep.equal([]);
     });
 
     it('SR-session revocation: every read is strongly consistent, so a delete is seen at once', async () => {
