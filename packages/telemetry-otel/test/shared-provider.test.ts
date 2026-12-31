@@ -19,11 +19,11 @@ function hubSize(): number {
 describe('OtelTracing on the shared provider', () => {
   afterEach(() => resetTracing());
 
-  it('exports framework spans, not only its own withSpan spans', async () => {
+  it('exports every span of the shared provider', async () => {
     ensureTracing({ ...DEFAULT_TRACING_OPTIONS, serviceName: 'shared-test', resourceAttributes: { 'highlight.project_id': 'p' } });
     const { tracing, exporter } = makeTracing();
 
-    await withSpan('GET /invoices', { kind: SpanKind.SERVER }, () => tracing.withSpan('unit.op', {}, async () => 1));
+    await withSpan('GET /invoices', { kind: SpanKind.SERVER }, () => withSpan('unit.op', {}, () => 1));
     await tracing.flush();
 
     const finished = exporter.getFinishedSpans();
@@ -63,7 +63,7 @@ describe('OtelTracing on the shared provider', () => {
     const { tracing, exporter, warnings } = makeTracing(true, { 'otel.serviceName': 'legacy', 'otel.resourceAttributes': { a: '1' } });
     tracing.start();
 
-    await tracing.withSpan('unit.op', {}, async () => 1);
+    await withSpan('unit.op', {}, () => 1);
     await tracing.flush();
 
     expect(warnings).to.deep.equal([{ removed: 'otel.serviceName, otel.resourceAttributes' }]);
@@ -154,6 +154,7 @@ function startOtlpExport(endpoint: string): { tracing: OtelTracing; warnings: Re
   setField(tracing, 'endpoint', endpoint);
   setField(tracing, 'log', { ...silentLog, warn: (fields: Record<string, unknown>) => void warnings.push(fields), error: (fields: Record<string, unknown>) => void errors.push(fields) });
   setField(tracing, 'cfg', { get: (_path: string, fallback?: unknown) => fallback });
+  setField(tracing, 'tracing', { ensure: tracingState });
   tracing.start();
   return { tracing, warnings, errors };
 }
@@ -189,7 +190,7 @@ describe('OtelTracing export to an OTLP collector', () => {
     const collector = await startCollector(true);
     const { tracing } = startOtlpExport(collector.url);
 
-    await withSpan('GET /invoices', { kind: SpanKind.SERVER }, () => tracing.withSpan('unit.op', {}, async () => 1));
+    await withSpan('GET /invoices', { kind: SpanKind.SERVER }, () => withSpan('unit.op', {}, () => 1));
     await tracing.flush();
 
     const [request] = collector.requests;
@@ -211,7 +212,8 @@ describe('OtelTracing export to an OTLP collector', () => {
 
     // One batch in flight plus a full queue; the other spans were dropped, not buffered.
     expect(exportedSpans(collector.requests).length).to.be.within(1, 30);
-    expect(warnings.filter((w) => 'reason' in w)).to.have.length(1);
+    // The failed export, then the spans lost at shutdown.
+    expect(warnings.map((w) => Object.keys(w))).to.deep.equal([['endpoint', 'reason'], ['reason']]);
     expect(tracing.active).to.equal(false);
     await collector.close();
   });
@@ -224,7 +226,8 @@ describe('OtelTracing export to an OTLP collector', () => {
     await withSpan('GET /invoices', {}, () => undefined);
     await tracing.dispose();
 
-    expect(warnings.filter((w) => 'reason' in w)).to.have.length(1);
+    // The failed export, then the spans lost at shutdown.
+    expect(warnings.map((w) => Object.keys(w))).to.deep.equal([['endpoint', 'reason'], ['reason']]);
     expect(tracing.active).to.equal(false);
   });
 
