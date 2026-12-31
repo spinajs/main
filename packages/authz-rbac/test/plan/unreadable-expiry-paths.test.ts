@@ -166,7 +166,7 @@ for (const { kind, low, high } of DIALECTS) {
       if (keys === 'refused') return keys;
       const plan = rbacRlsPlan(model, edit, 'file');
       if (plan.kind !== 'terms') throw new Error(`unexpected RLS plan ${plan.kind}`);
-      const policyRow = rlsRow(db.driver, { type: 'file', table: FILE, idColumn: 'id', relations: () => undefined, ancestorTable: ANCESTOR });
+      const policyRow = rlsRow(db.driver, { type: 'file', table: FILE, idColumn: 'id', relations: () => undefined, ancestorTable: ANCESTOR, parents: [] });
       const anyOf = (terms: readonly PlanTerm[], where: IWhereBuilder<unknown>) => {
         if (terms.length === 0) where.where(false);
         for (const t of terms) {

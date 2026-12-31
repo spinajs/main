@@ -74,7 +74,7 @@ describe('authz-rebac: rebac.rls, the ReBAC list plan for any principal', functi
     await db?.dispose();
   });
 
-  const docRow = (): RlsRow => rlsRow(db.driver, { type: 'doc', table: DOCS, idColumn: 'id', relations: () => undefined, ancestorTable: 'authz_resource_ancestor' });
+  const docRow = (): RlsRow => rlsRow(db.driver, { type: 'doc', table: DOCS, idColumn: 'id', relations: () => undefined, ancestorTable: 'authz_resource_ancestor', parents: [] });
 
   async function rlsRows(who: string): Promise<string[]> {
     const keys = await new RebacRlsSubjectKeys().keys(world.model, userPrincipal(who));
@@ -155,7 +155,7 @@ describe('authz-rebac: rebac.rls, the ReBAC list plan for any principal', functi
     const conditional = await caveatModel();
     expect(() => new RebacRlsPlanSource().plan(conditional, def('doc:read'), 'doc')).to.throw(/conditional relation doc#viewer/);
     const permissions = { get: (name: string) => (name === 'doc:read' ? ({ name, resource: 'doc', action: 'read', types: ['doc'], list: true, source: 'test' } as PermissionDef) : undefined) };
-    const generate = (mode: true | 'partial') => generateRls({ driver: db.driver, models: [conditional], permissions, resources: [{ type: 'doc', table: DOCS, idColumn: 'id', relations: () => undefined, ancestorTable: 'authz_resource_ancestor', mode }], sources: new Map([['rebac', new RebacRlsPlanSource()]]), compilers: new Map([['rebac.rls', new RebacRlsTerm()]]) });
+    const generate = (mode: true | 'partial') => generateRls({ driver: db.driver, models: [conditional], permissions, resources: [{ type: 'doc', table: DOCS, idColumn: 'id', relations: () => undefined, ancestorTable: 'authz_resource_ancestor', parents: [], mode }], sources: new Map([['rebac', new RebacRlsPlanSource()]]), compilers: new Map([['rebac.rls', new RebacRlsTerm()]]) });
     const strict = await generate(true);
     expect(strict.diagnostics.filter((d) => d.permission === 'doc:read').map((d) => d.code)).to.deep.equal(['AUTHZ020']);
     const partial = await generate('partial');

@@ -10,8 +10,9 @@ import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 
 import { RlsCommand } from '../../src/cli/commands/rls.js';
-import { AccessResource, Owner } from '../../src/index.js';
+import { AccessResource, Owner, Parent } from '../../src/index.js';
 import { RlsPlanSource } from '../../src/plan/index.js';
+import { rlsResources } from '../../src/rls/index.js';
 import { TestDb } from '../support/db.js';
 
 const expect = chai.expect;
@@ -77,6 +78,11 @@ describe('authz:rls', function () {
     expect(source).to.include('spina_memo_read');
     expect(source).to.include('TO \\"app_system\\"');
     expect(out[0]).to.equal(`wrote ${join(dir, files[0])}`);
+  });
+
+  it('gives the terms the @Parent columns of the table', async () => {
+    const Note = await db.define({ name: 'Note', columns: { project_id: 'TEXT' }, decorate: (c, p) => (AccessResource('note', { rls: true })(c), Parent('project')(p, 'project_id')) }, 'pglite');
+    expect(rlsResources([Note]).map(({ resource }) => resource.parents.map((p) => [p.type, p.column]))).to.deep.equal([[['project', 'project_id']]]);
   });
 
   it('writes nothing and fails on AUTHZ020', async () => {
