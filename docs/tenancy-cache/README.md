@@ -1,6 +1,6 @@
 # `@spinajs/tenancy-cache`
 
-Puts the tenant of the current [`@spinajs/tenancy`](../tenancy/README.md) scope into every key of [`@spinajs/cache`](../cache/README.md). Two tenants never read each other's cached value, and code that runs across all tenants caches nothing. It also carries tenant changes to every process over the cache's tag bus, so a suspended tenant is refused everywhere as soon as the bus delivers. Importing the package is the whole setup.
+Puts the tenant of the current [`@spinajs/tenancy`](../tenancy/README.md) scope into every key of [`@spinajs/cache`](../cache/README.md). Two tenants never read each other's cached value, and code that runs across all tenants caches nothing. It also carries tenant changes to every process over the [message bus](../message-bus/README.md), so a suspended tenant is refused everywhere as soon as the message arrives. Importing the package is the whole setup.
 
 It does **not** decide the tenant: it reads the scope that `runInTenant`, `runAcrossTenants`, `@spinajs/tenancy-http` or the scheduler, workflow and CLI entry points set. No `cache.*` configuration key names a tenant.
 
@@ -59,21 +59,25 @@ export async function dashboardOf(tenant: string, load: () => Promise<string[]>)
 `@spinajs/tenancy` keeps a cache of the tenant registry in each process (`tenancy.registryCacheMs`, default 5 s). A change is announced with `tenantChanged(id)` on the `TenantChangeBus`; `@spinajs/tenancy-orm` does it after every state move, provision, suspension and settings write. This package registers `TagBusTenantChangeBus`, which:
 
 1. makes the registry cache of this process forget the tenant at once;
-2. bumps the tag `tenancy:registry:<id>` (`tenancy:registry:*` for `tenantChanged()`) in every cache of this process and publishes the bump on the cache's tag bus, remembering its stamp;
-3. turns every `tenancy:registry:*` bump the bus delivers from another process into the same change; its own bump, coming back, is recognised by its stamp and skipped.
+2. publishes the tag `tenancy:registry:<id>` (`tenancy:registry:*` for `tenantChanged()`) on the message bus, which also drops the entries with that tag in every cache of this process;
+3. turns every such tag that another process sends, or other code of this process, into the same change. The listeners of the `TenantChangeBus` in this process therefore hear their own change more than once.
 
-| Cache bus | Other processes forget the tenant |
+| Message transport | Other processes forget the tenant |
 | --- | --- |
-| `InProcessTagBus` (`@spinajs/cache` alone) | not before `tenancy.registryCacheMs` |
-| a bus that reaches other processes (named in `cache.bus`, or ranked first by its package) | when the bump arrives; a lost bump leaves `tenancy.registryCacheMs` as the bound |
+| `InProcessTransport` (no transport package imported) | not before `tenancy.registryCacheMs` |
+| `DbMessageTransport` of `@spinajs/cache-orm`, `RedisMessageTransport` of `@spinajs/cache-redis`, or your own | when the message arrives; a lost message leaves `tenancy.registryCacheMs` as the bound for the record |
 
-- A bus failure is counted (`cache.error`, `op: 'publish'`), logged and never fails the change: this process is correct, the others see the change after `tenancy.registryCacheMs`. A failed publish is not sent again.
-- A cache that does not answer within 5 seconds counts as a failure too: `tenantChanged` resolves, and the late work goes on. The first tenant lookup of a process waits at most 5 seconds for the cache; past that the bus starts without it and retries.
-- The bus shortens the time a changed tenant is still served from a registry cache; `tenancy.registryCacheMs` stays the bound whenever a delivery is lost (a failed publish, a message that never arrived). Do not raise it because this package is installed.
-- When the bus reports that deliveries may have been lost (`TagBus.onGap`: `RedisTagBus` after every subscription, the first included), this process forgets the record of every tenant once. The settings it holds are not read again by that; they wait for `tenancy.registryCacheMs`.
-- When the cache cannot be resolved (not started yet, or a `cache.bus` naming no registered bus), the bus logs a warning, reaches this process only and tries again every 5 seconds; it listens as soon as the cache resolves, and then makes this process forget every tenant once, because it may have missed changes. The cache's own first use throws the configuration error.
-- Call `tenantChanged(id)` after the write is committed. Announced inside an open transaction, the change is heard before the new row is visible: a lookup made in between caches the old record again for up to `tenancy.registryCacheMs`.
-- An entry your code tags with `tenantChangeTag(id)` is dropped by the same change, in every cache the changing process has used and in every process the bus reaches. An entry in a store shared between processes that the changing process never used (a CLI command that only suspends a tenant) is dropped when another process that uses that cache hears the change; with the in-process bus it stays until its time limit. `tenantChanged()` without an id bumps `tenantChangeTag()` only: tag an entry with both when a change of every tenant must drop it too.
+Import one of the two and finish its setup: [the migration](../cache-orm/03-tag-log.md) of `@spinajs/cache-orm`, or [`cache.redis`](../cache-redis/README.md) for `@spinajs/cache-redis`. Without the table `cache_tag_log`, `@spinajs/cache-orm` warns once and a change stays in the process that made it. With both packages, set `messageBus.transport`: the application does not start without it, nor with a name that is not registered. See [Transports](../message-bus/02-transports.md) for which one to take.
+
+- A message that the transport refuses never fails the change, except inside a transaction on PostgreSQL (see below). It is logged as an error and counted as `messageBus.publishFailed`; this process is correct, the others see the change after `tenancy.registryCacheMs`. It is not sent again.
+- A process does not wait until it hears the others: its first tenant lookup is as fast as without the bus. As soon as it hears them, it forgets every tenant once, so a change it missed at the start is made up for. The message bus [keeps trying to listen](../message-bus/01-publish-and-listen.md#gaps).
+- The bus shortens the time a changed tenant is still served from a registry cache; `tenancy.registryCacheMs` stays the bound whenever a message is lost. Do not raise it because this package is installed.
+- That bound does not cover an open database connection of a tenant in [schema mode](../tenancy-orm/05-schema-mode.md). A process that lost the message about a deleted tenant, or about one that was given another schema, keeps the connection until it was unused for `tenancy.orm.idleCloseMs` (5 minutes by default), a gap makes the process check it, or the process ends. A tenant in constant use therefore stays on its old schema without a time limit.
+- When messages may have been lost, for example after a reconnect, this process forgets the record of every tenant once; see [Gaps](../message-bus/01-publish-and-listen.md#gaps). The settings it holds are not read again by that; they wait for `tenancy.registryCacheMs`.
+- Call `tenantChanged(id)` after the write is committed. `DbMessageTransport` also allows it inside an open transaction on its own connection: the other processes hear the change after the commit, and this process hears it at once and again after the commit. A message that cannot be written then costs that transaction on PostgreSQL: `tenantChanged` does not fail, the commit does ([why](../message-bus/02-transports.md#important-behaviour)). Announced inside a transaction on another connection, the change is heard before the new row is visible: a lookup made in between caches the old record again for up to `tenancy.registryCacheMs`.
+- The services of `@spinajs/tenancy-orm` announce after the commit on the connection of the tenant table (`db.Aliases.tenancy`). When `cache.orm.tagLog.connection` is another one and you call them inside a transaction there, the message belongs to that transaction: after a rollback the tenant is changed, the other processes see it only after `tenancy.registryCacheMs`, and nothing is logged. Keep both on one connection, or do not call them inside a transaction on the other one ([why](../message-bus/02-transports.md#important-behaviour)).
+- A change made during the shutdown reaches the other processes as long as the connection of the transport is open. With Redis, resolve `RedisCacheConnection` before the server ([Shutdown](../cache-redis/README.md#shutdown)); otherwise the connection closes first, and the change is logged and not sent.
+- An entry your code tags with `tenantChangeTag(id)` is dropped by the same change, in every process the message reaches. A process that only changes the tenant, such as a CLI command, also drops it in a store that processes share. `tenantChanged()` without an id sends `tenantChangeTag()` only: tag an entry with both when a change of every tenant must drop it too.
 
 ```ts sample
 import { cache } from '@spinajs/cache';
@@ -96,5 +100,6 @@ Task-first guides: [tenancy-cache recipes](recipes/README.md).
 ## Related packages
 
 - [`@spinajs/cache`](../cache/README.md): named caches, tags, the `CacheScope` port.
+- [`@spinajs/message-bus`](../message-bus/README.md): carries the tenant changes; its transports and gaps.
 - [`@spinajs/tenancy`](../tenancy/README.md): the tenant scope, `runInTenant`, `runAcrossTenants`, `tenantScope`.
 - [`@spinajs/tenancy-tracing`](../tenancy-tracing/README.md): the same scope on every span.

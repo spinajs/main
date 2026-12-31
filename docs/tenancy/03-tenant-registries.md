@@ -64,7 +64,7 @@ sequenceDiagram
 | Bus | Reaches | Registered by |
 | --- | --- | --- |
 | `InProcessTenantChangeBus` | the current process | `@spinajs/tenancy` |
-| `TagBusTenantChangeBus` | every process sharing the tag bus of `@spinajs/cache` | [`@spinajs/tenancy-cache`](../tenancy-cache/README.md#tenant-changes-on-every-process) |
+| `TagBusTenantChangeBus` | every process the transport of [`@spinajs/message-bus`](../message-bus/02-transports.md) reaches | [`@spinajs/tenancy-cache`](../tenancy-cache/README.md#tenant-changes-on-every-process) |
 
 The bus registered last is used. Without one that reaches them, other processes see a change after `tenancy.registryCacheMs`; with one, that time limit is still the bound for every delivery the bus loses.
 

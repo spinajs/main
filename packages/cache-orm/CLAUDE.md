@@ -50,5 +50,5 @@ test of them by name.
   (`packages/compiler/src/extractors/cache-queries.ts`) in the same order, and docs page 01 lists them.
 - **`@Cacheable` options and the `@spinajs cache-query` tag above `.cache()`**: `cache-models.ts` and
   `cache-queries.ts` of the compiler read them.
-- **`DbTagBus` or the tag log**: `authz-cache` sends its own changes over the same bus (`TagBusChangeBus`).
+- **The tag log**: `authn-cache`, `authz-cache` and `tenancy-cache` send their changes through it (`DbMessageTransport`).
 - **`CacheTagLog`** is used by a test of `authz-cache`; **`OrmQueryResultCache`** has a subclass in `cache-http`.

@@ -22,8 +22,8 @@ for every tenant, which costs misses and never shares a value.
 
 ## The tag bus
 
-The caches also listen on the older `TagBus`. `@spinajs/authn-cache`, `@spinajs/authz-cache` and `@spinajs/tenancy-cache`
-publish on it, and `@spinajs/cache-orm` does for writes. `invalidate()` does not use it.
+The caches also listen on the older `TagBus`. `@spinajs/cache-orm` publishes its writes on it.
+`invalidate()` does not use it.
 
 | Bus | When it is the bus |
 | --- | --- |

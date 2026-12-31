@@ -36,8 +36,8 @@ From `packages/cache`, one file or one test; none needs a live service:
   shutdown must drop its tags in a shared store.
 - **`CacheService` hears the message bus and the `TagBus`, and nothing may travel on both**: it would drop a tag twice,
   the second time after the value was cached again.
-- **A bump's stamp is unique in the process, and no `TagBus` changes it**:
-  `authn-cache`, `authz-cache` and `tenancy-cache` recognise their own bumps by it.
+- **A bump's stamp is unique in the process, and no `TagBus` changes it**: a publisher outside this
+  repository may recognise its own bumps by it.
 - **No key, tag, tenant or unlisted cache name becomes a metric label**: each would be a new time series.
 
 ## Where a change reaches further
