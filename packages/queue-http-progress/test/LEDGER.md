@@ -25,12 +25,12 @@ replaces them and deletes the legacy file.
 
 | # | Line | Test | Class | Lane | Target |
 |---|---|---|---|---|---|
-| 1 | 36 | JobsController > getStatus() > should return Ok with job status when job exists | adapt | C8, T4: closed | `test/JobsController.test.ts`: "should return Ok with job status when job exists"; route level in `test/status-route.test.ts`: "answers the owner of each job", "lets an unconditional holder read any job" (B30) |
-| 2 | 53 | JobsController > getStatus() > should return a queued status when no tracking row exists | rewrite | C8, T4: closed | `test/JobsController.test.ts`: "should answer not found for an unknown job" and `test/status-route.test.ts`: "answers another user and an unknown job identically". Expectation changed from `queued` to 404 (C8 decision, plan C8 "403/404"; B30) |
+| 1 | 36 | JobsController > getStatus() > should return Ok with job status when job exists | adapt | C8, T4: closed | `test/status-route.test.ts`: "answers the owner of each job, from a row loaded as SYSTEM", "lets an unconditional holder read any job" (B30) |
+| 2 | 53 | JobsController > getStatus() > should return a queued status when no tracking row exists | rewrite | C8, T4: closed | `test/status-route.test.ts`: "answers another user and an unknown job identically". Expectation changed from `queued` to 404 (C8 decision, plan C8 "403/404"; B30) |
 
 ## C8 outcome
 
 - T4: closed. The route-level own 200, other-user 404 (C8 decision per plan C8 "403/404": denied and unknown answer alike), admin 200 and 401 cases are in `test/status-route.test.ts`; no `test/legacy-v2/` existed.
-- Test 1 adapted: `getStatus(jobId, req)` with a stubbed `canRead`.
+- Test 1 adapted: the owner reads the job over HTTP.
 - Test 2 adapted: an unknown job now answers 404 (`ResourceNotFound`), the same as a denied job; the `queued` fallback is gone.
 - New: `test/behaviour.test.ts` runs B30.status; `test/status-route.test.ts` pins own 200, other user's job 404, unknown JobId 404 with the same body, unconditional holder 200, no principal 401.

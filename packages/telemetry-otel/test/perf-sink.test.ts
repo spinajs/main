@@ -7,6 +7,7 @@ import { AggregationTemporality, DataPointType, MetricReader, PeriodicExportingM
 import type { MetricData, PushMetricExporter, ResourceMetrics } from '@opentelemetry/sdk-metrics';
 import { DI } from '@spinajs/di';
 import { Perf } from '@spinajs/log';
+import { Tracing } from '@spinajs/tracing';
 import { OtelPerfSink } from '../src/perf-sink.js';
 import { setEndpointVariables, setField } from './support.js';
 
@@ -59,6 +60,9 @@ function configure(sink: OtelPerfSink, enabled: boolean, config: Record<string, 
     warn: (fields: Record<string, unknown>, ...rest: unknown[]) => void (logged.warnings.push(fields), calls.push([fields, ...rest])),
   });
   setField(sink, 'Container', { get: () => configuration });
+  const tracing = new Tracing();
+  setField(tracing, 'Options', { serviceName: values.get('tracing.serviceName'), resourceAttributes: values.get('tracing.resourceAttributes') });
+  setField(sink, 'tracing', tracing);
   if (reader) sink.start(reader);
   return logged;
 }
@@ -455,6 +459,18 @@ describe('OtelPerfSink', () => {
     } finally {
       hook.disable();
     }
+  });
+
+  it('logs why the last export failed at dispose without the credentials of the endpoint', async () => {
+    const endpoint = 'http://user:pw-secret@127.0.0.1:9/v1/metrics?token=q-secret';
+    const exporter = new BrokenExporter('fail');
+    exporter.shutdown = () => Promise.reject(new Error(`no answer from ${endpoint}`));
+    const sink = new OtelPerfSink();
+    const logged = configure(sink, true, { 'otel.metrics.endpoint': endpoint }, new PeriodicExportingMetricReader({ exporter, exportIntervalMillis: 60_000 }));
+    await sink.dispose();
+    expect(logged.warnings).to.deep.eq([{ reason: 'Error: no answer from http://127.0.0.1:9/v1/metrics' }]);
+    expect(logged.text()).to.not.contain('pw-secret');
+    expect(logged.text()).to.not.contain('q-secret');
   });
 
   it('stops exporting on dispose, and a second dispose is harmless', async () => {
