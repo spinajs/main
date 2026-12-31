@@ -3013,9 +3013,6 @@
   "packages/configuration-http/src/uploads.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    },
-    "preserve-caught-error": {
-      "count": 2
     }
   },
   "packages/configuration-http/test/behaviour.test.ts": {
@@ -3031,7 +3028,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 36
+      "count": 35
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -3050,10 +3047,10 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/configuration/src/configuration.browser.ts": {
