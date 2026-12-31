@@ -66,13 +66,13 @@ describe('convert', () => {
     expect(r.findings.filter((x) => x.code === 'declared-without-grants')).to.deep.equal([]);
   });
 
-  it('leaves an array key set in common and in an env file for a person', async () => {
+  it('keeps an array key an env file sets to another value, and asks a person to check it', async () => {
     const dir = configDir({
       'rbac.js': { ...HTTP, rbac: { ...RBAC, defaultRole: 'user', session: { cookie: { hostPrefix: false } } } },
       'rbac.local.js': { rbac: { defaultRole: 'admin' } },
     });
     const r = await convert({ dirs: [dir] });
-    expect(file(r, 'authz-generated.local.ts')).to.equal(undefined);
+    expect(load(file(r, 'authz-generated.local.ts')!)).to.deep.equal({ authz: { rbac: { defaultRoles: ['admin'] } } });
     expect(r.findings.find((x) => x.code === 'env-array')?.layer).to.equal('local');
     expect(r.exitCode).to.equal(2);
   });

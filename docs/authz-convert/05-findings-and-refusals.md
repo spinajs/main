@@ -58,7 +58,7 @@ A refusal ends the run with exit code `1` and no file. `ConversionError.problems
 | `expiration-days` | `passwordExpirationTime` is not a whole number of days. |
 | `mfa-force-without-steps` | `forceUser` is on while two-factor login is off. |
 | `mfa-default` | `rbac.twoFactorAuth` is unset: 2.x `rbac-http-user` turned TOTP on by default, 3.0 ships no step. |
-| `env-array` | An env file would need to replace or empty an [array key](02-config-loading-and-env-layers.md#arrays-across-layers) set in common, or logs in with another provider than common. |
+| `env-array` | An env file replaces an [array key](02-config-loading-and-env-layers.md#arrays-across-layers) set in common, would need to empty one, or logs in with another provider than common. |
 | `computed-value` | An `rbac.*` or `http.*` value changed under another `NODE_ENV`. |
 | `probe-failed` | A run under another `NODE_ENV` failed. |
 | `action-never-read` | An action key 2.x accepted but never looked up. |
