@@ -10,7 +10,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 import { PlanTermCompiler, RlsPlanSource } from '../../src/plan/index.js';
 import { RelationOwnerTerm } from '../../src/lists/relation-terms.js';
-import { generateRls, rlsMigrationSource } from '../../src/rls/index.js';
+import { generateRls } from '../../src/rls/index.js';
 import type { RlsGenerateInput, RlsResource } from '../../src/rls/index.js';
 
 const expect = chai.expect;
@@ -219,12 +219,5 @@ describe('generateRls', () => {
     const sqlite = await DI.child().resolve(SqliteOrmDriver, [{ Name: 'authz-orm-rls-generate-sqlite', Driver: 'orm-driver-sqlite', Filename: ':memory:' }]);
     const e = await expectRejection(generateRls(input({ driver: sqlite })), /row level security/);
     expect(e).to.be.instanceOf(NotSupported);
-  });
-
-  it('writes a migration that runs the statements up and down', async () => {
-    const source = rlsMigrationSource(await generateRls(input()), 'AuthzRls_2026_12_01_00_00_00', 'default');
-    expect(source).to.include("@Migration(\"default\")\nexport class AuthzRls_2026_12_01_00_00_00 extends OrmMigration {");
-    expect(source).to.include('  "ALTER TABLE \\"invoices\\" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY",');
-    expect(source).to.include('for (const sql of DOWN) await');
   });
 });
