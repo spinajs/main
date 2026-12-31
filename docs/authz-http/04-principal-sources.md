@@ -50,7 +50,7 @@ export default {
 
 AJV checks `authz.http.*` at boot and fails with the full path of a malformed value. Keep tokens out of config files with a [config var protocol](../configuration/05-config-var-protocols.md).
 
-`@spinajs/telemetry` appends its own entries here: a non-empty `telemetry.auth.token` becomes the `telemetry` service on `x-metrics-token` and on `Authorization: Bearer <token>`, with `authenticated: false`, so the token reads the telemetry endpoints and no `IsAuthenticated` route of the app.
+`@spinajs/telemetry` adds a source of its own, `TelemetryTokenSource` (`order` 40): a request that carries `telemetry.auth.token` in `x-metrics-token` or as `Authorization: Bearer <token>` is `service:telemetry` with `authenticated: false`, so the token reads the telemetry endpoints and no `IsAuthenticated` route of the app. See [Scrape token](../telemetry/12-scrape-token.md).
 
 ## Services and extension points
 

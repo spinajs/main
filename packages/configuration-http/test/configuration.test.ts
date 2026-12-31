@@ -8,7 +8,7 @@ import { ACCESS_DESCRIPTOR, accessDescriptorOf } from '@spinajs/authz-http';
 import type { IAccessDescriptor } from '@spinajs/authz-http';
 import { ListStaticModel, testHost, userPrincipal } from '@spinajs/authz-testing';
 import type { ScriptedVote } from '@spinajs/authz-testing';
-import { DbConfig, resetSystemPrincipal } from '@spinajs/configuration-db-source';
+import { DbConfig } from '@spinajs/configuration-db-source';
 import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
@@ -95,7 +95,6 @@ describe('configuration-http api', function () {
     unregisterModel?.();
     await stopApp();
     unregisterSource();
-    resetSystemPrincipal();
   });
 
   beforeEach(async () => {
@@ -327,7 +326,15 @@ describe('configuration-http api', function () {
     it('responds 500 naming the slug when the registered schema cannot be compiled, and keeps the stored value', async () => {
       const res = await req().patch('configuration/app.broken').set(JSON_HEADERS).send({ Value: 'y' });
       expect(res).to.have.status(500);
-      expect(res.body.error.message).to.contain('app.broken');
+      expect(res).to.have.header('content-type', /application\/problem\+json/);
+      expect(res.body).to.deep.equal({
+        type: 'about:blank',
+        title: 'Schema Compile Error',
+        status: 500,
+        detail: "configuration schema 'app.broken' is invalid",
+        instance: '/configuration/:slug',
+        code: 'configuration.invalid_schema',
+      });
 
       const get = await req().get('configuration/app.broken').set(JSON_HEADERS);
       expect(get.body.Value).to.equal('x');
@@ -536,7 +543,6 @@ describe('configuration-http ORM guard', function () {
     DI.uncache(OrmMigrationGuard);
     unregisterModel?.();
     await stopApp();
-    resetSystemPrincipal();
   });
 
   it('registers DbConfig as the configuration access resource: a principal without configuration:read is refused', async () => {

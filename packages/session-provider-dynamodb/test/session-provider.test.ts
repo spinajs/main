@@ -7,7 +7,8 @@ import type { ISession } from '@spinajs/authn-session';
 import type { AuthnFacts } from '@spinajs/authn/contracts';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import { DI, Injectable } from '@spinajs/di';
-import { Log } from '@spinajs/log';
+import { LogLevel } from '@spinajs/log';
+import type { ILogEntry, MemoryTarget } from '@spinajs/log';
 import { DateTime, Settings } from 'luxon';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import type { Item } from '@spinajs/dynamodb/testing';
@@ -211,24 +212,16 @@ describe('dynamodb session provider', function () {
     it('an unreadable ImpersonatorId or ExternalKey is logged once per read, naming the subject and the attribute and never the session id', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
-      const log = DI.resolve(Log, ['dynamo-session-store']);
-      expect(Object.hasOwn(log, 'warn'), 'warn comes from the prototype, so deleting the stub restores it').to.equal(false);
 
       for (const attribute of ['ImpersonatorId', 'ExternalKey']) {
         const id = `r-warn-${attribute}-bearer-key`;
         await savedWith(store, id, attribute, { N: '0' });
-        const lines: string[] = [];
-        log.warn = (first: unknown) => {
-          lines.push(String(first));
-        };
-        try {
-          expect(await store.restore(id)).to.equal(null);
-        } finally {
-          Reflect.deleteProperty(log, 'warn');
-        }
+        const [restored, entries] = await logged(() => store.restore(id));
 
-        expect(lines, attribute).to.have.length(1);
-        expect(lines[0]).to.contain('user:u-42').and.to.contain(attribute).and.to.not.contain(id);
+        expect(restored).to.equal(null);
+        expect(entries, attribute).to.have.length(1);
+        expect(entries[0].Level, attribute).to.equal(LogLevel.Warn);
+        expect(whole(entries[0])).to.contain('user:u-42').and.to.contain(attribute).and.to.not.contain(id);
       }
     });
 
@@ -242,45 +235,38 @@ describe('dynamodb session provider', function () {
     }
 
     const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
-    const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'security', 'success'] as const;
 
-    async function warnings<T>(run: () => Promise<T>): Promise<[T, string[]]> {
-      const log = DI.resolve(Log, ['dynamo-session-store']);
-      const calls: unknown[][] = [];
-      for (const level of LEVELS) {
-        log[level] = (...args: unknown[]) => {
-          calls.push(args);
-        };
-      }
-      try {
-        return [await run(), calls.map((args) => [...args.map(String), ...args.map((a) => inspect(a, { depth: null }))].join(' '))];
-      } finally {
-        for (const level of LEVELS) {
-          Reflect.deleteProperty(log, level);
-        }
-      }
+    /** The result of `run` and every log entry it wrote. */
+    async function logged<T>(run: () => Promise<T>): Promise<[T, ILogEntry[]]> {
+      const memory = DI.resolve<MemoryTarget>('MemoryTarget');
+      memory.clear();
+      return [await run(), memory.getRecords()];
     }
+
+    /** The entry as text, fields included. */
+    const whole = (entry: ILogEntry) => inspect(entry, { depth: null });
 
     const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
 
-    function expectNamesSubjectOnly(lines: string[], secrets: string[]) {
-      expect(lines).to.have.length(1);
-      expect([...secrets, STORED_DATA].flatMap(runsOf).filter((run) => lines[0].includes(run)), 'runs of the session id, its storage key or the stored Data').to.deep.equal([]);
-      expect(lines[0]).to.contain('user:u-42').and.to.contain('Data');
+    function expectNamesSubjectOnly(entries: ILogEntry[], secrets: string[]) {
+      expect(entries).to.have.length(1);
+      const line = whole(entries[0]);
+      expect([...secrets, STORED_DATA].flatMap(runsOf).filter((run) => line.includes(run)), 'runs of the session id, its storage key or the stored Data').to.deep.equal([]);
+      expect(line).to.contain('user:u-42').and.to.contain('Data');
     }
 
     it('restore of an item whose Data does not decode answers null and logs the subject and Data, never the session id or its storage key', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
-      const raw = 'raw-session-id-of-the-cookie-restore';
+      const raw = 'raw-id-of-the-cookie-restore';
       const key = await undecodable(store, raw);
 
-      const [restored, lines] = await warnings(() => store.restore(key));
+      const [restored, entries] = await logged(() => store.restore(key));
       expect(restored).to.equal(null);
-      expectNamesSubjectOnly(lines, [raw, key]);
+      expectNamesSubjectOnly(entries, [raw, key]);
 
       item(key).Subject = { N: '0' };
-      const [unowned, none] = await warnings(() => store.restore(key));
+      const [unowned, none] = await logged(() => store.restore(key));
       expect(unowned, 'an unreadable Subject reads as absent').to.equal(null);
       expect(none, 'and is not logged, as everywhere in this store').to.deep.equal([]);
     });
@@ -288,13 +274,13 @@ describe('dynamodb session provider', function () {
     it('a listing reads an item whose Data does not decode with an empty Data and logs the subject and Data, never the session id or its storage key', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
-      const raw = 'raw-session-id-of-the-cookie-listing';
+      const raw = 'raw-id-of-the-cookie-listing';
       const key = await undecodable(store, raw);
 
-      const [listed, lines] = await warnings(() => store.listBySubject(user('u-42')));
+      const [listed, entries] = await logged(() => store.listBySubject(user('u-42')));
       expect(ids(listed)).to.deep.equal([key]);
       expect(listed[0].Data.size).to.equal(0);
-      expectNamesSubjectOnly(lines, [raw, key]);
+      expectNamesSubjectOnly(entries, [raw, key]);
     });
   });
 
@@ -929,7 +915,6 @@ describe('dynamodb session provider', function () {
       expect(await store.restore('bad-exp')).to.be.null;
       expect(await store.listBySubject(user('u-exp'))).to.deep.equal([]);
     });
-
   });
 
   describe('an item stored without Expiration', () => {

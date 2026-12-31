@@ -4,12 +4,10 @@ import type { AttributeValue, DynamoDBClientConfig } from '@aws-sdk/client-dynam
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { DynamoDbTables } from '@spinajs/dynamodb';
-import { EmailVerificationStore } from '@spinajs/email-verification';
+import { EmailVerificationStore, GenerationListStore } from '@spinajs/email-verification';
 import type { CachedVerdict, DynamoDbStoreOptions, ListEntry, ListKind } from '@spinajs/email-verification';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
-import { BackoffType, PredicateBuilder, ResiliencePipelineBuilder } from '@spinajs/util';
-import type { ResiliencePipeline } from '@spinajs/util';
+import { Log, Logger } from '@spinajs/log-common';
 
 class DamagedListError extends InvalidOperation {}
 
@@ -30,8 +28,6 @@ interface Generation {
 const CHUNK_BYTES = 300_000;
 const INDEX_PK = 'S#index';
 const VERSION_PK = 'L#version';
-const MAX_ATTEMPTS = 5;
-const BACKOFF_MS = 20;
 
 const notExists: Condition = { ConditionExpression: 'attribute_not_exists(#pk)', ExpressionAttributeNames: { '#pk': 'pk' } };
 
@@ -47,7 +43,7 @@ const notExists: Condition = { ConditionExpression: 'attribute_not_exists(#pk)',
  * the manifest again.
  */
 @Injectable(EmailVerificationStore)
-export class DynamoDbEmailVerificationStore extends EmailVerificationStore {
+export class DynamoDbEmailVerificationStore extends GenerationListStore<Item> {
   @Config('emailVerification.dynamodb')
   protected Options: DynamoDbStoreOptions;
 
@@ -58,8 +54,6 @@ export class DynamoDbEmailVerificationStore extends EmailVerificationStore {
   protected Tables: DynamoDbTables;
 
   protected Client: DynamoDBClient;
-
-  private readonly Writes = this.retryRace<boolean>(false);
 
   private readonly Reads = this.retryRace<string[] | null>(null);
 
@@ -111,7 +105,7 @@ export class DynamoDbEmailVerificationStore extends EmailVerificationStore {
         continue;
       }
       if (domains === null) {
-        this.Log.warn(`Email domain list ${kind}#${source} stayed unreadable through ${MAX_ATTEMPTS} reads; skipped`);
+        this.Log.warn(`Email domain list ${kind}#${source} stayed unreadable through ${this.MaxAttempts} reads; skipped`);
         continue;
       }
       for (const domain of domains) entries.push({ domain, kind, source });
@@ -119,52 +113,21 @@ export class DynamoDbEmailVerificationStore extends EmailVerificationStore {
     return entries;
   }
 
-  public async upsertEntries(entries: readonly ListEntry[]): Promise<void> {
-    const groups = new Map<string, { kind: ListKind; source: string; domains: string[] }>();
-    for (const e of entries) {
-      const key = `${e.kind}#${e.source}`;
-      const group = groups.get(key) ?? { kind: e.kind, source: e.source, domains: [] };
-      group.domains.push(e.domain);
-      groups.set(key, group);
-    }
-    for (const g of groups.values()) await this.mutateSource(g.kind, g.source, (current) => new Set([...current, ...g.domains]));
-  }
-
-  public async removeEntries(kind: ListKind, domains: readonly string[], source: string): Promise<void> {
-    await this.mutateSource(kind, source, (current) => {
-      domains.forEach((d) => current.delete(d));
-      return current;
-    });
-  }
-
-  public async replaceSource(source: string, kind: ListKind, domains: readonly string[]): Promise<void> {
-    await this.mutateSource(kind, source, () => new Set(domains), false);
-  }
-
   protected createClient(cfg: DynamoDBClientConfig): DynamoDBClient {
     return new DynamoDBClient(cfg);
   }
 
-  protected async mutateSource(kind: ListKind, source: string, change: (current: Set<string>) => Set<string>, readCurrent = true): Promise<void> {
-    const done = await this.Writes.execute(async () => {
-      const manifest = await this.get(this.sourcePk(kind, source));
-      let current: string[] = [];
-      if (manifest && readCurrent) {
-        const read = await this.readChunks(kind, source, manifest);
-        if (read === null) return false;
-        current = read;
-      }
-      const chunks = this.chunksOf([...change(new Set(current))]);
-      const gen = randomUUID();
-      await this.putChunks(kind, source, gen, chunks);
-      if (!(await this.swapManifest(kind, source, manifest, gen, chunks.length))) {
-        await this.dropGenerations(kind, source, [{ gen, chunks: chunks.length }]);
-        return false;
-      }
-      await this.settleSwap(kind, source, manifest, chunks.length > 0);
-      return true;
-    });
-    if (!done) throw new InvalidOperation(`email domain list ${kind}#${source} kept changing during ${MAX_ATTEMPTS} writes`);
+  protected async pointer(kind: ListKind, source: string): Promise<Item | undefined> {
+    return this.get(this.sourcePk(kind, source));
+  }
+
+  protected async swap(kind: ListKind, source: string, old: Item | undefined, domains: string[]): Promise<boolean> {
+    const chunks = this.chunksOf(domains);
+    const gen = randomUUID();
+    await this.putChunks(kind, source, gen, chunks);
+    const moved = await this.swapManifest(kind, source, old, gen, chunks.length);
+    if (!moved) await this.dropGenerations(kind, source, [{ gen, chunks: chunks.length }]);
+    return moved;
   }
 
   // A crash during these puts leaks the generation: no manifest names it yet.
@@ -193,7 +156,7 @@ export class DynamoDbEmailVerificationStore extends EmailVerificationStore {
       // The put can commit while the client sees an error, e.g. a retry failing on the put's own effect.
       let now: Item | undefined;
       try {
-        now = await this.get(this.sourcePk(kind, source));
+        now = await this.pointer(kind, source);
       } catch {
         throw err;
       }
@@ -205,7 +168,7 @@ export class DynamoDbEmailVerificationStore extends EmailVerificationStore {
   }
 
   /** Runs every step even when one fails, then rethrows the first failure. */
-  protected async settleSwap(kind: ListKind, source: string, replaced: Item | undefined, live: boolean): Promise<void> {
+  protected async settle(kind: ListKind, source: string, replaced: Item | undefined, live: boolean): Promise<void> {
     const failures: unknown[] = [];
     // The index goes first: an instance that sees the new version must find the source in it.
     if (live) await this.addToIndex(`${kind}#${source}`).catch((err: unknown) => failures.push(err));
@@ -217,18 +180,18 @@ export class DynamoDbEmailVerificationStore extends EmailVerificationStore {
   /** null when the source stayed unreadable through every retry. */
   protected async readSource(kind: ListKind, source: string): Promise<string[] | null> {
     return this.Reads.execute(async () => {
-      const manifest = await this.get(this.sourcePk(kind, source));
-      return manifest ? this.readChunks(kind, source, manifest) : [];
+      const manifest = await this.pointer(kind, source);
+      return manifest ? this.domainsAt(kind, source, manifest) : [];
     });
   }
 
   /** null when a chunk is gone because a writer replaced this generation during the read; throws when the manifest is unchanged, i.e. the data is damaged. */
-  protected async readChunks(kind: ListKind, source: string, manifest: Item): Promise<string[] | null> {
+  protected async domainsAt(kind: ListKind, source: string, manifest: Item): Promise<string[] | null> {
     const domains: string[] = [];
     for (let i = 0; i < Number(manifest.Chunks.N); i++) {
       const chunk = await this.get(this.chunkPk(kind, source, manifest.Gen.S!, i));
       if (!chunk) {
-        const now = await this.get(this.sourcePk(kind, source));
+        const now = await this.pointer(kind, source);
         if (now?.Gen.S !== manifest.Gen.S) return null;
         throw new DamagedListError(`email domain list ${this.sourcePk(kind, source)} is damaged (chunk ${i} of generation ${manifest.Gen.S} is missing); delete that item to reset the source`);
       }
@@ -269,7 +232,7 @@ export class DynamoDbEmailVerificationStore extends EmailVerificationStore {
         throw err;
       }
     });
-    if (!done) throw new InvalidOperation(`email domain list index kept changing during ${MAX_ATTEMPTS} writes`);
+    if (!done) throw new InvalidOperation(`email domain list index kept changing during ${this.MaxAttempts} writes`);
   }
 
   protected async get(pk: string, consistent = true): Promise<Item | undefined> {
@@ -278,13 +241,6 @@ export class DynamoDbEmailVerificationStore extends EmailVerificationStore {
 
   protected async put(item: Item, condition?: Condition): Promise<void> {
     await this.Client.send(new PutItemCommand({ TableName: this.Options.table, Item: item, ...condition }));
-  }
-
-  /** Repeats a step that answers `lost`, never one that throws: a write that failed may have landed. */
-  private retryRace<T>(lost: T): ResiliencePipeline<T> {
-    return new ResiliencePipelineBuilder<T>()
-      .addRetry({ ShouldHandle: new PredicateBuilder<T>().handleResultValue(lost), MaxRetryAttempts: MAX_ATTEMPTS - 1, Delay: BACKOFF_MS, BackoffType: BackoffType.Linear })
-      .build();
   }
 
   private sourcePk(kind: ListKind, source: string): string {

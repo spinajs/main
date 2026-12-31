@@ -2,7 +2,8 @@ import { AuthzConfigError, PolicyHashSource, ReplayInTransaction, SYSTEM, runWit
 import { replayDecision } from '@spinajs/authz-ir';
 import type { ReplayDeps } from '@spinajs/authz-ir';
 import { PolicyVersionRecord, changeLogPrecisionMs } from '@spinajs/authz-orm/changelog';
-import { DI, Injectable } from '@spinajs/di';
+import { Autoinject, Container, Injectable } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { Exception, NotSupported } from '@spinajs/exceptions';
 import { modelDriver } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -25,35 +26,13 @@ export function refuseInTransaction(): void {
   if (authzDriver().Transactions.Current !== undefined) throw new ReplayInTransaction();
 }
 
-async function policyLoader(): Promise<ReplayDeps['loadPolicy']> {
-  // A promise at run time when a registered source has a dependency that resolves asynchronously.
-  const sources = (await DI.resolve(Array.ofType(ArtifactSource))).filter((s) => s instanceof ArtifactSource && s.kind === AUTHZ_POLICY_ARTIFACT);
-  const source = sources.at(0);
-  if (source === undefined || sources.length > 1) throw new AuthzConfigError(`authz-replay: ${sources.length} artifact sources are registered for ${AUTHZ_POLICY_ARTIFACT}; keep one`);
-  return async (hash) => {
-    const ir = await source.load(hash);
-    return typeof ir === 'string' ? ir : undefined;
-  };
-}
-
-async function depsOf(): Promise<ReplayDeps> {
-  const parts = await rowParts();
-  const hashes = DI.check(PolicyHashSource) ? await DI.resolve(PolicyHashSource) : undefined;
-  return {
-    ...trailReplay((await DI.resolve(AuthzChangeReaders)).reader(), parts.layouts),
-    loadPolicy: await policyLoader(),
-    contributors: parts.contributors,
-    splicers: parts.splicers,
-    ...(parts.attributes === undefined ? {} : { attributes: parts.attributes }),
-    limits: { ...replayLimits(AUTHZ_REPLAY_DOMAIN), precisionMs: changeLogPrecisionMs(authzDriver()) },
-    ...(hashes === undefined ? {} : { currentPolicyHash: (domain: string) => hashes.policyHash(domain) }),
-  };
-}
-
 /** Replays the recordings of the authz domain with the merged `replayDecision`, over the row history of the registered parts. */
 @Injectable(Replayer)
 export class AuthzReplayer extends Replayer {
   readonly domain = AUTHZ_REPLAY_DOMAIN;
+
+  @Autoinject(Container)
+  protected Container!: IContainer;
 
   // The history is read through this package's own scan, not through the view.
   async replay(recording: Recording, _view: StateView, signal: AbortSignal, budget: ReplayBudget): Promise<ReplayOutcome> {
@@ -63,7 +42,7 @@ export class AuthzReplayer extends Replayer {
     try {
       // The generic command has no principal and the route has the caller's: no guard may scope a replay read.
       const report = await runWithPrincipal(SYSTEM, async () => {
-        const deps = await depsOf();
+        const deps = await this.depsOf();
         return nameUnserved(await replayDecision(payload.record, deps, { signal, truncated: payload.truncated, maxChanges: budget.maxChanges }), (hash) => deps.loadPolicy(hash));
       });
       return outcomeOf(report);
@@ -73,5 +52,30 @@ export class AuthzReplayer extends Replayer {
       if (!(e instanceof NotSupported || (e instanceof Exception && e.name === 'TenantRequired'))) throw e;
       return { outcome: 'unknown', missing: [{ input: 'state', reason: `the current rows cannot be read: ${e.message}` }], divergences: [] };
     }
+  }
+
+  private async depsOf(): Promise<ReplayDeps> {
+    const parts = await rowParts(this.Container);
+    const hashes = await this.Container.resolveOptional(PolicyHashSource);
+    return {
+      ...trailReplay((await this.Container.resolve(AuthzChangeReaders)).reader(), parts.layouts),
+      loadPolicy: await this.policyLoader(),
+      contributors: parts.contributors,
+      splicers: parts.splicers,
+      ...(parts.attributes === undefined ? {} : { attributes: parts.attributes }),
+      limits: { ...replayLimits(AUTHZ_REPLAY_DOMAIN, this.Container), precisionMs: changeLogPrecisionMs(authzDriver()) },
+      ...(hashes === undefined ? {} : { currentPolicyHash: (domain: string) => hashes.policyHash(domain) }),
+    };
+  }
+
+  private async policyLoader(): Promise<ReplayDeps['loadPolicy']> {
+    // A promise at run time when a registered source has a dependency that resolves asynchronously.
+    const sources = (await this.Container.resolve(Array.ofType(ArtifactSource))).filter((s) => s.kind === AUTHZ_POLICY_ARTIFACT);
+    const source = sources.at(0);
+    if (source === undefined || sources.length > 1) throw new AuthzConfigError(`authz-replay: ${sources.length} artifact sources are registered for ${AUTHZ_POLICY_ARTIFACT}; keep one`);
+    return async (hash) => {
+      const ir = await source.load(hash);
+      return typeof ir === 'string' ? ir : undefined;
+    };
   }
 }

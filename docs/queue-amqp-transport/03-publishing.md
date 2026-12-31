@@ -47,7 +47,7 @@ sequenceDiagram
 | Strategy | Setting | Source |
 | --- | --- | --- |
 | Retry | `MaxRetryAttempts` | `options.emitRetries` |
-| | `Delay` | `options.emitRetryDelay` |
+| | `Delay` | `200` ms |
 | | `MaxDelay` | `30000` ms |
 | | `BackoffType`, `UseJitter` | `Exponential`, `true` |
 
@@ -57,7 +57,6 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `queue.connections[].receiptTimeout` | `number` (ms) | `5000` | integer `1`..`2147483647` | Time one publish attempt may wait for the broker ack, counted from the publish. |
 | `queue.connections[].options.emitRetries` | `number` | `3` | integer `>= 0` | Retries after the first publish attempt. |
-| `queue.connections[].options.emitRetryDelay` | `number` (ms) | `200` | integer `0`..`2147483647` | Delay before the first publish retry, doubled for each further one up to `30000`. |
 | `queue.connections[].options.emitReconnectTimeout` | `number` (ms) | `60000` | integer `0`..`2147483647` | Time one publish attempt waits for a lost connection. `0` waits without a limit. |
 
 ```ts
@@ -72,7 +71,7 @@ export default {
         receiptTimeout: 2000,
         defaultTopicChannel: '/topic/default',
         defaultQueueChannel: '/queue/default',
-        options: { emitRetries: 5, emitRetryDelay: 500 },
+        options: { emitRetries: 5 },
       },
     ],
   },
